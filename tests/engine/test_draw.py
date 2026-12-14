@@ -1,0 +1,133 @@
+"""pc.draw: the builder page served from Python, and the set it sends back (the HTTP protocol;
+the page itself is checked in a headless browser by tools/check_builder.js)."""
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pycauset as pc
+from pycauset._internal.api import draw as draw_mod
+
+import numpy as np
+import pytest
+
+
+def _start(c=None):
+    s = draw_mod._Session(c)
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("result", s.wait()), daemon=True)
+    t.start()
+    return s, t, out
+
+
+def _post(s, body, token=None):
+    data = json.dumps(dict(body, token=s.token if token is None else token)).encode()
+    req = urllib.request.Request(s.url + "submit", data=data, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def _session_of(s):
+    with urllib.request.urlopen(s.url, timeout=10) as r:
+        page = r.read().decode()
+    start = page.index("window.PYCAUSET_SESSION = ") + len("window.PYCAUSET_SESSION = ")
+    return json.loads(page[start:page.index(";\n", start)])
+
+
+def test_drawn_relations_come_back_as_a_set():
+    s, t, out = _start()
+    assert _session_of(s)["token"] == s.token
+    M = [[0, 1, 1, 1], [0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 0]]
+    assert _post(s, {"action": "send", "mode": "rel", "matrix": M})[0] == 200
+    t.join(10)
+    c = out["result"]
+    assert isinstance(c, pc.CausalSet) and c.n == 4
+    np.testing.assert_array_equal(pc.to_numpy(c.C).astype(int), M)
+    assert c.C.writeable  # a set made from its matrix
+
+
+def test_light_cone_points_come_back_as_a_set_of_points():
+    s, t, out = _start()
+    pts = [[0.2, 0.0], [0.5, 0.1], [0.55, -0.3], [0.8, 0.05]]
+    assert _post(s, {"action": "send", "mode": "cone", "points": pts, "matrix": []})[0] == 200
+    t.join(10)
+    c = out["result"]
+    np.testing.assert_array_equal(np.asarray(c.coordinates()), pts)
+    assert c.spacetime == pc.spacetime.MinkowskiDiamond(2) and c.seed is None
+    st = pc.spacetime.MinkowskiDiamond(2)
+    for i in range(4):
+        for j in range(i + 1, 4):
+            assert bool(c.C[i, j]) == st.is_causal(pts[i], pts[j])
+
+
+def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
+    s, t, out = _start()
+    assert _post(s, {"action": "cancel"}, token="nope")[0] == 403
+    code, msg = _post(s, {"action": "send", "mode": "rel", "matrix": [[0, 0], [1, 0]]})
+    assert code == 400 and "natural_labelling" in msg
+    code, msg = _post(s, {"action": "send", "mode": "cone", "points": [[0.5, 0.9]]})
+    assert code == 400 and "inside the diamond" in msg
+    assert not s.done.is_set()
+    assert _post(s, {"action": "cancel"})[0] == 200
+    t.join(10)
+    assert out["result"] is None
+    with pytest.raises(urllib.error.URLError):
+        urllib.request.urlopen(s.url, timeout=2)  # the server has stopped
+
+
+def test_a_set_to_start_from():
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(12, seed=3)
+    s, t, out = _start(c)
+    init = _session_of(s)["initial"]
+    np.testing.assert_array_equal(init["points"], np.asarray(c.coordinates()))
+    np.testing.assert_array_equal(init["matrix"], pc.to_numpy(c.C).astype(int))
+    _post(s, {"action": "cancel"})
+    t.join(10)
+    d = pc.causet(pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1)))
+    s, t, out = _start(d)
+    assert _session_of(s)["initial"]["points"] is None
+    _post(s, {"action": "cancel"})
+    t.join(10)
+    with pytest.raises(ValueError, match="small sets"):
+        draw_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
+    with pytest.raises(TypeError, match="CausalSet"):
+        draw_mod._Session(np.zeros((2, 2)))
+
+
+def _node_with_playwright():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        return None
+    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
+    return node if ok else None
+
+
+@pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
+def test_the_page_in_a_headless_browser_on_a_desktop_and_a_phone():
+    import subprocess
+    from pathlib import Path
+
+    tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
+    r = subprocess.run([_node_with_playwright(), str(tool)], capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
+def test_a_set_drawn_in_the_browser_reaches_python():
+    import subprocess
+    from pathlib import Path
+
+    s, t, out = _start()
+    tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
+    r = subprocess.run([_node_with_playwright(), str(tool), s.url, "--send"], capture_output=True, text=True,
+                       timeout=180)
+    t.join(10)
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = out["result"]
+    assert c.n == 4 and int(pc.sum(c.C)) == 4 and len(c.longest_chain()) == 3

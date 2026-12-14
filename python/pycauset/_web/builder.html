@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PyCauset causal set builder</title>
+<!--
+  The causal set builder (issue #20): draw a small causal set, see its order, take the code.
+  One static page, no dependencies: the same file is served by pc.draw() (with a session that
+  sends the set back to Python) and by the documentation site. The analysis here (closure,
+  links, chains, layers) is for display; the numbers that count come from the engine, through
+  the code this page writes.
+-->
+<style>
+  :root {
+    --bg: #fbfbfa; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d9de;
+    --accent: #2f5fd0; --past: #2f7fd0; --future: #d9772b; --chain: #c43d5a; --sel: #111;
+    --link: #44464d; --rel: #b9bac2; --ok: #2f8a4a; --warn: #b5462f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181b; --panel: #1f2024; --ink: #ececef; --muted: #9a9aa3; --line: #34353b;
+      --accent: #7ea2ff; --past: #6cb2ff; --future: #ffab66; --chain: #ff7a95; --sel: #fff;
+      --link: #c9cad2; --rel: #55565e; --ok: #63c27f; --warn: #ff8a70;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg);
+         display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; font-weight: 600; }
+  .group { display: flex; gap: 4px; align-items: center; }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; color: var(--muted); }
+  button.on kbd { color: #fff; border-color: rgba(255, 255, 255, .55); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }
+  #stage { position: relative; min-height: 0; }
+  #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+  #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; pointer-events: none; }
+  #toast { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: var(--warn); color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 10px 14px 20px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 4px; }
+  .stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+  .stats span:nth-child(even) { text-align: right; font-weight: 600; }
+  label.toggle { display: flex; gap: 6px; align-items: center; margin: 3px 0; cursor: pointer; }
+  #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--line); }
+  #matrixinfo { color: var(--muted); font-size: 12px; min-height: 1.4em; }
+  textarea { width: 100%; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; resize: vertical; }
+  #code { height: 170px; white-space: pre; }
+  #importbox { height: 70px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  #session { display: none; }
+  #session.live { display: flex; }
+  svg text { font: 10px ui-monospace, monospace; fill: var(--ink); pointer-events: none; }
+  .pt { cursor: pointer; }
+  /* Phones and narrow windows: the drawing on top, the panel below it. */
+  @media (max-width: 760px) {
+    body { height: auto; min-height: 100%; }
+    header { gap: 6px; padding: 6px 8px; }
+    header h1 { width: 100%; margin: 0; }
+    .sep { display: none; }
+    button, select { padding: 7px 11px; }
+    kbd { display: none; }
+    main { grid-template-columns: 1fr; }
+    #stage { height: 62vh; min-height: 320px; border-bottom: 1px solid var(--line); }
+    aside { border-left: 0; overflow: visible; }
+    #hint { right: 12px; }
+    #session { margin-left: 0 !important; width: 100%; }
+    #session button { flex: 1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Causal set builder</h1>
+  <div class="group" title="The order: drawn relations, or the light cones of 2D Minkowski space">
+    <span class="muted">Order from</span>
+    <button id="m-rel" class="on">drawn relations</button>
+    <button id="m-cone">light cones</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group" id="tools">
+    <button id="t-add" class="on" title="Click to add a point; drag a point to move it">Add <kbd>A</kbd></button>
+    <button id="t-rel" title="Drag from an earlier element to a later one">Relate <kbd>R</kbd></button>
+    <button id="t-del" title="Click a point or a link to delete it">Delete <kbd>D</kbd></button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <button id="clear">Clear</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <select id="preset" title="Start from an example">
+      <option value="">Examples...</option>
+      <option value="chain">Chain of 5</option>
+      <option value="antichain">Antichain of 5</option>
+      <option value="diamond">Diamond (1 &lt; 2, 3 &lt; 4)</option>
+      <option value="crown">Crown of 6</option>
+      <option value="sprinkle">Sprinkle 30 points (light cones)</option>
+    </select>
+  </div>
+  <div class="group" id="session" style="margin-left:auto">
+    <button id="send" class="primary" title="Return this set to Python">Send to Python</button>
+    <button id="cancel">Cancel</button>
+  </div>
+</header>
+<main>
+  <div id="stage">
+    <svg id="canvas" aria-label="Hasse diagram"></svg>
+    <div id="toast"></div>
+    <div id="hint"></div>
+  </div>
+  <aside>
+    <h2>This set</h2>
+    <div class="stats" id="stats"></div>
+
+    <h2>Show</h2>
+    <label class="toggle"><input type="checkbox" id="s-all"> every relation, not only the links</label>
+    <label class="toggle"><input type="checkbox" id="s-chain" checked> a longest chain</label>
+    <label class="toggle"><input type="checkbox" id="s-layers"> layers (by rank)</label>
+    <label class="toggle"><input type="checkbox" id="s-cones" checked> light cones of the selected point</label>
+    <label class="toggle"><input type="checkbox" id="s-labels" checked> labels</label>
+    <label class="toggle"><input type="checkbox" id="s-two"> tap two points for the interval between them</label>
+    <div class="muted">Click a point for its past and future; Shift+click (or the option above) a second one for the interval between them.</div>
+
+    <h2>Causal matrix</h2>
+    <canvas id="matrix" width="10" height="10"></canvas>
+    <div id="matrixinfo"></div>
+
+    <h2>Python</h2>
+    <textarea id="code" readonly spellcheck="false"></textarea>
+    <div class="row"><button id="copy">Copy</button><span class="muted" id="copied"></span></div>
+
+    <h2>Load a matrix</h2>
+    <textarea id="importbox" spellcheck="false" placeholder="[[0, 1, 1], [0, 0, 1], [0, 0, 0]]   (1: row element precedes column element; any labelling)"></textarea>
+    <div class="row"><button id="import">Load</button></div>
+  </aside>
+</main>
+<script>
+/*PYCAUSET_SESSION*/
+"use strict";
+(() => {
+  // ---- state ---------------------------------------------------------------------------------
+  // World coordinates: x across, t up. The light-cone mode's region is the 2D causal diamond
+  // |x| < min(t, 1 - t), the region of pc.spacetime.MinkowskiDiamond(2).
+  const SESSION = window.PYCAUSET_SESSION || null;
+  const STORE = "pycauset-builder-v1";
+  let S = { mode: "rel", points: [], edges: [], next: 0 };  // points {id, x, t}; edges [idA, idB]: A < B
+  let tool = "add";
+  let selected = [];       // point ids (one: past/future; two: interval)
+  let hoverCell = null;
+  const undo = [], redo = [];
+
+  const $ = (id) => document.getElementById(id);
+  const svg = $("canvas");
+  const NS = "http://www.w3.org/2000/svg";
+
+  function snapshot() { return JSON.stringify(S); }
+  function commit(before) {
+    undo.push(before);
+    if (undo.length > 200) undo.shift();
+    redo.length = 0;
+    changed();
+  }
+  function changed() {
+    try { if (!SESSION) localStorage.setItem(STORE, snapshot()); } catch (e) { /* storage unavailable */ }
+    analyse();
+    render();
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  // ---- the order -----------------------------------------------------------------------------
+  // A = the analysis of S: labels (natural labelling), the relation, links, ranks, a longest chain.
+  let A = null;
+  const inside = (p) => Math.abs(p.x) < Math.min(p.t, 1 - p.t);
+  // Strict causal precedence in 2D Minkowski space (c = 1), as the engine tests it:
+  // (t_b - t_a)^2 > (x_b - x_a)^2 and t_b > t_a.
+  const coneBefore = (a, b) => { const dt = b.t - a.t, dx = b.x - a.x; return dt > 0 && dt * dt > dx * dx; };
+
+  function analyse() {
+    const P = S.points, n = P.length, idx = new Map(P.map((p, i) => [p.id, i]));
+    // rel[i]: the set of j with i < j (indices into P), as a Uint8Array matrix.
+    const rel = Array.from({ length: n }, () => new Uint8Array(n));
+    let order;  // the natural labelling: P indices, earliest first
+    const byTime = (a, b) => P[a].t - P[b].t || P[a].x - P[b].x || P[a].id - P[b].id;
+    if (S.mode === "cone") {
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j && coneBefore(P[i], P[j])) rel[i][j] = 1;
+      order = [...Array(n).keys()].sort(byTime);
+    } else {
+      const succ = Array.from({ length: n }, () => []), indeg = new Array(n).fill(0);
+      for (const [a, b] of S.edges) { const i = idx.get(a), j = idx.get(b); succ[i].push(j); indeg[j]++; }
+      // Kahn's algorithm, the lowest point first among those free (labels read upwards).
+      order = [];
+      const free = [...Array(n).keys()].filter((i) => !indeg[i]);
+      while (free.length) {
+        free.sort((a, b) => byTime(b, a));
+        const v = free.pop();
+        order.push(v);
+        for (const w of succ[v]) if (--indeg[w] === 0) free.push(w);
+      }
+      // Closure, latest first: the future of v is its successors and their futures.
+      for (let k = order.length - 1; k >= 0; k--) {
+        const v = order[k], r = rel[v];
+        for (const w of succ[v]) { r[w] = 1; const rw = rel[w]; for (let j = 0; j < n; j++) if (rw[j]) r[j] = 1; }
+      }
+    }
+    const label = new Array(n);
+    order.forEach((v, k) => { label[v] = k; });
+    // In label order: C[a][b] for a < b.
+    const C = Array.from({ length: n }, () => new Uint8Array(n));
+    let relations = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (rel[i][j]) { C[label[i]][label[j]] = 1; relations++; }
+    // Links: a < b with nothing between.
+    const links = [];
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      if (!C[a][b]) continue;
+      let between = false;
+      for (let k = a + 1; k < b && !between; k++) between = C[a][k] && C[k][b];
+      if (!between) links.push([a, b]);
+    }
+    // Ranks (the longest chain ending at each element) and a longest chain.
+    const rank = new Array(n).fill(1), prev = new Array(n).fill(-1);
+    for (let b = 0; b < n; b++) for (let a = 0; a < b; a++) if (C[a][b] && rank[a] + 1 > rank[b]) { rank[b] = rank[a] + 1; prev[b] = a; }
+    let top = -1;
+    for (let b = 0; b < n; b++) if (top < 0 || rank[b] > rank[top]) top = b;
+    const chain = [];
+    for (let v = top; v >= 0; v = prev[v]) chain.unshift(v);
+    A = { n, order, label, C, relations, links, rank, chain, layers: n ? Math.max(...rank) : 0 };
+  }
+
+  // Myrheim-Meyer dimension: the d whose relation fraction (relations / pairs) in a
+  // d-dimensional interval is the set's, f(d) = Gamma(d + 1) Gamma(d / 2) / (2 Gamma(3d / 2)),
+  // as c.myrheim_meyer_dimension() (1/2 in 2D).
+  function lgamma(z) {
+    const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+      -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+    if (z < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * z))) - lgamma(1 - z);
+    z -= 1;
+    let x = c[0];
+    for (let i = 1; i < g + 2; i++) x += c[i] / (z + i);
+    const t = z + g + 0.5;
+    return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+  }
+  function mmDimension(fraction) {
+    const f = (d) => Math.exp(lgamma(d + 1) + lgamma(d / 2) - lgamma(1.5 * d)) / 2;
+    if (!(fraction > f(8)) || !(fraction < f(1))) return null;
+    let lo = 1, hi = 8;
+    for (let k = 0; k < 60; k++) { const mid = (lo + hi) / 2; if (f(mid) > fraction) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  let W = 800, H = 600, scale = 500, ox = 400, oy = 550;
+  function layout() {
+    const r = svg.getBoundingClientRect();
+    W = Math.max(200, r.width); H = Math.max(200, r.height);
+    scale = Math.min(W / 1.15, H / 1.12);
+    ox = W / 2; oy = H / 2 + scale * 0.5;
+  }
+  const sx = (x) => ox + x * scale, sy = (t) => oy - t * scale;
+  const wx = (px) => (px - ox) / scale, wt = (py) => (oy - py) / scale;
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(e);
+    return e;
+  }
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;  // a touch screen
+  const LAYER_COLOURS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#ff9da7", "#9c755f", "#bab0ac"];
+
+  function render() {
+    layout();
+    svg.innerHTML = "";
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const P = S.points, n = P.length;
+    const col = { link: css("--link"), rel: css("--rel"), past: css("--past"), future: css("--future"), chain: css("--chain"),
+                  sel: css("--sel"), line: css("--line"), muted: css("--muted"), accent: css("--accent") };
+    // The diamond (light-cone mode) or a faint frame.
+    const diamond = `M${sx(0)},${sy(0)} L${sx(0.5)},${sy(0.5)} L${sx(0)},${sy(1)} L${sx(-0.5)},${sy(0.5)} Z`;
+    if (S.mode === "cone") {
+      el("path", { d: diamond, fill: "none", stroke: col.line, "stroke-width": 1.5 });
+      const clip = el("clipPath", { id: "inside" }, el("defs", {}));
+      el("path", { d: diamond }, clip);
+    }
+    const pos = (v) => P[v];  // P index -> point
+    const lab = A.label, inv = A.order;  // label -> P index
+    const sel = selected.map((id) => P.findIndex((p) => p.id === id)).filter((i) => i >= 0);
+    const selLab = sel.map((i) => lab[i]);
+    // Past / future / interval of the selection (labels).
+    const mark = new Array(n).fill(null);
+    if (selLab.length === 1) {
+      const s = selLab[0];
+      for (let a = 0; a < n; a++) if (A.C[a][s]) mark[a] = "past"; else if (A.C[s][a]) mark[a] = "future";
+    } else if (selLab.length === 2) {
+      const [a0, b0] = selLab[0] < selLab[1] ? selLab : [selLab[1], selLab[0]];
+      if (A.C[a0][b0]) for (let k = a0 + 1; k < b0; k++) if (A.C[a0][k] && A.C[k][b0]) mark[k] = "between";
+    }
+    // Light cones of the selected point (light-cone mode).
+    if (S.mode === "cone" && $("s-cones").checked && sel.length === 1) {
+      const p = P[sel[0]];
+      const up = Math.min(1 - p.t, 2), dn = Math.min(p.t, 2);
+      // The cones, filled faintly and clipped to the diamond.
+      el("path", { d: `M${sx(p.x - up)},${sy(p.t + up)} L${sx(p.x)},${sy(p.t)} L${sx(p.x + up)},${sy(p.t + up)} Z`,
+                   fill: col.future, "fill-opacity": 0.08, stroke: col.future, "stroke-dasharray": "4 4", "stroke-opacity": 0.7, "clip-path": "url(#inside)" });
+      el("path", { d: `M${sx(p.x - dn)},${sy(p.t - dn)} L${sx(p.x)},${sy(p.t)} L${sx(p.x + dn)},${sy(p.t - dn)} Z`,
+                   fill: col.past, "fill-opacity": 0.08, stroke: col.past, "stroke-dasharray": "4 4", "stroke-opacity": 0.7, "clip-path": "url(#inside)" });
+    }
+    // Every relation, faint.
+    if ($("s-all").checked) {
+      for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (A.C[a][b]) {
+        const p = pos(inv[a]), q = pos(inv[b]);
+        el("line", { x1: sx(p.x), y1: sy(p.t), x2: sx(q.x), y2: sy(q.t), stroke: col.rel, "stroke-width": 1, opacity: 0.6 });
+      }
+    }
+    // Links (the Hasse diagram), with the longest chain highlighted.
+    const onChain = new Set();
+    if ($("s-chain").checked) for (let k = 0; k + 1 < A.chain.length; k++) onChain.add(A.chain[k] + "," + A.chain[k + 1]);
+    const arrow = S.mode === "rel";
+    for (const [a, b] of A.links) {
+      const p = pos(inv[a]), q = pos(inv[b]);
+      const hot = onChain.has(a + "," + b);
+      const line = el("line", { x1: sx(p.x), y1: sy(p.t), x2: sx(q.x), y2: sy(q.t), stroke: hot ? col.chain : col.link,
+                                "stroke-width": hot ? 3 : 1.6, "data-link": inv[a] + "," + inv[b] });
+      line.style.cursor = tool === "del" && S.mode === "rel" ? "pointer" : "default";
+      if (arrow) {  // a small arrowhead at 60% of the way, pointing to the later element
+        const X1 = sx(p.x), Y1 = sy(p.t), X2 = sx(q.x), Y2 = sy(q.t);
+        const L = Math.hypot(X2 - X1, Y2 - Y1) || 1, ux = (X2 - X1) / L, uy = (Y2 - Y1) / L;
+        const mx = X1 + 0.6 * (X2 - X1), my = Y1 + 0.6 * (Y2 - Y1);
+        el("path", { d: `M${mx + 6 * ux},${my + 6 * uy} L${mx - 4 * ux - 4 * uy},${my - 4 * uy + 4 * ux} L${mx - 4 * ux + 4 * uy},${my - 4 * uy - 4 * ux} Z`,
+                     fill: hot ? col.chain : col.link });
+      }
+    }
+    // A relation being dragged.
+    if (dragRel) {
+      const p = P[dragRel.from];
+      el("line", { x1: sx(p.x), y1: sy(p.t), x2: dragRel.px, y2: dragRel.py, stroke: col.accent, "stroke-width": 2, "stroke-dasharray": "5 4" });
+    }
+    // Points.
+    const chainSet = $("s-chain").checked ? new Set(A.chain) : new Set();
+    for (let v = 0; v < n; v++) {
+      const p = P[v], a = lab[v];
+      let fill = css("--panel"), stroke = col.link, w = 1.6;
+      if ($("s-layers").checked) fill = LAYER_COLOURS[(A.rank[a] - 1) % LAYER_COLOURS.length];
+      if (chainSet.has(a)) { stroke = col.chain; w = 2.6; }
+      if (mark[a] === "past") fill = col.past;
+      if (mark[a] === "future") fill = col.future;
+      if (mark[a] === "between") fill = col.accent;
+      if (sel.includes(v)) { stroke = col.sel; w = 3; }
+      const c = el("circle", { cx: sx(p.x), cy: sy(p.t), r: coarse ? 9 : 7, fill, stroke, "stroke-width": w, class: "pt", "data-p": v });
+      if (S.mode === "cone" && !inside(p)) c.setAttribute("stroke-dasharray", "2 2");
+      if ($("s-labels").checked) el("text", { x: sx(p.x) + 10, y: sy(p.t) - 8 }).textContent = String(a);
+    }
+    renderPanel(selLab, mark);
+  }
+
+  function renderPanel(selLab, mark) {
+    const n = A.n, pairs = n * (n - 1) / 2;
+    const frac = pairs ? A.relations / pairs : 0;
+    const mm = n >= 3 ? mmDimension(frac) : null;
+    const rows = [
+      ["elements", n], ["relations", A.relations], ["links", A.links.length],
+      ["longest chain", A.chain.length], ["layers", A.layers],
+      ["relation fraction", pairs ? frac.toFixed(3) : "-"],
+      ["Myrheim-Meyer dimension", mm === null ? "-" : mm.toFixed(2)],
+    ];
+    if (selLab.length === 1) {
+      rows.push([`past of ${selLab[0]}`, mark.filter((m) => m === "past").length]);
+      rows.push([`future of ${selLab[0]}`, mark.filter((m) => m === "future").length]);
+    } else if (selLab.length === 2) {
+      const [a, b] = selLab[0] < selLab[1] ? selLab : [selLab[1], selLab[0]];
+      rows.push([`interval ${a} .. ${b}`, A.C[a][b] ? mark.filter((m) => m === "between").length : "unrelated"]);
+    }
+    $("stats").innerHTML = rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
+    drawMatrix(selLab);
+    $("code").value = code();
+    $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
+    $("t-rel").disabled = S.mode === "cone";
+    $("hint").textContent = hintText();
+  }
+
+  function hintText() {
+    if (tool === "add") return S.mode === "cone" ? "Click inside the diamond to add a point; drag a point to move it. The order follows the light cones."
+                                                 : "Click to add a point; drag a point to move it. Use Relate to draw relations.";
+    if (tool === "rel") return "Drag from an earlier element to a later one to relate them (the order is the closure of what you draw).";
+    return S.mode === "rel" ? "Click a point or a link to delete it." : "Click a point to delete it.";
+  }
+
+  function drawMatrix(selLab) {
+    const n = A.n, cv = $("matrix");
+    const cell = n ? Math.max(2, Math.min(16, Math.floor(340 / n))) : 16;
+    cv.width = Math.max(1, n * cell); cv.height = Math.max(1, n * cell);
+    cv.style.width = cv.width + "px";
+    const g = cv.getContext("2d");
+    g.fillStyle = css("--bg"); g.fillRect(0, 0, cv.width, cv.height);
+    if (cell >= 6) {  // the diagonal, faint
+      g.fillStyle = css("--line");
+      for (let a = 0; a < n; a++) g.fillRect(a * cell, a * cell, cell, cell);
+    }
+    const linkSet = new Set(A.links.map(([a, b]) => a * n + b));
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (A.C[a][b]) {
+      g.fillStyle = linkSet.has(a * n + b) ? css("--link") : css("--muted");
+      g.fillRect(b * cell + (cell > 4 ? 1 : 0), a * cell + (cell > 4 ? 1 : 0), cell - (cell > 4 ? 2 : 0), cell - (cell > 4 ? 2 : 0));
+    }
+    for (const s of selLab) {
+      g.strokeStyle = css("--accent"); g.lineWidth = 1;
+      g.strokeRect(0.5, s * cell + 0.5, cv.width - 1, cell - 1);
+      g.strokeRect(s * cell + 0.5, 0.5, cell - 1, cv.height - 1);
+    }
+    if (hoverCell) {
+      const [a, b] = hoverCell;
+      g.strokeStyle = css("--chain"); g.lineWidth = 2;
+      g.strokeRect(b * cell + 1, a * cell + 1, cell - 2, cell - 2);
+    }
+    cv._cell = cell;
+  }
+
+  // ---- the code ------------------------------------------------------------------------------
+  function code() {
+    const n = A.n;
+    if (!n) return "import pycauset as pc\n\n# Add points to get the code of your set.";
+    const rows = A.C.map((r) => "[" + Array.from(r).join(", ") + "]");
+    const lines = ["import pycauset as pc", ""];
+    lines.push(`# ${n} elements in natural labelling (row i, column j: 1 when i precedes j)`);
+    lines.push("C = pc.causal_matrix([");
+    rows.forEach((r, k) => lines.push("    " + r + (k + 1 < n ? "," : "")));
+    lines.push("])");
+    lines.push("c = pc.causet(C)");
+    if (S.mode === "cone") {
+      lines.push("");
+      lines.push("# The points (t, x) in the 2D causal diamond, in the same order:");
+      lines.push("points = [");
+      A.order.forEach((v, k) => { const p = S.points[v]; lines.push(`    (${p.t.toFixed(4)}, ${p.x.toFixed(4)})` + (k + 1 < n ? "," : "")); });
+      lines.push("]");
+    }
+    return lines.join("\n");
+  }
+
+  // ---- interaction ---------------------------------------------------------------------------
+  let dragMove = null, dragRel = null, downAt = null;
+  function pointAt(e) {
+    const t = e.target;
+    if (t && t.dataset && t.dataset.p !== undefined) return +t.dataset.p;
+    // the nearest point within 12 px (24 px for a finger)
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = -1, bd = e.pointerType === "touch" || e.pointerType === "pen" ? 576 : 144;
+    S.points.forEach((p, i) => { const d = (sx(p.x) - px) ** 2 + (sy(p.t) - py) ** 2; if (d < bd) { bd = d; best = i; } });
+    return best >= 0 ? best : null;
+  }
+  function local(e) { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+  svg.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const [px, py] = local(e);
+    downAt = { px, py, moved: false };
+    const v = pointAt(e);
+    if (tool === "del") {
+      const link = e.target.dataset && e.target.dataset.link;
+      if (v !== null) { const before = snapshot(); removePoint(S.points[v].id); commit(before); }
+      else if (link && S.mode === "rel") {
+        const [i, j] = link.split(",").map(Number);
+        const a = S.points[i].id, b = S.points[j].id, before = snapshot();
+        S.edges = S.edges.filter(([x, y]) => !(x === a && y === b));
+        commit(before);
+      }
+      downAt = null;
+      return;
+    }
+    if (v !== null) {
+      svg.setPointerCapture(e.pointerId);
+      if (tool === "rel" && S.mode === "rel") dragRel = { from: v, px, py };
+      else dragMove = { v, before: snapshot(), id: S.points[v].id };
+      return;
+    }
+    if (tool === "add") {
+      const p = { id: S.next, x: wx(px), t: wt(py) };
+      if (S.mode === "cone" && !inside(p)) { toast("Points go inside the diamond (|x| < min(t, 1 - t))."); downAt = null; return; }
+      const before = snapshot();
+      S.next++;
+      S.points.push(p);
+      selected = [];
+      commit(before);
+    } else {
+      selected = [];
+      render();
+    }
+    downAt = null;
+  });
+
+  svg.addEventListener("pointermove", (e) => {
+    const [px, py] = local(e);
+    if (downAt && Math.hypot(px - downAt.px, py - downAt.py) > 3) downAt.moved = true;
+    if (dragMove && downAt && downAt.moved) {
+      const p = S.points[dragMove.v], q = { x: wx(px), t: wt(py) };
+      if (S.mode === "cone" && !inside(q)) return;
+      p.x = q.x; p.t = q.t;
+      analyse(); render();
+    } else if (dragRel) {
+      dragRel.px = px; dragRel.py = py;
+      render();
+    }
+  });
+
+  svg.addEventListener("pointercancel", () => { dragMove = null; dragRel = null; downAt = null; render(); });
+  svg.addEventListener("pointerup", (e) => {
+    if (dragMove) {
+      const d = dragMove;
+      dragMove = null;
+      if (downAt && downAt.moved) commit(d.before);
+      else clickPoint(d.id, e.shiftKey);
+    } else if (dragRel) {
+      const from = dragRel.from;
+      dragRel = null;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const to = pointAt({ target: under, clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType });
+      if (to === null || to === from) {
+        if (!downAt || !downAt.moved) clickPoint(S.points[from].id, e.shiftKey); else render();
+      } else relate(from, to);
+    }
+    downAt = null;
+  });
+
+  function clickPoint(id, shift) {
+    shift = shift || $("s-two").checked;
+    if (shift && selected.length >= 1 && !selected.includes(id)) selected = [selected[selected.length - 1], id];
+    else selected = selected.length === 1 && selected[0] === id ? [] : [id];
+    render();
+  }
+
+  function relate(i, j) {
+    const a = S.points[i].id, b = S.points[j].id;
+    const la = A.label[i], lb = A.label[j];
+    if (la > lb && A.C[lb][la]) { toast(`${lb} already precedes ${la}: relating ${la} < ${lb} would make a cycle.`); render(); return; }
+    if (la < lb && A.C[la][lb]) { toast(`${la} < ${lb} already holds.`); render(); return; }
+    const before = snapshot();
+    S.edges.push([a, b]);
+    commit(before);
+  }
+
+  function removePoint(id) {
+    S.points = S.points.filter((p) => p.id !== id);
+    S.edges = S.edges.filter(([a, b]) => a !== id && b !== id);
+    selected = selected.filter((s) => s !== id);
+  }
+
+  // The matrix: hover names the pair.
+  $("matrix").addEventListener("mousemove", (e) => {
+    const cv = $("matrix"), r = cv.getBoundingClientRect(), cell = cv._cell || 1;
+    const b = Math.floor((e.clientX - r.left) / cell), a = Math.floor((e.clientY - r.top) / cell);
+    if (a < 0 || b < 0 || a >= A.n || b >= A.n) return;
+    hoverCell = [a, b];
+    $("matrixinfo").textContent = a === b ? `element ${a}` :
+      (a < b && A.C[a][b] ? `${a} < ${b}` + (A.links.some(([x, y]) => x === a && y === b) ? " (a link)" : "") :
+       a > b ? `below the diagonal: ${a} > ${b} never in natural labelling` : `${a} and ${b} unrelated`);
+    drawMatrix(selected.map((id) => A.label[S.points.findIndex((p) => p.id === id)]));
+  });
+  $("matrix").addEventListener("mouseleave", () => { hoverCell = null; $("matrixinfo").textContent = ""; render(); });
+
+  // ---- toolbar -------------------------------------------------------------------------------
+  function setTool(t) {
+    if (t === "rel" && S.mode === "cone") { toast("In light-cone mode the order comes from the positions."); return; }
+    tool = t;
+    for (const [k, id] of [["add", "t-add"], ["rel", "t-rel"], ["del", "t-del"]]) $(id).classList.toggle("on", k === t);
+    render();
+  }
+  function setMode(m) {
+    if (m === S.mode) return;
+    const before = snapshot();
+    if (m === "cone") {
+      const out = S.points.filter((p) => !inside(p)).length;
+      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (dashed): move ${out > 1 ? "them" : "it"} inside.`);
+      if (tool === "rel") tool = "add";
+    } else {
+      // Keep the order: the light cones' links become drawn relations.
+      analyse();
+      S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
+    }
+    S.mode = m;
+    $("m-rel").classList.toggle("on", m === "rel");
+    $("m-cone").classList.toggle("on", m === "cone");
+    commit(before);
+    setTool(tool);
+  }
+  $("m-rel").onclick = () => setMode("rel");
+  $("m-cone").onclick = () => setMode("cone");
+  $("t-add").onclick = () => setTool("add");
+  $("t-rel").onclick = () => setTool("rel");
+  $("t-del").onclick = () => setTool("del");
+  function restore(text) {
+    S = JSON.parse(text);
+    selected = selected.filter((id) => S.points.some((p) => p.id === id));
+    $("m-rel").classList.toggle("on", S.mode === "rel");
+    $("m-cone").classList.toggle("on", S.mode === "cone");
+    if (S.mode === "cone" && tool === "rel") setTool("add");
+  }
+  $("undo").onclick = () => { if (!undo.length) return; redo.push(snapshot()); restore(undo.pop()); changed(); };
+  $("redo").onclick = () => { if (!redo.length) return; undo.push(snapshot()); restore(redo.pop()); changed(); };
+  $("clear").onclick = () => { const before = snapshot(); S = { mode: S.mode, points: [], edges: [], next: 0 }; selected = []; commit(before); };
+  for (const id of ["s-all", "s-chain", "s-layers", "s-cones", "s-labels"]) $(id).onchange = render;
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("code").value); $("copied").textContent = "copied"; }
+    catch (e) { $("code").select(); document.execCommand("copy"); $("copied").textContent = "copied"; }
+    setTimeout(() => { $("copied").textContent = ""; }, 1500);
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); $("redo").click(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === "a") setTool("add");
+    else if (k === "r") setTool("rel");
+    else if (k === "d") setTool("del");
+    else if (k === "escape") { selected = []; render(); }
+    else if ((k === "delete" || k === "backspace") && selected.length) {
+      const before = snapshot();
+      for (const id of [...selected]) removePoint(id);
+      commit(before);
+    }
+  });
+  window.addEventListener("resize", render);
+
+  // ---- loading sets --------------------------------------------------------------------------
+  // A relation given as a 0 / 1 matrix (any labelling): drawn as its links, in layers.
+  function loadMatrix(M, points) {
+    const n = M.length;
+    if (!M.every((r) => Array.isArray(r) && r.length === n)) throw new Error("a square matrix: n rows of n entries");
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const v = Number(M[i][j]);
+      if (v !== 0 && v !== 1) throw new Error(`entries are 0 or 1 (row ${i}, column ${j}: ${M[i][j]})`);
+      if (i === j && v) M[i][j] = 0;  // the strict relation
+    }
+    const next = { mode: points ? "cone" : "rel", points: [], edges: [], next: n };
+    if (points) {
+      points.forEach(([t, x], i) => next.points.push({ id: i, x, t }));
+    } else {
+      // Ranks by a topological sort (refusing a cycle), then layers across.
+      const indeg = new Array(n).fill(0);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) indeg[j]++;
+      const rank = new Array(n).fill(0), free = [];
+      for (let i = 0; i < n; i++) if (!indeg[i]) free.push(i);
+      let seen = 0;
+      while (free.length) {
+        const v = free.shift(); seen++;
+        for (let j = 0; j < n; j++) if (+M[v][j]) { rank[j] = Math.max(rank[j], rank[v] + 1); if (--indeg[j] === 0) free.push(j); }
+      }
+      if (seen < n) throw new Error("the relation has a cycle: it is not an order");
+      const top = Math.max(0, ...rank), byRank = {};
+      for (let i = 0; i < n; i++) (byRank[rank[i]] = byRank[rank[i]] || []).push(i);
+      for (let i = 0; i < n; i++) {
+        const row = byRank[rank[i]], k = row.indexOf(i), w = row.length;
+        next.points.push({ id: i, x: w === 1 ? 0 : -0.45 + 0.9 * k / (w - 1), t: top ? 0.05 + 0.9 * rank[i] / top : 0.5 });
+      }
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) next.edges.push([i, j]);
+    }
+    const before = snapshot();
+    S = next; selected = [];
+    $("m-rel").classList.toggle("on", S.mode === "rel");
+    $("m-cone").classList.toggle("on", S.mode === "cone");
+    if (S.mode === "cone" && tool === "rel") tool = "add";
+    for (const [k, id] of [["add", "t-add"], ["rel", "t-rel"], ["del", "t-del"]]) $(id).classList.toggle("on", k === tool);
+    commit(before);
+    // Drawn relations: keep only the links (the closure is the same, the picture cleaner).
+    if (S.mode === "rel") {
+      S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
+      changed();
+    }
+  }
+  $("import").onclick = () => {
+    const text = $("importbox").value.trim();
+    if (!text) return;
+    try {
+      const M = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]"));
+      if (!Array.isArray(M)) throw new Error("a nested list");
+      loadMatrix(M, null);
+    } catch (e) { toast("Could not load: " + e.message); }
+  };
+
+  function preset(name) {
+    const n = 5, M = (k) => Array.from({ length: k }, () => new Array(k).fill(0));
+    if (name === "chain") { const m = M(n); for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m[i][j] = 1; loadMatrix(m); }
+    if (name === "antichain") loadMatrix(M(n));
+    if (name === "diamond") { const m = M(4); m[0][1] = m[0][2] = m[0][3] = m[1][3] = m[2][3] = 1; loadMatrix(m); }
+    if (name === "crown") { const m = M(6); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) m[i][3 + j] = 1; loadMatrix(m); }
+    if (name === "sprinkle") {
+      // 30 points uniform in the diamond (rejection from the square), a fixed seed.
+      let s = 12345;
+      const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+      const pts = [];
+      while (pts.length < 30) { const t = rnd(), x = rnd() - 0.5; if (Math.abs(x) < Math.min(t, 1 - t)) pts.push([t, x]); }
+      pts.sort((a, b) => a[0] - b[0]);
+      const m = M(30);
+      for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
+      loadMatrix(m, pts);
+    }
+  }
+  $("preset").onchange = (e) => { if (e.target.value) preset(e.target.value); e.target.value = ""; };
+
+  // ---- a session with Python (pc.draw) -------------------------------------------------------
+  async function post(body) {
+    const r = await fetch(SESSION.submit, { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify(Object.assign({ token: SESSION.token }, body)) });
+    if (!r.ok) throw new Error(await r.text());
+  }
+  if (SESSION) {
+    $("session").classList.add("live");
+    $("send").onclick = async () => {
+      const points = S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null;
+      if (points && S.points.some((p) => !inside(p))) { toast("Move every point inside the diamond first."); return; }
+      try {
+        await post({ action: "send", mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points });
+        document.body.innerHTML = "<p style='padding:2em'>Sent to Python. You can close this tab.</p>";
+      } catch (e) { toast("Python did not take it: " + e.message); }
+    };
+    $("cancel").onclick = async () => {
+      try { await post({ action: "cancel" }); } catch (e) { /* the session may be gone */ }
+      document.body.innerHTML = "<p style='padding:2em'>Cancelled. You can close this tab.</p>";
+    };
+  }
+
+  // ---- start ---------------------------------------------------------------------------------
+  let started = false;
+  if (SESSION && SESSION.initial) {
+    try { loadMatrix(SESSION.initial.matrix, SESSION.initial.points); started = true; } catch (e) { toast("Could not load the set: " + e.message); }
+    undo.length = 0;
+  } else {
+    try { const saved = localStorage.getItem(STORE); if (saved) { restore(saved); started = true; } } catch (e) { /* none */ }
+  }
+  if (!started) preset("diamond"), (undo.length = 0);
+  setTool(S.mode === "cone" ? "add" : tool);
+  changed();
+  window.__builder = { get state() { return S; }, get analysis() { return A; }, loadMatrix, setMode, setTool, code };
+})();
+</script>
+</body>
+</html>
