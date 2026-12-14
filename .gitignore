@@ -84,6 +84,7 @@ out/
 # benchmarks/: the scripts and the README are tracked; anything else there is local output.
 benchmarks/*
 !benchmarks/*.py
+!benchmarks/*.cpp
 !benchmarks/README.md
 .pycauset/
 *.pycauset
