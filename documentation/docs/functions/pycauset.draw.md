@@ -13,18 +13,18 @@ Draw a small causal set in the browser, and get it back as a `CausalSet`.
 
 Opens the causal set builder: a page where you place points and draw relations (or let the
 light cones of 2D Minkowski space decide them), with the Hasse diagram, the causal matrix,
-links, a longest chain, layers, pasts, futures and intervals, and the Python code of the
-set. "Send to Python" returns the set here; "Cancel" returns None. The same page is on the
+links, a longest chain, layers, pasts, futures and intervals, and the matrix to copy. "Send
+to Python" returns the set here; "Cancel" returns None. The same page is on the
 documentation site, without the Python session.
 
 ## Parameters
 
-* **c** (*CausalSet or None*): A set to start from (at most 500 elements): one with 2D coordinates is drawn at its points with the light cones, any other as its Hasse diagram in layers. None starts with the last set drawn in this browser (or an example).
+* **c** (*CausalSet or None*): A set to start from (at most 500 elements): one with 2D coordinates is drawn at its points with the light cones, any other as its Hasse diagram in layers; labels it has (`c.labels`) are kept. None starts with the last set drawn in this browser (or an example).
 * **open_browser** (*bool*): Open the page: in a browser tab, or inline in a Jupyter notebook. False only prints its address (to open it yourself, for example on another machine through a tunnel).
 
 ## Returns
 
-* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. None when cancelled.
+* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the page come back as `c.labels`. None when cancelled.
 
 ## Notes
 

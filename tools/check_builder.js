@@ -18,6 +18,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
   const runs = send ? [['desktop', { viewport: { width: 1280, height: 800 } }]]
                     : [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', devices['iPhone 13']]];
   for (const [name, opts] of runs) {
+    const phone = name === 'phone';
     const ctx = await browser.newContext(opts);
     const page = await ctx.newPage();
     const errors = [];
@@ -27,47 +28,108 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.waitForTimeout(200);
     const analysis = () => page.evaluate(() => {
       const A = window.__builder.analysis;
-      return { n: A.n, relations: A.relations, links: A.links.length, chain: A.chain.length,
-               C: A.C.map((r) => Array.from(r).join('')).join('/') };
+      return { n: A.n, relations: A.relations, links: A.links.length, chain: A.chain.length, natural: A.natural,
+               C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name };
     });
-    // Draw: three points, 0 < 1 < 2 by two drags.
-    await page.click('#clear');
     const box = await page.locator('#canvas').boundingBox();
     const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+    const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
+    // A drag from p to q: the right button on a desktop (any tool), Relate on a phone.
+    // A click in the panels (below the drawing on a phone), then back to the top.
+    const click = async (sel) => { await page.click(sel); await page.evaluate(() => window.scrollTo(0, 0)); };
+    const relate = async (p, q) => {
+      await page.mouse.move(...p); await page.mouse.down(phone ? {} : { button: 'right' });
+      await page.mouse.move(...q, { steps: 6 }); await page.mouse.up(phone ? {} : { button: 'right' });
+    };
+
+    // Draw four points, then 0 < 1 < 2 and 0 < 3.
+    await page.click('#clear');
     const pts = [at(0.5, 0.8), at(0.4, 0.5), at(0.6, 0.25), at(0.75, 0.5)];
-    for (const [x, y] of pts) { if (name === 'phone') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); }
-    await page.click('#t-rel');
-    for (const [p, q] of [[0, 1], [1, 2], [0, 3]]) {
-      await page.mouse.move(...pts[p]); await page.mouse.down(); await page.mouse.move(...pts[q], { steps: 6 }); await page.mouse.up();
-    }
+    for (const p of pts) await tap(p);
+    if (phone) await page.click('#t-rel');
+    for (const [p, q] of [[0, 1], [1, 2], [0, 3]]) await relate(pts[p], pts[q]);
     let a = await analysis();
     check(a.n === 4 && a.relations === 4 && a.links === 3 && a.chain === 3, `${name}: drawn set ${JSON.stringify(a)}`);
+    check(JSON.stringify(a.names) === '[0,1,3,2]', `${name}: natural labels ${a.names}`);
     // A cycle is refused.
-    await page.mouse.move(...pts[2]); await page.mouse.down(); await page.mouse.move(...pts[0], { steps: 6 }); await page.mouse.up();
+    await relate(pts[2], pts[0]);
     check((await analysis()).relations === 4, `${name}: a cycle was accepted`);
     // Undo the last relation, redo it.
     await page.click('#undo');
     check((await analysis()).relations === 3, `${name}: undo`);
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
-    // The code names the matrix.
-    const code = await page.inputValue('#code');
-    check(code.includes('pc.causal_matrix([') && code.includes('c = pc.causet(C)'), `${name}: code`);
+    // What Copy copies: the matrix alone.
+    const text = await page.textContent('#code');
+    check(text === '[[0, 1, 1, 1],\n [0, 0, 0, 1],\n [0, 0, 0, 0],\n [0, 0, 0, 0]]', `${name}: matrix text ${JSON.stringify(text)}`);
+    if (phone) await page.click('#t-add');
+
     if (send) {
+      // Keep the labels and move point 3 (label 2) to the top: it keeps label 2.
+      await click('#o-keep');
+      await page.mouse.move(...pts[3]); await page.mouse.down(); await page.mouse.move(...at(0.75, 0.15), { steps: 6 }); await page.mouse.up();
+      a = await analysis();
+      check(JSON.stringify(a.names) === '[0,1,3,2]', `send: kept labels ${a.names}`);
       await page.click('#send');
       await page.waitForTimeout(300);
       check((await page.textContent('body')).includes('Sent to Python'), 'send');
     } else {
+      // Double-click (double-tap) a point deletes it.
+      if (phone) { await page.touchscreen.tap(...pts[3]); await page.touchscreen.tap(...pts[3]); }
+      else await page.mouse.dblclick(...pts[3]);
+      a = await analysis();
+      check(a.n === 3 && a.relations === 3, `${name}: double-click delete ${JSON.stringify(a)}`);
+      await page.click('#undo');
+      check((await analysis()).n === 4, `${name}: undo the delete`);
+      // Moving a point relabels it; with "keep labels" it keeps its label.
+      const move = async (p, q) => { await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(...q, { steps: 6 }); await page.mouse.up(); };
+      await move(pts[3], at(0.75, 0.15));
+      check(JSON.stringify((await analysis()).names) === '[0,1,2,3]', `${name}: moved, relabelled`);
+      await move(at(0.75, 0.15), pts[3]);
+      await click('#o-keep');
+      await move(pts[3], at(0.75, 0.15));
+      check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: moved, labels kept`);
+      // A kept labelling that is not natural: a new point (label 4) below 0, related to it.
+      const low = at(0.3, 0.88);
+      await tap(low);
+      if (phone) await page.click('#t-rel');
+      await relate(low, pts[0]);
+      a = await analysis();
+      check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
+      check(await page.isVisible('#labelnote'), `${name}: the note on natural labelling`);
+      check((await page.textContent('#code')).startsWith('[[0, 1, 1, 1, 0],'), `${name}: matrix in kept labels`);
+      await click('#renumber');
+      a = await analysis();
+      check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
+      if (phone) await page.click('#t-add');
+      await click('#o-keep');
+      // The grid, and points snapped to it.
+      await click('#o-grid');
+      await click('#o-snap');
+      await tap(at(0.23, 0.31));
+      const p = await page.evaluate(() => window.__builder.state.points.slice(-1)[0]);
+      const onGrid = (v) => Math.abs(v / 0.05 - Math.round(v / 0.05)) < 1e-6;
+      check(onGrid(p.x) && onGrid(p.t), `${name}: snapped ${JSON.stringify(p)}`);
+      if (shots) await page.screenshot({ path: path.join(shots, `builder-${name}-drawn.png`), fullPage: phone });
+      await click('#o-snap');
+      await click('#o-grid');
       // Light cones: the sprinkle example.
-      await page.selectOption('#preset', 'sprinkle');
+      await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
       a = await analysis();
       check(a.n === 30 && a.relations === 197 && a.links === 58 && a.chain === 7, `${name}: sprinkle ${JSON.stringify(a)}`);
-      // A matrix in another labelling.
+      if (shots) {
+        await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
+        await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
+      }
+      // A matrix in another labelling, and relation pairs.
       await page.fill('#importbox', '[[0,0,1],[1,0,1],[0,0,0]]');
-      await page.click('#import');
+      await click('#import');
       a = await analysis();
       check(a.C === '011/001/000', `${name}: import ${JSON.stringify(a)}`);
-      if (shots) await page.screenshot({ path: path.join(shots, `builder-${name}.png`), fullPage: name === 'phone' });
+      await page.fill('#importbox', '[(0, 1), (1, 2), (0, 3)]');
+      await click('#import');
+      a = await analysis();
+      check(a.n === 4 && a.relations === 4 && a.links === 3, `${name}: pairs ${JSON.stringify(a)}`);
     }
     check(errors.length === 0, `${name}: page errors ${errors}`);
     await ctx.close();

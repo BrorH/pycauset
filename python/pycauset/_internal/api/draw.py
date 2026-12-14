@@ -41,17 +41,20 @@ def _initial(c) -> dict | None:
     points = None
     if c._embedded and c.spacetime.dimension() == 2:
         points = np.asarray(c.coordinates()).tolist()
-    return {"matrix": matrix, "points": points}
+    labels = None if c._labels is None else [int(v) for v in c._labels]
+    return {"matrix": matrix, "points": points, "labels": labels}
 
 
 def _build(payload: dict):
     """The CausalSet the page sent: points in the 2D diamond (light-cone mode), or a causal
-    matrix in natural labelling (drawn relations), checked as an order."""
+    matrix in natural labelling (drawn relations), checked as an order; with the page's labels
+    when they were kept ("labels": the label of each element, in that order)."""
     import pycauset as pc
 
-    from ...causet import CausalSet
+    from ...causet import CausalSet, _labels_array
     from ...spacetime import MinkowskiDiamond
 
+    labels = payload.get("labels")
     if payload.get("mode") == "cone":
         pts = np.asarray(payload.get("points"), dtype=float)
         if pts.ndim != 2 or pts.shape[1] != 2 or not len(pts):
@@ -61,14 +64,20 @@ def _build(payload: dict):
         st = MinkowskiDiamond(2)
         if not np.isfinite(pts).all() or not st._inside(pts).all():
             raise ValueError("every point must lie inside the diamond")
-        pts = np.ascontiguousarray(pts[np.argsort(pts[:, 0], kind="stable")])
-        return CausalSet._from_points(st, native._EmbeddedPoints(st._native_spacetime(), pts), None)
+        order = np.argsort(pts[:, 0], kind="stable")
+        pts = np.ascontiguousarray(pts[order])
+        c = CausalSet._from_points(st, native._EmbeddedPoints(st._native_spacetime(), pts), None)
+        if labels is not None:
+            kept = _labels_array(labels, len(pts), "draw")[order]
+            kept.flags.writeable = False
+            c._labels = kept
+        return c
     matrix = payload.get("matrix")
     if not isinstance(matrix, list) or len(matrix) > MAX_ELEMENTS:
         raise ValueError(f"the matrix must be a list of at most {MAX_ELEMENTS} rows")
     if not matrix:
         raise ValueError("the set is empty: add a point first")
-    return pc.causet(matrix)
+    return pc.causet(matrix, labels=labels)
 
 
 class _Session:
@@ -167,15 +176,16 @@ def draw(c: Any = None, *, open_browser: bool = True) -> Any:
 
     Opens the causal set builder: a page where you place points and draw relations (or let the
     light cones of 2D Minkowski space decide them), with the Hasse diagram, the causal matrix,
-    links, a longest chain, layers, pasts, futures and intervals, and the Python code of the
-    set. "Send to Python" returns the set here; "Cancel" returns None. The same page is on the
+    links, a longest chain, layers, pasts, futures and intervals, and the matrix to copy. "Send
+    to Python" returns the set here; "Cancel" returns None. The same page is on the
     documentation site, without the Python session.
 
     Parameters
     ----------
     c : CausalSet or None
         A set to start from (at most 500 elements): one with 2D coordinates is drawn at its
-        points with the light cones, any other as its Hasse diagram in layers. None starts with
+        points with the light cones, any other as its Hasse diagram in layers; labels it has
+        (`c.labels`) are kept. None starts with
         the last set drawn in this browser (or an example).
     open_browser : bool
         Open the page: in a browser tab, or inline in a Jupyter notebook. False only prints its
@@ -186,7 +196,8 @@ def draw(c: Any = None, *, open_browser: bool = True) -> Any:
     CausalSet or None
         The set sent from the page: drawn relations give a set built from its causal matrix
         (natural labelling: the page numbers the elements upwards), light cones a set of stored
-        points in `MinkowskiDiamond(2)`, the order computed by the engine. None when cancelled.
+        points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the
+        page come back as `c.labels`. None when cancelled.
 
     Notes
     -----

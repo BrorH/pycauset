@@ -63,6 +63,34 @@ def test_light_cone_points_come_back_as_a_set_of_points():
             assert bool(c.C[i, j]) == st.is_causal(pts[i], pts[j])
 
 
+def test_kept_labels_come_back_with_the_set():
+    s, t, out = _start()
+    M = [[0, 1, 1], [0, 0, 0], [0, 0, 0]]
+    assert _post(s, {"action": "send", "mode": "rel", "matrix": M, "labels": [2, 0, 1]})[0] == 200
+    t.join(10)
+    c = out["result"]
+    assert list(c.labels) == [2, 0, 1]
+    np.testing.assert_array_equal(pc.to_numpy(c.C).astype(int), M)
+    # Points: the page sends them in time order; the labels follow the points.
+    s, t, out = _start()
+    pts = [[0.2, 0.0], [0.6, 0.1], [0.5, -0.2]]
+    assert _post(s, {"action": "send", "mode": "cone", "points": pts, "labels": [0, 1, 2]})[0] == 200
+    t.join(10)
+    c = out["result"]
+    np.testing.assert_array_equal(np.asarray(c.coordinates()), [pts[0], pts[2], pts[1]])
+    assert list(c.labels) == [0, 2, 1]
+    # A set with labels starts the page with them.
+    s, t, out = _start(c)
+    assert _session_of(s)["initial"]["labels"] == [0, 2, 1]
+    _post(s, {"action": "cancel"})
+    t.join(10)
+    s, t, out = _start()
+    code, msg = _post(s, {"action": "send", "mode": "rel", "matrix": M, "labels": [0, 0, 1]})
+    assert code == 400 and "distinct" in msg
+    _post(s, {"action": "cancel"})
+    t.join(10)
+
+
 def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
     s, t, out = _start()
     assert _post(s, {"action": "cancel"}, token="nope")[0] == 403
@@ -131,3 +159,4 @@ def test_a_set_drawn_in_the_browser_reaches_python():
     assert r.returncode == 0, r.stdout + r.stderr
     c = out["result"]
     assert c.n == 4 and int(pc.sum(c.C)) == 4 and len(c.longest_chain()) == 3
+    assert list(c.labels) == [0, 1, 3, 2]  # kept while a point moved past another
