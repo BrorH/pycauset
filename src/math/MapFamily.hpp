@@ -16,6 +16,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -64,26 +65,71 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
     }
     const values::Reader<C> reader(a);
     // Row i's columns [j0, j1) of the stored part; `read` the row's values when given (a tile read).
-    auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr) {
+    // f of the operand's structural zero, for the columns its pattern does not store (a dense
+    // result of a triangle or a diagonal: T + 1, D + 1).
+    std::optional<Out> fz;
+    if constexpr (!std::is_same_v<Out, float16_t> && !std::is_same_v<Out, complex_half>)
+        if (reader.patterned()) fz = static_cast<Out>(f(reader.zero()));
+    // Plain bits: f(0) and f(1), selected per element (RawRows.hpp's select_by_bytes).
+    constexpr bool kSelect = !std::is_same_v<Out, float16_t> && !std::is_same_v<Out, complex_half>;
+    Out f01[2] = {};
+    if constexpr (kSelect)
+        if (reader.reads_bits()) f01[0] = static_cast<Out>(f(C(0))), f01[1] = static_cast<Out>(f(C(1)));
+    auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr, const bool* bits = nullptr) {
+        // A local copy: an int8 / uint8 store may alias anything, so through the reference every
+        // store would reload the functor's fields and the loop would not vectorize.
+        const F g = f;
         const auto cols = pattern::stored_columns(st, opts.has_diagonal, i, n);
         j0 = std::max(j0, cols.j0), j1 = std::min(j1, cols.j1);
         if (j0 >= j1) return;
-        const C* __restrict x = read ? read + j0 : reader.segment(i, j0, j1, buf);
+        if (fz) {
+            const auto src = reader.columns(i);
+            Out* base = out_row<Out>(*out, i) - cols.j0;  // base[j] is (i, j)
+            const uint64_t s0 = std::clamp(src.j0, j0, j1), s1 = std::clamp(src.j1, s0, j1);
+            std::fill(base + j0, base + s0, *fz);
+            std::fill(base + s1, base + j1, *fz);
+            j0 = s0, j1 = s1;
+            if (j0 >= j1) return;
+        }
         Out* __restrict o = out_row<Out>(*out, i) + (j0 - cols.j0);
+        if constexpr (kSelect) {
+            if (bits) {
+                select_by_bytes(bits + j0, j1 - j0, f01[0], f01[1], o);
+                return;
+            }
+        }
+        if constexpr (std::is_floating_point_v<C> && !std::is_same_v<Out, float16_t>) {
+            // A real factor view applied in this loop (the value logical_span gives).
+            if (const C* __restrict y = read ? nullptr : reader.scaled_row(i, j0)) {
+                const double k = reader.scale();
+                for (uint64_t q = 0, len = j1 - j0; q < len; ++q) o[q] = static_cast<Out>(g(static_cast<C>(static_cast<double>(y[q]) * k)));
+                return;
+            }
+        }
+        const C* __restrict x = read ? read + j0 : reader.segment(i, j0, j1, buf);
         if constexpr (std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>) {
-            // Half precision: computed in single precision a chunk at a time, then narrowed in bulk
-            // (F16C; one at a time the conversion was a third of a float16 exp).
+            // Half precision: computed a chunk at a time, then narrowed in bulk (F16C; one at a
+            // time the conversion was a third of a float16 exp). A double precision result is
+            // narrowed to single rounding to odd first, so the half is rounded once (float16_t's
+            // own rule).
             using R = decltype(f(C{}));
-            constexpr uint64_t kChunk = 512;
+            constexpr bool wide = std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>;
+            constexpr uint64_t kChunk = 512, per = values::is_complex_v<R> ? 2 : 1;
             R tmp[kChunk];
+            float narrow[wide ? per * kChunk : 1];
             for (uint64_t k0 = j0; k0 < j1; k0 += kChunk) {
                 const uint64_t len = std::min(kChunk, j1 - k0);
-                for (uint64_t k = 0; k < len; ++k) tmp[k] = f(x[k0 - j0 + k]);
-                constexpr uint64_t per = sizeof(R) / sizeof(float);
-                cpu_detail::floats_to_halves(reinterpret_cast<const float*>(tmp), reinterpret_cast<uint16_t*>(o + (k0 - j0)), per * len);
+                for (uint64_t k = 0; k < len; ++k) tmp[k] = g(x[k0 - j0 + k]);
+                const float* fl = reinterpret_cast<const float*>(tmp);
+                if constexpr (wide) {
+                    const double* d = reinterpret_cast<const double*>(tmp);
+                    for (uint64_t k = 0; k < per * len; ++k) narrow[k] = detail::double_to_float_round_odd(d[k]);
+                    fl = narrow;
+                }
+                cpu_detail::floats_to_halves(fl, reinterpret_cast<uint16_t*>(o + (k0 - j0)), per * len);
             }
         } else {
-            for (uint64_t k = 0, len = j1 - j0; k < len; ++k) o[k] = static_cast<Out>(f(x[k]));
+            for (uint64_t k = 0, len = j1 - j0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
         }
     };
     if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
@@ -94,9 +140,29 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             row(t / spans, j0, std::min(n, j0 + span), buf.get());
         });
     } else {
-        const uint64_t tile = std::clamp<uint64_t>(rows / 64, 1, 32);
+        // Tiles of rows: up to 32, at least 64 tiles where there are rows for them, at least 4K
+        // stored values each (a diagonal result stores one per row: D / 3 in 1024 tiles of 4
+        // values was 2x). A row-read block (bits, closures, transposed classes) holds at most
+        // about 128 KB, so it stays in cache (a 32-row block of n = 4096 doubles was 1 MB per
+        // thread, and C + 1 ran at 0.6x).
+        constexpr uint64_t kWidth = std::max(sizeof(C), sizeof(Out));
+        const uint64_t per_row = st == Structure::DIAGONAL ? 1 : std::max<uint64_t>(n, 1);
+        uint64_t tile = std::clamp<uint64_t>(rows / 64, 1, 32);
+        if (reader.reads_rows() || reader.reads_bits())
+            tile = std::clamp<uint64_t>((uint64_t{1} << 17) / (kWidth * per_row), 1, tile);
+        tile = std::max<uint64_t>(tile, (uint64_t{1} << 12) / per_row);
         ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
             const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
+            if (kSelect && reader.reads_bits()) {
+                const core::PoolScratch<bool> block((i1 - i0) * n);
+                reader.bit_rows(i0, i1, block.get());
+                if (st == Structure::DENSE) {  // whole rows, a bit's empty part its 0: one select
+                    if constexpr (kSelect) select_by_bytes(block.get(), (i1 - i0) * n, f01[0], f01[1], out_row<Out>(*out, i0));
+                    return;
+                }
+                for (uint64_t i = i0; i < i1; ++i) row(i, 0, n, nullptr, nullptr, block.get() + (i - i0) * n);
+                return;
+            }
             if (reader.reads_rows()) {
                 const core::PoolScratch<C> block((i1 - i0) * n);
                 reader.rows(i0, i1, block.get());
@@ -107,16 +173,32 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             for (uint64_t i = i0; i < i1; ++i) row(i, 0, n, buf.get());
         });
     }
+    // The result class's structural part of its diagonal: an antisymmetric diagonal is 0, a
+    // Hermitian one real, a skew-Hermitian one imaginary, whatever f gives there (x / 2 of
+    // -inf + 0i is -inf + nan i in complex arithmetic; x * inf of a stored 0 is nan).
+    if (st == Structure::ANTISYMMETRIC || st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) {
+        for (uint64_t i = 0; i < rows; ++i) {
+            Out& d = out_row<Out>(*out, i)[0];
+            if (st == Structure::ANTISYMMETRIC) d = Out(0);
+            if constexpr (!std::is_arithmetic_v<Out> && !std::is_same_v<Out, float16_t>) {
+                if (st == Structure::HERMITIAN) d = Out(std::complex<double>(d.real(), 0.0));
+                if (st == Structure::SKEW_HERMITIAN) d = Out(std::complex<double>(0.0, d.imag()));
+            }
+        }
+    }
     return out;
 }
 
-// The storage types a result computed as R may be stored in: R itself, half precision for
-// float32 / complex64 (computed in single precision, as NumPy computes float16), and any integer
+// The storage types a result computed as R may be stored in: R itself, half precision for a
+// floating R (NumPy computes float16 in single precision; a scalar op in double, whose product
+// with an unrounded factor is the view's value), and any integer
 // dtype for an integer R (the storage tier: uint8 results computed in int16; the callers' value
 // bounds make every value fit).
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
+template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
 template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
+template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
 template <typename R>
     requires(std::is_integral_v<R>)
 struct stored_as<R> {
@@ -141,6 +223,15 @@ std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, DataType r
         using R = decltype(f(C{}));
         return run_stored<C>(a, st, result, f, static_cast<typename stored_as<R>::types*>(nullptr));
     }
+}
+
+// f(a) as a dense matrix stored in its logical orientation (a conversion's result, which a
+// LAPACK call reads as stored).
+template <typename F>
+std::unique_ptr<MatrixBase> dense(const MatrixBase& a, DataType compute, DataType result, const F& f, const char* trace) {
+    auto out = visit_dtype(compute, [&](auto ct) { return run_in<typename decltype(ct)::type>(a, Structure::DENSE, result, f); });
+    debug_trace::set_last(trace);
+    return out;
 }
 
 // The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the

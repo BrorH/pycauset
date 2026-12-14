@@ -48,11 +48,17 @@ what the class guarantees.
 storage another object (or a loaded snapshot file) shares gives the writer its own copy
 (`ensure_unique`). A write never shows through to another object, unlike NumPy's views.
 
+**One promotion table:** `core/PromotionResolver` decides every result dtype (`resolve`,
+`resolve_scalar`, `resolve_power`, `resolve_float`) and the dtype a loop computes in
+(`compute_dtype_for`); operations do not pick dtypes themselves (value bounds may only widen an
+integer result).
+
 **One definition of view semantics:** `include/pycauset/math/ViewValue.hpp` (how scale,
 transposition and conjugation combine with a stored element). Every reader uses it;
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
 its compute type a row segment at a time (the storage itself where it already is that segment);
-the map family (`src/math/MapFamily.hpp`, element-wise math and powers) runs on it, and the
+the map family (`src/math/MapFamily.hpp`: element-wise math, powers, every `A op s` and the
+conversions a scalar op makes) runs on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` reads whole blocks of a view
 into a typed buffer. Underneath, `math/RawRows.hpp`
 copies rows of stored values out of dense (windows, transposes), triangular,

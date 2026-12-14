@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/core/Types.hpp"
 
 #include <cstdint>
@@ -26,6 +27,35 @@ struct Decision {
     DataType chosen_float_dtype{DataType::UNKNOWN};
 };
 
+// The one promotion table: the result dtype of `a op b` for two operands (NumPy's, with
+// PyCauset's within-float underpromotion). Every operation's result dtype comes from the
+// functions below; an operation may narrow its choice further only by value bounds
+// (ValueBounds.hpp: an integer result widened as far as its exact range needs, never wrapping).
 Decision resolve(BinaryOp op, DataType a, DataType b);
+
+// The result dtype of `a op s`, the scalar an operand of the table: a NumPy scalar (strong) of its
+// own dtype, a Python one (weak) of the matrix's kind (NEP 50).
+DataType resolve_scalar(ScalarOpKind op, DataType a, const ScalarArg& s);
+
+// a ** s and s ** a: the product's dtype (NumPy has no bool power loop: bool counts in int8).
+DataType resolve_power(DataType a, const ScalarArg& s);
+
+// A math function's (exp, sin, sqrt, ...) float result for an operand of dtype d: NumPy's
+// (bool, int8, uint8: float16; int16, uint16: float32; wider integers float64); floats and
+// complex keep their dtype.
+DataType resolve_float(DataType d);
+
+// The dtype a loop producing `result` from an operand of dtype `operand` runs in (TIERS.md: the
+// compute types; the reader converts every operand into it):
+//   - a storage-tier integer result in its compute dtype (uint8 in int16, uint16 in int32,
+//     uint32 in int64; uint64 in itself), and from a float or complex operand uint8 / uint16
+//     through int32, as NumPy on x86;
+//   - half precision: + - * / of half values (Arithmetic) in single precision, whose one
+//     rounding to half is then the correctly rounded result (single holds 2 x 11 + 2 bits);
+//     with an operand of more precision (Mixed: an unrounded factor, a float32 scalar) in double,
+//     rounded once to half; math functions in single precision, as NumPy computes float16; a
+//     conversion in single precision from a half or single operand, else in double.
+enum class Compute { Arithmetic, Mixed, Math, Convert };
+DataType compute_dtype_for(DataType result, DataType operand, Compute kind);
 
 } // namespace pycauset::promotion

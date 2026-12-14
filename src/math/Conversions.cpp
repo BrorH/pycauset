@@ -656,52 +656,6 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             !(dt == DataType::COMPLEX_FLOAT16 && hin == DataType::COMPLEX_FLOAT64) && is_plain(a))
             return convert(*convert(a, compute_dtype(dt), keep), dt, keep);
     }
-    if (dt == DataType::FLOAT16) {
-        auto wide = run_exact(a, DataType::FLOAT64, ScalarOpKind::Mul, ScalarArg::from_int64(1), false);
-        const double* src = static_cast<const DenseMatrix<double>&>(*wide).data();
-        auto out = std::make_unique<DenseMatrix<pycauset::float16_t>>(rows, cols, std::string());
-        pycauset::float16_t* dst = out->data();
-        // Flat 16K-element blocks (rows in parallel ran a vector, one row, on one thread).
-        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) dst[k] = pycauset::float16_t(src[k]);
-        });
-        return out;
-    }
-    if (dt == DataType::COMPLEX_FLOAT16) {
-        // A plain dense complex64 / complex128 source (the usual one: a complex32 operation
-        // computes in complex64) converts straight into complex_half, without the complex128
-        // copy; anything else through the exact complex128 conversion, then one rounding.
-        auto direct = [&](auto tag) -> std::unique_ptr<MatrixBase> {
-            using C = typename decltype(tag)::type;
-            const auto* d = dynamic_cast<const DenseMatrix<C>*>(&a);
-            if (!d || !is_plain(a) || a.is_subview() || a.cols() != a.base_cols()) return nullptr;
-            const C* src = d->data();
-            std::unique_ptr<DenseMatrix<complex_half>> out;
-            {
-                UninitializedStorage u;  // every element is written below
-                out = std::make_unique<DenseMatrix<complex_half>>(rows, cols, std::string());
-            }
-            complex_half* dst = out->data();
-            ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-                for (size_t k = k0; k < k1; ++k) dst[k] = complex_half(src[k]);
-            });
-            return out;
-        };
-        if (auto r = direct(type_tag<std::complex<float>>{})) return r;
-        if (auto r = direct(type_tag<std::complex<double>>{})) return r;
-        auto wide = run_exact(a, DataType::COMPLEX_FLOAT64, ScalarOpKind::Mul, ScalarArg::from_int64(1), false);
-        const std::complex<double>* src = static_cast<const DenseMatrix<std::complex<double>>&>(*wide).data();
-        std::unique_ptr<DenseMatrix<complex_half>> out;
-        {
-            UninitializedStorage u;
-            out = std::make_unique<DenseMatrix<complex_half>>(rows, cols, std::string());
-        }
-        complex_half* dst = out->data();
-        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) dst[k] = complex_half(src[k]);
-        });
-        return out;
-    }
     const DataType in = a.get_data_type();
     // Unsigned integers are storage-tier dtypes (review/features/TIERS.md): the typed conversions
     // that keep a structure exist only between each and its compute dtype (uint8 <-> int16,

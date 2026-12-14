@@ -20,6 +20,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "MapFamily.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
@@ -214,17 +215,6 @@ std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
     throw std::logic_error(std::string("unary_math: no map for ") + math_fn_name(f));
 }
 
-// NumPy's float result dtype for an integer or bool operand (bool, int8, uint8: float16; int16,
-// uint16: float32; wider: float64); a float or complex dtype is its own.
-DataType float_result_dtype(DataType d) {
-    switch (d) {
-        case DataType::BIT: case DataType::INT8: case DataType::UINT8: return DataType::FLOAT16;
-        case DataType::INT16: case DataType::UINT16: return DataType::FLOAT32;
-        case DataType::INT32: case DataType::INT64: case DataType::UINT32: case DataType::UINT64: return DataType::FLOAT64;
-        default: return d;
-    }
-}
-
 DataType real_of_complex(DataType d) {
     return d == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16 : d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
 }
@@ -238,7 +228,7 @@ DataType real_of_complex(DataType d) {
 
 // f(a) in the result's compute dtype (float16 in float32, as NumPy).
 std::unique_ptr<MatrixBase> float_map(const MatrixBase& a, MathFn f, DataType result) {
-    return with_math(f, [&](auto fn) { return map::unary(a, algebra_of(f), compute_dtype(result), result, fn, "map.float"); });
+    return with_math(f, [&](auto fn) { return map::unary(a, algebra_of(f), promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math), result, fn, "map.float"); });
 }
 
 // abs and sign of integers; floor, ceil, trunc of integers and bool are their values.
@@ -250,7 +240,7 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
     }
     if (f == MathFn::Sign) {
         if (d == DataType::BIT) no_loop(f, d);
-        return map::unary(a, algebra_of(f), compute_dtype(d), d, Math<MathFn::Sign>{}, "map.int");
+        return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Arithmetic), d, Math<MathFn::Sign>{}, "map.int");
     }
     // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps).
     const auto r = int_range(a);
@@ -259,7 +249,7 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
     const auto dt = bounded_int_dtype(IntRange{0, hi}, d);
     if (!dt) throw std::overflow_error("absolute: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
     // (uint64 holds |int64|: the operand read modulo 2^64, a "negative" one is 0 - it.)
-    const DataType c = *dt == DataType::UINT64 ? DataType::UINT64 : compute_dtype(*dt);
+    const DataType c = promotion::compute_dtype_for(*dt, d, promotion::Compute::Arithmetic);
     return map::unary(a, algebra_of(f), c, *dt, Math<MathFn::Abs>{}, "map.int");
 }
 
@@ -485,7 +475,7 @@ std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, b
     }
     const auto dt = bounded_int_dtype(r, floor);
     if (!dt) throw std::overflow_error("power: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    const DataType c = *dt == DataType::UINT64 ? DataType::UINT64 : compute_dtype(*dt);
+    const DataType c = promotion::compute_dtype_for(*dt, a.get_data_type(), promotion::Compute::Arithmetic);
     const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
     if (reflected) return map::unary(a, alg, c, *dt, IntRPow{sbits}, "map.power.int");
     if (sbits == 2) return map::unary(a, alg, c, *dt, IntSquare{}, "map.power.int");
@@ -494,7 +484,7 @@ std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, b
 
 // A float or complex result, in its compute dtype (float16 in float32, as NumPy).
 std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType result) {
-    const DataType c = compute_dtype(result);
+    const DataType c = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
     const bool cplx = is_complex_dtype(result);
     const std::complex<double> v0 = s.as_complex();
     const std::complex<double> v(held_as(v0.real(), result), held_as(v0.imag(), result));
@@ -528,19 +518,11 @@ std::optional<MathFn> math_fn_by_name(std::string_view name) {
 
 const char* math_fn_name(MathFn f) { return info(f).name; }
 
-DataType power_result_dtype(DataType a, const ScalarArg& s) {
-    // NumPy has no bool power loop: bool ** bool and bool ** a Python int are int8.
-    if (a == DataType::BIT && s.kind == ScalarArg::Kind::Int && (!s.strong || s.strong_dtype == DataType::BIT))
-        return DataType::INT8;
-    const DataType r = scalar_result_dtype(a, ScalarOpKind::Mul, s);
-    return r == DataType::BIT ? DataType::INT8 : r;
-}
-
 std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected) {
     const DataType d = a.get_data_type();
     if (s.beyond_64_bits && (d == DataType::BIT || is_int_dtype(d)))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
-    const DataType result = power_result_dtype(d, s);
+    const DataType result = promotion::resolve_power(d, s);
     if (result == DataType::BIT || is_int_dtype(result)) return int_power(a, s, reflected, result);
     return float_power(a, s, reflected, result);
 }
@@ -561,13 +543,13 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
         case MathFn::Abs: case MathFn::Sign: case MathFn::Floor: case MathFn::Ceil: case MathFn::Trunc:
             if (d == DataType::BIT || is_int_dtype(d)) return int_route(a, f);
             if (cplx && f == MathFn::Abs)
-                return map::unary(a, algebra_of(f), compute_dtype(d), real_of_complex(d), ComplexAbs{}, "map.complex_abs");
+                return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Math), real_of_complex(d), ComplexAbs{}, "map.complex_abs");
             if (cplx && f != MathFn::Sign) no_loop(f, d);
             return float_map(a, f, d);
         case MathFn::Cbrt:
             if (cplx) no_loop(f, d);
-            return float_map(a, f, float_result_dtype(d));
-        default: return float_map(a, f, float_result_dtype(d));
+            return float_map(a, f, promotion::resolve_float(d));
+        default: return float_map(a, f, promotion::resolve_float(d));
     }
 }
 

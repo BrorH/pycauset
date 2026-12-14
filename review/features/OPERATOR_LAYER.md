@@ -157,7 +157,9 @@ reader, the declarations and the map family before any existing operation moves.
 1. Reader and patterns (3.1, 3.2) with their own tests; no caller changes.
 2. Element-wise math (§5) on the map family: new API, nothing replaced.
 3. Unary operations onto map: negation, `A + s` / `A * s` / ... (ScalarOps.cpp's kernels; the O(1)
-   factor views stay rules), casts (`astype`, the Conversions kernels).
+   factor views stay rules), casts (`astype`, the Conversions kernels). Done for the scalar ops,
+   negation and the casts that went through them (ScalarKernels* deleted); Conversions' own
+   packed and closure copies remain.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise.
 5. Reductions onto reduce.
