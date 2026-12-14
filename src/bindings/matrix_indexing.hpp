@@ -56,6 +56,7 @@
 #include <string>
 
 #include "numpy_import.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 
 namespace pycauset_bindings::indexing {
@@ -827,6 +828,20 @@ inline void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::objec
     });
 }
 
+// M[i, j] = value for one element: a causal set's source matrix (write policy Order) checks the
+// write keeps it a strict partial order (order::edit_violation) and raises otherwise, changing
+// nothing; every other matrix, and a source already marked for validation, writes as it is.
+inline void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value) {
+    using Policy = ::PersistentObject::WritePolicy;
+    if (mat.write_policy() != Policy::Order || !mat.order_checked()) return element_set(mat, i, j, value);
+    const int truth = PyObject_IsTrue(value.ptr());
+    if (truth < 0) throw py::error_already_set();
+    const std::string why = pycauset::order::edit_violation(mat, i, j, truth != 0);
+    if (!why.empty()) throw std::invalid_argument(why);
+    const ::PersistentObject::CheckedWrite checked(mat);
+    element_set(mat, i, j, value);
+}
+
 // Slice / fancy-index assignment for structures without a bulk path (triangular, symmetric,
 // diagonal, complex16): element by element with NumPy semantics. Two index arrays pair up
 // (A[[0, 1], [2, 3]] = v sets (0,2) and (1,3)); otherwise rows x cols. The value is a scalar
@@ -1385,7 +1400,7 @@ inline void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, 
     }
     const ParsedIndex parsed = parse_matrix_subscript(key, mat.rows(), mat.cols());
     if (parsed.rows.is_scalar && parsed.cols.is_scalar) {
-        element_set(mat, parsed.rows.index, parsed.cols.index, value);
+        element_set_checked(mat, parsed.rows.index, parsed.cols.index, value);
         return;
     }
     fold_value_view_for_write(mat);

@@ -228,13 +228,23 @@ class MatrixBase:
     def _io_prefetch(self) -> None:
         ...
 
+    def _order_view(self) -> MatrixBase:
+        """
+        Internal: the same matrix as the source of a causal set made from it (a valid order): element writes are checked to keep it an order, other writes mark it for validation. Storage shared.
+"""
+
     def _read_only_view(self) -> MatrixBase:
         """
-        Internal: the same matrix as a read-only object (a causal set's), storage shared.
+        Internal: the same matrix as a read-only object (a sprinkled set's), storage shared.
 """
 
     def _restore_conjugated(self) -> None:
         ...
+
+    def _set_order_checked(self, checked: builtins.bool=True) -> None:
+        """
+        Internal: the set validated its order (or a copy carries that it has not).
+"""
 
     def _slogdet(self) -> tuple:
         ...
@@ -334,6 +344,12 @@ class MatrixBase:
         ...
 
     @property
+    def _order_checked(self) -> builtins.bool:
+        """
+        Internal: every write since the set last validated its order kept it an order.
+"""
+
+    @property
     def _pending(self) -> builtins.bool:
         """
         Internal: the storage is a lazy product not computed yet (asking for its file computes it).
@@ -395,7 +411,7 @@ class MatrixBase:
     @property
     def writeable(self) -> builtins.bool:
         """
-        False for a read-only matrix (a causal set's): writing raises. Its copies are writable.
+        False for a read-only matrix (the causal matrix of a set made from a sprinkle or a generator): writing raises. Its copies are writable.
 """
 class VectorBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0

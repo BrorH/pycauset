@@ -13,8 +13,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   storage (copy-on-write: writing into either one does not change the other; see the
   [[guides/Matrix Guide|Matrix Guide]]).
 * **backing_file** (*str*): `":memory:"` or the path of the file holding the data.
-* **writeable** (*bool*): `False` for a read-only matrix (a causal set's `c.C`): writing into it
-  raises `ValueError`. Its views and copies are writable (`c.C.copy()`), as NumPy's `flags.writeable`.
+* **writeable** (*bool*): `False` for a read-only matrix (the causal matrix of a set made from a
+  sprinkle or a random generator): writing into it raises `ValueError`. Its views and copies are
+  writable (`c.C.copy()`), as NumPy's `flags.writeable`.
 * **value_bounds** (*tuple or None*): `(lo, hi)`, the exact smallest and largest element (the
   implicit zeros of a structured class included; `(False, True)` for a causal matrix with a
   relation). Kept with the matrix until it changes and saved with it; computed once by a scan

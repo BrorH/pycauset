@@ -67,6 +67,7 @@ def _causet(C: np.ndarray, seed: int | None = None) -> CausalSet:
     c = CausalSet(n=n, matrix=pc.causal_matrix(C), validate=True)
     if seed is not None:
         c._seed, c._seed_kept = seed, True
+        c._matrix = c._matrix._read_only_view()  # its source is the generator and the seed
     return c
 
 

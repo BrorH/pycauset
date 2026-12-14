@@ -20,8 +20,11 @@ Products with vectors, the closures `C - C.T` and `C + C.T`, sums, links, ranks 
 eigensolvers read the points; an operation that reads every element builds the bits once and
 keeps them. See [Sets of stored points](#sets-of-stored-points).
 
-Every causal set is read-only: writing into `c.C` raises `ValueError`. `c.C.copy()` is an ordinary
-writable matrix, and `pc.causet(M)` of it makes a new set.
+What a set was made from is what can change; everything else follows it. A set made from a matrix
+can be edited through `c.C` (each write keeps it an order: [Editing](#editing)). The causal
+matrix of a sprinkle or a random generator is derived from the points or the seed, so it is
+read-only: writing into it raises `ValueError`; `c.C.copy()` is an ordinary writable matrix, and
+`pc.causet(M)` of it makes a new set.
 
 ```pycon
 >>> import pycauset as pc
@@ -54,7 +57,7 @@ writable matrix, and `pc.causet(M)` of it makes a new set.
 *   Relations go above the diagonal only (number the events so that earlier comes first). A relation below the diagonal raises `ValueError`, also with `validate=False`.
 *   The order is strict: diagonal entries are dropped with a `PyCausetWarning`.
 *   Values other than 0 and 1 raise `ValueError` ([[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]] takes the non-zeros as relations); a non-square matrix raises `ValueError`, data that is not 2-D `TypeError`.
-*   A strictly upper triangular bool `TriangularMatrix` is used as it is, without a copy (`c.C` is a read-only view of its storage; your matrix stays writable, and a write to it leaves the set's order as it was); anything else is converted.
+*   A strictly upper triangular bool `TriangularMatrix` is used as it is, without a copy (`c.C` shares its storage, copy on write: a write to your matrix leaves the set's order as it was, and a write to `c.C` leaves your matrix); anything else is converted.
 *   `density` does not apply (`ValueError`). A `seed` needs the `spacetime` the matrix was sprinkled into, and then `validate=True` checks that the matrix is that sprinkle (an O(n²) compare), so that `coordinates()` agrees with the order.
 *   With `validate=False` on a matrix that is not an order, results are not defined: `longest_chain` and `layers` assume transitivity, and `links` raises `ValueError`.
 
@@ -76,10 +79,43 @@ def causal_matrix(self) -> TriangularMatrix (bool)
 
 The causal matrix (`C[i, j] == 1` iff `i ≺ j`). `C` is an alias.
 
-It is read-only (`c.C.writeable` is `False`): `c.C[0, 5] = False` raises `ValueError`, so a set's
-order is always the one its seed makes. Its views (`c.C.T`, `2 * c.C`) and copies (`c.C.copy()`)
-are writable and write to their own storage. For a set of stored points, `c.C` is computed from
-the points (see [Sets of stored points](#sets-of-stored-points)).
+For a set made from a matrix it is the set's source and can be written to ([Editing](#editing)).
+For a set made from a sprinkle (`st.sprinkle`, `pc.causet(n=...)`) or a random generator
+(`pc.synthetic.transitive_percolation`, ...) it is read-only (`c.C.writeable` is `False`):
+`c.C[0, 5] = False` raises `ValueError`, so the order is always the one the points or the seed
+make. Views (`c.C.T`, `2 * c.C`) and copies (`c.C.copy()`) are writable and write to their own
+storage. For a set of stored points, `c.C` is computed from the points (see
+[Sets of stored points](#sets-of-stored-points)).
+
+### Editing
+
+A set made from a matrix (`pc.causet(M)`, `CausalSet(matrix=M)`, `pc.synthetic.chain(n)`, a
+loaded one) changes through its matrix, and stays a strict partial order in natural labelling:
+
+```pycon
+>>> import numpy as np
+>>> c = pc.causet(np.zeros((4, 4), dtype=bool))
+>>> c.C[1, 3] = True
+>>> c.C[0, 1] = True
+Traceback (most recent call last):
+    ...
+ValueError: relating 0 < 1 needs 0 < 3 too (transitivity: 0, 3 follows 1); relate it first
+>>> c.C[0, 3] = True; c.C[0, 1] = True
+>>> c.future(0)
+array([1, 3])
+```
+
+*   **One element** (`c.C[i, j] = v`) is checked on the way in, and a write that would not leave
+    an order raises `ValueError`, naming a pair to change first, and changes nothing. Relating
+    `i < j` needs everything before `i` (and `i`) related to everything after `j` (and `j`);
+    unrelating needs nothing between them. The check reads `i`'s past and `j`'s future, not the
+    whole matrix. Relations below the diagonal are refused.
+*   **Any other write** (a slice, `c.C |= D`) is checked once, as `validate()` does, before the
+    next calculation that needs an order (`links`, `layers`, `longest_chain`,
+    `relation_fraction`, `pauli_jordan`, `save`), which raises `ValueError` naming a violation
+    until the matrix is an order again.
+*   Values computed on the matrix (cached sums, spectra) are dropped by the write, as for any
+    matrix.
 
 ### L
 

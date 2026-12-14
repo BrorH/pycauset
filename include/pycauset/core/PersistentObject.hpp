@@ -45,11 +45,34 @@ public:
      */
     void ensure_unique();
 
-    // A read-only object refuses every write at the write gate (ensure_unique), as a NumPy array
-    // with writeable False: a causal set's matrix. Not inherited by clones: a view (C.T, 2 * C)
-    // or copy of it writes to its own copy of the storage (copy on write), never to this one's.
-    void set_read_only(bool read_only) { read_only_ = read_only; }
-    bool is_read_only() const { return read_only_; }
+    // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
+    // it writes to its own copy of the storage, copy on write, never to this one's).
+    //  Free: anyone. ReadOnly: nobody (the write gate raises, as NumPy's writeable False): the
+    //  matrix of a causal set made from a sprinkle or a generator, whose source is not the
+    //  matrix. Order: a causal set made from a matrix, whose source is the matrix: writes are
+    //  allowed; a single element written through the set's check (order::edit_violation) keeps
+    //  it a known order, any other write marks it unchecked (order_checked() false) until the
+    //  set validates it again.
+    enum class WritePolicy : uint8_t { Free, ReadOnly, Order };
+    void set_write_policy(WritePolicy p) { policy_ = p; }
+    WritePolicy write_policy() const { return policy_; }
+    bool is_read_only() const { return policy_ == WritePolicy::ReadOnly; }
+    // Order policy: whether every write since the last check was a checked one.
+    bool order_checked() const { return order_checked_; }
+    void set_order_checked(bool checked) { order_checked_ = checked; }
+    // A write through this object that keeps the order (the checked element write): while one is
+    // open the write gate leaves order_checked() as it is.
+    class CheckedWrite {
+    public:
+        explicit CheckedWrite(PersistentObject& o) : o_(o), was_(o.order_checked_) { o.in_checked_write_ = true; }
+        ~CheckedWrite() { o_.in_checked_write_ = false; o_.order_checked_ = was_; }
+        CheckedWrite(const CheckedWrite&) = delete;
+        CheckedWrite& operator=(const CheckedWrite&) = delete;
+
+    private:
+        PersistentObject& o_;
+        bool was_;
+    };
 
     // True when this object is its storage's only holder (a write through it copies nothing).
     bool holds_storage_alone() const { return mapper_ && mapper_.use_count() == 1; }
@@ -136,7 +159,9 @@ protected:
 
     std::shared_ptr<MemoryMapper> mapper_;
     bool closed_ = false;
-    bool read_only_ = false;
+    WritePolicy policy_ = WritePolicy::Free;
+    bool order_checked_ = true;
+    bool in_checked_write_ = false;
     
     // Metadata members
     pycauset::Structure structure_ = pycauset::Structure::UNKNOWN;

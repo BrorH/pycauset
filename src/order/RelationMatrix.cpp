@@ -2,7 +2,10 @@
 #include "pycauset/order/RelationMatrix.hpp"
 
 #include <atomic>
+#include <bit>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -47,7 +50,7 @@ std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Re
         return mp;
     };
     auto out = std::make_unique<TriangularMatrix<bool>>(n, MemoryMapper::pending(std::move(produce), recipe));
-    out->set_read_only(true);  // a causal set's matrix (its views and copies write to their own storage)
+    out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);  // a causal set's matrix (its views and copies write to their own storage)
     // The layouts must agree: the relation's rows are written into this storage as they are.
     for (uint64_t i = 0; i < n; ++i)
         if (out->get_row_offset(i) != L.offset(i))
@@ -74,6 +77,74 @@ std::shared_ptr<const Relation> relation_of(const MatrixBase& m) {
 // without its chart to 4D) and building the bits about one pass over the points: from this many
 // passes the bits pay (passes > r / (r - 1) for r = 1.6).
 constexpr uint64_t kPaysFromPasses = 4;
+
+namespace {
+// 64 bits of a row (nbits bits from w, LSB first) starting at bit `off` (may be negative or past
+// the end: those positions read 0).
+uint64_t bits_at(const uint64_t* w, uint64_t nbits, int64_t off) {
+    auto word = [&](int64_t q) -> uint64_t {
+        if (q < 0 || static_cast<uint64_t>(q) * 64 >= nbits) return 0;
+        uint64_t v = w[q];
+        const uint64_t rest = nbits - static_cast<uint64_t>(q) * 64;
+        if (rest < 64) v &= (uint64_t{1} << rest) - 1;
+        return v;
+    };
+    const int64_t q = off >= 0 ? off / 64 : -((-off + 63) / 64);
+    const int s = static_cast<int>(off - q * 64);  // 0..63
+    const uint64_t lo = word(q), hi = word(q + 1);
+    return s == 0 ? lo : (lo >> s) | (hi << (64 - s));
+}
+}  // namespace
+
+std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool related) {
+    const auto r = relation_of(c);
+    if (!r) throw std::invalid_argument("edit_violation: a causal matrix (bool triangle)");
+    const uint64_t n = r->rows();
+    const auto pair = [&](uint64_t a, uint64_t b) { return a < b && r->pair(a, b); };
+    const auto name = [](uint64_t a, uint64_t b) { return std::to_string(a) + " < " + std::to_string(b); };
+    if (i >= n || j >= n) throw std::out_of_range("edit_violation: element out of range");
+    if (!related) {
+        if (!pair(i, j)) return {};
+        for (uint64_t k = i + 1; k < j; ++k)
+            if (pair(i, k) && pair(k, j))
+                return "unrelating " + name(i, j) + " would break transitivity: " + std::to_string(k) +
+                       " lies between them (" + name(i, k) + " and " + name(k, j) + "); unrelate one of those first";
+        return {};
+    }
+    if (i >= j)
+        return "relating " + std::to_string(i) + " < " + std::to_string(j) +
+               ": relations go above the diagonal (the elements are labelled in time order, i < j)";
+    if (pair(i, j)) return {};
+    // F: j and its future, as bits over columns [0, n).
+    const uint64_t nw = (n + 63) / 64;
+    std::vector<uint64_t> F(nw, 0);
+    F[j / 64] |= uint64_t{1} << (j % 64);
+    const auto cur = r->cursor();
+    {
+        const uint64_t* w = cur->words(j);
+        const uint64_t nb = n - j - 1;  // row j: columns j + 1 ..
+        for (uint64_t q = (j + 1) / 64; q < nw; ++q) F[q] |= bits_at(w, nb, static_cast<int64_t>(q * 64) - static_cast<int64_t>(j + 1));
+    }
+    // Every a in past(i) and i itself must reach all of F ((i, j) is the pair being set).
+    for (uint64_t a = 0; a <= i; ++a) {
+        if (a != i && !pair(a, i)) continue;
+        const uint64_t* w = cur->words(a);
+        const uint64_t nb = n - a - 1;
+        for (uint64_t q = j / 64; q < nw; ++q) {
+            uint64_t need = F[q];
+            if (a == i && q == j / 64) need &= ~(uint64_t{1} << (j % 64));
+            const uint64_t have = bits_at(w, nb, static_cast<int64_t>(q * 64) - static_cast<int64_t>(a + 1));
+            if (const uint64_t miss = need & ~have) {
+                const uint64_t b = q * 64 + static_cast<uint64_t>(std::countr_zero(miss));
+                return "relating " + name(i, j) + " needs " + name(a, b) + " too (transitivity: " +
+                       (a == i ? std::to_string(a) : std::to_string(a) + " precedes " + std::to_string(i)) + ", " +
+                       (b == j ? std::to_string(b) : std::to_string(b) + " follows " + std::to_string(j)) +
+                       "); relate it first";
+            }
+        }
+    }
+    return {};
+}
 
 bool build_planned(const MatrixBase& m) {
     const auto mp = m.shared_mapper();

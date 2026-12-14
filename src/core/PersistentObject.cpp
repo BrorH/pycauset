@@ -48,8 +48,11 @@ void PersistentObject::close() {
 
 void PersistentObject::ensure_unique() {
     if (!mapper_) return;
-    if (read_only_)
-        throw std::invalid_argument("assignment destination is read-only (a causal set's matrix; write to a copy)");
+    if (policy_ == WritePolicy::ReadOnly)
+        throw std::invalid_argument(
+            "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
+            "generator (its source); write to a copy (c.C.copy()) and make a new set from it");
+    if (policy_ == WritePolicy::Order && !in_checked_write_) order_checked_ = false;
     if (mapper_.use_count() > 1) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new

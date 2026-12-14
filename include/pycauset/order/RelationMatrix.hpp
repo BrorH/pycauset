@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/order/Relation.hpp"
@@ -76,6 +77,13 @@ bool build_planned(const MatrixBase& m);
 // costs about one), build the bits now, as a planned build, when they take at most `budget_bytes`
 // (the caller's memory rule). True when it built them.
 bool build_for_passes(const MatrixBase& m, uint64_t passes, uint64_t budget_bytes);
+
+// Whether writing `related` at (i, j) keeps the causal matrix c (a strict upper bool triangle in
+// natural labelling, a strict partial order) a strict partial order in natural labelling: empty
+// when it does, else why not, naming a pair to change first. Relating i < j needs every element
+// of i's past (and i) related to every element of j's future (and j): |past(i)| (n - j) / 64 word
+// operations. Unrelating needs no element between them: O(n). Reads the relation (no bits built).
+std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool related);
 
 // The bytes r's bits take as stored bits.
 uint64_t bits_bytes(const Relation& r);

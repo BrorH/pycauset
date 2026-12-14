@@ -59,8 +59,8 @@ class MinkowskiDiamond:
         matrix's bits. An operation that reads every element builds the bits once and keeps
         them (with a `PyCausetPerformanceWarning` from 64 MiB of bits); the iterative
         eigensolvers build them themselves in 3D and 4D, where they pay for themselves within a
-        few passes and fit in half the free memory. The set is read-only: `c.C[i, j] = ...`
-        raises, `c.C.copy()` is writable.
+        few passes and fit in half the free memory. The points are the set's source, so `c.C` is
+        read-only: `c.C[i, j] = ...` raises, `c.C.copy()` is writable.
 
         Args:
             n: the number of points.

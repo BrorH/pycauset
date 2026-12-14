@@ -553,6 +553,7 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
     points_obj: Any | None = None  # a points set's points: the payload, or a section with its bits
     if isinstance(obj, deps.CausalSet):  # its payload is the causal matrix, or its points
         causet_obj = obj
+        obj._require_order()  # load trusts a saved order (no O(n^3) validation)
         payload_obj = obj.causal_matrix
         if obj._points is not None:
             points_obj = deps.native._points_matrix(obj._points)
@@ -969,6 +970,7 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
                        seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
     if not embedded and metadata.get("seed_kept", False):
         c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
+        c._matrix = c._matrix._read_only_view()  # its source is the generator and the seed
     return c
 
 

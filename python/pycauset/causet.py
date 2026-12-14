@@ -289,7 +289,9 @@ class CausalSet:
                 raise ValueError(
                     f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
                 )
-            self._matrix = matrix._read_only_view()  # the set's order never changes (its copies do)
+            # The set's source: the matrix itself (editable, kept an order: `_require_order`), or a
+            # sprinkle's (a matrix given with its spacetime and seed: read-only, the seed makes it).
+            self._matrix = matrix._read_only_view() if self._embedded else matrix._order_view()
             if validate and self._embedded:
                 # With its spacetime and seed the matrix must be their sprinkle, or coordinates()
                 # contradicts the order. A sprinkle is an order: one O(n^2) compare
@@ -423,6 +425,7 @@ class CausalSet:
 
     def __getstate__(self):
         state = dict(self.__dict__)
+        state["_order_checked"] = self._matrix._order_checked
         if self._points is not None:
             # The points travel (and the bits, when they are built: a copy keeps the work done).
             state["_points"] = _np.array(self._points.coordinates)
@@ -430,16 +433,21 @@ class CausalSet:
         return state
 
     def __setstate__(self, state):
+        state = dict(state)
+        checked = state.pop("_order_checked", True)
         points = state.get("_points")
         if points is not None:
             space = state["_spacetime"]._native_spacetime()
-            state = dict(state)
             state["_points"] = _native._EmbeddedPoints(space, points)
             matrix = state["_matrix"]
             state["_matrix"] = _native._relation_matrix(state["_points"]) if matrix is None else matrix
         self.__dict__.update(state)
-        if self._matrix.writeable:  # a copied matrix is writable: the copied set's is not
+        # A copied matrix is a new object: the copy's write policy is the set's (its source).
+        if self._embedded or self._seed_kept:
             self._matrix = self._matrix._read_only_view()
+        else:
+            self._matrix = self._matrix._order_view()
+            self._matrix._set_order_checked(checked)
 
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
@@ -448,6 +456,17 @@ class CausalSet:
         and transitive.
         """
         validate_causal_matrix(self._matrix, context="CausalSet")
+        if self._matrix.writeable:
+            self._matrix._set_order_checked()
+
+    def _require_order(self) -> None:
+        """The causal matrix of a set made from a matrix is its source and can be written to. A
+        single element written (`c.C[i, j] = v`) is checked on the way in; any other write (a
+        slice, an in-place operation) is checked here, once, before the next calculation that
+        needs an order: ValueError naming the violation (the matrix stays as written)."""
+        if not self._matrix._order_checked:
+            validate_causal_matrix(self._matrix, context="CausalSet (its matrix was written to)")
+            self._matrix._set_order_checked()
 
     # --- causal structure ---
 
@@ -461,6 +480,7 @@ class CausalSet:
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
         own = self.density if (self._embedded and d == 4) else None
+        self._require_order()
         return _pauli_jordan_of(self._matrix, d, own if density is None else density, self.links)
 
     def links(self):
@@ -478,6 +498,7 @@ class CausalSet:
         # path counts of 256 to 0 and report false links).
         # The engine's packed triangle itself (no export to a dense NumPy array: 8x the
         # memory of the bits, n^2 bytes).
+        self._require_order()
         try:
             return _native._transitive_reduction(self._matrix)
         except TypeError:  # the kernel's own refusal named an internal function
@@ -561,12 +582,14 @@ class CausalSet:
             return _np.array([], dtype=int)
         # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
         # time-labelled).
+        self._require_order()
         return _native._longest_chain(self._matrix).astype(int, copy=False)
 
     def layers(self):
         """Ranked layering: ``layers[k]`` = elements whose longest past-chain has length ``k+1``."""
         if self._n == 0:
             return []
+        self._require_order()
         rank = _native._chain_ranks(self._matrix)
         order = _np.argsort(rank, kind="stable")
         counts = _np.bincount(rank)[1:]
@@ -584,6 +607,7 @@ class CausalSet:
         """
         if self._n < 2:
             return float("nan")  # it was 0.0, the fraction of an antichain
+        self._require_order()
         R = int(_native.sum(self._matrix))  # popcount over the packed bits
         return R / (self._n * (self._n - 1) / 2)
 
