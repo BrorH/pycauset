@@ -4,6 +4,9 @@
 #include <atomic>
 #include <bit>
 #include <complex>
+#include <cstring>
+#include <functional>
+#include <string>
 #include <stdexcept>
 #include <vector>
 
@@ -103,6 +106,90 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     }
     std::reverse(chain.begin(), chain.end());
     return chain;
+}
+
+NaturalLabelling natural_labelling(const MatrixBase& input) {
+    // A view (C.T, a window) is written out first: the relation is read from stored bits.
+    std::unique_ptr<MatrixBase> owned;
+    if (!is_plain(input)) owned = write_out(input);
+    const MatrixBase& b = owned ? *owned : input;
+    const bool bits = dynamic_cast<const DenseMatrix<bool>*>(&b) || dynamic_cast<const TriangularMatrix<bool>*>(&b);
+    if (!bits || !is_plain(b) || b.rows() != b.cols())
+        throw std::invalid_argument("natural_labelling: a square bool matrix");
+    const auto r = order::relation_of(b);
+    const order::BitRows& L = r->layout();
+    const uint64_t n = b.rows();
+    const auto cur = r->cursor();
+    // Visits the successors of v (the set bits of row v): f(w).
+    auto successors = [&](uint64_t v, auto&& f) {
+        const uint64_t f0 = L.first(v), nb = L.nbits(v);
+        const uint64_t* w = cur->words(v);
+        for (uint64_t q = 0; q * 64 < nb; ++q) {
+            uint64_t x = w[q];
+            if ((q + 1) * 64 > nb) x &= (uint64_t{1} << (nb - q * 64)) - 1;
+            while (x) {
+                f(f0 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
+                x &= x - 1;
+            }
+        }
+    };
+    std::vector<uint64_t> indeg(n, 0);
+    for (uint64_t v = 0; v < n; ++v)
+        successors(v, [&](uint64_t w) {
+            if (w == v) throw std::invalid_argument("natural_labelling: a set diagonal entry (the strict relation has none)");
+            ++indeg[w];
+        });
+    // Kahn's algorithm, the smallest free element first (a min-heap).
+    std::vector<uint64_t> heap;
+    for (uint64_t v = 0; v < n; ++v)
+        if (!indeg[v]) heap.push_back(v);
+    std::make_heap(heap.begin(), heap.end(), std::greater<>());
+    NaturalLabelling out;
+    out.labels.reserve(n);
+    while (!heap.empty()) {
+        std::pop_heap(heap.begin(), heap.end(), std::greater<>());
+        const uint64_t v = heap.back();
+        heap.pop_back();
+        out.labels.push_back(v);
+        successors(v, [&](uint64_t w) {
+            if (--indeg[w] == 0) {
+                heap.push_back(w);
+                std::push_heap(heap.begin(), heap.end(), std::greater<>());
+            }
+        });
+    }
+    if (out.labels.size() < n) {
+        // A cycle: every element left has a predecessor left; walk back until one repeats.
+        uint64_t u = 0;
+        while (!indeg[u]) ++u;
+        std::vector<uint64_t> seen(n, UINT64_MAX), path;
+        while (seen[u] == UINT64_MAX) {
+            seen[u] = path.size();
+            path.push_back(u);
+            uint64_t p = 0;
+            while (!(indeg[p] && r->pair(p, u))) ++p;  // a predecessor still left
+            u = p;
+        }
+        std::string text;
+        for (uint64_t k = path.size(); k-- > seen[u];) text += std::to_string(path[k]) + " < ";
+        text += std::to_string(path.back());  // path[k + 1] precedes path[k]; u = path[seen[u]] precedes the last
+        throw std::invalid_argument("natural_labelling: the relation has a cycle (" + text +
+                                    "), so it is not an order and no labelling is natural");
+    }
+    std::vector<uint64_t> pos(n);
+    for (uint64_t k = 0; k < n; ++k) pos[out.labels[k]] = k;
+    out.matrix = std::make_unique<TriangularMatrix<bool>>(n, "");
+    if (n < 2) return out;
+    char* base = reinterpret_cast<char*>(out.matrix->data());
+    std::memset(base, 0, out.matrix->get_row_offset(n - 1));  // row n - 1 is empty: the end of the bits
+    for (uint64_t a = 0; a < n; ++a) {
+        uint64_t* row = reinterpret_cast<uint64_t*>(base + out.matrix->get_row_offset(a));
+        successors(out.labels[a], [&](uint64_t w) {
+            const uint64_t c = pos[w] - a - 1;  // pos[w] > a: a topological order
+            row[c / 64] |= uint64_t{1} << (c % 64);
+        });
+    }
+    return out;
 }
 
 }  // namespace pycauset
