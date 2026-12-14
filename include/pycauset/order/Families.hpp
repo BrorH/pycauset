@@ -17,6 +17,8 @@ class TriangularMatrix;
 
 namespace pycauset::order {
 
+class Edges;
+
 // ---- products (any order): src/order/families/Products.cpp ----------------------------------------
 // y = M x (transposed = false: the gather over rows) or M^T x (true: the scatter), for w real
 // columns x (row-major: x[k * w + c]; nx = M's cols, or its rows when transposed), each output
@@ -57,10 +59,26 @@ uint64_t relation_count(const Relation& m);
 std::vector<uint32_t> chain_ranks(const Relation& m);
 
 // ---- reduction (rows on demand): src/order/families/Reduction.cpp ----------------------------------
-// The links (transitive reduction) of a transitively closed strict upper triangle, as stored
-// bits: (i, j) is a link iff i precedes j and no k with i < k < j between them. Raises
-// std::invalid_argument when the order is not transitive (a by-product of the walk).
-std::unique_ptr<TriangularMatrix<bool>> links(const Relation& m);
+// The links (transitive reduction) of a transitively closed strict upper triangle, as an edges
+// relation (Edges.hpp): (i, j) is a link iff i precedes j and no k with i < k < j between them.
+// Raises std::invalid_argument when the order is not transitive (a by-product of the walk).
+std::shared_ptr<const Edges> links(const Relation& m);
+
+// ---- intervals (rows and columns): src/order/families/Intervals.cpp -----------------------------
+// For every related pair i < j of a strict upper triangle, the interval size |I(i, j)|: the k with
+// i precedes k precedes j. abundances[k] counts the pairs of size k, for k = 0 .. kmax (kmax
+// clamped to n - 2; pairs above kmax are not counted); layers[k], k < `layers` (at most kmax + 1),
+// the pairs of size k as an edges relation (layer 0: the links, for a transitive order).
+struct IntervalCounts {
+    std::vector<uint64_t> abundances;
+    std::vector<std::shared_ptr<const Edges>> layers;
+};
+IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers);
+
+// ---- restriction: src/order/families/Restriction.cpp ---------------------------------------------
+// The sub-order on the elements idx (strictly increasing, so natural labelling is kept) as stored
+// bits: bit (a, b) of the result is bit (idx[a], idx[b]) of the relation.
+std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& m, const std::vector<uint64_t>& idx);
 
 // ---- materialise (any order: rows written in place): src/order/families/Materialise.cpp ----------
 // The relation as stored bits (a strict upper triangle in natural labelling): its row blocks

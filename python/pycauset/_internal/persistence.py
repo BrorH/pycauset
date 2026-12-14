@@ -636,6 +636,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
             meta["embedded"] = bool(causet_obj._embedded)
             # A random synthetic order keeps its generator's seed without coordinates.
             meta["seed_kept"] = bool(causet_obj._seed_kept)
+            if getattr(causet_obj, "_density", None) is not None:  # a restricted set's (CausalSet.restrict)
+                meta["density"] = float(causet_obj._density)
             if points_obj is not None:
                 # "points": the payload is the n x d points; "points+bits": the payload is the
                 # bits and the points are a section (desc in meta["points"]).
@@ -994,8 +996,12 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
 
 
 def _load_labels(c: Any, metadata: dict, path: Path, *, deps: PersistenceDeps) -> None:
-    """A set's labels (`c.labels`), when saved: the int64 section described by meta["labels"]."""
+    """A set's labels (`c.labels`), when saved: the int64 section described by meta["labels"]
+    (and a restricted set's density, meta["density"])."""
     import numpy as np
+
+    if "density" in metadata:
+        c._density = float(metadata["density"])
 
     if "labels" not in metadata:
         return

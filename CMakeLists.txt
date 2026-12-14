@@ -223,12 +223,15 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolverMatvec.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
+    src/order/Edges.cpp
     src/order/families/Products.cpp
     src/order/families/Counts.cpp
     src/order/families/Ranks.cpp
     src/order/families/Reduction.cpp
     src/order/families/Sweeps.cpp
     src/order/families/Materialise.cpp
+    src/order/families/Intervals.cpp
+    src/order/families/Restriction.cpp
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp

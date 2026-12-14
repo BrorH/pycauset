@@ -22,6 +22,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/EmbeddedPoints.hpp"
+#include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -49,9 +50,10 @@ std::vector<double> coordinate_major(const F64& pts, uint64_t d) {
 // or the points of a causal matrix whose bits are not built). `hold` keeps the matrix alive.
 std::shared_ptr<const order::Relation> rel_of(const py::object& o, std::shared_ptr<MatrixBase>& hold) {
     if (py::isinstance<order::EmbeddedPoints>(o)) return o.cast<std::shared_ptr<order::EmbeddedPoints>>();
+    if (py::isinstance<order::Edges>(o)) return o.cast<std::shared_ptr<order::Edges>>();
     hold = o.cast<std::shared_ptr<MatrixBase>>();
     auto r = order::relation_of(*hold);
-    if (!r) throw std::invalid_argument("_order_family: a bool matrix (stored bits) or _EmbeddedPoints");
+    if (!r) throw std::invalid_argument("_order_family: a bool matrix (stored bits), _EmbeddedPoints or _Edges");
     return r;
 }
 
@@ -60,17 +62,17 @@ std::shared_ptr<const order::Relation> rel_of(const py::object& o, std::shared_p
 std::mutex g_notice_mutex;
 std::vector<std::string> g_notices;
 
-std::string notice_text(uint64_t n, uint64_t bytes) {
+std::string notice_text(uint64_t n, uint64_t bytes, const char* from) {
     char size[64];
     const double b = static_cast<double>(bytes);
     if (b >= 1e9) std::snprintf(size, sizeof size, "%.1f GB", b / 1e9);
     else if (b >= 1e6) std::snprintf(size, sizeof size, "%.1f MB", b / 1e6);
     else std::snprintf(size, sizeof size, "%.0f kB", b / 1e3);
     const char* op = core::operation_name();
-    return std::string("building the causal matrix's bits from the points (") + std::to_string(n) + " elements, " +
+    return std::string("building the bits of ") + from + " (" + std::to_string(n) + " elements, " +
            size + ")" + (op ? std::string(" for ") + op : std::string()) +
-           ": this operation reads the bits, which the points alone do not answer. They are built once and "
-           "kept for the set. To make this an error: "
+           ": this operation reads the bits, which the order layer does not answer without them. They are built "
+           "once and kept. To make this an error: "
            "warnings.simplefilter('error', pycauset.PyCausetPerformanceWarning).";
 }
 
@@ -78,9 +80,9 @@ std::string notice_text(uint64_t n, uint64_t bytes) {
 // 64 MiB is about 32,000 elements). _set_build_notice_bytes changes it (the tests).
 std::atomic<uint64_t> g_notice_bytes{uint64_t{64} << 20};
 
-void build_notice(uint64_t n, uint64_t bytes) {
+void build_notice(uint64_t n, uint64_t bytes, const char* from) {
     if (bytes < g_notice_bytes.load(std::memory_order_relaxed)) return;
-    std::string text = notice_text(n, bytes);
+    std::string text = notice_text(n, bytes, from);
     // A thread with no Python state (the thread pool's) cannot warn: its notice waits for the next
     // one that can. A Python thread that released the GIL (an operation running without it, as
     // most do) takes it back for the warning.
@@ -127,6 +129,52 @@ void flush_build_notices() {
 }  // namespace
 
 void bind_order(py::module_& m) {
+    // An edges relation from its lists (tests: the routes-equality suite over the third
+    // representation); _edges_lists reads the lists behind a links matrix.
+    py::class_<order::Edges, std::shared_ptr<order::Edges>>(m, "_Edges")
+        .def(py::init([](uint64_t n, const py::array_t<uint64_t, py::array::c_style | py::array::forcecast>& ptr,
+                         const py::array_t<uint32_t, py::array::c_style | py::array::forcecast>& cols) {
+                 return std::make_shared<order::Edges>(n, std::vector<uint64_t>(ptr.data(), ptr.data() + ptr.size()),
+                                                       std::vector<uint32_t>(cols.data(), cols.data() + cols.size()));
+             }),
+             py::arg("n"), py::arg("ptr"), py::arg("cols"))
+        .def("__len__", [](const order::Edges& e) { return e.rows(); })
+        .def_property_readonly("edges", &order::Edges::edges)
+        .def("_matrix", [](const std::shared_ptr<order::Edges>& e) -> std::shared_ptr<MatrixBase> {
+            return std::shared_ptr<MatrixBase>(order::relation_matrix(e).release());
+        });
+    m.def(
+        "_restrict_bits",
+        [](const std::shared_ptr<MatrixBase>& mat, const py::array_t<int64_t, py::array::c_style | py::array::forcecast>& idx)
+            -> std::shared_ptr<MatrixBase> {
+            if (!mat) throw std::invalid_argument("_restrict_bits: matrix must not be None");
+            const auto r = order::relation_of(*mat);
+            if (!r) throw std::invalid_argument("_restrict_bits: a causal matrix (bool triangle)");
+            std::vector<uint64_t> ix(idx.data(), idx.data() + idx.size());
+            for (const int64_t v : std::vector<int64_t>(idx.data(), idx.data() + idx.size()))
+                if (v < 0) throw std::invalid_argument("_restrict_bits: negative element");
+            std::unique_ptr<TriangularMatrix<bool>> out;
+            {
+                py::gil_scoped_release nogil;
+                out = order::restriction(*r, ix);
+            }
+            return std::shared_ptr<MatrixBase>(out.release());
+        },
+        py::arg("matrix"), py::arg("elements"), "Internal: the sub-order on increasing elements, as stored bits.");
+    m.def(
+        "_edges_lists",
+        [](const std::shared_ptr<MatrixBase>& mat) -> py::object {
+            if (!mat) throw std::invalid_argument("_edges_lists: matrix must not be None");
+            const auto r = order::pending_relation(*mat);
+            const order::SparseRows* s = r ? r->sparse() : nullptr;
+            if (!s) return py::none();
+            py::array_t<int64_t> ptr(static_cast<py::ssize_t>(s->rows + 1));
+            py::array_t<int64_t> cols(static_cast<py::ssize_t>(s->edges()));
+            for (uint64_t k = 0; k <= s->rows; ++k) ptr.mutable_data()[k] = static_cast<int64_t>(s->ptr[k]);
+            for (uint64_t k = 0; k < s->edges(); ++k) cols.mutable_data()[k] = s->cols[k];
+            return py::make_tuple(ptr, cols);
+        },
+        py::arg("matrix"), "Internal: (ptr, cols) of the lists behind a relation matrix held as edges, or None.");
     py::class_<order::EmbeddedPoints, std::shared_ptr<order::EmbeddedPoints>>(m, "_EmbeddedPoints")
         .def(py::init([](const std::shared_ptr<CausalSpacetime>& space, const F64& pts, bool chart) {
                  if (!space) throw std::invalid_argument("space must not be None");
@@ -374,11 +422,30 @@ void bind_order(py::module_& m) {
                 if (!rk.empty()) std::memcpy(y.mutable_data(), rk.data(), rk.size() * sizeof(uint32_t));
                 return y;
             }
+            if (family == "intervals") {  // x: (kmax, layers); returns (abundances, [layer row words])
+                const auto kl = x.cast<std::pair<uint64_t, uint64_t>>();
+                order::IntervalCounts ic;
+                {
+                    py::gil_scoped_release nogil;
+                    ic = order::intervals(R, kl.first, kl.second);
+                }
+                py::array_t<int64_t> counts(static_cast<py::ssize_t>(ic.abundances.size()));
+                for (size_t k = 0; k < ic.abundances.size(); ++k) counts.mutable_data()[k] = static_cast<int64_t>(ic.abundances[k]);
+                py::list lists;
+                for (const auto& e : ic.layers) {
+                    const order::SparseRows& sr = *e->sparse();
+                    py::array_t<int64_t> ptr(static_cast<py::ssize_t>(sr.rows + 1)), cols(static_cast<py::ssize_t>(sr.edges()));
+                    for (uint64_t k = 0; k <= sr.rows; ++k) ptr.mutable_data()[k] = static_cast<int64_t>(sr.ptr[k]);
+                    for (uint64_t k = 0; k < sr.edges(); ++k) cols.mutable_data()[k] = sr.cols[k];
+                    lists.append(py::make_tuple(ptr, cols));
+                }
+                return py::make_tuple(counts, lists);
+            }
             if (family == "links" || family == "materialise") {
                 std::unique_ptr<TriangularMatrix<bool>> L;
                 {
                     py::gil_scoped_release nogil;
-                    L = family == "links" ? order::links(R) : order::materialise(R);
+                    L = family == "links" ? order::materialise(*order::links(R)) : order::materialise(R);
                 }
                 const uint64_t n = L->rows();
                 const uint64_t words = n < 2 ? 0 : (L->get_row_offset(n - 1) + (L->row_bits(n - 1) + 63) / 64 * 8) / 8;

@@ -16,6 +16,21 @@ void bind_math_ops(py::module_& m) {
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
     }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
+    m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
+        const auto* tri = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(c.get());
+        if (tri == nullptr || tri->has_diagonal() || c->is_transposed() || c->is_subview() ||
+            c->get_scalar() != std::complex<double>(1.0, 0.0)) {
+            throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
+        }
+        auto r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+                                      [&] { return pycauset::interval_counts(*tri, kmax, layers); });
+        py::array_t<int64_t> counts(static_cast<py::ssize_t>(r.first.size()));
+        for (size_t k = 0; k < r.first.size(); ++k) counts.mutable_data()[k] = static_cast<int64_t>(r.first[k]);
+        py::list mats;
+        for (auto& mat : r.second) mats.append(std::shared_ptr<pycauset::MatrixBase>(mat.release()));
+        return py::make_tuple(counts, mats);
+    }, py::arg("C").none(false), py::arg("kmax"), py::arg("layers"),
+       "Internal: interval abundances up to kmax and the first `layers` layer relations of a causal matrix.");
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint32_t> r;
         r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),

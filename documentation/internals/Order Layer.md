@@ -77,7 +77,7 @@ questions about links as readily as about the order.
 |---|---|---|---|---|
 | **embedded points** | n x d float64 in natural order, the space, its parameters, the seed | the space's pair test | the space's row test, per block of rows; cell tiles when the space has box bounds | the points, the space's name and parameters, the seed |
 | **stored bits** | the strict upper triangle, n²/16 bytes, in RAM or a file | one bit | pointers into the storage, read ahead out of core | the bit payload |
-| **edges** | sorted adjacency lists (CSR), for sparse relations such as links or data posets | a binary search | rows expanded from the lists | the lists |
+| **edges** | sorted adjacency lists (CSR, uint32 columns), for sparse relations such as links, layer relations or data posets; the transposed lists made once on first use | a binary search | rows expanded from the lists; the lists themselves as a capability (`sparse()`) | the lists (*not saved yet*) |
 
 - **Permutations are points.** A 2-order is a set of points in the plane under the dominance
   test (both coordinates smaller); a k-order is points in R^k under the same test; a chain is a
@@ -173,10 +173,16 @@ which is slow, so such a sprinkle builds stored bits once and says so. Fast spac
 | products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n) (built); box bounds: cell tiles |
 | counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: the products' sweep with x = 1 (built); box bounds: full tiles counted untested |
 | ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: divide and conquer over the labels with sweeps of maxima, O(n log² n) (built; exact with the near-cone pairs) |
-| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: stored bits out, `order::links`) | dominance chart: 2D sweeps |
-| intervals | interval sizes, their abundances, the layer relations | rows and columns | popcount(row i AND column j) for each related pair | dominance chart: 2D range counting |
+| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: edges out, `order::links`) | *dominance chart: 2D sweeps* |
+| intervals | interval abundances up to a bound, the layer relations (edges) | rows and columns | the columns made once from the rows (n²/16 bytes); then, 64 rows at a time, popcount(row i AND column j) for each related pair from the middle of (i, j) out, stopping past the bound (built: `order::intervals`) | *dominance chart: 2D range counting* |
 | materialise | stored bits of any relation | any order (rows written in place) | the row blocks written out (built: `order::materialise`, as fast as the sprinkler) | written while another pass reads the same tiles |
-| restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset | points: the subset of the points |
+| restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset, a row on demand per element (built: `order::restriction`) | points: the subset of the points (built, in `CausalSet.restrict`) |
+
+**The lists capability (edges, M5).** A relation that holds its lists answers products in
+O(edges x w) (each output a sum over its row's list, or its column's transposed list), the
+relation count as the lists' length, and chain ranks by one push per edge, with the same
+integers as over bits: these change the complexity (invariant 4). Every other family reads the
+row blocks expanded from the lists.
 
 The Pauli-Jordan operator in four dimensions, i a (L − L^T), is a product with the links
 relation; a Benincasa-Dowker operator, Σ c_k L_k, is a product with each layer relation,
@@ -261,6 +267,11 @@ samples).
 - *A dense copy anyway*: an operation whose working input is a dense copy of the matrix (LAPACK's
   input, `lapack_input` in `Decompositions.cpp`) builds the bits as planned: the copy takes 64 to
   128 times their memory.
+- *Rows on demand* (`order::build_for_rows_on_demand`): the reduction and intervals families ask
+  for rows (and columns) many times; a row made from points costs n pair tests each time, and the
+  dominance chart does not help one row. So a pending relation of points builds its bits first,
+  as planned, when they take at most half the free memory (links at n = 20,000: 3x faster in 2D,
+  11x in 4D than walking the points). Edges expand a row from their lists and are never built for.
 - *Everything else that reads the storage* builds the bits once, unplanned, and announces it (see
   below).
 
@@ -276,7 +287,8 @@ calling thread gives it when its operation ends (it can no longer stop that buil
 **Forcing and reading back (M4, #11).** `pc.set_order_route` (`order::Route`, process-wide)
 forces a route: `"points"` never builds the bits by choice, `"points-rows"` does the same and also
 hides the dominance chart, `"bits"` builds them (planned) the first time the order layer reads the
-relation, and `"auto"` gives the choice back. The switch acts only where the route is decided
+relation, and `"auto"` gives the choice back. For an edges relation `"points-rows"` hides the
+lists (the generic rows route) and `"bits"` builds its bits. The switch acts only where the route is decided
 (`relation_of`, `build_for_passes`), so no family knows it exists. Each decision is a kernel-log
 entry, read by `pc.last_io_trace()["kernels"]`: `order.route: ...` where a call read the points,
 `order.plan: ...` where the planner built, and `order.build: bits, planned` or `order.build: bits,
@@ -299,8 +311,13 @@ Results (eigenvalues, sums, extremes) are ordinary derived values in the derived
 (`math/DerivedCache.hpp`) of the matrix's storage, shared by its views and closures as for stored
 bits; they need no bits. A file of a points-backed set saves the points (the payload), the
 spacetime, the seed and those derived values; the bits only with `keep_matrix=True` (then the
-points are a section beside them). *Planned:* links, transposed bits, layer relations and a cell
-index as derived values.
+points are a section beside them).
+
+**Built (M5):** the links (`transitive_reduction`, key `links`) and the interval counts with their
+layer relations (`interval_counts`, key `intervals|kmax|layers`) are derived values of the causal
+matrix's storage: an edges relation (or the counts) held in its cache, behind a new read-only
+`relation_matrix` on each call. They are not saved with a file yet. *Planned:* transposed bits and
+a cell index.
 
 ## The causal matrix as a matrix
 
@@ -333,18 +350,19 @@ Built parts and their files; planned parts in italics. This table changes with t
 |---|---|
 | relation, row blocks (`BitRows`), passes, sources, cursors | `include/pycauset/order/Relation.hpp` (M2, #16) |
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
-| families: products, counts, ranks, reduction, materialise | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise}.cpp` (M2; materialise M3, #18) |
+| families: products, counts, ranks, reduction, materialise, intervals, restriction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
+| edges (the third representation), the lists capability, `EdgesBuilder` | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` (M5, #12); `SparseRows` in `Relation.hpp` |
 | the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay) | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
-| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, chain ranks), `Reductions.cpp` (relation count) |
+| the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, interval counts, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
 | the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
-| test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_row_test`) |
+| test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_Edges`, `_edges_lists`, `_row_test`) |
 | the causal matrix of a relation (pending storage), `relation_of`, the planner's first rules, the build notice | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` (M4, #11); the notice and the end-of-operation hook in `src/bindings/bind_order.cpp`, `core/LongRun.hpp` |
 | forced routes (`Route`), the decisions in the kernel log | `src/order/RelationMatrix.cpp`; `pc.set_order_route` in `_internal/api/settings.py` |
 | Python: `st.sprinkle`, sets of stored points, save / load | `spacetime.py`, `causet.py`, `_internal/persistence.py` (M4) |
-| tests | `tests/engine/test_order_points.py` (the conformance suite, route equality), `tests/engine/test_points_causet.py` (sets of stored points against the stored-bits sprinkle; M4); the families through the public calls in `tests/engine` |
+| tests | `tests/engine/test_order_points.py` (the conformance suite, route equality), `tests/engine/test_order_edges.py` (edges against stored bits, the links' lists, 4D Pauli-Jordan), `tests/engine/test_order_intervals.py`, `tests/engine/test_order_restriction.py` (M5), `tests/engine/test_points_causet.py` (sets of stored points against the stored-bits sprinkle; M4); the families through the public calls in `tests/engine` |
 
 ## Extending it
 

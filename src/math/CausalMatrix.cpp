@@ -10,7 +10,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/order/Edges.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -22,9 +25,33 @@ namespace pycauset {
 
 // Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C: the order layer's
 // reduction family over its relation (order/Families.hpp, links; RelationMatrix.hpp: stored
-// bits, or the points of a causal matrix whose bits are not built).
+// bits, or the points of a causal matrix whose bits are not built), as an edges relation kept in
+// C's derived-value cache (computed once per storage version), behind a read-only bool triangle
+// with pending storage (relation_matrix): products, sums, ranks and the closures L +- L^T read the
+// lists; anything else builds L's bits, announced as for C.
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c) {
-    return order::links(*order::relation_of(c));
+    using Held = std::shared_ptr<const order::Relation>;
+    Held links = cached<Held>(c, "links", "", [&] {
+        // The walk asks for rows on demand: rows from points cost n pair tests each time.
+        order::build_for_rows_on_demand(c, core::MemoryGovernor::instance().get_available_system_ram() / 2);
+        return Held(order::links(*order::relation_of(c)));
+    });
+    return order::relation_matrix(std::move(links));
+}
+
+// The intervals family over C's relation (order/Families.hpp): abundances up to kmax and the first
+// `layers` layer relations, kept in C's derived-value cache. Rows and columns on demand: rows from
+// points are built into bits first when they fit (the planner's rule, as for the links).
+std::pair<std::vector<uint64_t>, std::vector<std::unique_ptr<MatrixBase>>> interval_counts(
+    const TriangularMatrix<bool>& c, uint64_t kmax, uint64_t layers) {
+    const order::IntervalCounts r = cached<order::IntervalCounts>(
+        c, "intervals", std::to_string(kmax) + "|" + std::to_string(layers), [&] {
+            order::build_for_rows_on_demand(c, core::MemoryGovernor::instance().get_available_system_ram() / 2);
+            return order::intervals(*order::relation_of(c), kmax, layers);
+        });
+    std::vector<std::unique_ptr<MatrixBase>> mats;
+    for (const auto& e : r.layers) mats.push_back(order::relation_matrix(e));
+    return {r.abundances, std::move(mats)};
 }
 
 namespace {

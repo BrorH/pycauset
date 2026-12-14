@@ -3,8 +3,8 @@
 // its bits, and every family is one kernel that consumes them. A new representation is one
 // producer (a Relation); a new question is one family.
 //
-// M2 (#9) builds the waist with one representation, stored bits (StoredBits.hpp), and the row
-// block tile. Cell tiles and other representations (embedded points: #10) come later.
+// Representations: stored bits (StoredBits.hpp, M2 #9), embedded points (EmbeddedPoints.hpp, M3
+// #10), edges (Edges.hpp, M5 #12). Cell tiles come later (#13).
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -75,6 +75,17 @@ public:
 
 struct DominanceChart;  // below
 
+// A sparse relation's lists (the edges representation, Edges.hpp): row i's columns are
+// cols[ptr[i] .. ptr[i + 1]), strictly increasing. The transposed lists hold, for column j, the
+// rows i with bit (i, j) set, increasing. A shortcut capability: a family that reads them does
+// O(edges) work where the row blocks cost O(rows x cols / 64).
+struct SparseRows {
+    uint64_t rows = 0;
+    const uint64_t* ptr = nullptr;  // rows + 1 offsets
+    const uint32_t* cols = nullptr;
+    uint64_t edges() const { return ptr[rows]; }
+};
+
 // A relation's bits on rows x cols elements: a causal order or its links in natural labelling
 // (a strict upper triangle), or any bit matrix (a DenseMatrix<bool>: the products family serves
 // every bit matrix). Immutable while families read it.
@@ -97,6 +108,10 @@ public:
     // The representation's dominance chart, where its space has one (2D Minkowski points); null
     // otherwise. Shortcuts only: every family also works without it.
     virtual const DominanceChart* dominance() const { return nullptr; }
+    // The relation's lists (and its transposed lists, made on the first call), where the
+    // representation holds them (edges); null otherwise. Shortcuts only, like the chart.
+    virtual const SparseRows* sparse() const { return nullptr; }
+    virtual const SparseRows* sparse_transposed() const { return nullptr; }
 
 protected:
     BitRows layout_;
