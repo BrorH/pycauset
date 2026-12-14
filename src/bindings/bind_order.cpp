@@ -200,6 +200,18 @@ void bind_order(py::module_& m) {
         },
         py::arg("matrix"), py::arg("index"), py::arg("column"));
 
+    // The causal matrix of a set's points after the elements `changed` moved (labels kept):
+    // RelationMatrix.hpp, moved_matrix.
+    m.def(
+        "_moved_matrix",
+        [](const std::shared_ptr<MatrixBase>& before, const std::shared_ptr<order::EmbeddedPoints>& moved,
+           const std::vector<uint64_t>& changed) -> std::shared_ptr<MatrixBase> {
+            if (!before || !moved) throw std::invalid_argument("_moved_matrix: arguments must not be None");
+            py::gil_scoped_release nogil;
+            return std::shared_ptr<MatrixBase>(order::moved_matrix(*before, moved, changed).release());
+        },
+        py::arg("matrix"), py::arg("points"), py::arg("changed"));
+
     m.def(
         "_is_order_matrix",
         [](const MatrixBase& c) {

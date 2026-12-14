@@ -48,7 +48,7 @@ keeps the values, class and dtype only.
     | lazy result (`C - C.T`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
     | seed | kept by views of the same storage (`C.T`); a computed result has none | dropped | kept |
     | computed results (determinant, inverse, ...) | answered for scaled and transposed views where the math allows (`det(2.5 * A)` from `det(A)`) | not carried | kept, for the same version and the same values |
-    | a write into the matrix | discards its computed results (and a causal set's seed and coordinates) | | the file is never changed by it |
+    | a write into the matrix | discards its computed results (a causal set's matrix is written through its source: the matrix of a set made from one, the coordinates of a sprinkled set, which drops its seed) | | the file is never changed by it |
 
 A copy is a new matrix that was never sprinkled, so it has no seed (shown as 0, as for a computed
 result). A causal matrix made by [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) keeps

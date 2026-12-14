@@ -109,7 +109,11 @@ switch; the engine itself does not read it.
    (`DebugTrace`), which `pc.last_io_trace` and the atlas read. A causal matrix of stored
    points (`st.sprinkle`) is a `TriangularMatrix<bool>` whose storage is pending over the
    relation (`order/RelationMatrix.hpp`): the order layer's entries ask `order::relation_of`
-   and answer from the points; any other reader of the storage builds the bits once.
+   and answer from the points; any other reader of the storage builds the bits once. A set is
+   edited through its source only (`PersistentObject::WritePolicy`): a matrix set's `c.C`
+   (each element write checked by `order::edit_violation`), a sprinkled set's coordinates
+   (`causet.Coordinates`; the new points' matrix is `order::moved_matrix`, which rewrites only
+   the moved rows and columns of built bits).
 5. **Result:** the Python object of its structure class.
 
 A call over 2^18 operand elements runs on a worker thread while the calling thread watches it

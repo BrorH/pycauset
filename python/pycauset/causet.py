@@ -692,46 +692,85 @@ class CausalSet:
     def __len__(self):
         return self._n
 
-    def coordinates(self, indices: Sequence[int] | None = None, force: bool = False):
+    def coordinates(self, indices: Sequence[int] | None = None):
         """
-        Retrieve spacetime coordinates for specific elements.
+        The elements' spacetime coordinates, rows in label (time) order, columns (t, x, ...).
 
-        Coordinates are regenerated from the ``(spacetime, seed)`` provenance (the same RNG
-        stream as the sprinkle), time-labelled like the matrix.
+        Without `indices`: the set's coordinates as a live `Coordinates` array (n x d). It reads
+        like a NumPy array (`np.asarray`, indexing, arithmetic) and always shows the current
+        points; writing to it moves points, and the order follows (`Coordinates`). With
+        `indices`: a NumPy copy of those elements' rows, (len(indices), d).
+
+        A set of stored points (`spacetime.sprinkle`) reads them; a set sprinkled by
+        `pc.causet(n=..., spacetime=..., seed=...)` regenerates them from its spacetime and
+        seed (the same points), and stores them when it is first written to.
 
         Args:
-            indices: List of element indices to retrieve, by the rules of `past` (integers,
-                negative ones from the end; anything else TypeError, out of range IndexError).
-                If None, retrieves all (subject to safety limits).
-            force: If True, bypasses safety limits for large sets.
+            indices: element indices, by the rules of `past` (integers, negative ones from the
+                end; anything else TypeError, out of range IndexError).
 
-        Returns:
-            numpy.ndarray: Array of shape (K, D) where K is number of indices (K = 0 too).
+        Raises:
+            ValueError: a set built from a matrix alone has no coordinates (its source is the
+                matrix: edit `c.C`).
         """
         if not self._embedded:
             raise ValueError(
-                "this causal set was built from a matrix: it has no coordinates (no sprinkling "
-                "to regenerate them from). Plot its matrix (plot_causal_matrix) instead."
+                "this causal set was built from a matrix: it has no coordinates (its order was given, "
+                "not sprinkled). Plot its matrix (plot_causal_matrix) or edit its order through c.C instead."
             )
+        if indices is None:
+            return Coordinates(self)
+        rows = [self._element(i) for i in indices]
+        d = self._spacetime.dimension()
         if self._points is not None:  # stored: a copy of the rows asked for
             stored = self._points.coordinates
-            if indices is None:
-                return _np.array(stored)
-            rows = [self._element(i) for i in indices]
-            return _np.array(stored[rows] if rows else _np.empty((0, stored.shape[1])))
-        if indices is None and self.n > 100000 and not force:
-                        raise ValueError(
-                f"CausalSet has {self.n} elements. Retrieving all coordinates is expensive. "
-                "Use 'indices' to select a subset or set 'force=True' to proceed anyway."
-            )
-
-        # Each index is an element (int(i) truncated 0.9 to 0 and read a bool mask as 0 / 1; the
-        # engine dropped an index out of range and a negative one raised the binding's message).
-        indices = list(range(self.n)) if indices is None else [self._element(i) for i in indices]
-        coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
-
+            return _np.array(stored[rows] if rows else _np.empty((0, d)))
+        coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, rows)
         # (K, d) for K = 0 too (np.array of no rows has shape (0,)).
-        return _np.array(coords, dtype=float).reshape(len(indices), self._spacetime.dimension())
+        return _np.array(coords, dtype=float).reshape(len(rows), d)
+
+    def _coordinate_array(self):
+        """All coordinates, n x d: the stored points (a read-only view of them, no copy), or the
+        sprinkle's, regenerated (a new array, made read-only too)."""
+        if self._points is not None:
+            return self._points.coordinates
+        d = self._spacetime.dimension()
+        coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed,
+                                           list(range(self._n)))
+        out = _np.array(coords, dtype=float).reshape(self._n, d)
+        out.flags.writeable = False
+        return out
+
+    def _move(self, coords, changed) -> None:
+        """Make `coords` (all n x d, a new array) the set's points, `changed` the elements whose
+        rows differ (sorted): the write behind `Coordinates.__setitem__`. The points are the
+        set's source, so the order follows them: `c.C` becomes the causal matrix of the new
+        points (a new matrix; one taken before keeps the old order). While its bits are not
+        built nothing is built; otherwise the changed rows and columns are made again on a copy
+        of the bits (`_moved_matrix`). The seed is dropped: the points are not its sprinkle."""
+        if not len(changed):
+            return
+        new = coords[changed]
+        if not _np.isfinite(new).all():
+            raise ValueError("coordinates must be finite")
+        outside = ~self._spacetime._inside(new)
+        if outside.any():
+            k = int(_np.flatnonzero(outside)[0])
+            raise ValueError(f"the point {new[k].tolist()} for element {changed[k]} is not inside {self._spacetime!r}")
+        t = coords[:, 0]
+        bad = _np.flatnonzero(t[1:] < t[:-1])
+        if bad.size:
+            a = int(bad[0])
+            moved, other = (a, a + 1) if a in changed else (a + 1, a)
+            raise ValueError(
+                f"element {moved} at t = {t[moved]:.6g} would pass element {other} (t = {t[other]:.6g}) in time: "
+                f"elements are labelled in time order, so a point keeps its time between its neighbours' "
+                f"(moving past one relabels the set, which is not supported yet)")
+        points = _native._EmbeddedPoints(self._spacetime._native_spacetime(), coords)
+        self._matrix = _native._moved_matrix(self._matrix, points, [int(i) for i in changed])
+        self._points = points
+        self._seed_kept = False
+
 
     def save(self, path: str | os.PathLike, *, keep_matrix: bool = False):
         """Save the CausalSet to the single-file `.pycauset` container (`keep_matrix`: as
@@ -749,3 +788,171 @@ class CausalSet:
         if not isinstance(obj, CausalSet):
             raise ValueError("file did not contain a CausalSet")
         return obj
+
+
+class Coordinates:
+    """The coordinates of a sprinkled causal set, live: `c.coordinates()`.
+
+    An n x d array of float64 (rows in label order, columns (t, x, ...)) that always shows the
+    set's current points: `np.asarray(X)` (no copy: read-only), `X[i]`, `X[:, 0]`, `X.shape`,
+    arithmetic (`X + 1`) and NumPy functions give NumPy arrays and numbers.
+
+    Writing to it moves points, and the set's order follows: `X[i] = (t, x)`, `X[i, 1] = 0.1`,
+    `X[:, 1] *= 0.5`, `X[mask] = rows`. `c.C` becomes the causal matrix of the new points (a new
+    matrix; one taken before keeps the old order). If the bits of `c.C` were built, only the
+    moved elements' rows and columns are made again; otherwise nothing is built. The seed
+    becomes None. Each write is checked first and refused as a whole (ValueError) when a point
+    would leave the region, or would pass another in time (the labels follow time; a write
+    that relabels the set is not supported yet).
+
+    Reads give copies: write through the array in one index (`X[i, 1] = v`), not through a row
+    read from it (`X[i][1] = v` raises, since it would change a copy).
+    """
+
+    __slots__ = ("_set",)
+    __array_priority__ = 1.0
+
+    def __init__(self, causet):
+        self._set = causet
+
+    def __array__(self, dtype=None, copy=None):
+        a = self._set._coordinate_array()
+        if copy or (dtype is not None and _np.dtype(dtype) != a.dtype):
+            return _np.array(a, dtype=dtype)
+        return a
+
+    @property
+    def shape(self):
+        return (self._set._n, self._set._spacetime.dimension())
+
+    @property
+    def ndim(self):
+        return 2
+
+    @property
+    def size(self):
+        return self.shape[0] * self.shape[1]
+
+    @property
+    def dtype(self):
+        return _np.dtype(_np.float64)
+
+    @property
+    def T(self):
+        return _np.asarray(self).T
+
+    def __len__(self):
+        return self._set._n
+
+    def __iter__(self):
+        return iter(_np.asarray(self))
+
+    def __getitem__(self, key):
+        r = _np.asarray(self)[key]
+        return _CoordinateCopy._of(r) if isinstance(r, _np.ndarray) else r
+
+    def __setitem__(self, key, value):
+        old = _np.asarray(self)
+        new = _np.array(old)
+        new[key] = value  # NumPy's indexing and broadcasting rules
+        changed = _np.flatnonzero(~(new == old).all(axis=1)) if new.size else _np.empty(0, dtype=_np.intp)
+        self._set._move(new, changed)
+
+    # Arithmetic and NumPy functions see the array (an in-place operator on the whole array,
+    # X *= 0.5, is a write: X[...] = X * 0.5).
+    def __array_ufunc__(self, ufunc, method, *inputs, out=None, **kwargs):
+        inputs = tuple(_np.asarray(a) if isinstance(a, Coordinates) else a for a in inputs)
+        if out is not None:
+            if any(isinstance(o, Coordinates) for o in out):
+                if len(out) != 1 or method != "__call__":
+                    return NotImplemented
+                self[...] = getattr(ufunc, method)(*inputs, **kwargs)
+                return self
+            kwargs["out"] = out
+        return getattr(ufunc, method)(*inputs, **kwargs)
+
+    def __array_function__(self, func, types, args, kwargs):
+        conv = lambda a: _np.asarray(a) if isinstance(a, Coordinates) else a  # noqa: E731
+        args = tuple(conv(a) for a in args)
+        kwargs = {k: conv(v) for k, v in kwargs.items()}
+        return func(*args, **kwargs)
+
+    def _binary(op, reflected=False):  # noqa: N805
+        def f(self, other):
+            other = _np.asarray(other) if isinstance(other, Coordinates) else other
+            return op(other, _np.asarray(self)) if reflected else op(_np.asarray(self), other)
+        return f
+
+    __add__, __radd__ = _binary(operator.add), _binary(operator.add, True)
+    __sub__, __rsub__ = _binary(operator.sub), _binary(operator.sub, True)
+    __mul__, __rmul__ = _binary(operator.mul), _binary(operator.mul, True)
+    __truediv__, __rtruediv__ = _binary(operator.truediv), _binary(operator.truediv, True)
+    __pow__ = _binary(operator.pow)
+    __matmul__, __rmatmul__ = _binary(operator.matmul), _binary(operator.matmul, True)
+    __eq__, __ne__ = _binary(operator.eq), _binary(operator.ne)
+    __lt__, __le__ = _binary(operator.lt), _binary(operator.le)
+    __gt__, __ge__ = _binary(operator.gt), _binary(operator.ge)
+    del _binary
+    __hash__ = None
+
+    def __neg__(self):
+        return -_np.asarray(self)
+
+    def __iadd__(self, other):
+        self[...] = _np.asarray(self) + other
+        return self
+
+    def __isub__(self, other):
+        self[...] = _np.asarray(self) - other
+        return self
+
+    def __imul__(self, other):
+        self[...] = _np.asarray(self) * other
+        return self
+
+    def __itruediv__(self, other):
+        self[...] = _np.asarray(self) / other
+        return self
+
+    def tolist(self):
+        return _np.asarray(self).tolist()
+
+    def copy(self):
+        """The current coordinates as a NumPy array of their own (writable; not live)."""
+        return _np.array(self)
+
+    def __repr__(self):
+        return f"Coordinates({_np.array2string(_np.asarray(self), prefix='Coordinates(')})"
+
+
+class _CoordinateCopy(_np.ndarray):
+    """A part of `Coordinates` read out (`X[i]`, `X[:, 0]`): a NumPy array of its own, except that
+    an item write raises. `X[i][1] = v` would change the copy and leave the set as it was; the
+    write goes through the coordinates, `X[i, 1] = v`. Arithmetic on it (`X[i] + 1`) gives
+    ordinary arrays, and an in-place operator works, so `X[i] += d` moves element i."""
+
+    @classmethod
+    def _of(cls, a):
+        return _np.array(a).view(cls)
+
+    def __setitem__(self, key, value):
+        raise ValueError(
+            "this is a copy read from a causal set's coordinates: writing to it would not move the "
+            "points. Write through the coordinates in one index (X[i, k] = value, not X[i][k] = value), "
+            "or take a NumPy copy of your own (np.array(...)) to change freely")
+
+    def __array_ufunc__(self, ufunc, method, *inputs, out=None, **kwargs):
+        base = lambda a: a.view(_np.ndarray) if isinstance(a, _CoordinateCopy) else a  # noqa: E731
+        inputs = tuple(base(a) for a in inputs)
+        if out is not None:
+            kwargs["out"] = tuple(base(o) for o in out)
+        r = getattr(ufunc, method)(*inputs, **kwargs)
+        if out is not None:
+            return out[0] if len(out) == 1 else out
+        return r
+
+    def copy(self, order="C"):
+        return _np.array(self, order=order)
+
+    def __repr__(self):
+        return repr(self.view(_np.ndarray))

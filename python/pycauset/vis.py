@@ -145,7 +145,8 @@ def plot_embedding(
     indices, note = _subset(n, max_points, force, "plot_embedding")
 
     st = causet._spacetime
-    coords = np.asarray(causet.coordinates(indices=indices, force=indices is None), dtype=float)
+    coords = causet.coordinates() if indices is None else causet.coordinates(indices=indices)
+    coords = np.asarray(coords, dtype=float)
     dim = full_dim = coords.shape[1]
     labels = _axis_labels(st, dim)
 
@@ -311,7 +312,7 @@ def plot_hasse(
         node_ids = indices
         note = f" of a {len(indices)}-element sub-order{note}"
     else:
-        coords = causet.coordinates(force=True) if embedded else _layered(causet)
+        coords = causet.coordinates() if embedded else _layered(causet)
         L = causet.links()  # the engine's transitive reduction
         node_ids = list(range(causet.n))
 

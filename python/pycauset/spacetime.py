@@ -86,6 +86,11 @@ class MinkowskiDiamond:
                 f"got {len(pu)} and {len(pv)}")
         return bool(self._native.causality(pu, pv))
 
+    def _inside(self, points) -> np.ndarray:
+        """Whether each row of `points` (k x d) lies inside the diamond: |x| < min(t, 1 - t)."""
+        t, x = points[:, 0], points[:, 1:]
+        return np.sqrt(np.sum(x * x, axis=1)) < np.minimum(t, 1.0 - t)
+
     # Plot hooks (pycauset.vis): the outline of the region and the axis names. Coordinates
     # are already (t, x, ...), so no embedding transform.
     def boundary(self):
