@@ -378,6 +378,7 @@
   }
 
   function render() {
+    if (!A) analyse();
     layout();
     svg.innerHTML = "";
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
