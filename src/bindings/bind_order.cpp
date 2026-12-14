@@ -4,7 +4,9 @@
 // through the matrix engine and, from M4 (#11), the causal set.
 #include "bindings_common.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <complex>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -13,7 +15,9 @@
 #include <string>
 
 #include "pycauset/causet/Spacetime.hpp"
+#include "pycauset/causet/Sprinkler.hpp"
 #include "pycauset/math/ExactSum.hpp"
+#include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/EmbeddedPoints.hpp"
@@ -129,6 +133,15 @@ void bind_order(py::module_& m) {
              "Embedded points (the order layer's points representation): n points sorted by time, a row each.")
         .def("__len__", [](const order::EmbeddedPoints& p) { return p.rows(); })
         .def("pair", &order::EmbeddedPoints::pair, py::arg("i"), py::arg("j"))
+        // The points, n x d (a read-only view of the stored coordinate-major array).
+        .def_property_readonly("coordinates", [](const std::shared_ptr<order::EmbeddedPoints>& p) {
+            const auto n = static_cast<py::ssize_t>(p->rows());
+            const auto d = static_cast<py::ssize_t>(p->space().dimension());
+            const auto e = static_cast<py::ssize_t>(sizeof(double));
+            py::array_t<double> a({n, d}, {e, n * e}, p->coords(), py::cast(p));
+            py::detail::array_proxy(a.ptr())->flags &= ~py::detail::npy_api::NPY_ARRAY_WRITEABLE_;
+            return a;
+        })
         .def_property_readonly("has_chart", [](const order::EmbeddedPoints& p) { return p.dominance() != nullptr; });
 
     // The causal matrix of points (RelationMatrix.hpp): a TriangularMatrix bool whose bits are built
@@ -142,6 +155,81 @@ void bind_order(py::module_& m) {
             return std::shared_ptr<MatrixBase>(order::relation_matrix(p).release());
         },
         py::arg("points"), "The causal matrix of embedded points, its bits built when an operation needs them.");
+    // A sprinkle as embedded points (the points Sprinkler::sprinkle relates, natural labelling).
+    m.def(
+        "_sprinkle_points",
+        [](const std::shared_ptr<CausalSpacetime>& space, uint64_t n, uint64_t seed) {
+            if (!space) throw std::invalid_argument("spacetime must not be None");
+            return released_and_watched(static_cast<double>(n), [&] {
+                return std::make_shared<order::EmbeddedPoints>(space, Sprinkler::sprinkle_points(*space, n, seed), n);
+            });
+        },
+        py::arg("spacetime"), py::arg("n"), py::arg("seed"));
+
+    // Row i (column false: i's future) or column i (true: its past) of a causal matrix (a strict
+    // upper bool triangle in natural labelling, no view) from its relation: the points of a set
+    // whose bits are not built answer without building them. n bools.
+    m.def(
+        "_order_line",
+        [](const std::shared_ptr<MatrixBase>& c, uint64_t i, bool column) {
+            const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(c.get());
+            if (!t || t->has_diagonal() || c->is_transposed() || c->is_subview() ||
+                c->get_scalar() != std::complex<double>(1.0, 0.0))
+                throw std::invalid_argument("_order_line: a causal matrix (strict upper bool triangle, no view)");
+            const uint64_t n = c->rows();
+            if (i >= n) throw std::out_of_range("_order_line: element out of range");
+            const auto r = order::relation_of(*c);
+            py::array_t<bool> out(static_cast<py::ssize_t>(n));
+            bool* y = out.mutable_data();
+            std::fill(y, y + n, false);
+            {
+                py::gil_scoped_release nogil;
+                if (column) {
+                    for (uint64_t k = 0; k < i; ++k) y[k] = r->pair(k, i);
+                } else if (i + 1 < n) {
+                    const auto cur = r->cursor();
+                    const uint64_t* w = cur->words(i);
+                    for (uint64_t k = 0; k < n - i - 1; ++k) y[i + 1 + k] = (w[k / 64] >> (k % 64)) & 1u;
+                }
+            }
+            return out;
+        },
+        py::arg("matrix"), py::arg("index"), py::arg("column"));
+
+    m.def(
+        "_is_order_matrix",
+        [](const MatrixBase& c) {
+            const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+            return t && !t->has_diagonal() && !c.is_transposed() && !c.is_subview() &&
+                   c.get_scalar() == std::complex<double>(1.0, 0.0);
+        },
+        py::arg("matrix"), "Internal: a causal matrix as the order layer reads it (strict upper bool triangle, no view).");
+    // The points as an n x d float64 matrix (a causal set's saved payload).
+    m.def(
+        "_points_matrix",
+        [](const order::EmbeddedPoints& p) -> std::shared_ptr<MatrixBase> {
+            const uint64_t n = p.rows(), d = static_cast<uint64_t>(p.space().dimension());
+            auto out = std::make_shared<DenseMatrix<double>>(n, d);
+            const double* c = p.coords();
+            for (uint64_t k = 0; k < n; ++k)
+                for (uint64_t a = 0; a < d; ++a) out->set(k, a, c[a * n + k]);
+            return out;
+        },
+        py::arg("points"));
+    // Builds a causal matrix's bits now, as asked (no notice): a no-op once built or for stored bits.
+    m.def(
+        "_build_bits",
+        [](const std::shared_ptr<MatrixBase>& c) {
+            if (!order::pending_relation(*c)) return false;
+            released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->rows()), [&] {
+                const order::PlannedBuild planned;
+                c->require_mapper()->ensure();
+                return 0;
+            });
+            return true;
+        },
+        py::arg("matrix"));
+
     m.def(
         "_set_build_notice_bytes",
         [](uint64_t bytes) { return g_notice_bytes.exchange(bytes); }, py::arg("bytes"),

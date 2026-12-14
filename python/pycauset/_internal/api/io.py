@@ -126,7 +126,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
 _PERSISTENCE_DEPS = _SimpleNamespace(CausalSet=CausalSet, native=_native)
 
 
-def save(obj: Any, path: str | Path) -> None:
+def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     """Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
     The file is a snapshot: the values (the engine writes the storage straight into the
@@ -144,6 +144,12 @@ def save(obj: Any, path: str | Path) -> None:
     path : str or Path
         The file. Missing directories on the way to it are created (NumPy's `np.save` raises
         FileNotFoundError there).
+    keep_matrix : bool, optional
+        For a causal set of stored points (`st.sprinkle`): also write its causal matrix's bits
+        (built now if they are not), so a load skips building them. Off by default: the file
+        holds the points, the spacetime, the seed and the derived values computed so far
+        (eigenvalues, counts), and the bits take n / (8 d) times the points' bytes (62.5 GB
+        against 32 MB at a million 4D points). No effect for other objects.
 
     Notes
     -----
@@ -176,7 +182,7 @@ def save(obj: Any, path: str | Path) -> None:
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
     with _debug_time(f"save -> {path}"):
-        return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS)
+        return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS, keep_matrix=bool(keep_matrix))
 
 
 def load(path: str | Path, *, verify: bool = False) -> Any:

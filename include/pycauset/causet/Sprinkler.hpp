@@ -6,6 +6,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace pycauset {
 
@@ -20,6 +21,10 @@ public:
         uint64_t n,
         uint64_t seed
     );
+
+    // The points sprinkle() relates: n points of the region from `seed`, sorted by time,
+    // coordinate-major (pts[c * n + k]: coordinate c of the k-th point in natural labelling).
+    static std::vector<double> sprinkle_points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed);
 
     static std::vector<std::vector<double>> make_coordinates(
         const CausalSpacetime& spacetime,

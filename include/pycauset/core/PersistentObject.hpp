@@ -45,6 +45,12 @@ public:
      */
     void ensure_unique();
 
+    // A read-only object refuses every write at the write gate (ensure_unique), as a NumPy array
+    // with writeable False: a causal set's matrix. Not inherited by clones: a view (C.T, 2 * C)
+    // or copy of it writes to its own copy of the storage (copy on write), never to this one's.
+    void set_read_only(bool read_only) { read_only_ = read_only; }
+    bool is_read_only() const { return read_only_; }
+
     // True when this object is its storage's only holder (a write through it copies nothing).
     bool holds_storage_alone() const { return mapper_ && mapper_.use_count() == 1; }
 
@@ -130,6 +136,7 @@ protected:
 
     std::shared_ptr<MemoryMapper> mapper_;
     bool closed_ = false;
+    bool read_only_ = false;
     
     // Metadata members
     pycauset::Structure structure_ = pycauset::Structure::UNKNOWN;

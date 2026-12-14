@@ -48,7 +48,7 @@ void PersistentObject::close() {
 
 void PersistentObject::ensure_unique() {
     if (!mapper_) return;
-    if (mapper_->is_read_only())
+    if (read_only_)
         throw std::invalid_argument("assignment destination is read-only (a causal set's matrix; write to a copy)");
     if (mapper_.use_count() > 1) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values

@@ -532,8 +532,10 @@ def _open_section(desc: dict[str, Any], path: Path, *, deps: PersistenceDeps) ->
     return o
 
 
-def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
-    """Save a matrix or vector to a file (one file: the .pycauset container)."""
+def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool = False) -> None:
+    """Save a matrix or vector to a file (one file: the .pycauset container). A causal set of
+    stored points saves its points (and the derived values of its causal matrix), its bits only
+    with `keep_matrix` (the points then as a section of the same file)."""
     # A BlockMatrix is saved by this function too (an internal path, not part of the public API
     # surface), in the same container.
     from .blockmatrix import BlockMatrix  # local import to avoid cycles
@@ -548,9 +550,16 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
 
     causet_obj: Any | None = None
     payload_obj = obj
-    if isinstance(obj, deps.CausalSet):  # its payload is the causal matrix
+    points_obj: Any | None = None  # a points set's points: the payload, or a section with its bits
+    if isinstance(obj, deps.CausalSet):  # its payload is the causal matrix, or its points
         causet_obj = obj
         payload_obj = obj.causal_matrix
+        if obj._points is not None:
+            points_obj = deps.native._points_matrix(obj._points)
+            if keep_matrix:
+                deps.native._build_bits(payload_obj)  # asked for: built here (no notice), if not yet
+            else:
+                payload_obj = points_obj  # built bits too are left out: they take n / (8 d) times the points' bytes
 
     # Closure views read another object's storage; save their packed result.
     if isinstance(payload_obj, deps.native.MatrixBase):
@@ -604,11 +613,14 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # Object-valued ones (eigenvalue vectors, the inverse, eigenvectors, factorizations)
         # are written after the payload as sections of the same container.
         derived_objects: list[tuple[str, str, list[Any]]] = []
+        # A points set's derived values are its causal matrix's (eigenvalues, sums, ...), whichever
+        # payload carries the order: they are a function of the points.
+        derived_source = causet_obj.causal_matrix if causet_obj is not None else payload_obj
         if isinstance(payload_obj, deps.native.MatrixBase):
-            derived = [list(e) for e in deps.native._derived_cache_export(payload_obj)]
+            derived = [list(e) for e in deps.native._derived_cache_export(derived_source)]
             if derived:
                 meta["derived"] = derived
-            for key, sig, objs in deps.native._derived_cache_export_objects(payload_obj):
+            for key, sig, objs in deps.native._derived_cache_export_objects(derived_source):
                 objs = [deps.native._materialize_for_save(o) if isinstance(o, deps.native.MatrixBase) else o
                         for o in objs]
                 derived_objects.append((key, sig, objs))
@@ -620,12 +632,13 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
             meta["n"] = int(causet_obj.n)
             meta["spacetime"] = {"type": "MinkowskiDiamond", "args": {"dimension": causet_obj.spacetime.dimension()}}
             meta["seed"] = int(causet_obj._seed)
-            # Coordinates exist (and the seed makes the order) only while C holds the order the set
-            # was made with: after a write into C the file keeps the order alone.
-            unchanged = causet_obj._unchanged()
-            meta["embedded"] = bool(causet_obj._embedded and unchanged)
+            meta["embedded"] = bool(causet_obj._embedded)
             # A random synthetic order keeps its generator's seed without coordinates.
-            meta["seed_kept"] = bool(causet_obj._seed_kept and unchanged)
+            meta["seed_kept"] = bool(causet_obj._seed_kept)
+            if points_obj is not None:
+                # "points": the payload is the n x d points; "points+bits": the payload is the
+                # bits and the points are a section (desc in meta["points"]).
+                meta["representation"] = "points+bits" if payload_obj is not points_obj else "points"
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = deps.native._structure_of(payload_obj)
@@ -656,6 +669,13 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # (the old file's metadata block) in as a payload.
         payload_length = (0 if structure in ("identity", "unit_vector")
                           else _write_payload(payload_obj, handle, payload_offset, path, deps=deps))
+        if points_obj is not None and payload_obj is not points_obj:
+            offset = _align_up(payload_offset + payload_length, 64)
+            length = _write_payload(points_obj, handle, offset, path, deps=deps)
+            desc = _describe_section(points_obj, deps=deps)
+            desc.update(offset=offset, length=length,
+                        checksum=format(int(deps.native._payload_checksum(points_obj)), "016x"))
+            meta["points"] = desc
         if "derived_engine" in meta and deps.native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -666,6 +686,8 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps) -> None:
         # values only for these bytes. One read of the payload just written.
         meta["payload_checksum"] = format(int(deps.native._payload_checksum(payload_obj)), "016x")
         end = payload_offset + payload_length
+        if "points" in meta:
+            end = int(meta["points"]["offset"]) + int(meta["points"]["length"])
         if derived_objects:
             entries = []
             for key, sig, objs in derived_objects:
@@ -879,6 +901,13 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
             raise ValueError(f"invalid file: the payload of {path} does not match its checksum (changed or "
                              "damaged since it was saved); load(path, verify=False) opens it as it is")
 
+    # A causal set of stored points: its points (the payload, or a section beside its bits).
+    causet = None
+    if metadata.get("object_type") == "CausalSet":
+        causet = _load_causet(obj, metadata, path, deps=deps)
+    # Derived values go to the object they were computed for: a causal set's causal matrix.
+    target = causet.causal_matrix if causet is not None else obj
+
     derived = metadata.get("derived")
     derived_objects = metadata.get("derived_objects")
     if (
@@ -894,13 +923,13 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
             checksum = format(int(deps.native._payload_checksum(obj)), "016x")
         if saved is not None and saved == checksum and metadata.get("derived_for") == _derived_for(metadata):
             if derived:
-                deps.native._derived_cache_import(obj, derived)
+                deps.native._derived_cache_import(target, derived)
             # Sections: each part mapped and checked against its own checksum; an
             # entry with a part that does not match is dropped (recomputed when asked for).
             for entry in derived_objects or []:
                 objs = [_open_section(desc, path, deps=deps) for desc in entry["parts"]]
                 if all(o is not None for o in objs):
-                    deps.native._derived_cache_import_objects(obj, entry["key"], entry["signature"], objs)
+                    deps.native._derived_cache_import_objects(target, entry["key"], entry["signature"], objs)
         else:
             from .warnings import PyCausetStorageWarning, warn
 
@@ -909,21 +938,38 @@ def _load_once(path: Path, *, deps: PersistenceDeps, verify: bool) -> Any:
                           "will be recomputed",
                           PyCausetStorageWarning)
 
+    return causet if causet is not None else obj
 
-    if metadata.get("object_type") == "CausalSet":
-        from ..spacetime import MinkowskiDiamond
 
-        st = metadata.get("spacetime", {})
-        if st.get("type") != "MinkowskiDiamond":
-            raise ValueError(f"unsupported spacetime in file: {st.get('type')!r}")
-        # Written by save(), which only saves valid orders: no O(n^3) validation on load.
-        embedded = bool(metadata.get("embedded", True))
-        c = deps.CausalSet(n=int(metadata["n"]), spacetime=MinkowskiDiamond(int(st["args"]["dimension"])),
-                           seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
-        if not embedded and metadata.get("seed_kept", False):
-            c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
-        return c
-    return obj
+def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps) -> Any:
+    """The causal set a container holds: its bits (`obj`), its points (`obj`, representation
+    "points"), or both (representation "points+bits": the points a section)."""
+    import numpy as np
+
+    from ..spacetime import MinkowskiDiamond
+
+    st = metadata.get("spacetime", {})
+    if st.get("type") != "MinkowskiDiamond":
+        raise ValueError(f"unsupported spacetime in file: {st.get('type')!r}")
+    spacetime = MinkowskiDiamond(int(st["args"]["dimension"]))
+    representation = metadata.get("representation")
+    if representation in ("points", "points+bits"):
+        if representation == "points":
+            points, bits = obj, None
+        else:
+            points, bits = _open_section(metadata["points"], path, deps=deps), obj
+            if points is None:
+                raise ValueError(f"invalid file: the points of {path} do not match their checksum")
+        P = deps.native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
+        seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
+        return deps.CausalSet._from_points(spacetime, P, seed, matrix=bits)
+    # Written by save(), which only saves valid orders: no O(n^3) validation on load.
+    embedded = bool(metadata.get("embedded", True))
+    c = deps.CausalSet(n=int(metadata["n"]), spacetime=spacetime,
+                       seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
+    if not embedded and metadata.get("seed_kept", False):
+        c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
+    return c
 
 
 def _save_blockmatrix(

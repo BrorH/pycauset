@@ -46,9 +46,8 @@ std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Re
         std::shared_ptr<MemoryMapper> mp = materialise(*r)->shared_mapper();  // the matrix goes here
         return mp;
     };
-    auto mapper = MemoryMapper::pending(std::move(produce), recipe);
-    mapper->set_read_only(true);  // a causal set's matrix (its copies are writable)
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, std::move(mapper));
+    auto out = std::make_unique<TriangularMatrix<bool>>(n, MemoryMapper::pending(std::move(produce), recipe));
+    out->set_read_only(true);  // a causal set's matrix (its views and copies write to their own storage)
     // The layouts must agree: the relation's rows are written into this storage as they are.
     for (uint64_t i = 0; i < n; ++i)
         if (out->get_row_offset(i) != L.offset(i))

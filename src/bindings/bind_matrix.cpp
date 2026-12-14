@@ -633,6 +633,14 @@ void bind_matrix_classes(py::module_& m) {
             if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) return true;  // a lazy product
             return mat.get_scalar() != std::complex<double>(1.0, 0.0) || mat.is_transposed() || mat.is_conjugated();
         }, "True when the elements are computed on read (a view or closure) rather than stored.")
+        .def_property_readonly("writeable", [](const MatrixBase& mat) { return !mat.is_read_only(); },
+            "False for a read-only matrix (a causal set's): writing raises. Its copies are writable.")
+        .def("_read_only_view", [](const MatrixBase& mat) {
+            auto c = mat.clone();  // shares the storage (copy on write)
+            std::shared_ptr<MatrixBase> out(static_cast<MatrixBase*>(c.release()));
+            out->set_read_only(true);
+            return out;
+        }, "Internal: the same matrix as a read-only object (a causal set's), storage shared.")
         .def_property_readonly("_pending", [](const MatrixBase& mat) {
             const auto mp = mat.shared_mapper();
             return mp && mp->is_pending();
