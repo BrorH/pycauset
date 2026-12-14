@@ -169,7 +169,6 @@
       <label class="opt"><input type="checkbox" id="o-layers"> Layers</label>
       <label class="opt"><input type="checkbox" id="o-all"> Every relation, not only links</label>
       <label class="opt"><input type="checkbox" id="o-cones" checked> Light cones of the selected point</label>
-      <label class="opt"><input type="checkbox" id="o-two"> Pick two points for their interval</label>
     </section>
     <section>
       <h2>Load</h2>
@@ -227,7 +226,7 @@
   let selected = [];       // point ids (one: past and future; two: the interval)
   let hoverCell = null;
   const undo = [], redo = [];
-  const O = { labels: true, keep: false, grid: false, snap: false, chain: true, layers: false, all: false, cones: true, two: false };
+  const O = { labels: true, keep: false, grid: false, snap: false, chain: true, layers: false, all: false, cones: true };
 
   const $ = (id) => document.getElementById(id);
   const svg = $("canvas");
@@ -565,7 +564,7 @@
       const parts = [b("Double-tap", "the background to add a point"), b("Drag", "a point to move it")];
       if (S.mode === "rel") parts.push(b("Double-tap and drag", "from a point to relate it"));
       parts.push(b("Double-tap or hold", S.mode === "rel" ? "a point or relation to delete it" : "a point to delete it"));
-      parts.push(b("Pinch", "to zoom"));
+      parts.push(b("Tap", "a point for its past and future, then another for the interval"), b("Pinch", "to zoom"));
       if (S.mode === "cone") parts.push(b("Light cones", "set the order"));
       return parts.join("");
     }
@@ -744,20 +743,22 @@
     if (d.kind === "link") { if (!d.moved && twice("link" + d.link)) deleteLink(d.link); return; }
     if (d.again && !d.moved) { deletePoint(d.id); return; }
     if (d.kind === "move") {
-      if (d.moved) commit(d.before); else tapPoint(S.points[d.v].id, e.shiftKey);
+      if (d.moved) commit(d.before); else tapPoint(S.points[d.v].id, e.shiftKey, e.pointerType === "touch");
       return;
     }
     const under = document.elementFromPoint(e.clientX, e.clientY), to = pointAt({ target: under });
     if (to !== null && to !== d.v) relate(d.v, to);
-    else if (!d.moved && !d.right) tapPoint(S.points[d.v].id, e.shiftKey);
+    else if (!d.moved && !d.right) tapPoint(S.points[d.v].id, e.shiftKey, e.pointerType === "touch");
     else render();
   });
 
   const buzz = () => { if (navigator.vibrate) navigator.vibrate(15); };
-  function tapPoint(id, shift) {
+  // A click picks a point (again: drops it); Shift+click adds a second for the interval. On a
+  // phone a tap while one point is picked adds the second, and a tap with two picked starts over.
+  function tapPoint(id, shift, touch) {
     lastTap = { key: "p" + id, at: performance.now() };
-    shift = shift || O.two;
     if (shift && selected.length >= 1 && !selected.includes(id)) selected = [selected[selected.length - 1], id];
+    else if (touch && selected.length === 1 && selected[0] !== id) selected = [selected[0], id];
     else selected = selected.length === 1 && selected[0] === id ? [] : [id];
     render();
   }
@@ -856,7 +857,7 @@
   $("clear").onclick = () => { const before = snapshot(); S = { mode: S.mode, points: [], edges: [], next: 0 }; selected = []; commit(before); };
   $("renumber").onclick = () => { const before = snapshot(); S.points.forEach((p, v) => { p.name = A.nat[v]; }); commit(before); };
 
-  const OPTION_IDS = { labels: "o-labels", keep: "o-keep", grid: "o-grid", snap: "o-snap", chain: "o-chain", layers: "o-layers", all: "o-all", cones: "o-cones", two: "o-two" };
+  const OPTION_IDS = { labels: "o-labels", keep: "o-keep", grid: "o-grid", snap: "o-snap", chain: "o-chain", layers: "o-layers", all: "o-all", cones: "o-cones" };
   function setOption(k, on) {
     O[k] = on;
     $(OPTION_IDS[k]).checked = on;

@@ -31,7 +31,8 @@ With a mouse:
   goes back.
 
 On a phone: double-tap to add, drag to move, double-tap and drag from a point to relate it,
-double-tap or hold a point or a relation to delete it, and pinch to zoom. The **?** on the
+double-tap or hold a point or a relation to delete it, tap a point and then another for their
+interval, and pinch to zoom. The **?** on the
 drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
 and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
 set in the browser.
@@ -61,9 +62,9 @@ indices follow the natural labelling).
 ## View
 
 The *View* options show the labels, a grid (a square grid, or the null lines of the diamond
-with light cones) and *Snap to the grid*, a longest chain, the layers coloured by rank, every
-relation rather than only the links, the light cones of the selected point, and *Pick two points
-for their interval* (the phone's Shift+click).
+with light cones) and *Snap to the grid*, the longest chains (each in its own colour), the
+layers coloured by rank, every relation rather than only the links, and the light cones of the
+selected point.
 
 ## Results
 

@@ -99,6 +99,18 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     check((await analysis()).relations === 3, `${name}: undo`);
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
+    // The interval: a point, then Shift+click (on a phone, a tap) a second; 1 lies between 0 and 2.
+    await tap(pts[0]);
+    await page.waitForTimeout(450);
+    if (phone) await tap(pts[2]);
+    else { await page.keyboard.down('Shift'); await page.mouse.click(...pts[2]); await page.keyboard.up('Shift'); }
+    const between = await page.evaluate(() => [...document.querySelectorAll('#stats tr.pick')].map((r) => r.textContent));
+    check(between.length === 1 && /^Between .* and .*1$/.test(between[0]), `${name}: the interval ${JSON.stringify(between)}`);
+    check(!(await page.$('#o-two')), `${name}: no interval option`);
+    await page.waitForTimeout(450);
+    await tap(at(0.1, 0.9));
+    await page.waitForTimeout(450);
+    check((await page.$$('#stats tr.pick')).length === 0 && (await analysis()).n === 4, `${name}: a click on the background clears`);
     // What Copy copies: the matrix alone.
     check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), `${name}: the save buttons`);
     const text = await page.textContent('#code');
