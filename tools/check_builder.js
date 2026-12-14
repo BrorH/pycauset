@@ -111,6 +111,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await tap(at(0.1, 0.9));
     await page.waitForTimeout(450);
     check((await page.$$('#stats tr.pick')).length === 0 && (await analysis()).n === 4, `${name}: a click on the background clears`);
+    // The matrix's legend: links, relations implied by transitivity, 0s, and the diagonal (4 points: big cells).
+    const legend = await page.evaluate(() => [...document.querySelectorAll('#legend > span')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent));
+    check(JSON.stringify(legend) === '["1, a link","1, implied by transitivity","0","the diagonal (0)"]', `${name}: legend ${JSON.stringify(legend)}`);
     // What Copy copies: the matrix alone.
     check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), `${name}: the save buttons`);
     const text = await page.textContent('#code');

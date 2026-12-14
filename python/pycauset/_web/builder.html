@@ -102,6 +102,10 @@
   table.stats tr.pick td { color: var(--pick); }
   #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rule); margin-top: 2px; }
   #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
+  #legend { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--soft); font-size: 12px; margin-top: 2px; }
+  #legend span { display: inline-flex; align-items: center; gap: 5px; }
+  #legend i { width: 10px; height: 10px; display: inline-block; border: 1px solid var(--rule); }
+  #legend .no-diag { display: none; }
   #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
   #savenote, #zipnote { display: none; }
@@ -200,6 +204,7 @@
       <h2>Causal matrix</h2>
       <canvas id="matrix" width="10" height="10"></canvas>
       <div id="matrixinfo"></div>
+      <div id="legend"><span><i style="background: var(--edge)"></i>1, a link</span><span><i style="background: var(--faint)"></i>1, implied by transitivity</span><span><i style="background: var(--paper)"></i>0</span><span id="legend-diag"><i style="background: var(--grid)"></i>the diagonal (0)</span></div>
       <pre id="code"></pre>
       <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
       <div class="row" id="saves"><button id="save-matrix" title="The causal matrix, the file pc.save(c.C, path) writes">Save matrix</button><button id="save-set" title="The causal set, the file c.save(path) writes">Save causal set</button><span class="quiet">.pycauset</span></div>
@@ -583,6 +588,7 @@
     cv.style.width = cv.width + "px";
     const g = cv.getContext("2d");
     g.fillStyle = css("--paper"); g.fillRect(0, 0, cv.width, cv.height);
+    $("legend-diag").classList.toggle("no-diag", cell < 6);
     if (cell >= 6) {
       g.fillStyle = css("--grid");
       for (let a = 0; a < n; a++) g.fillRect(a * cell, a * cell, cell, cell);
@@ -812,7 +818,7 @@
     hoverCell = [i, j];
     const a = A.nat[A.byName[i]], b = A.nat[A.byName[j]];
     $("matrixinfo").textContent = i === j ? `element ${i}` :
-      A.M[i][j] ? `${i} < ${j}` + (A.links.some(([x, y]) => x === a && y === b) ? ", a link" : "") + (i > j ? " (below the diagonal)" : "") :
+      A.M[i][j] ? `${i} < ${j}` + (A.links.some(([x, y]) => x === a && y === b) ? ", a link" : ", implied by transitivity") + (i > j ? " (below the diagonal)" : "") :
       A.M[j][i] ? `${j} < ${i}` : `${i} and ${j} are unrelated`;
     render();
   });
