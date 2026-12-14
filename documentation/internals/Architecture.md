@@ -106,7 +106,10 @@ switch; the engine itself does not read it.
    vectors, counts, chain ranks, links) are the order layer's families (`src/order`: a
    relation hands out row blocks of its bits, a family consumes them, whatever stores them;
    `documentation/internals/Order Layer.md`); it records its tag in the kernel log
-   (`DebugTrace`), which `pc.last_io_trace` and the atlas read.
+   (`DebugTrace`), which `pc.last_io_trace` and the atlas read. A causal matrix of stored
+   points (`st.sprinkle`) is a `TriangularMatrix<bool>` whose storage is pending over the
+   relation (`order/RelationMatrix.hpp`): the order layer's entries ask `order::relation_of`
+   and answer from the points; any other reader of the storage builds the bits once.
 5. **Result:** the Python object of its structure class.
 
 A call over 2^18 operand elements runs on a worker thread while the calling thread watches it

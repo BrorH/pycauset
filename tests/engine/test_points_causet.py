@@ -12,11 +12,11 @@ from __future__ import annotations
 import pickle
 import warnings
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset.spacetime import MinkowskiDiamond
+
+import numpy as np
+import pytest
 
 native = pc._native
 
