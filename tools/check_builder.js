@@ -51,6 +51,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     const box = await page.locator('#canvas').boundingBox();
     const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
     const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
+    // A point is added by a double-click (a double-tap) on the background.
+    const add = async ([x, y]) => { if (phone) { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } else await page.mouse.dblclick(x, y); };
     // A click in the panels (below the drawing on a phone), then back to the top.
     const click = async (sel) => { await page.click(sel); await page.evaluate(() => window.scrollTo(0, 0)); };
     // Raw touches (Playwright's touchscreen only taps).
@@ -81,7 +83,10 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     // Draw four points, then 0 < 1 < 2 and 0 < 3.
     await page.click('#clear');
     const pts = [at(0.5, 0.8), at(0.4, 0.5), at(0.6, 0.25), at(0.75, 0.5)];
-    for (const p of pts) await tap(p);
+    await tap(pts[0]);
+    check((await analysis()).n === 0, `${name}: a single click added a point`);
+    await page.waitForTimeout(450);
+    for (const p of pts) await add(p);
     for (const [p, q] of [[0, 1], [1, 2], [0, 3]]) await relate(pts[p], pts[q]);
     let a = await analysis();
     check(a.n === 4 && a.relations === 4 && a.links === 3 && a.chain === 3, `${name}: drawn set ${JSON.stringify(a)}`);
@@ -181,7 +186,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: moved, labels kept`);
       // A kept labelling that is not natural: a new point (label 4) below 0, related to it.
       const low = at(0.3, 0.88);
-      await tap(low);
+      await add(low);
         await relate(low, pts[0]);
       a = await analysis();
       check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
@@ -194,7 +199,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // The grid, and points snapped to it.
       await click('#o-grid');
       await click('#o-snap');
-      await tap(at(0.23, 0.31));
+      await add(at(0.23, 0.31));
       const p = await page.evaluate(() => window.__builder.state.points.slice(-1)[0]);
       const onGrid = (v) => Math.abs(v / 0.05 - Math.round(v / 0.05)) < 1e-6;
       check(onGrid(p.x) && onGrid(p.t), `${name}: snapped ${JSON.stringify(p)}`);
@@ -214,12 +219,51 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#import');
       a = await analysis();
       check(a.C === '011/001/000', `${name}: import ${JSON.stringify(a)}`);
+      // Two longest chains (a diamond): both drawn, each in its own colour, and counted.
+      await page.fill('#importbox', '[[0,1,1,1],[0,0,0,1],[0,0,0,1],[0,0,0,0]]');
+      await click('#import');
+      const chains = await page.evaluate(() => ({ count: window.__builder.analysis.chainCount, drawn: window.__builder.analysis.chains.length,
+        label: document.getElementById('chainlabel').textContent,
+        colours: new Set([...document.querySelectorAll('#canvas line[stroke-width="1.8"], #canvas line[stroke-width="2.2"]')].map((l) => l.getAttribute('stroke'))).size }));
+      check(chains.count === 2 && chains.drawn === 2 && chains.label === 'Longest chains' && chains.colours === 2, `${name}: longest chains ${JSON.stringify(chains)}`);
       await page.fill('#importbox', '[(0, 1), (1, 2), (0, 3)]');
       await click('#import');
       a = await analysis();
       check(a.n === 4 && a.relations === 4 && a.links === 3, `${name}: pairs ${JSON.stringify(a)}`);
     }
     check(errors.length === 0, `${name}: page errors ${errors}`);
+    await ctx.close();
+  }
+  if (!send) {
+    // In Claude's artifact viewer the page saves through the viewer's file saver, as a .zip that
+    // holds the .pycauset file (stored, so the file's bytes stand in it as they are).
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addInitScript(() => {
+      window.__saved = [];
+      window.claude = { use: async (n) => (n === 'downloads'
+        ? { save: async (r) => { window.__saved.push({ filename: r.filename, data: Array.from(r.data) }); return { status: 'saved' }; } }
+        : null) };
+    });
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => window.__builder.loadMatrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]]));
+    const shown = await page.evaluate(() => [getComputedStyle(document.getElementById('saves')).display,
+                                             getComputedStyle(document.getElementById('zipnote')).display]);
+    check(shown[0] !== 'none' && shown[1] !== 'none', `viewer: save buttons and zip note ${shown}`);
+    await page.click('#save-matrix');
+    await page.click('#save-set');
+    await page.waitForTimeout(100);
+    const got = await page.evaluate(() => window.__saved.map((s) => {
+      const name = s.filename.slice(0, -4), want = Array.from(window.__builder.fileOf(name.startsWith('causal_matrix') ? 'matrix' : 'set'));
+      const z = Uint8Array.from(s.data), dv = new DataView(z.buffer), nl = dv.getUint16(26, true), len = dv.getUint32(18, true);
+      const inner = new TextDecoder().decode(z.subarray(30, 30 + nl)), body = Array.from(z.subarray(30 + nl, 30 + nl + len));
+      // the file's own bytes, but its payload_uuid: compare everything up to it and the sizes
+      return { filename: s.filename, inner, same: body.length === want.length && body.slice(0, 4096).join() === want.slice(0, 4096).join(),
+               end: dv.getUint32(z.length - 22, true) === 0x06054b50 };
+    }));
+    check(got.length === 2 && got[0].filename === 'causal_matrix.pycauset.zip' && got[1].filename === 'causal_set.pycauset.zip' &&
+          got.every((g) => g.inner + '.zip' === g.filename && g.same && g.end), `viewer: zipped saves ${JSON.stringify(got)}`);
     await ctx.close();
   }
   await browser.close();

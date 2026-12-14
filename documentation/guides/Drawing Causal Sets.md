@@ -22,15 +22,15 @@ c = c.draw()                                                      # edit a set y
 
 With a mouse:
 
-- **click** to add a point, **drag** a point to move it;
+- **double-click** the background to add a point, **drag** a point to move it;
 - **right-drag** from one point to a later one to relate them;
 - **double-click** a point or a relation to delete it;
 - **click** a point for its past and future, **Shift+click** a second one for the interval
-  between them; **Esc** clears the selection;
+  between them; a click on the background or **Esc** clears the selection;
 - **scroll** to zoom about the pointer, **drag** the background to pan; *Reset zoom* (or **0**)
   goes back.
 
-On a phone: tap to add, drag to move, double-tap and drag from a point to relate it,
+On a phone: double-tap to add, drag to move, double-tap and drag from a point to relate it,
 double-tap or hold a point or a relation to delete it, and pinch to zoom. The **?** on the
 drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
 and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
