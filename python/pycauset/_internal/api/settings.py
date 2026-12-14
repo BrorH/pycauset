@@ -702,7 +702,7 @@ def set_order_route(route: str) -> str:
     See Also
     --------
     set_io_trace : record the route each call took
-    [[internals/Order Layer.md|Order Layer]]
+    [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] : sets of stored points and their routes
     """
     if not isinstance(route, str):
         raise TypeError(f"set_order_route: expected a str, got {type(route).__name__}")
