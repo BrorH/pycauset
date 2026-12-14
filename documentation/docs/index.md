@@ -320,6 +320,8 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 | :-- | :-- |
 | [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into. |
 | [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|spacetime.MinkowskiDiamond]] | The causal diamond in `d`-dimensional Minkowski space. |
+| [[docs/classes/spacetime/pycauset.spacetime.DeSitter.md|spacetime.DeSitter]] | de Sitter's flat patch on a diamond of its conformal chart. |
+| [[docs/classes/spacetime/pycauset.spacetime.FLRW.md|spacetime.FLRW]] | Flat FLRW, a = t^p, on a diamond of its conformal chart. |
 | [[docs/classes/spacetime/pycauset.spacetime.KOrder.md|spacetime.KOrder]] | The unit cube under the dominance order: random k-orders. |
 
 ## Synthetic orders

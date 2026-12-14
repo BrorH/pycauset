@@ -115,6 +115,26 @@ private:
     int dim_;
 };
 
+// A conformally flat spacetime ds^2 = Omega(eta)^2 (-d eta^2 + dx^2) on the causal diamond of
+// its conformal chart between (eta0, 0) and (eta1, 0) (the points with |x| < min(eta - eta0,
+// eta1 - eta)), with Omega(eta) = c |eta|^q (eta never 0 in the region). The causal order is
+// Minkowski's in (eta, x) (null curves are conformally invariant), so the pair test, the row test
+// and the 2D dominance chart are MinkowskiDiamond's on the stored conformal coordinates; only the
+// volume element Omega^d and so the sampling differ. de Sitter's flat (Poincare) patch: q = -1,
+// c = ell, eta < 0. Flat FLRW with a(t) = t^p (0 <= p < 1): eta = t^(1-p) / (1-p) > 0,
+// q = p / (1 - p), c = (1 - p)^q.
+class ConformalDiamond : public MinkowskiDiamond {
+public:
+    ConformalDiamond(int dimension, double q, double c, double eta0, double eta1);
+    double volume() const override { return volume_; }
+    std::vector<double> generate_point(std::mt19937_64& rng) const override;
+    // (MinkowskiDiamond's causality, row test and chart: on the stored (eta, x).)
+    double omega(double eta) const { return c_ * std::pow(std::fabs(eta), q_); }
+
+private:
+    double q_, c_, eta0_, eta1_, volume_, wmax_;  // wmax_: the largest Omega^d in the region
+};
+
 // The dominance order on the unit cube [0, 1)^k (k >= 1): u precedes v when every coordinate of
 // v is larger. A sprinkle of n points is a random k-order (the intersection of k random linear
 // orders); k = 2 the random 2-orders, k = 1 a chain. Volume 1, sampling uniform in the cube.

@@ -49,6 +49,12 @@ void bind_causet_classes(py::module_& m) {
         .def("causality", &MinkowskiDiamond::causality, py::arg("u"), py::arg("v"),
              "True when u is in the causal past of v.");
 
+    py::class_<ConformalDiamond, MinkowskiDiamond, std::shared_ptr<ConformalDiamond>>(m, "_ConformalDiamond")
+        .def(py::init<int, double, double, double, double>(), py::arg("dimension"), py::arg("q"), py::arg("c"),
+             py::arg("eta0"), py::arg("eta1"))
+        .def("volume", &ConformalDiamond::volume)
+        .def("omega", &ConformalDiamond::omega, py::arg("eta"));
+
     py::class_<DominanceCube, CausalSpacetime, std::shared_ptr<DominanceCube>>(m, "_DominanceCube")
         .def(py::init<int>(), py::arg("k"))
         .def("dimension", &DominanceCube::dimension)

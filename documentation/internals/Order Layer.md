@@ -155,7 +155,7 @@ space for k-orders). Its contract:
 | required, slow default | `row_test(points, i, j0, j1, direction, bits)`: one point against a range, as the earlier or the later point, vectorised | row blocks and columns; the default loops `precedes` |
 | optional | `box_relation(box_a, box_b)`: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
 | optional | a dominance chart: two coordinates in which the relation is "both larger", and a margin delta: a pair whose two differences both exceed delta is related, and one with a difference below -delta is not, exactly as the pair test says; every other pair (near the cone) gets the pair test | 2D sweeps in O(n log n) (built for 2D Minkowski: the null coordinates, delta = 64 ulps of the largest coordinate; the proof in `Spacetime.cpp`) |
-| optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps; `coordinates()` maps back |
+| optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps (built, M7: `ConformalDiamond` derives from `MinkowskiDiamond` and changes only volume and sampling; `coordinates()` gives the conformal chart) |
 | measured | the pair test's cost per pair | the planner |
 
 A space passes the **conformance suite** before it is used: `row_test` equals `precedes` bit for
@@ -358,6 +358,7 @@ Built parts and their files; planned parts in italics. This table changes with t
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
 | the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
+| spaces | `MinkowskiDiamond`; `ConformalDiamond` (de Sitter's flat patch, flat FLRW; M7, #14); `DominanceCube` (k-orders; M7); Python classes in `spacetime.py`, saved by class name and arguments (`_file_args`) |
 | test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_Edges`, `_edges_lists`, `_row_test`) |
 | the causal matrix of a relation (pending storage), `relation_of`, the planner's first rules, the build notice | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` (M4, #11); the notice and the end-of-operation hook in `src/bindings/bind_order.cpp`, `core/LongRun.hpp` |
 | forced routes (`Route`), the decisions in the kernel log | `src/order/RelationMatrix.cpp`; `pc.set_order_route` in `_internal/api/settings.py` |

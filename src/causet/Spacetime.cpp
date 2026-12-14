@@ -190,4 +190,62 @@ bool DominanceCube::dominance_chart(const double* coords, uint64_t n, double* a,
     return true;
 }
 
+ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta0, double eta1)
+    : MinkowskiDiamond(dimension), q_(q), c_(c), eta0_(eta0), eta1_(eta1) {
+    if (!(eta1 > eta0) || !std::isfinite(eta0) || !std::isfinite(eta1))
+        throw std::invalid_argument("ConformalDiamond: needs finite eta0 < eta1");
+    if (eta0 <= 0.0 && eta1 >= 0.0) throw std::invalid_argument("ConformalDiamond: the region must not reach eta = 0");
+    if (!(c > 0.0) || !std::isfinite(q)) throw std::invalid_argument("ConformalDiamond: needs c > 0 and a finite q");
+    const int d = dimension;
+    // Omega^d is monotonic in eta on a side of 0: its largest value is at an end.
+    wmax_ = std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d));
+    if (!std::isfinite(wmax_)) throw std::invalid_argument("ConformalDiamond: the volume element overflows");
+    // V = V_{d-1} * integral of Omega(eta)^d r(eta)^(d-1), r = min(eta - eta0, eta1 - eta): two
+    // halves, each by composite 20-point Gauss-Legendre on 64 panels (the integrand is smooth on
+    // each; checked against a refined rule in the tests).
+    static const double xg[10] = {0.0765265211334973, 0.2277858511416451, 0.3737060887154195, 0.5108670019508271,
+                                  0.6360536807265150, 0.7463319064601508, 0.8391169718222188, 0.9122344282513259,
+                                  0.9639719272779138, 0.9931285991850949};
+    static const double wg[10] = {0.1527533871307258, 0.1491729864726037, 0.1420961093183820, 0.1316886384491766,
+                                  0.1181945319615184, 0.1019301198172404, 0.0832767415767048, 0.0626720483341091,
+                                  0.0406014298003869, 0.0176140071391521};
+    const double mid = 0.5 * (eta0 + eta1);
+    auto integrand = [&](double eta) {
+        const double r = std::min(eta - eta0, eta1 - eta);
+        return std::pow(omega(eta), d) * std::pow(r, d - 1);
+    };
+    double total = 0.0;
+    const int panels = 64;
+    for (const auto& [a, b] : {std::pair{eta0, mid}, std::pair{mid, eta1}}) {
+        const double hw = (b - a) / panels;
+        for (int p = 0; p < panels; ++p) {
+            const double c0 = a + (p + 0.5) * hw, h = 0.5 * hw;
+            for (int k = 0; k < 10; ++k) total += wg[k] * h * (integrand(c0 - h * xg[k]) + integrand(c0 + h * xg[k]));
+        }
+    }
+    const double kd = d - 1;
+    const double ball = std::pow(std::numbers::pi, kd / 2.0) / std::tgamma(kd / 2.0 + 1.0);
+    volume_ = ball * total;
+}
+
+// Uniform in the conformal diamond, then kept with probability Omega(eta)^d / max: uniform in
+// the spacetime volume Omega^d d eta d^(d-1) x.
+std::vector<double> ConformalDiamond::generate_point(std::mt19937_64& rng) const {
+    const int d = dimension();
+    const double h = eta1_ - eta0_;
+    std::uniform_real_distribution<double> t_dist(eta0_, eta1_), x_dist(-0.5 * h, 0.5 * h), acc(0.0, 1.0);
+    std::vector<double> p(d);
+    for (;;) {
+        p[0] = t_dist(rng);
+        double r2 = 0.0;
+        for (int i = 1; i < d; ++i) {
+            p[i] = x_dist(rng);
+            r2 += p[i] * p[i];
+        }
+        const double r = std::min(p[0] - eta0_, eta1_ - p[0]);
+        if (!(r2 < r * r)) continue;
+        if (acc(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
+    }
+}
+
 }  // namespace pycauset
