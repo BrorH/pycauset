@@ -601,7 +601,10 @@ inline C npy_cpow(C a, C b) {
         }
         return br < P(0) ? cdiv(C(1, 0), aa) : aa;
     }
-    return std::pow(a, b);
+    // complex64 through complex128: exp(b log a) in single precision loses the bits of b log a
+    // (MSVC's std::pow: 1.5-0.5j powers of complex64 were far past 4 ulp of NumPy's).
+    if constexpr (std::is_same_v<P, float>) return C(std::pow(std::complex<double>(a), std::complex<double>(b)));
+    else return std::pow(a, b);
 }
 
 template <typename T>

@@ -80,7 +80,9 @@ The result dtype is the one `M * k` would have, with one exception: a bool matri
 dtype has, the dtype widens instead of wrapping (`int8` values up to 4, to the power 5, give
 int16). A result past 64 bits raises `OverflowError`. A negative integer exponent of an integer
 matrix raises `ValueError`, as in NumPy. Float powers use the platform's C library and agree with
-NumPy to within 4 units in the last place.
+NumPy to within 4 units in the last place. A complex64 power with a non-integer exponent is
+computed in complex128 and rounded once, so it can be closer to the exact value than NumPy's,
+whose single-precision `cpow` differs between platforms.
 
 `M ** 2` of a triangle or a diagonal keeps its class, and so does any positive exponent.
 `M ** 0` and `k ** M` are dense. An antisymmetric matrix becomes symmetric under an even integer

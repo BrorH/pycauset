@@ -95,7 +95,17 @@ def test_power_matches_numpy_in_every_cell(s, reflected):
                         warnings.simplefilter("ignore")
                         t = a.astype(target)
                         ref = np.power(target.type(s), t) if reflected else np.power(t, target.type(s))
-                if not _ulp_close(g, ref, half):
+                ok = _ulp_close(g, ref, half)
+                if not ok and ref.dtype == np.complex64:
+                    # complex64 powers are computed in complex128 (one rounding): NumPy's single
+                    # precision cpow loses the bits of e log z, so the gate is either reference.
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        s64 = complex(np.complex64(s))
+                        t = a.astype(np.complex64).astype(np.complex128)
+                        ref2 = (np.power(s64, t) if reflected else np.power(t, s64)).astype(np.complex64)
+                    ok = _ulp_close(g, ref2, half)
+                if not ok:
                     failures.append((cell, "values"))
     assert not failures, failures[:20]
 
