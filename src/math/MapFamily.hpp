@@ -243,19 +243,25 @@ std::unique_ptr<MatrixBase> dense(const MatrixBase& a, DataType compute, DataTyp
     return out;
 }
 
-// The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the
-// algebra keeps. A lower triangle (a transposed upper one) is mapped as its transpose.
+// f(a) in the class the algebra keeps, a read in its own orientation.
 template <typename F>
-std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
-                                  const F& f, const char* trace) {
-    // f(A^T) = f(A)^T: a transposed dense or triangular operand is mapped as stored (rows of its
-    // storage, not strided columns), the result a transposed view.
-    if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
-        return unary(*a.transpose(), alg, compute, result, f, trace)->transpose();
+std::unique_ptr<MatrixBase> unary_as_read(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
+                                          const F& f, const char* trace) {
     const Structure st = pattern::unary_result(a, alg, result);
     auto out = visit_dtype(compute, [&](auto ct) { return run_in<typename decltype(ct)::type>(a, st, result, f); });
     debug_trace::set_last(trace);
     return out;
+}
+
+// The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the
+// algebra keeps. f(A^T) = f(A)^T: a transposed dense or triangular operand (a lower triangle) is
+// mapped as stored (rows of its storage, not strided columns), the result a transposed view.
+template <typename F>
+std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
+                                  const F& f, const char* trace) {
+    if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
+        return unary_as_read(*a.transpose(), alg, compute, result, f, trace)->transpose();
+    return unary_as_read(a, alg, compute, result, f, trace);
 }
 
 }  // namespace pycauset::map
