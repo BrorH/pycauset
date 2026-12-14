@@ -132,7 +132,18 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             for (uint64_t k = 0, len = j1 - j0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
         }
     };
-    if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
+    if (kSelect && st == Structure::DIAGONAL && reader.reads_diagonal()) {
+        // A diagonal result of a diagonal: its n values as one span, in chunks.
+        constexpr uint64_t kChunk = uint64_t{1} << 14;
+        ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
+            const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
+            const core::PoolScratch<C> buf(i1 - i0);
+            const F g = f;
+            const C* __restrict x = reader.diagonal(i0, i1, buf.get());
+            Out* __restrict o = out_row<Out>(*out, i0);
+            for (uint64_t k = 0, len = i1 - i0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
+        });
+    } else if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
         const uint64_t spans = std::clamp<uint64_t>(n >> 14, 1, 64), span = (n + spans - 1) / spans;
         ParallelFor(0, rows * spans, [&](size_t t) {
             const core::PoolScratch<C> buf(span);
@@ -140,16 +151,14 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             row(t / spans, j0, std::min(n, j0 + span), buf.get());
         });
     } else {
-        // Tiles of rows: up to 32, at least 64 tiles where there are rows for them, at least 4K
-        // stored values each (a diagonal result stores one per row: D / 3 in 1024 tiles of 4
-        // values was 2x). A row-read block (bits, closures, transposed classes) holds at most
-        // about 128 KB, so it stays in cache (a 32-row block of n = 4096 doubles was 1 MB per
-        // thread, and C + 1 ran at 0.6x).
+        // Tiles of rows: about 128 KB of values (a row-read block stays in cache: a 32-row block
+        // of n = 4096 doubles was 1 MB per thread, C + 1 ran at 0.6x; and many small tiles
+        // balance: f64 3 - M was 1.15x with 32-row tiles), at most 32 rows and at least 64 tiles
+        // where there are rows for them, and at least 4K stored values each (a diagonal result
+        // stores one per row: D / 3 in 1024 tiles of 4 values was 2x).
         constexpr uint64_t kWidth = std::max(sizeof(C), sizeof(Out));
         const uint64_t per_row = st == Structure::DIAGONAL ? 1 : std::max<uint64_t>(n, 1);
-        uint64_t tile = std::clamp<uint64_t>(rows / 64, 1, 32);
-        if (reader.reads_rows() || reader.reads_bits())
-            tile = std::clamp<uint64_t>((uint64_t{1} << 17) / (kWidth * per_row), 1, tile);
+        uint64_t tile = std::clamp<uint64_t>((uint64_t{1} << 17) / (kWidth * per_row), 1, std::clamp<uint64_t>(rows / 64, 1, 32));
         tile = std::max<uint64_t>(tile, (uint64_t{1} << 12) / per_row);
         ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
             const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);

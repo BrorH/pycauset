@@ -291,6 +291,11 @@ public:
     // Plain causal bits (a bool dense or triangular matrix without a view): rows [i0, i1) as 0 / 1
     // bytes. Every value is C(0) or C(1), so a kernel maps those two once and selects per element.
     bool reads_bits() const { return bits_fn_ != nullptr; }
+
+    // A diagonal's stored values [i0, i1) through the view (a diagonal storage only): one span
+    // for the whole diagonal instead of a row segment per element.
+    bool reads_diagonal() const { return diag_fn_ != nullptr; }
+    const C* diagonal(uint64_t i0, uint64_t i1, C* buf) const { return diag_fn_(*this, i0, i1, buf); }
     void bit_rows(uint64_t i0, uint64_t i1, bool* buf) const { bits_fn_(*this, i0, i1, buf); }
     pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
     C zero() const { return zero_; }
@@ -317,6 +322,16 @@ private:
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = structural_of<C, In>(s_, conj_);
             }
+        }
+        if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+            if (!a_.is_subview() && a_.get_structure() == Structure::DIAGONAL)
+                diag_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, C* buf) -> const C* {
+                    const In* p = static_cast<const Src*>(r.typed_)->data() + i0;
+                    if constexpr (std::is_same_v<In, C>)
+                        if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
+                    logical_span<C>(p, 1, buf, i1 - i0, r.s_, r.conj_);
+                    return buf;
+                };
         }
         if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
             if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_)
@@ -405,6 +420,7 @@ private:
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     void (*bits_fn_)(const Reader&, uint64_t, uint64_t, bool*) = nullptr;
+    const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
     Structure pattern_ = Structure::DENSE;
     bool has_diagonal_ = false;
     C zero_{};
