@@ -40,8 +40,6 @@ class PyCausetStorageWarning(PyCausetWarning): ...
 __all__ = ['AntiSymmetricMatrix', 'CausalSet', 'DenseMatrix', 'DenseVector', 'DiagonalMatrix', 'HermitianMatrix', 'I', 'IdentityMatrix', 'MatrixBase', 'SkewHermitianMatrix', 'StaleThunkError', 'SymmetricMatrix', 'TriangularMatrix', 'UnitVector', 'VectorBase', 'abs', 'absolute', 'add', 'antisymmetric', 'arccos', 'arccosh', 'arcsin', 'arcsinh', 'arctan', 'arctanh', 'array', 'asarray', 'bitwise_and', 'bitwise_nand', 'bitwise_nor', 'bitwise_not', 'bitwise_or', 'bitwise_xnor', 'bitwise_xor', 'causal_matrix', 'causet', 'cbrt', 'ceil', 'cholesky', 'clear_io_traces', 'compute_k', 'cond', 'convert_file', 'cos', 'cosh', 'cross', 'debug_mode', 'det', 'determinant', 'diag', 'diagonal', 'divide', 'dot', 'draw', 'eig', 'eig_skew', 'eigh', 'eigvals', 'eigvals_arnoldi', 'eigvals_skew', 'eigvalsh', 'empty', 'exp', 'exp2', 'expm1', 'floor', 'get_bool_print', 'get_memory_pool', 'get_memory_reserve', 'get_memory_threshold', 'get_num_threads', 'hermitian', 'identity', 'inv', 'invert', 'isfinite', 'isinf', 'isnan', 'last_io_trace', 'load', 'load_npy', 'load_npz', 'log', 'log10', 'log1p', 'log2', 'lstsq', 'lu', 'materialize', 'matmul', 'matrix', 'matrix_power', 'matrix_rank', 'max', 'min', 'multiply', 'natural_labelling', 'norm', 'ones', 'outer', 'pauli_jordan', 'pinv', 'plot', 'plot_causal_matrix', 'plot_embedding', 'plot_hasse', 'qr', 'rank', 'rint', 'save', 'save_npy', 'save_npz', 'set_backing_dir', 'set_bool_print', 'set_export_max_bytes', 'set_io_trace', 'set_memory_pool', 'set_memory_reserve', 'set_memory_threshold', 'set_num_threads', 'set_order_route', 'set_progress', 'show', 'sign', 'sin', 'sinh', 'slogdet', 'solve', 'solve_triangular', 'spacetime', 'sqrt', 'square', 'subtract', 'sum', 'svd', 'svdvals', 'symmetric', 'synthetic', 'tan', 'tanh', 'to_numpy', 'trace', 'trunc', 'vecdot', 'vector', 'zeros']
 class MatrixBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0
-    def __array_ufunc__(self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any: ...
-    def __abs__(self) -> Any: ...
     __hash__: typing.ClassVar[None]  # type: ignore[assignment]
     __pycauset_array_wrapped__: typing.ClassVar[builtins.bool] = True
 
@@ -104,6 +102,11 @@ class MatrixBase:
         [[guides/The PyCauset File Format.md|The PyCauset File Format]]
 """
 
+    def __abs__(self) -> typing.Any:
+        """
+        abs(M): the element-wise absolute value (pc.absolute).
+"""
+
     def __add__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -112,6 +115,11 @@ class MatrixBase:
 
     def __array__(self, dtype: typing.Any=None, copy: typing.Any=None) -> typing.Any:
         ...
+
+    def __array_ufunc__(self, ufunc: typing.Any, method: str, *inputs: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        """
+        NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it).
+"""
 
     def __bool__(self) -> builtins.bool:
         ...
@@ -416,8 +424,6 @@ class MatrixBase:
 """
 class VectorBase:
     __array_priority__: typing.ClassVar[float] = 1000000.0
-    def __array_ufunc__(self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any: ...
-    def __abs__(self) -> Any: ...
     __hash__: typing.ClassVar[None]  # type: ignore[assignment]
     __pycauset_array_wrapped__: typing.ClassVar[builtins.bool] = True
 
@@ -474,6 +480,11 @@ class VectorBase:
         [[guides/The PyCauset File Format.md|The PyCauset File Format]]
 """
 
+    def __abs__(self) -> typing.Any:
+        """
+        abs(M): the element-wise absolute value (pc.absolute).
+"""
+
     def __add__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -482,6 +493,11 @@ class VectorBase:
 
     def __array__(self, dtype: typing.Any=None, copy: typing.Any=None) -> typing.Any:
         ...
+
+    def __array_ufunc__(self, ufunc: typing.Any, method: str, *inputs: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        """
+        NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it).
+"""
 
     def __bool__(self) -> builtins.bool:
         ...
