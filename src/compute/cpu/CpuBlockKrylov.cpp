@@ -30,7 +30,7 @@ using namespace cpu_detail;
 // is the residual of the kept part (rank <= w). Antisymmetric A: H's eigenvalues are i mu, from
 // the Hermitian -iH, and a pair +-i mu keeps the real plane (Re y, Im y), so everything stays real.
 // The products go through matrix_block_multiply (w vectors a pass for a lazy closure C - C^T or
-// C + C^T, else one at a time). Eigen's products run on one thread: the same values on any
+// C + C^T, its bits summed on one digit a value, else one at a time). Eigen's products run on one thread: the same values on any
 // thread count.
 namespace {
 
@@ -125,13 +125,16 @@ public:
     BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
         : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
 
-    // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width).
+    // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
+    // closure's bits are summed on one digit a value (BlockSums::OneDigit: as fast as double sums;
+    // the values' rounding moves a residual by at most |A| sqrt(n) 2^-(digit bits + 1) max|x|, below
+    // the check's floor rho for delocalized vectors up to n ~ 10^9: PR 15), the fresh check too.
     Mat apply(const Mat& Q, uint64_t width) {
         const Eigen::Index c = Q.cols();
         std::vector<double> x(n_ * width, 0.0), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
-        matrix_block_multiply(a_, x.data(), width, y.data());
+        matrix_block_multiply(a_, x.data(), width, y.data(), BlockSums::OneDigit);
         ++passes_;
         Mat Y(static_cast<Eigen::Index>(n_), c);
         for (uint64_t i = 0; i < n_; ++i)

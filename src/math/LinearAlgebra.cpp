@@ -1,5 +1,6 @@
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/math/ExactSum.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/Bitwise.hpp"
@@ -2588,19 +2589,26 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     return as_vector(dispatch_matmul(m, *col), /*transposed=*/false);
 }
 
-// The block product of the iterative eigensolver (CpuIterative.cpp): Y = M X for w float64
-// vectors (X and Y n x w, row-major), column c of Y bit for bit matrix_vector_multiply(M, X[:, c])
-// read as float64. Rule: a lazy closure k (C +- C^T) whose single products take the closure's
-// bit kernel (the conditions of that path in matrix_vector_multiply: real k below 2^30 and a
-// float64 product, no window, no view rule above it applying) is multiplied in one pass over its
-// bits for all w vectors (CpuSolver::closure_block_multiply: w of 4, 8 or 16, from 32,768
-// columns); every other matrix, and the closure outside that contract, column by column.
-static bool closure_block_rule(const MatrixBase& m) {
+// The block product of the iterative eigensolver (CpuBlockKrylov.cpp): Y = M X for w float64
+// vectors (X and Y n x w, row-major), column c matrix_vector_multiply(M, X[:, c]) read as
+// float64. Rule: a lazy closure k (C +- C^T) whose single products take the closure's bit kernel
+// (the conditions of that path in matrix_vector_multiply: real k below 2^30 and a float64
+// product, no window, no view rule above it applying) is multiplied in one pass over its bits for
+// all w vectors (CpuSolver::closure_block_multiply), at any size and width, with the sums asked
+// for: BlockSums::Exact gives each column bit for bit; OneDigit rounds each value to one digit of
+// its column first (the Krylov products: normalized vectors, as fast as double sums; issue #8,
+// PR 15's measurements: eigenvalues unchanged to ~14 digits). Every other matrix, and the closure
+// outside that contract, column by column.
+static bool closure_product_rule(const MatrixBase& m) {
     const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
     return cl && !cl->is_materialized() && !m.is_subview() &&
            promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
                DataType::FLOAT64 &&
-           !view_leaves_range(m) && !factor_not_finite(m) && ComputeContext::instance().get_device()->closure_block_ok(m);
+           !view_leaves_range(m) && !factor_not_finite(m) && ComputeContext::instance().get_device()->closure_product_ok(m);
+}
+// Where the eigensolver takes blocks of several vectors: the closure from 32,768 columns.
+static bool closure_block_rule(const MatrixBase& m) {
+    return closure_product_rule(m) && ComputeContext::instance().get_device()->closure_block_ok(m);
 }
 
 static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 1, 4, 8 or 16
@@ -2626,10 +2634,11 @@ uint64_t matrix_block_width(const MatrixBase& m) {
     return w ? w : 4;
 }
 
-void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y) {
+void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums) {
     const uint64_t n = m.rows();
     if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
-    if (w > 1 && closure_block_rule(m) && ComputeContext::instance().get_device()->closure_block_multiply(m, x, w, y)) return;
+    const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
+    if (closure_product_rule(m) && ComputeContext::instance().get_device()->closure_block_multiply(m, x, w, y, parts)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {

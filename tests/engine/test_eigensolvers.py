@@ -175,7 +175,7 @@ def test_block_product_of_a_closure_is_its_single_products_bit_for_bit(big_cause
     for name, a in _closures(big_causet).items():
         native._debug_kernel_log_start()
         try:
-            got = native._matrix_block_multiply(a, x)
+            got = native._matrix_block_multiply(a, x, exact=True)
         finally:
             log = native._debug_kernel_log_stop()
         assert log.count("cpu.matvec.bit_closure_block") == 1, (name, log)

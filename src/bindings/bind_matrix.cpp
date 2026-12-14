@@ -914,20 +914,22 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("a").none(false));
 
     // Internal (tests, benchmarks): the eigensolver's block product a @ x for an n x w float64
-    // array x, each column bit for bit a @ x[:, c] (math/LinearAlgebra.cpp).
+    // array x (math/LinearAlgebra.cpp): exact=True, each column bit for bit a @ x[:, c]; False,
+    // a lazy closure's values rounded to one digit first (the Krylov products).
     m.def(
         "_matrix_block_multiply",
-        [](std::shared_ptr<MatrixBase> a, py::array_t<double, py::array::c_style | py::array::forcecast> x) {
+        [](std::shared_ptr<MatrixBase> a, py::array_t<double, py::array::c_style | py::array::forcecast> x, bool exact) {
             if (x.ndim() != 2 || static_cast<uint64_t>(x.shape(0)) != a->rows())
                 throw std::invalid_argument("_matrix_block_multiply: x must be n x w");
             const uint64_t n = a->rows(), w = static_cast<uint64_t>(x.shape(1));
             py::array_t<double> y(std::vector<py::ssize_t>{static_cast<py::ssize_t>(n), static_cast<py::ssize_t>(w)});
             const double* xp = x.data();
             double* yp = y.mutable_data();
-            without_gil({a.get()}, [&] { pycauset::matrix_block_multiply(*a, xp, w, yp); return 0; });
+            const auto sums = exact ? pycauset::BlockSums::Exact : pycauset::BlockSums::OneDigit;
+            without_gil({a.get()}, [&] { pycauset::matrix_block_multiply(*a, xp, w, yp, sums); return 0; });
             return y;
         },
-        py::arg("a").none(false), py::arg("x"));
+        py::arg("a").none(false), py::arg("x"), py::arg("exact") = false);
     // Internal (A/B measurements): the eigensolver's block width where a one-pass block product
     // applies; 0 restores the default. Returns the previous setting.
     m.def("_set_eigen_block_width", [](uint64_t w) { return pycauset::set_block_width(w); }, py::arg("w"));

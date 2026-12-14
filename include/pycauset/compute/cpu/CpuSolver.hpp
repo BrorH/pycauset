@@ -36,10 +36,14 @@ public:
     // is folded into gemv's arguments (no copy). False when the classes are not these.
     bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
     // Y = M X for w vectors at once (X, Y n x w row-major float64) from one pass over a lazy
-    // closure k (C +- C^T)'s bits; each column bit for bit the closure's matrix_vector_multiply.
+    // closure k (C +- C^T)'s bits, max_parts digits a value (exact::kMaxParts: each column bit for
+    // bit the closure's matrix_vector_multiply; exact::kOneDigit: the eigensolver's products).
     // Contract at the definition (CpuSolverMatvec.cpp); false outside it.
-    bool closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y);
+    bool closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts);
     // Whether closure_block_multiply takes `m` (its contract but for x and w).
+    bool closure_product_ok(const MatrixBase& m);
+    // closure_product_ok, and large enough that the eigensolver multiplies blocks of 4 (one pass
+    // over the bits for several vectors pays from kRowPassCols columns).
     bool closure_block_ok(const MatrixBase& m);
 
     void add(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
