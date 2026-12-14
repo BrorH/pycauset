@@ -6,6 +6,7 @@ floats (exp, log, sin, ... come from the platform's C library: OPERATOR_LAYER.md
 where NumPy has them. Dtypes: NumPy's (complex_float16, which NumPy lacks, keeps its precision;
 abs and square of integers widen past their dtype instead of wrapping). Classes: kept by the
 function's algebra (math/ElementwiseMath.cpp)."""
+
 import warnings
 
 import pycauset as pc
@@ -29,7 +30,8 @@ def _expected_dtype(fn, xdt, ref, got_dt):
     return exp_dt
 
 
-def _ulp_close(got, ref, low_precision):
+def _ulp_close(got, ref, low_precision, factor=1.0):
+    """Within 4 * factor units in the last place of ref (factor: a scalar or one per element)."""
     gg = got.astype(np.complex128)
     rr = ref.astype(np.complex128)
     base = np.float16 if low_precision else (ref.real.dtype if ref.dtype.kind == "c" else ref.dtype)
@@ -44,18 +46,32 @@ def _ulp_close(got, ref, low_precision):
     if not np.array_equal(nan_g, nan_r):
         return False
     inf_r = ~np.isfinite(rr) & ~nan_r
-    if not np.array_equal(gg[inf_r], rr[inf_r]):
+    # An infinite part matches exactly; the other part of such an element only has to be finite
+    # where NumPy's is (its value is the rounding noise of a part past the range). Where the
+    # factor widens the tolerance (an ill-conditioned element), a part whose noise overflowed in
+    # one result and not the other is accepted when the element overflowed in both.
+    loose = np.broadcast_to(np.asarray(factor) > 1, rr.shape)[inf_r]
+    g_inf = ~np.isfinite(gg[inf_r])
+    if not (g_inf | ~loose).all():
         return False
+    for part in (np.real, np.imag):
+        gp, rp = part(gg[inf_r]), part(rr[inf_r])
+        strict = np.isinf(rp) & ~(loose & np.isfinite(gp))
+        if not np.array_equal(gp[strict], rp[strict]):
+            return False
+        if not (np.isfinite(gp) | ~np.isfinite(rp) | loose).all():
+            return False
     fin = np.isfinite(rr)
     g, r = gg[fin], rr[fin]
+    k = np.broadcast_to(factor, rr.shape)[fin]
 
     def spacing(v):
         with np.errstate(all="ignore"):  # |z| past the dtype's range: its largest spacing
             return np.spacing(np.minimum(np.abs(v), np.finfo(base).max).astype(base)).astype(np.float64)
 
     scale = spacing(np.abs(r)) if ref.dtype.kind == "c" else 0.0
-    tol_re = 4 * np.maximum(np.maximum(spacing(r.real), scale), np.finfo(base).smallest_subnormal)
-    tol_im = 4 * np.maximum(np.maximum(spacing(r.imag), scale), np.finfo(base).smallest_subnormal)
+    tol_re = 4 * k * np.maximum(np.maximum(spacing(r.real), scale), np.finfo(base).smallest_subnormal)
+    tol_im = 4 * k * np.maximum(np.maximum(spacing(r.imag), scale), np.finfo(base).smallest_subnormal)
     return bool((np.abs(g.real - r.real) <= tol_re).all() and (np.abs(g.imag - r.imag) <= tol_im).all())
 
 

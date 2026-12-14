@@ -58,3 +58,33 @@ A symmetric matrix stays symmetric. An antisymmetric one stays antisymmetric und
 function (`sin`, `tanh`) and becomes symmetric under an even one (`cos`, `abs`). A Hermitian
 matrix stays Hermitian under a function that maps real numbers to real numbers and has no
 branch cut (`exp`, `cos`, `tanh`).
+
+## Powers
+
+`M ** k` raises every element to the power `k`, and `k ** M` raises `k` to the power of every
+element, as NumPy's `**` and `np.power` do with a scalar. The matrix power (`M @ M @ ...`) is
+[`pc.matrix_power`](../docs/functions/pycauset.matrix_power.md).
+
+```pycon
+>>> M = pc.matrix([ [1.0, 4.0], [9.0, 16.0] ])
+>>> M ** 0.5
+DenseMatrix([[1., 2.],
+             [3., 4.]], dtype=float64)
+>>> 2 ** M
+DenseMatrix([[2.0000e+00, 1.6000e+01],
+             [5.1200e+02, 6.5536e+04]], dtype=float64)
+```
+
+The result dtype is the one `M * k` would have, with one exception: a bool matrix and a Python
+`int` give int8, as in NumPy. An integer result is exact. Where a value needs more bits than the
+dtype has, the dtype widens instead of wrapping (`int8` values up to 4, to the power 5, give
+int16). A result past 64 bits raises `OverflowError`. A negative integer exponent of an integer
+matrix raises `ValueError`, as in NumPy. Float powers use the platform's C library and agree with
+NumPy to within 4 units in the last place. A complex64 power with a non-integer exponent is
+computed in complex128 and rounded once, so it can be closer to the exact value than NumPy's,
+whose single-precision `cpow` differs between platforms.
+
+`M ** 2` of a triangle or a diagonal keeps its class, and so does any positive exponent.
+`M ** 0` and `k ** M` are dense. An antisymmetric matrix becomes symmetric under an even integer
+exponent and stays antisymmetric under an odd one. Two matrices (`M ** N`) are not offered yet
+and raise `TypeError`.

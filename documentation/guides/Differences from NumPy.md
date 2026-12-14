@@ -9,13 +9,13 @@ deliberate, and ends with edge cases that matter only to the last digit.
 
 PyCauset has matrices and vectors, nothing of three or more dimensions, and no `reshape`. A
 vector is not a 1 x n matrix. NumPy's element-wise math functions (`np.sin(M)`, `np.abs(M)`,
-`abs(M)`) work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
+`abs(M)`) and powers with a scalar (`M ** 2`, `2 ** M`) work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
 accept PyCauset objects. Each of the following raises an error rather than doing something else, and
 the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M ** 2` | `TypeError` | `M * M` (element-wise), [`pc.matrix_power(M, 2)`](../docs/functions/pycauset.matrix_power.md) (the matrix power) |
+| `M ** N`, `np.power(M, N)` (two matrices) | `TypeError` | `M ** k` and `k ** M` with a scalar work (see Element-wise Math) |
 | `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
 | `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
 | `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
