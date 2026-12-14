@@ -8,6 +8,10 @@ const path = require('path');
 const args = process.argv.slice(2);
 const send = args.includes('--send');
 const shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
+const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : null;  // --send: download the .pycauset files here
+// --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
+// labels}) into dir (tests/engine/test_draw.py compares them with the engine's), and stop.
+const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
 const url = args.find((a) => /^(https?|file):/.test(a)) ||
   'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
 
@@ -15,6 +19,19 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
 
 (async () => {
   const browser = await chromium.launch(process.env.PYCAUSET_CHROMIUM ? { executablePath: process.env.PYCAUSET_CHROMIUM } : {});
+  if (files) {
+    const fs = require('fs');
+    const page = await browser.newPage();
+    await page.goto(url);
+    for (const c of JSON.parse(fs.readFileSync(files[0], 'utf8'))) {
+      const bytes = await page.evaluate(({ what, C, points, labels }) => Array.from(what === 'matrix'
+        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels)), c);
+      fs.writeFileSync(path.join(files[1], c.name + '.pycauset'), Buffer.from(bytes));
+    }
+    await browser.close();
+    console.log('ok');
+    return;
+  }
   const runs = send ? [['desktop', { viewport: { width: 1280, height: 800 } }]]
                     : [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', devices['iPhone 13']]];
   for (const [name, opts] of runs) {
@@ -34,19 +51,37 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     const box = await page.locator('#canvas').boundingBox();
     const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
     const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
-    // A drag from p to q: the right button on a desktop (any tool), Relate on a phone.
     // A click in the panels (below the drawing on a phone), then back to the top.
     const click = async (sel) => { await page.click(sel); await page.evaluate(() => window.scrollTo(0, 0)); };
+    // Raw touches (Playwright's touchscreen only taps).
+    const cdp = phone ? await ctx.newCDPSession(page) : null;
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    // Relate p < q: a right-button drag on a desktop, a double-tap and drag on a phone.
     const relate = async (p, q) => {
-      await page.mouse.move(...p); await page.mouse.down(phone ? {} : { button: 'right' });
-      await page.mouse.move(...q, { steps: 6 }); await page.mouse.up(phone ? {} : { button: 'right' });
+      if (phone) {
+        await touch('touchStart', [p]); await touch('touchEnd', []); await page.waitForTimeout(60);
+        await touch('touchStart', [p]);
+        for (let k = 1; k <= 6; k++) await touch('touchMove', [[p[0] + (q[0] - p[0]) * k / 6, p[1] + (q[1] - p[1]) * k / 6]]);
+        await touch('touchEnd', []);
+        await page.waitForTimeout(420);  // not the start of the next double-tap
+        return;
+      }
+      await page.mouse.move(...p); await page.mouse.down({ button: 'right' });
+      await page.mouse.move(...q, { steps: 6 }); await page.mouse.up({ button: 'right' });
     };
+
+    // The gestures card shows on a first visit; "?" brings it back.
+    check(await page.isVisible('#help'), `${name}: the gestures on a first visit`);
+    await page.click('#helpclose');
+    await page.click('#helpbtn');
+    check(await page.isVisible('#help'), `${name}: ? shows the gestures`);
+    await page.click('#helpbtn');
+    check(!(await page.isVisible('#help')), `${name}: ? hides them`);
 
     // Draw four points, then 0 < 1 < 2 and 0 < 3.
     await page.click('#clear');
     const pts = [at(0.5, 0.8), at(0.4, 0.5), at(0.6, 0.25), at(0.75, 0.5)];
     for (const p of pts) await tap(p);
-    if (phone) await page.click('#t-rel');
     for (const [p, q] of [[0, 1], [1, 2], [0, 3]]) await relate(pts[p], pts[q]);
     let a = await analysis();
     check(a.n === 4 && a.relations === 4 && a.links === 3 && a.chain === 3, `${name}: drawn set ${JSON.stringify(a)}`);
@@ -60,9 +95,50 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
     // What Copy copies: the matrix alone.
+    check(await page.isVisible('#save-set') && !(await page.isVisible('#savenote')), `${name}: the save buttons`);
     const text = await page.textContent('#code');
     check(text === '[[0, 1, 1, 1],\n [0, 0, 0, 1],\n [0, 0, 0, 0],\n [0, 0, 0, 0]]', `${name}: matrix text ${JSON.stringify(text)}`);
-    if (phone) await page.click('#t-add');
+
+    // Hovering a matrix cell marks its two elements and their relation in the drawing.
+    if (!phone) {
+      const mb = await page.locator('#matrix').boundingBox(), cell = mb.width / 4;
+      await page.mouse.move(mb.x + 2.5 * cell, mb.y + 0.5 * cell);  // row 0, column 2: 0 < 2
+      const marks = await page.evaluate(() => document.querySelectorAll('#canvas circle[fill-opacity="0.18"]').length +
+                                              document.querySelectorAll('#canvas line[stroke-opacity="0.22"]').length);
+      check(marks === 3 && (await page.textContent('#matrixinfo')).startsWith('0 < 2'), `${name}: matrix hover ${marks}`);
+      await page.mouse.move(5, 5);
+    }
+
+    // Zoom: the scroll wheel (a pinch on a phone) about a point, which stays put; a drag on the
+    // background pans; Reset zoom goes back.
+    const getView = () => page.evaluate(() => window.__builder.view);
+    const p0 = await page.evaluate(() => window.__builder.state.points[0]);
+    const screenOf = () => page.evaluate(() => { const c = document.querySelector('#canvas circle[data-p="0"]'), r = document.getElementById('canvas').getBoundingClientRect();
+      return [r.left + +c.getAttribute('cx'), r.top + +c.getAttribute('cy')]; });
+    const before0 = await screenOf();
+    if (phone) {
+      const m = at(0.5, 0.5);
+      await touch('touchStart', [[m[0] - 40, m[1]], [m[0] + 40, m[1]]]);
+      for (let k = 1; k <= 5; k++) await touch('touchMove', [[m[0] - 40 - 12 * k, m[1]], [m[0] + 40 + 12 * k, m[1]]]);
+      await touch('touchEnd', []);
+    } else {
+      await page.mouse.move(...before0); await page.mouse.wheel(0, -400); await page.waitForTimeout(50);
+    }
+    let view = await getView();
+    check(view.zoom > 1.5, `${name}: zoom ${JSON.stringify(view)}`);
+    if (!phone) {
+      const after0 = await screenOf();
+      check(Math.hypot(after0[0] - before0[0], after0[1] - before0[1]) < 1.5, `${name}: the point under the wheel stays ${before0} ${after0}`);
+      const n0 = (await analysis()).n, bg = at(0.08, 0.1);
+      await page.mouse.move(...bg); await page.mouse.down(); await page.mouse.move(bg[0] + 60, bg[1] + 30, { steps: 5 }); await page.mouse.up();
+      const panned = await getView();
+      check((await analysis()).n === n0 && Math.abs(panned.panX - view.panX - 60) < 1 && Math.abs(panned.panY - view.panY - 30) < 1,
+            `${name}: a background drag pans ${JSON.stringify([view, panned])}`);
+    }
+    await click('#fit');
+    view = await getView();
+    check(view.zoom === 1 && view.panX === 0 && view.panY === 0, `${name}: reset zoom`);
+    check(p0.x === (await page.evaluate(() => window.__builder.state.points[0])).x, `${name}: zooming moved no point`);
 
     if (send) {
       // Keep the labels and move point 3 (label 2) to the top: it keeps label 2.
@@ -70,6 +146,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.mouse.move(...pts[3]); await page.mouse.down(); await page.mouse.move(...at(0.75, 0.15), { steps: 6 }); await page.mouse.up();
       a = await analysis();
       check(JSON.stringify(a.names) === '[0,1,3,2]', `send: kept labels ${a.names}`);
+      if (saves) {
+        for (const [button, file] of [['#save-matrix', 'causal_matrix.pycauset'], ['#save-set', 'causal_set.pycauset']]) {
+          const [download] = await Promise.all([page.waitForEvent('download'), page.click(button)]);
+          check(download.suggestedFilename() === file, `send: ${download.suggestedFilename()}`);
+          await download.saveAs(path.join(saves, file));
+        }
+      }
       await page.click('#send');
       await page.waitForTimeout(300);
       check((await page.textContent('body')).includes('Sent to Python'), 'send');
@@ -99,8 +182,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // A kept labelling that is not natural: a new point (label 4) below 0, related to it.
       const low = at(0.3, 0.88);
       await tap(low);
-      if (phone) await page.click('#t-rel');
-      await relate(low, pts[0]);
+        await relate(low, pts[0]);
       a = await analysis();
       check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
       check(await page.isVisible('#labelnote'), `${name}: the note on natural labelling`);
@@ -108,8 +190,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#renumber');
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
-      if (phone) await page.click('#t-add');
-      await click('#o-keep');
+        await click('#o-keep');
       // The grid, and points snapped to it.
       await click('#o-grid');
       await click('#o-snap');

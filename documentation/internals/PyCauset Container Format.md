@@ -156,6 +156,13 @@ file cannot be (not looked for on every save). An object loaded from the old fil
 reading its mapping of it. No code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
 
+One other writer exists: the causal set builder page (`python/pycauset/_web/builder.html`,
+`PycausetFile`) writes two kinds of these files in JavaScript, since on the documentation site
+it has no engine: a causal matrix (strict triangular `bool`) and a causal set (that matrix, or
+its 2D points, with a labels section). `tests/engine/test_draw.py` compares its files with
+`pc.save`'s (payload, sections, metadata) and loads them with `verify=True`, so a change to
+this format, the triangular bit layout or the checksum fails there until the page follows.
+
 Save computes `payload_checksum` from the object's storage right after writing it (one more
 read of the payload, from RAM or the page cache). A write into the object by another thread
 during the save can make the file differ from it; load then reports the mismatch.

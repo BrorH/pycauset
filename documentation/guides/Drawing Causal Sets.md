@@ -20,19 +20,21 @@ c = c.draw()                                                      # edit a set y
 
 ## Drawing
 
-With a mouse, nothing needs a mode:
+With a mouse:
 
 - **click** to add a point, **drag** a point to move it;
 - **right-drag** from one point to a later one to relate them;
 - **double-click** a point or a relation to delete it;
 - **click** a point for its past and future, **Shift+click** a second one for the interval
-  between them; **Esc** clears the selection.
+  between them; **Esc** clears the selection;
+- **scroll** to zoom about the pointer, **drag** the background to pan; *Reset zoom* (or **0**)
+  goes back.
 
-On a phone: tap to add, drag to move, double-tap and drag from a point to relate it, and
-double-tap or hold a point or a relation to delete it. The *Add*, *Relate* and *Delete* buttons
-change what a plain click, tap or drag does (with *Relate*, a drag relates). The
-line under the drawing says what each gesture does. *Undo* and *Redo* go back and forth (Ctrl+Z,
-Ctrl+Shift+Z). Away from Python, the page keeps the last set in the browser.
+On a phone: tap to add, drag to move, double-tap and drag from a point to relate it,
+double-tap or hold a point or a relation to delete it, and pinch to zoom. The **?** on the
+drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
+and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
+set in the browser.
 
 ## Two ways to make the order
 
@@ -83,6 +85,12 @@ which `pc.causet` takes as it is, or, with kept labels that are not natural, thr
 pairs such as `[(0, 1), (1, 2)]` as [`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md)
 takes them, and draws the Hasse diagram in layers. A matrix's labelling is kept when *Keep
 labels* is on.
+
+*Save matrix* and *Save causal set* download `.pycauset` files of the set: its causal matrix,
+the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
+labels and, from light cones, the points). Load them with
+[`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
+the documentation site too; the test suite checks its files byte for byte against the engine's.
 
 The counts on the page are computed in the browser, for display; the set you get from
 `pc.draw` or from the matrix is the engine's.

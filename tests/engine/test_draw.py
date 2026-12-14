@@ -91,6 +91,76 @@ def test_kept_labels_come_back_with_the_set():
     t.join(10)
 
 
+def _node_with_playwright():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        return None
+    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
+    return node if ok else None
+
+
+@pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
+def test_the_pages_pycauset_files_are_the_engines(tmp_path):
+    """The page writes .pycauset files itself (it has no engine on the documentation site): the
+    same payload, sections and metadata as pycauset.save, and they load with verify=True."""
+    import subprocess
+    from pathlib import Path
+
+    from pycauset._internal import persistence
+
+    rng = np.random.default_rng(7)
+    sprinkled = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=5)
+    C = pc.to_numpy(sprinkled.C).astype(int).tolist()
+    pts = np.asarray(sprinkled.coordinates()).tolist()
+    perm = [int(v) for v in rng.permutation(150)]
+    cases = [
+        {"name": "matrix", "what": "matrix", "C": C, "points": None, "labels": None},
+        {"name": "set", "what": "set", "C": C, "points": None, "labels": None},
+        {"name": "set_labels", "what": "set", "C": C, "points": None, "labels": perm},
+        {"name": "points", "what": "set", "C": C, "points": pts, "labels": None},
+        {"name": "points_labels", "what": "set", "C": C, "points": pts, "labels": perm},
+        {"name": "small", "what": "matrix", "C": [[0, 1, 1], [0, 0, 1], [0, 0, 0]], "points": None, "labels": None},
+        {"name": "one", "what": "set", "C": [[0]], "points": None, "labels": None},
+    ]
+    (tmp_path / "cases.json").write_text(json.dumps(cases))
+    tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
+    r = subprocess.run([_node_with_playwright(), str(tool), "--files", str(tmp_path / "cases.json"), str(tmp_path)],
+                       capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, r.stdout + r.stderr
+    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for"}
+    for case in cases:
+        page = tmp_path / (case["name"] + ".pycauset")
+        payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
+                   "labels": case["labels"]}
+        c = draw_mod._build(payload)
+        engine = tmp_path / (case["name"] + "_engine.pycauset")
+        pc.save(c.C if case["what"] == "matrix" else c, engine)
+        slots, metas = [], []
+        for f in (page, engine):
+            slot, _, meta = persistence._read_active_slot_and_typed_metadata(f)
+            slots.append(slot)
+            metas.append(meta)
+        assert {k: v for k, v in metas[0].items() if k not in ignored} == \
+            {k: v for k, v in metas[1].items() if k not in ignored}, case["name"]
+        a, b = page.read_bytes(), engine.read_bytes()
+        assert slots[0]["payload_length"] == slots[1]["payload_length"]
+        end = 4096 + slots[0]["payload_length"]
+        if "labels" in metas[0]:
+            end = metas[0]["labels"]["offset"] + metas[0]["labels"]["length"]
+        assert a[:16] == b[:16] and a[4096:end] == b[4096:end], case["name"]  # preamble, payload, sections
+        loaded = pc.load(page, verify=True)
+        if case["what"] == "matrix":
+            np.testing.assert_array_equal(pc.to_numpy(loaded), pc.to_numpy(c.C))
+        else:
+            np.testing.assert_array_equal(pc.to_numpy(loaded.C), pc.to_numpy(c.C))
+            assert list(loaded.labels) == list(c.labels)
+            if case["points"]:
+                np.testing.assert_array_equal(np.asarray(loaded.coordinates()), np.asarray(c.coordinates()))
+
+
 def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
     s, t, out = _start()
     assert _post(s, {"action": "cancel"}, token="nope")[0] == 403
@@ -125,17 +195,6 @@ def test_a_set_to_start_from():
         draw_mod._Session(np.zeros((2, 2)))
 
 
-def _node_with_playwright():
-    import shutil
-    import subprocess
-
-    node = shutil.which("node")
-    if not node:
-        return None
-    ok = subprocess.run([node, "-e", "require('playwright')"], capture_output=True).returncode == 0
-    return node if ok else None
-
-
 @pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
 def test_the_page_in_a_headless_browser_on_a_desktop_and_a_phone():
     import subprocess
@@ -147,16 +206,22 @@ def test_the_page_in_a_headless_browser_on_a_desktop_and_a_phone():
 
 
 @pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
-def test_a_set_drawn_in_the_browser_reaches_python():
+def test_a_set_drawn_in_the_browser_reaches_python(tmp_path):
     import subprocess
     from pathlib import Path
 
     s, t, out = _start()
     tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
-    r = subprocess.run([_node_with_playwright(), str(tool), s.url, "--send"], capture_output=True, text=True,
-                       timeout=180)
+    saves = tmp_path
+    r = subprocess.run([_node_with_playwright(), str(tool), s.url, "--send", "--saves", str(saves)],
+                       capture_output=True, text=True, timeout=180)
     t.join(10)
     assert r.returncode == 0, r.stdout + r.stderr
     c = out["result"]
     assert c.n == 4 and int(pc.sum(c.C)) == 4 and len(c.longest_chain()) == 3
     assert list(c.labels) == [0, 1, 3, 2]  # kept while a point moved past another
+    # The files the page downloaded: the same set, and its causal matrix.
+    saved = pc.load(saves / "causal_set.pycauset", verify=True)
+    assert list(saved.labels) == [0, 1, 3, 2]
+    np.testing.assert_array_equal(pc.to_numpy(saved.C), pc.to_numpy(c.C))
+    np.testing.assert_array_equal(pc.to_numpy(pc.load(saves / "causal_matrix.pycauset", verify=True)), pc.to_numpy(c.C))
