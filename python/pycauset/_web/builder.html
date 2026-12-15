@@ -180,8 +180,8 @@
   #emptyhint { display: none; color: var(--faint); margin-top: 1.2308rem; }
   #emptyhint p { margin: 0 0 0.6154rem; }
   #results.empty #emptyhint { display: block; }
-  #results.empty { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
-  #results.empty #emptyhint { margin-top: 0; }
+  #results.empty { display: flex; flex-direction: column; justify-content: flex-start; align-items: center; text-align: center; }  /* the line at the top, the logo behind */
+  #results.empty #emptyhint { margin-top: 0.7692rem; }
   /* Behind the empty right side, the PyCauset logo over its wordmark: grey and faint (a 380 px grey WebP). */
   #results.empty { position: relative; }
   #results.empty::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; filter: var(--logofx, none);
