@@ -7282,7 +7282,8 @@ def test_tile_buffers_come_from_the_memory_pool():
     # from the C library's heap. On Windows that heap gives back the pages of a freed block of
     # 128 KiB or more, so every tile faulted its pages in again: the same comparison of two
     # 1024 x 1024 triangles took 0.2 to 1 ms. The buffers come from the memory pool, which keeps
-    # them: after one comparison it holds at least one tile's two buffers.
+    # them: after one comparison it holds at least one tile's buffer (the transposed operand's;
+    # the symmetric one is read from its stored rows).
     n = 1024
     a = np.random.default_rng(41).standard_normal((n, n))
     s, d = pc.symmetric(a + a.T), pc.matrix(a)
@@ -7290,7 +7291,7 @@ def test_tile_buffers_come_from_the_memory_pool():
     try:
         pc.set_memory_pool(256 * 2**20)
         got = to_np(s == d.T)  # float64 tiles of 32 rows: 256 KiB each
-        assert pc.get_memory_pool()["held"] >= 2 * 256 * 2**10
+        assert pc.get_memory_pool()["held"] >= 256 * 2**10
         np.testing.assert_array_equal(got, (a + a.T) == a.T)
     finally:
         pc.set_memory_pool(before)
