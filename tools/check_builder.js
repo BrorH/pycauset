@@ -285,8 +285,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // An empty set: the right side is one line.
       await page.evaluate(() => { document.getElementById('clear').click(); });
       check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
-      // Its button opens the tour: six steps, each lighting one part of the page.
-      await click('#tourbtn');
+      // Its button opens the tour: six steps, each lighting one part of the page (folded bars come back for it).
+      if (!phone) {
+        for (const q of ['#fold-build', '#fold-results', '#fold-view']) await page.click(q);
+        check(!(await page.isVisible('#build')) && !(await page.isVisible('#results')) && !(await page.isVisible('#viewbar')), `${name}: the bars fold`);
+      }
+      if (phone) await click('#tourbtn'); else { await click('#helpbtn'); await click('#helptour'); }  // the folded right bar hides #tourbtn
+      check(await page.isVisible('#build') && await page.isVisible('#emptyhint') && await page.isVisible('#viewbar'), `${name}: the tour unfolds the bars`);
       const lit = [];
       for (let k = 0; k < 6; k++) { lit.push(await page.evaluate(() => document.querySelectorAll('.tourspot').length)); await page.click('#tournext'); }
       check(JSON.stringify(lit) === '[1,1,1,1,1,1]' && !(await page.isVisible('#tour')) && !(await page.evaluate(() => document.querySelector('.tourspot'))),

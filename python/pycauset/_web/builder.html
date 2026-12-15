@@ -41,6 +41,8 @@
           background: var(--paper); border: 1px solid var(--rule); border-radius: 0.3077rem; padding: 0.7692rem 0.9231rem; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
   #tour.up { bottom: auto; top: 4.6154rem; }
   #tour p { margin: 0.3846rem 0 0.6154rem; }
+  #tourtext kbd { display: inline-flex; align-items: center; justify-content: center; width: 1.6923rem; height: 1.6923rem; vertical-align: middle; font: inherit; font-weight: 600;
+            border: 1px solid var(--rule); border-radius: 0.2308rem; background: var(--paper); }
   .tourhead { display: flex; justify-content: space-between; gap: 0.6154rem; }
   #tour .row { margin-top: 0; }
   #tourclose { margin-left: auto; width: 1.8462rem; height: 1.8462rem; border: 0; font-size: 1.2308rem; }
@@ -82,7 +84,17 @@
   #send { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   #send:hover { opacity: .9; background: var(--ink); }
 
-  main { display: grid; grid-template-columns: 18.1538rem minmax(0, 1fr) 24.3077rem; grid-template-areas: "build stage results"; min-height: 0; }
+  main { --lw: 18.1538rem; --rw: 24.3077rem; display: grid; grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw); grid-template-areas: "build stage results"; min-height: 0; }
+  /* Each bar folds away by the tab on its edge of the drawing. */
+  main.fold-build { --lw: 0px; }  main.fold-results { --rw: 0px; }
+  @media (min-width: 821px) { main.fold-build #build, main.fold-results #results, main.fold-view #viewbox { display: none; } }
+  button.fold { position: absolute; z-index: 4; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--soft); border-color: var(--rule); }
+  button.fold svg { width: 0.9231rem; height: 0.9231rem; transition: transform .15s; }
+  #fold-build, #fold-results { top: 50%; width: 1.0769rem; height: 3.0769rem; transform: translateY(-50%); }
+  #fold-build { left: -1px; border-radius: 0 0.3077rem 0.3077rem 0; }
+  #fold-results { right: -1px; border-radius: 0.3077rem 0 0 0.3077rem; }
+  #fold-view { bottom: -1px; left: 50%; width: 3.0769rem; height: 1.0769rem; transform: translateX(-50%); border-radius: 0.3077rem 0.3077rem 0 0; }
+  main.fold-build #fold-build svg, main.fold-results #fold-results svg, main.fold-view #fold-view svg { transform: rotate(180deg); }
   aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
   #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
   /* Load is the other way to start: "or", then the button, at the foot of the left bar. */
@@ -105,8 +117,11 @@
   .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
   .modeline { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
   .seg.wide button { padding: 0.3846rem 0.3077rem; white-space: nowrap; }
-  .createrow { display: flex; gap: 0.6154rem; align-items: flex-start; margin-top: 0.3077rem; }
-  .createrow #importkind { flex: 1; padding-top: 0.2308rem; line-height: 1.35; }
+  #importkind { min-height: 1.25em; margin-top: 0.3077rem; line-height: 1.35; }
+  /* Create and Sprinkle end their pane: the one large button, centred under it. */
+  button.submit { display: block; margin: 1.2308rem auto 0; min-width: 9.2308rem; padding: 0.4615rem 1.5385rem; font-size: 1.0769rem; font-weight: 600;
+                  background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  button.submit:hover:not(:disabled) { background: var(--ink); opacity: .88; }
   button.wide { width: 100%; }
   /* Where the drawn set came from: a share URL or a file, shown whole (wrapped, scrolling past five lines). */
   #source { margin-top: 0.6154rem; }
@@ -193,6 +208,7 @@
     button { padding: 0.4615rem 0.9231rem; }
     button.ico { width: 3.0769rem; height: 3.0769rem; }
     main { display: flex; flex-direction: column; }
+    button.fold { display: none; }  /* the bars stack under the drawing here */
     #stage { order: 1; border-bottom: 1px solid var(--rule); }
     #draw { flex: none; height: 64vh; min-height: 25.3846rem; }
     #viewbar { gap: 0.7692rem 1.8462rem; padding: 0.6923rem 0.7692rem 0.8462rem; }
@@ -213,7 +229,7 @@
     <button id="cancel">Cancel</button>
   </div>
 </header>
-<main>
+<main id="main">
   <aside id="build">
     <section>
       <div class="seg wide" role="group" aria-label="Spacetime">
@@ -225,15 +241,16 @@
     <section id="pane-rel">
       <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
-      <div class="createrow"><button id="import">Create</button><div class="quiet" id="importkind"></div></div>
+      <div class="quiet" id="importkind"></div>
+      <button id="import" class="submit">Create</button>
     </section>
     <section id="pane-cone" hidden>
       <select id="spacetime" aria-label="Spacetime">
         <option value="diamond2">Minkowski diamond, 2D</option>
       </select>
-      <div class="row" id="sprinklerow">
-        <button id="sprinkle" title="Replaces the drawing">Sprinkle</button>
-        <input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span>
+      <div id="sprinklerow">
+        <div class="row"><input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span></div>
+        <button id="sprinkle" class="submit" title="Replaces the drawing">Sprinkle</button>
       </div>
     </section>
     <section id="loadsec">
@@ -256,6 +273,9 @@
       <button id="zoomin" class="ico" title="Zoom in (+)" aria-label="Zoom in"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 3.5 3.5"/><path d="M4.75 6.75h4"/><path d="M6.75 4.75v4"/></svg></button>
       <button id="helpbtn" class="ico" title="How to draw" aria-label="How to draw" aria-expanded="false">?</button>
     </div>
+    <button id="fold-build" class="fold" title="Hide the left bar" aria-label="Hide the left bar" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+    <button id="fold-results" class="fold" title="Hide the right bar" aria-label="Hide the right bar" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+    <button id="fold-view" class="fold" title="Hide the view bar" aria-label="Hide the view bar" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6"/></svg></button>
     <div id="toast"></div>
     <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div><button id="helptour">How to use this page</button></div>
    </div>
@@ -1019,8 +1039,8 @@
   // The tour of the page: one step per part, that part lit.
   const TOUR = [
     ["#build > section:first-child", "Start", () => "No spacetime: draw or type the relations yourself. Spacetime: sprinkle points, and their light cones give the order."],
-    ["#draw", "Draw", () => fine ? "Double-click to add a point; right-drag from one point to a later one to relate them. ? lists every gesture."
-                                 : "Double-tap to add a point; double-tap and drag from a point to relate it. ? lists every gesture."],
+    ["#draw", "Draw", () => fine ? "Double-click to add a point; right-drag from one point to a later one to relate them. Press <kbd>?</kbd> for every gesture."
+                                 : "Double-tap to add a point; double-tap and drag from a point to relate it. Press <kbd>?</kbd> for every gesture."],
     [() => (S.mode === "rel" ? "#pane-rel" : "#pane-cone"), "Or type, or sprinkle", () => (S.mode === "rel"
       ? "Enter a causal matrix or a poset string, then Create." : "Choose how many points, then Sprinkle.")],
     ["#loadsec", "Or open a file", () => "A .pycauset file saved here or from Python."],
@@ -1039,11 +1059,15 @@
     $("tour").classList.toggle("up", !!r && r.top > innerHeight * 0.45);
     $("tourtitle").textContent = title;
     $("tourcount").textContent = `${k + 1} of ${TOUR.length}`;
-    $("tourtext").textContent = text();
+    $("tourtext").innerHTML = text();  // the texts are this page's own; <kbd> shows a button
     $("tourback").disabled = k === 0;
     $("tournext").textContent = k === TOUR.length - 1 ? "Done" : "Next";
   }
-  $("tourbtn").onclick = $("helptour").onclick = () => { showHelp(false); tour(0); };
+  $("tourbtn").onclick = $("helptour").onclick = () => {
+    showHelp(false);
+    if (["build", "results", "view"].some((k) => $("main").classList.contains("fold-" + k))) { for (const k of ["build", "results", "view"]) fold(k, false); saveFolds(); render(); }
+    tour(0);
+  };
   $("tourback").onclick = () => tour(Math.max(0, tourAt - 1));
   $("tournext").onclick = () => tour(tourAt + 1 < TOUR.length ? tourAt + 1 : -1);
   $("tourclose").onclick = () => tour(-1);
@@ -1101,6 +1125,20 @@
     }
   });
   window.addEventListener("resize", render);
+
+  // Folding the bars: remembered; the tour shows them all again.
+  const FOLDS = "pycauset-builder-folds", BARS = { build: "left bar", results: "right bar", view: "view bar" };
+  function fold(bar, on) {
+    $("main").classList.toggle("fold-" + bar, on);
+    const b = $("fold-" + bar), what = (on ? "Show the " : "Hide the ") + BARS[bar];
+    b.title = what; b.setAttribute("aria-label", what); b.setAttribute("aria-expanded", String(!on));
+  }
+  function saveFolds() {
+    const folded = Object.keys(BARS).filter((k) => $("main").classList.contains("fold-" + k));
+    try { localStorage.setItem(FOLDS, JSON.stringify(folded)); } catch (e) { /* storage unavailable */ }
+  }
+  for (const bar of Object.keys(BARS)) $("fold-" + bar).onclick = () => { fold(bar, !$("main").classList.contains("fold-" + bar)); saveFolds(); render(); };
+  try { for (const bar of JSON.parse(localStorage.getItem(FOLDS) || "[]")) if (bar in BARS) fold(bar, true); } catch (e) { /* none */ }
   // The drawing takes its colours when drawn: draw again when the theme changes.
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);

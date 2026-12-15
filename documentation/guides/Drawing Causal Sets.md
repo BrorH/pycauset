@@ -34,8 +34,9 @@ On a phone: double-tap to add, drag to move, double-tap and drag from a point to
 double-tap or hold a point or a relation to delete it, tap a point and then another for their
 interval, and pinch to zoom. The **?** on the
 drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
-and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
-set in the browser.
+and the bin clears the drawing (which can be undone). The tabs on the drawing's left, right and
+bottom edges fold the bars there away. Away from Python, the page keeps the last set in the
+browser.
 
 ## Spacetime: none, or one whose light cones give the order
 
