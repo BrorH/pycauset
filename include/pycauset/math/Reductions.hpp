@@ -36,8 +36,8 @@ ReductionValue sum(const MatrixBase& m);
 // once to the dtype, in an order fixed by the shape. nullptr for a pending product and for the
 // column sums of causal bits and the views over them (the product route reads those).
 std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis);
-// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
-std::optional<double> closure_frobenius_norm(const MatrixBase& m);
+// The Frobenius norm of the view's values (NumPy's norm), summed in double on the reduce family.
+double frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds
 ReductionValue sum(const VectorBase& v);
 

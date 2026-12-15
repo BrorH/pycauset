@@ -45,6 +45,11 @@ namespace pycauset::reduce {
 
 enum class Mirror { None, Same, Negated };
 
+// The least work of a part (values, or 32-bit words of bits): ParallelFor runs fewer than 32
+// items on the calling thread, so an operand of 32 parts' work is cut into 32 to 64 of them.
+// (Parts of 256 KiB left a 2048^2 int8 or an 8192^2 bit matrix on one thread.)
+inline constexpr uint64_t kPartCost = uint64_t{1} << 12;
+
 // The set bits among len bits of w from bit b.
 inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
     uint64_t c = 0;
@@ -143,10 +148,16 @@ Acc run(const MatrixBase& a, const Acc& init) {
     const bool upper = m != Mirror::None;
     if (!Acc::kCounts && m == Mirror::Same) m = Mirror::None;
     // A diagonal: its stored diagonal and the zeros off it.
-    if (S.r.reads_diagonal() && S.r.patterned() && rows == n) {
-        zip::Lazy<C> buf(n);
+    C dv{};
+    const bool identity = a.get_structure() == Structure::IDENTITY && S.r.patterned() && S.r.diagonal_constant(dv);
+    if ((identity || S.r.reads_diagonal()) && S.r.patterned() && rows == n) {
         Acc acc = init;
-        acc.values(S.r.diagonal(0, n, buf.get()), n, Mirror::None);
+        if (identity) {  // (one value n times: O(1))
+            acc.repeat(dv, n, Mirror::None);
+        } else {
+            zip::Lazy<C> buf(n);
+            acc.values(S.r.diagonal(0, n, buf.get()), n, Mirror::None);
+        }
         if (n > 1) acc.repeat(S.r.zero(), n * n - n, Mirror::None);
         return acc;
     }
@@ -160,7 +171,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     }
     if (flat || flat_scaled) {
         const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 63) / 64);
+        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
         std::vector<Acc> part((total + chunk - 1) / chunk, init);
         ParallelFor(0, part.size(), [&](size_t c) {
             const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
@@ -191,10 +202,10 @@ Acc run(const MatrixBase& a, const Acc& init) {
     // A closure read in full rows: its lower half from C^T's bits (one bit transpose).
     std::unique_ptr<MatrixBase> lower = upper ? nullptr : zip::lower_bits(S);
     const bool bulk = !S.bits && S.r.reads_rows() && !upper;
-    // Parts of about 256 KiB of values (bits count a 32nd: a popcount), at most 64 of them; a few
-    // long rows (a vector) cut into column spans instead. Fixed by the shape alone.
+    // Parts of at least kPartCost values (bits count a 32nd: a popcount), at most 64 of them; a
+    // few long rows (a vector) cut into column spans instead. Fixed by the shape alone.
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
-    const uint64_t target = std::max<uint64_t>((uint64_t{1} << 18) / sizeof(C), rows * row_cost / 64);
+    const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
     uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows), spans = 1;
     if (rows < 32 && rows * row_cost >= 2 * target) spans = std::clamp<uint64_t>(row_cost / target, 1, 64), tile = 1;
     uint64_t span = (n + spans - 1) / spans;
@@ -213,7 +224,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         return true;
     };
     std::atomic<bool> stop{false};
-    ParallelFor(0, parts, [&](size_t t) {
+    const auto one_part = [&](size_t t) {
         if (stop.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
@@ -238,7 +249,12 @@ Acc run(const MatrixBase& a, const Acc& init) {
         }
         if (finished(acc)) stop.store(true, std::memory_order_relaxed);
         part[t] = acc;
-    });
+    };
+    // A two-valued operand usually shows all its values in its first rows: the first part on this
+    // thread, the rest (in parallel) only if it did not (waking the pool cost more than the scan).
+    size_t first = 0;
+    if (nv > 0) one_part(first++);
+    if (!stop.load(std::memory_order_relaxed)) ParallelFor(first, parts, one_part);
     return merge_parts(part);
 }
 
@@ -281,7 +297,7 @@ std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Acc& init) {
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
     const bool bulk = !S.bits && S.r.reads_rows();
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
-    const uint64_t target = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), rows * row_cost / 64);
+    const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
     const uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows);
     ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
         const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);

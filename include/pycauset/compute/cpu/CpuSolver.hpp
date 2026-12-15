@@ -47,15 +47,12 @@ public:
     bool closure_block_ok(const MatrixBase& m);
 
     double dot(const VectorBase& a, const VectorBase& b);
-    double l2_norm(const VectorBase& v);
 
 
     std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
         const TriangularMatrix<bool>& C,
         double a,
         const std::string& output_path);
-
-    double frobenius_norm(const MatrixBase& m);
 
     LuPivots lu_pivots(const MatrixBase& m);
     void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
