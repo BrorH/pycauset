@@ -281,6 +281,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#renumber');
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
+      check(await page.isDisabled('#renumber') && await page.textContent('#natstate') === 'The labelling is natural', `${name}: natural, nothing to renumber`);
         await click('#o-keep');
       // The grid, and points snapped to it.
       await click('#o-grid');

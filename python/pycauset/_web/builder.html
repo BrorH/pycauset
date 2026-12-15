@@ -259,6 +259,9 @@
     <section>
       <h2>Causal set</h2>
       <table class="stats" id="stats"></table>
+      <div class="row"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Make labelling natural</button><span class="quiet" id="natstate"></span></div>
+      <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
+        <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.</div>
     </section>
     <section>
       <h2>Causal matrix</h2>
@@ -269,9 +272,6 @@
       <h3>Poset string</h3>
       <pre id="poset"></pre>
       <div class="row"><button id="copyposet" title="As pc.causet(text) reads it">Copy poset string</button></div>
-      <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
-        <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
-        <div class="row"><button id="renumber">Renumber naturally</button></div></div>
     </section>
   </aside>
 </main>
@@ -630,6 +630,8 @@
     $("code").textContent = matrixText();
     $("poset").textContent = posetText();
     $("labelnote").classList.toggle("show", !A.natural);
+    $("renumber").disabled = A.natural || !A.n;
+    $("natstate").textContent = A.n ? (A.natural ? "The labelling is natural" : "Not natural") : "";
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
     $("o-cones").disabled = S.mode !== "cone";
