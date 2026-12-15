@@ -35,7 +35,10 @@
     --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  [hidden] { display: none !important; }  /* hidden wins over a display rule (.row is flex) */
+  [hidden] { display: none !important; }
+  /* Inside the documentation site's builder/ page (?embed=1): the site's header is above, so none here. */
+  .embedded body > header { display: none; }
+  .embedded body { grid-template-rows: minmax(0, 1fr); }  /* hidden wins over a display rule (.row is flex) */
   /* Every size is in rem: one rem is the text size, which grows with the screen. The drawing scales with it (ui in the script). */
   html { font-size: 13px; }
   @media (min-width: 821px) { html { font-size: 14px; } }
@@ -73,7 +76,11 @@
   main { display: grid; grid-template-columns: 18.1538rem minmax(0, 1fr) 24.3077rem; grid-template-areas: "build stage results"; min-height: 0; }
   aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
   #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
-  #loadsec { margin-top: auto; border-top: 1px solid var(--grid); }  /* at the foot of the left bar */
+  /* Load is the other way to start: "or", then the button, under the creating pane. */
+  #loadsec { padding-top: 1.2308rem; }
+  #pane-rel, #pane-cone { border-bottom: 0; }
+  .or { display: flex; align-items: center; gap: 0.6154rem; color: var(--faint); font-size: 0.9231rem; margin-bottom: 0.9231rem; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
   #sprinklen { width: 4.6rem; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.2308rem 0.4615rem; }
   #results { grid-area: results; border-left: 1px solid var(--rule); }
   section { padding: 0.7692rem 0 0.9231rem; border-bottom: 1px solid var(--grid); }
@@ -123,6 +130,8 @@
   .tog label:has(input:disabled) { background: var(--paper); border-color: var(--rule); color: var(--faint); cursor: default; z-index: 0; }
   .tog label:has(input:disabled:checked) { background: var(--grid); }
   .tog label:has(input:focus-visible) { outline: 0.1538rem solid var(--pick); outline-offset: 1px; z-index: 2; }
+  /* An empty set: the headings only. */
+  #results.empty #matrixsec > :not(h2) { display: none; }
   #savesec { border-bottom: 1px solid var(--rule); }
   #savesec .row { margin-top: 0; flex-wrap: wrap; }
   #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -154,7 +163,7 @@
           background: var(--page); border: 1px solid var(--rule); border-radius: 0.2308rem; white-space: pre; user-select: all; -webkit-user-select: all; }
   #savenote { display: none; }
   #sharelink { width: 100%; margin-top: 0.4615rem; font: 0.9231rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .nosave #saves { display: none; }
+  .nosave #saves, .nosave #save-matrix { display: none; }
   .nosave #savenote { display: block; }
   #labelnote { display: none; margin-top: 0.6154rem; font-size: 0.9231rem; color: var(--soft); }
   #labelnote.show { display: block; }
@@ -213,6 +222,7 @@
       </div>
     </section>
     <section id="loadsec">
+      <div class="or">or</div>
       <button id="open" class="wide" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden>
       <div id="source" hidden><div class="lead" id="sourcekind"></div><div id="sourcetext"></div></div>
     </section>
@@ -248,23 +258,23 @@
   </div>
   <aside id="results">
     <section id="savesec">
-      <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a URL that opens this set in the builder">Share URL</button></div>
+      <div class="row" id="saves"><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a URL that opens this set in the builder">Share URL</button></div>
       <input id="sharelink" readonly hidden aria-label="The share URL">
       <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
     </section>
     <section>
       <h2>Causal set</h2>
       <table class="stats" id="stats"></table>
-      <div class="row"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Make labelling natural</button><span class="quiet" id="natstate"></span></div>
+      <div class="row" id="natrow"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Make labelling natural</button><span class="quiet" id="natstate"></span></div>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.</div>
     </section>
-    <section>
+    <section id="matrixsec">
       <h2>Causal matrix</h2>
       <canvas id="matrix" width="10" height="10"></canvas>
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
-      <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
+      <div class="row"><button id="copy">Copy matrix</button><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><span class="quiet" id="copied"></span></div>
       <h3>Poset string</h3>
       <pre id="poset"></pre>
       <div class="row"><button id="copyposet" title="As pc.causet(text) reads it">Copy poset string</button></div>
@@ -275,6 +285,8 @@
 /*PYCAUSET_SESSION*/
 "use strict";
 (() => {
+  const EMBED = new URLSearchParams(location.search).has("embed");
+  if (EMBED) document.documentElement.classList.add("embedded");
   // ---- state ---------------------------------------------------------------------------------
   // World coordinates: x across, t up. The light-cone mode's region is the 2D causal diamond
   // |x| < min(t, 1 - t), the region of pc.spacetime.MinkowskiDiamond(2).
@@ -620,13 +632,15 @@
       const [i, j] = A.nat[sel[0]] < A.nat[sel[1]] ? sel : [sel[1], sel[0]];
       pick.push([`Between ${esc(shown(i))} and ${esc(shown(j))}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
     }
-    $("stats").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
+    $("stats").innerHTML = !n ? "" : rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
       pick.map(([k, v]) => `<tr class="pick"><td>${k}</td><td>${v}</td></tr>`).join("");
     drawMatrix(sel);
     $("code").textContent = matrixText();
     $("poset").textContent = posetText();
     $("labelnote").classList.toggle("show", !A.natural);
     $("renumber").disabled = A.natural || !A.n;
+    $("natrow").hidden = !A.n;
+    $("results").classList.toggle("empty", !A.n);  // an empty set: no counts, nothing to relabel
     $("natstate").textContent = A.n ? (A.natural ? "The labelling is natural" : "Not natural") : "";
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
@@ -1558,6 +1572,8 @@
   // cones' order nor the order of the points in time (which sets the natural labelling), else
   // exact (q: 0): the link opens the same set.
   const SHARE_BASE = "https://brorh.github.io/pycauset/builder/";
+  // In the site's builder/ page the page itself is builder/app/: its URLs are the outer page's.
+  const PAGE_URL = EMBED ? new URL("../", location.origin + location.pathname).href : location.origin + location.pathname;
   const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
                           return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const unb64url = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -1577,7 +1593,7 @@
     if (O.keep || holdLabels) { d.k = O.keep ? 1 : 0; d.n = P.map((p) => p.name); }
     if (P.some((p) => p.tag != null)) d.g = P.map((p) => (p.tag != null ? p.tag : null));
     const z = await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw"));
-    const base = location.protocol === "https:" && !inViewer() ? location.origin + location.pathname : SHARE_BASE;
+    const base = location.protocol === "https:" && !inViewer() ? PAGE_URL : SHARE_BASE;
     return base + "#set=" + b64url(z);
   }
   async function openShared(fragment) {
@@ -1665,7 +1681,7 @@
   // A share link opens its set (the link is then cleared, so a reload keeps later edits).
   const shared = !SESSION && location.hash.startsWith("#set=") ? location.hash.slice(5) : null;
   if (shared) {
-    const url = location.href;
+    const url = PAGE_URL + location.hash;
     history.replaceState(null, "", location.pathname + location.search);
     openShared(shared).then(() => { undo.length = 0; setSource("URL", url); }, (e) => toast("Could not open the URL: " + e.message));
   }

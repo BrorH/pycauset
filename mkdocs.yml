@@ -144,6 +144,7 @@ nav:
     - Scale and tuning:
       - Performance Guide: guides/Performance Guide.md
       - Advanced Usage: guides/Advanced Usage.md
+  - Builder: builder.md
   - API Reference:
     - docs/index.md
     - Classes:
