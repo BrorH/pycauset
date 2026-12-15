@@ -78,10 +78,11 @@ causal set's links as an interactive figure:
 
 ![Hasse diagram of an 80-event sprinkle](docs/assets/gallery/diamond_hasse.png){ width="60%" style="display: block; margin: 0 auto" }
 
-Nothing here is special to causal sets: the same functions work on any matrix.
+Nothing here is special to causal sets. PyCauset works and behaves like the NumPy you are used
+to: you create matrices as you would arrays, and the same functions work on any of them.
 
 ```pycon
->>> A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
+>>> A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])     # like np.array
 >>> pc.solve(A, pc.vector([1.0, 2.0]))
 DenseVector([0.1, 0.6], dtype=float64)
 >>> pc.det(A)
