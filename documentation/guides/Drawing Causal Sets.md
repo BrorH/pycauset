@@ -99,7 +99,7 @@ page checks the file's checksums and refuses anything else.
 
 *Save matrix* and *Save causal set*, at the top right, download `.pycauset` files of the set: its causal matrix,
 the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
-labels and, from light cones, the points). Load them with
+labels or a poset string's names, and from light cones the points). Load them with
 [`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
 the documentation site too; the test suite checks its files byte for byte against the engine's.
 

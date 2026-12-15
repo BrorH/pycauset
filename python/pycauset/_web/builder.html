@@ -1059,12 +1059,19 @@
   // The set as a poset string pc.causet reads back as the same set: its links as chains, in the
   // natural order, and x = x for an element with no relations. The names are the points' names
   // from a poset string when they have them, else their labels (integers: the indices).
-  function posetText() {
+  // The set's names in natural order, when its points have names (a point without one is called
+  // by its label): what the poset string, the .pycauset file and Python get. Null when no point
+  // has a name, or when the names would not be names (repeated, or all integers: indices).
+  function namesByNat() {
     const n = A.n, P = S.points;
+    if (!P.some((p) => p.tag != null)) return null;
+    const ids = A.order.map((v) => (P[v].tag != null ? P[v].tag : String(A.name[v])));
+    return new Set(ids).size < n || ids.every((m) => /^[0-9]+$/.test(m)) ? null : ids;
+  }
+  function posetText() {
+    const n = A.n;
     if (!n) return "";
-    let ids = [...Array(n).keys()].map((k) => { const v = A.order[k]; return P[v].tag != null ? P[v].tag : String(A.name[v]); });
-    if (P.some((p) => p.tag != null) && (new Set(ids).size < n || ids.every((m) => /^[0-9]+$/.test(m))))
-      ids = [...Array(n).keys()].map((k) => String(A.name[A.order[k]]));
+    const ids = namesByNat() || A.order.map((v) => String(A.name[v]));
     const out = Array.from({ length: n }, () => []), linked = new Array(n).fill(false);
     for (const [a, b] of A.links) { out[a].push(b); linked[a] = linked[b] = true; }
     for (const o of out) o.sort((x, y) => x - y);
@@ -1246,7 +1253,8 @@
     function matrix(C) { return container(triangle(C), [], matrixMeta(C.length)); }
     // The causal set, as c.save(path): its matrix, or its points (t, x) in natural labelling;
     // labels: element k's label, or null for 0 .. n-1.
-    function causalSet(C, points, labels) {
+    // names: element k's name (a poset string's), kept in the metadata as the engine keeps them.
+    function causalSet(C, points, labels, names) {
       const n = C.length, sections = [];
       let payload, meta;
       if (points) {
@@ -1261,7 +1269,8 @@
       }
       Object.assign(meta, { object_type: "CausalSet", n, spacetime: { type: "MinkowskiDiamond", args: { dimension: 2 } },
                             embedded: !!points, seed_kept: false });
-      if (labels) {
+      if (names) meta.label_names = names;
+      else if (labels) {
         const b = new Uint8Array(8 * n), dv = new DataView(b.buffer);
         labels.forEach((v, k) => dv.setBigInt64(8 * k, BigInt(v), true));
         sections.push(["labels", b, { structure: "vector", dtype: "int64", rows: n, cols: 1 }]);
@@ -1380,7 +1389,7 @@
     if (what === "matrix") return PycausetFile.matrix(A.C);
     const labels = A.order.map((v) => A.name[v]);
     return PycausetFile.causalSet(A.C, S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null,
-                                  labels.every((m, k) => m === k) ? null : labels);
+                                  labels.every((m, k) => m === k) ? null : labels, namesByNat());
   }
   // A page in Claude's artifact viewer cannot start downloads: it saves through the viewer's
   // file saver, which takes .zip but not .pycauset, so there the file comes zipped.
@@ -1502,8 +1511,8 @@
       const points = S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null;
       if (points && S.points.some((p) => !inside(p))) { toast("Move every point inside the diamond first."); return null; }
       if (!A.n) { toast("The set is empty: add a point first."); return null; }
-      const labels = A.order.map((v) => A.name[v]);
-      return { mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points, labels: labels.every((m, k) => m === k) ? null : labels };
+      const labels = A.order.map((v) => A.name[v]), names = namesByNat();
+      return { mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points, labels: names || (labels.every((m, k) => m === k) ? null : labels) };
     };
     $("send").onclick = async () => {
       const set = theSet();
@@ -1525,7 +1534,9 @@
   let started = false;
   if (SESSION && SESSION.initial) {
     setOption("keep", false);
-    try { loadMatrix(SESSION.initial.matrix, SESSION.initial.points, SESSION.initial.labels); started = true; } catch (e) { toast("Could not load the set: " + e.message); }
+    // Labels that are strings are names (a poset string's): shown on the points, sent back.
+    const { matrix, points, labels } = SESSION.initial, named = Array.isArray(labels) && labels.some((v) => typeof v === "string");
+    try { loadMatrix(matrix, points, named ? null : labels, named ? labels.map(String) : null); started = true; } catch (e) { toast("Could not load the set: " + e.message); }
     undo.length = 0;
   } else {
     try { const saved = localStorage.getItem(STORE); if (saved) { restore(saved); started = true; } } catch (e) { /* none */ }

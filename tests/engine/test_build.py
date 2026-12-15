@@ -124,6 +124,9 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
         {"name": "points_labels", "what": "set", "C": C, "points": pts, "labels": perm},
         {"name": "small", "what": "matrix", "C": [[0, 1, 1], [0, 0, 1], [0, 0, 0]], "points": None, "labels": None},
         {"name": "one", "what": "set", "C": [[0]], "points": None, "labels": None},
+        {"name": "set_names", "what": "set", "C": C, "points": None, "labels": None, "names": [f"e{v}" for v in perm]},
+        {"name": "points_names", "what": "set", "C": C, "points": pts, "labels": None,
+         "names": [f"p{v}" for v in perm]},
     ]
     (tmp_path / "cases.json").write_text(json.dumps(cases))
     tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
@@ -134,7 +137,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
     for case in cases:
         page = tmp_path / (case["name"] + ".pycauset")
         payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
-                   "labels": case["labels"]}
+                   "labels": case.get("names") or case["labels"]}
         c = build_mod._set_of(payload)
         engine = tmp_path / (case["name"] + "_engine.pycauset")
         pc.save(c.C if case["what"] == "matrix" else c, engine)
@@ -254,6 +257,17 @@ def test_a_set_to_start_from():
     t.join(10)
     with pytest.raises(ValueError, match="small sets"):
         build_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
+
+
+def test_names_go_to_the_page_and_come_back():
+    """A poset string's names reach the page as labels that are strings (it shows them on the
+    points), and the names the page sends come back as the set's labels."""
+    c = pc.causet("b < a, a < c, d = d")
+    assert build_mod._initial(c)["labels"] == ["b", "a", "c", "d"]
+    matrix = pc.to_numpy(c.C).astype(int).tolist()
+    back = build_mod._set_of({"mode": "rel", "matrix": matrix, "labels": ["b", "a", "c", "d"]})
+    assert back.labels.tolist() == ["b", "a", "c", "d"]
+    np.testing.assert_array_equal(pc.to_numpy(back.C), pc.to_numpy(c.C))
     with pytest.raises(TypeError, match="CausalSet"):
         build_mod._Session(np.zeros((2, 2)))
 

@@ -49,8 +49,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     const page = await browser.newPage();
     await page.goto(url);
     for (const c of JSON.parse(fs.readFileSync(files[0], 'utf8'))) {
-      const bytes = await page.evaluate(({ what, C, points, labels }) => Array.from(what === 'matrix'
-        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels)), c);
+      const bytes = await page.evaluate(({ what, C, points, labels, names }) => Array.from(what === 'matrix'
+        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels, names)), c);
       fs.writeFileSync(path.join(files[1], c.name + '.pycauset'), Buffer.from(bytes));
     }
     await browser.close();
