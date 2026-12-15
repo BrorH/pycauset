@@ -283,11 +283,11 @@
     #session { margin-left: 0; width: 100%; }
     #session button { flex: 1; }
     label.opt { padding: 0.3846rem 0; }
-    /* The counts, on the drawing while the Results sheet is shut. */
+    /* The counts, on the drawing while no sheet is open. */
     #ministats { display: block; position: absolute; left: 0.7692rem; bottom: 0.7692rem; max-width: calc(100% - 1.5385rem); pointer-events: none;
                  padding: 0.2308rem 0.6154rem; border-radius: 1rem; background: color-mix(in srgb, var(--paper) 85%, transparent);
                  border: 1px solid var(--rule); color: var(--soft); font-size: 0.8462rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #ministats:empty, main[data-sheet=results].sheet-open #ministats, #help:not([hidden]) ~ #ministats { display: none; }
+    #ministats:empty, main.sheet-open #ministats, #help:not([hidden]) ~ #ministats { display: none; }
     #tour.up { top: 0.7692rem; }
   }
   /* Landscape: the tabs are a rail at the left, the sheet opens at the right. */
@@ -302,8 +302,13 @@
     main.sheet-open #sheet { grid-template-columns: 1fr; border-left-color: var(--rule); box-shadow: -0.3077rem 0 1.2308rem rgba(0,0,0,.08); transition: grid-template-columns .28s ease; }
     #sheetin { min-width: 0; }
     #sheetgrip { display: none; }
-    #sheetin > aside, #sheetin > #viewbox { width: 21.5385rem; max-height: none; flex: 1; min-height: 0; padding-top: 0.6154rem; }
+    #sheetin > aside, #sheetin > #viewbox { width: clamp(17rem, 42vw, 24.6154rem); max-height: none; flex: 1; min-height: 0; padding-top: 0.6154rem; }
     #viewbar { flex-direction: column; }
+    #viewbox .tog { flex-wrap: wrap; row-gap: 0.3077rem; }  /* a narrow sheet: a long group takes two lines */
+  }
+  /* A small phone turned: the drawing is narrow, so a pinch zooms and the magnifiers go. */
+  @media (max-height: 500px) and (min-width: 561px) and (max-width: 700px) {
+    #zoomin, #zoomout { display: none; }
   }
 </style>
 </head>
@@ -591,11 +596,15 @@
   // The view: the picture fitted to the stage, then zoomed by `zoom` about the stage and moved
   // by (panX, panY) pixels (the wheel or a pinch zooms, a drag on the background pans).
   let ui = 1, W = 800, H = 600, scale = 500, ox = 400, oy = 550, zoom = 1, panX = 0, panY = 0;
+  // The band the picture fits in: below the buttons on the drawing and, on a phone with no
+  // sheet open, above the counts chip at its foot.
+  const band = () => { const top = fine ? 40 : 52, foot = $("tabs").offsetParent && !$("main").classList.contains("sheet-open") ? 30 : 0;
+                       return [top, Math.max(60, H - top - foot)]; };
   function layout() {
-    const r = svg.getBoundingClientRect(), top = fine ? 40 : 52;  // below the buttons on the drawing
+    const r = svg.getBoundingClientRect();
     ui = parseFloat(getComputedStyle(document.documentElement).fontSize) / 13 || 1;
-    W = Math.max(200, r.width / ui); H = Math.max(200, r.height / ui);
-    const h = H - top;
+    W = Math.max(200, r.width / ui); H = Math.max(120, r.height / ui);
+    const [top, h] = band();
     scale = Math.min(W / 1.15, h / 1.12) * zoom;
     ox = W / 2 + panX; oy = top + h / 2 + scale * 0.5 + panY;
     $("fit").hidden = zoom === 1 && panX === 0 && panY === 0;
@@ -603,7 +612,7 @@
   }
   const ZOOM_MIN = 0.25, ZOOM_MAX = 40, ZOOM_STEP = 1.25;
   // The buttons and keys zoom about the middle of the drawing.
-  function zoomStep(f) { const top = fine ? 40 : 52; zoomAt(f, W / 2, top + (H - top) / 2); }
+  function zoomStep(f) { const [top, h] = band(); zoomAt(f, W / 2, top + h / 2); }
   // Zoom by `f` keeping the world point under (px, py) where it is.
   function zoomAt(f, px, py) {
     const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * f));
