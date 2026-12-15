@@ -102,6 +102,9 @@
   table.stats tr.pick td { color: var(--pick); }
   #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rule); margin-top: 2px; }
   #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
+  #results h3 { font-size: 12px; font-weight: 600; margin: 12px 0 0; color: var(--soft); }
+  #poset { margin: 4px 0 0; padding: 7px 8px; max-height: 120px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre-wrap; word-break: break-word; user-select: all; -webkit-user-select: all; }
   #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
   #savenote { display: none; }
@@ -172,9 +175,9 @@
     </section>
     <section>
       <h2>Load</h2>
-      <textarea id="importbox" spellcheck="false" placeholder="[[0, 1, 1], [0, 0, 1], [0, 0, 0]]"></textarea>
-      <div class="row"><button id="import">Load</button></div>
-      <p class="note">A 0/1 causal matrix in any labelling, or relation pairs such as <code>[(0, 1), (1, 2)]</code> (as <code>pc.synthetic.poset</code> takes them).</p>
+      <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d"></textarea>
+      <div class="row"><button id="import">Load</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Open .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
+      <p class="note">A poset string such as <code>a &lt; b &lt; c, a &lt; d</code> (as <code>pc.causet</code> reads it), a 0/1 causal matrix in any labelling, or relation pairs such as <code>[(0, 1), (1, 2)]</code> (as <code>pc.synthetic.poset</code> takes them).</p>
     </section>
   </aside>
   <div id="stage">
@@ -207,6 +210,9 @@
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
       <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
+      <h3>Poset string</h3>
+      <pre id="poset"></pre>
+      <div class="row"><button id="copyposet" title="As pc.causet(text) reads it">Copy poset string</button></div>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
         <div class="row"><button id="renumber">Renumber naturally</button></div></div>
@@ -236,6 +242,9 @@
   const fine = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);  // a mouse, not a finger
 
   function snapshot() { return JSON.stringify(S); }
+  // What a point is called on the page: its name from a poset string (p.tag), or its label.
+  const shown = (v) => (S.points[v].tag != null ? S.points[v].tag : String(A.name[v]));
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   function commit(before) {
     undo.push(before);
     if (undo.length > 200) undo.shift();
@@ -253,7 +262,7 @@
     box.textContent = msg;
     box.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => box.classList.remove("show"), 2800);
+    toastTimer = setTimeout(() => box.classList.remove("show"), Math.max(2800, 45 * msg.length));
   }
 
   // ---- the order -----------------------------------------------------------------------------
@@ -523,7 +532,7 @@
       if (sel.includes(v)) el("circle", { cx: X, cy: Y, r: r + 4, fill: "none", stroke: col.pick, "stroke-width": 1.5 });
       const dot = el("circle", { cx: X, cy: Y, r, fill, stroke: col.paper, "stroke-width": 1.5 });
       if (S.mode === "cone" && !inside(p)) { dot.setAttribute("fill", col.paper); dot.setAttribute("stroke", fill); dot.setAttribute("stroke-dasharray", "2 2"); }
-      if (O.labels) el("text", { x: X + r + 3, y: Y - r - 1 }).textContent = String(A.name[v]);
+      if (O.labels) el("text", { x: X + r + 3, y: Y - r - 1 }).textContent = shown(v);
       el("circle", { cx: X, cy: Y, r: fine ? 10 : 18, fill: "transparent", "data-p": v, style: "cursor:grab" });
     }
     renderPanel(sel, mark);
@@ -541,17 +550,18 @@
     ];
     const pick = [];
     if (sel.length === 1) {
-      const nm = A.name[sel[0]];
+      const nm = esc(shown(sel[0]));
       pick.push([`Past of ${nm}`, mark.filter((m) => m === "past").length]);
       pick.push([`Future of ${nm}`, mark.filter((m) => m === "future").length]);
     } else if (sel.length === 2) {
       const [i, j] = A.nat[sel[0]] < A.nat[sel[1]] ? sel : [sel[1], sel[0]];
-      pick.push([`Between ${A.name[i]} and ${A.name[j]}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
+      pick.push([`Between ${esc(shown(i))} and ${esc(shown(j))}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
     }
     $("stats").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
       pick.map(([k, v]) => `<tr class="pick"><td>${k}</td><td>${v}</td></tr>`).join("");
     drawMatrix(sel);
     $("code").textContent = matrixText();
+    $("poset").textContent = posetText();
     $("labelnote").classList.toggle("show", !A.natural);
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
@@ -776,7 +786,7 @@
   }
 
   function relate(i, j) {
-    const a = S.points[i].id, b = S.points[j].id, na = A.nat[i], nb = A.nat[j], ni = A.name[i], nj = A.name[j];
+    const a = S.points[i].id, b = S.points[j].id, na = A.nat[i], nb = A.nat[j], ni = shown(i), nj = shown(j);
     if (A.C[nb][na]) { toast(`${nj} already precedes ${ni}, so ${ni} < ${nj} would make a cycle.`); render(); return; }
     if (A.C[na][nb]) { toast(`${ni} < ${nj} already holds.`); render(); return; }
     const before = snapshot();
@@ -907,7 +917,9 @@
   // A relation given as a 0 / 1 matrix (any labelling: its labels are the points' names), drawn
   // as its links in layers; with points, at the points (light cones). `labels`, when it is a
   // permutation of 0 .. n-1, names element i labels[i] and keeps the labels.
-  function loadMatrix(M, points, labels) {
+  // M: the order in the caller's indices; labels: element i's label (0 .. n-1 in some order);
+  // tags: element i's name from a poset string; keep: keep the labels even when they are 0 .. n-1.
+  function loadMatrix(M, points, labels, tags, keep) {
     const n = M.length;
     if (!M.every((r) => Array.isArray(r) && r.length === n)) throw new Error("a square matrix: n rows of n entries");
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -919,6 +931,7 @@
     const next = { mode: points ? "cone" : "rel", points: [], edges: [], next: n };
     if (points) {
       points.forEach(([t, x], i) => next.points.push({ id: i, x, t, name: names ? names[i] : i }));
+      if (tags) next.points.forEach((p, i) => { p.tag = tags[i]; });
     } else {
       // Ranks by a topological sort (refusing a cycle), then layers across.
       const indeg = new Array(n).fill(0);
@@ -938,8 +951,9 @@
         next.points.push({ id: i, x: w === 1 ? 0 : -0.45 + 0.9 * k / (w - 1), t: top ? 0.05 + 0.9 * rank[i] / top : 0.5, name: names ? names[i] : i });
       }
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) next.edges.push([i, j]);
+      if (tags) next.points.forEach((p, i) => { p.tag = tags[i]; });
     }
-    if (names && names.some((v, k) => v !== k)) setOption("keep", true);
+    if ((names && names.some((v, k) => v !== k)) || keep) setOption("keep", true);
     const before = snapshot();
     S = next; selected = [];
     showMode();
@@ -947,6 +961,114 @@
     if (S.mode === "rel") S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);  // the links only
     commit(before);
   }
+  // ---- poset strings ("a < b < c, a < d"), as pc.causet reads them ----------------------------
+  // The rules (documentation/guides/Causal Sets.md; causet.py's _poset_string is the reference,
+  // and this reads every string the same way): spaces are ignored; commas separate claims; a
+  // claim is A x B or a chain A x B x C ... (each adjacent pair related), x one of < > =; names
+  // are numbered by first appearance, or are the indices themselves when all are integers (the
+  // numbers not named are elements with no relations); A = B names both by the one named first
+  // (the lower number), and x = x names an element with no relations. The relation is strict:
+  // <=, >=, ≤, ≥ are read as < and > (x <= x dropped) with a notice; x < x is refused. The page
+  // closes the relations (a cycle is refused).
+  const POSET_SYMBOLS = /(<=|>=|≤|≥|<|>|=)/;
+  const isPosetString = (text) => /[<>=≤≥]/.test(text) && !/^\s*[[(]/.test(text);
+  function parsePoset(text) {
+    const chains = text.replace(/\s+/gu, "").split(",").map((claim, k) => {
+      const parts = claim.split(POSET_SYMBOLS), names = parts.filter((_, i) => i % 2 === 0), symbols = parts.filter((_, i) => i % 2 === 1);
+      if (names.length < 2 || names.some((m) => !m))
+        throw new Error(`${claim ? `claim ${k + 1}, '${claim}'` : `claim ${k + 1} is empty`}: a claim is A < B (or a chain A < B < C ...), ` +
+                        "with a name on each side of every <, > or =; write A = A to name an element with no relations");
+      return [names, symbols];
+    });
+    const order = [...new Set(chains.flatMap(([names]) => names))];
+    const integers = order.every((m) => /^[0-9]+$/.test(m));
+    const key = new Map(order.map((m, i) => [m, integers ? Number(m) : i]));
+    const parent = new Map(order.map((m) => [m, m]));
+    const find = (m) => { while (parent.get(m) !== m) { parent.set(m, parent.get(parent.get(m))); m = parent.get(m); } return m; };
+    for (const [names, symbols] of chains) symbols.forEach((x, i) => {
+      if (x !== "=") return;
+      let a = find(names[i]), b = find(names[i + 1]);
+      if (key.get(b) < key.get(a)) [a, b] = [b, a];
+      parent.set(b, a);
+    });
+    let n, index, tags = null;
+    if (integers) {
+      n = Math.max(...key.values()) + 1;
+      if (n > 500) throw new Error(`the builder takes at most 500 elements, and integer names are the indices (${n - 1} is named)`);
+      index = (m) => key.get(find(m));
+    } else {
+      tags = order.filter((m) => find(m) === m);
+      if (tags.length > 500) throw new Error("the builder takes at most 500 elements");
+      const position = new Map(tags.map((m, i) => [m, i]));
+      n = tags.length;
+      index = (m) => position.get(find(m));
+    }
+    const M = Array.from({ length: n }, () => new Array(n).fill(0)), loose = [];
+    for (const [names, symbols] of chains) symbols.forEach((x, i) => {
+      if (x === "=") return;
+      const strict = x === "<" || x === ">";
+      if (!strict) loose.push(x);
+      let [a, b] = [names[i], names[i + 1]];
+      if (x === ">" || x === ">=" || x === "≥") [a, b] = [b, a];
+      if (index(a) === index(b)) {
+        if (strict) throw new Error(`${a} < ${b} says an element precedes itself${a !== b ? ` (${a} and ${b} are one element by =)` : ""}, so it is not an order`);
+        return;  // x <= x: the reflexive part, not stored
+      }
+      M[index(a)][index(b)] = 1;
+    });
+    return { M, tags, integers, loose: [...new Set(loose)] };
+  }
+  // The natural labelling pc.natural_labelling gives: a topological order taking the lowest
+  // index free each time (so a labelling that is already natural stays). Refuses a cycle.
+  function naturalOrder(M) {
+    const n = M.length, indeg = new Array(n).fill(0), order = [], done = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) indeg[j]++;
+    for (let k = 0; k < n; k++) {
+      let v = 0;
+      while (v < n && (done[v] || indeg[v])) v++;
+      if (v === n) throw new Error("the relation has a cycle, so it is not an order");
+      done[v] = true; order.push(v);
+      for (let j = 0; j < n; j++) if (+M[v][j]) indeg[j]--;
+    }
+    return order;
+  }
+  function loadPoset(text) {
+    const { M, tags, integers, loose } = parsePoset(text), n = M.length;
+    // Numbered as pc.causet(text) numbers them: integer names are the labels; other names are
+    // labelled by the natural labelling that keeps their order of appearance where it can.
+    let labels = [...Array(n).keys()];
+    if (!integers) naturalOrder(M).forEach((i, k) => { labels[i] = k; });
+    loadMatrix(M, null, labels, tags, true);
+    if (loose.length) toast(`PyCauset uses the strict relation (x < y) everywhere, so ${loose.join(", ")} ${loose.length === 1 ? "was" : "were"} read as < or >.`);
+  }
+  // The set as a poset string pc.causet reads back as the same set: its links as chains, in the
+  // natural order, and x = x for an element with no relations. The names are the points' names
+  // from a poset string when they have them, else their labels (integers: the indices).
+  function posetText() {
+    const n = A.n, P = S.points;
+    if (!n) return "";
+    let ids = [...Array(n).keys()].map((k) => { const v = A.order[k]; return P[v].tag != null ? P[v].tag : String(A.name[v]); });
+    if (P.some((p) => p.tag != null) && (new Set(ids).size < n || ids.every((m) => /^[0-9]+$/.test(m))))
+      ids = [...Array(n).keys()].map((k) => String(A.name[A.order[k]]));
+    const out = Array.from({ length: n }, () => []), linked = new Array(n).fill(false);
+    for (const [a, b] of A.links) { out[a].push(b); linked[a] = linked[b] = true; }
+    for (const o of out) o.sort((x, y) => x - y);
+    const claims = [];
+    for (let a = 0; a < n; a++) {
+      if (!linked[a]) { claims.push(`${ids[a]} = ${ids[a]}`); continue; }
+      while (out[a].length) {
+        const chain = [a];
+        for (let v = a; out[v].length;) { v = out[v].shift(); chain.push(v); }
+        claims.push(chain.map((k) => ids[k]).join(" < "));
+      }
+    }
+    return claims.join(", ");
+  }
+  $("copyposet").onclick = async () => {
+    try { await navigator.clipboard.writeText(posetText()); toast("Poset string copied"); }
+    catch (e) { const range = document.createRange(); range.selectNodeContents($("poset")); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+  };
+
   // Relation pairs (i, j): i precedes j. The elements are 0 .. the largest index.
   function pairsMatrix(pairs) {
     if (!pairs.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => Number.isInteger(v) && v >= 0)))
@@ -960,6 +1082,7 @@
   $("import").onclick = () => {
     const text = $("importbox").value.trim();
     if (!text) return;
+    if (isPosetString(text)) { try { loadPoset(text); } catch (e) { toast("Could not load the poset string: " + e.message); } return; }
     try {
       const tuples = text.includes("(");
       const data = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]"));
@@ -1137,7 +1260,91 @@
       dv.setUint32(end + 12, 46 + nm.length, true); dv.setUint32(end + 16, cd, true);
       return out;
     }
-    return { matrix, causalSet, checksum, zip };
+    // Reading: a causal matrix (pc.save(c.C, path)) or a causal set (c.save(path)), as
+    // {C (natural labelling, n x n 0/1), points ([t, x] per element, or null), labels (element
+    // k's label, or null), names (element k's name from a poset string, or null)}. The header
+    // slot with the higher generation whose CRC holds, the metadata block's CRC and the
+    // payload and section checksums are all checked; anything else is refused, never guessed.
+    function decode(b, at) {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), td = new TextDecoder("utf-8", { fatal: true });
+      const one = () => {
+        const tag = b[at++];
+        if (tag === 1) return !!b[at++];
+        if (tag === 2 || tag === 3) { const v = tag === 2 ? dv.getBigInt64(at, true) : dv.getBigUint64(at, true); at += 8; return v; }
+        if (tag === 4) { const v = dv.getFloat64(at, true); at += 8; return v; }
+        if (tag === 5) { const len = dv.getUint32(at, true); at += 4; const v = td.decode(b.subarray(at, at + len)); at += len; return v; }
+        if (tag === 7) { const len = dv.getUint32(at, true); at += 4; const v = []; for (let k = 0; k < len; k++) v.push(one()); return v; }
+        if (tag === 8) {
+          const len = dv.getUint32(at, true); at += 4; const v = {};
+          for (let k = 0; k < len; k++) { const kl = dv.getUint16(at, true); at += 2; const key = td.decode(b.subarray(at, at + kl)); at += kl; v[key] = one(); }
+          return v;
+        }
+        throw new Error(`unknown metadata tag ${tag}`);
+      };
+      return one();
+    }
+    const int = (v, what) => { if (typeof v !== "bigint" || v < 0n || v > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`bad ${what}`); return Number(v); };
+    function read(bytes) {
+      const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      const damaged = (what) => new Error(`the file is damaged (${what})`);
+      if (b.length < 4096 || new TextDecoder().decode(b.subarray(0, 8)) !== "PYCAUSET") throw new Error("not a .pycauset file");
+      if (dv.getUint32(8, true) !== 1) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read`);
+      let slot = null;
+      for (const at of [16, 144]) {
+        if (crc32(b.subarray(at, at + 56)) !== dv.getUint32(at + 56, true)) continue;
+        const f = [0, 1, 2, 3, 4].map((k) => dv.getBigUint64(at + 8 * k, true));
+        if (!slot || f[0] > slot[0]) slot = f;
+      }
+      if (!slot) throw damaged("no header slot holds");
+      const [, po, pl, mo, ml] = slot.map((v, k) => (k ? int(v, "header") : v));
+      if (po + pl > b.length || mo + ml > b.length || ml < 32) throw damaged("cut short");
+      if (new TextDecoder().decode(b.subarray(mo, mo + 4)) !== "PCMB") throw damaged("no metadata block");
+      const bodyLen = int(dv.getBigUint64(mo + 16, true), "metadata"), body = b.subarray(mo + 32, mo + 32 + bodyLen);
+      if (body.length !== bodyLen || crc32(body) !== dv.getUint32(mo + 24, true)) throw damaged("metadata checksum");
+      const meta = decode(body, 0), payload = b.subarray(po, po + pl);
+      if (meta.payload_checksum !== checksum(payload)) throw damaged("payload checksum");
+      const set = meta.object_type === "CausalSet";
+      const n = int(set ? meta.n : meta.rows, "size");
+      if (n > 500) throw new Error(`the builder takes at most 500 elements, and this ${set ? "set" : "matrix"} has ${n}`);
+      const view = meta.view || {};
+      let C = null, points = null;
+      if (set && meta.representation === "points") {
+        const st = meta.spacetime || {}, dim = st.args && st.args.dimension;
+        if (st.type !== "MinkowskiDiamond" || int(dim, "dimension") !== 2)
+          throw new Error(`this set's points are in ${st.type || "a spacetime"}${dim != null ? ` of dimension ${dim}` : ""}; the builder draws points of the 2D causal diamond (MinkowskiDiamond(2)), or a set from its matrix`);
+        if (meta.dtype !== "float64" || int(meta.cols, "columns") !== 2 || pl !== 16 * n || (meta.payload_layout || {}).kind !== "raw_dense" || view.is_transposed)
+          throw new Error("its points are not stored as n x 2 float64 (t, x)");
+        const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+        points = [...Array(n).keys()].map((k) => [pv.getFloat64(16 * k, true), pv.getFloat64(16 * k + 8, true)]);
+        C = Array.from({ length: n }, () => new Array(n).fill(0));
+      } else {
+        if (meta.structure !== "triangular" || meta.dtype !== "bool" || meta.has_diagonal || view.is_transposed ||
+            (meta.payload_layout || {}).kind !== "raw_triangular" || int(meta.cols, "columns") !== n)
+          throw new Error(`this file holds a ${meta.structure || "?"} ${meta.dtype || "?"} matrix${view.is_transposed ? " (transposed)" : ""}; ` +
+                          "the builder opens a causal matrix, pc.save(c.C, path), or a causal set, c.save(path)");
+        C = Array.from({ length: n }, () => new Array(n).fill(0));
+        let off = 0;
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) { const k = j - i - 1; C[i][j] = (payload[off + (k >> 3)] >> (k & 7)) & 1; }
+          off += Math.ceil((n - 1 - i) / 64) * 8;
+        }
+        if (off > pl) throw damaged("payload too short");
+      }
+      let labels = null, names = null;
+      if (set && meta.labels) {
+        const sec = meta.labels, at = int(sec.offset, "labels"), len = int(sec.length, "labels"), lb = b.subarray(at, at + len);
+        if (sec.dtype !== "int64" || len !== 8 * n || lb.length !== len) throw new Error("its labels are not n int64 values");
+        if (sec.checksum !== checksum(lb)) throw damaged("labels checksum");
+        const lv = new DataView(lb.buffer, lb.byteOffset, lb.byteLength);
+        labels = [...Array(n).keys()].map((k) => Number(lv.getBigInt64(8 * k, true)));
+      }
+      if (set && Array.isArray(meta.label_names)) {
+        if (meta.label_names.length !== n || !meta.label_names.every((m) => typeof m === "string")) throw new Error("its label names are not n strings");
+        names = meta.label_names;
+      }
+      return { kind: set ? "set" : "matrix", C, points, labels, names };
+    }
+    return { matrix, causalSet, checksum, zip, read };
   })();
 
   // The set as the files hold it: natural labelling, the labels when they are not 0 .. n-1.
@@ -1173,6 +1380,21 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
+  // Opening a .pycauset file: a causal matrix (its labelling, natural) or a causal set (its
+  // points in the diamond, or its matrix; its labels and names kept).
+  function openFile(bytes) {
+    const f = PycausetFile.read(bytes);
+    loadMatrix(f.C, f.points, f.labels || [...Array(f.C.length).keys()], f.names, true);  // the file's numbering
+    return f.kind;
+  }
+  $("open").onclick = () => $("openfile").click();
+  $("openfile").onchange = async () => {
+    const file = $("openfile").files[0];
+    $("openfile").value = "";
+    if (!file) return;
+    try { const kind = openFile(new Uint8Array(await file.arrayBuffer())); toast(`Opened ${kind === "set" ? "the causal set" : "the causal matrix"} in ${file.name}`); }
+    catch (e) { toast("Could not open " + file.name + ": " + e.message); }
+  };
   $("save-matrix").onclick = () => download("matrix", "causal_matrix.pycauset");
   $("save-set").onclick = () => download("set", "causal_set.pycauset");
 
@@ -1201,6 +1423,7 @@
     const d = { v: 1, m: S.mode, q, p: P.flatMap((p) => q ? [Math.round(p.x * q), Math.round(p.t * q)] : [p.x, p.t]) };
     if (S.mode === "rel") d.e = S.edges.flatMap(([a, b]) => [at.get(a), at.get(b)]);
     if (O.keep) { d.k = 1; d.n = P.map((p) => p.name); }
+    if (P.some((p) => p.tag != null)) d.g = P.map((p) => (p.tag != null ? p.tag : null));
     const z = await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw"));
     const base = location.protocol === "https:" && !inViewer() ? location.origin + location.pathname : SHARE_BASE;
     return base + "#set=" + b64url(z);
@@ -1210,8 +1433,10 @@
     if (d.v !== 1 || !["rel", "cone"].includes(d.m) || !Array.isArray(d.p) || d.p.length % 2) throw new Error("not a builder link");
     const n = d.p.length / 2, q = d.q || 1, idx = (v) => Number.isInteger(v) && v >= 0 && v < n;
     if (n > 500 || !d.p.every(Number.isFinite) || (d.e && (!Array.isArray(d.e) || d.e.length % 2 || !d.e.every(idx))) ||
-        (d.n && (!Array.isArray(d.n) || d.n.length !== n || !d.n.every(idx)))) throw new Error("not a builder link");
+        (d.n && (!Array.isArray(d.n) || d.n.length !== n || !d.n.every(idx))) ||
+        (d.g && (!Array.isArray(d.g) || d.g.length !== n || !d.g.every((g) => g === null || typeof g === "string")))) throw new Error("not a builder link");
     const points = [...Array(n).keys()].map((i) => ({ id: i, x: d.p[2 * i] / q, t: d.p[2 * i + 1] / q, name: d.n ? d.n[i] : i }));
+    if (d.g) points.forEach((p, i) => { if (d.g[i] !== null) p.tag = d.g[i]; });
     const edges = [];
     for (let k = 0; k < (d.e || []).length; k += 2) edges.push([d.e[k], d.e[k + 1]]);
     // Drawn relations must be an order: no cycle (Kahn's algorithm reaches every point).
@@ -1290,7 +1515,7 @@
   }
   window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY }; },
                        loadMatrix, setMode, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,
-                       fileOf, PycausetFile, shareLink, openShared };
+                       fileOf, PycausetFile, openFile, shareLink, openShared, parsePoset, loadPoset, posetText };
 })();
 </script>
 </body>

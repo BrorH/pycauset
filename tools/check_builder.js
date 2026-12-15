@@ -12,6 +12,9 @@ const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : nul
 // --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
 // labels}) into dir (tests/engine/test_build.py compares them with the engine's), and stop.
 const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
+// --open paths.json out.json: open each .pycauset file in the page (as Open .pycauset file does)
+// and write what the page then holds (tests/engine/test_build.py compares it with the engine's).
+const opens = args.includes('--open') ? args.slice(args.indexOf('--open') + 1, args.indexOf('--open') + 3) : null;
 const fileUrl = 'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
 const url = args.find((a) => /^(https?|file):/.test(a)) || fileUrl;
 
@@ -19,6 +22,28 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
 
 (async () => {
   const browser = await chromium.launch(process.env.PYCAUSET_CHROMIUM ? { executablePath: process.env.PYCAUSET_CHROMIUM } : {});
+  if (opens) {
+    const fs = require('fs');
+    const page = await browser.newPage();
+    await page.goto(url);
+    const out = [];
+    for (const file of JSON.parse(fs.readFileSync(opens[0], 'utf8'))) {
+      out.push(await page.evaluate((bytes) => {
+        const B = window.__builder;
+        try {
+          const kind = B.openFile(Uint8Array.from(bytes)), A = B.analysis, P = B.state.points;
+          const byNat = A.order;  // natural index -> point
+          return { kind, mode: B.state.mode, n: A.n, M: A.M.map((r) => Array.from(r)), keep: B.options.keep,
+                   labels: byNat.map((v) => A.name[v]), names: byNat.map((v) => (P[v].tag != null ? P[v].tag : null)),
+                   points: B.state.mode === 'cone' ? byNat.map((v) => [P[v].t, P[v].x]) : null };
+        } catch (e) { return { error: e.message }; }
+      }, Array.from(fs.readFileSync(file))));
+    }
+    fs.writeFileSync(opens[1], JSON.stringify(out));
+    await browser.close();
+    console.log('ok');
+    return;
+  }
   if (files) {
     const fs = require('fs');
     const page = await browser.newPage();
@@ -286,6 +311,61 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#import');
       a = await analysis();
       check(a.n === 4 && a.relations === 4 && a.links === 3, `${name}: pairs ${JSON.stringify(a)}`);
+    }
+    if (!phone && !send) {
+      // Poset strings, read as pc.causet reads them (tests/engine/test_poset_string.py's cases):
+      // the relations by name (closed), the number of elements, and what is refused. Each set's
+      // own poset string reads back as the same set.
+      const posets = await page.evaluate(() => {
+        const B = window.__builder, closure = (pairs) => { const out = new Set(pairs.map((p) => p.join('<')));
+          for (let more = true; more;) { more = false; for (const x of [...out]) for (const y of [...out]) { const [a, b] = x.split('<'), [c, d] = y.split('<');
+            if (b === c && !out.has(a + '<' + d)) { out.add(a + '<' + d); more = true; } } } return [...out].sort().join(' '); };
+        const relations = () => { const A = B.analysis, P = B.state.points, name = (v) => (P[v].tag != null ? P[v].tag : String(A.name[v])), out = [];
+          for (let u = 0; u < A.n; u++) for (let v = 0; v < A.n; v++) if (A.C[A.nat[u]][A.nat[v]]) out.push(name(u) + '<' + name(v)); return out.sort().join(' '); };
+        const load = (text) => { try { B.loadPoset(text); return null; } catch (e) { return e.message; } };
+        const cases = [
+          ['a<b, b<c, a<d', 4, [['a', 'b'], ['b', 'c'], ['a', 'd']], false],
+          [' x < y <= z ,  w >= z ,v ≤ x, u ≥ w , t>u', 7, [['x', 'y'], ['y', 'z'], ['z', 'w'], ['v', 'x'], ['w', 'u'], ['u', 't']], true],
+          ['A<B, C=A, C<D', 3, [['A', 'B'], ['A', 'D']], false],
+          ['q < r, s = q, r < s2, s < t', 4, [['q', 'r'], ['r', 's2'], ['q', 't']], false],
+          ['1<=2,2<4,5<=1, 5<6', 7, [['1', '2'], ['2', '4'], ['5', '1'], ['5', '6']], true],
+          ['0 < 1, 1 < 3', 4, [['0', '1'], ['1', '3']], false],
+          ['3 = 1, 1 < 2', 4, [['1', '2']], false],
+          ['a < b, c = c', 3, [['a', 'b']], false],
+          ['a<b c', 2, [['a', 'bc']], false],
+        ];
+        const bad = [];
+        for (const [text, n, pairs, notice] of cases) {
+          document.getElementById('toast').classList.remove('show');
+          const err = load(text), want = closure(pairs), got = relations(), noted = /strict relation/.test(document.getElementById('toast').textContent) && document.getElementById('toast').classList.contains('show');
+          if (err || B.analysis.n !== n || got !== want || noted !== notice) { bad.push([text, err, B.analysis.n, got, want, noted]); continue; }
+          const again = B.posetText();
+          if (load(again) || relations() !== want || B.analysis.n !== n || /<=|>/.test(again)) bad.push(['round trip', text, again, relations()]);
+        }
+        for (const [text, what] of [['a < a', 'precedes itself'], ['a < b, b = a', 'precedes itself'], ['a > b = a', 'precedes itself'],
+                                    ['a<b,', 'claim 2 is empty'], ['a<b,,c<d', 'claim 2 is empty'], ['a<b, c', "claim 2, 'c'"], ['a<', "claim 1, 'a<'"],
+                                    ['<a', "claim 1, '<a'"], ['a<<b', "claim 1, 'a<<b'"], ['a < b, b < c, c < a', 'cycle']]) {
+          const err = load(text);
+          if (!err || !err.includes(what)) bad.push(['refused', text, err]);
+        }
+        return bad;
+      });
+      check(posets.length === 0, `${name}: poset strings ${JSON.stringify(posets)}`);
+      // The writer: links as chains, = for a lone element, < only.
+      const written = await page.evaluate(() => { window.__builder.loadPoset('a < b < c, a < d, e = e'); return [window.__builder.posetText(), document.getElementById('poset').textContent]; });
+      check(written[0] === 'a < b < c, a < d, e = e' && written[1] === written[0], `${name}: poset string written ${JSON.stringify(written)}`);
+      // Open .pycauset file: the page's own causal set file opens as the same set and labels.
+      const saved = await page.evaluate(() => { window.__builder.loadPoset('2 < 0, 0 < 1, 3 = 3');
+        return { bytes: Array.from(window.__builder.fileOf('set')), M: window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/') }; });
+      await page.evaluate(() => window.__builder.loadPoset('a < b'));
+      await page.setInputFiles('#openfile', { name: 'set.pycauset', mimeType: 'application/octet-stream', buffer: Buffer.from(saved.bytes) });
+      await page.waitForTimeout(150);
+      const opened = await page.evaluate(() => window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/'));
+      check(opened === saved.M && saved.M === '0100/0000/1100/0000', `${name}: open a .pycauset file ${JSON.stringify([saved.M, opened])}`);
+      // The Load box takes a poset string.
+      await page.fill('#importbox', 'p < q, q < r');
+      await click('#import');
+      check((await analysis()).n === 3 && (await analysis()).relations === 3, `${name}: poset string from Load`);
     }
     check(errors.length === 0, `${name}: page errors ${errors}`);
     await ctx.close();

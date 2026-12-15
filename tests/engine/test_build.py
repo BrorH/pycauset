@@ -161,6 +161,69 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
                 np.testing.assert_array_equal(np.asarray(loaded.coordinates()), np.asarray(c.coordinates()))
 
 
+@pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
+def test_the_page_opens_the_engines_pycauset_files(tmp_path):
+    """Open .pycauset file: a causal matrix and causal sets saved by the engine come back as the
+    same order (the page recomputes the light cones' order from the points: the engine's, bit for
+    bit), with their labels; other files are refused, and a damaged one is caught."""
+    import subprocess
+    from pathlib import Path
+
+    sprinkled = pc.spacetime.MinkowskiDiamond(2).sprinkle(120, seed=3)
+    M = (np.random.default_rng(2).random((9, 9)) < 0.3)
+    M = np.triu(M, 1)
+    for _ in range(9):  # its transitive closure
+        M = M | ((M.astype(int) @ M.astype(int)) > 0)
+    perm = np.random.default_rng(4).permutation(9)
+    relabelled = M[np.ix_(np.argsort(perm), np.argsort(perm))]  # the same order in labels perm
+    C, labels = pc.natural_labelling(relabelled)
+    with_labels = pc.causet(C, labels=labels)
+    plain = pc.causet(M)
+    one = pc.causet(np.zeros((1, 1), dtype=bool))
+    cases = {
+        "matrix": (sprinkled.C, "matrix", None),
+        "points": (sprinkled, "set", "cone"),
+        "labels": (with_labels, "set", "rel"),
+        "plain": (plain, "set", "rel"),
+        "one": (one, "set", "rel"),
+        "four_d": (pc.spacetime.MinkowskiDiamond(4).sprinkle(10, seed=1), None, "2D causal diamond"),
+        "dense": (pc.matrix(np.eye(3)), None, "the builder opens a causal matrix"),
+    }
+    paths = []
+    for name, (obj, _, _) in cases.items():
+        pc.save(obj, tmp_path / f"{name}.pycauset")
+        paths.append(str(tmp_path / f"{name}.pycauset"))
+    damaged = bytearray((tmp_path / "plain.pycauset").read_bytes())
+    damaged[4096] ^= 1
+    (tmp_path / "damaged.pycauset").write_bytes(bytes(damaged))
+    paths.append(str(tmp_path / "damaged.pycauset"))
+    (tmp_path / "paths.json").write_text(json.dumps(paths))
+    tool = Path(__file__).resolve().parents[2] / "tools" / "check_builder.js"
+    args = [_node_with_playwright(), str(tool), "--open", str(tmp_path / "paths.json"), str(tmp_path / "out.json")]
+    r = subprocess.run(args, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = dict(zip([*cases, "damaged"], json.loads((tmp_path / "out.json").read_text())))
+    for name, (obj, kind, mode) in cases.items():
+        page = got[name]
+        if kind is None:
+            assert mode in page.get("error", ""), (name, page)
+            continue
+        assert "error" not in page, (name, page)
+        assert page["kind"] == kind
+        # The page shows the order in the file's numbering: its labels, else its indices.
+        C = pc.to_numpy(obj if kind == "matrix" else obj.C).astype(bool)
+        L = np.arange(C.shape[0]) if kind == "matrix" else np.asarray([int(v) for v in obj.labels])
+        want = np.zeros_like(C)
+        want[np.ix_(L, L)] = C
+        np.testing.assert_array_equal(np.array(page["M"], dtype=bool), want, err_msg=name)
+        assert sorted(page["labels"]) == list(range(C.shape[0]))
+        if kind == "set":
+            assert page["mode"] == mode
+            if mode == "cone":
+                np.testing.assert_array_equal(np.array(page["points"]), np.asarray(obj.coordinates()))
+    assert "damaged" in got["damaged"]["error"]
+
+
 def test_the_session_refuses_strangers_and_bad_sets_and_stays_open():
     s, t, out = _start()
     assert _post(s, {"action": "cancel"}, token="nope")[0] == 403

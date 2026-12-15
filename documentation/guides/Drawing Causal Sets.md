@@ -82,10 +82,20 @@ nested lists. *Copy matrix* copies just those lists, in the labels shown:
 which `pc.causet` takes as it is, or, with kept labels that are not natural, through
 [`pc.natural_labelling`](../docs/functions/pycauset.natural_labelling.md) first.
 
-*Load* takes a 0/1 causal matrix in any labelling (Python's `True` / `False` too), or relation
-pairs such as `[(0, 1), (1, 2)]` as [`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md)
-takes them, and draws the Hasse diagram in layers. A matrix's labelling is kept when *Keep
-labels* is on.
+Under the matrix, the *poset string* writes the set as text, `a < b < c, a < d, e = e`, the
+form `pc.causet` reads ([[guides/Causal Sets|Causal Sets]]): the links as chains, `x = x` for
+an element with no relations, and the names from a poset string the set was loaded from (else
+the labels, which as integers are the indices).
+
+*Load* takes a poset string, a 0/1 causal matrix in any labelling (Python's `True` / `False`
+too), or relation pairs such as `[(0, 1), (1, 2)]` as
+[`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md) takes them, and draws the Hasse
+diagram in layers. A poset string is read by the same rules as `pc.causet` (`<=` and `>=` are
+read as `<` and `>`, with a notice that the relation is strict) and numbered as `pc.causet`
+numbers it. A matrix's labelling is kept when *Keep labels* is on. *Open .pycauset file* opens a
+causal matrix (`pc.save(c.C, path)`) or a causal set (`c.save(path)`) in its own numbering: a
+set of points in `MinkowskiDiamond(2)` with its light cones, any other from its matrix. The
+page checks the file's checksums and refuses anything else.
 
 *Save matrix* and *Save causal set* download `.pycauset` files of the set: its causal matrix,
 the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
