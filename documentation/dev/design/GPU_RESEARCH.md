@@ -405,6 +405,14 @@ Skipping empty tiles saves almost nothing in time order. Points grouped by place
 
 Extrapolated: about 9×10^8 links at 10^6 (3.5 GB of lists, fits a card) and 3×10^10 at 10^7 (120 GB, does not). The time grows faster than n^2 and steepens, so about an hour at 10^6 in RAM.
 
+### The GPU-shaped counting kernel gives the engine's exact answer
+
+The counting design (int8 0/1 tiles, int32 products, a masked histogram in the epilogue, nothing of size n^2 written) was written as a CPU prototype and compared with the engine's `interval_abundances()`.
+
+- 256 × 256 output tiles in the upper triangle; for each, only the k-range that can contribute (between the tile's first row and last column), which keeps the work at n^3/6 instead of n^3/2.
+- At n = 3,000, in 2D and 4D, the histogram matched the engine exactly in every entry. The k = 0 bin is the number of links (106,405 in 4D), so links come out of the same pass.
+- **Memory traffic.** With bits kept packed in GPU memory and expanded in shared memory, the kernel reads about n^3 / (24T) bytes for tile width T. At n = 10^5 and T = 256 that is about 160 GB, 0.16 s at 1 TB/s, against about 0.5 s of tensor-core arithmetic on an RTX 4090. So the kernel is compute-bound, as the estimates assume.
+
 ## Every atlas operation, with a GPU verdict
 
 The atlas's 47 operations, by family. "Not ported" means the CPU stays the only route.
