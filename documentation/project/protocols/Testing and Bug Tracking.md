@@ -5,7 +5,7 @@ the test stays as a regression guard after the fix.
 
 ## Bug documentation
 
-Bugs go into `review/VERIFY.md`, one numbered row each (the number is the finding's name), with:
+Bugs go into `documentation/dev/VERIFY.md`, one numbered row each (the number is the finding's name), with:
 
 - the source (a large-size pass, an independent trial, the random comparison with NumPy, the
   author's own use, a deliberately broken kernel);
@@ -16,7 +16,7 @@ The older findings (`F-001` ...), from before the verification rounds, are in gi
 `git show review-archive:review/FINDINGS.md`; their numbers stay as they are.
 
 Wrong results of an operation in some dtype, structure or view usually show up first in the
-operation atlas (`python -m tests.atlas.report`, `review/atlas/ATLAS.md`); give the cell
+operation atlas (`python -m tests.atlas.report`, `documentation/dev/atlas/ATLAS.md`); give the cell
 that failed in the finding.
 
 ## Tests

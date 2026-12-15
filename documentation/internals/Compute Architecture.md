@@ -124,6 +124,16 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
   idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
   takes ~30 us, the length of a whole parallel loop at n = 1024).
+- **OpenBLAS spin** (`compute/cpu/BlasSpin.cpp`): an OpenBLAS worker spins
+  `thread_timeout` cycles after a call (2^28 by default), read from `OPENBLAS_THREAD_TIMEOUT`
+  once, when the library loads; `import pycauset` sets the variable to 18 first. When the
+  extension loads, every OpenBLAS already in the process (a library exporting
+  `openblas_get_config` under one of its four names) gets that value too: its static
+  `thread_timeout` is found in its ELF symbol table and set, so NumPy's OpenBLAS, imported
+  first, no longer spins ~0.1 s next to PyCauset's calls (documentation/dev/R2.md 1e). OpenBLAS has no
+  public setter; its threads callback was tried and dropped (LU bypasses it). Linux only (the
+  Windows server waits on events). `pc._native._blas_info()["spin"]` lists the libraries and
+  their timeouts (0: the symbol was not found, the library keeps its value).
 - **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`, which also holds `set_num_threads` and `init_thread_budget`): OpenBLAS stops its worker
   threads before every `fork` and in its destructor at exit, and a call in flight in another
   thread then waited forever (NumPy's OpenBLAS does the same after a fork). Every

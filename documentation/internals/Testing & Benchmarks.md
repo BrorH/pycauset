@@ -10,7 +10,7 @@ Run everything with `PYTHONPATH=python python -m pytest -q -p no:cacheprovider` 
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (`review/NEXT.md` §7 lists the gates; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
 | `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (fixed bugs, grouped by subject; an F-id in the name where the bug has one), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
 | `tests/blockmatrix/` | the BlockMatrix feature (construction, views, refinement, lazy thunks, persistence) | examples |
 | `tests/scale/` | not in `testpaths` (minutes, gigabytes): dense work and the R1 workloads at large sizes against NumPy (`test_dense_scale`, `test_workloads_scale`; `PYCAUSET_SCALE=full` for the largest), the machine staying usable on data larger than RAM (`test_memory_safety`, with `PYCAUSET_LONG=1`), and the explicit-read scans of a 120,000-element causal set (a 1 GB file, about a minute; `test_explicit_reads_scale`, with `PYCAUSET_LONG=1`); `python -m pytest tests/scale -q -p no:cacheprovider` | NumPy oracle, measured |
@@ -29,11 +29,26 @@ Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, whi
 reads for its own count as well), so the parallel loops are sanitized too. A test that changes
 a process-wide setting (the thread count, the memory threshold, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
-The workflow does not start for a push that changes only prose (`review/`, `documentation/`,
+The workflow does not start for a push that changes only prose (`documentation/`,
 Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
 build, as a user would. There is no macOS job (not supported in Release 1).
+
+**The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
+run locally; in the background, each step's output in its own file, and never while building):
+
+```
+PYTHONPATH=python python tools/pytest_shards.py 4 tests/engine tests/blockmatrix -q -p no:cacheprovider
+PYCAUSET_LAZY=0 PYTHONPATH=python python tools/pytest_shards.py 4 tests/engine -q -p no:cacheprovider
+PYTHONPATH=python python tools/pytest_shards.py 4 tests/atlas -q -p no:cacheprovider
+ruff check $(git ls-files python tests benchmarks tools | grep '\.py$')
+PYTHONPATH=python python tools/gen_stub.py --check
+NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
+```
+
+On a desktop machine in use, run them one process at a time (`python -m pytest ...` instead of
+`pytest_shards.py 4`): four suites side by side once saturated a Windows PC's disk and froze it.
 
 The old `tests/python/` suite is retired (by coverage); the analysis tools are in git:
 `git show review-archive:review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
@@ -43,7 +58,7 @@ The old `tests/python/` suite is retired (by coverage); the analysis tools are i
 `BENCHMARKS.md` (repository root) lists the scripts and the current numbers. The two that
 matter most: `python benchmarks/parity.py` (headline ops; CI runs it, report-only) and
 `python -m tests.atlas.timing [op ...]` (every atlas cell against NumPy, written to
-`review/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
+`documentation/dev/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
 cells the same way and prints the kernels each one ran. Both compute every result (the
 derived-value cache is off) but leave each operand's value range remembered, as it is by
 default (`_native._keep_value_ranges`): an integer operation's one-time scan of new data is
@@ -61,7 +76,7 @@ not in its time; `max` and `min` are that scan and are timed without the memory.
 
 The authoritative checklist for dtype/op coverage and readiness gates is:
 
-- `review/atlas/ATLAS.md` (operation x dtype x structure x view coverage; `tests/atlas/`)
+- `documentation/dev/atlas/ATLAS.md` (operation x dtype x structure x view coverage; `tests/atlas/`)
 
 A new operation enters the atlas (correctness) and its timing (speed) together
 ([[project/protocols/Adding Operations|Adding Operations]]).

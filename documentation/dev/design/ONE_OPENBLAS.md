@@ -21,8 +21,8 @@ Status: implemented and tested on Linux (session 10); Windows and macOS to verif
   results); ILP64 (no 2^31 dimension limits); every symbol renamed `scipy_<name>64_`, so it never
   clashes with another OpenBLAS in the process.
 - Cost of (C): two OpenBLAS copies in a process (ours and NumPy's), as with SciPy and NumPy. The
-  thread-spinning conflict (F-096) stays handled as before: `OPENBLAS_THREAD_TIMEOUT=18` and
-  `OMP_WAIT_POLICY=PASSIVE` set at import, the import order documented (Performance Guide).
+  thread-spinning conflict (F-096): `OPENBLAS_THREAD_TIMEOUT=18` set at import, and given to an
+  OpenBLAS already loaded (NumPy's) when the engine loads (BlasSpin.cpp, R2 1e): no import order.
 
 ## What was built
 - `include/pycauset/compute/cpu/BlasFunctions.def`: the 51 functions the engine calls, with their

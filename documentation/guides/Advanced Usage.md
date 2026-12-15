@@ -98,10 +98,9 @@ from the environment, when it is set there:
 | environment variable | effect |
 |---|---|
 | `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` | the default thread count (one per rank in an MPI or Slurm job) |
-| `OPENBLAS_THREAD_TIMEOUT` | how long BLAS threads spin after a call; `import pycauset` sets it to 18 |
+| `OPENBLAS_THREAD_TIMEOUT` | how long BLAS threads spin after a call (NumPy's too); `import pycauset` sets it to 18 |
 
-[[guides/Performance Guide|Performance Guide]] says why `import pycauset` should come before
-`import numpy`.
+[[guides/Performance Guide|Performance Guide]], "Threads", says why.
 
 ### Using PyCauset from several Python threads
 

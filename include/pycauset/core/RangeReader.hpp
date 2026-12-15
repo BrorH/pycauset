@@ -1,7 +1,7 @@
 #pragma once
 
 // Explicit reads for kernels that scan large file-backed storage front to back
-// (documentation/internals/Out of Core.md, "Explicit reads"; review/features/EXPLICIT_READS.md).
+// (documentation/internals/Out of Core.md, "Explicit reads"; documentation/dev/design/EXPLICIT_READS.md).
 //
 // Reading a file through its memory mapping stops at ~2 GB/s on the maintainer's NVMe, which
 // delivers ~3.45 GB/s to reads of 4 MB with ~20 in flight (benchmarks/disk_read_probe.py). A

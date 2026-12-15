@@ -112,7 +112,7 @@ public:
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
 
-    // Storage version and derived-value cache (review/features/DERIVED_CACHE.md). The storage
+    // Storage version and derived-value cache (documentation/dev/design/DERIVED_CACHE.md). The storage
     // is the owner: every view of the same payload shares it. `bump_version` runs before any
     // byte can change (PersistentObject::ensure_unique, the write gate of copy-on-write).
     // Each entry carries the version it was computed at and is returned only while that is

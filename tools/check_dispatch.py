@@ -1,5 +1,5 @@
 """Fails when src/ gains a hand-written dtype switch, a dynamic_cast or a compile-time type branch
-(the operator rework: review/features/OPERATOR_LAYER.md). Dispatch on a dtype belongs to
+(the operator rework: documentation/dev/design/OPERATOR_LAYER.md). Dispatch on a dtype belongs to
 visit_dtype / visit_matrix (core/DTypeDispatch.hpp) and the value reader (src/math/Values.hpp); a
 kernel reads values, it does not ask what class it was given. What differs by dtype is asked of
 the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type trait

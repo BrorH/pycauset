@@ -1,6 +1,6 @@
 #pragma once
 // Element-wise math functions (np.exp, np.sqrt, np.abs, ...): the map family of the operator
-// layer (review/features/OPERATOR_LAYER.md §5). One entry, the function a template argument of
+// layer (documentation/dev/design/OPERATOR_LAYER.md §5). One entry, the function a template argument of
 // the innermost loop; NumPy's result dtypes; the class kept where the function's algebra keeps
 // it (f(0) = 0 keeps a triangle or a diagonal, an odd f keeps antisymmetry, an even one makes it
 // symmetric, a conjugation-compatible f keeps a Hermitian matrix); dense otherwise.

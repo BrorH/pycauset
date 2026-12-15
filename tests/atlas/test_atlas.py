@@ -1,11 +1,11 @@
-"""The operation atlas as a test (review/features/ATLAS.md §4).
+"""The operation atlas as a test (documentation/dev/design/ATLAS.md §4).
 
 One test per operation runs every cell of that operation (dtype x structure x view x storage,
 plus the dtype-pair and structure-pair cells) and fails on
 
   * a wrong result (✗) that is not in KNOWN_GAPS (each entry names its finding);
   * an atlas harness error (a bug in the oracle must be fixed, not ignored);
-  * a regression: a cell that was correct in the committed snapshot (review/atlas/atlas.json.gz)
+  * a regression: a cell that was correct in the committed snapshot (documentation/dev/atlas/atlas.json.gz)
     and now raises or is wrong;
   * a correct cell computed on a generic per-element path or through NumPy (both
     counts are 0 and must stay there), unless listed in KNOWN_SLOW with its
@@ -31,7 +31,7 @@ KNOWN_GAPS: dict[str, str] = {}
 # cell key -> why a generic / NumPy path is acceptable there.
 KNOWN_SLOW: dict[str, str] = {}
 
-_REPORT = os.path.join(os.path.dirname(__file__), "..", "..", "review", "atlas", "atlas.json.gz")
+_REPORT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev", "atlas", "atlas.json.gz")
 
 
 def _previously_ok() -> set[str]:

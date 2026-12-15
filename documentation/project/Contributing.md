@@ -1,6 +1,6 @@
 # Contributing to PyCauset
 
-Thank you for your interest in contributing to PyCauset! Bug reports, bug fixes and documentation corrections are welcome. Until Release 1 is out the project is in a **feature freeze**: nothing new is added ([[project/Roadmap|Roadmap]]; the work queue is `review/R1.md` in the repository), so please open an issue before writing a feature.
+Thank you for your interest in contributing to PyCauset! Bug reports, bug fixes and documentation corrections are welcome. Until Release 1 is out the project is in a **feature freeze**: nothing new is added ([[project/Roadmap|Roadmap]]; the work queue is `documentation/dev/R1.md` in the repository), so please open an issue before writing a feature.
 
 Before you start, read the project protocols:
 

@@ -1,5 +1,5 @@
 #pragma once
-// The one value reader (review/features/OPERATOR_LAYER.md §3.1): an operand's logical values (the
+// The one value reader (documentation/dev/design/OPERATOR_LAYER.md §3.1): an operand's logical values (the
 // view rule of ViewValue.hpp applied) in a kernel's compute type C, a row segment at a time.
 //
 //     values::Reader<double> r(a);                 // the class is dispatched here, once

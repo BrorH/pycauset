@@ -82,7 +82,7 @@ fills the free memory, and then every program waits for the disk: `C @ C` at n =
 (a 39 GB result): the available memory fell at the write rate, ~170 MB/s, from 26.7 GB to the
 1.2 GB floor in 163 s, with the process's private memory flat at 0.8 GB.
 
-`core/WriteBehind.hpp` keeps the machine usable (review/features/MEMORY_SAFETY.md). Its inputs are
+`core/WriteBehind.hpp` keeps the machine usable (documentation/dev/design/MEMORY_SAFETY.md). Its inputs are
 `MemoryGovernor::read_pressure()` (none / rising / high, from the OS's own signals: on Linux PSI's
 `some` and `full` stall shares, smoothed over about a second, from the cgroup's `memory.pressure`
 where there is one, MemAvailable, Dirty + Writeback; on Windows the low-memory resource

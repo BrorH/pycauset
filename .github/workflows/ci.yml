@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   lint:
-    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset before
-    # NumPy, pyupgrade UP): the codebase is clean for all of it.
+    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
+    # its own section, pyupgrade UP): the codebase is clean for all of it.
     name: ruff
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +48,7 @@ jobs:
   test:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    # No macOS job: macOS is not supported in R1 (review/R1.md section 8, 2026-12-05).
+    # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
       fail-fast: false
       matrix:

@@ -1,5 +1,5 @@
 #pragma once
-// The engine's BLAS / LAPACKE (review/features/ONE_OPENBLAS.md): the official
+// The engine's BLAS / LAPACKE (documentation/dev/design/ONE_OPENBLAS.md): the official
 // prebuilt OpenBLAS that NumPy and SciPy are built from, the `scipy-openblas64` package (pinned
 // in pyproject.toml), linked at build time and shipped in the wheel. It has the ILP64 interface
 // (64-bit integers: no 2^31 dimension limits) and every symbol renamed `scipy_<name>64_`, so it
@@ -13,6 +13,9 @@
 
 #include <complex>
 #include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace pycauset {
 
@@ -130,5 +133,12 @@ inline double dot_double(blas_int n, const float* x, blas_int incx, const float*
 
 // Installs the fork and exit handlers of BlasGuard.cpp (once, when the extension loads).
 void install_blas_guard();
+
+// Every OpenBLAS already loaded in the process (NumPy's, when NumPy was imported first) gets
+// the spin timeout OPENBLAS_THREAD_TIMEOUT names, as if it had loaded after it (BlasSpin.cpp).
+// Called once, when the extension loads.
+void limit_blas_spin();
+// The OpenBLAS libraries it found: path and spin timeout in cycles (0: not found), for _blas_info.
+std::vector<std::pair<std::string, unsigned>> blas_spin();
 
 }  // namespace pycauset

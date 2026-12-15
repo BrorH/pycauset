@@ -174,7 +174,7 @@ whether this reader, on this page, at this point, needs it. Four failures to loo
   the same operation, said once); print the object (its repr names its class), never
   `type(x).__name__`.
 - **Public, not private.** The site is read by users. No working notes: who decided what and
-  when ("maintainer, 2026-12-05"), review records (`review/`, VERIFY rows, sessions), release
+  when ("maintainer, 2026-12-05"), review records (`documentation/dev/`, VERIFY rows, sessions), release
   codenames (R1, R2). State the behaviour; the history is in git.
 - **Durability.** No "this release", "now", "currently", "new", "recently": they are false in
   four months. A statement that holds for some versions names them ("from 0.8 on").

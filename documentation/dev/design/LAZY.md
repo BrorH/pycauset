@@ -290,7 +290,7 @@ product.
 ### L7 Causal-set-specific operators (maintainer request: "we know what the math will look like")
 The physics layer (`field.py`) computes K_R = aC(I − baC)⁻¹, iΔ = i(K − Kᵀ) and the SJ Wightman
 function W in dense complex NumPy, outside the engine. These are the forms worth building in.
-Each was checked on a real causal matrix (n = 600, `review/LOG.md` session 5).
+Each was checked on a real causal matrix (n = 600, `LOG.md` session 5).
 
 1. **Pauli–Jordan in real arithmetic.** K is strictly upper triangular (C is nilpotent), so
    iΔ = i·(K − Kᵀ) is fully described by one real triangular K plus "antisymmetric closure × i".

@@ -40,7 +40,7 @@ float64 first, which the atlas verifies once per operation").
      ~100 ns per element, which dominates the kernel up to n in the thousands (float32
      antisymmetric @ X at n = 384: 17.5 ms vs NumPy 0.28 ms). Conversions must be typed;
    * `fast` is a path class, not a speed: the timing pass (`tests/atlas/timing.py`,
-     `review/atlas/TIMING.md`) measures speed against NumPy per cell (target ≥ 0.9×);
+     `documentation/dev/atlas/TIMING.md`) measures speed against NumPy per cell (target ≥ 0.9×);
    * `numpy-fallback`: the Python layer called NumPy;
    * `unsupported`: raises.
    Detection is objective, not hand-tagged: (a) the kernel trace (`debug_trace` names,
@@ -53,8 +53,8 @@ float64 first, which the atlas verifies once per operation").
    "int16 matmul is 50× slower than float64" is a visible number, as in F-055).
 
 ## 4. Outputs
-* `review/atlas/atlas.json`: every cell with result, path, timing.
-* `review/atlas/ATLAS.md`: generated tables per operation (rows dtype × structure, columns
+* `documentation/dev/atlas/atlas.json`: every cell with result, path, timing.
+* `documentation/dev/atlas/ATLAS.md`: generated tables per operation (rows dtype × structure, columns
   views), each cell a symbol (✓ fast, ◐ written-out, ○ generic, N numpy, ✗ wrong, — raises),
   plus the worst ratios. This is the "what is and isn't optimized" answer, always current.
 * CI: the correctness part runs as tests (`tests/atlas/`); known gaps are listed explicitly

@@ -56,7 +56,7 @@ it. They differ in how operations compute:
 
 Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
 size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`,
-`compute_dtype`; design in `review/features/TIERS.md`). Migrated so far: scalar operations,
+`compute_dtype`; design in `documentation/dev/design/TIERS.md`). Migrated so far: scalar operations,
 element-wise `+ - * /`, comparisons and bitwise operations.
 
 ## 2) Fundamental kinds and the “no promote down” rule
@@ -277,7 +277,7 @@ Which (structure, dtype) pairs exist is decided by one catalogue
 `+ - * / @` against these rules (NumPy, with the differences above written out), independently
 of the promotion resolver. What every operation does on every pair, view and storage mode is
 enumerated against NumPy by the operation atlas (`tests/atlas/`, report in
-`review/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
+`documentation/dev/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
 commit; CI does not run it). (The hand-maintained support matrix it replaced is removed.)
 
 ## 9) Matrix with scalar

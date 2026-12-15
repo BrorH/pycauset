@@ -1,5 +1,5 @@
 #pragma once
-// The dtype rulebook (review/features/OPERATOR_LAYER.md, "Dtype rules"): every question a kernel
+// The dtype rulebook (documentation/dev/design/OPERATOR_LAYER.md, "Dtype rules"): every question a kernel
 // has about its element type, answered once per type here. A kernel is written once over its
 // compute type C and asks `Rules<C>` (or the functions below) for anything that differs by dtype;
 // it holds no `if constexpr` on the type itself. tools/check_dispatch.py counts such branches

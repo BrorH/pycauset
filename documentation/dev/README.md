@@ -1,0 +1,41 @@
+# `documentation/dev/`: plans, the bug log, design records
+
+Working records for whoever develops PyCauset. They name decisions, dates and record numbers,
+so they are not part of the documentation site (`exclude_docs` in `mkdocs.yml`) and are not
+checked by `tools/check_docs_style.py`. The site's developer pages (`documentation/internals/`,
+`documentation/project/`) describe how the code is; these files say what is planned, what is
+broken and why the code is built the way it is.
+
+| File | What it is |
+|---|---|
+| [R2.md](R2.md) | **the plan for Release 2**: its scope in order (§0, it governs), the decisions behind it, estimates, open questions |
+| [VERIFY.md](VERIFY.md) | the bug log: every finding by number ("VERIFY 424"), fixed (with its regression test), open, or accepted (with the date) |
+| [R1.md](R1.md) | the record of Release 1 (0.8.0, 2026-12-15): what it promised, its definition of done, and its decisions (§8), which stand until R2.md changes them |
+| `design/` | one design record per feature (the operator layer, the order layer, the dtype tiers, lazy evaluation, value bounds, the derived-value cache, memory safety, explicit reads, Ctrl-C with a choice and resume, the block eigensolver, the BLAS, the atlas, bit planes, Pauli-Jordan spectra, fields on relations): why it is built this way, alternatives, measurements. Code comments cite them |
+| `atlas/` | the operation atlas (`ATLAS.md`, `atlas.json.gz`: the regression snapshot `pytest tests/atlas` compares against) and the timing tables (`TIMING.md`, `TIMING_WIN.md`), written by `tests/atlas`. Do not edit by hand |
+
+How to keep them:
+
+- **R2.md is edited in place**, not appended to. A decision changes R2.md (and the Roadmap or
+  the docs it affects) in the same commit.
+- **A finding gets the next free number in VERIFY.md** and keeps it; numbers are never reused.
+  [Testing and Bug Tracking](../project/protocols/Testing%20and%20Bug%20Tracking.md) has the procedure.
+- **A new feature's design note goes in `design/`** (Adding Operations, step 2). When the
+  feature is built, its internals page holds the description of record and the note keeps the
+  why.
+- Code comments carry no session numbers or record ids; commit messages do.
+
+## History
+
+These files and the rest of the R1 review workspace (`review/`: the session log `LOG.md`, the
+handoffs `NEXT.md`, the repo-health code review `CODE_REVIEW.md` and its data, the tester
+briefs, the Linux and Windows test notes, the first Windows run `WINDOWS_RUN.md`, the
+documentation workflow) are in git as they were on the day the workspace was dismantled:
+
+```
+git show cdc4319:review/LOG.md          # any file: git ls-tree -r --name-only cdc4319 review/
+```
+
+The older closed workstreams (PLAN, FINDINGS, the verification reproducers) are at the tag
+`review-archive`. Where a record here names `LOG.md`, `NEXT.md`, `CODE_REVIEW.md` or a test-notes
+file, it means that copy.

@@ -4,7 +4,7 @@ How PyCauset holds a causal set's order and answers questions about it: products
 eigensolvers, past and future sizes, chains and layers, links, intervals. Read this before
 changing causal-set code; "Extending it" is the procedure for adding a spacetime, a question, a
 way of holding a relation or a faster route. Why it is built this way (decisions, rejected
-alternatives, measurements) is in `review/features/ORDER_LAYER.md`.
+alternatives, measurements) is in `documentation/dev/design/ORDER_LAYER.md`.
 
 **Status.** This page describes the target design; the work is tracked as GitHub issues
 (label `order layer`). Until a part is built, the code it replaces runs: `TriangularMatrix<bool>`

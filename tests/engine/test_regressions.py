@@ -979,7 +979,7 @@ def test_F130_identity_matmul_is_exact_for_wide_integers(dtype, big):
 
 
 def test_uint64_from_2_63_stays_exact_through_the_storage_tier():
-    """The storage tier (review/features/TIERS.md): uint64 computes in int64 below 2^63; values or
+    """The storage tier (documentation/dev/design/TIERS.md): uint64 computes in int64 below 2^63; values or
     results from 2^63 take the exact 64-bit loops, a result no 64-bit type holds raises."""
     big = 2**64 - 1
     x = pc.matrix(np.array([[big, 1], [2, 3]], dtype=np.uint64))

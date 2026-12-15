@@ -1,5 +1,5 @@
 #pragma once
-// Value bounds (review/features/VALUE_BOUNDS.md): the exact range of an integer
+// Value bounds (documentation/dev/design/VALUE_BOUNDS.md): the exact range of an integer
 // result chooses its dtype, so integer arithmetic never wraps silently.
 // An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
 // until a write); a result's range follows by interval arithmetic. The dtype is the smallest

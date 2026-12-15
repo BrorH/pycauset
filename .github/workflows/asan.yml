@@ -1,6 +1,6 @@
 name: Sanitizers (ASan + UBSan)
 
-# Not for pushes that change only prose (the review workspace, the documentation, Markdown
+# Not for pushes that change only prose (the documentation and its developer records, Markdown
 # files) or code the sanitizers do not run (benchmarks, demos, experimental): nothing
 # the sanitizers instrument changes, and a push starts a run that cancels the one in progress
 # (a 25-95 minute run was lost to every log or handover commit). CI's own workflow (ci.yml)
@@ -10,7 +10,6 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - "review/**"
       - "documentation/**"
       - "**.md"
       - "mkdocs.yml"

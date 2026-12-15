@@ -154,8 +154,12 @@ void bind_core_classes(py::module_& m) {
         out["path"] = path;
         out["config"] = std::string(pycauset::openblas_get_config());
         out["threads"] = pycauset::openblas_get_num_threads();
+        py::dict spin;
+        for (const auto& [lib, cycles] : pycauset::blas_spin()) spin[py::str(lib)] = cycles;
+        out["spin"] = spin;
         return out;
-    }, "Internal: the BLAS library the engine computes with (path, OpenBLAS config, threads).");
+    }, "Internal: the BLAS library the engine computes with (path, OpenBLAS config, threads) and every\n"
+       "OpenBLAS loaded when the engine loaded with its spin timeout in cycles (spin; 0: not found).");
     m.def("_cast", [](const pycauset::MatrixBase& a, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");

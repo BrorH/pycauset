@@ -1,4 +1,4 @@
-"""Memory safety's mechanisms, one at a time (review/features/MEMORY_SAFETY.md; the whole-machine
+"""Memory safety's mechanisms, one at a time (documentation/dev/design/MEMORY_SAFETY.md; the whole-machine
 proof is tests/scale/test_memory_safety.py): the OS's pressure signal, the dirty-data budget,
 the release of written pages, the pause and its Ctrl-C, placement under pressure."""
 from __future__ import annotations

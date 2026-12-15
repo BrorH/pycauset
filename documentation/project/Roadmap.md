@@ -1,8 +1,8 @@
 # Roadmap
 
 What PyCauset is for, release by release. For contributors, the detailed plans are in the
-repository's `review/` folder: `R1.md` governs Release 1, `R2.md` collects the planning for
-Release 2.
+repository's `documentation/dev/` folder: `R2.md` is the plan for Release 2, `R1.md` the record
+of Release 1.
 
 ## Release 1: the engine (in progress)
 

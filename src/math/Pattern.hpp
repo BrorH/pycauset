@@ -1,5 +1,5 @@
 #pragma once
-// Patterns and an operation's declared algebra (review/features/OPERATOR_LAYER.md §3.2): which
+// Patterns and an operation's declared algebra (documentation/dev/design/OPERATOR_LAYER.md §3.2): which
 // elements a class stores, and the class an element-wise map gives, from what the map does to 0,
 // to a sign and to a conjugate. One rule for every map; no operation decides its class itself.
 
