@@ -42,6 +42,11 @@ inline constexpr bool is_compute_v = std::is_same_v<C, int8_t> || std::is_same_v
                                      std::is_same_v<C, int32_t> || std::is_same_v<C, int64_t> ||
                                      std::is_same_v<C, uint64_t> || std::is_same_v<C, float> ||
                                      std::is_same_v<C, double> || is_complex_v<C>;
+// The reader also reads the narrow unsigned types as they are, for a kernel that needs no
+// arithmetic in them (a reduction: compares and exact sums).
+template <typename C>
+inline constexpr bool is_reader_v = is_compute_v<C> || std::is_same_v<C, uint8_t> || std::is_same_v<C, uint16_t> ||
+                                    std::is_same_v<C, uint32_t>;
 
 // The view rule's value z as C: complex as it is (complex64 rounded once), real types its real part.
 template <typename C>
@@ -252,7 +257,7 @@ void read_rows_into(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1,
 // through one function pointer per row segment.
 template <typename C>
 class Reader {
-    static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
+    static_assert(is_reader_v<C>, "values::Reader reads into the compute types (and the narrow unsigned ones)");
 
 public:
     explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
@@ -330,6 +335,31 @@ public:
     bool closure_bits() const { return closure_; }
     const TriangularMatrix<bool>& closure_upper() const { return *bit_tri_; }
     void with_lower_bits(const DenseMatrix<bool>* ct) { lower_ = ct; }
+    // Every value a two-valued operand takes (its bits' values, a closure's mirrored ones, a
+    // diagonal constant, a pattern's zero; perhaps more than it holds) into out (6 at most): their count, or 0 when the
+    // operand is not two-valued or takes others.
+    int value_set(C* out) const {
+        if (!bit_words_ || (bit_tri_ && !closure_ && pattern_ == Structure::DENSE)) return 0;
+        int k = 0;
+        out[k++] = two_[0], out[k++] = two_[1];
+        if (closure_) out[k++] = lower_two_[0], out[k++] = lower_two_[1];
+        if (has_diag_const_) out[k++] = diag_const_;
+        if (pattern_ != Structure::DENSE) out[k++] = zero_;
+        return k;
+    }
+    // How many elements take each value of value_set (in its order), given `ones`, the set bits
+    // of the operand's bit triangle (whole: no window or transpose); false where not known.
+    const TriangularMatrix<bool>* bit_triangle() const { return bit_tri_; }
+    bool value_counts(uint64_t ones, uint64_t* count) const {
+        if (!bit_tri_ || a_.is_subview() || a_.is_transposed() || a_.rows() != a_.cols()) return false;
+        const uint64_t n = a_.rows(), cells = bit_tri_->has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
+        int k = 0;
+        count[k++] = cells - ones, count[k++] = ones;
+        if (closure_) count[k++] = cells - ones, count[k++] = ones;
+        if (has_diag_const_) count[k++] = n;
+        if (pattern_ != Structure::DENSE) count[k++] = n * n - cells * (closure_ ? 2 : 1) - (has_diag_const_ ? n : 0);
+        return true;
+    }
     // A value every diagonal element has (a closure's, a shifted k * C's), or none.
     bool diagonal_constant(C& v) const {
         if (has_diag_const_) v = diag_const_;
@@ -530,6 +560,9 @@ extern template class Reader<int16_t>;
 extern template class Reader<int32_t>;
 extern template class Reader<int64_t>;
 extern template class Reader<uint64_t>;
+extern template class Reader<uint8_t>;
+extern template class Reader<uint16_t>;
+extern template class Reader<uint32_t>;
 extern template class Reader<float>;
 extern template class Reader<double>;
 extern template class Reader<std::complex<float>>;

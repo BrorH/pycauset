@@ -166,7 +166,12 @@ reader, the declarations and the map family before any existing operation moves.
    (ZipCompare.cpp: predicates with a bool result written as words; CompareKernels.hpp and its
    three units deleted; the compute dtype is the narrowest exact one, `resolve_compare`). Done for
    `& | ^ ~` (ZipBitwise.cpp; ~a is a ^ all ones; Bitwise.cpp's kernels and bit_counts deleted).
-5. Reductions onto reduce.
+5. Reductions onto reduce. Done for `sum` and `min` / `max` of a matrix (ReduceFamily.hpp: one
+   loop, the reduction an accumulator; a symmetric operand read over its upper half, a mirror
+   counted twice or negated; a two-valued operand's counts from the order layer's count of its
+   bits, its extremes done once each value it can take is seen; integers read as stored, the
+   narrow unsigned ones too). The closure, cast-view, packed, dense and bit special paths of
+   Reductions.cpp deleted. Axis sums, vectors, prod and the norms remain.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2); rewrite Adding Operations.md around declarations.
 7. Then the §1b family (`//`, `%`, `<<`, `>>`, `clip`, `round`, `cumsum`, `argmax`, `pc.where`

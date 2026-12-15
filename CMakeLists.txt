@@ -242,6 +242,7 @@ set(PYCAUSET_SOURCES
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
     src/math/ValuesInt.cpp
+    src/math/ValuesUInt.cpp
     src/math/ValuesReal.cpp
     src/math/ValuesComplex.cpp
     src/math/LinearAlgebra.cpp

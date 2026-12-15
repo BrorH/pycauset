@@ -13786,7 +13786,7 @@ def test_extremes_and_casts_of_a_window_read_its_stored_rows():
             for f in ("min", "max"):
                 pc._native._debug_clear_kernel_trace()
                 got = getattr(view, f)()
-                assert pc._native._debug_last_kernel_trace() == "extremes.dense"
+                assert pc._native._debug_last_kernel_trace() == "reduce.extremes"
                 np.testing.assert_array_equal(np.float64(got), np.float64(getattr(ref, f)()))
         w = m[3:30, 2:39]
         for target in ("int16", "float64", "complex64", "uint8"):

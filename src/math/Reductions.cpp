@@ -5,6 +5,9 @@
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <immintrin.h>
 #endif
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -37,6 +40,8 @@
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
+#include "ReduceFamily.hpp"
 
 namespace pycauset {
 namespace {
@@ -48,73 +53,11 @@ int128 checked_add(int128 a, int128 b) {
     return out;
 }
 
-// Sum of per-row partials, rows in parallel, combined in row order (deterministic). row_cost:
-// the work of a row in words; below ~32K words in all the rows run on this thread (the pool's
-// wake-up cost more than a popcount of C at n = 1024: 54 us against ~5).
-template <typename Acc, typename RowFn>
-Acc sum_rows(uint64_t rows, RowFn&& row_sum, Acc zero, uint64_t row_cost = uint64_t{1} << 20) {
-    std::vector<Acc> partial(rows, zero);
-    if (rows * row_cost < (uint64_t{1} << 15)) {
-        for (uint64_t i = 0; i < rows; ++i) partial[i] = row_sum(i);
-    } else {
-        ParallelFor(0, rows, [&](size_t i) { partial[i] = row_sum(static_cast<uint64_t>(i)); });
-    }
-    Acc total = zero;
-    for (const Acc& p : partial) {
-        if constexpr (std::is_same_v<Acc, int128>) total = checked_add(total, p);
-        else total += p;
-    }
-    return total;
-}
-
 // Number of set bits of a bit triangle (strict or with diagonal): the order layer's counts family
 // over its relation (order/Families.hpp, relation_count; stored bits out of core: explicit
 // reads; RelationMatrix.hpp: the points of a causal matrix whose bits are not built).
 int128 count_ones(const TriangularMatrix<bool>& c) {
     return static_cast<int128>(order::relation_count(*order::relation_of(c)));
-}
-
-// Whether rows of bits (row i: row_bits(i) bits from the word at row(i)) include a set one and a
-// clear one: a word scan that stops once both are seen, as NumPy's any / all stop (a popcount
-// reads every word: max of C + C^T at n = 1024 9 us, NumPy's 2).
-struct BitPresence {
-    bool one = false, zero = false;
-};
-template <typename Len, typename Row>
-static BitPresence bit_presence(uint64_t rows, Len row_bits, Row row, BitPresence p = {}) {
-    for (uint64_t i = 0; i < rows && !(p.one && p.zero); ++i) {
-        const uint64_t len = row_bits(i);
-        const uint64_t* w = row(i);
-        for (uint64_t k = 0; k * 64 < len && !(p.one && p.zero); ++k) {
-            const uint64_t bits = std::min<uint64_t>(64, len - k * 64);
-            const uint64_t mask = bits == 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1;
-            const uint64_t v = w[k] & mask;
-            p.one = p.one || v != 0;
-            p.zero = p.zero || v != mask;
-        }
-    }
-    return p;
-}
-// A bit triangle's stored bits.
-static BitPresence bit_presence(const TriangularMatrix<bool>& t, BitPresence p = {}) {
-    const char* base = reinterpret_cast<const char*>(t.data());
-    return bit_presence(
-        t.base_rows(), [&](uint64_t i) { return t.row_bits(i); },
-        [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(i)); }, p);
-}
-
-int128 count_ones(const DenseMatrix<bool>& m) {
-    const uint64_t rows = m.base_rows(), cols = m.base_cols();
-    const auto* base = reinterpret_cast<const char*>(m.data());
-    return sum_rows<int128>(rows, [&](uint64_t i) -> int128 {
-        const uint64_t* w = reinterpret_cast<const uint64_t*>(base + i * m.stride_bytes());
-        const uint64_t words = (cols + 63) / 64;
-        if (words == 0) return 0;
-        uint64_t cnt = cpu_detail::popcount_words(w, words - 1);
-        const uint64_t tail = cols % 64;
-        cnt += std::popcount(tail ? (w[words - 1] & ((1ULL << tail) - 1)) : w[words - 1]);
-        return cnt;
-    }, int128(0), (cols + 63) / 64 + 1);
 }
 
 // Sum of len stored integers, each scaled by k with NumPy's wrap. Small types with k == 1
@@ -234,98 +177,6 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
     }
 }
 
-// Elements to visit in row i: all columns, or just the diagonal for diagonal/identity.
-template <typename F>
-void for_row(const MatrixBase& m, uint64_t i, F&& f) {
-    const Structure s = m.get_structure();
-    if (s == Structure::DIAGONAL || s == Structure::IDENTITY) {
-        if (i < m.cols()) f(i);
-        return;
-    }
-    for (uint64_t j = 0; j < m.cols(); ++j) f(j);
-}
-
-// Real or complex sum through the typed row reader (ViewRead.hpp), a block of rows at a time;
-// rows summed in order, row sums added in row order (deterministic). Diagonal and identity
-// read their diagonal only. The virtual accessor is left for what the reader cannot read
-// (windows of structured classes, lazy closures).
-template <typename W>
-W sum_values(const MatrixBase& m) {
-    const uint64_t rows = m.rows(), cols = m.cols();
-    const Structure s = m.get_structure();
-    if (s == Structure::DIAGONAL || s == Structure::IDENTITY) {
-        std::vector<W> d(std::min(rows, cols));
-        if (read_diagonal(m, d.data())) {
-            W acc{};
-            for (const W& x : d) acc += x;
-            return acc;
-        }
-    } else if (rows >= 32 && rows_readable(m)) {
-        // Tiles of at most 4K elements in parallel (heap buffers), each row summed in order and
-        // the row sums added in row order: the values of the serial loop below, which read
-        // 2^18-element blocks into one buffer on one thread (complex32 sum at n = 1024 4.5 ms,
-        // NumPy's complex64 0.44).
-        const uint64_t tl = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, 4096 / std::max<uint64_t>(cols, 1)), 1, 64);
-        std::vector<W> row_sum(rows);
-        std::atomic<bool> ok{true};
-        ParallelFor(0, (rows + tl - 1) / tl, [&](size_t t) {
-            const uint64_t i0 = t * tl, i1 = std::min(rows, i0 + tl);
-            std::vector<W> buf((i1 - i0) * cols);
-            if (!read_rows(m, i0, i1, buf.data())) {
-                ok = false;
-                return;
-            }
-            for (uint64_t i = i0; i < i1; ++i) {
-                W acc{};
-                const W* row = buf.data() + (i - i0) * cols;
-                for (uint64_t j = 0; j < cols; ++j) acc += row[j];
-                row_sum[i] = acc;
-            }
-        });
-        if (ok) {
-            W total{};
-            for (const W& r : row_sum) total += r;
-            return total;
-        }
-    } else {
-        const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
-        std::vector<W> buf(std::min(block, rows) * cols);
-        W total{};
-        bool ok = true;
-        for (uint64_t i0 = 0; i0 < rows && ok; i0 += block) {
-            const uint64_t i1 = std::min(rows, i0 + block);
-            if (!(ok = read_rows(m, i0, i1, buf.data()))) break;
-            for (uint64_t i = i0; i < i1; ++i) {
-                W acc{};
-                const W* row = buf.data() + (i - i0) * cols;
-                for (uint64_t j = 0; j < cols; ++j) acc += row[j];
-                total += acc;
-            }
-        }
-        if (ok) return total;
-    }
-    return sum_rows<W>(rows, [&](uint64_t i) {
-        W acc{};
-        for_row(m, i, [&](uint64_t j) {
-            if constexpr (std::is_same_v<W, double>) acc += m.get_element_as_double(i, j);
-            else acc += m.get_element_as_complex(i, j);
-        });
-        return acc;
-    }, W{});
-}
-
-ReductionValue sum_generic(const MatrixBase& m) {
-    ReductionValue out;
-    if (is_complex_dtype(m.get_data_type()) || m.get_scalar().imag() != 0.0) {
-        out.kind = ReductionValue::Kind::Complex;
-        out.c = sum_values<std::complex<double>>(m);
-    } else {
-        out.kind = ReductionValue::Kind::Real;
-        out.r = sum_values<double>(m);
-    }
-    return out;
-}
-
 // The distinct logical values of an unmaterialized closure C +- C^T with how many elements hold
 // each (C's popcount): a set bit's upper cell and its mirror, a clear bit's and its mirror, the
 // diagonal (`zero`, or +0 for C - C^T). The view rule on each (ViewValue.hpp); a count of 0
@@ -343,28 +194,6 @@ std::array<std::pair<std::complex<double>, int128>, 5> closure_value_counts(cons
              {v(c.zero()), pairs - ones},
              {v(c.mirrored(c.zero())), pairs - ones},
              {anti ? std::complex<double>(0.0, 0.0) : v(c.zero()), n}}};
-}
-
-// sum by the counts for float / complex closures (0.5 * (C - C.T), the Pauli-Jordan operator):
-// each value times its count, the five terms added (maintainer: allowed, not NumPy's
-// summation order; it read all n^2 elements). Integer closures: the exact popcount path.
-template <typename T>
-std::optional<ReductionValue> closure_count_sum(const MatrixBase& m) {
-    const auto* c = dynamic_cast<const BitClosure<T>*>(&m);
-    if (!c || c->is_materialized() || m.is_subview()) return std::nullopt;
-    std::complex<double> acc(0.0, 0.0);
-    for (const auto& [value, count] : closure_value_counts(*c))
-        if (count > 0) acc += static_cast<double>(count) * value;
-    ReductionValue out;
-    if constexpr (std::is_same_v<T, double>) {
-        out.kind = ReductionValue::Kind::Real;
-        out.r = acc.real();
-    } else {
-        out.kind = ReductionValue::Kind::Complex;
-        out.c = acc;
-    }
-    debug_trace::set_last("sum.closure_counts");
-    return out;
 }
 
 }  // namespace
@@ -432,246 +261,7 @@ static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     return scaled;
 }
 
-static ReductionValue sum_compute(const MatrixBase& m) {
-    if (auto v = product_sum(m)) return *v;
-    const DataType dt = m.get_data_type();
-    const std::complex<double> f = m.get_scalar();
-    const bool int_like = dt != DataType::BIT && !is_real_float_dtype(dt) && !is_complex_dtype(dt);
-    ReductionValue out;
-
-    if (m.rows() == 0 || m.cols() == 0) {
-        out.kind = (int_like || dt == DataType::BIT) ? ReductionValue::Kind::Int
-                 : is_complex_dtype(dt) ? ReductionValue::Kind::Complex : ReductionValue::Kind::Real;
-        return out;
-    }
-
-    // C +- C^T closures: 1s at 2|C| places (sum) or +1 and -1 at |C| places each (difference).
-    // (A set bit stores `one`: 1 for C +- C^T, k for K - K^T of K = k * C.)
-    // (Integer cells of any width: wrapped in their own type, as the view rule wraps.)
-    if (const auto r = with_int_cells<BitClosure>(m, [&](const auto* c) -> std::optional<int128> {
-            if (!c || c->is_materialized() || c->zero() != 0 || !scalar::is_exact_int_factor(f)) return std::nullopt;
-            using T = std::decay_t<decltype(c->one())>;
-            const int64_t k = static_cast<int64_t>(f.real());
-            const int128 ones = count_ones(c->bits());
-            const T one = c->one();
-            const int128 up = scalar::wrap_scale<T>(one, k), down = scalar::wrap_scale<T>(static_cast<T>(-one), k);
-            return c->sign() > 0 ? 2 * ones * up : ones * (up + down);
-        })) {
-        out.kind = ReductionValue::Kind::Int;
-        out.i = *r;
-        return out;
-    }
-
-    if (auto r = closure_count_sum<double>(m)) return *r;
-    if (auto r = closure_count_sum<std::complex<double>>(m)) return *r;
-
-    // A non-finite factor on a class with structural zeros (T * inf): the row reader, which gives
-    // them 0 (ViewValue.hpp's structural_zero). The bulk sums multiply each
-    // raw value, the empty part's zeros included, by the factor (nan).
-    if ((!std::isfinite(f.real()) || !std::isfinite(f.imag())) &&
-        (m.get_structure() == Structure::TRIANGULAR || m.get_structure() == Structure::DIAGONAL ||
-         m.get_structure() == Structure::IDENTITY) && !is_int_dtype(dt) && dt != DataType::BIT)
-        return sum_generic(m);
-
-    // Integer cast views k * C and shifts C + cI over causal bits (LAZY.md L1 / L2): the set bits
-    // hold `one`, the clear stored cells `zero`, the shift's diagonal `diag` (each through the
-    // integer factor), so the exact sum is a popcount (the block reader unpacked every bit: 5x
-    // the eager time at n = 4000).
-    if (const auto r = with_int_cells<BitScaledMatrix>(m, [&](const auto* v) -> std::optional<int128> {
-            if (!v || v->is_materialized() || m.is_subview() || !scalar::is_exact_int_factor(f)) return std::nullopt;
-            using T = std::decay_t<decltype(v->one())>;
-            const int64_t k = static_cast<int64_t>(f.real());
-            const int128 n = static_cast<int128>(m.rows());
-            const auto& bits = v->bits();
-            const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-            const int128 ones = count_ones(bits);
-            int128 total = ones * static_cast<int128>(scalar::wrap_scale<T>(v->one(), k)) +
-                           (cells - ones) * static_cast<int128>(scalar::wrap_scale<T>(v->zero(), k));
-            if (v->diag()) total += n * static_cast<int128>(scalar::wrap_scale<T>(*v->diag(), k));
-            return total;
-        })) {
-        out.kind = ReductionValue::Kind::Int;
-        out.i = *r;
-        return out;
-    }
-
-    // Float cast views k * C and shifts C + cI: by the value counts, as the closures (maintainer,
-    // not NumPy's summation order, the same value to rounding); it read every element
-    // (sum(2.5 * C) at n = 1024 1.07 ms, NumPy 0.32). A non-finite factor took
-    // the row reader above.
-    if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&m);
-        v && !v->is_materialized() && !m.is_subview() && f.imag() == 0.0) {
-        const int128 n = static_cast<int128>(m.rows());
-        const auto& bits = v->bits();
-        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-        const int128 ones = cells > 0 ? count_ones(bits) : 0;
-        double acc = 0.0;
-        if (ones > 0) acc += static_cast<double>(ones) * view_value(v->one(), f, false).real();
-        if (cells > ones) acc += static_cast<double>(cells - ones) * view_value(v->zero(), f, false).real();
-        if (v->diag() && n > 0) acc += static_cast<double>(n) * view_value(*v->diag(), f, false).real();
-        out.kind = ReductionValue::Kind::Real;
-        out.r = acc;
-        debug_trace::set_last("sum.scaled_counts");
-        return out;
-    }
-
-    // Bit storage: popcount when the storage is the plain full matrix.
-    if (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0) && !m.is_subview() &&
-        m.rows() * m.cols() == m.base_rows() * m.base_cols()) {
-        if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m)) {
-            out.kind = ReductionValue::Kind::Int;
-            out.i = count_ones(*t);
-            return out;
-        }
-        if (const auto* d = dynamic_cast<const DenseMatrix<bool>*>(&m)) {
-            out.kind = ReductionValue::Kind::Int;
-            out.i = count_ones(*d);
-            return out;
-        }
-        // A bool symmetric matrix (C | C.T) stores a byte per upper element: the diagonal's
-        // count once, the rest twice. Per-row counts, added in row order. It read all n^2
-        // elements through the row reader: 0.68 ms at n = 1024, NumPy 0.35.
-        if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m); sb && sb->kind() == Structure::SYMMETRIC) {
-            const uint64_t n = m.rows();
-            const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
-            std::vector<uint64_t> per_row(n, 0);
-            ParallelFor(0, n, [&](size_t i) {
-                const uint8_t* r = base + sb->get_row_offset(i);
-                uint64_t c = 0;
-                for (uint64_t j = 1; j < n - i; ++j) c += r[j] != 0;
-                per_row[i] = 2 * c + (r[0] != 0);
-            });
-            int128 total = 0;
-            for (const uint64_t c : per_row) total += c;
-            out.kind = ReductionValue::Kind::Int;
-            out.i = total;
-            debug_trace::set_last("sum.bool_symmetric");
-            return out;
-        }
-    }
-
-    // Integer / bit: exact, typed reads.
-    if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op
-        (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
-        const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
-        out.kind = ReductionValue::Kind::Int;
-        out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (!std::is_integral_v<T>) {
-                throw std::logic_error("sum: integer path on a non-integer matrix");
-            } else {
-                if constexpr (!std::is_same_v<T, bool>) {
-                    using M = std::decay_t<decltype(typed)>;
-                    if (auto r = bulk_sum<int128, T, M>(
-                            typed, m, [k](const T* p, uint64_t len) { return chunk_sum_int<T>(p, len, k); },
-                            [](int128 a, int128 b) { return checked_add(a, b); }))
-                        return *r;
-                }
-                return sum_rows<int128>(m.rows(), [&](uint64_t i) -> int128 {
-                    int128 acc = 0;
-                    for_row(m, i, [&](uint64_t j) {
-                        if constexpr (std::is_same_v<T, bool>) acc += typed.get(i, j) ? 1 : 0;
-                        else acc += scalar::wrap_scale<T>(typed.get(i, j), k);
-                    });
-                    return acc;
-                }, int128(0));
-            }
-        });
-        return out;
-    }
-
-    // Real float32/float64 with a real factor: typed reads (contiguous rows when plain dense).
-    if ((dt == DataType::FLOAT32 || dt == DataType::FLOAT64) && f.imag() == 0.0) {
-        const double k = f.real();
-        out.kind = ReductionValue::Kind::Real;
-        out.r = visit_matrix(m, [&](const auto& typed) -> double {
-            using M = std::decay_t<decltype(typed)>;
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (!std::is_floating_point_v<T>) {
-                throw std::logic_error("sum: float path on a non-float matrix");
-            } else {
-                if (auto r = bulk_sum<double, T, M>(
-                        typed, m,
-                        [k](const T* p, uint64_t len) {
-                            return k == 1.0 ? chunk_sum_real<T>(p, len) : chunk_sum_real_scaled<T>(p, len, k);
-                        },
-                        [](double a, double b) { return a + b; }))
-                    return *r;
-                const uint64_t cols = m.cols();
-                const bool contiguous = std::is_same_v<M, DenseMatrix<T>> && !m.is_transposed() &&
-                                        !m.is_subview() && cols == m.base_cols();
-                return sum_rows<double>(m.rows(), [&](uint64_t i) {
-                    double acc = 0.0;
-                    if constexpr (std::is_same_v<M, DenseMatrix<T>>) {
-                        if (contiguous) {
-                            const T* row = typed.data() + i * cols;
-                            for (uint64_t j = 0; j < cols; ++j) acc += detail::round_to_storage<T>(static_cast<double>(row[j]) * k);
-                            return acc;
-                        }
-                    }
-                    for_row(m, i, [&](uint64_t j) { acc += detail::round_to_storage<T>(static_cast<double>(typed.get(i, j)) * k); });
-                    return acc;
-                }, 0.0);
-            }
-        });
-        return out;
-    }
-
-    // complex64 / complex128, any factor or conjugation: each stored value through the view, in
-    // flat chunks in parallel (bulk_sum), combined in chunk order. Through the wide reader a vector
-    // (one row) was summed on one thread: 2^20 complex128 values in 4.9 ms, NumPy 0.57.
-    // A Hermitian / skew-Hermitian diagonal is real / imaginary under the view (ViewValue.hpp's
-    // hermitian_diagonal, which the row reader below applies): the view rule here gives the same
-    // values unless the factor or a diagonal element is not finite (inf + 0i times 2 is
-    // inf + nan i). Checked in O(n); the row reader took 1.5x as long.
-    const bool hermitian_nonfinite = [&] {
-        const Structure st = m.get_structure();
-        if (st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return false;
-        if (!std::isfinite(f.real()) || !std::isfinite(f.imag())) return true;
-        // The stored diagonal (raw: under the view a factor 0 makes inf 0, and the bulk sum
-        // below would give 0 * inf = nan for `0 * H`).
-        return visit_matrix(m, [&](const auto& typed) -> bool {
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
-                for (uint64_t i = 0; i < std::min(m.rows(), m.cols()); ++i) {
-                    const T z = typed.get(i, i);
-                    if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return true;
-                }
-                return false;
-            } else {
-                return true;  // the row reader decides
-            }
-        });
-    }();
-    if ((dt == DataType::COMPLEX_FLOAT32 || dt == DataType::COMPLEX_FLOAT64) && !hermitian_nonfinite) {
-        const bool cj = m.is_conjugated();
-        const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<std::complex<double>> {
-            using M = std::decay_t<decltype(typed)>;
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
-                return bulk_sum<std::complex<double>, T, M>(
-                    typed, m,
-                    [f, cj](const T* p, uint64_t len) {
-                        std::complex<double> acc{};
-                        for (uint64_t q = 0; q < len; ++q) acc += view_value(p[q], f, cj);
-                        return acc;
-                    },
-                    [](std::complex<double> x, std::complex<double> y) { return x + y; });
-            } else {
-                return std::nullopt;
-            }
-        });
-        if (r) {
-            out.kind = ReductionValue::Kind::Complex;
-            out.c = *r;
-            return out;
-        }
-    }
-
-    // float16 and the rest: the row reader, the virtual accessor where it cannot read.
-    // Integer matrices with a non-integer factor are real-valued: float result.
-    return sum_generic(m);
-}
+static ReductionValue sum_compute(const MatrixBase& m);
 
 // A row's sum, pairwise (pairwise_sum: the order fixed by the length alone).
 template <typename C>
@@ -1083,13 +673,9 @@ ReductionValue sum(const VectorBase& v) {
 // Entry: extremes (protocol: Adding Operations).
 //   result:     the smallest and largest logical value, in the operand's kind (Int: exact,
 //               uint64 included; Real; Complex)
-//   rules:      bool: from the popcount (`sum`: min is True only when every element is, max when
-//               any is); diagonal / identity: the diagonal, plus the implicit 0 off it
-//   normaliser: the typed row reader (ViewRead.hpp: every view, the antisymmetric +0 diagonal,
-//               a structured class's implicit zeros) a block of rows at a time; a class it
-//               cannot read (windows of structured matrices) is written out once first
-//   kernel:     per-row extremes in parallel, combined in row order (deterministic). Real:
-//               nan if any element is nan; Complex: lexicographic, nan if any part is nan.
+//   rules:      an identity: its value and 0, O(1)
+//   kernel:     the reduce family (ReduceFamily.hpp) with RealExt / ComplexExt below. Real: nan
+//               if any element is nan; Complex: lexicographic, the first nan in row-major order.
 namespace {
 
 template <typename W>
@@ -1127,43 +713,6 @@ template <typename W>
 inline void merge(Ext<W>& e, const Ext<W>& f) {
     if (f.nan) { if (!e.nan) { e.nan = true; e.lo = f.lo; e.hi = f.hi; } return; }
     if (f.any) { take(e, f.lo); take(e, f.hi); }
-}
-
-// R: the reader's buffer type (int64, double, complex128); W: the value compared (uint64 for
-// uint64 storage, whose values the int64 reader holds mod 2^64).
-template <typename R, typename W = R>
-Ext<W> scan_extremes(const MatrixBase& m) {
-    const uint64_t rows = m.rows(), cols = m.cols();
-    Ext<W> out;
-    const Structure st = m.get_structure();
-    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) {
-        std::vector<R> d(std::min(rows, cols));
-        if (read_diagonal(m, d.data())) {
-            for (const R& x : d) take(out, static_cast<W>(x));
-            if (rows * cols > d.size()) take(out, W{});  // the implicit zeros
-            return out;
-        }
-    }
-    const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
-    std::vector<R> buf(std::min(block, std::max<uint64_t>(rows, 1)) * cols);
-    std::vector<Ext<W>> part;
-    for (uint64_t i0 = 0; i0 < rows; i0 += block) {
-        const uint64_t i1 = std::min(rows, i0 + block);
-        if (!read_rows(m, i0, i1, buf.data())) {
-            if (i0 != 0) throw std::logic_error("extremes: the row reader failed mid-matrix");
-            const auto h = write_out(m);
-            return scan_extremes<R, W>(*h);
-        }
-        part.assign(i1 - i0, Ext<W>{});
-        ParallelFor(i0, i1, [&](size_t i) {
-            Ext<W> e;
-            const R* r = buf.data() + (i - i0) * cols;
-            for (uint64_t j = 0; j < cols; ++j) take(e, static_cast<W>(r[j]));
-            part[i - i0] = e;
-        });
-        for (const auto& e : part) merge(out, e);
-    }
-    return out;
 }
 
 // The extremes of p[0, n) into lo / hi (seeded by the caller), nan set if one is nan. The loop
@@ -1319,316 +868,309 @@ auto pick_minmax_span() -> void (*)(const T*, uint64_t, T&, T&, bool&) {
     return minmax_span<T>;
 }
 
-// A dense matrix (no window: transposition does not change the extremes) read as stored, the
-// typed loop vectorizes (the widening row reader ran at 0.2x - 0.4x NumPy). The logical extremes
-// follow from the stored ones where the view is a monotone map: factor 1, a finite real factor
-// of real storage (x * f rounds monotonically; f < 0 swaps), an integer factor of integer
-// storage that cannot wrap (k * lo and k * hi fit the dtype). Empty: not applicable.
-template <typename T>
-std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<double> f);
+// Reductions on the reduce family (ReduceFamily.hpp): the accumulators. Each reads its operand in
+// one compute type C (the reader's), the kind of the result fixed by the dtype and the view:
+//   Int      integer storage under an exact integer factor (bits: a factor 1): exact, 128 bits;
+//   Real     real storage otherwise (integers under a fractional factor: float64);
+//   Complex  complex storage or a complex factor.
+using reduce::Mirror;
 
-template <typename T>
-std::optional<Extremes> dense_extremes(const MatrixBase& m, const DenseMatrix<T>& d) {
+ReductionValue::Kind value_kind(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
     const std::complex<double> f = m.get_scalar();
-    if (f.imag() != 0.0 || !std::isfinite(f.real())) return std::nullopt;
-    if constexpr (std::is_integral_v<T>) {
-        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-    }
-    const auto span = pick_minmax_span<T>();
-    if (m.is_subview()) {
-        // A window: a rectangle of the storage, each stored row of it contiguous. The extremes do
-        // not depend on the order the values are read in (a nan makes both nan), so each stored
-        // row goes through the span kernel, rows in parallel. Through the element-wise reader the
-        // max of a 4000 x 4000 int8 window took 16 ms (NumPy 0.9), and an integer W + W, which
-        // reads both operands' ranges, 68 ms.
-        const bool tr = d.is_transposed();
-        const uint64_t srows = tr ? m.cols() : m.rows(), scols = tr ? m.rows() : m.cols();
-        const uint64_t bc = d.base_cols();
-        const T* x = d.data() + d.row_offset() * bc + d.col_offset();
-        const uint64_t per = std::max<uint64_t>(1, ((uint64_t{1} << 18) / sizeof(T)) / std::max<uint64_t>(scols, 1));
-        const uint64_t groups = (srows + per - 1) / per;
-        struct Part { T lo, hi; bool nan; };
-        std::vector<Part> part(groups);
-        ParallelFor(0, groups, [&](size_t g) {
-            const uint64_t r0 = g * per, r1 = std::min(srows, r0 + per);
-            Part q{x[r0 * bc], x[r0 * bc], false};
-            for (uint64_t r = r0; r < r1; ++r) span(x + r * bc, scols, q.lo, q.hi, q.nan);
-            part[g] = q;
-        });
-        T lo = part[0].lo, hi = part[0].hi;
-        bool nan = false;
-        for (const auto& q : part) {
-            lo = q.lo < lo ? q.lo : lo;
-            hi = hi < q.hi ? q.hi : hi;
-            nan |= q.nan;
-        }
-        return viewed_extremes<T>(lo, hi, nan, f);
-    }
-    const T* x = d.data();
-    const uint64_t len = m.rows() * m.cols();
-    // Chunks of at least 256 KiB, at most 64 of them: an array below 8 MiB is read on one thread
-    // or a few (handing 1 MiB of int8 to 64 workers cost more than the read: 0.2x NumPy), a large
-    // one in parallel.
-    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 18) / sizeof(T), (len + 63) / 64);
-    const uint64_t chunks = (len + chunk - 1) / chunk;
-    struct Part { T lo, hi; bool nan; };
-    std::vector<Part> part(chunks);
-    ParallelFor(0, chunks, [&](size_t c) {
-        const uint64_t k0 = c * chunk, k1 = std::min(len, k0 + chunk);
-        Part q{x[k0], x[k0], false};
-        span(x + k0, k1 - k0, q.lo, q.hi, q.nan);
-        part[c] = q;
-    });
-    T lo = part[0].lo, hi = part[0].hi;
-    bool nan = false;
-    for (const auto& q : part) {
-        lo = q.lo < lo ? q.lo : lo;
-        hi = hi < q.hi ? q.hi : hi;
-        nan |= q.nan;
-    }
-    return viewed_extremes<T>(lo, hi, nan, f);
+    if (is_complex_dtype(dt) || f.imag() != 0.0) return ReductionValue::Kind::Complex;
+    if (dt == DataType::BIT) return f == std::complex<double>(1.0, 0.0) ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
+    if (is_int_dtype(dt) && scalar::is_exact_int_factor(f)) return ReductionValue::Kind::Int;
+    return ReductionValue::Kind::Real;
 }
 
-// The logical extremes from the stored ones lo / hi (nan: a stored nan) under the factor f (the
-// monotone cases of dense_extremes; empty where an integer factor could wrap).
+// The type a reduction reads its operand in: integers as stored (bits as int8), floats in the
+// narrowest compute type holding them (promotion's compare rule of the dtype with itself),
+// float64 / complex128 where the kind is wider than the storage.
+DataType reduce_compute(const MatrixBase& m, ReductionValue::Kind k) {
+    const DataType dt = m.get_data_type();
+    if (k == ReductionValue::Kind::Real && !is_real_float_dtype(dt)) return DataType::FLOAT64;
+    if (k == ReductionValue::Kind::Complex && !is_complex_dtype(dt)) return DataType::COMPLEX_FLOAT64;
+    if (k == ReductionValue::Kind::Int) return dt == DataType::BIT ? DataType::INT8 : dt;  // (read as stored)
+    return promotion::resolve_compare(dt, dt);
+}
+
+// A matrix whose transposition does not change the reduction is read as stored (its rows are the
+// storage's).
+const MatrixBase& as_stored(const MatrixBase& m, std::unique_ptr<MatrixBase>& keep) {
+    if (!m.is_transposed()) return m;
+    keep = m.transposed_clone();
+    return *keep;
+}
+
+// Sum of len stored integers, exact. Bytes: SSE2's sum of absolute differences against 0 (eight
+// bytes to a 64-bit lane; a signed byte offset by 128 first); 16-bit ones in 32-bit blocks,
+// 32-bit ones in 64 bits, 64-bit ones as their high and low halves (each summed in 64 bits). The
+// loops vectorize (an int128 per element did not: int8 sum at n = 2048 1.2 ms, NumPy 0.3).
 template <typename T>
-std::optional<Extremes> viewed_extremes(T lo, T hi, bool nan, std::complex<double> f) {
-    ReductionValue a, b;
-    if constexpr (std::is_integral_v<T>) {
-        const int64_t k = static_cast<int64_t>(f.real());
-        int128 l = static_cast<int128>(lo) * k, h = static_cast<int128>(hi) * k;
-        if (k < 0) std::swap(l, h);
-        if (l < static_cast<int128>(std::numeric_limits<T>::min()) || h > static_cast<int128>(std::numeric_limits<T>::max()))
-            return std::nullopt;  // could wrap: the element-wise reader
-        a.kind = b.kind = ReductionValue::Kind::Int;
-        a.i = l;
-        b.i = h;
+int128 int_span_sum(const T* __restrict p, uint64_t len) {
+    int128 total = 0;
+    uint64_t q = 0;
+    if constexpr (sizeof(T) == 1) {
+#if defined(__SSE2__) || defined(_M_X64)
+        const __m128i zero = _mm_setzero_si128(), flip = _mm_set1_epi8(static_cast<char>(0x80));
+        __m128i a0 = zero, a1 = zero;
+        for (; q + 32 <= len; q += 32) {
+            __m128i v0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + q));
+            __m128i v1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + q + 16));
+            if constexpr (std::is_signed_v<T>) v0 = _mm_xor_si128(v0, flip), v1 = _mm_xor_si128(v1, flip);
+            a0 = _mm_add_epi64(a0, _mm_sad_epu8(v0, zero));
+            a1 = _mm_add_epi64(a1, _mm_sad_epu8(v1, zero));
+        }
+        alignas(16) uint64_t lane[2];
+        _mm_store_si128(reinterpret_cast<__m128i*>(lane), _mm_add_epi64(a0, a1));
+        total = static_cast<int128>(lane[0]) + lane[1];
+        if constexpr (std::is_signed_v<T>) total -= static_cast<int128>(128) * q;
+#endif
+        for (; q < len; ++q) total += p[q];
+    } else if constexpr (sizeof(T) == 2) {
+        using A = std::conditional_t<std::is_signed_v<T>, int32_t, uint32_t>;  // 2^15 values below 2^16
+        for (; q < len; q += 32768) {
+            const uint64_t e = std::min(len, q + 32768);
+            A s = 0;
+            for (uint64_t k = q; k < e; ++k) s += static_cast<A>(p[k]);
+            total += s;
+        }
+    } else if constexpr (sizeof(T) == 4) {
+        using A = std::conditional_t<std::is_signed_v<T>, int64_t, uint64_t>;
+        for (; q < len; q += uint64_t{1} << 30) {
+            const uint64_t e = std::min(len, q + (uint64_t{1} << 30));
+            A s = 0;
+            for (uint64_t k = q; k < e; ++k) s += static_cast<A>(p[k]);
+            total += s;
+        }
     } else {
-        a.kind = b.kind = ReductionValue::Kind::Real;
-        if (nan) {
-            a.r = b.r = std::numeric_limits<double>::quiet_NaN();
+        for (; q < len; q += uint64_t{1} << 30) {
+            const uint64_t e = std::min(len, q + (uint64_t{1} << 30));
+            int64_t hi = 0;
+            uint64_t lo = 0;
+            for (uint64_t k = q; k < e; ++k) {
+                hi += static_cast<int64_t>(p[k] >> 32);  // (arithmetic for int64)
+                lo += static_cast<uint32_t>(p[k]);
+            }
+            total += static_cast<int128>(hi) * (int128{1} << 32) + static_cast<int128>(lo);
+        }
+    }
+    return total;
+}
+
+template <typename C>
+struct IntSum {
+    static constexpr bool kCounts = true, kNegates = false;
+    int128 s = 0;
+    void values(const C* x, uint64_t len, Mirror m) {
+        const int128 v = int_span_sum<C>(x, len);
+        s = checked_add(s, m == Mirror::None ? v : 2 * v);
+    }
+    void repeat(C v, uint64_t count, Mirror m) {
+        const int128 t = static_cast<int128>(v) * static_cast<int128>(count);
+        s = checked_add(s, m == Mirror::None ? t : 2 * t);
+    }
+    void scaled(const C*, uint64_t, double, Mirror) {}
+    bool covers(C) const { return false; }
+    void merge(const IntSum& o) { s = checked_add(s, o.s); }
+    bool done() const { return false; }
+};
+
+// Floats in double, each span pairwise (NumPy's order within a span); a mirrored span counts
+// twice (exact).
+template <typename C>
+struct RealSum {
+    static constexpr bool kCounts = true, kNegates = true;  // (x + -x: 0, or nan from an inf)
+    double s = 0.0;
+    void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
+    void values(const C* x, uint64_t len, Mirror m) { add(chunk_sum_real<C>(x, len), m); }
+    void scaled(const C* x, uint64_t len, double k, Mirror m) { add(chunk_sum_real_scaled<C>(x, len, k), m); }
+    void repeat(C v, uint64_t count, Mirror m) { add(static_cast<double>(count) * static_cast<double>(v), m); }
+    bool covers(C) const { return false; }
+    void merge(const RealSum& o) { s += o.s; }
+    bool done() const { return false; }
+};
+
+// Pairwise sum of len complex values stored as interleaved real / imaginary parts (std::complex's
+// layout): blocks of at most 512 values in eight double lanes (four values at a time, each lane
+// at most NumPy's 128-element block). It vectorizes; a std::complex accumulator did not
+// (complex64 sum at n = 2048: 1.3 ms, NumPy 0.9).
+template <typename R>
+static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
+    if (len <= 512) {
+        double a[8] = {};
+        uint64_t q = 0;
+        for (; q + 4 <= len; q += 4)
+            for (int l = 0; l < 8; ++l) a[l] += static_cast<double>(f[2 * q + l]);
+        double re = (a[0] + a[2]) + (a[4] + a[6]), im = (a[1] + a[3]) + (a[5] + a[7]);
+        for (; q < len; ++q) re += static_cast<double>(f[2 * q]), im += static_cast<double>(f[2 * q + 1]);
+        return {re, im};
+    }
+    uint64_t h = len / 2;
+    h -= h % 4;
+    return complex_span_sum(f, h) + complex_span_sum(f + 2 * h, len - h);
+}
+
+template <typename C>
+struct ComplexSum {
+    static constexpr bool kCounts = true, kNegates = false;
+    std::complex<double> s{};
+    void values(const C* x, uint64_t len, Mirror m) {
+        const auto v = complex_span_sum(reinterpret_cast<const typename C::value_type*>(x), len);
+        s += m == Mirror::None ? v : 2.0 * v;
+    }
+    void repeat(C v, uint64_t count, Mirror m) {
+        const std::complex<double> t = static_cast<double>(count) * std::complex<double>(v);
+        s += m == Mirror::None ? t : 2.0 * t;
+    }
+    void scaled(const C*, uint64_t, double, Mirror) {}
+    bool covers(C) const { return false; }
+    void merge(const ComplexSum& o) { s += o.s; }
+    bool done() const { return false; }
+};
+
+// Real extremes (integers and floats): the span kernel (pick_minmax_span); a nan makes both nan.
+// An antisymmetric span also stands for its negation (floats: integers would wrap at the minimum).
+// Bits stop once a 0 and a 1 are seen (`top`: the largest value there can be).
+template <typename C>
+struct RealExt {
+    static constexpr bool kCounts = false, kNegates = std::is_floating_point_v<C>;
+    C lo{}, hi{};
+    bool any = false, nan = false, bounded = false;
+    void (*span)(const C*, uint64_t, C&, C&, bool&) = pick_minmax_span<C>();
+    void take(C v) {
+        if constexpr (std::is_floating_point_v<C>) {
+            if (v != v) { nan = true; return; }
+        }
+        if (!any) { lo = hi = v; any = true; return; }
+        lo = v < lo ? v : lo;
+        hi = hi < v ? v : hi;
+    }
+    void values(const C* x, uint64_t len, Mirror m) {
+        if (!len) return;
+        C l = x[0], h = x[0];
+        span(x, len, l, h, nan);
+        if constexpr (std::is_floating_point_v<C>) {
+            if (l != l) { nan = true; return; }
+        }
+        take(l), take(h);
+        if constexpr (kNegates) {
+            if (m == Mirror::Negated) take(-h), take(-l);
+        }
+    }
+    // The view's x * k is monotone in x (k finite): the stored extremes' images.
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        if (!len) return;
+        C l = x[0], h = x[0];
+        span(x, len, l, h, nan);
+        if constexpr (std::is_floating_point_v<C>) {
+            if (l != l) { nan = true; return; }
+        }
+        repeat(static_cast<C>(static_cast<double>(l) * k), 1, m);
+        repeat(static_cast<C>(static_cast<double>(h) * k), 1, m);
+    }
+    void repeat(C v, uint64_t, Mirror m) {
+        take(v);
+        if constexpr (kNegates) {
+            if (m == Mirror::Negated) take(-v);
+        }
+    }
+    bool covers(C v) const { return nan || (any && !(v < lo) && !(hi < v) && v == v); }
+    void merge(const RealExt& o) {
+        nan = nan || o.nan;
+        if (o.any) take(o.lo), take(o.hi);
+    }
+    bool done() const { return nan || (bounded && any && lo <= C(0) && hi >= C(1)); }
+};
+
+// Complex extremes: lexicographic, the first nan in row-major order (parts merged in order; a
+// mirrored reading meets every nan's upper element before its mirror).
+template <typename C>
+struct ComplexExt {
+    static constexpr bool kCounts = false, kNegates = true;
+    Ext<std::complex<double>> e;
+    void values(const C* x, uint64_t len, Mirror m) {
+        for (uint64_t q = 0; q < len; ++q) repeat(x[q], 1, m);
+    }
+    void repeat(C v, uint64_t, Mirror m) {
+        const std::complex<double> z(v);
+        take(e, z);
+        if (m == Mirror::Negated) take(e, -z);
+    }
+    void scaled(const C*, uint64_t, double, Mirror) {}
+    bool covers(C v) const {
+        const std::complex<double> z(v);
+        // (Not once a nan is in: an earlier part may hold the first one.)
+        return e.any && !e.nan && !is_nan_value(z) && !less_than(z, e.lo) && !less_than(e.hi, z);
+    }
+    void merge(const ComplexExt& o) { pycauset::merge(e, o.e); }
+    bool done() const { return false; }
+};
+
+// f(C{}) in the compute type of m's reduction of kind k.
+template <typename F>
+void with_reduce_compute(const MatrixBase& m, ReductionValue::Kind k, F&& f) {
+    visit_dtype(reduce_compute(m, k), [&](auto ct) {
+        using C = typename decltype(ct)::type;
+        if constexpr (values::is_reader_v<C>) f(C{});
+    });
+}
+
+Extremes reduce_extremes(const MatrixBase& m) {
+    const ReductionValue::Kind k = value_kind(m);
+    std::unique_ptr<MatrixBase> keep;
+    // (Complex: a nan result is the first in row-major order, so a transpose is read as it is.)
+    const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
+    ReductionValue lo, hi;
+    lo.kind = hi.kind = k;
+    with_reduce_compute(m, k, [&](auto c) {
+        using C = decltype(c);
+        if constexpr (values::is_complex_v<C>) {
+            const auto r = reduce::run<C>(a, ComplexExt<C>{});
+            lo.c = r.e.lo, hi.c = r.e.hi;
         } else {
-            // The view rule on the two stored extremes (ViewValue.hpp): the logical extremes.
-            double l = view_value(lo, f, false).real(), h = view_value(hi, f, false).real();
-            if (f.real() < 0) std::swap(l, h);
-            // A nan value (0 * -inf: (M * 0) with M holding -inf) makes both nan, as NumPy's
-            // min / max (a max of 0 would be wrong).
-            if (l != l || h != h) l = h = std::numeric_limits<double>::quiet_NaN();
-            a.r = l;
-            b.r = h;
-        }
-    }
-    return Extremes{a, b};
-}
-
-// A triangular or symmetric-family matrix of real T (no window), from its stored rows: the
-// stored extremes (the dense kernel per row, rows in parallel), widened by the values the class
-// implies: 0 for a triangle's empty part, the mirror for an antisymmetric matrix (-x; its
-// diagonal 0). Through the row reader, max of a 1024 x 1024 int32 symmetric matrix took 3 ms.
-// Empty where it does not apply (Hermitian kinds, an int antisymmetric matrix
-// holding the dtype's minimum, whose mirror wraps).
-template <typename T, typename M>
-std::optional<Extremes> packed_extremes(const MatrixBase& m, const M& p) {
-    const std::complex<double> f = m.get_scalar();
-    const uint64_t n = m.rows();
-    if (m.is_subview() || n == 0 || f.imag() != 0.0 || !std::isfinite(f.real())) return std::nullopt;
-    if constexpr (std::is_integral_v<T>) {
-        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-    }
-    bool anti = false, empty_zero = false;
-    uint64_t skip = 0;  // stored row i holds columns first(i) .. n - 1
-    if constexpr (std::is_same_v<M, SymmetricMatrix<T>>) {
-        if (p.kind() == Structure::ANTISYMMETRIC) anti = true;
-        else if (p.kind() != Structure::SYMMETRIC) return std::nullopt;
-    } else {
-        empty_zero = n >= 2 || !p.has_diagonal();
-        skip = p.has_diagonal() ? 0 : 1;
-    }
-    const auto* base = static_cast<const uint8_t*>(p.require_mapper()->get_data());
-    struct Part { T lo, hi; bool nan, any; };
-    const auto span = pick_minmax_span<T>();
-    // Groups of whole rows of about equal element counts (row i holds n - i values): 64 groups
-    // in parallel above ~2M stored elements, else one pass. A task per row (results in adjacent
-    // slots) took int8 max of a 1024 symmetric matrix 28 -> 64 us on 4 threads.
-    const uint64_t total = n * (n + 1) / 2;
-    const uint64_t groups = total >= (uint64_t{1} << 21) ? std::min<uint64_t>(64, n) : 1;
-    std::vector<uint64_t> start(groups + 1, n);
-    start[0] = 0;
-    for (uint64_t g = 1, i = 0, acc = 0; g < groups; ++g) {
-        while (i < n && acc < g * (total / groups)) acc += n - i++;
-        start[g] = i;
-    }
-    std::vector<Part> part(groups);
-    ParallelFor(0, groups, [&](size_t g) {
-        Part q{T(0), T(0), false, false};
-        for (uint64_t i = start[g]; i < start[g + 1]; ++i) {
-            const uint64_t first = i + skip + (anti ? 1 : 0);  // an antisymmetric diagonal reads as 0
-            if (first >= n) continue;
-            const T* r = reinterpret_cast<const T*>(base + p.get_row_offset(i)) + (anti ? 1 : 0);
-            if (!q.any) q.lo = q.hi = r[0], q.any = true;
-            span(r, n - first, q.lo, q.hi, q.nan);
-        }
-        part[g] = q;
-    });
-    bool any = false, nan = false;
-    T lo{}, hi{};
-    for (const auto& q : part) {
-        if (!q.any) continue;
-        if (!any) lo = q.lo, hi = q.hi, any = true;
-        lo = q.lo < lo ? q.lo : lo;
-        hi = hi < q.hi ? q.hi : hi;
-        nan |= q.nan;
-    }
-    if (anti) {
-        if (any) {
-            if constexpr (std::is_integral_v<T>) {
-                if constexpr (std::is_signed_v<T>) {
-                    if (lo == std::numeric_limits<T>::min()) return std::nullopt;
-                    const T nl = static_cast<T>(-hi), nh = static_cast<T>(-lo);
-                    lo = std::min(lo, nl);
-                    hi = std::max(hi, nh);
-                } else {
-                    return std::nullopt;  // unsigned antisymmetric: the mirror wraps
-                }
+            RealExt<C> init;
+            init.bounded = m.get_data_type() == DataType::BIT;
+            const auto r = reduce::run<C>(a, init);
+            if constexpr (std::is_integral_v<C>) {
+                lo.i = static_cast<int128>(r.lo), hi.i = static_cast<int128>(r.hi);
             } else {
-                const T nl = -hi, nh = -lo;
-                lo = nl < lo ? nl : lo;
-                hi = hi < nh ? nh : hi;
+                const double q = std::numeric_limits<double>::quiet_NaN();
+                lo.r = r.nan ? q : static_cast<double>(r.lo), hi.r = r.nan ? q : static_cast<double>(r.hi);
             }
         }
-        empty_zero = true;  // the diagonal
-    }
-    if (empty_zero) {
-        if (!any) lo = hi = T(0), any = true;
-        lo = T(0) < lo ? T(0) : lo;
-        hi = hi < T(0) ? T(0) : hi;
-    }
-    if (!any) return std::nullopt;
-    return viewed_extremes<T>(lo, hi, nan, f);
+    });
+    debug_trace::set_last("reduce.extremes");
+    return {lo, hi};
 }
 
-ReductionValue int_value(int128 v) {
-    ReductionValue r;
-    r.kind = ReductionValue::Kind::Int;
-    r.i = v;
-    return r;
+}  // namespace
+
+static ReductionValue sum_compute(const MatrixBase& m) {
+    if (auto v = product_sum(m)) return *v;
+    ReductionValue out;
+    out.kind = value_kind(m);
+    if (m.rows() == 0 || m.cols() == 0) return out;
+    // Causal bits: the order layer's count (a relation held as lists answers without its bits).
+    if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m);
+        t && out.kind == ReductionValue::Kind::Int && !m.is_subview()) {
+        out.i = count_ones(*t);
+        return out;
+    }
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    with_reduce_compute(m, out.kind, [&](auto c) {
+        using C = decltype(c);
+        if constexpr (values::is_complex_v<C>) out.c = reduce::run<C>(a, ComplexSum<C>{}).s;
+        else if constexpr (std::is_integral_v<C>) out.i = reduce::run<C>(a, IntSum<C>{}).s;
+        else out.r = reduce::run<C>(a, RealSum<C>{}).s;
+    });
+    debug_trace::set_last("reduce.sum");
+    return out;
 }
 
-// Extremes of an unmaterialized C +- C^T closure (integer / float64 cells, a real factor): the
-// values are `one` where a bit is set, `zero` where not, their mirror below the diagonal
-// (negated for C - C^T) and the diagonal (`zero`, or 0 for C - C^T); which appear follows from
-// C's popcount. Exact, O(n^2 / 64). Through the view every integer op on X = C + C^T scanned it
-// element by element. (Function templates, not generic lambdas: their nested
-// lambdas take the cell type, CLAUDE.md's MSVC rule.)
-template <typename Cl>
-static std::optional<Extremes> closure_extremes(const MatrixBase& m, std::complex<double> f, const Cl* c) {
-    using T = std::decay_t<decltype(c->one())>;
-    if (!c || c->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
-        return std::nullopt;
-    if constexpr (std::is_integral_v<T>) {
-        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-    }
-    const uint64_t n = m.rows();
-    // Which of a set and a clear bit occur among C's n (n - 1) / 2 (a scan that stops once both are
-    // seen; bits with a diagonal, which the closure does not read, by their count).
-    BitPresence seen;
-    if (n >= 2 && !c->bits().has_diagonal()) {
-        seen = bit_presence(c->bits());
-    } else if (n >= 2) {
-        const int128 pairs = static_cast<int128>(n) * (n - 1) / 2, ones = count_ones(c->bits());
-        seen = {ones > 0, ones < pairs};
-    }
-    std::vector<T> raw;  // stored values (before the factor), each present one
-    if (seen.one) raw.push_back(c->one()), raw.push_back(c->mirrored(c->one()));
-    if (seen.zero) raw.push_back(c->zero()), raw.push_back(c->mirrored(c->zero()));
-    ReductionValue lo, hi;
-    bool first = true;
-    auto take = [&](ReductionValue v) {
-        auto less = [](const ReductionValue& x, const ReductionValue& y) {
-            return x.kind == ReductionValue::Kind::Int ? x.i < y.i : x.r < y.r;
-        };
-        if (first) lo = hi = v, first = false;
-        if (less(v, lo)) lo = v;
-        if (less(hi, v)) hi = v;
-    };
-    auto logical = [&](T v) {
-        ReductionValue r;
-        if constexpr (std::is_integral_v<T>) {
-            r.kind = ReductionValue::Kind::Int;
-            r.i = static_cast<int128>(scalar::wrap_scale<T>(v, static_cast<int64_t>(f.real())));
-        } else {
-            r.kind = ReductionValue::Kind::Real;
-            r.r = view_value(v, f, false).real();
-        }
-        return r;
-    };
-    for (const T v : raw) {
-        if constexpr (std::is_same_v<T, double>) {
-            if (v != v) return std::nullopt;  // a nan cell: the scan's nan rules
-        }
-        take(logical(v));
-    }
-    if (c->sign() < 0) {  // the antisymmetric diagonal is 0 whatever the factor
-        ReductionValue z;
-        z.kind = std::is_integral_v<T> ? ReductionValue::Kind::Int : ReductionValue::Kind::Real;
-        take(z);
-    } else {
-        if constexpr (std::is_same_v<T, double>) {
-            // A nan diagonal ((C + C^T) * inf: 0 * inf) makes both extremes nan, as NumPy's min /
-            // max; `take` would skip it ((inf, inf)).
-            if (n > 0 && c->zero() != c->zero()) {
-                ReductionValue q;
-                q.kind = ReductionValue::Kind::Real;
-                q.r = std::numeric_limits<double>::quiet_NaN();
-                return Extremes{q, q};
-            }
-        }
-        take(logical(c->zero()));
-    }
-    return Extremes{lo, hi};
-}
-
-// Extremes of a cast view k * C or shift C + cI over causal bits (integer / float64 cells, a real
-// factor): `one` where a bit is set, `zero` at the clear stored cells, the shift's diagonal, and
-// 0 (through the factor) in the empty triangle; which appear follows from C's popcount. Exact,
-// O(n^2 / 64); through the view 1.6 ms at n = 1024.
-template <typename V>
-static std::optional<Extremes> scaled_extremes(const MatrixBase& m, std::complex<double> f, const V* v) {
-    using T = std::decay_t<decltype(v->one())>;
-    if (!v || v->is_materialized() || m.is_subview() || f.imag() != 0.0 || !std::isfinite(f.real()))
-        return std::nullopt;
-    if constexpr (std::is_integral_v<T>) {
-        if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-    }
-    const auto& bits = v->bits();
-    const int128 n = static_cast<int128>(m.rows());
-    const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-    const BitPresence seen = cells > 0 ? bit_presence(bits) : BitPresence{};
-    const int128 empty = n * n - cells - (v->diag() ? n : 0);
-    std::vector<T> raw;
-    if (seen.one) raw.push_back(v->one());
-    if (seen.zero) raw.push_back(v->zero());
-    if (v->diag() && n > 0) raw.push_back(*v->diag());
-    if (empty > 0) raw.push_back(T(0));
-    if (raw.empty()) return std::nullopt;
-    ReductionValue lo, hi;
-    for (size_t q = 0; q < raw.size(); ++q) {
-        ReductionValue r;
-        if constexpr (std::is_integral_v<T>) {
-            r.kind = ReductionValue::Kind::Int;
-            r.i = static_cast<int128>(scalar::wrap_scale<T>(raw[q], static_cast<int64_t>(f.real())));
-            if (q == 0 || r.i < lo.i) lo = r;
-            if (q == 0 || hi.i < r.i) hi = r;
-        } else {
-            if (raw[q] != raw[q]) return std::nullopt;  // nan: the scan's rules
-            r.kind = ReductionValue::Kind::Real;
-            r.r = view_value(raw[q], f, false).real();
-            if (q == 0 || r.r < lo.r) lo = r;
-            if (q == 0 || hi.r < r.r) hi = r;
-        }
-    }
-    return Extremes{lo, hi};
-}
+namespace {
 
 Extremes extremes_compute(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0)
@@ -1672,137 +1214,7 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (nan) return {x, x};
         return neg ? Extremes{x, zero} : Extremes{zero, x};
     }
-    // C +- C^T closures and cast views over causal bits: from their cells and C's popcount
-    // (closure_extremes / scaled_extremes above).
-    if (auto e = with_int_cells<BitClosure>(m, [&](const auto* c) { return c ? closure_extremes(m, f, c) : std::nullopt; })) return *e;
-    if (const auto* c = dynamic_cast<const BitClosure<double>*>(&m))
-        if (auto e = closure_extremes(m, f, c)) return *e;
-    if (auto e = with_int_cells<BitScaledMatrix>(m, [&](const auto* v) { return v ? scaled_extremes(m, f, v) : std::nullopt; })) return *e;
-    if (const auto* v = dynamic_cast<const BitScaledMatrix<double>*>(&m))
-        if (auto e = scaled_extremes(m, f, v)) return *e;
-    if (dt == DataType::BIT) {
-        // A bool symmetric matrix (C | C.T): its stored upper rows hold every value there is (the
-        // lower triangle mirrors them), so a byte scan answers both (the sum read n^2 elements
-        // through the row reader: 1.1 ms at n = 1024, NumPy's any / all 0.002).
-        if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m);
-            sb && sb->kind() == Structure::SYMMETRIC && !m.is_subview() && m.rows() > 0) {
-            const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
-            bool one = false, zero = false;
-            for (uint64_t i = 0; i < m.rows() && !(one && zero); ++i) {
-                const uint8_t* r = base + sb->get_row_offset(i);
-                const uint64_t len = m.rows() - i;
-                one = one || std::find_if(r, r + len, [](uint8_t v) { return v != 0; }) != r + len;
-                zero = zero || std::find(r, r + len, uint8_t{0}) != r + len;
-            }
-            return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
-        }
-        // Dense bits and bit triangles: a word scan that stops once a set and a clear bit are
-        // both seen, as NumPy's any / all stop (the popcount sum read every word: 31 us at
-        // n = 1024, NumPy 2). A triangle's empty part is a clear bit (n >= 2 or strict).
-        if (!m.is_subview() && m.rows() > 0 && m.cols() > 0) {
-            const auto* db = dynamic_cast<const DenseMatrix<bool>*>(&m);
-            const auto* tb = dynamic_cast<const TriangularMatrix<bool>*>(&m);
-            if (db || tb) {
-                BitPresence p;
-                if (tb) {
-                    p = bit_presence(*tb, {false, m.rows() >= 2 || !tb->has_diagonal()});
-                } else {
-                    const uint64_t srows = m.is_transposed() ? m.cols() : m.rows();
-                    const uint64_t scols = m.is_transposed() ? m.rows() : m.cols();
-                    const char* base = reinterpret_cast<const char*>(db->data());
-                    p = bit_presence(
-                        srows, [&](uint64_t) { return scols; },
-                        [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(base + i * db->stride_bytes()); });
-                }
-                debug_trace::set_last("extremes.bits");
-                return {int_value(p.zero ? 0 : 1), int_value(p.one ? 1 : 0)};
-            }
-        }
-        // A bool diagonal or identity: its diagonal bits and, past 1 x 1, the zeros off it, O(n)
-        // (through the sum: 57 us at n = 1024).
-        if ((m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY) && !m.is_subview() &&
-            m.rows() > 0 && m.cols() > 0 && m.get_scalar() == std::complex<double>(1.0, 0.0)) {
-            std::vector<int64_t> d(std::min(m.rows(), m.cols()));
-            if (read_diagonal(m, d.data())) {
-                bool one = false, zero = m.rows() * m.cols() > d.size();
-                for (const int64_t v : d) (v != 0 ? one : zero) = true;
-                debug_trace::set_last("extremes.bit_diagonal");
-                return {int_value(zero ? 0 : 1), int_value(one ? 1 : 0)};
-            }
-        }
-        const ReductionValue ones = sum(m);
-        const int128 cells = static_cast<int128>(m.rows()) * m.cols();
-        return {int_value(ones.i == cells ? 1 : 0), int_value(ones.i > 0 ? 1 : 0)};
-    }
-    if (dt != DataType::FLOAT16 && !is_complex_dtype(dt)) {
-        std::optional<Extremes> fast;
-        visit_dtype(dt, [&](auto tag) {
-            using T = typename decltype(tag)::type;
-            if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
-                if (const auto* d = dynamic_cast<const DenseMatrix<T>*>(&m)) fast = dense_extremes<T>(m, *d);
-                else if (const auto* t = dynamic_cast<const TriangularMatrix<T>*>(&m)) fast = packed_extremes<T>(m, *t);
-                else if (const auto* y = dynamic_cast<const SymmetricMatrix<T>*>(&m)) fast = packed_extremes<T>(m, *y);
-            }
-        });
-        if (fast) {
-            debug_trace::set_last("extremes.dense");
-            return *fast;
-        }
-    }
-    if (dt == DataType::UINT64 && scalar::is_exact_int_factor(f)) {
-        // The int64 reader holds uint64 values mod 2^64: their order as unsigned numbers.
-        const Ext<uint64_t> e = scan_extremes<int64_t, uint64_t>(m);
-        return {int_value(e.lo), int_value(e.hi)};
-    }
-    if (is_int_dtype(dt) && scalar::is_exact_int_factor(f)) {
-        const Ext<int64_t> e = scan_extremes<int64_t>(m);
-        return {int_value(e.lo), int_value(e.hi)};
-    }
-    if (is_complex_dtype(dt) || f.imag() != 0.0) {
-        // A whole dense matrix (a vector is one row): flat chunks in parallel, each value through
-        // the view, merged in chunk order. By rows, a vector was scanned on one thread (2^20
-        // complex128 values: 8 ms, NumPy 2.5).
-        std::optional<Ext<std::complex<double>>> flat;
-        const bool cj = m.is_conjugated();
-        visit_matrix(m, [&](const auto& typed) {
-            using M = std::decay_t<decltype(typed)>;
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            constexpr bool viewable = std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
-                                      std::is_floating_point_v<T> || (std::is_integral_v<T> && !std::is_same_v<T, bool>);
-            if constexpr (std::is_same_v<M, DenseMatrix<T>> && viewable) {
-                const uint64_t total = m.rows() * m.cols();
-                if (m.is_subview() || total != m.base_rows() * m.base_cols() || total == 0) return;
-                const T* p = typed.data();
-                constexpr uint64_t B = uint64_t{1} << 14;
-                std::vector<Ext<std::complex<double>>> part((total + B - 1) / B);
-                ParallelFor(0, part.size(), [&](size_t c) {
-                    const uint64_t b0 = c * B, b1 = std::min(total, b0 + B);
-                    Ext<std::complex<double>> e;
-                    for (uint64_t q = b0; q < b1; ++q) take(e, view_value(p[q], f, cj));
-                    part[c] = e;
-                });
-                Ext<std::complex<double>> acc;
-                for (const auto& e : part) merge(acc, e);
-                flat = acc;
-            }
-        });
-        // A nan result is the first nan in NumPy's (logical, row-major) order: storage order is
-        // the transpose's column order, so a transposed matrix holding one is read by its rows.
-        auto has_nan = [](std::complex<double> z) { return std::isnan(z.real()) || std::isnan(z.imag()); };
-        if (flat && m.is_transposed() && (has_nan(flat->lo) || has_nan(flat->hi))) flat.reset();
-        const Ext<std::complex<double>> e = flat ? *flat : scan_extremes<std::complex<double>>(m);
-        ReductionValue lo, hi;
-        lo.kind = hi.kind = ReductionValue::Kind::Complex;
-        lo.c = e.lo;
-        hi.c = e.hi;
-        return {lo, hi};
-    }
-    const Ext<double> e = scan_extremes<double>(m);
-    ReductionValue lo, hi;
-    lo.kind = hi.kind = ReductionValue::Kind::Real;
-    lo.r = e.lo;
-    hi.r = e.hi;
-    return {lo, hi};
+    return reduce_extremes(m);
 }
 
 }  // namespace
