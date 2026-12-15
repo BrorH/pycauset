@@ -80,8 +80,14 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
         (x.is_transposed() && x.get_structure() == Structure::TRIANGULAR))
         return {};  // (a dense x: nothing to keep, and no f(0, k) to compute)
     constexpr std::complex<double> z0(0.0, 0.0);
-    pattern::Algebra g{.zero = true, .parity = 1, .conj = true};  // the identity map: x op 0 for a unit f
-    if (!(sb && f.unit && b.get_element_as_complex(0, 0) == z0)) {
+    const Structure xs = x.get_structure();
+    const bool zero_pattern = xs == Structure::TRIANGULAR || xs == Structure::DIAGONAL || xs == Structure::IDENTITY;
+    pattern::Algebra g{};  // (f(0, k) decides only a zero pattern's class: a symmetric x stays symmetric)
+    if (sb && f.unit && b.get_element_as_complex(0, 0) == z0) {
+        g = {.zero = true, .parity = 1, .conj = true};  // x op 0 is x
+    } else if (f.absorbs) {
+        g = {.zero = true};  // f(0, k) = 0 for every k
+    } else if (zero_pattern) {
         const auto zero = ObjectFactory::create_matrix(1, 1, x.get_data_type(), Structure::DENSE, std::string());
         g = {.zero = (sa ? at(a, *zero) : at(*zero, b))->get_element_as_complex(0, 0) == z0};
     }

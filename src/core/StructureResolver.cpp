@@ -104,7 +104,9 @@ ResultStructure of(Structure t, DataType dt, bool has_diagonal = false) {
 }  // namespace
 
 bool writable(Structure t, DataType dt) {
-    return t == Structure::DENSE || (dt != DataType::UNKNOWN && is_offered(t, dt));
+    if (t == Structure::DENSE) return true;
+    if (dt == DataType::UNKNOWN || !is_offered(t, dt)) return false;
+    return dt != DataType::BIT || t == Structure::TRIANGULAR || t == Structure::DIAGONAL;
 }
 
 ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBase& a, const MatrixBase& b,

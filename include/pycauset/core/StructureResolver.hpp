@@ -34,7 +34,9 @@ ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBas
                                          DataType result_dtype);
 
 // Whether an element-wise result can be stored as class t in dtype dt: the pair is offered
-// (DTypeDispatch.hpp).
+// (DTypeDispatch.hpp), and a bool result keeps zero patterns only. A mirrored bool result is dense
+// bits (the family mirrors them by 64 x 64 bit-block transposes): the symmetric family's bytes are
+// four times larger, and C | C.T through them took 2.5 times as long at n = 2048.
 bool writable(Structure t, DataType dt);
 
 }  // namespace pycauset::structure

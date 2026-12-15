@@ -4342,7 +4342,8 @@ def test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk():
     # the class's checked get (5 ms at n = 1024), and a vector (one long row) took the row tiles on
     # one thread (bool vector * 2.5: 5 ms for 2^20 elements, NumPy 0.6). Values unchanged.
     C = pc.causet(n=150, seed=8).C
-    S = pc.materialize(C | C.T)
+    S = pc._native._pack_as(C | C.T, "symmetric")  # (C | C.T itself is dense bits)
+    assert type(S).__name__ == "SymmetricMatrix"
     s = to_np(S).astype(np.int64)
     for R, want in ((S + 1, s + 1), (3 - S, 3 - s), (S * 2.5, s * 2.5), (S / 4, s / 4)):
         np.testing.assert_array_equal(to_np(R), want)
