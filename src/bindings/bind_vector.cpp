@@ -91,9 +91,8 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
         } else {
         using E = vec_element_t<V>;
         const E x = typed.get(i);
-        if constexpr (std::is_same_v<E, bool>) return py::bool_(x);  // bool vectors carry no factor
-        else if constexpr (std::is_integral_v<E>) return py::int_(pycauset::scalar::wrap_scale(x, k));  // NumPy's wrap
-        else throw std::logic_error("unreachable: non-integer dtype in the exact read path");
+        if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
+        else return pycauset_bindings::element_to_py(pycauset::rules::Rules<E>::scale_int(x, k));  // NumPy's wrap (bool: no factor)
         }
     });
 }
@@ -111,21 +110,16 @@ inline void vector_fold_value_view(VectorBase& v) {
         using E = vec_element_t<V>;
         if constexpr (std::is_same_v<V, UnitVector>) {
             throw py::type_error("UnitVector is read-only");
-        } else if constexpr (std::is_same_v<E, bool>) {
+        } else if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
-        } else if constexpr (std::is_integral_v<E>) {
+        } else if constexpr (pycauset::rules::Rules<E>::is_int) {
             // The integer factor folded in with NumPy's wrapping (the one view rule's integer case).
             const int64_t k = static_cast<int64_t>(s.real());
             for (uint64_t i = 0; i < typed.size(); ++i) typed.set(i, pycauset::scalar::wrap_scale(typed.get(i), k));
         } else {
             for (uint64_t i = 0; i < typed.size(); ++i) {
-                const std::complex<double> x = pycauset::view_value(typed.get(i), s, conj);  // the one view rule
-                if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                              std::is_same_v<E, complex_half>) {
-                    typed.set(i, static_cast<E>(x));
-                } else {
-                    typed.set(i, static_cast<E>(x.real()));
-                }
+                // The one view rule, cast as NumPy casts.
+                typed.set(i, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(i), s, conj)));
             }
         }
     });
@@ -213,16 +207,10 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
             using E = vec_element_t<V>;
             auto& o = dynamic_cast<V&>(*out);
             for (size_t k = 0; k < pos.size(); ++k) {
-                if constexpr (std::is_same_v<E, bool>) {
-                    o.set(k, typed.get(pos[k]));  // bool vectors carry no factor
-                } else if constexpr (std::is_integral_v<E>) {
-                    o.set(k, pycauset::scalar::wrap_scale(typed.get(pos[k]), static_cast<int64_t>(f.real())));
-                } else {
-                    const std::complex<double> x = pycauset::view_value(typed.get(pos[k]), f, conj);  // the one view rule
-                    if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                                  std::is_same_v<E, complex_half>) o.set(k, static_cast<E>(x));
-                    else o.set(k, static_cast<E>(x.real()));
-                }
+                if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
+                    o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));
+                else  // integers wrap (NumPy's); bool vectors carry no factor
+                    o.set(k, pycauset::rules::Rules<E>::scale_int(typed.get(pos[k]), static_cast<int64_t>(f.real())));
             }
         }
     });
