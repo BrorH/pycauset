@@ -107,8 +107,10 @@ its causal matrix.
 ...                [0, 0, 0]])
 ```
 
-[`pc.draw()`](docs/functions/pycauset.draw.md) opens a builder where you click events, drag
-links between them and save the result.
+Or draw one: the [causal set builder](builder/) lets you create and play with causal sets
+interactively in the browser, with nothing to install, and
+[`pc.draw()`](docs/functions/pycauset.draw.md) opens the same builder from Python and returns
+the set you draw.
 
 ## How it is built
 
