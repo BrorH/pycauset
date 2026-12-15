@@ -32,7 +32,7 @@ algebra on a causal set's causal matrix, a binary matrix with a row and a column
 event. PyCauset also implements the physics around them, such as sprinkling into different
 spacetimes.
 
-Those matrices get large fast, and PyCauset is built for that:
+PyCauset is built for:
 
 - **Matrices larger than memory.** A matrix too large for RAM is kept in a file and read as it
   is needed, with the same code as for a small one. On a desktop with 32 GB of RAM, a causal set
