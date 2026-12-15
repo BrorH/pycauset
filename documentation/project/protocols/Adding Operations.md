@@ -56,7 +56,7 @@ Some shapes have no family yet: running scans (`cumsum`), sorts, index results (
 with positions, `where`), gathers by data. For those:
 
 1. **Stop.** Do not write a private loop or a new family for one operation.
-2. Write a one-page design note in `review/features/`: the shape of the computation, at
+2. Write a one-page design note in `documentation/dev/design/`: the shape of the computation, at
    least three NumPy operations that would use the family, why no existing family can express
    them, and its accumulator or functor contract.
 3. The maintainer approves it. Then the family is added and its file name goes into
@@ -170,7 +170,7 @@ a flag.
 
 | Gate | Command | Requirement |
 |---|---|---|
-| Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `review/atlas/atlas.json.gz` |
+| Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `documentation/dev/atlas/atlas.json.gz` |
 | Speed | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list |
 | Suites | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
 | Dispatch | `python tools/check_dispatch.py` (CI) | no new dtype switch, dynamic_cast, type branch or family |
@@ -231,7 +231,7 @@ a flag.
 
 ## See also
 
-- `review/features/OPERATOR_LAYER.md`: the design of the reader, the families and the rulebook
+- `documentation/dev/design/OPERATOR_LAYER.md`: the design of the reader, the families and the rulebook
 - [[project/protocols/Adding Types|Adding Types]]: new structures and dtypes
 - [[internals/Order Layer|Order Layer]]: causal-set code
 - [[internals/DType System|DType System]]: promotion, overflow, bit rules

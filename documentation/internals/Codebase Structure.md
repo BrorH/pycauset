@@ -27,9 +27,8 @@ Where things live and how a call flows through them.
 | `tests/*.cpp` | C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, copy-on-write, the 128-bit integer |
 | `benchmarks/` | speed scripts (`BENCHMARKS.md` at the root) |
 | `demos/` | short runnable examples |
-| `documentation/` | this site (mkdocs) |
+| `documentation/` | this site (mkdocs); `documentation/dev/` (not on the site): the R2 plan, the bug log, the R1 record, design records, the operation atlas and timing tables |
 | `experimental/cuda`, `experimental/physics` | parked code: not imported, tested or documented with the package, and not built by default (`-DENABLE_CUDA=ON` stops CMake with an error, the CUDA code does not build; [[internals/Build System]]) |
-| `review/` | the review workspace: what R1 is and its work queue (`R1.md`), the handoff (`NEXT.md`), the log, feature specs, the operation atlas and timing tables |
 | `tools/` | build and release scripts (`build.sh`, `build.ps1`, wheel repair and checks), the generators of the type stub and the function pages (`gen_stub.py`, `gen_api_docs.py`), the dead-code check, the Windows sampler |
 
 ### Engine subsystems

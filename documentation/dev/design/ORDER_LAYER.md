@@ -10,7 +10,7 @@ R2 moves causal sets off sprinkling-first code and onto coordinates (R2.md §0, 
 order of work). Two prototypes answered "are products faster from the points?": in 2D yes, by
 far (a dominance sweep, O(n log n), 0.03x the stored pass); from 3D up no, per pass (every pair
 is still tested: 6.1x the stored pass in RAM at n = 10^5 in 4D), though points win one-off work,
-small n and sizes beyond the disk (review/features/POINTS_VS_BITS.md). Adding the 4D case showed
+small n and sizes beyond the disk (documentation/dev/design/POINTS_VS_BITS.md). Adding the 4D case showed
 the problem with the approach: each prototype was one cell of a representation x question table,
 and the two prototypes already summed in a different order from the stored kernel, so the same
 set gave slightly different numbers depending on how it was held. The maintainer (2026-12-13):
@@ -35,7 +35,7 @@ set gave slightly different numbers depending on how it was held. The maintainer
 - Same day, with it: the architecture must be "solidly documented ... in the internal
   documentation" and must "work together" with whatever replaces the dtype x structure x view
   machinery later (§5).
-- **Earlier, 2026-12-13 (review/features/CAUSAL_SETS_R2.md §6):** `st.sprinkle(n)` replaces
+- **Earlier, 2026-12-13 (documentation/dev/design/CAUSAL_SETS_R2.md §6):** `st.sprinkle(n)` replaces
   `pc.causet(n=..., spacetime=...)`; user labels kept as `c.labels`; a sprinkled set stores its
   points, with stored bits as a derived value built when a many-pass job finishes sooner with
   them, announced, which the user can force or forbid.

@@ -7,9 +7,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 
 ## Read before changing code
 - `documentation/internals/Architecture.md`: the architecture map (keep it true).
-- `review/R1.md`: **what R1 is, its definition of done and the work queue** (it governs).
-- `review/NEXT.md`: the current handoff (state, gates, working rules); `review/README.md`
-  for the rest of the review workspace.
+- `documentation/dev/R2.md`: **the R2 plan: its scope in order (§0) and decisions** (it governs).
+- `documentation/dev/README.md`: the developer records (the bug log `VERIFY.md`, the R1 record
+  and its decisions, the design records in `design/`, the operation atlas) and where the history is.
 - `documentation/project/protocols/Adding Operations.md`: **the procedure for adding or
   changing an operation** (entry function + structure rules + normaliser + kernels with
   contracts; atlas and timing gates). Follow it.
@@ -25,7 +25,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 ## Rules that are easy to break
 - One definition of view semantics: `include/pycauset/math/ViewValue.hpp`. Never re-derive it.
 - No silent fallbacks, no NumPy behind a PyCauset call, no result caching outside the
-  derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `review/features/DERIVED_CACHE.md`). Structure is the
+  derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `documentation/dev/design/DERIVED_CACHE.md`). Structure is the
   class (there is no assertion/flag store). Guesses (sampling, heuristics, cost estimates) may
   warn, never decide a value. The order layer's planner may choose a route by cost only because
   every route gives the same answer there (exact families: Order Layer.md).
@@ -55,8 +55,8 @@ PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cache
 PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # the same, as four processes
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
 PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x structure x view
-PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md
-PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, review/atlas/TIMING.md
+PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate documentation/dev/atlas/ATLAS.md
+PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, documentation/dev/atlas/TIMING.md
 PYTHONPATH=python python -m tests.atlas.cell op structures dtypes views  # chosen cells + their kernels
 PYTHONPATH=python python tools/gen_stub.py               # after a binding change: the stub's classes
 PYTHONPATH=python python tools/gen_api_docs.py           # after a docstring change: the function pages
@@ -67,7 +67,7 @@ cmake -S . -B build/win_msvc -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/win_msvc
 copy build\win_msvc\_pycauset.pyd into python\pycauset\   (one module: the core is linked into it)
 ```
-Windows rules (review/WINDOWS_RUN.md): `pycauset::int128` (core/Int128.hpp), never `__int128`;
+Windows rules (the first Windows run: `git show cdc4319:review/WINDOWS_RUN.md`): `pycauset::int128` (core/Int128.hpp), never `__int128`;
 no identifiers `small`, `near`, `far` (Windows SDK macros); no process-wide state in inline
 header functions (define it in a .cpp); `target("avx2")` loops are compiled out under MSVC (a loop it
 leaves scalar and that matters is written over SSE2 / AVX lanes, chosen at run time, without

@@ -127,7 +127,7 @@ inline constexpr bool is_complex_element_v =
     std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
     std::is_same_v<T, std::complex<double>>;
 
-// Storage-tier element types (Types.hpp's is_storage_tier, review/features/TIERS.md): no typed
+// Storage-tier element types (Types.hpp's is_storage_tier, documentation/dev/design/TIERS.md): no typed
 // kernels; operations read them through the generic bulk readers.
 template <typename T>
 inline constexpr bool is_storage_tier_element_v =

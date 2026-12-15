@@ -8,7 +8,7 @@ class MatrixBase;
 
 namespace pycauset::structure {
 
-// What an element-wise operation f(x, y) declares about itself (review/features/OPERATOR_LAYER.md
+// What an element-wise operation f(x, y) declares about itself (documentation/dev/design/OPERATOR_LAYER.md
 // §3.2). The class of its result follows from these and the operands' classes alone: one rule for
 // every operation of two operands (+ - * /, comparisons, & | ^), none decides its class itself.
 struct BinaryAlgebra {

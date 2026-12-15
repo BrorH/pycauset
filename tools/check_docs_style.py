@@ -21,7 +21,7 @@ MATMUL = re.compile(r"\w\s@\s\w")
 DASH = re.compile("[–—]")
 # `pc.name` or `pycauset.name` in backticks, not already the text of a link
 # Our working notes: who decided what and when, the review records, release codenames.
-INTERNAL = re.compile(r"\b(maintainer|VERIFY \d+|VERIFY\.md|review/|R1\.md|R2\.md|NEXT\.md|LOG\.md|"
+INTERNAL = re.compile(r"\b(maintainer|VERIFY \d+|VERIFY\.md|documentation/dev/|R1\.md|R2\.md|NEXT\.md|LOG\.md|"
                       r"[Ss]ession \d+|Release 1|R1|R2)\b")
 # On the developer pages (internals, project) pointers to design files are fine; names, dates
 # of decisions and record numbers are not.
@@ -32,14 +32,18 @@ UNLINKED = re.compile(r"(?<!\[)`(?:pc|pycauset)\.[A-Za-z_][\w.]*(?:\([^`]*\))?`(
 def pages(args: list[str]) -> list[pathlib.Path]:
     if args:
         return [pathlib.Path(a).resolve() for a in args]
-    return [ROOT / "README.md", *sorted((ROOT / "documentation").rglob("*.md"))]
+    # documentation/dev/ holds the working records (plans, the bug log, design records): not on
+    # the site, and they name decisions and record numbers by design.
+    dev = ROOT / "documentation" / "dev"
+    return [ROOT / "README.md",
+            *sorted(p for p in (ROOT / "documentation").rglob("*.md") if dev not in p.parents)]
 
 
 def check(page: pathlib.Path) -> list[str]:
     found = []
     in_code = False
     rel = page.relative_to(ROOT).as_posix()
-    user_page = not rel.startswith(("documentation/internals/", "documentation/project/", "documentation/dev/"))
+    user_page = not rel.startswith(("documentation/internals/", "documentation/project/"))
     protocol = rel.endswith("Documentation Protocol.md")  # (it names the patterns it rules out)
     for n, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1):
         if line.lstrip().startswith("```"):

@@ -1,4 +1,4 @@
-"""Derived-value cache (review/features/DERIVED_CACHE.md, D.1-D.2): whole-matrix scalar
+"""Derived-value cache (documentation/dev/design/DERIVED_CACHE.md, D.1-D.2): whole-matrix scalar
 results are kept on the storage and dropped by any write. A cached answer must always equal
 what NumPy gives for the data as it is now."""
 from __future__ import annotations

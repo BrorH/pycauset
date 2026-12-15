@@ -6,8 +6,8 @@ what happens under a call.
 ## Start here
 
 1. `CLAUDE.md` (repository root): the short version and the rules that are easy to break;
-   `review/R1.md` (what Release 1 is and its work queue: it governs), `review/NEXT.md` (the
-   current state) and `review/README.md` for the rest of the review workspace.
+   `documentation/dev/R2.md` (the plan for Release 2: it governs) and `documentation/dev/README.md`
+   for the rest of the developer records (bug log, design records, the operation atlas).
 2. **[[internals/Architecture|Architecture]]**: the map of the moving parts and how a call
    travels through them.
 3. **[[internals/Codebase Structure|Codebase Structure]]**: what lives where.

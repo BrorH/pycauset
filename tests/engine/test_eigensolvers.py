@@ -137,7 +137,7 @@ def test_arnoldi_clustered_spectrum_is_accurate(rng):
 
 # ------------------------------------------------------------------ block Krylov-Schur
 # Symmetric and antisymmetric input take the block Krylov-Schur solver (CpuIterative.cpp,
-# review/features/BLOCK_EIGENSOLVER.md): 8 vectors a pass for a lazy closure k (C +- C^T) from
+# documentation/dev/design/BLOCK_EIGENSOLVER.md): 8 vectors a pass for a lazy closure k (C +- C^T) from
 # 32,768 rows (one pass over the bits), one at a time elsewhere; every returned value is checked
 # by a fresh product.
 _BLOCK_N = 33_000  # the closure's row pass (and so its block product) starts at 32,768 rows

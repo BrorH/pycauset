@@ -26,7 +26,7 @@ namespace pycauset {
 using namespace cpu_detail;
 
 // ---- Block Krylov-Schur for symmetric and antisymmetric real operators -------------------------
-// (review/features/BLOCK_EIGENSOLVER.md). A basis V (n x c, orthonormal) and W = A V, both from
+// (documentation/dev/design/BLOCK_EIGENSOLVER.md). A basis V (n x c, orthonormal) and W = A V, both from
 // real products: the projection H = V^T W, made exactly symmetric or antisymmetric, gives the Ritz
 // values; a Ritz vector x = V y has the residual W y - theta V y, computed from W, not from a
 // recurrence. A restart keeps the leading Ritz directions (V Y, W Y: no product); the next block

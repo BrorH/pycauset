@@ -3,7 +3,7 @@
 **Experimental**: block matrices are not polished, and the Matrix Guide says so to users. Known
 gaps: element assignment, `sum`, `max`, `copy`, `astype`, comparisons and `len` are missing, and
 `eigh`, `det`, `inv`, `trace`, `norm`, `qr`, `lu`, `cholesky`, `pinv`, `cond` and `materialize`
-refuse a block matrix with a clear error (`svd` works). The list is kept in review/VERIFY.md.
+refuse a block matrix with a clear error (`svd` works). The list is kept in documentation/dev/VERIFY.md.
 
 Block matrices provide a **storage-first** way to represent a large matrix as a 2D grid of smaller matrices (“blocks”), potentially with heterogeneous dtypes.
 
@@ -82,7 +82,7 @@ Staleness (snapshot-at-creation, R1):
   nested grids and cut tiles, a thunk operand's own pins); evaluation and cache hits check them
   and **raise** `pycauset.StaleThunkError` on a mismatch ("recompute the operation"; no
   auto-recompute). Its cache is the one result cache outside the derived-value cache
-  (review/features/DERIVED_CACHE.md).
+  (documentation/dev/design/DERIVED_CACHE.md).
 - `BlockMatrix` increments its own `version` on `set_block`, invalidating cached/thunked blocks owned by the container.
 - Engine leaves are pinned by their storage version, so writing a leaf (`A[0, 0] = 1`) makes
   every thunk that read it stale; nothing has to be bumped by hand. A duck-typed leaf takes part

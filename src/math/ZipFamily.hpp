@@ -1,5 +1,5 @@
 #pragma once
-// The zip family (review/features/OPERATOR_LAYER.md §3.4): out = f(a, b) element by element, the
+// The zip family (documentation/dev/design/OPERATOR_LAYER.md §3.4): out = f(a, b) element by element, the
 // operands broadcast to the result's shape (NumPy's rule: a dimension of 1 repeats). One loop for
 // every binary element-wise operation; the operation is the functor `f`, a template argument of
 // that loop only. The caller resolves the result's dtype and class (one promotion table, one
