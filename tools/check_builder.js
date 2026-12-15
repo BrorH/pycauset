@@ -97,8 +97,27 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
     // A point is added by a double-click (a double-tap) on the background.
     const add = async ([x, y]) => { if (phone) { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } else await page.mouse.dblclick(x, y); };
-    // A click in the panels (below the drawing on a phone), then back to the top.
-    const click = async (sel) => { await page.click(sel); await page.evaluate(() => window.scrollTo(0, 0)); };
+    // On a phone the panels live in sheets under the drawing: a step on one of their parts opens
+    // its sheet first and shuts it after (unless the step itself moved to another), so the
+    // drawing is back at its size for the next tap.
+    if (phone) {
+      const openSheet = () => page.evaluate(() => { const m = document.querySelector('main'); return m.classList.contains('sheet-open') ? m.dataset.sheet : null; });
+      const inSheet = async (sel, fn) => {
+        const s = await page.evaluate((q) => { const e = document.querySelector(q), p = e && e.closest('#sheetin > *');
+          return p ? { build: 'build', viewbox: 'view', results: 'results' }[p.id] || null : null; }, sel);
+        const was = s && await openSheet();
+        if (!s || was === s) return fn();
+        await page.evaluate((n) => window.__builder.sheet(n), s); await page.waitForTimeout(320);
+        const r = await fn();
+        if (await openSheet() === s) { await page.evaluate((n) => window.__builder.sheet(n), was); await page.waitForTimeout(320); }
+        return r;
+      };
+      for (const m of ['click', 'fill', 'isVisible', 'isChecked', 'textContent', 'getAttribute']) {
+        const f = page[m].bind(page);
+        page[m] = (sel, ...rest) => inSheet(sel, () => f(sel, ...rest));
+      }
+    }
+    const click = (sel) => page.click(sel);
     // Raw touches (Playwright's touchscreen only taps).
     const cdp = phone ? await ctx.newCDPSession(page) : null;
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -275,18 +294,28 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
         await relate(low, pts[0]);
       a = await analysis();
       check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
-      check(await page.isVisible('#labelnote'), `${name}: the note on natural labelling`);
+      check(await page.isVisible('#renumber'), `${name}: Force natural labelling, offered`);
       await roundTrip('kept labels');
       check((await page.textContent('#code')).startsWith('[[0, 1, 1, 1, 0],'), `${name}: matrix in kept labels`);
       await click('#renumber');
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
-      check(await page.isDisabled('#renumber') && await page.textContent('#natstate') === 'The labelling is natural', `${name}: natural, nothing to renumber`);
+      check(!(await page.$('#renumber')) && (await page.textContent('#stats')).includes('Natural labelling✓'), `${name}: natural, nothing to force`);
       // An empty set: the right side is one line.
       await page.evaluate(() => { document.getElementById('clear').click(); });
       check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
-      // Its button opens the tour: six steps, each lighting one part of the page.
-      await click('#tourbtn');
+      // Three single clicks on the empty drawing: the hint at its foot, and the ? wiggles.
+      for (let k = 0; k < 3; k++) { await tap(at(0.5, 0.5)); await page.waitForTimeout(450); }
+      check(await page.evaluate(() => document.getElementById('nudge').classList.contains('show') && document.getElementById('helpbtn').classList.contains('wiggle'))
+            && (await analysis()).n === 0, `${name}: the empty-drawing hint`);
+      // Its button opens the tour: six steps, each lighting one part of the page (folded bars come back for it).
+      if (!phone) {
+        for (const q of ['#fold-build', '#fold-results', '#fold-view']) await page.click(q);
+        await page.waitForTimeout(400);  // they slide out
+        check(!(await page.isVisible('#build')) && !(await page.isVisible('#results')) && !(await page.isVisible('#viewbar')), `${name}: the bars fold`);
+      }
+      if (phone) await click('#tourbtn'); else { await click('#helpbtn'); await click('#helptour'); }  // the folded right bar hides #tourbtn
+      check(await page.isVisible('#build') && await page.isVisible('#emptyhint') && await page.isVisible('#viewbar'), `${name}: the tour unfolds the bars`);
       const lit = [];
       for (let k = 0; k < 6; k++) { lit.push(await page.evaluate(() => document.querySelectorAll('.tourspot').length)); await page.click('#tournext'); }
       check(JSON.stringify(lit) === '[1,1,1,1,1,1]' && !(await page.isVisible('#tour')) && !(await page.evaluate(() => document.querySelector('.tourspot'))),
@@ -320,10 +349,24 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
       await page.evaluate(() => window.__builder.state.points[0].x = 0.9);  // outside: drawn red
       await page.evaluate(() => window.__builder.setOption('labels', true));
-      await click('#m-rel'); await click('#m-cone');
+      await click('#o-grid'); await click('#o-grid');  // drawn again
       check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
-      await page.click('#undo'); await page.click('#undo'); await page.click('#undo');
+      // The switch never changes a set's order: back to Spacetime, an order its light cones do not give starts empty.
+      await click('#m-rel'); await click('#m-cone');  // asks first: Cancel keeps all
+      await page.waitForTimeout(350);  // it opens
+      check(await page.isVisible('#modewarn') && (await analysis()).n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'rel', `${name}: the switch asks first`);
+      await click('#modekeep');
+      await page.waitForTimeout(350);  // it folds away
+      check(!(await page.isVisible('#modewarn')) && (await analysis()).n === 45, `${name}: Cancel keeps the set`);
+      await click('#m-cone'); await click('#modeclear');
+      check((await analysis()).n === 0 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: the switch keeps the order`);
+      await page.click('#undo');
+      check((await analysis()).n === 45, `${name}: Undo brings the set back`);
+      await page.click('#undo'); await page.click('#undo');
       await page.evaluate(() => window.__builder.preset('sprinkle'));
+      await click('#m-rel'); await click('#m-cone');  // there and back: the order is the light cones', so the set stays
+      a = await analysis();
+      check(a.n === 30 && a.relations === 197, `${name}: a sprinkle survives the switch ${JSON.stringify(a)}`);
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
@@ -337,10 +380,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // Two longest chains (a diamond): both drawn, each in its own colour, and counted.
       await page.fill('#importbox', '[[0,1,1,1],[0,0,0,1],[0,0,0,1],[0,0,0,0]]');
       await click('#import');
+      check(!(await page.isChecked('#o-chain')), `${name}: the longest chain is not highlighted by default`);
+      await click('#o-chain');
       const chains = await page.evaluate(() => ({ count: window.__builder.analysis.chainCount, drawn: window.__builder.analysis.chains.length,
         label: document.getElementById('chainlabel').textContent,
         colours: new Set([...document.querySelectorAll('#canvas line[stroke-width="1.8"], #canvas line[stroke-width="2.2"]')].map((l) => l.getAttribute('stroke'))).size }));
       check(chains.count === 2 && chains.drawn === 2 && chains.label === 'Longest chains' && chains.colours === 2, `${name}: longest chains ${JSON.stringify(chains)}`);
+      await click('#o-chain');
       await page.fill('#importbox', '[(0, 1), (1, 2), (0, 3)]');
       await click('#import');
       a = await analysis();

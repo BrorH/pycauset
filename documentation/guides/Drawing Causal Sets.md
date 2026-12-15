@@ -32,10 +32,14 @@ With a mouse:
 
 On a phone: double-tap to add, drag to move, double-tap and drag from a point to relate it,
 double-tap or hold a point or a relation to delete it, tap a point and then another for their
-interval, and pinch to zoom. The **?** on the
+interval, and pinch to zoom. The drawing fills the screen; the tab bar at its foot (a rail at
+the side when the phone is turned) opens *Create*, *View* or *Results* as a sheet under it,
+which shrinks the drawing rather than covering it, and a tap on the same tab or a swipe down
+shuts it. The counts sit in a chip on the drawing. The **?** on the
 drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
-and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
-set in the browser.
+and the bin clears the drawing (which can be undone). On a wider screen the tabs on the drawing's
+left, right and bottom edges fold the bars there away. Away from Python, the page keeps the last set in the
+browser.
 
 ## Spacetime: none, or one whose light cones give the order
 
@@ -52,8 +56,13 @@ The switch at the top left says where the order comes from.
   ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]], "Sets of stored points") whose
   order the engine computes.
 
-Going from a spacetime back to no spacetime brings back the relations drawn before; with none drawn,
-the light cones' links become the drawn relations.
+The switch never changes a set's order. Going from a spacetime back to no spacetime brings back the
+relations drawn before; with none drawn, the light cones' links become the drawn relations. Going to
+a spacetime keeps the set only if every point is inside it and the light cones give exactly its
+relations; otherwise the page asks first (*Start empty* or *Cancel*), and the spacetime starts
+empty; Undo brings the set back. A loaded set (a file
+or a share URL) opens in the mode it was saved in, whatever the switch showed: a set of points in
+the 2D diamond in Spacetime, anything else with no spacetime.
 
 ## Labels
 
@@ -62,7 +71,7 @@ points first among those free), so moving a point past another relabels them. Wi
 moved* (under *Labels*) each point keeps its label and a new point takes the next one. Switching it on or off never
 changes a label by itself: with it off, the labels follow the natural labelling from the next
 change to the drawing. Kept labels need
-not be natural; the page then says so, and *Make labelling natural* (under the counts) starts again from the natural
+not be natural; the counts then show *Natural labelling* crossed, and *Force natural labelling* under it starts again from the natural
 labelling. A set sent to Python carries kept labels as `c.labels` (in Python, as there,
 indices follow the natural labelling).
 
@@ -73,14 +82,15 @@ The bar under the drawing groups what it shows; a filled toggle is on.
 - *Labels*: show the labels, and *Keep when moved* (see above).
 - *Grid*: show a grid (a square grid, or the null lines of the diamond with light cones), and
   *Snap* points to it.
-- *Highlight*: the longest chains (each in its own colour), the layers (coloured by rank) and
+- *Highlight*: the longest chains (each in its own colour; off at first), the layers (coloured by rank) and
   the light cones of the selected point (with a spacetime).
 - *Relations*: the *Links* only, or *All* relations.
 
 ## Results
 
 On the right: the counts (elements, relations, links, the longest chain, layers, the relation
-fraction and the Myrheim-Meyer dimension, and the past, future or interval of the selection),
+fraction, the Myrheim-Meyer dimension, whether the labelling is natural, and the past, future or
+interval of the selection),
 the causal matrix (hover a cell to name the pair; dark cells are links), and the matrix as
 nested lists. *Copy matrix* copies just those lists, in the labels shown:
 
