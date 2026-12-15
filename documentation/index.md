@@ -41,8 +41,11 @@ PyCauset is built for:
   a causal relation, and since its lower triangle is trivial it is not stored at all: 62.5 GB for
   a million events, where NumPy would need 8 TB of floats. A transpose, negation or scaled copy
   (`C.T`, `-A`, `2 * A`) shares the original's storage instead of writing a new matrix.
-- **Only what you ask for.** A product is computed when it is used, its trace reads only the
-  diagonal, and the largest eigenvalues come from products with vectors, never a dense copy.
+- **Lazy and smart computation.** Underneath is an optimized C++ engine with its own thread pool,
+  calling BLAS and LAPACK (OpenBLAS) for the heavy linear algebra. Work is only done when it is
+  needed: a product is computed when it is used, a scaled matrix stays its original times a
+  number, so `det(2.5 * A)` comes straight from `det(A)`, and results such as a determinant or
+  inverse are kept, so they are not computed again for the same matrix.
 
 ## A first look
 
