@@ -57,7 +57,7 @@ result some questions:
 
 ```pycon
 >>> import pycauset as pc
->>> st = pc.spacetime.MinkowskiDiamond(2)
+>>> st = pc.spacetime.MinkowskiDiamond(2)  # 2 dimensions: one of time, one of space
 >>> c = st.sprinkle(500, seed=1) # also pc.sprinkle(st, 500, seed=1)
 >>> c
 CausalSet(n=500, points in MinkowskiDiamond(2), seed=1)
