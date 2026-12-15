@@ -77,8 +77,9 @@ R convert_in(In v) {
 
 // a op s computed in the dtype `out` (exact: no value bounds, no widening), through the map family
 // (MapFamily.hpp); keep_structure keeps the operand's class where the op preserves it, else the
-// result is dense and stored in its logical orientation.
+// result is dense and stored in its logical orientation. `view_only`: only as a view over a
+// two-valued operand's bits (map::two_valued), null where that rule does not apply.
 std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
-                                      bool keep_structure = true);
+                                      bool keep_structure = true, bool view_only = false);
 
 }  // namespace pycauset::detail

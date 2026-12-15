@@ -23,6 +23,7 @@
 #include <type_traits>
 
 #include "Pattern.hpp"
+#include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "Values.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -294,6 +295,68 @@ std::unique_ptr<MatrixBase> unary(const MatrixBase& a, pattern::Algebra alg, Dat
     if (a.is_transposed() && (a.get_structure() == Structure::DENSE || a.get_structure() == Structure::TRIANGULAR))
         return unary_as_read(*a.transpose(), alg, compute, result, f, trace)->transpose();
     return unary_as_read(a, alg, compute, result, f, trace);
+}
+
+// The two-valued rule (OPERATOR_LAYER.md 3.2): an operand whose every value is one of two picked by
+// a causal bit (the bits themselves, a cast view k * C, a closure C +- C^T) maps to two values, so
+// f(a) is a view over the same bits with f's values, O(1), where the result's cell type has a view
+// class and the view is the eager result's class:
+//   a triangle of bits: where f keeps structural zeros (alg.zero); a shifted diagonal maps too;
+//   a closure C + C^T: always (its lower half holds the same two values);
+//   a closure C - C^T: where f takes each mirrored value to the mirror and the diagonal's 0 to 0
+//   (x * inf has nan there: no antisymmetry, the eager result is dense).
+// Null: not this case (the caller maps the values the usual way).
+template <typename C, typename Out, typename F>
+std::unique_ptr<MatrixBase> two_valued_as(const MatrixBase& a, const pattern::Algebra& alg, const F& f) {
+    if constexpr (!is_bit_closure_cell_v<Out> || !requires(C x) { static_cast<Out>(f(x)); }) {
+        return nullptr;
+    } else {
+        const auto tv = values::two_values_of<C>(a);
+        if (!tv) return nullptr;
+        const auto g = [&](C x) { return static_cast<Out>(f(x)); };
+        const Out one = g(tv->v1), zero = g(tv->v0);
+        if (tv->closure_sign != 0) {
+            if (tv->closure_sign < 0) {
+                const auto mirror = [](Out v) { return SymmetricMatrix<Out>::template mirror_as<Structure::ANTISYMMETRIC>(v); };
+                if (!(g(tv->l1) == mirror(one)) || !(g(tv->l0) == mirror(zero)) || !(g(C(0)) == Out(0))) return nullptr;
+            }
+            return std::make_unique<BitClosure<Out>>(a.rows(), a.shared_mapper(), tv->closure_sign, one, zero);
+        }
+        if constexpr (!is_bit_scaled_cell_v<Out>) {
+            return nullptr;
+        } else {
+            if (!alg.zero) return nullptr;
+            std::optional<Out> shift;
+            if (tv->diag) shift = g(*tv->diag);
+            auto view = std::make_unique<BitScaledMatrix<Out>>(a.rows(), a.shared_mapper(), tv->bits_diagonal, one, zero, shift);
+            view->set_transposed(a.is_transposed());  // f(A^T) = f(A)^T
+            return view;
+        }
+    }
+}
+template <typename C, typename F, typename... Outs>
+std::unique_ptr<MatrixBase> two_valued_outs(const MatrixBase& a, const pattern::Algebra& alg, DataType result, const F& f,
+                                            std::tuple<Outs...>*) {
+    std::unique_ptr<MatrixBase> r;
+    (void)((result == MatrixTraits<Outs>::data_type ? (r = two_valued_as<C, Outs>(a, alg, f), true) : false) || ...);
+    return r;
+}
+template <typename F>
+std::unique_ptr<MatrixBase> two_valued(const MatrixBase& a, const pattern::Algebra& alg, DataType compute, DataType result,
+                                       const F& f, const char* trace) {
+    if (a.is_subview() || a.rows() != a.cols()) return nullptr;
+    if (!is_complex_dtype(a.get_data_type()) && a.get_scalar().imag() != 0.0) return nullptr;  // (no real values)
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(compute, [&](auto ct) {
+        using C = typename decltype(ct)::type;
+        if constexpr (values::is_compute_v<C>) {
+            if constexpr (F::template accepts<C>)
+                out = two_valued_outs<C>(a, alg, result, f,
+                                         static_cast<std::tuple<int8_t, int16_t, int32_t, double, std::complex<double>>*>(nullptr));
+        }
+    });
+    if (out) debug_trace::set_last(trace);
+    return out;
 }
 
 }  // namespace pycauset::map
