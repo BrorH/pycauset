@@ -244,7 +244,7 @@ namespace {
     template <typename T>
     bool attempt_direct_path(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense) {
         // Only supported for Float/Double where we have BLAS
-        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
+        if constexpr (rules::Rules<T>::is_real) {
             // BLAS on the operands' storage, mapped or not (out of core the OS pages). No
             // pinning (VirtualLock): it costs ~1-2 ms per call at n = 1024 for nothing on CPU.
             {
@@ -896,7 +896,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     // Only the set bits' rows are added. A dense bool matrix has no structural zeros: False * inf
     // and False * nan are nan (NumPy), so C(i, j) is nan where A(i, kk) is False against a
     // non-finite B(kk, j). A column scan of A per non-finite element of B.
-    if constexpr (std::is_floating_point_v<T>) {
+    if constexpr (rules::Rules<T>::is_float) {
         std::vector<std::pair<uint64_t, uint64_t>> bad;  // (kk, j)
         for (uint64_t kk = 0; kk < k; ++kk)
             for (uint64_t j = 0; j < n; ++j)
