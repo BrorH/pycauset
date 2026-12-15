@@ -60,7 +60,7 @@ causality. Here 1000 events go into a four-dimensional Minkowski diamond:
 ```pycon
 >>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> c
-CausalSet(n=1000, points in MinkowskiDiamond(4), seed=1)
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 The same seed gives the same set. [Sprinkling into Minkowski space](Causal%20Sets.md#sprinkling-into-minkowski-space)

@@ -60,7 +60,7 @@ result some questions:
 >>> st = pc.spacetime.MinkowskiDiamond(2)  # 2 dimensions: one of time, one of space
 >>> c = st.sprinkle(500, seed=1) # also pc.sprinkle(st, 500, seed=1)
 >>> c
-CausalSet(n=500, points in MinkowskiDiamond(2), seed=1)
+<CausalSet n=500 points in MinkowskiDiamond(dimension=2) seed=1>
 >>> C = c.C                      # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                      # related pairs
 64054
