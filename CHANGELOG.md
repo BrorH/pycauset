@@ -5,8 +5,10 @@ All notable changes to PyCauset are documented in this file. The project follows
 
 ## [Unreleased]
 
-Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 were tagged on
-2026-09-03 without release notes; the changes since 0.6.1 are listed here together.
+## [0.8.0] - Release 1
+
+Release 1. Versions 0.7.0 and 0.7.1 were tagged on 2026-09-03 without release notes and never
+reached PyPI; the changes since 0.6.1 are listed here together.
 
 Pre-alpha: these changes are breaking and come without compatibility shims.
 

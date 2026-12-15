@@ -42,7 +42,7 @@ in NumPy. What differs is scale:
 - **Larger than memory.** On a desktop with 32 GB of RAM, a causal set of a million events
   (its causal matrix a 62.5 GB file) was built in about 3 minutes, and the 10 largest
   eigenvalues of a million by million matrix made from it found in about 6
-  ([benchmarks](BENCHMARKS.md)).
+  ([benchmarks](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md)).
 - **Only what you ask for.** `A.dot(B)` is computed when first used, and its trace reads only
   the diagonal; the largest eigenvalues need no dense copy of the matrix.
 
@@ -67,13 +67,13 @@ clone (a C++20 compiler and CMake; see the
 
 The documentation is at [brorh.github.io/pycauset](https://brorh.github.io/pycauset/); start
 with the [Quickstart](https://brorh.github.io/pycauset/guides/Quickstart/). Measurements against NumPy
-and SciPy are in [BENCHMARKS.md](BENCHMARKS.md).
+and SciPy are in [BENCHMARKS.md](https://github.com/BrorH/pycauset/blob/main/BENCHMARKS.md).
 
 ## Status
 
 Pre-alpha: versions are not backwards compatible. Planned work is in the
 [Roadmap](https://brorh.github.io/pycauset/project/Roadmap/); what changed in each version is
-in [CHANGELOG.md](CHANGELOG.md).
+in [CHANGELOG.md](https://github.com/BrorH/pycauset/blob/main/CHANGELOG.md).
 
 ## License
 
