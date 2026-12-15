@@ -779,12 +779,12 @@ class CausalSet:
 
     # --- plots (pycauset.vis; lightweight, lazy Plotly import) ---
 
-    def draw(self, *, open_browser: bool = True):
-        """Open this set in the causal set builder (`pc.draw(c)`); returns the set sent back
+    def build(self, *, open_browser: bool = True):
+        """Open this set in the causal set builder (`pc.build(c)`); returns the set sent back
         from the page (a new set), or None when cancelled."""
-        from ._internal.api.draw import draw
+        from ._internal.api.build import build
 
-        return draw(self, open_browser=open_browser)
+        return build(self, open_browser=open_browser)
 
     def plot_embedding(self, **kwargs):
         """Scatter plot of the elements at their coordinates. Returns a Plotly Figure."""

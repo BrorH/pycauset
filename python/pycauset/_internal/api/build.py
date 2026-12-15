@@ -1,4 +1,4 @@
-"""pc.draw: the causal set builder (a page in the browser) from Python, and its set back.
+"""pc.build: the causal set builder (a page in the browser) from Python, and its set back.
 
 The page is `pycauset/_web/builder.html`, the same file the documentation site serves. Here a
 small HTTP server on 127.0.0.1 (a free port, a daemon thread) serves it with a session: a token,
@@ -32,9 +32,9 @@ def _initial(c) -> dict | None:
     from ...causet import CausalSet
 
     if not isinstance(c, CausalSet):
-        raise TypeError(f"draw: a CausalSet (or nothing, to start empty), not {type(c).__name__}")
+        raise TypeError(f"build: a CausalSet (or nothing, to start empty), not {type(c).__name__}")
     if c.n > MAX_ELEMENTS:
-        raise ValueError(f"draw: the builder is for small sets (at most {MAX_ELEMENTS} elements); this one has {c.n}")
+        raise ValueError(f"build: the builder is for small sets (at most {MAX_ELEMENTS} elements); this one has {c.n}")
     import pycauset as pc
 
     matrix = pc.to_numpy(c.C).astype(np.int8).tolist()
@@ -45,7 +45,7 @@ def _initial(c) -> dict | None:
     return {"matrix": matrix, "points": points, "labels": labels}
 
 
-def _build(payload: dict):
+def _set_of(payload: dict):
     """The CausalSet the page sent: points in the 2D diamond (light-cone mode), or a causal
     matrix in natural labelling (drawn relations), checked as an order; with the page's labels
     when they were kept ("labels": the label of each element, in that order)."""
@@ -68,7 +68,7 @@ def _build(payload: dict):
         pts = np.ascontiguousarray(pts[order])
         c = CausalSet._from_points(st, native._EmbeddedPoints(st._native_spacetime(), pts), None)
         if labels is not None:
-            kept = _labels_array(labels, len(pts), "draw")[order]
+            kept = _labels_array(labels, len(pts), "build")[order]
             kept.flags.writeable = False
             c._labels = kept
         return c
@@ -88,7 +88,7 @@ class _Session:
         session = {"token": self.token, "submit": "/submit", "initial": _initial(c)}
         page = _PAGE.read_text(encoding="utf-8")
         if _MARKER not in page:
-            raise RuntimeError(f"draw: {_PAGE} has no session marker")
+            raise RuntimeError(f"build: {_PAGE} has no session marker")
         script = "window.PYCAUSET_SESSION = " + json.dumps(session).replace("</", "<\\/") + ";"
         self.page = page.replace(_MARKER, script, 1).encode("utf-8")
         self.done = threading.Event()
@@ -136,7 +136,7 @@ class _Session:
                     session_ref.done.set()
                     return self._reply(200, b"cancelled")
                 try:
-                    session_ref.result = _build(payload)
+                    session_ref.result = _set_of(payload)
                 except Exception as e:  # noqa: BLE001 (the page shows the reason; the session stays open)
                     return self._reply(400, str(e).encode("utf-8"))
                 session_ref.done.set()
@@ -145,7 +145,7 @@ class _Session:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
-        self.thread = threading.Thread(target=self.server.serve_forever, name="pycauset-draw", daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, name="pycauset-build", daemon=True)
         self.thread.start()
 
     def wait(self):
@@ -171,7 +171,7 @@ def _in_notebook() -> bool:
     return shell is not None and type(shell).__name__ == "ZMQInteractiveShell"
 
 
-def draw(c: Any = None, *, open_browser: bool = True) -> Any:
+def build(c: Any = None, *, open_browser: bool = True) -> Any:
     """Draw a small causal set in the browser, and get it back as a `CausalSet`.
 
     Opens the causal set builder: a page where you place points and draw relations (or let the
@@ -211,8 +211,8 @@ def draw(c: Any = None, *, open_browser: bool = True) -> Any:
     --------
     import pycauset as pc
 
-    # c = pc.draw()                       # draw from scratch
-    # c = pc.draw(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))   # start from a sprinkle
+    # c = pc.build()                       # draw from scratch
+    # c = pc.build(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))   # start from a sprinkle
 
     See Also
     --------
@@ -221,7 +221,7 @@ def draw(c: Any = None, *, open_browser: bool = True) -> Any:
     [[guides/Causal Sets.md|Causal Sets]]
     """
     if not isinstance(open_browser, bool):
-        raise TypeError(f"draw: open_browser must be a bool, not {type(open_browser).__name__}")
+        raise TypeError(f"build: open_browser must be a bool, not {type(open_browser).__name__}")
     session = _Session(c)
     if open_browser and _in_notebook():
         from IPython.display import IFrame, display

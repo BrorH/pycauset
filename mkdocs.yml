@@ -195,7 +195,7 @@ nav:
       - docs/functions/pycauset.causal_matrix.md
       - docs/functions/pycauset.causet.md
       - docs/functions/pycauset.natural_labelling.md
-      - docs/functions/pycauset.draw.md
+      - docs/functions/pycauset.build.md
       - docs/functions/pycauset.pauli_jordan.md
       - docs/functions/pycauset.cholesky.md
       - docs/functions/pycauset.clear_io_traces.md

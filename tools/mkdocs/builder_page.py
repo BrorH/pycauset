@@ -1,6 +1,6 @@
 """MkDocs hook: the causal set builder on the documentation site.
 
-The page is one file, python/pycauset/_web/builder.html, which pc.draw serves from Python; the
+The page is one file, python/pycauset/_web/builder.html, which pc.build serves from Python; the
 site serves the same file at builder/ (without a Python session: no "Send to Python").
 """
 from __future__ import annotations

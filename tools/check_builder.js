@@ -1,6 +1,6 @@
 // The causal set builder (python/pycauset/_web/builder.html) in a headless browser, on a desktop
 // and a phone: draws a set by clicks / taps and drags, checks the page's analysis, and with a
-// pc.draw session sends the set back. Run by tests/engine/test_draw.py where Node and Playwright
+// pc.build session sends the set back. Run by tests/engine/test_build.py where Node and Playwright
 // are installed:  node tools/check_builder.js [url] [--send] [--shots dir]
 const { chromium, devices } = require('playwright');
 const path = require('path');
@@ -10,7 +10,7 @@ const send = args.includes('--send');
 const shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
 const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : null;  // --send: download the .pycauset files here
 // --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
-// labels}) into dir (tests/engine/test_draw.py compares them with the engine's), and stop.
+// labels}) into dir (tests/engine/test_build.py compares them with the engine's), and stop.
 const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
 const url = args.find((a) => /^(https?|file):/.test(a)) ||
   'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
@@ -48,6 +48,22 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       return { n: A.n, relations: A.relations, links: A.links.length, chain: A.chain.length, natural: A.natural,
                C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name };
     });
+    // A share link opens the same set (same order, labels and mode) on a fresh page.
+    const roundTrip = async (what) => {
+      const link = await page.evaluate(() => window.__builder.shareLink());
+      const fresh = await browser.newContext();  // no stored set or options
+      const other = await fresh.newPage();
+      await other.goto(url + link.slice(link.indexOf('#')));
+      await other.waitForFunction(() => !location.hash);
+      await other.waitForTimeout(100);
+      const there = await other.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
+        C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name.join(), keep: window.__builder.options.keep }; });
+      const here = await page.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
+        C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name.join(), keep: window.__builder.options.keep }; });
+      check(JSON.stringify(there) === JSON.stringify(here) && link.startsWith('https://brorh.github.io/pycauset/builder/#set='),
+            `${name}: share link of ${what}: ${JSON.stringify([here, there, link.length])}`);
+      await fresh.close();
+    };
     const box = await page.locator('#canvas').boundingBox();
     const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
     const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
@@ -99,6 +115,15 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     check((await analysis()).relations === 3, `${name}: undo`);
     await page.click('#redo');
     check((await analysis()).relations === 4, `${name}: redo`);
+    await roundTrip('the drawn set');
+    // A link whose relations have a cycle is refused.
+    const refused = await page.evaluate(async () => {
+      const z = new Uint8Array(await new Response(new Blob([JSON.stringify({ v: 1, m: 'rel', q: 1e6, p: [0, 0, 0, 1], e: [0, 1, 1, 0] })]).stream()
+        .pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+      const t = btoa(String.fromCharCode(...z)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      try { await window.__builder.openShared(t); return 'opened'; } catch (e) { return e.message; }
+    });
+    check(refused === 'its relations have a cycle' && (await analysis()).n === 4, `${name}: a cyclic link ${refused}`);
     // The interval: a point, then Shift+click (on a phone, a tap) a second; 1 lies between 0 and 2.
     await tap(pts[0]);
     await page.waitForTimeout(450);
@@ -163,6 +188,16 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     view = await getView();
     check(view.zoom === 1 && view.panX === 0 && view.panY === 0, `${name}: reset zoom`);
     check(p0.x === (await page.evaluate(() => window.__builder.state.points[0])).x, `${name}: zooming moved no point`);
+    // The magnifiers zoom in and out about the middle; out stops at the smallest zoom.
+    await click('#zoomin'); await click('#zoomin');
+    view = await getView();
+    check(Math.abs(view.zoom - 1.5625) < 1e-9 && await page.isVisible('#fit'), `${name}: zoom in ${JSON.stringify(view)}`);
+    await click('#zoomout');
+    check(Math.abs((await getView()).zoom - 1.25) < 1e-9, `${name}: zoom out`);
+    for (let k = 0; k < 10 && !(await page.isDisabled('#zoomout')); k++) await click('#zoomout');
+    check((await getView()).zoom === 0.25 && await page.isDisabled('#zoomout') && !(await page.isDisabled('#zoomin')), `${name}: zoom out stops at 0.25`);
+    if (!phone) { await page.keyboard.press('0'); await page.keyboard.press('+'); check((await getView()).zoom === 1.25, `${name}: + zooms in`); }
+    await click('#fit');
 
     if (send) {
       // Keep the labels and move point 3 (label 2) to the top: it keeps label 2.
@@ -210,6 +245,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       a = await analysis();
       check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
       check(await page.isVisible('#labelnote'), `${name}: the note on natural labelling`);
+      await roundTrip('kept labels');
       check((await page.textContent('#code')).startsWith('[[0, 1, 1, 1, 0],'), `${name}: matrix in kept labels`);
       await click('#renumber');
       a = await analysis();
@@ -229,6 +265,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
       a = await analysis();
       check(a.n === 30 && a.relations === 197 && a.links === 58 && a.chain === 7, `${name}: sprinkle ${JSON.stringify(a)}`);
+      await roundTrip('the sprinkle');
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
@@ -267,9 +304,11 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.goto(url);
     await page.waitForTimeout(200);
     await page.evaluate(() => window.__builder.loadMatrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]]));
+    // The save buttons sit under the counts, with no note in the preview.
     const shown = await page.evaluate(() => [getComputedStyle(document.getElementById('saves')).display,
-                                             getComputedStyle(document.getElementById('zipnote')).display]);
-    check(shown[0] !== 'none' && shown[1] !== 'none', `viewer: save buttons and zip note ${shown}`);
+                                             getComputedStyle(document.getElementById('savenote')).display,
+                                             document.getElementById('saves').parentElement.querySelector('h2').textContent]);
+    check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'This set', `viewer: save buttons ${shown}`);
     await page.click('#save-matrix');
     await page.click('#save-set');
     await page.waitForTimeout(100);
