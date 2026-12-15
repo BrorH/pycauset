@@ -76,9 +76,9 @@
   textarea { width: 100%; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--paper);
              border: 1px solid var(--rule); border-radius: 3px; padding: 6px 7px; resize: vertical; }
   #importbox { height: 142px; }
-  label.lead { display: block; font-size: 12px; color: var(--soft); margin-bottom: 5px; }
-  .loadline { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-height: 16px; margin-top: 3px; font-size: 12px; }
-  #posethelp { color: var(--soft); white-space: nowrap; margin-left: auto; }
+  .lead { font-size: 12px; color: var(--soft); margin-bottom: 5px; }
+  .loadline { min-height: 16px; margin-top: 3px; }
+  #posethelp { color: var(--soft); white-space: nowrap; }
   #posethelp:hover { color: var(--ink); }
   .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
   .quiet { color: var(--faint); font-size: 12px; }
@@ -174,9 +174,9 @@
     </section>
     <section>
       <h2>Create</h2>
-      <label for="importbox" class="lead">Write the relations or a causal matrix: either works.</label>
+      <div class="lead"><label for="importbox">Type a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
-      <div class="loadline"><span class="quiet" id="importkind"></span><a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets/#writing-the-relations-as-text" target="_blank" rel="noopener">How to write posets</a></div>
+      <div class="quiet loadline" id="importkind"></div>
       <div class="row"><button id="import">Create</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
     </section>
   </aside>
