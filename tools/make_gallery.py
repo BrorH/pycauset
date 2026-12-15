@@ -53,7 +53,7 @@ def main() -> None:
 
     # Causal Sets from a Poset.md: a poset string's Hasse diagram, elements named.
     p = pc.causet("a < b < d < f, a < c < d, c < e < f")
-    fig = pc.plot_hasse(p, title="Hasse diagram of a poset string", marker_size=16, line_width=2)
+    fig = pc.plot_hasse(p, title="Hasse diagram from a poset string", marker_size=16, line_width=2)
     fig.update_traces(selector=dict(mode="markers"), mode="markers+text", text=p.labels.tolist(),
                       textposition="middle right", textfont=dict(size=18))
     fig.update_layout(width=640, height=560)

@@ -33,9 +33,7 @@ fig.update_traces(selector=dict(mode="markers"), mode="markers+text", text=p.lab
 fig.show()
 ```
 
-![The Hasse diagram of a < b < d < f, a < c < d, c < e < f](../docs/assets/gallery/poset_hasse.png)
-
-[[guides/Visualization|Visualization]] has the other plots.
+![The Hasse diagram of a < b < d < f, a < c < d, c < e < f](../docs/assets/gallery/poset_hasse.png){ width="360" }
 
 ## The rules
 
