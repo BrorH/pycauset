@@ -1186,7 +1186,7 @@
   window.addEventListener("resize", render);
   // The drawing follows its own size too, as a bar slides open or shut: once per frame.
   let sized = 0;
-  if (window.ResizeObserver) new ResizeObserver(() => { if (!sized) sized = requestAnimationFrame(() => { sized = 0; render(); }); }).observe($("draw"));
+  if (window.ResizeObserver) new ResizeObserver(() => { if (!sized) sized = requestAnimationFrame(() => { sized = 0; if ($("draw")) render(); }); }).observe($("draw"));  // not once the page is replaced (sent)
 
   // Folding the bars: remembered; the tour shows them all again.
   const FOLDS = "pycauset-builder-folds", BARS = { build: "left bar", results: "right bar", view: "view bar" };
