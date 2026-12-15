@@ -662,7 +662,8 @@ def sum(x: Any, axis: int | None = None) -> Any:
     if isinstance(a, _native.MatrixBase) and not a._pending:
         # The reduce family: exact integer sums, float sums in an order fixed by the shape (any
         # thread count, the same bits). None: a pending product ((ones @ A) @ B, two
-        # matrix-vector products) or the column sums of causal bits (their bit kernels).
+        # matrix-vector products), the column sums of causal bits (their bit kernels), or bits in a
+        # file read with explicit reads (the bit row pass reads those).
         out = _native._sum_axis(a, axis % 2)
         if out is not None:
             return out

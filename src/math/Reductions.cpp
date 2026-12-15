@@ -925,7 +925,9 @@ std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
         if constexpr (std::is_integral_v<C>) {
             std::vector<int128> v;
             if (by_rows) {
-                for (const auto& r : reduce::each_row<C>(m, IntSum<C>{})) v.push_back(r.s);
+                const auto rs = reduce::each_row<C>(m, IntSum<C>{});
+                if (!rs) return;
+                for (const auto& r : *rs) v.push_back(r.s);
             } else {
                 using W = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;  // (fewer than 2^31 rows of 32 bits: exact)
                 if (m.rows() >= (uint64_t{1} << 31) && sizeof(C) == 4) throw std::length_error("sum_axis: too many rows");
@@ -938,11 +940,15 @@ std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
             using W = std::conditional_t<values::is_complex_v<C>, std::complex<double>, double>;
             std::vector<W> v;
             if (by_rows) {
+                bool read = false;
                 if constexpr (values::is_complex_v<C>) {
-                    for (const auto& r : reduce::each_row<C>(m, ComplexSum<C>{})) v.push_back(r.s);
+                    if (const auto rs = reduce::each_row<C>(m, ComplexSum<C>{}); (read = rs.has_value()))
+                        for (const auto& r : *rs) v.push_back(r.s);
                 } else {
-                    for (const auto& r : reduce::each_row<C>(m, RealSum<C>{})) v.push_back(r.s);
+                    if (const auto rs = reduce::each_row<C>(m, RealSum<C>{}); (read = rs.has_value()))
+                        for (const auto& r : *rs) v.push_back(r.s);
                 }
+                if (!read) return;
             } else {
                 auto cs = reduce::column_sums<C, W>(m);
                 if (!cs) return;

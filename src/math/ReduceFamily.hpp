@@ -31,9 +31,12 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "ZipFamily.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -239,13 +242,42 @@ Acc run(const MatrixBase& a, const Acc& init) {
     return merge_parts(part);
 }
 
+// A diagonal or identity read by its n values: f(i, d_i) for each i (d: null, then every value is
+// v); false for anything else.
+template <typename C, typename F>
+bool diagonal_values(const MatrixBase& a, const zip::Side<C>& S, F&& f) {
+    const uint64_t n = a.cols();
+    if (!S.r.patterned() || a.rows() != n) return false;
+    C v{};
+    if (a.get_structure() == Structure::IDENTITY && S.r.diagonal_constant(v)) {
+        for (uint64_t i = 0; i < n; ++i) f(i, v);
+        return true;
+    }
+    if (!S.r.reads_diagonal()) return false;
+    zip::Lazy<C> buf(n);
+    const C* d = S.r.diagonal(0, n, buf.get());
+    for (uint64_t i = 0; i < n; ++i) f(i, d[i]);
+    return true;
+}
+
 // acc over each row of a (NumPy's axis 1): one accumulator a row, rows in tiles in parallel.
+// Empty for bits whose file is read with explicit reads (core/RangeReader.hpp): the bit row pass
+// reads those.
 template <typename C, typename Acc>
-std::vector<Acc> each_row(const MatrixBase& a, const Acc& init) {
+std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out(rows, init);
     if (rows == 0 || n == 0) return out;
     zip::Side<C> S(a, rows, n);
+    if (diagonal_values(a, S, [&](uint64_t i, C v) {
+            out[i].values(&v, 1, Mirror::None);
+            if (n > 1) out[i].repeat(S.r.zero(), n - 1, Mirror::None);
+        }))
+        return out;
+    if (S.r.two_valued()) {
+        const MemoryMapper* mp = S.r.bit_triangle() ? S.r.bit_triangle()->require_mapper() : a.require_mapper();
+        if (core::choose_read_route(*mp).explicit_route()) return std::nullopt;
+    }
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
     const bool bulk = !S.bits && S.r.reads_rows();
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
@@ -278,6 +310,11 @@ std::optional<std::vector<W>> column_sums(const MatrixBase& a) {
     std::vector<W> total(n, W{});
     if (rows == 0 || n == 0) return total;
     zip::Side<C> S(a, rows, n);
+    if (diagonal_values(a, S, [&](uint64_t j, C v) {
+            total[j] = static_cast<W>(v);
+            if (n > 1) total[j] += static_cast<W>(S.r.zero()) * static_cast<W>(n - 1);
+        }))
+        return total;
     if (S.r.two_valued()) return std::nullopt;
     const bool bulk = S.r.reads_rows();
     const C* flat = S.r.contiguous();
