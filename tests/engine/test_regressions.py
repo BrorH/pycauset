@@ -14159,6 +14159,7 @@ def test_reads_of_a_lazy_integer_product_through_views_and_principal_windows_sta
     assert isinstance(p[10:13, 10:13], pc.TriangularMatrix)
 
 
+@requires_lazy
 def test_a_lazy_product_counts_its_own_element_reads():
     """The 64 element reads a lazy integer product answers before it is computed were counted per
     thread by the storage's address: a new product whose storage landed on a freed one's address
