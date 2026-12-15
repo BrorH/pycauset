@@ -16,7 +16,7 @@
   :root {
     --page: #f3f3f1; --paper: #ffffff; --ink: #1c1c1c; --soft: #5f5f5f; --faint: #8b8b8b;
     --rule: #dcdcd8; --grid: #ececea; --hover: #f0f0ee;
-    --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3;
+    --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3; --out: #e0242b;
     --warn: #8a3a12; --warnbg: #fbf1ea; color-scheme: light;
   }
   /* Dark: the system's choice, unless the page's host sets data-theme. */
@@ -24,14 +24,14 @@
     :root:not([data-theme=light]) {
       --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
       --rule: #333331; --grid: #262625; --hover: #242423;
-      --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
+      --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
       --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
     }
   }
   :root[data-theme=dark] {
     --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
     --rule: #333331; --grid: #262625; --hover: #242423;
-    --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
+    --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
     --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -71,7 +71,9 @@
 
   main { display: grid; grid-template-columns: 18.1538rem minmax(0, 1fr) 24.3077rem; grid-template-areas: "build stage results"; min-height: 0; }
   aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
-  #build { grid-area: build; border-right: 1px solid var(--rule); }
+  #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+  #loadsec { margin-top: auto; border-top: 1px solid var(--grid); }  /* at the foot of the left bar */
+  #sprinklen { width: 4.6rem; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.2308rem 0.4615rem; }
   #results { grid-area: results; border-left: 1px solid var(--rule); }
   section { padding: 0.7692rem 0 0.9231rem; border-bottom: 1px solid var(--grid); }
   section:last-child { border-bottom: 0; }
@@ -187,15 +189,15 @@
 <main>
   <aside id="build">
     <section>
-      <h2>Order from</h2>
-      <div class="seg wide">
-        <button id="m-rel" class="on" title="The relations you draw">Relations</button>
-        <button id="m-cone" title="The light cones of the 2D causal diamond: a point precedes those in its future cone">Light cones</button>
+      <h2><label for="spacetime">Spacetime</label></h2>
+      <select id="spacetime" title="None: the order is the relations you draw. A spacetime: its light cones order the points.">
+        <option value="rel">None (draw the relations)</option>
+        <option value="cone">Minkowski diamond, 2D</option>
+      </select>
+      <div class="row" id="sprinklerow" hidden>
+        <button id="sprinkle" title="Points uniform in the spacetime, at random (replaces the drawing)">Sprinkle</button>
+        <input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span>
       </div>
-    </section>
-    <section>
-      <button id="open" class="wide" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden>
-      <div id="source" hidden><div class="lead" id="sourcekind"></div><div id="sourcetext"></div></div>
     </section>
     <section>
       <h2>Start from</h2>
@@ -205,7 +207,7 @@
         <option value="antichain">Antichain of 5</option>
         <option value="diamond">Diamond</option>
         <option value="crown">Crown of 6</option>
-        <option value="sprinkle">30 points sprinkled (light cones)</option>
+        <option value="sprinkle">30 points sprinkled in the 2D diamond</option>
       </select>
     </section>
     <section>
@@ -213,6 +215,10 @@
       <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
       <div class="createrow"><button id="import">Create</button><div class="quiet" id="importkind"></div></div>
+    </section>
+    <section id="loadsec">
+      <button id="open" class="wide" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden>
+      <div id="source" hidden><div class="lead" id="sourcekind"></div><div id="sourcetext"></div></div>
     </section>
   </aside>
   <div id="stage">
@@ -239,7 +245,7 @@
       <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
         <label title="Draw the grid"><input type="checkbox" id="o-grid">Show</label><label title="Points land on grid crossings (with the grid shown)"><input type="checkbox" id="o-snap">Snap</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-mark"><span class="vcap" id="vc-mark">Highlight</span><div class="tog">
-        <label title="Colour the longest chains"><input type="checkbox" id="o-chain" checked><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (in the light-cone mode)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
+        <label title="Colour the longest chains"><input type="checkbox" id="o-chain" checked><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (with a spacetime)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-rel"><span class="vcap" id="vc-rel">Relations</span><div class="tog">
         <label title="Draw the links only"><input type="radio" name="o-rel" id="o-links" checked>Links</label><label title="Draw every relation, links and those implied by transitivity"><input type="radio" name="o-rel" id="o-all">All</label></div></div>
     </div></div>
@@ -501,7 +507,7 @@
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const P = S.points, n = P.length;
     const col = { edge: css("--edge"), rel: css("--rel"), past: css("--past"), future: css("--future"), chain: css("--chain"),
-                  pick: css("--pick"), rule: css("--rule"), grid: css("--grid"), paper: css("--paper"), ink: css("--ink") };
+                  pick: css("--pick"), out: css("--out"), rule: css("--rule"), grid: css("--grid"), paper: css("--paper"), ink: css("--ink") };
     if (O.grid) drawGrid(S.mode === "cone" ? col.rule : col.grid);
     const diamond = `M${sx(0)},${sy(0)} L${sx(0.5)},${sy(0.5)} L${sx(0)},${sy(1)} L${sx(-0.5)},${sy(0.5)} Z`;
     if (S.mode === "cone") {
@@ -585,7 +591,10 @@
       if (mark[a] === "between") fill = col.pick;
       if (sel.includes(v)) el("circle", { cx: X, cy: Y, r: r + 4, fill: "none", stroke: col.pick, "stroke-width": 1.5 });
       const dot = el("circle", { cx: X, cy: Y, r, fill, stroke: col.paper, "stroke-width": 1.5 });
-      if (S.mode === "cone" && !inside(p)) { dot.setAttribute("fill", col.paper); dot.setAttribute("stroke", fill); dot.setAttribute("stroke-dasharray", "2 2"); }
+      if (S.mode === "cone" && !inside(p)) {  // outside the spacetime: red, with a dashed red ring
+        dot.setAttribute("fill", col.out);
+        el("circle", { cx: X, cy: Y, r: r + 3.5, fill: "none", stroke: col.out, "stroke-width": 1.5, "stroke-dasharray": "2.5 2" });
+      }
       if (O.labels) labels.push({ v, X, Y, text: String(shown(v)) });
       el("circle", { cx: X, cy: Y, r: fine ? 10 : 18, fill: "transparent", "data-p": v, style: "cursor:grab" });
     }
@@ -934,15 +943,15 @@
 
   // ---- controls ------------------------------------------------------------------------------
   function showMode() {
-    $("m-rel").classList.toggle("on", S.mode === "rel");
-    $("m-cone").classList.toggle("on", S.mode === "cone");
+    $("spacetime").value = S.mode;
+    $("sprinklerow").hidden = S.mode !== "cone";
   }
   function setMode(m) {
     if (m === S.mode) return;
     const before = snapshot();
     if (m === "cone") {
       const out = S.points.filter((p) => !inside(p)).length;
-      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (dashed): move ${out > 1 ? "them" : "it"} inside.`);
+      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (red): move ${out > 1 ? "them" : "it"} inside.`);
     } else if (!S.edges.length) {  // nothing drawn before: the light cones' links become drawn relations
       S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
     }  // else the relations drawn before come back, as they were
@@ -950,8 +959,12 @@
     showMode();
     commit(before);
   }
-  $("m-rel").onclick = () => setMode("rel");
-  $("m-cone").onclick = () => setMode("cone");
+  $("spacetime").onchange = (e) => setMode(e.target.value);
+  $("sprinkle").onclick = () => {
+    const k = Math.round(+$("sprinklen").value);
+    if (!(k >= 1 && k <= 500)) { toast("Sprinkle 1 to 500 points."); return; }
+    sprinkleDiamond(k, Math.random);
+  };
   $("fit").onclick = resetView;
   $("zoomin").onclick = () => zoomStep(ZOOM_STEP);
   $("zoomout").onclick = () => zoomStep(1 / ZOOM_STEP);
@@ -1222,17 +1235,19 @@
     if (name === "antichain") loadMatrix(M(n));
     if (name === "diamond") { const m = M(4); m[0][1] = m[0][2] = m[0][3] = m[1][3] = m[2][3] = 1; loadMatrix(m); }
     if (name === "crown") { const m = M(6); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) m[i][3 + j] = 1; loadMatrix(m); }
-    if (name === "sprinkle") {
-      // 30 points uniform in the diamond (rejection from the square), a fixed seed.
+    if (name === "sprinkle") {  // 30 points, a fixed seed
       let s = 12345;
-      const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
-      const pts = [];
-      while (pts.length < 30) { const t = rnd(), x = rnd() - 0.5; if (Math.abs(x) < Math.min(t, 1 - t)) pts.push([t, x]); }
-      pts.sort((a, b) => a[0] - b[0]);
-      const m = M(30);
-      for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
-      loadMatrix(m, pts);
+      sprinkleDiamond(30, () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; });
     }
+  }
+  // k points uniform in the 2D causal diamond (rejection from the square), ordered by its light cones.
+  function sprinkleDiamond(k, rnd) {
+    const pts = [];
+    while (pts.length < k) { const t = rnd(), x = rnd() - 0.5; if (Math.abs(x) < Math.min(t, 1 - t)) pts.push([t, x]); }
+    pts.sort((a, b) => a[0] - b[0]);
+    const m = Array.from({ length: k }, () => new Array(k).fill(0));
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
+    loadMatrix(m, pts);
   }
   $("preset").onchange = (e) => { if (e.target.value) preset(e.target.value); e.target.value = ""; };
 

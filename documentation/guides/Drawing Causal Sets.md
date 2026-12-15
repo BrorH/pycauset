@@ -37,18 +37,22 @@ drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ct
 and the bin clears the drawing (which can be undone). Away from Python, the page keeps the last
 set in the browser.
 
-## Two ways to make the order
+## Spacetime: none, or one whose light cones give the order
 
-- **Relations.** The order is the transitive closure of the relations you draw, so draw the
-  links only. A relation that would make a cycle is refused.
-- **Light cones.** The points live in the 2D causal diamond of
+*Spacetime*, at the top left, says where the order comes from.
+
+- **None** (the default). The order is the transitive closure of the relations you draw, so
+  draw the links only. A relation that would make a cycle is refused.
+- **Minkowski diamond, 2D.** The points live in the 2D causal diamond of
   [`MinkowskiDiamond(2)`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), and
-  `x < y` when `y` is in the future light cone of `x`. Drag a point and its relations follow.
-  Sent to Python, this is a set of stored points ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]],
-  "Sets of stored points") whose order the engine computes.
+  `x < y` when `y` is in the future light cone of `x`. Drag a point and its relations follow; a
+  point outside the diamond is drawn red until it is moved in. *Sprinkle* places that many points
+  in it uniformly at random. Sent to Python, this is a set of stored points
+  ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]], "Sets of stored points") whose
+  order the engine computes.
 
-Switching from light cones back to relations brings back the relations drawn before; with none
-drawn, the light cones' links become the drawn relations.
+Going from a spacetime back to none brings back the relations drawn before; with none drawn,
+the light cones' links become the drawn relations.
 
 ## Labels
 
@@ -67,7 +71,7 @@ The bar under the drawing groups what it shows; a filled toggle is on.
 - *Grid*: show a grid (a square grid, or the null lines of the diamond with light cones), and
   *Snap* points to it.
 - *Highlight*: the longest chains (each in its own colour), the layers (coloured by rank) and
-  the light cones of the selected point (light-cone mode).
+  the light cones of the selected point (with a spacetime).
 - *Relations*: the *Links* only, or *All* relations.
 
 ## Results
@@ -96,7 +100,7 @@ string, relation pairs such as `[(0, 1), (1, 2)]` as
 [`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md) takes them, or a 0/1 causal
 matrix in any labelling (Python's `True` / `False` too). It draws the Hasse diagram in layers. A poset string is read by the same rules as `pc.causet` (`<=` and `>=` are
 read as `<` and `>`, with a notice that the relation is strict) and numbered as `pc.causet`
-numbers it. A matrix's labelling is kept when *Keep when moved* (under *Labels*) is on. *Load .pycauset file*, at the top left, opens a
+numbers it. A matrix's labelling is kept when *Keep when moved* (under *Labels*) is on. *Load .pycauset file*, at the foot of the left bar, opens a
 causal matrix (`pc.save(c.C, path)`) or a causal set (`c.save(path)`) in its own numbering: a
 set of points in `MinkowskiDiamond(2)` with its light cones, any other from its matrix. The
 page checks the file's checksums and refuses anything else. Under the button the page shows where the drawn set came from (the file, or the

@@ -46,7 +46,7 @@ def _initial(c) -> dict | None:
 
 
 def _set_of(payload: dict):
-    """The CausalSet the page sent: points in the 2D diamond (light-cone mode), or a causal
+    """The CausalSet the page sent: points in the 2D diamond (its spacetime), or a causal
     matrix in natural labelling (drawn relations), checked as an order; with the page's labels
     when they were kept or the points' names ("labels": each element's label or name, in that
     order)."""

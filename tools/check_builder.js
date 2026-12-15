@@ -294,6 +294,17 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       a = await analysis();
       check(a.n === 30 && a.relations === 197 && a.links === 58 && a.chain === 7, `${name}: sprinkle ${JSON.stringify(a)}`);
       await roundTrip('the sprinkle');
+      // The spacetime picker shows the diamond, and its Sprinkle row draws that many points.
+      check(await page.inputValue('#spacetime') === 'cone' && await page.isVisible('#sprinklerow'), `${name}: the spacetime picker`);
+      await page.fill('#sprinklen', '45'); await click('#sprinkle');
+      a = await analysis();
+      check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
+      await page.evaluate(() => window.__builder.state.points[0].x = 0.9);  // outside: drawn red
+      await page.evaluate(() => window.__builder.setOption('labels', true));
+      await page.selectOption('#spacetime', 'rel'); await page.selectOption('#spacetime', 'cone');
+      check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
+      await page.click('#undo'); await page.click('#undo'); await page.click('#undo');
+      await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
