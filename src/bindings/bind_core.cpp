@@ -548,13 +548,13 @@ void bind_core_classes(py::module_& m) {
         py::list facts(operands.size());
         for (size_t i = 0; i < operands.size(); ++i) {
             const py::handle o = operands[i];
-            if (py::isinstance<pycauset::MatrixBase>(o)) {
+            if (is_matrix_object(o)) {
                 const auto& m = o.cast<const pycauset::MatrixBase&>();
                 const auto mp = m.shared_mapper();
                 facts[i] = py::make_tuple(py::make_tuple(m.rows(), m.cols()),
                                           pycauset::dtype_name(m.get_data_type()),
                                           (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
-            } else if (py::isinstance<pycauset::VectorBase>(o)) {
+            } else if (is_vector_object(o)) {
                 const auto& v = o.cast<const pycauset::VectorBase&>();
                 facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
                                           pycauset::dtype_name(v.get_data_type()), v.get_backing_file());

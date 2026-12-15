@@ -237,7 +237,7 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
         // The vector's own key (`...` stands for no axis) as the row's column key.
         k = vector_row_key(key);
         // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
-        if (py::isinstance<py::array>(value) || py::isinstance<MatrixBase>(value)) {
+        if (py::isinstance<py::array>(value) || is_matrix_object(value)) {
             const py::tuple shape = value.attr("shape");
             if (shape.size() > 1 && shape[0].cast<int64_t>() != 1)
                 throw py::value_error("could not broadcast a " + std::to_string(shape.size()) + "-D value into a vector selection");
@@ -294,7 +294,7 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     if (plain_sequence) {
         flat = py::list(value);
     } else if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
-        py::isinstance<MatrixBase>(value) || py::isinstance<VectorBase>(value)) {
+        is_matrix_object(value) || is_vector_object(value)) {
         py::array arr = py::module_::import("numpy").attr("asarray")(value);
         const bool one_row = v.is_transposed() && arr.ndim() == 2 && arr.shape(0) == 1;  // v.T[:, 1:3] = [[a, b]]
         if (arr.ndim() > 1 && !one_row)
@@ -341,8 +341,8 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
 // Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
 // (an array, a block matrix).
 inline bool operand_is_2d(const py::object& other) {
-    if (py::isinstance<MatrixBase>(other)) return true;
-    if (py::isinstance<VectorBase>(other)) return false;
+    if (is_matrix_object(other)) return true;
+    if (is_vector_object(other)) return false;
     if (py::hasattr(other, "ndim")) {
         const py::object nd = other.attr("ndim");
         return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
@@ -381,7 +381,7 @@ inline void check_vector_broadcast(const VectorBase& a, const py::object& other,
 // Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
 // result of a vector with it is a row (`v < w.T`, `v & w.T`).
 inline bool other_is_row(const py::object& other) {
-    return py::isinstance<VectorBase>(other) && other.cast<const VectorBase&>().is_transposed();
+    return is_vector_object(other) && other.cast<const VectorBase&>().is_transposed();
 }
 
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
@@ -420,12 +420,12 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
                                  : other_in;
     check_vector_broadcast(a, other, reflected);
     std::shared_ptr<VectorBase> b;
-    if (py::isinstance<VectorBase>(other)) {
+    if (is_vector_object(other)) {
         b = other.cast<std::shared_ptr<VectorBase>>();
     } else if (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 1) {
         b = vector_from_numpy(other.cast<py::array>());
     }
-    if (!b && (py::isinstance<MatrixBase>(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
+    if (!b && (is_matrix_object(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
         // Against a matrix the vector is a row that broadcasts, as NumPy's (n,) with (m, n)
         // (a 2-D ndarray raised).
         static const char* names[2][4] = {{"__add__", "__sub__", "__mul__", "__truediv__"},
@@ -484,7 +484,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
             (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
             fits = overflow == 0;
         }
-        if (py::isinstance<VectorBase>(other)) {  // two unit vectors: proxies again
+        if (is_vector_object(other)) {  // two unit vectors: proxies again
             if (auto u = pycauset::unit_vector_compare(v, other.cast<const VectorBase&>(), op))
                 return py::cast(std::shared_ptr<VectorBase>(u.release()));
         }

@@ -5,6 +5,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include <memory>
 #include <utility>
 #include <vector>
 #include <stdexcept>
@@ -14,24 +15,34 @@
 
 namespace pycauset {
 
+// The packed layout of a triangle: every row's byte offset and the size of the whole. It depends
+// only on (rows, has_diagonal, element bits, row alignment), so one immutable table is shared by
+// every object with that layout (a view of a causal matrix made its own: C.T was O(n)).
+struct TriangularLayout {
+    std::vector<uint64_t> row_offsets;
+    uint64_t size_in_bytes = 0;
+};
+
 // Non-template base class for shared logic (offsets)
 class TriangularMatrixBase : public MatrixBase {
 public:
     using MatrixBase::MatrixBase;
 
-    uint64_t get_row_offset(uint64_t i) const { 
-        if (i >= row_offsets_.size()) return 0;
-        return row_offsets_[i]; 
+    // 0 for a class without packed rows of its own (the bit views of BitClosureMatrix.hpp).
+    uint64_t get_row_offset(uint64_t i) const {
+        if (!layout_ || i >= layout_->row_offsets.size()) return 0;
+        return layout_->row_offsets[i];
     }
 
     bool has_diagonal() const { return has_diagonal_; }
     // Every row's byte offset (rows() entries): the layout as a table (order/Relation.hpp's tiles).
-    const uint64_t* row_offsets_data() const { return row_offsets_.data(); }
+    const uint64_t* row_offsets_data() const { return layout_ ? layout_->row_offsets.data() : nullptr; }
 
 protected:
-    std::vector<uint64_t> row_offsets_;
+    std::shared_ptr<const TriangularLayout> layout_;
     bool has_diagonal_ = false;
 
+    // Sets layout_ for base_rows() rows and has_diagonal_; returns the storage size in bytes.
     uint64_t calculate_triangular_offsets(uint64_t element_bits, uint64_t alignment_bits);
 };
 
