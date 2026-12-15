@@ -115,7 +115,6 @@
              border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.4615rem 0.5385rem; resize: vertical; }
   #importbox { height: 10.9231rem; }
   .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
-  .modeline { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
   #modewarn { margin-top: 0.6154rem; padding: 0.6154rem 0.7692rem; border-radius: 0.3077rem; background: var(--warnbg); color: var(--warn); font-size: 0.9231rem; }
   #modewarn p { margin: 0 0 0.5385rem; }
   #modewarn .row { margin-top: 0; }
@@ -251,7 +250,6 @@
         <button id="m-rel" class="on">No spacetime</button>
         <button id="m-cone">Spacetime</button>
       </div>
-      <p class="modeline" id="modeline"></p>
       <div id="modewarn" hidden role="alert"><p>Light cones would change this set's order. Start an empty spacetime? Undo brings the set back.</p>
         <div class="row"><button id="modeclear">Clear and switch</button><button id="modekeep">Cancel</button></div></div>
     </section>
@@ -1038,7 +1036,6 @@
     $("m-cone").classList.toggle("on", S.mode === "cone");
     $("pane-rel").hidden = S.mode !== "rel";
     $("pane-cone").hidden = S.mode !== "cone";
-    $("modeline").textContent = S.mode === "rel" ? "Draw or manually enter the spacetime relations." : "Light cones give the order.";
   }
   // The switch never changes a set's order. To a spacetime, the set stays only if every point is
   // inside and the light cones of its positions give exactly its relations; otherwise the page asks
