@@ -597,45 +597,6 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return out;
 }
 
-// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's
-// structural_zero): A * s with s infinite or nan, A triangular / diagonal / an identity and the
-// result dense, has 0 where A has a structural zero (an antisymmetric A: its diagonal), not NumPy's 0 * inf = nan. The kernels
-// apply the op to the empty part's zero (one value, or a tile of zeros); this rare case is
-// patched after them, in the logical orientation (DenseMatrix::set maps a transposed result).
-// Stored zeros still give nan. T * (inf + 1j) and int32 T * inf were nan there.
-template <typename T>
-static bool zero_structural_as(MatrixBase& out, const MatrixBase& a) {
-    auto* d = dynamic_cast<DenseMatrix<T>*>(&out);
-    if (!d) return false;
-    const uint64_t n = a.rows(), m = a.cols();
-    if (a.get_structure() == Structure::TRIANGULAR) {
-        const auto* t = dynamic_cast<const TriangularMatrixBase*>(&a);
-        if (!t) return true;
-        const bool diag = t->has_diagonal(), tr = a.is_transposed();
-        for (uint64_t i = 0; i < n; ++i) {
-            for (uint64_t j = 0; j < m; ++j) {
-                const uint64_t r = tr ? j : i, c = tr ? i : j;
-                if (diag ? r > c : r >= c) d->set(i, j, T(0));
-            }
-        }
-    } else if (a.get_structure() == Structure::ANTISYMMETRIC) {
-        // The diagonal is structurally 0 (an integer antisymmetric times inf or nan,
-        // `C - C.T` included, keeps it 0, as the float class does).
-        for (uint64_t i = 0; i < std::min(n, m); ++i) d->set(i, i, T(0));
-    } else {
-        for (uint64_t i = 0; i < n; ++i)
-            for (uint64_t j = 0; j < m; ++j)
-                if (i != j) d->set(i, j, T(0));
-    }
-    return true;
-}
-
-static void zero_structural(MatrixBase& out, const MatrixBase& a) {
-    zero_structural_as<double>(out, a) || zero_structural_as<float>(out, a) ||
-        zero_structural_as<std::complex<double>>(out, a) || zero_structural_as<std::complex<float>>(out, a) ||
-        zero_structural_as<float16_t>(out, a) || zero_structural_as<complex_half>(out, a);
-}
-
 static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
 // ------------------------------------------------------------- the storage tier
@@ -750,15 +711,22 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
     return to_dtype_kept(scalar_op(held ? *held : a, op, s2), target);
 }
 
+// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural_zero):
+// A * s with s infinite or nan, A triangular / diagonal / an identity / antisymmetric and the
+// result dense, has 0 where A has a structural zero (pattern::StructuralRule, the element-wise
+// product's rule too), not NumPy's 0 * inf = nan. The kernels apply the op to the empty part's
+// zero; this rare case is patched after them, in the logical orientation. Stored zeros still give
+// nan. T * (inf + 1j) and int32 T * inf were nan there.
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     auto out = scalar_op_compute_raw(a, op, s);
-    const Structure st = a.get_structure();
-    if (out && op == ScalarOpKind::Mul && !a.is_subview() &&
-        (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || st == Structure::IDENTITY ||
-         st == Structure::ANTISYMMETRIC) &&
-        out->get_structure() == Structure::DENSE && out->rows() == a.rows() && out->cols() == a.cols()) {
+    if (out && op == ScalarOpKind::Mul && !a.is_subview() && out->get_structure() == Structure::DENSE &&
+        out->rows() == a.rows() && out->cols() == a.cols() && !is_integer_or_bit(out->get_data_type())) {
         const std::complex<double> c = s.as_complex();
-        if (!std::isfinite(c.real()) || !std::isfinite(c.imag())) zero_structural(*out, a);
+        const pattern::StructuralRule zeros(a);
+        if (zeros.kind != pattern::StructuralRule::None && (!std::isfinite(c.real()) || !std::isfinite(c.imag())))
+            for (uint64_t i = 0; i < out->rows(); ++i)
+                for (uint64_t j = 0; j < out->cols(); ++j)
+                    if (zeros.at(i, j)) out->set_element_as_double(i, j, 0.0);
     }
     return out;
 }
