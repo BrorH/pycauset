@@ -164,7 +164,8 @@ reader, the declarations and the map family before any existing operation moves.
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons
    (ZipCompare.cpp: predicates with a bool result written as words; CompareKernels.hpp and its
-   three units deleted; the compute dtype is the narrowest exact one, `resolve_compare`).
+   three units deleted; the compute dtype is the narrowest exact one, `resolve_compare`). Done for
+   `& | ^ ~` (ZipBitwise.cpp; ~a is a ^ all ones; Bitwise.cpp's kernels and bit_counts deleted).
 5. Reductions onto reduce.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2); rewrite Adding Operations.md around declarations.

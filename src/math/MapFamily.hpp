@@ -36,9 +36,11 @@ namespace pycauset::map {
 // Row i's stored values in a result the family created (its class is known: no cast is a guess).
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
-    if constexpr (std::is_same_v<Out, bool>) {  // bit storage but for a diagonal's bytes
-        if (m.get_structure() != Structure::DIAGONAL) throw std::logic_error("out_row: a bool result is bits");
-        return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
+    if constexpr (std::is_same_v<Out, bool>) {  // bit storage but for a diagonal's or a symmetric matrix's bytes
+        if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
+        if (m.get_structure() != Structure::SYMMETRIC) throw std::logic_error("out_row: a bool result is bits");
+        auto& s = static_cast<SymmetricMatrix<bool>&>(m);
+        return reinterpret_cast<bool*>(static_cast<char*>(s.require_mapper()->get_data()) + s.get_row_offset(i));
     } else {
         switch (m.get_structure()) {
             case Structure::DENSE: return static_cast<DenseMatrix<Out>&>(m).data() + i * m.cols();

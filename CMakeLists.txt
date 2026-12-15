@@ -249,6 +249,7 @@ set(PYCAUSET_SOURCES
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp
     src/math/ZipCompare.cpp
+    src/math/ZipBitwise.cpp
     src/math/Conversions.cpp
     src/math/Gather.cpp
     src/math/Normaliser.cpp

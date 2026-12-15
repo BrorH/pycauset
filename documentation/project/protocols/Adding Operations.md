@@ -181,7 +181,7 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | Does the operand carry any view? | `is_plain(a)` | `math/ScalarOps.hpp` |
 | The operand as the row kernels read it (bit views packed, unreadable ones written out) | `rows_operand(a)` | `math/Normaliser.hpp` |
 | Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
-| Bulk reads in the operand's own type, a tile of rows (or in place when plain dense) | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
+| Bulk reads in the operand's own type, a tile of rows | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
 | Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
 | Positions of a dense matrix gathered (a grid, or 1-D) or written, a mask's positions, rows x columns of any row-readable class | `gather_dense`, `gather_dense_points`, `scatter_dense`, `mask_positions`, `gather_rows` | `math/Gather.hpp` |
 | Scheduling a copy loop: on the calling thread below 2^17 elementary steps, else in blocks sized so the pool really goes parallel (`ParallelFor` runs inline below 32 items) | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
