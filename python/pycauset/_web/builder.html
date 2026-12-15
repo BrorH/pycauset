@@ -17,7 +17,7 @@
     --page: #f3f3f1; --paper: #ffffff; --ink: #1c1c1c; --soft: #5f5f5f; --faint: #8b8b8b;
     --rule: #dcdcd8; --grid: #ececea; --hover: #f0f0ee;
     --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3; --out: #e0242b;
-    --warn: #8a3a12; --warnbg: #fbf1ea; color-scheme: light;
+    --warn: #8a3a12; --warnbg: #fbf1ea; --theme: #ea7a10; color-scheme: light;
   }
   /* Dark: the system's choice, unless the page's host sets data-theme. */
   @media (prefers-color-scheme: dark) {
@@ -25,14 +25,14 @@
       --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
       --rule: #333331; --grid: #262625; --hover: #242423;
       --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
-      --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
+      --warn: #f0b48c; --warnbg: #2a1f18; --theme: #ff9a3c; color-scheme: dark;
     }
   }
   :root[data-theme=dark] {
     --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
     --rule: #333331; --grid: #262625; --hover: #242423;
     --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
-    --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
+    --warn: #f0b48c; --warnbg: #2a1f18; --theme: #ff9a3c; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -46,7 +46,7 @@
   .tourhead { display: flex; justify-content: space-between; gap: 0.6154rem; }
   #tour .row { margin-top: 0; }
   #tourclose { margin-left: auto; width: 1.8462rem; height: 1.8462rem; border: 0; font-size: 1.2308rem; }
-  .tourspot { position: relative; z-index: 20; outline: 2px solid var(--pick); outline-offset: -2px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); }
+  .tourspot { position: relative; z-index: 20; outline: 2px solid var(--theme);  /* orange: the builder's colour */ outline-offset: -2px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); }
   /* Inside the documentation site's builder/ page (?embed=1): the site's header is above, so none here. */
   .embedded body > header { display: none; }
   .embedded body { grid-template-rows: minmax(0, 1fr); }  /* hidden wins over a display rule (.row is flex) */
