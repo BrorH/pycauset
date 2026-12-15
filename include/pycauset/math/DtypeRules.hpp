@@ -131,6 +131,11 @@ struct Rules {
         if constexpr (is_float) return scalar::true_divide(x, y);
         else throw std::logic_error("true division with an integer result");
     }
+    // conj(x): a real value is its own.
+    static constexpr PYCAUSET_SCALAR_INLINE T conj(const T& x) {
+        if constexpr (is_complex) return T(x.real(), -x.imag());
+        else return x;
+    }
     // x * k for an integer view factor k: wrapping (integers); bool and floats are unchanged
     // (their factors are applied as values).
     static constexpr T scale_int(T x, int64_t k) { return scalar::wrap_scale(x, k); }

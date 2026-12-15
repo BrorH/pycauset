@@ -293,9 +293,7 @@ inline uint64_t bits64(T x) {
 // exponent below 100 in magnitude by repeated products (then 1 / r for a negative one, Smith's
 // division); the C library's cpow otherwise.
 template <typename C>
-inline C cmul(C a, C b) {
-    return C(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
-}
+inline C cmul(C a, C b) { return scalar::multiply(a, b); }
 template <typename C>
 inline C cdiv(C a, C b) {
     using P = typename C::value_type;
@@ -361,8 +359,7 @@ struct FloatSquare {
     static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
     template <typename C>
     C operator()(C x) const {
-        if constexpr (values::is_complex_v<C>) return cmul(x, x);
-        else return x * x;
+        return rules::Rules<C>::mul(x, x);
     }
 };
 struct FloatSqrt {
