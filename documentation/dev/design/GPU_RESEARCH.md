@@ -37,7 +37,7 @@ Today's times are measured or extrapolated on CPUs (a 4-core cloud machine and t
 | Work | Today on a CPU | With a GPU (estimate) | Verdict |
 | --- | --- | --- | --- |
 | Interval counts, BD action, `C @ C`, n = 10^5 | 5 min (4D) to 20 min (2D) | seconds | Big win, exact |
-| Full Pauli-Jordan or SJ spectrum with vectors, n = 2×10^4 | 1 to 2 h (to re-measure: the vector route looks slow) | about 3x on a gaming card, 30 to 100x on a data-centre card | Big win, values differ in the last digits |
+| Full Pauli-Jordan or SJ spectrum with vectors, n = 2×10^4 | 1 to 2 h | about 3x on a gaming card, 30 to 100x on a data-centre card | Big win, values differ in the last digits |
 | Full spectrum, n = 5×10^4 | does not fit in 32 GB of RAM | minutes on an 80 GB card, but only as a real skew-symmetric problem; complex needs 120 GB or more | New sizes become possible |
 | 4D products straight from points, n = 10^6 | 2 to 3.5 min per pass (extrapolated) | under a second per pass | Big win; makes n = 10^7 practical |
 | 4D links, n = 10^6 | hours to days | depends on a from-points algorithm still to be designed | Research first |
@@ -48,6 +48,8 @@ Today's times are measured or extrapolated on CPUs (a 4-core cloud machine and t
 | Small problems (n below about 5,000) | milliseconds | starting the GPU alone takes 0.2 to 0.5 s | No help |
 
 A *pass* is one multiplication of the matrix by a block of vectors; finding the top eigenvalues ("top-k") takes 10 to 40 passes. A *data-centre card* is an A100, H100 or B200 class GPU, usually found on university clusters.
+
+**One more case: spectra in single precision.** Gaming cards are fast at float32. A complex64 Pauli-Jordan spectrum, which PyCauset already offers, would likely run 10 to 30 times faster on one (estimate). Whether single precision is accurate enough is a physics question.
 
 ## The typical workflow
 
@@ -88,7 +90,7 @@ CPU numbers are measured unless marked "extrapolated". "VM" is a 4-core cloud ma
 | Products straight from 4D points | VM n = 10^5, w = 16: 2.1 s; 2.4 G pair tests/s at w = 16 (single-vector products reach about 4 G/s) | float32 filter plus integer tensor cores: about 3×10^12 pair tests/s on an RTX 4090; n = 10^6: about 0.4 s at peak, 0.5 to 1 s in practice; n = 10^7: 40 to 100 s per pass | 50 to 200x; only 5 to 10x if done in plain float64 on a gaming card | medium-low |
 | 2D products and chains by dominance sweep | VM n = 10^5 closure, w = 16: 0.16 s; PC n = 10^6 top-10: 23 s | a GPU merge-based sweep pays only past n ≈ 10^8 | none | medium-high |
 | `C @ C`, interval abundances | VM: 2D n = 2×10^4 abundances 8.5 s; `C @ C` at 0.3 T bit operations/s in 2D, 2 to 2.6 T in 4D; grows as n^3 | int8 tensor cores: about 330 T exact multiply-adds/s peak on an RTX 4090, 1000 T on an H100 | 50 to 300x | medium |
-| Links (transitive reduction) | VM 4D n = 2×10^4: 0.13 s; PC n = 10^5: 4.9 s; extrapolated about 15 min at 10^6 in RAM, hours to days out of core | bits in GPU memory with early exit (n ≤ 6×10^5); beyond that a from-points witness search | 10 to 50x in memory; research beyond | low-medium |
+| Links (transitive reduction) | VM 4D n = 2×10^4: 0.13 s; PC n = 10^5: 4.9 s; VM n = 10^5: 5.5 s; extrapolated about 1 h at 10^6 in RAM, hours to days out of core | bits in GPU memory with early exit (n ≤ 6×10^5); beyond that a from-points witness search | 10 to 50x in memory; research beyond | low-medium |
 | Top-k Pauli-Jordan in 4D (link lists) | VM n = 5×10^4: links 1.0 s plus solve 1.2 s, half of it products | sparse products 10 to 20x; small dense steps stay on the CPU | 2 to 5x for the whole call | medium |
 | Top-k out of core, n = 10^6 stored | PC: 344 s, 15 passes at 19 s each | disk-bound either way | 0 to 30% | high |
 | Dense `eigh` / `eigvalsh` / `eig` | VM: complex `eigvalsh` n = 4096 10.3 s, `eigh(iD)` 63 s; PC: complex `eigvalsh` n = 10^4 about 2.5 min | gaming card: memory-bandwidth-bound reduction, complex n capped near 2.2×10^4 by memory; H100: real `eigh` n = 5×10^4 in 80 s (measured, published) | about 3x gaming (up to 5x), 30 to 100x data-centre at n ≥ 2×10^4 | medium |
@@ -195,7 +197,7 @@ From here the report is technical. Rates for the RTX 4090 are used as the gaming
 
 **GPU design, in two halves:**
 
-1. *The predicate.* Thread blocks hold tiles of i and j points in shared memory. Each pair is first tested in float32 with a proven error bound: s = dt^2 − |dx|^2, decided when |s| > c·ε\_32·(dt^2 + |dx|^2). The bound must cover the float64-to-float32 conversion and every pair whose float64 answer could flip. Pairs inside the band (about 10^-6 of them) are re-tested with the CPU's exact float64 expression, compiled without fused multiply-add (`-fmad=false`). About 15 float32 instructions a pair gives about 2.75×10^12 pairs/s on an RTX 4090. Results are packed into bits with `__ballot_sync`.
+1. *The predicate.* Thread blocks hold tiles of i and j points in shared memory. Each pair is first tested in float32 with a proven error bound: s = dt^2 − |dx|^2, decided when |s| > c·ε\_32·(dt^2 + |dx|^2). The bound must cover the float64-to-float32 conversion and every pair whose float64 answer could flip. Pairs inside the band (measured: 6×10^-7 to 1.3×10^-6 of them) are re-tested with the CPU's exact float64 expression, compiled without fused multiply-add (`-fmad=false`). About 15 float32 instructions a pair gives about 2.75×10^12 pairs/s on an RTX 4090. Results are packed into bits with `__ballot_sync`.
 2. *The sums.* Each column's int64 digit is split into 8 bytes; the 0/1 tile times the byte columns runs on int8 tensor cores with int32 accumulation, which is exact for a whole row at n = 10^6. The bytes are recombined once per output (O(n·w) work). Closure products use the same tile and its transpose.
 
 **Estimate at n = 10^6, w = 16:** 5×10^11 pairs × 128 byte columns × 2 directions ≈ 1.3×10^14 multiply-adds, about 0.4 s at the 4090's peak, overlapped with 0.18 s of predicates. So **about 0.4 s a pass at peak, 0.5 to 1 s in practice, against 2 to 3.5 minutes**. At n = 10^7 it is about 100 times more: 40 to 100 s a pass, and a top-10 solve in 10 to 25 minutes, against hours per pass on a CPU.
@@ -224,19 +226,19 @@ From here the report is technical. Rates for the RTX 4090 are used as the gaming
 | int8 tensor cores (0/1 expanded in shared memory) | about 3.3×10^14 | about 1×10^15 | portable across NVIDIA generations except B300 |
 | 1-bit tensor cores (AND + popcount) | about 2.5×10^15 (spec-sheet extrapolation) | about 5×10^15 (measured on GH200) | missing from Blackwell's new tensor instructions and from AMD; an optional fast path only |
 
-**Today against GPU.** The VM does 0.3 T bit operations/s in 2D and 2 to 2.6 T in 4D, where it skips empty words. At n = 10^5 that is about 15 to 20 minutes in 2D and 5 in 4D (the measured n = 2×10^4 abundance run scaled as n^3; the raw C @ C rate alone would give 9 and 1 minutes). The 4090's tensor-core route needs about 1.7×10^14 operations: 0.5 s at peak, a few seconds in practice. At n = 10^6: about 8 minutes on a 4090, 3 on an H100, against roughly ten days on the VM in 2D and one to four in 4D. Tensor cores do not skip zeros, but tiles flagged empty (the order layer's cell tiles) can be skipped.
+**Today against GPU.** The VM does 0.3 T bit operations/s in 2D and 2 to 2.6 T in 4D, where it skips empty words. At n = 10^5 that is about 15 to 20 minutes in 2D and 5 in 4D (the measured n = 2×10^4 abundance run scaled as n^3; the raw C @ C rate alone would give 9 and 1 minutes). The 4090's tensor-core route needs about 1.7×10^14 operations: 0.5 s at peak, a few seconds in practice. At n = 10^6: about 8 minutes on a 4090, 3 on an H100, against roughly ten days on the VM in 2D and one to four in 4D. Tensor cores do not skip zeros, and in natural (time) order almost no tile is empty: measured, only 3 to 6% of 128- or 256-wide tiles in 4D are empty and under 1% full, and none in 2D are empty. The CPU's word-level skipping is worth about 7x in 4D; the GPU gives that up, and the ratios here already use the CPU's faster 4D rate.
 
 **Beyond GPU memory.** Hold a panel of rows (65,536 rows of n = 10^6 bits is 8.2 GB) and stream column panels. That moves about 0.9 TB over the whole run: 36 s at PCIe 4.0, less than the compute time.
 
 ### Links (transitive reduction)
 
-**Today.** The CPU walks each element's future in label order and ORs in the futures of links found so far. VM: 0.13 s at n = 2×10^4 in 4D. PC: 4.9 s at 10^5. It grows as about n^2.2, so about 15 minutes at 10^6 if the bits fit in RAM. Out of core it reads rows in random order, which is where "hours to days" comes from.
+**Today.** The CPU walks each element's future in label order and ORs in the futures of links found so far. VM: 0.13 s at n = 2×10^4 in 4D. PC: 4.9 s at 10^5. Measured to n = 10^5 (5.5 s on the VM), it grows as n^2.3 and steepens towards n^2.9, so about an hour at 10^6 if the bits fit in RAM. Out of core it reads rows in random order, which is where "hours to days" comes from.
 
 **GPU.** Rows are independent, so all n walks run in parallel when the bits are in GPU memory (n ≤ 6×10^5 on 24 GB). Alternatively, a masked boolean product can stop a tile as soon as every related pair in it has a witness. Estimate 10 to 50x; low confidence, because the work per row is uneven.
 
 **From points (the R2 research item).** For each related pair, look for a witness point inside its interval in a spatial grid, with the exact pair test. Any hit proves the pair is not a link; only unresolved pairs get a full exact scan. The guess only orders the work, every decision is an exact test, so it keeps the rules. FIELDS\_ON\_RELATIONS.md's cell-witness idea (a boolean product on cells, then exact tests on candidates) has the same shape and is just as GPU-friendly. Recommendation: design the CPU algorithm in tiles from the start, so the GPU version is a port, not a rewrite.
 
-**Size.** 4D links per element grow with n: 49 at 5×10^3, 108 at 2×10^4 (measured), extrapolated about 1,000 at 10^6. So n = 10^6 has about 10^9 links: 4 GB of uint32 columns, which fits on a card. A product over the link lists then takes about 0.3 s a pass on a 4090 (about 256 GB of scattered reads; the vectors do not fit in its cache).
+**Size.** 4D links per element grow with n: 49 at 5×10^3, 108 at 2×10^4, 178 at 5×10^4 and 257 at 10^5 (measured; about n^0.53), so about 900 at 10^6 and 3,000 at 10^7. So n = 10^6 has about 9×10^8 links: 3.5 GB of uint32 columns, which fits on a card. At 10^7 it is about 3×10^10 links, 120 GB: past any single card, so 4D Pauli-Jordan at 10^7 needs several GPUs or links regenerated from points on the fly. A product over the link lists then takes about 0.3 s a pass on a 4090 (about 256 GB of scattered reads; the vectors do not fit in its cache).
 
 ### Chains, layers and ranks
 
@@ -358,6 +360,106 @@ Ginkgo is the closest model: a reference CPU executor that is the test oracle, e
 
 It would change the CPU reference too, so it is a physics-and-policy decision, not an implementation detail.
 
+## Measurements made for this report
+
+Three questions the estimates depend on could be answered on a CPU, so they were measured (VM, 2026-12-15) rather than guessed. Throwaway scripts; points from the engine's own sprinkler (`MinkowskiDiamond`, seed 7, natural order).
+
+### The float32 filter is necessary, and cheap
+
+Every pair i < j of n = 2×10^4 (2×10^8 pairs) was classified three ways: the engine's float64 expression in its own operation order (checked bit for bit against the engine's `C` at n = 2,000), plain float32, and float32 with a margin. A pair is decided in float32 when |s| > 2^-24·(C1·(|dt| + Σ|dx|) + C2·(dt^2 + Σdx^2)), with s = dt^2 − Σdx^2 in float32; otherwise it goes to float64.
+
+| Dimension | Margin (C1, C2) | Pairs sent to float64 | Wrong answers |
+| --- | --- | --- | --- |
+| 4D | none (plain float32) | 0 | 4 |
+| 4D | 0.25, 0.25 | 3×10^-8 | 1 |
+| 4D | 1, 1 | 1.7×10^-7 | 0 |
+| 4D | 4, 8 | 6×10^-7 | 0 |
+| 3D | 4, 8 | 1.1×10^-6 | 0 |
+| 2D | none (plain float32) | 0 | 0 |
+| 2D | 4, 8 | 1.3×10^-6 | 0 |
+
+- **Plain float32 is wrong** for 2 pairs in 10^8 in 4D: about 10^4 wrong relations at n = 10^6, 10^6 at 10^7. This confirms R2.md §2.
+- **With the margin (4, 8), nothing was wrong** in 6×10^8 pairs, and about one pair in a million needs float64: about 5×10^5 re-tests a pass at n = 10^6, which costs nothing.
+- This is evidence, not proof. The constant must be derived (it depends on the coordinate range: |x| ≤ 1 in the diamond) and checked per spacetime.
+
+### Tiles in natural order are almost never empty
+
+| Set | Tile width | Empty | Full | Mixed |
+| --- | --- | --- | --- | --- |
+| 4D, n = 2×10^4 | 128 | 6.4% | 0.8% | 92.8% |
+| 4D, n = 2×10^4 | 256 | 2.9% | 0.9% | 96.2% |
+| 4D, n = 5×10^4 | 256 | 3.8% | 0.8% | 95.4% |
+| 2D, n = 2×10^4 | 128 | 0% | 8.7% | 91.3% |
+
+Skipping empty tiles saves almost nothing in time order. Points grouped by place (the order layer's planned cell tiles) would; that is a CPU and GPU research item alike, not a blocker.
+
+### 4D links grow as about n^0.53 per element
+
+| n | Links | Per element | `links()` on the VM |
+| --- | --- | --- | --- |
+| 5,000 | 243,103 | 48.6 | 0.01 s |
+| 10,000 | 730,960 | 73.1 | 0.02 s |
+| 20,000 | 2,161,987 | 108.1 | 0.09 s |
+| 50,000 | 8,879,967 | 177.6 | 0.72 s |
+| 100,000 | 25,705,673 | 257.1 | 5.5 s |
+
+Extrapolated: about 9×10^8 links at 10^6 (3.5 GB of lists, fits a card) and 3×10^10 at 10^7 (120 GB, does not). The time grows faster than n^2 and steepens, so about an hour at 10^6 in RAM.
+
+## Every atlas operation, with a GPU verdict
+
+The atlas's 47 operations, by family. "Not ported" means the CPU stays the only route.
+
+| Operations | What limits them | GPU verdict | Why |
+| --- | --- | --- | --- |
+| `add`, `sub`, `mul`, `div`, `neg`, the scalar forms | one read per element: memory | Not ported | PCIe (25 GB/s) is slower than host RAM; only worth it if a device-resident matrix type ever exists |
+| `and`, `or`, `xor`, `invert`, `eq`, `lt`, `ge_scalar` | memory | Not ported | same |
+| R2's map family (`exp`, `log`, `sqrt`, …) | memory; float64 transcendental arithmetic | Not ported | same, and float64 maths is slow on gaming cards |
+| `sum`, `max`, `min`, `norm`, `dot`, `trace`, `diagonal` | memory | Not ported | a relation count goes through the order layer instead |
+| `matmul` of bits (`C @ C`), `matrix_power` of bits | integer arithmetic | **Yes**, phase 2 | exact on int8 tensor cores or popcount |
+| `matmul` of int8 to int64 | integer arithmetic | Maybe, later | exact by byte slices on int8 tensor cores |
+| `matmul` in float32 or complex64 | arithmetic | Yes, if the data is resident or n ≥ about 2,000 | gaming cards are fast at float32 |
+| `matmul` in float64 or complex128 | arithmetic | Data-centre cards only | gaming float64 ≈ the CPU |
+| `matvec`, `vecmat` of dense matrices | memory | Not ported | same as element-wise |
+| `matvec` of bits, closures, points, links | the order layer's products | **Yes**, phase 3 | exact |
+| `outer` | writing the result | Not ported |  |
+| `inv`, `solve`, `det`, `slogdet`, `lu`, `cholesky`, `qr` | arithmetic | Data-centre float64; any card in float32 | last digits differ from LAPACK |
+| `eigh`, `eigvalsh` | memory bandwidth in the reduction | **Yes**, phase 5 | gains even on gaming cards |
+| `eig`, `eigvals` | arithmetic, partly sequential | Later, with care | a 2026 bug report on `Xgeev` |
+| `svdvals`, `pinv` | arithmetic | Data-centre cards |  |
+| `lstsq` | arithmetic | Not ported | NumPy uses `gelsd` and its cutoff; cuSOLVER has no `gelsd` |
+| `export`, `getitem`, `save_load` | disk and Python | Not ported |  |
+
+**Single precision is the gaming card's strength.** PyCauset already offers complex64 eigensolves (half the CPU time of complex128). A complex64 Pauli-Jordan spectrum on a gaming card runs at float32 speed, 50 to 100 times its float64 rate. Where single precision is enough for the physics, that is the cheapest big win for spectra, and a physics question for the maintainer.
+
+## How each stack fits the shared-layer design
+
+The engine's rule is one templated kernel per family, with the operation as a template argument of the innermost loop.
+
+- **CUDA and HIP** compile the same C++20 templates in device code. A GPU family kernel can take the same functor types as the CPU one (marked `__host__ __device__`), so the rule carries over unchanged.
+- **SYCL** also uses C++ templates, but with its own queues and memory model, and targeting NVIDIA or AMD needs a self-built compiler.
+- **Vulkan and WebGPU** need shaders in GLSL or WGSL: no C++ templates, so every family and functor is written a second time. That breaks the one-kernel rule, and float64 and 64-bit atomics are optional features.
+- **CuPy** is for exchanging arrays at the Python boundary (DLPack), not for hosting the engine's kernels. The engine is C++ and never calls into Python, and "no NumPy behind a PyCauset call" applies to CuPy in spirit.
+- **What actually moves to the device** is small: the tile loops of the order layer's families. Lifting values onto digit lanes and lowering results (`ExactSum.hpp`, O(n·w) work) stay on the CPU. The dtype rulebook never needs device annotations, because map / zip / reduce are not ported.
+
+## Staging stored and memory-mapped matrices
+
+- **Windows already has the right reader.** On the explicit route, `core::RangeReader` reads 4 MB direct (unbuffered) pieces into its own buffers. If those buffers are allocated pinned, the disk's DMA lands in memory the GPU can copy from directly: no staging copy and no extra RAM traffic.
+- **Linux** reads through the page cache today. R2's "explicit reads on Linux" item (O\_DIRECT) gives the same zero-copy path, so that one CPU item serves the GPU too.
+- **The resident part** of a file (15.8 of 62.5 GB on the PC at n = 10^6) is copied from the mapping into a small ring of pinned buffers.
+- **GPU memory adds to RAM.** For n ≈ 3 to 5×10^5 (5.6 to 15.6 GB of bits) on a 32 GB PC, the bits can be read from disk once and kept on a 16 to 24 GB card. Every later pass then runs from GPU memory: one disk pass instead of fifteen.
+- **Wider blocks cost the GPU nothing while it waits for the disk,** so 16 or 32 vectors a pass would cut a top-10 solve from 15 passes to perhaps 6 to 8. But the eigensolver's values depend on its block width, which is why BLOCK\_EIGENSOLVER.md fixes w = 4 on every machine. A wider width only for GPUs would make results depend on hardware; a wider width everywhere slows CPU solves in RAM. A decision for the maintainer, shared with R2's "wider blocks" item.
+
+## R3 engineering sketch
+
+- **Code layout.** A CMake option `PYCAUSET_CUDA` builds a separate shared library, `pycauset_cuda`, from `src/gpu/`: `Device.cpp` (context, streams, memory budget), `families/Counts.cu`, `Products.cu`, `Points.cu`, `Ranks.cu`, and `Dense.cpp` (cuSOLVER and cuBLAS wrappers).
+- **Interface.** `include/pycauset/gpu/Device.hpp` defines a versioned C struct of function pointers in both directions. The core hands the plugin its thread pool, memory governor, Ctrl-C tick and kernel log; the plugin hands back its family entry points. Loaded by absolute path from the extension's folder; a version mismatch raises.
+- **Routes.** `order::Route` gains `gpu`. The planner takes it when the plugin is loaded, the user has switched it on, and the data fits the GPU budget. The kernel log records `order.route: gpu, ...` and `gpu.upload: bits, 5.6 GB`.
+- **Residency.** A device copy of a relation's bits or points is held in the derived-value cache, keyed by storage and version, freed under GPU memory pressure, and announced above 64 MiB like an unplanned bit build.
+- **Long runs.** Work is launched in batches of at most about 50 ms on one stream per call, with `long_run_tick` between batches. GPU errors raise a `PyCausetGpuError`; nothing falls back.
+- **Tests.** The route-equality suite (`tests/engine/test_order_routes.py`) is parametrised over the GPU route: exact families must match bit for bit. The CI GPU job fails, rather than skips, if it finds no device. Dense routes get tolerance and subspace tests against LAPACK.
+- **Benchmarks.** `benchmarks/causal.py --device cuda`, gated on the workloads as R2.md §4 asks.
+- **Build.** CUDA 13.x, `CMAKE_CUDA_ARCHITECTURES` 75;80;86;89;90;100;120 plus PTX for the newest; a separate cibuildwheel job makes the `pycauset_cuda13` wheels; the core wheel is unchanged.
+
 ## A plan for R3
 
 Each phase has a gate. Effort is in agent-weeks and is a rough guess.
@@ -392,10 +494,10 @@ Each phase has a gate. Effort is in agent-weeks and is a rough guess.
 
 - The popcount rate per SM on sm\_89, sm\_90 and sm\_120 (the figure used is a recollection).
 - Whether 1-bit tensor-core instructions still run fast on Blackwell, including RTX 50.
-- The float32 filter's constant and its real fallback fraction on sprinklings.
+- A proof of the float32 filter's constant, per spacetime (the fallback fraction is now measured, below).
 - Real cuSOLVER `eigh` timings on an RTX 5090 with CUDA 13.4's two-stage solver (a QuantEcon benchmark, PR 69, was found but not read).
 - Which cuSOLVER routines honour float64 emulation.
-- How 4D links per element grow beyond n = 2×10^4.
+- How 4D links grow beyond 10^5 (measured to 10^5: about n^0.53 per element).
 - Kernel launch and synchronisation overheads under Windows' display driver model.
 
 ## Notes for future agents
@@ -404,7 +506,7 @@ Each phase has a gate. Effort is in agent-weeks and is a rough guess.
 
 - `C @ M` with a dense n × w matrix M converts C to dense float64 and runs GEMM: 4.7 s at n = 2×10^4 for any w, n^2·8 bytes of memory. A plain C has no block kernel; `_matrix_block_multiply` loops w single products. Only the lazy closure `C − C.T` has one (`cpu.matvec.bit_closure_block`).
 - Dense float64 GEMM at n = 4,096 ran at 127 GFLOP/s against NumPy's about 195 on the same machine (5 runs, consistent).
-- `eigh(iD)` at n = 4,096 took 63 s against 10.3 s for `eigvalsh(iD)`; NumPy's `eigh` at n = 3,000 matched PyCauset. Worth checking the vector route anyway.
+- `eigh(iD)` at n = 4,096 took 63 s against 10.3 s for `eigvalsh(iD)`; NumPy's `eigh` at n = 3,000 matched PyCauset. So the cost is LAPACK's own vector computation, not a PyCauset slowdown; the real skew solver cuts it.
 - The eigensolver uses 4-vector passes only from n ≥ 32,768: n = 2×10^4 took 40 single-vector passes, n = 5×10^4 took 16 four-vector ones.
 - Chain ranks and layers scale worst with threads: 1.5 to 1.8x on 4 cores, against 2.5 to 2.9x for the other kernels.
 - In this cloud container, CMake's FetchContent gets HTTP 403 on GitHub archive URLs. Clone Spectra and pass `-Dpybind11_DIR=$(python -m pybind11 --cmakedir) -DSPECTRA_INCLUDE_DIR=...`. A 4-core build takes 7 minutes.
