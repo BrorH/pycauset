@@ -234,6 +234,11 @@ void zip_bits(const C* __restrict x, C kx, double sx, const C* __restrict y, C k
 template <typename Out>
 inline constexpr bool is_half_v = std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>;
 
+// Whether a dense integer result keeps its measured extremes (an operation whose results are
+// rarely bounded again, & | ^, opts out with `static constexpr bool kNoBounds = true`).
+template <typename F>
+inline constexpr bool kKeepBounds = !requires { F::kNoBounds; };
+
 // One computed value as Out (half precision through the bulk conversion, as every other value).
 template <typename Out, typename R>
 Out narrow1(const R& v) {
@@ -619,7 +624,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Out* o = nullptr;
         if constexpr (!std::is_same_v<Out, bool>) o = map::out_row<Out>(out, 0);
-        Bounds<Out> bounds(tasks);
+        Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
             zip_span_fast(fa + k0, fb + k0, o + k0, k1 - k0, f);
@@ -658,7 +663,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     if constexpr (std::is_same_v<Out, bool>) span = (span + 63) / 64 * 64;  // (tasks own whole words)
     spans = (n + span - 1) / span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
-    Bounds<Out> bounds(dense ? row_tiles * spans : 0);
+    Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
@@ -672,7 +677,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             if (j0 >= j1) continue;
             const C* ba = bulk_a ? blk_a.get() + (i - i0) * n : nullptr;
             const C* bb = bulk_b ? blk_b.get() + (i - i0) * n : nullptr;
-            if constexpr (std::is_same_v<Out, bool>) {
+            if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
+                // A bool symmetric result: bytes.
+                zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb);
+            } else if constexpr (std::is_same_v<Out, bool>) {
                 const BitSink sink{bit_row(out, i), c.j0};
                 // The row's last word and its padding (the storage is not zeroed; a triangle's rows
                 // are whole words, and it has no column spans: it is square).

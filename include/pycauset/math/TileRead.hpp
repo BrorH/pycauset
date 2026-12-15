@@ -1,7 +1,7 @@
 #pragma once
-// Bulk reads of an operand stored in T, shared by the element-wise kernels that walk rows in
-// tiles (bitwise operations, comparisons): read in place when plain dense, a tile of rows at a
-// time when the class has raw_rows (math/RawRows.hpp), written out otherwise by the caller.
+// Bulk reads of an operand stored in T, a tile of rows at a time when the class has raw_rows
+// (math/RawRows.hpp), written out otherwise by the caller: the gathers and conversions that
+// walk rows in tiles.
 #include <algorithm>
 #include <complex>
 #include <cstdint>
@@ -14,13 +14,6 @@
 #include "pycauset/matrix/DenseMatrix.hpp"
 
 namespace pycauset::tile {
-
-// A plain dense matrix of T over its whole storage: its data() is the logical matrix.
-template <typename T>
-bool plain_dense(const MatrixBase& m) {
-    return dynamic_cast<const DenseMatrix<T>*>(&m) != nullptr && is_plain(m) && m.rows() == m.base_rows() &&
-           m.cols() == m.base_cols();
-}
 
 // An operand stored in T with no factor or conjugation, readable in bulk: rows are read tile by
 // tile, nothing is written out first. `as_stored`: any view, which the caller applies to the
@@ -36,19 +29,6 @@ bool bulk_readable(const MatrixBase& m, bool as_stored = false) {
             ok = (!m.is_subview() || std::is_same_v<M, DenseMatrix<T>>) && bit_view_rows_readable(typed);
     });
     return ok;
-}
-
-// fn(i, j0, j1) over rows x column spans in parallel, j0 a multiple of 64 (a span is whole words
-// of a bit row). A vector is one long row (Adding Operations §7): rows alone would run it on one thread. Fewer than 32
-// rows split their columns into spans of about 16K.
-template <typename F>
-inline void row_spans(uint64_t rows, uint64_t cols, F&& fn) {
-    const uint64_t spans = rows >= 32 ? 1 : std::clamp<uint64_t>(cols >> 14, 1, 64);
-    const uint64_t span = ((cols + spans - 1) / spans + 63) & ~uint64_t{63};
-    ParallelFor(0, rows * spans, [&](size_t t) {
-        const uint64_t i = t / spans, j0 = (t % spans) * span;
-        if (j0 < cols) fn(i, j0, std::min(cols, j0 + span));
-    });
 }
 
 // Logical rows [r0, r1) of a bulk_readable operand into dst (row-major, cols per row).

@@ -683,21 +683,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         res_mtype = res_shape.structure;
         has_diagonal = res_shape.has_diagonal;
     }
-    // Structure rules on the packed words for two bool operands of one shape: + and - count,
-    // * is an AND.
-    if (type_a == DataType::BIT && type_b == DataType::BIT && res_mtype == Structure::DENSE && result_file.empty() &&
-        a.rows() == b.rows() && a.cols() == b.cols()) {
-        if ((op == Ew::Add || op == Ew::Sub) && res_dtype == DataType::INT8) return bit_counts(a, b, op == Ew::Add ? 1 : -1);
-        if (op == Ew::Mul && res_dtype == DataType::BIT) return bitwise(a, b, BitwiseOp::And);
-    }
-    // Any other bool product (operands that broadcast, a structured result): the element-wise
-    // kernels have no bit result, so the product is taken in int8 (0 or 1) and packed. It raised
-    // "no element-wise kernel for bool".
-    if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN && result_file.empty()) {
-        auto counted = elementwise_entry(op, a, b, "", DataType::INT8);
-        const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT8, Structure::DENSE, "");  // one 0
-        return compare(*counted, *zero, CompareOp::Ne);
-    }
+    // A bool product is an AND (the zip family writes its words; any structure, broadcasting).
+    if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN && result_file.empty())
+        return bitwise(a, b, BitwiseOp::And);
 
     std::unique_ptr<MatrixBase> result;
     {
