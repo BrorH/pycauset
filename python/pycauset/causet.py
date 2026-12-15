@@ -195,12 +195,13 @@ def _poset_string(text: str):
 
     The rules (the maintainer's, documentation/guides/Causal Sets.md states them for users):
     spaces are ignored; commas separate claims; a claim is `A x B` or a chain `A x B x C ...`
-    (each adjacent pair a relation), x one of `<`, `>`, `=`, `<=`, `>=`, `≤`, `≥`; identifiers
-    are numbered by first appearance, or are the indices themselves when all are integers
-    (0, 1, ...: the numbers not named are elements with no relations); `A = B` makes the one
-    named first (the lower number) the name of both; `<=` is `<` (x <= x holds for every
-    element, and PyCauset stores the strict relation). The relations that follow are added
-    (the transitive closure); a cycle is not an order and raises."""
+    (each adjacent pair a relation), x one of `<`, `>`, `=`; identifiers are numbered by first
+    appearance, or are the indices themselves when all are integers (0, 1, ...: the numbers
+    not named are elements with no relations); `A = B` makes the one named first (the lower
+    number) the name of both. PyCauset uses the strict relation: `<=`, `>=`, `≤`, `≥` are read
+    as `<` and `>` (their reflexive part, `x <= x`, dropped) with a warning that says so. The
+    relations that follow are added (the transitive closure); a cycle, `a < a` included, is
+    not an order and raises."""
     import pycauset as _pc
 
     claims = "".join(text.split()).split(",")  # rule 1: spaces are invisible; rule 2: commas
@@ -212,7 +213,7 @@ def _poset_string(text: str):
             what = f"claim {k + 1}, {claim!r}" if claim else f"claim {k + 1} is empty"
             raise ValueError(
                 f"poset string: {what}: a claim is A < B (or a chain A < B < C ...), with a name on each "
-                f"side of every <, >, =, <= or >=; write A <= A to name an element with no relations")
+                f"side of every <, > or =; write A = A to name an element with no relations")
         chains.append((names, symbols))
 
     order = list(dict.fromkeys(name for names, _ in chains for name in names))  # first appearance
@@ -247,13 +248,30 @@ def _poset_string(text: str):
         index = {name: position[find(name)] for name in order}
         labels = _np.array(kept, dtype=str)
     M = _np.zeros((n, n), dtype=bool)
+    loose = []  # the non-strict symbols written
     for names, symbols in chains:
         for a, x, b in zip(names, symbols, names[1:]):
-            if x in ("<", "<=", "≤"):
-                M[index[a], index[b]] = True
-            elif x in (">", ">=", "≥"):
-                M[index[b], index[a]] = True
-    _np.fill_diagonal(M, False)  # rule 8: x <= x holds, and is read, not stored
+            if x == "=":
+                continue
+            strict = x in ("<", ">")
+            if not strict:
+                loose.append(x)
+            if x in (">", ">=", "≥"):
+                a, b = b, a
+            if index[a] == index[b]:
+                if strict:  # x < x: a cycle of one
+                    raise ValueError(f"poset string: {a} < {b} says an element precedes itself"
+                                     + (f" ({a} and {b} are one element by =)" if a != b else "")
+                                     + ", so it is not an order")
+                continue  # x <= x: the reflexive part, not stored
+            M[index[a], index[b]] = True
+    if loose:
+        from ._internal.warnings import PyCausetWarning, warn
+
+        used = ", ".join(dict.fromkeys(loose))
+        warn(f"poset string: PyCauset uses the strict relation (x < y) everywhere, so {used} "
+             f"{'was' if len(set(loose)) == 1 else 'were'} read as < or > (x <= x is not stored); "
+             f"write < and > to silence this", PyCausetWarning)
 
     try:
         C, perm = _pc.natural_labelling(M)

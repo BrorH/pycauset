@@ -191,7 +191,7 @@ The rules:
 2. **Commas** separate claims.
 3. A **claim** is `A x B`. `A` and `B` name elements: any text without a comma or a relation
    symbol, and a name means the same element everywhere in the string. `x` is one of `<`,
-   `>`, `=`, `<=` or `>=` (`≤` and `≥` work too).
+   `>` or `=`.
 4. A claim can be a **chain**, `A < B < C ...`: each pair of neighbours is a relation, here
    `A < B` and `B < C`.
 5. **Elements are numbered** in the order their names first appear. If every name is an
@@ -201,9 +201,10 @@ The rules:
    number).
 7. **Checking the relations is your job**, with two exceptions: the relations that follow are
    added for you (`a < b, b < c` gives `a < c` as well), and a cycle such as `a < b, b < a`
-   raises `ValueError`, naming it.
-8. **`x <= x` holds for every element**, so `<=` means the same as `<`, and `>=` the same as
-   `>`. PyCauset stores the strict relation, so the causal matrix has zeros on its diagonal.
+   (or `a < a`) raises `ValueError`, naming it.
+8. **The relation is strict.** PyCauset uses `x < y` everywhere, so the causal matrix has
+   zeros on its diagonal. If you write `<=` or `>=` (or `≤`, `≥`), they are read as `<` and
+   `>`, and a `PyCausetWarning` reminds you that the module uses the strict relation.
 
 The set is numbered so that earlier elements come first (keeping the order the names appear in
 where the relations allow it), and `p.labels[k]` is the name of the element at index `k`:
@@ -217,7 +218,7 @@ where the relations allow it), and `p.labels[k]` is the name of the element at i
 [2, 0, 1]
 ```
 
-An element with no relations is written `x <= x`: `pc.causet("a < b, c <= c")` has three
+An element with no relations is written `x = x`: `pc.causet("a < b, c = c")` has three
 elements. The string is read into a dense array, so keep it to a few thousand elements.
 
 ### Synthetic orders

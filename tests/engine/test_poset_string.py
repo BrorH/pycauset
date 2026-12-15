@@ -34,10 +34,12 @@ def test_names_in_order_of_appearance_with_the_closure():
 
 
 def test_spaces_chains_and_every_symbol():
-    c = pc.causet(" x < y <= z ,  w >= z ,v ≤ x, u ≥ w , t>u")
+    with pytest.warns(pc.PyCausetWarning, match="strict relation"):
+        c = pc.causet(" x < y <= z ,  w >= z ,v ≤ x, u ≥ w , t>u")
     written = {("x", "y"), ("y", "z"), ("z", "w"), ("v", "x"), ("w", "u"), ("u", "t")}
     assert _relations(c) == _closure(written)
-    assert pc.causet("p ≤ q").labels.tolist() == pc.causet("p<q").labels.tolist()
+    with pytest.warns(pc.PyCausetWarning, match="strict relation"):
+        assert pc.causet("p ≤ q").labels.tolist() == pc.causet("p<q").labels.tolist()
 
 
 def test_maintainer_example_equality():
@@ -55,7 +57,8 @@ def test_equality_names_by_the_first_named():
 
 def test_maintainer_example_integers_are_indices():
     """"1<=2,2<4,5<=1, 5<6": 7 elements (0 and 3 unrelated), relabelled naturally."""
-    c = pc.causet("1<=2,2<4,5<=1, 5<6")
+    with pytest.warns(pc.PyCausetWarning, match="strict relation"):
+        c = pc.causet("1<=2,2<4,5<=1, 5<6")
     assert c.n == 7
     labels = c.labels.tolist()
     assert sorted(labels) == list(range(7))
@@ -75,17 +78,24 @@ def test_integer_equality_keeps_the_lower_number():
     assert _relations(c) == {(1, 2)}
 
 
-def test_le_and_lt_are_the_same_and_the_diagonal_is_dropped_quietly():
+def test_le_is_read_as_lt_with_a_warning_and_lt_alone_is_quiet():
+    with pytest.warns(pc.PyCausetWarning, match=r"strict relation \(x < y\) everywhere, so <= was read"):
+        a = pc.causet("a <= b, b <= b")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        a = pc.causet("a <= b, b <= b")
-    b = pc.causet("a < b")
+        b = pc.causet("a < b, b = b")
     assert a.labels.tolist() == b.labels.tolist() and _relations(a) == _relations(b)
 
 
 def test_an_element_with_no_relations():
-    c = pc.causet("a < b, c <= c")
+    c = pc.causet("a < b, c = c")
     assert c.n == 3 and _relations(c) == {("a", "b")}
+
+
+@pytest.mark.parametrize("text", ["a < a", "a < b, b = a", "a > b = a"])
+def test_an_element_before_itself_raises(text):
+    with pytest.raises(ValueError, match="precedes itself"):
+        pc.causet(text)
 
 
 def test_a_string_without_a_relation_is_not_a_poset_string():
