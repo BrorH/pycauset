@@ -6,12 +6,12 @@
 
 #include "ZipArithmetic.hpp"
 #include "ZipFamily.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset::detail {
 namespace {
 
-// x op y in C, exactly. Complex: NumPy 2's lexicographic order (real part, then imaginary part);
-// the real parts decide only when neither imaginary part is nan ((1 + nan j) < 2 is False).
+// x op y in C, exactly, in the rulebook's order (complex: NumPy 2's lexicographic one).
 template <CompareOp O>
 struct CmpFn {
     static constexpr bool kPredicate = true;
@@ -19,26 +19,13 @@ struct CmpFn {
     static constexpr bool accepts = true;
     template <typename C>
     PYCAUSET_SCALAR_INLINE bool operator()(C x, C y) const {
-        if constexpr (values::is_complex_v<C>) {
-            if constexpr (O == CompareOp::Eq) {
-                return x == y;
-            } else if constexpr (O == CompareOp::Ne) {
-                return x != y;
-            } else {
-                const bool ordered = !std::isnan(x.imag()) && !std::isnan(y.imag());
-                if constexpr (O == CompareOp::Lt) return (ordered && x.real() < y.real()) || (x.real() == y.real() && x.imag() < y.imag());
-                else if constexpr (O == CompareOp::Le) return (ordered && x.real() < y.real()) || (x.real() == y.real() && x.imag() <= y.imag());
-                else if constexpr (O == CompareOp::Gt) return (ordered && x.real() > y.real()) || (x.real() == y.real() && x.imag() > y.imag());
-                else return (ordered && x.real() > y.real()) || (x.real() == y.real() && x.imag() >= y.imag());
-            }
-        } else {
-            if constexpr (O == CompareOp::Eq) return x == y;
-            else if constexpr (O == CompareOp::Ne) return x != y;
-            else if constexpr (O == CompareOp::Lt) return x < y;
-            else if constexpr (O == CompareOp::Le) return x <= y;
-            else if constexpr (O == CompareOp::Gt) return x > y;
-            else return x >= y;
-        }
+        using R = rules::Rules<C>;
+        if constexpr (O == CompareOp::Eq) return x == y;
+        else if constexpr (O == CompareOp::Ne) return x != y;
+        else if constexpr (O == CompareOp::Lt) return R::less(x, y);
+        else if constexpr (O == CompareOp::Le) return R::less_equal(x, y);
+        else if constexpr (O == CompareOp::Gt) return R::less(y, x);
+        else return R::less_equal(y, x);
     }
 };
 

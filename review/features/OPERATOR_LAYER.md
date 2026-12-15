@@ -115,6 +115,26 @@ words, chosen once per call when every operand is Bits.
 - `M ** k` is element-wise as in NumPy (map with a power functor; an integer `k >= 0` on an
   integer dtype under value bounds, like `*`).
 
+### 3.6 Dtype rules (`include/pycauset/math/DtypeRules.hpp`)
+What a dtype *is* lives in one place: `rules::Rules<T>`, a rulebook per compute type. It holds
+the dtype's kind (bool, signed, unsigned, real, complex), its magnitude and accumulation types,
+and its arithmetic as NumPy defines it (wrapping integers, complex products and quotients,
+lexicographic complex order with the nan rule, `isnan`, `|x|^2`, scaled reads).
+
+- Family kernels and functors ask the rulebook and hold no dtype branches.
+- Type branches are allowed only in the rulebook, ScalarUtils.hpp, the value reader (Values.hpp,
+  ViewValue.hpp), promotion and the one entry (DTypeDispatch.hpp). That covers `if constexpr` on
+  a type trait, `switch (DataType)` and `dynamic_cast`.
+- `tools/check_dispatch.py` counts all three in CI. Its baseline (`tools/dispatch_baseline.json`)
+  only goes down, and each migration lowers it.
+- Mixed pairs convert per tile in the reader. Products (BLAS, the eigensolvers, CpuSolver, bit
+  products, the order layer) keep their own paths.
+- A new dtype is a rulebook entry plus its reader and promotion rows. `tests/test_dtype_rules.cpp`
+  pins each rule per dtype against NumPy's values.
+- Speed gate: no workload slower. Rules that sit in a loop are force-inlined and take complex
+  values by reference, because by value cost the extremes scan 15%. The complex order is
+  branchless.
+
 ## 4. What stays, what goes
 
 | Stays | Goes (replaced by the reader, the declarations and three families) |

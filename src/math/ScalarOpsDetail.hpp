@@ -10,6 +10,7 @@
 #include <type_traits>
 
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 
 namespace pycauset::detail {
@@ -40,39 +41,23 @@ inline bool keeps_structural_zeros(ScalarOpKind op, const ScalarArg& s) {
 // result exact).
 template <typename R>
 R scalar_as(const ScalarArg& s) {
-    if constexpr (std::is_integral_v<R>) {
-        return s.negative ? static_cast<R>(s.i) : static_cast<R>(s.u);
-    } else if constexpr (std::is_floating_point_v<R>) {
-        return static_cast<R>(s.as_complex().real());
-    } else {
-        using V = typename R::value_type;
-        const auto c = s.as_complex();
-        return R(static_cast<V>(c.real()), static_cast<V>(c.imag()));
-    }
+    if constexpr (rules::Rules<R>::is_int) return s.negative ? static_cast<R>(s.i) : static_cast<R>(s.u);
+    else return rules::Rules<R>::from_complex(s.as_complex());
 }
 
-// x op s in R: integers wrap (NumPy), complex products and quotients are NumPy's (ScalarUtils.hpp).
+// x op s in R, by the rulebook: integers wrap (NumPy), complex products and quotients are NumPy's.
 template <typename R>
 PYCAUSET_SCALAR_INLINE R apply(ScalarOpKind op, R x, R s) {
-    if constexpr (std::is_integral_v<R>) {
-        switch (op) {
-            case ScalarOpKind::Add: return static_cast<R>(scalar::WrapPlus{}(x, s));
-            case ScalarOpKind::Sub: return static_cast<R>(scalar::WrapMinus{}(x, s));
-            case ScalarOpKind::RSub: return static_cast<R>(scalar::WrapMinus{}(s, x));
-            case ScalarOpKind::Mul: return static_cast<R>(scalar::WrapMultiplies{}(x, s));
-            default: throw std::logic_error("integer result for true division");
-        }
-    } else {
-        switch (op) {
-            case ScalarOpKind::Add: return x + s;
-            case ScalarOpKind::Sub: return x - s;
-            case ScalarOpKind::RSub: return s - x;
-            // x * 1 is x. Not computed: complex (inf + 0j) * (1 + 0j) is inf + nan j, and
-            // conversions are "multiply by 1".
-            case ScalarOpKind::Mul: return s == R(1) ? x : scalar::multiply(x, s);
-            case ScalarOpKind::TrueDiv: return scalar::true_divide(x, s);
-            case ScalarOpKind::RTrueDiv: return scalar::true_divide(s, x);
-        }
+    using D = rules::Rules<R>;
+    switch (op) {
+        case ScalarOpKind::Add: return D::add(x, s);
+        case ScalarOpKind::Sub: return D::sub(x, s);
+        case ScalarOpKind::RSub: return D::sub(s, x);
+        // x * 1 is x. Not computed: complex (inf + 0j) * (1 + 0j) is inf + nan j, and
+        // conversions are "multiply by 1".
+        case ScalarOpKind::Mul: return s == R(1) ? x : D::mul(x, s);
+        case ScalarOpKind::TrueDiv: return D::div(x, s);
+        case ScalarOpKind::RTrueDiv: return D::div(s, x);
     }
     return x;
 }

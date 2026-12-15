@@ -146,9 +146,9 @@ public:
         if (rows() != cols()) {
             throw std::invalid_argument("Identity requires a square matrix");
         }
-        fill(pycauset::scalar::from_double<T>(0.0));
+        fill(T(0));
         for (uint64_t i = 0; i < rows(); ++i) {
-            set(i, i, pycauset::scalar::from_double<T>(1.0));
+            set(i, i, T(1));
         }
     }
 

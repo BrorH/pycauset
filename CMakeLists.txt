@@ -433,6 +433,12 @@ if(BUILD_TESTS)
     add_test(NAME ParallelUtilsTests COMMAND test_parallel_utils)
     set_tests_properties(ParallelUtilsTests PROPERTIES TIMEOUT 60)
 
+    # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
+    add_executable(test_dtype_rules tests/test_dtype_rules.cpp)
+    target_include_directories(test_dtype_rules PRIVATE include)
+    target_link_libraries(test_dtype_rules PRIVATE GTest::gtest_main)
+    add_test(NAME DtypeRulesTests COMMAND test_dtype_rules)
+
     # The portable 128-bit integers (core/Int128.hpp), header-only: against __int128 where the
     # compiler has it. Not linked with the core (it selects the portable type in this file only).
     add_executable(test_int128 tests/test_int128.cpp)

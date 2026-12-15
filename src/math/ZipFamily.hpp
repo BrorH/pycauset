@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "MapFamily.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -299,7 +300,7 @@ __attribute__((target("avx2"))) void zip_span_avx2(const C* __restrict x, const 
 template <typename C, typename Out, typename F>
 void zip_span_fast(const C* x, const C* y, Out* o, uint64_t len, const F& f) {
 #if (defined(__x86_64__) || defined(__i386__)) && !defined(_MSC_VER)
-    if constexpr (std::is_floating_point_v<C> && std::is_same_v<Out, C>) {
+    if constexpr (rules::Rules<C>::is_real && std::is_same_v<Out, C>) {
         if (cpu_detail::cpu_has_avx2()) return zip_span_avx2(x, y, o, len, f);
     }
 #endif
@@ -311,7 +312,7 @@ void zip_span_fast(const C* x, const C* y, Out* o, uint64_t len, const F& f) {
 // operation needs no scan. Only when value ranges are kept.
 template <typename Out>
 struct Bounds {
-    static constexpr bool kInt = std::is_integral_v<Out> && !std::is_same_v<Out, bool>;
+    static constexpr bool kInt = rules::Rules<Out>::is_int;
     bool on = false;
     std::atomic<bool> dropped{false};  // a piece picked from bits: not measured, nothing kept
     std::vector<Out> lo, hi;
@@ -522,7 +523,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                     const auto operand = [&](const Side<C>& S, const Piece<C>& p, Lazy<C>& buf, Lazy<C>& sp, const C* blk,
                                              double& sc) -> std::pair<Operand, const C*> {
                         if (p.mode == Mode::Const) return {Operand::Const, nullptr};
-                        if constexpr (std::is_floating_point_v<C>)
+                        if constexpr (rules::Rules<C>::scaled_reads)
                             if (p.mode == Mode::Values && !blk && !S.row_bc)
                                 if (const C* r = S.r.scaled_row(i, j)) return sc = S.r.scale(), std::pair{Operand::Scaled, r};
                         return {Operand::Span, values_of(S, p, i, j, e, buf, sp, blk)};
@@ -532,7 +533,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                     const auto [my, y] = operand(B, pb, s.b, s.sb, block_b, sy);
                     const uint64_t b = j - sink->c0;
                     const auto go = [&]<Operand MX, Operand MY>() { zip_bits<MX, MY>(x, pa.value, sx, y, pb.value, sy, sink->words, b, len, f); };
-                    if constexpr (!std::is_floating_point_v<C>) {  // (no scaled rows)
+                    if constexpr (!rules::Rules<C>::scaled_reads) {  // (no scaled rows)
                         if (mx == Operand::Const) go.template operator()<Operand::Const, Operand::Span>();
                         else if (my == Operand::Const) go.template operator()<Operand::Span, Operand::Const>();
                         else go.template operator()<Operand::Span, Operand::Span>();
@@ -596,8 +597,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     if (st == Structure::IDENTITY) {  // no storage: the value is the factor
         core::PoolScratch<C> ba(a.cols()), bb(b.cols());
         const C v = f(*A.r.segment(0, 0, 1, ba.get()), *B.r.segment(0, 0, 1, bb.get()));
-        if constexpr (values::is_complex_v<C>) out.set_scalar(std::complex<double>(v));
-        else out.set_scalar(static_cast<double>(v));
+        out.set_scalar(rules::Rules<C>::to_complex(v));
         return;
     }
     const bool has_diagonal = st == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(out).has_diagonal();

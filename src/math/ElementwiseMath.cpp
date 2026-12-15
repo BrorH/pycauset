@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -346,12 +347,6 @@ inline T pow_value(T x, T e) {
     else return std::pow(x, e);
 }
 
-// The exponent (or base) in the compute type C.
-template <typename C>
-inline C scalar_as(std::complex<double> v) {
-    if constexpr (values::is_complex_v<C>) return C(static_cast<typename C::value_type>(v.real()), static_cast<typename C::value_type>(v.imag()));
-    else return static_cast<C>(v.real());
-}
 
 // x ** e, and the exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt.
 struct FloatPow {
@@ -359,7 +354,7 @@ struct FloatPow {
     template <typename C>
     static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
     template <typename C>
-    C operator()(C x) const { return pow_value(x, scalar_as<C>(e)); }
+    C operator()(C x) const { return pow_value(x, rules::Rules<C>::from_complex(e)); }
 };
 struct FloatSquare {
     template <typename C>
@@ -382,7 +377,7 @@ struct FloatRPow {
     template <typename C>
     static constexpr bool accepts = values::is_complex_v<C> || std::is_floating_point_v<C>;
     template <typename C>
-    C operator()(C x) const { return pow_value(scalar_as<C>(b), x); }
+    C operator()(C x) const { return pow_value(rules::Rules<C>::from_complex(b), x); }
 };
 // Integers, exact under the callers' value bounds (64-bit modular arithmetic).
 struct IntPow {

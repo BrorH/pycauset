@@ -1,7 +1,9 @@
-"""Fails when src/ gains a hand-written dtype switch or a dynamic_cast (the operator rework:
-review/features/OPERATOR_LAYER.md). Dispatch on a dtype belongs to visit_dtype / visit_matrix
-(core/DTypeDispatch.hpp) and the value reader (src/math/Values.hpp); a kernel reads values, it
-does not ask what class it was given.
+"""Fails when src/ gains a hand-written dtype switch, a dynamic_cast or a compile-time type branch
+(the operator rework: review/features/OPERATOR_LAYER.md). Dispatch on a dtype belongs to
+visit_dtype / visit_matrix (core/DTypeDispatch.hpp) and the value reader (src/math/Values.hpp); a
+kernel reads values, it does not ask what class it was given. What differs by dtype is asked of
+the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type trait
+(is_same_v, is_integral_v, is_floating_point_v, is_complex_v, ...) is counted everywhere else.
 
 The counts are compared with tools/dispatch_baseline.json. Above it: fail. Below it: fail too,
 until the baseline is lowered in the same PR (`--update`), so it only ever goes down."""
@@ -17,10 +19,35 @@ SOURCES = ("src", "include")
 # A switch whose first case label is a DataType: the hand-written dtype ladder.
 SWITCH = re.compile(r"switch\s*\([^)]*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:pycauset::)?DataType::")
 CAST = re.compile(r"\bdynamic_cast\s*<")
+# An `if constexpr` whose condition names a type trait or a storage type.
+BRANCH = re.compile(r"\bif\s+constexpr\s*\(")
+TRAIT = re.compile(
+    r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|is_complex|"
+    r"is_std_complex_v|float16_t|complex_half"
+)
+# Where type branches belong: the rulebook, the value reader, promotion and dtype dispatch.
+BRANCH_HOMES = {
+    "include/pycauset/math/DtypeRules.hpp",
+    "include/pycauset/core/ScalarUtils.hpp",
+    "src/math/Values.hpp",
+    "include/pycauset/math/ViewValue.hpp",
+    "include/pycauset/core/DTypeDispatch.hpp",
+}
+
+
+def type_branches(text: str) -> int:
+    n = 0
+    for m in BRANCH.finditer(text):
+        depth, j = 1, m.end()
+        while depth and j < len(text):
+            depth += {"(": 1, ")": -1}.get(text[j], 0)
+            j += 1
+        n += bool(TRAIT.search(text, m.end(), j))
+    return n
 
 
 def counts() -> dict[str, int]:
-    switches = casts = 0
+    switches = casts = branches = 0
     for top in SOURCES:
         for path in sorted((ROOT / top).rglob("*")):
             if path.suffix not in (".cpp", ".hpp", ".h"):
@@ -28,7 +55,9 @@ def counts() -> dict[str, int]:
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             switches += len(SWITCH.findall(text))
             casts += len(CAST.findall(text))
-    return {"dtype_switches": switches, "dynamic_casts": casts}
+            if path.relative_to(ROOT).as_posix() not in BRANCH_HOMES:
+                branches += type_branches(text)
+    return {"dtype_switches": switches, "dynamic_casts": casts, "type_branches": branches}
 
 
 def main() -> int:
@@ -40,10 +69,11 @@ def main() -> int:
     base = json.loads(BASELINE.read_text())
     bad = False
     for key, n in now.items():
-        if n > base[key]:
+        if n > base.get(key, n):
             print(
                 f"{key}: {n}, baseline {base[key]}: dispatch on a dtype or class goes through visit_dtype / "
-                "visit_matrix and the value reader (src/math/Values.hpp), not a new switch or cast"
+                "visit_matrix and the value reader (src/math/Values.hpp), and a dtype question to the "
+                "rulebook (include/pycauset/math/DtypeRules.hpp), not a new switch, cast or type branch"
             )
             bad = True
         elif n < base[key]:

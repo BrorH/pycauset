@@ -12,7 +12,6 @@
 #include <array>
 #include <limits>
 #include <cmath>
-#include <atomic>
 #include <memory>
 #include <optional>
 #include <bit>
@@ -31,7 +30,6 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/VectorOps.hpp"
-#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -43,6 +41,7 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "ReduceFamily.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 namespace {
@@ -106,16 +105,6 @@ static Acc pairwise_sum(const Get& get, uint64_t i0, uint64_t len) {
     return pairwise_sum<Acc>(get, i0, h) + pairwise_sum<Acc>(get, i0 + h, len - h);
 }
 
-// Partial sums combined as a balanced tree (pairwise: the chunk sums of a long vector added
-// one after another lost ~8 ulps at 10^6 elements). Fixed by the count alone.
-template <typename Acc, typename Combine>
-static Acc tree_combine(const std::vector<Acc>& p, size_t lo, size_t hi, const Combine& combine) {
-    if (hi - lo == 0) return Acc{};
-    if (hi - lo == 1) return combine(Acc{}, p[lo]);
-    const size_t mid = lo + (hi - lo) / 2;
-    return combine(tree_combine(p, lo, mid, combine), tree_combine(p, mid, hi, combine));
-}
-
 // Sum of len stored floats in double (pairwise).
 template <typename T>
 double chunk_sum_real(const T* __restrict p, uint64_t len) {
@@ -130,52 +119,6 @@ template <typename T>
 double chunk_sum_real_scaled(const T* __restrict p, uint64_t len, double k) {
     return pairwise_sum<double>(
         [p, k](uint64_t i) { return detail::round_to_storage<T>(static_cast<double>(p[i]) * k); }, 0, len);
-}
-
-// Sum over every logical element of a dense / triangular / symmetric-family matrix of its
-// stored values (view factor not applied): flat over the storage of a full dense matrix
-// (element order is irrelevant to a sum: transposes too), else a tile of rows at a time through
-// the bulk reader (math/RawRows.hpp). Chunk results combine in chunk order (deterministic).
-// nullopt when the class has no bulk reader.
-template <typename Acc, typename T, typename M, typename Chunk, typename Combine>
-std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Combine combine) {
-    if constexpr (!has_raw_rows_v<T, M>) {
-        return std::nullopt;
-    } else {
-        const Structure st = m.get_structure();
-        if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return std::nullopt;
-        const uint64_t rows = m.rows(), cols = m.cols();
-        std::vector<Acc> part;
-        if constexpr (std::is_same_v<M, DenseMatrix<T>>) {
-            if (!m.is_subview() && rows * cols == m.base_rows() * m.base_cols()) {
-                const T* p = typed.data();
-                const uint64_t total = rows * cols;
-                constexpr uint64_t B = uint64_t{1} << 14;
-                part.assign((total + B - 1) / B, Acc{});
-                ParallelFor(0, part.size(), [&](size_t c) {
-                    const uint64_t b = c * B;
-                    part[c] = chunk(p + b, std::min(total, b + B) - b);
-                });
-                return tree_combine(part, 0, part.size(), combine);
-            }
-        }
-        const uint64_t tile = std::clamp<uint64_t>(rows / 32, 1, 32);
-        part.assign((rows + tile - 1) / tile, Acc{});
-        std::atomic<bool> ok{true};
-        ParallelFor(0, part.size(), [&](size_t t) {
-            const uint64_t r0 = t * tile, r1 = std::min(rows, r0 + tile);
-            // A per-thread buffer kept between calls (this function's own: nothing nested shares
-            // it): a fresh 256 KB tile each time came back as fresh pages, whose faults were most
-            // of a float sum of a structured matrix (sum(2.5 C) 1.0 ms at n = 1024, NumPy 0.36).
-            // Same tiles, same chunks: the same values.
-            thread_local std::vector<T> raw;
-            if (raw.size() < (r1 - r0) * cols) raw.resize((r1 - r0) * cols);
-            if (!raw_rows<T>(typed, r0, r1, raw.data())) { ok = false; return; }
-            part[t] = chunk(raw.data(), (r1 - r0) * cols);
-        });
-        if (!ok) return std::nullopt;
-        return tree_combine(part, 0, part.size(), combine);
-    }
 }
 
 }  // namespace
@@ -370,28 +313,15 @@ struct Ext {
 };
 
 template <typename W>
-inline bool is_nan_value(const W& x) {
-    if constexpr (std::is_same_v<W, double>) return x != x;
-    else if constexpr (std::is_same_v<W, std::complex<double>>) return x.real() != x.real() || x.imag() != x.imag();
-    else return false;
-}
-
-template <typename W>
-inline bool less_than(const W& a, const W& b) {
-    if constexpr (std::is_same_v<W, std::complex<double>>) return a.real() < b.real() || (a.real() == b.real() && a.imag() < b.imag());
-    else return a < b;
-}
-
-template <typename W>
 inline void take(Ext<W>& e, const W& x) {
-    if (is_nan_value(x)) {
+    if (rules::Rules<W>::isnan(x)) {
         if (!e.nan) { e.nan = true; e.lo = e.hi = x; }
         return;
     }
     if (e.nan) return;
     if (!e.any) { e.lo = e.hi = x; e.any = true; return; }
-    if (less_than(x, e.lo)) e.lo = x;
-    if (less_than(e.hi, x)) e.hi = x;
+    if (rules::Rules<W>::less_no_nan(x, e.lo)) e.lo = x;
+    if (rules::Rules<W>::less_no_nan(e.hi, x)) e.hi = x;
 }
 
 template <typename W>
@@ -644,10 +574,56 @@ int128 int_span_sum(const T* __restrict p, uint64_t len) {
     return total;
 }
 
+// Line sums (int128 / double / complex<double>) as a vector of the sum's dtype.
+std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, int axis) {
+    bool fit64 = true, fitu = true;
+    for (const int128 x : v) {
+        fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
+        fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
+    }
+    if (is_signed && fit64) {
+        auto out = std::make_unique<DenseVector<int64_t>>(v.size(), std::string());
+        for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<int64_t>(v[q]);
+        return out;
+    }
+    if (!fitu)
+        throw std::overflow_error(std::string("sum: a ") + (axis == 1 ? "row" : "column") + " sum does not fit " +
+                                  (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
+    auto out = std::make_unique<DenseVector<uint64_t>>(v.size(), std::string());
+    for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<uint64_t>(v[q]);
+    return out;
+}
+
+template <typename W>
+std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt) {
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        constexpr bool real = std::is_floating_point_v<T> || std::is_same_v<T, float16_t>;
+        constexpr bool cplx = is_complex_storage_v<T>;
+        if constexpr ((std::is_same_v<W, double> && real) || (std::is_same_v<W, std::complex<double>> && cplx)) {
+            auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
+            for (size_t q = 0; q < v.size(); ++q) o->data()[q] = T(v[q]);  // rounded once
+            out = std::move(o);
+        }
+    });
+    if (!out) throw std::logic_error("sum_axis: no result dtype");
+    return out;
+}
+
+// The sums: each accumulator's total is its Line type, which it stores into a ReductionValue
+// (`store`), and its row / column sums into a vector of the sum's dtype (`lines`).
 template <typename C>
 struct IntSum {
     static constexpr bool kCounts = true, kNegates = false;
+    using Line = int128;
+    // A column sum's type: 32-bit values in int64 (exact below 2^31 rows), else int128.
+    using Column = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
     int128 s = 0;
+    void store(ReductionValue& out) const { out.i = s; }
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, ReductionValue::Kind, int axis) {
+        return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), axis);
+    }
     void values(const C* x, uint64_t len, Mirror m) {
         const int128 v = int_span_sum<C>(x, len);
         s = checked_add(s, m == Mirror::None ? v : 2 * v);
@@ -667,7 +643,13 @@ struct IntSum {
 template <typename C>
 struct RealSum {
     static constexpr bool kCounts = true, kNegates = true;  // (x + -x: 0, or nan from an inf)
+    using Line = double;
+    using Column = double;
     double s = 0.0;
+    void store(ReductionValue& out) const { out.r = s; }
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, ReductionValue::Kind, int) {
+        return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
+    }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     void values(const C* x, uint64_t len, Mirror m) { add(chunk_sum_real<C>(x, len), m); }
     void scaled(const C* x, uint64_t len, double k, Mirror m) { add(chunk_sum_real_scaled<C>(x, len, k), m); }
@@ -701,9 +683,15 @@ static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
 template <typename C>
 struct ComplexSum {
     static constexpr bool kCounts = true, kNegates = false;
+    using Line = std::complex<double>;
+    using Column = std::complex<double>;
     std::complex<double> s{};
+    void store(ReductionValue& out) const { out.c = s; }
+    static std::unique_ptr<VectorBase> lines(const std::vector<Line>& v, DataType dt, ReductionValue::Kind, int) {
+        return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
+    }
     void values(const C* x, uint64_t len, Mirror m) {
-        const auto v = complex_span_sum(reinterpret_cast<const typename C::value_type*>(x), len);
+        const auto v = complex_span_sum(reinterpret_cast<const typename rules::Rules<C>::Real*>(x), len);
         s += m == Mirror::None ? v : 2.0 * v;
     }
     void repeat(C v, uint64_t count, Mirror m) {
@@ -775,30 +763,21 @@ struct SquareSum {
     static constexpr bool kCounts = true, kNegates = true;  // (a mirror's square is its own)
     double s = 0.0;
     void add(double v, Mirror m) { s += m == Mirror::None ? v : 2 * v; }
+    using R = rules::Rules<C>;
+    // (A complex span is its interleaved parts.)
     void values(const C* x, uint64_t len, Mirror m) {
-        if constexpr (values::is_complex_v<C>) add(real_squares(reinterpret_cast<const typename C::value_type*>(x), 2 * len), m);
-        else add(real_squares(x, len), m);
+        add(real_squares(reinterpret_cast<const typename R::Real*>(x), R::parts * len), m);
     }
     // The logical values C(double(x) * k) (the reader's rule), squared; four accumulators.
     void scaled(const C* x, uint64_t len, double k, Mirror m) {
-        if constexpr (std::is_floating_point_v<C>) {
-            double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-            auto sq = [k](C v) {
-                const double y = static_cast<double>(detail::round_to_storage<C>(static_cast<double>(v) * k));
-                return y * y;
-            };
-            uint64_t q = 0;
-            for (; q + 4 <= len; q += 4) a0 += sq(x[q]), a1 += sq(x[q + 1]), a2 += sq(x[q + 2]), a3 += sq(x[q + 3]);
-            for (; q < len; ++q) a0 += sq(x[q]);
-            add((a0 + a1) + (a2 + a3), m);
-        }
+        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        auto sq = [k](C v) { return R::abs2(R::scaled(v, k)); };
+        uint64_t q = 0;
+        for (; q + 4 <= len; q += 4) a0 += sq(x[q]), a1 += sq(x[q + 1]), a2 += sq(x[q + 2]), a3 += sq(x[q + 3]);
+        for (; q < len; ++q) a0 += sq(x[q]);
+        add((a0 + a1) + (a2 + a3), m);
     }
-    void repeat(C v, uint64_t count, Mirror m) {
-        double q;
-        if constexpr (values::is_complex_v<C>) q = std::norm(std::complex<double>(v));
-        else q = static_cast<double>(v) * static_cast<double>(v);
-        add(static_cast<double>(count) * q, m);
-    }
+    void repeat(C v, uint64_t count, Mirror m) { add(static_cast<double>(count) * R::abs2(v), m); }
     bool covers(C) const { return false; }
     void merge(const SquareSum& o) { s += o.s; }
     bool done() const { return false; }
@@ -809,14 +788,13 @@ struct SquareSum {
 // Bits stop once a 0 and a 1 are seen (`top`: the largest value there can be).
 template <typename C>
 struct RealExt {
-    static constexpr bool kCounts = false, kNegates = std::is_floating_point_v<C>;
+    using R = rules::Rules<C>;
+    static constexpr bool kCounts = false, kNegates = R::is_real;
     C lo{}, hi{};
     bool any = false, nan = false, bounded = false;
     void (*span)(const C*, uint64_t, C&, C&, bool&) = pick_minmax_span<C>();
     void take(C v) {
-        if constexpr (std::is_floating_point_v<C>) {
-            if (v != v) { nan = true; return; }
-        }
+        if (R::isnan(v)) { nan = true; return; }
         if (!any) { lo = hi = v; any = true; return; }
         lo = v < lo ? v : lo;
         hi = hi < v ? v : hi;
@@ -825,9 +803,7 @@ struct RealExt {
         if (!len) return;
         C l = x[0], h = x[0];
         span(x, len, l, h, nan);
-        if constexpr (std::is_floating_point_v<C>) {
-            if (l != l) { nan = true; return; }
-        }
+        if (R::isnan(l)) { nan = true; return; }
         take(l), take(h);
         if constexpr (kNegates) {
             if (m == Mirror::Negated) take(-h), take(-l);
@@ -838,11 +814,9 @@ struct RealExt {
         if (!len) return;
         C l = x[0], h = x[0];
         span(x, len, l, h, nan);
-        if constexpr (std::is_floating_point_v<C>) {
-            if (l != l) { nan = true; return; }
-        }
-        repeat(static_cast<C>(static_cast<double>(l) * k), 1, m);
-        repeat(static_cast<C>(static_cast<double>(h) * k), 1, m);
+        if (R::isnan(l)) { nan = true; return; }
+        repeat(R::scaled(l, k), 1, m);
+        repeat(R::scaled(h, k), 1, m);
     }
     void repeat(C v, uint64_t, Mirror m) {
         take(v);
@@ -856,6 +830,15 @@ struct RealExt {
         if (o.any) take(o.lo), take(o.hi);
     }
     bool done() const { return nan || (bounded && any && lo <= C(0) && hi >= C(1)); }
+    // Into lo / hi of their kind (Int: exact; Real: nan if any element is).
+    void store(ReductionValue& l, ReductionValue& h) const {
+        if (l.kind == ReductionValue::Kind::Int) {
+            l.i = static_cast<int128>(lo), h.i = static_cast<int128>(hi);
+            return;
+        }
+        const double q = std::numeric_limits<double>::quiet_NaN();
+        l.r = nan ? q : static_cast<double>(lo), h.r = nan ? q : static_cast<double>(hi);
+    }
 };
 
 // Complex extremes: lexicographic, the first nan in row-major order (parts merged in order; a
@@ -876,11 +859,20 @@ struct ComplexExt {
     bool covers(C v) const {
         const std::complex<double> z(v);
         // (Not once a nan is in: an earlier part may hold the first one.)
-        return e.any && !e.nan && !is_nan_value(z) && !less_than(z, e.lo) && !less_than(e.hi, z);
+        using W = rules::Rules<std::complex<double>>;
+        return e.any && !e.nan && !W::isnan(z) && !W::less_no_nan(z, e.lo) && !W::less_no_nan(e.hi, z);
     }
     void merge(const ComplexExt& o) { pycauset::merge(e, o.e); }
     bool done() const { return false; }
+    void store(ReductionValue& l, ReductionValue& h) const { l.c = e.lo, h.c = e.hi; }
 };
+
+// The accumulator of each reduction for compute type C.
+template <typename C>
+using SumOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexSum<C>,
+                                 std::conditional_t<rules::Rules<C>::is_real, RealSum<C>, IntSum<C>>>;
+template <typename C>
+using ExtremesOf = std::conditional_t<rules::Rules<C>::is_complex, ComplexExt<C>, RealExt<C>>;
 
 // f(C{}) in the compute type of m's reduction of kind k.
 template <typename F>
@@ -900,20 +892,9 @@ Extremes reduce_extremes(const MatrixBase& m) {
     lo.kind = hi.kind = k;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
-        if constexpr (values::is_complex_v<C>) {
-            const auto r = reduce::run<C>(a, ComplexExt<C>{});
-            lo.c = r.e.lo, hi.c = r.e.hi;
-        } else {
-            RealExt<C> init;
-            init.bounded = m.get_data_type() == DataType::BIT;
-            const auto r = reduce::run<C>(a, init);
-            if constexpr (std::is_integral_v<C>) {
-                lo.i = static_cast<int128>(r.lo), hi.i = static_cast<int128>(r.hi);
-            } else {
-                const double q = std::numeric_limits<double>::quiet_NaN();
-                lo.r = r.nan ? q : static_cast<double>(r.lo), hi.r = r.nan ? q : static_cast<double>(r.hi);
-            }
-        }
+        ExtremesOf<C> init;
+        if constexpr (requires { init.bounded; }) init.bounded = m.get_data_type() == DataType::BIT;
+        reduce::run<C>(a, init).store(lo, hi);
     });
     debug_trace::set_last("reduce.extremes");
     return {lo, hi};
@@ -936,52 +917,12 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     const MatrixBase& a = as_stored(m, keep);
     with_reduce_compute(m, out.kind, [&](auto c) {
         using C = decltype(c);
-        if constexpr (values::is_complex_v<C>) out.c = reduce::run<C>(a, ComplexSum<C>{}).s;
-        else if constexpr (std::is_integral_v<C>) out.i = reduce::run<C>(a, IntSum<C>{}).s;
-        else out.r = reduce::run<C>(a, RealSum<C>{}).s;
+        reduce::run<C>(a, SumOf<C>{}).store(out);
     });
     debug_trace::set_last("reduce.sum");
     return out;
 }
 
-namespace {
-// Line sums (int128 / double / complex<double>) as a vector of the sum's dtype.
-std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, int axis) {
-    bool fit64 = true, fitu = true;
-    for (const int128 x : v) {
-        fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
-        fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
-    }
-    if (is_signed && fit64) {
-        auto out = std::make_unique<DenseVector<int64_t>>(v.size(), std::string());
-        for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<int64_t>(v[q]);
-        return out;
-    }
-    if (!fitu)
-        throw std::overflow_error(std::string("sum: a ") + (axis == 1 ? "row" : "column") + " sum does not fit " +
-                                  (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
-    auto out = std::make_unique<DenseVector<uint64_t>>(v.size(), std::string());
-    for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<uint64_t>(v[q]);
-    return out;
-}
-
-template <typename W>
-std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt) {
-    std::unique_ptr<VectorBase> out;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        constexpr bool real = std::is_floating_point_v<T> || std::is_same_v<T, float16_t>;
-        constexpr bool cplx = is_complex_storage_v<T>;
-        if constexpr ((std::is_same_v<W, double> && real) || (std::is_same_v<W, std::complex<double>> && cplx)) {
-            auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
-            for (size_t q = 0; q < v.size(); ++q) o->data()[q] = T(v[q]);  // rounded once
-            out = std::move(o);
-        }
-    });
-    if (!out) throw std::logic_error("sum_axis: no result dtype");
-    return out;
-}
-}  // namespace
 
 std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
     if (pending_product_view(m)) return nullptr;
@@ -992,42 +933,20 @@ std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
-        if constexpr (std::is_integral_v<C>) {
-            std::vector<int128> v;
-            if (by_rows) {
-                const auto rs = reduce::each_row<C>(m, IntSum<C>{});
-                if (!rs) return;
-                for (const auto& r : *rs) v.push_back(r.s);
-            } else {
-                using W = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;  // (fewer than 2^31 rows of 32 bits: exact)
-                if (m.rows() >= (uint64_t{1} << 31) && sizeof(C) == 4) throw std::length_error("sum_axis: too many rows");
-                const auto cs = reduce::column_sums<C, W>(m);
-                if (!cs) return;
-                v.assign(cs->begin(), cs->end());
-            }
-            out = int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), axis);
+        using A = SumOf<C>;
+        std::vector<typename A::Line> v;
+        if (by_rows) {
+            const auto rs = reduce::each_row<C>(m, A{});
+            if (!rs) return;
+            for (const auto& r : *rs) v.push_back(r.s);
         } else {
-            using W = std::conditional_t<values::is_complex_v<C>, std::complex<double>, double>;
-            std::vector<W> v;
-            if (by_rows) {
-                bool read = false;
-                if constexpr (values::is_complex_v<C>) {
-                    if (const auto rs = reduce::each_row<C>(m, ComplexSum<C>{}); (read = rs.has_value()))
-                        for (const auto& r : *rs) v.push_back(r.s);
-                } else {
-                    if (const auto rs = reduce::each_row<C>(m, RealSum<C>{}); (read = rs.has_value()))
-                        for (const auto& r : *rs) v.push_back(r.s);
-                }
-                if (!read) return;
-            } else {
-                auto cs = reduce::column_sums<C, W>(m);
-                if (!cs) return;
-                v = std::move(*cs);
-            }
-            const DataType rd = k == ReductionValue::Kind::Complex ? (is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64)
-                                                                    : (is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
-            out = float_sums_vector(v, rd);
+            if (sizeof(typename A::Column) == 8 && sizeof(C) == 4 && m.rows() >= (uint64_t{1} << 31))
+                throw std::length_error("sum_axis: too many rows");
+            const auto cs = reduce::column_sums<C, typename A::Column>(m);
+            if (!cs) return;
+            v.assign(cs->begin(), cs->end());
         }
+        out = A::lines(v, dt, k, axis);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.sum_rows" : "reduce.sum_columns");
     return out;
@@ -1134,18 +1053,54 @@ inline void add_magnitude(StoredMagnitudes& acc, double x) {
         acc.lo = std::min(acc.lo, x);
     }
 }
-template <typename T>
-inline void add_magnitude(StoredMagnitudes& acc, const T& v) {
-    if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>> ||
-                  std::is_same_v<T, complex_half>) {
-        add_magnitude(acc, static_cast<double>(v.real()));
-        add_magnitude(acc, static_cast<double>(v.imag()));
-    } else {
-        add_magnitude(acc, static_cast<double>(v));
+// The magnitudes of the values read (each part of a complex one), on the reduce family: which
+// values occur, not how often.
+template <typename C>
+struct Magnitudes {
+    static constexpr bool kCounts = false, kNegates = true;
+    using R = rules::Rules<C>;
+    StoredMagnitudes m;
+    void values(const C* x, uint64_t len, Mirror) {
+        // As minmax_body: min / max as selects and a sum of a - a (nan iff a nan or an infinity
+        // was seen) vectorize; only a span with one takes the per-element rule.
+        const auto* __restrict p = reinterpret_cast<const typename R::Real*>(x);
+        const uint64_t e = R::parts * len;
+        double lo = m.lo, hi = m.hi, bad = 0.0;
+#pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)
+        for (uint64_t q = 0; q < e; ++q) {
+            const double a = std::abs(static_cast<double>(p[q])), nz = a == 0.0 ? lo : a;
+            bad += a - a;
+            hi = hi < a ? a : hi;
+            lo = nz < lo ? nz : lo;
+        }
+        if (bad == bad) {
+            m.lo = lo, m.hi = hi;
+            return;
+        }
+        for (uint64_t q = 0; q < e; ++q) add_magnitude(m, static_cast<double>(p[q]));
     }
-}
-inline StoredMagnitudes merge_magnitudes(const StoredMagnitudes& a, const StoredMagnitudes& b) {
-    return {std::min(a.lo, b.lo), std::max(a.hi, b.hi), a.nonfinite || b.nonfinite};
+    void scaled(const C* x, uint64_t len, double k, Mirror) {
+        for (uint64_t q = 0; q < len; ++q) add_magnitude(m, static_cast<double>(R::scaled(x[q], k)));
+    }
+    void repeat(C v, uint64_t, Mirror mi) { values(&v, 1, mi); }
+    bool covers(C v) const {
+        const auto* p = reinterpret_cast<const typename R::Real*>(&v);
+        for (uint64_t q = 0; q < R::parts; ++q) {
+            const double a = std::abs(static_cast<double>(p[q]));
+            if (!(a == 0.0 || (std::isfinite(a) ? m.lo <= a && a <= m.hi : m.nonfinite))) return false;
+        }
+        return true;
+    }
+    void merge(const Magnitudes& o) {
+        m = {std::min(m.lo, o.m.lo), std::max(m.hi, o.m.hi), m.nonfinite || o.m.nonfinite};
+    }
+    bool done() const { return false; }
+};
+template <typename V>
+inline void add_magnitude(StoredMagnitudes& acc, const V& v) {
+    Magnitudes<V> a{acc};
+    a.values(&v, 1, Mirror::None);
+    acc = a.m;
 }
 // A bit view's values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
 // shift diagonal and structural zero): no storage scan.
@@ -1165,6 +1120,20 @@ bool bit_view_magnitudes(const MatrixBase& m, StoredMagnitudes& out) {
         }
     }
     return false;
+}
+// The magnitudes of m's values with its view's factor and conjugation taken off (its stored
+// values, read through its window).
+StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
+    auto c = m.clone();
+    auto* plain = static_cast<MatrixBase*>(c.get());
+    plain->set_scalar(1.0);
+    plain->set_conjugated(false);
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(*plain, keep);
+    const auto k = is_complex_dtype(m.get_data_type()) ? ReductionValue::Kind::Complex : ReductionValue::Kind::Real;
+    StoredMagnitudes out;
+    with_reduce_compute(*plain, k, [&](auto ct) { out = reduce::run<decltype(ct)>(a, Magnitudes<decltype(ct)>{}).m; });
+    return out;
 }
 }  // namespace
 
@@ -1187,37 +1156,8 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
         if (const auto* e = std::any_cast<StoredMagnitudes>(&hit)) return *e;
     if (!scan) return std::nullopt;
     const uint64_t version = mapper->version();
-    const auto r = visit_matrix(m, [&](const auto& typed) -> std::optional<StoredMagnitudes> {
-        using M = std::decay_t<decltype(typed)>;
-        using T = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, std::complex<double>> || std::is_same_v<T, float> ||
-                      std::is_same_v<T, std::complex<float>> || std::is_same_v<T, float16_t> ||
-                      std::is_same_v<T, complex_half>) {
-            const Structure st = m.get_structure();
-            const uint64_t rows = m.rows(), cols = m.cols();
-            if (st == Structure::DIAGONAL || st == Structure::IDENTITY) {
-                StoredMagnitudes acc;
-                for (uint64_t i = 0; i < std::min(rows, cols); ++i) add_magnitude(acc, typed.get(i, i));
-                return acc;
-            }
-            if (auto bulk = bulk_sum<StoredMagnitudes, T, M>(
-                    typed, m,
-                    [](const T* p, uint64_t len) {
-                        StoredMagnitudes acc;
-                        for (uint64_t q = 0; q < len; ++q) add_magnitude(acc, p[q]);
-                        return acc;
-                    },
-                    merge_magnitudes))
-                return bulk;
-            StoredMagnitudes acc;
-            for (uint64_t i = 0; i < rows; ++i)
-                for (uint64_t j = 0; j < cols; ++j) add_magnitude(acc, typed.get(i, j));
-            return acc;
-        } else {
-            return std::nullopt;
-        }
-    });
-    if (r && derived_cache::ranges_on()) mapper->cache_put(key, version, std::any(*r));
+    const StoredMagnitudes r = scan_magnitudes(m);
+    if (derived_cache::ranges_on()) mapper->cache_put(key, version, std::any(r));
     return r;
 }
 
@@ -1229,29 +1169,8 @@ bool view_leaves_range(const MatrixBase& m) {
     // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window takes part
     // in the rule: (M[0:2, 0:1] * 2) * 0.5 of float32 3e38 must not fold to 3e38 (NumPy inf).
     if (!s && m.is_subview() && m.rows() > 0 && m.cols() > 0 &&
-        (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type()))) {
-        auto c = m.clone();
-        auto* plain = static_cast<MatrixBase*>(c.get());
-        plain->set_scalar(1.0);
-        plain->set_conjugated(false);
-        StoredMagnitudes acc;
-        const uint64_t rows = m.rows(), cols = m.cols(), block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
-        const bool cplx = is_complex_dtype(m.get_data_type());
-        std::vector<double> re(cplx ? 0 : block * cols);
-        std::vector<std::complex<double>> z(cplx ? block * cols : 0);
-        bool ok = true;
-        for (uint64_t i0 = 0; i0 < rows && ok; i0 += block) {
-            const uint64_t i1 = std::min(rows, i0 + block), len = (i1 - i0) * cols;
-            if (cplx) {
-                ok = read_rows(*plain, i0, i1, z.data());
-                for (uint64_t k = 0; ok && k < len; ++k) add_magnitude(acc, z[k]);
-            } else {
-                ok = read_rows(*plain, i0, i1, re.data());
-                for (uint64_t k = 0; ok && k < len; ++k) add_magnitude(acc, re[k]);
-            }
-        }
-        if (ok) s = acc;
-    }
+        (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type())))
+        s = scan_magnitudes(m);
     if (!s) return false;
     const double re = std::abs(f.real()), im = std::abs(f.imag());
     if (!std::isfinite(re) || !std::isfinite(im)) return true;

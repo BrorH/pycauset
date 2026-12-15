@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "ZipFamily.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/order/Families.hpp"
@@ -113,8 +114,8 @@ void reduce_row(const zip::Side<C>& s, uint64_t i, uint64_t j0, uint64_t j1, Acc
             }
         } else {
             const C* x = nullptr;
-            if constexpr (std::is_floating_point_v<C>) x = block ? nullptr : s.r.scaled_row(i, j);
-            if constexpr (std::is_floating_point_v<C>) {
+            if constexpr (rules::Rules<C>::scaled_reads) {
+                x = block ? nullptr : s.r.scaled_row(i, j);
                 if (x) acc.scaled(x, len, s.r.scale(), m);
             }
             if (!x) acc.values(zip::values_of(s, p, i, j, e, sc.a, sc.sa, block), len, m);
@@ -165,7 +166,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     // parts of about 256 KiB, at most 64.
     const C* flat = S.r.contiguous();
     const C* flat_scaled = nullptr;
-    if constexpr (std::is_floating_point_v<C>) {
+    if constexpr (rules::Rules<C>::scaled_reads) {
         if (!flat && S.r.scaled_row(0, 0) && (rows == 1 || S.r.scaled_row(1, 0) - S.r.scaled_row(0, 0) == static_cast<std::ptrdiff_t>(n)))
             flat_scaled = S.r.scaled_row(0, 0);
     }
@@ -175,7 +176,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         std::vector<Acc> part((total + chunk - 1) / chunk, init);
         ParallelFor(0, part.size(), [&](size_t c) {
             const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-            if constexpr (std::is_floating_point_v<C>) {
+            if constexpr (rules::Rules<C>::scaled_reads) {
                 if (flat_scaled) {
                     part[c].scaled(flat_scaled + k0, len, S.r.scale(), Mirror::None);
                     return;
