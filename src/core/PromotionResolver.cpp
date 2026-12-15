@@ -347,6 +347,10 @@ DataType resolve_float(DataType d) {
 DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
     if ((result == DataType::UINT8 || result == DataType::UINT16) && (is_real_float_dtype(operand) || is_complex_dtype(operand)))
         return DataType::INT32;
+    // An unsigned result from integers: computed in it (the result fits; + - * and the casts are
+    // exact modulo 2^bits).
+    if (is_unsigned_int_dtype(result) && kind != Compute::Math && is_integer_or_bit(operand))
+        return result;
     if (result == DataType::UINT64) return result;
     const bool narrow_operand = operand == DataType::FLOAT16 || operand == DataType::FLOAT32 ||
                                 operand == DataType::COMPLEX_FLOAT16 || operand == DataType::COMPLEX_FLOAT32;

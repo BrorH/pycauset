@@ -35,18 +35,15 @@ namespace pycauset::values {
 template <typename T>
 inline constexpr bool is_complex_v = std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
 
-// The compute types (TIERS.md's fast tier): a kernel is written for these only; every storage
-// dtype is read into one of them by this reader.
+// The compute types: a kernel is written for these only; every storage dtype is read into one
+// of them by this reader. The narrow unsigned ones compute a result that is stored in them (its
+// value range fits: wrapping arithmetic modulo 2^bits is exact there).
 template <typename C>
 inline constexpr bool is_compute_v = std::is_same_v<C, int8_t> || std::is_same_v<C, int16_t> ||
                                      std::is_same_v<C, int32_t> || std::is_same_v<C, int64_t> ||
-                                     std::is_same_v<C, uint64_t> || std::is_same_v<C, float> ||
-                                     std::is_same_v<C, double> || is_complex_v<C>;
-// The reader also reads the narrow unsigned types as they are, for a kernel that needs no
-// arithmetic in them (a reduction: compares and exact sums).
-template <typename C>
-inline constexpr bool is_reader_v = is_compute_v<C> || std::is_same_v<C, uint8_t> || std::is_same_v<C, uint16_t> ||
-                                    std::is_same_v<C, uint32_t>;
+                                     std::is_same_v<C, uint8_t> || std::is_same_v<C, uint16_t> ||
+                                     std::is_same_v<C, uint32_t> || std::is_same_v<C, uint64_t> ||
+                                     std::is_same_v<C, float> || std::is_same_v<C, double> || is_complex_v<C>;
 
 // The view rule's value z as C: complex as it is (complex64 rounded once), real types its real part.
 template <typename C>
@@ -257,7 +254,7 @@ void read_rows_into(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1,
 // through one function pointer per row segment.
 template <typename C>
 class Reader {
-    static_assert(is_reader_v<C>, "values::Reader reads into the compute types (and the narrow unsigned ones)");
+    static_assert(is_compute_v<C>, "values::Reader reads into the compute types");
 
 public:
     explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {

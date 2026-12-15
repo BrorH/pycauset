@@ -2,7 +2,10 @@
 
 Maintainer decision, 2026-12-03 (R1.md §2). Status: the storage tier is shipped for storage,
 conversions and the fast-tier operations. Migration steps 4 (reductions) and 6 (view readers,
-scalar half paths, F16C kernels) are left for after R1.
+scalar half paths, F16C kernels) are left for after R1. R2 (maintainer, 2026-12-15: native
+uint8/16/32 first): uint8, uint16 and uint32 are compute types for results stored in them
+(`promotion::compute_dtype_for`, `values::is_compute_v`); the widening below remains for
+uint64, float results and unknown value ranges.
 
 Still naming a storage-tier element type in kernels:
 - `half_scalar_dense_t`, `half_scalar_rows_t`, `half_scalar_diag_t` and the half-result branch

@@ -42,8 +42,11 @@ Every dtype above is stored, read, converted, exported and saved, and every oper
 it. They differ in how operations compute:
 
 - **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex_float32`,
-  `complex_float64`): kernels of their own, held to NumPy's speed.
-- **Storage tier** (`uint8`-`uint64`, `float16`, `complex_float16`): an operation converts the
+  `complex_float64`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
+  `uint32` are compute types too, for a result stored in them: an integer operation whose
+  exact result fits computes in the result's type (wrapping `+ - *` and casts are exact modulo
+  2^bits; `promotion::compute_dtype_for`), so `uint8 A + B` is one pass of byte arithmetic.
+- **Storage tier** (`uint8`-`uint64`, `float16`, `complex_float16`): otherwise an operation converts the
   operand to its compute dtype (`uint8` -> `int16`, `uint16` -> `int32`, `uint32` / `uint64` ->
   `int64`, `float16` -> `float32`, `complex_float16` -> `complex_float32`; structure kept),
   computes in the fast tier and converts the result back to the dtype the rules below give.
