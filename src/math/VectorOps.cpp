@@ -312,11 +312,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
                 cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n * kW);
                 return;
             }
-            for (uint64_t j = 0; j < n; ++j) {
-                if constexpr (std::is_integral_v<T>) p[j] = static_cast<T>(buf[j]);  // a's own values
-                else if constexpr (is_complex_storage_v<T>) p[j] = T(buf[j]);
-                else p[j] = static_cast<T>(buf[j]);
-            }
+            for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)
         }
     });
     return as_vector(std::move(row), false);
