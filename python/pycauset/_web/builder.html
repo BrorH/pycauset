@@ -75,7 +75,9 @@
   label.opt.sub { padding-left: 20px; color: var(--soft); }
   textarea { width: 100%; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--paper);
              border: 1px solid var(--rule); border-radius: 3px; padding: 6px 7px; resize: vertical; }
-  #importbox { height: 64px; }
+  #importbox { height: 142px; }
+  label.lead { display: block; font-size: 12px; color: var(--soft); margin-bottom: 5px; }
+  #importkind { min-height: 16px; margin-top: 3px; }
   .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
   .quiet { color: var(--faint); font-size: 12px; }
 
@@ -171,9 +173,11 @@
     </section>
     <section>
       <h2>Load</h2>
-      <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d"></textarea>
+      <label for="importbox" class="lead">Write the relations or a causal matrix: either works.</label>
+      <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
+      <div class="quiet" id="importkind"></div>
       <div class="row"><button id="import">Load</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Open .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
-      <p class="note">A poset string such as <code>a &lt; b &lt; c, a &lt; d</code> (as <code>pc.causet</code> reads it), a 0/1 causal matrix in any labelling, or relation pairs such as <code>[(0, 1), (1, 2)]</code> (as <code>pc.synthetic.poset</code> takes them).</p>
+      <p class="note">Relations as a poset string, <code>a &lt; b &lt; c, a &lt; d</code> (as <code>pc.causet</code> reads it), or as pairs, <code>[(0, 1), (1, 2)]</code>; or a 0/1 causal matrix in any labelling.</p>
     </section>
   </aside>
   <div id="stage">
@@ -1090,17 +1094,28 @@
     for (const [i, j] of pairs) { if (i === j) throw new Error(`${i} cannot precede itself`); M[i][j] = 1; }
     return M;
   }
+  // The Load box: a poset string, relation pairs or a causal matrix, told apart by their form.
+  function readLoad(text) {
+    if (isPosetString(text)) return { kind: "a poset string", load: () => loadPoset(text) };
+    let data;
+    try { data = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]")); }
+    catch (e) { throw new Error("write relations such as a < b, b < c, or a matrix such as [[0, 1], [0, 0]]"); }
+    if (!Array.isArray(data)) throw new Error("a matrix is a list of rows; relation pairs are a list of (i, j)");
+    const square = data.every((r) => Array.isArray(r) && r.length === data.length);
+    if (text.includes("(") || !square) return { kind: "relation pairs", load: () => loadMatrix(pairsMatrix(data), null) };
+    return { kind: `a ${data.length} x ${data.length} causal matrix`, load: () => loadMatrix(data, null) };
+  }
+  $("importbox").addEventListener("input", () => {
+    const text = $("importbox").value.trim();
+    let said = "";
+    if (text) try { said = "Reads as " + readLoad(text).kind; } catch (e) { said = "Not yet: " + e.message; }
+    $("importkind").textContent = said;
+  });
   $("import").onclick = () => {
     const text = $("importbox").value.trim();
     if (!text) return;
-    if (isPosetString(text)) { try { loadPoset(text); } catch (e) { toast("Could not load the poset string: " + e.message); } return; }
-    try {
-      const tuples = text.includes("(");
-      const data = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]"));
-      if (!Array.isArray(data)) throw new Error("a nested list");
-      const square = data.every((r) => Array.isArray(r) && r.length === data.length);
-      loadMatrix(tuples || !square ? pairsMatrix(data) : data, null);
-    } catch (e) { toast("Could not load: " + e.message); }
+    try { const r = readLoad(text); try { r.load(); } catch (e) { toast(`Could not load ${r.kind}: ${e.message}`); } }
+    catch (e) { toast("Could not load: " + e.message); }
   };
 
   function preset(name) {
