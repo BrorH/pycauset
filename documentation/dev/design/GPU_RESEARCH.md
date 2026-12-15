@@ -23,7 +23,7 @@ This report reads easiest at the top and gets more technical towards the end. Th
 ## Recommendation
 
 - **Build it in R3**, CUDA only, as an optional plugin (`pip install pycauset[cuda]`). It covers the order layer's exact operations plus one opt-in path for dense spectra. Do not port the matrix engine's element-wise, dtype and view machinery: those operations wait on memory, not arithmetic, so a GPU cannot speed them up.
-- **Decide with a two-week test first.** Three small benchmarks on a modern NVIDIA card (listed at the end) confirm or kill the big estimates. The only GPU in the project's records is a GTX 1060, which the current CUDA no longer supports. Development needs an RTX 30-series card or newer.
+- **Decide with a two-week test first.** Three small benchmarks on a modern NVIDIA card (listed at the end) confirm or kill the big estimates. Your GTX 1060 can check that results are correct, using CUDA 12, but it cannot give the performance verdict. Renting a modern card by the hour for a day or two can.
 - **Finish three R2 CPU items first.** They are needed either way and they change how much a GPU adds: the real skew-symmetric spectrum solver, 4D links from coordinates, and a true block kernel for `C @ X`.
 
 **Nothing changes for anyone without an NVIDIA card**, including every Mac: the CPU engine stays the complete product, and the GPU plugin only adds speed where it is installed.
@@ -185,7 +185,7 @@ It fits well, because the R2 layers already separate *what is asked* from *how i
 - Its Arnoldi driver re-uploaded the whole dense matrix on every step, which erased any gain.
 - Every GPU call fell back to the CPU silently, and a cost-model router could change which code computed a float result.
 - It was never measured: no GPU number exists anywhere in the repository's history.
-- The only GPU on record is a GTX 1060 (Pascal). CUDA 13 dropped Pascal, so that card cannot run a new backend. A CUDA 12 build could still target it, but that is not worth the extra build.
+- The maintainer's GPU is a GTX 1060 (Pascal). CUDA 13 dropped Pascal, so that card cannot run a CUDA 13 backend. A CUDA 12.9 build still targets it; see "Your card: a GTX 1060".
 
 ## Kernel by kernel
 
@@ -341,6 +341,36 @@ Ginkgo is the closest model: a reference CPU executor that is the test oracle, e
 - Every pull request builds the plugin on Linux and Windows without a GPU. The `Jimver/cuda-toolkit` action works; CUDA 13 needs its `crt` headers requested explicitly.
 - GPU tests (every GPU route against the CPU engine as the oracle) run nightly or on a label. Two options: a self-hosted runner on the maintainer's machine, gated to labels for safety, or GitHub's hosted Linux T4 runner (paid plans only; check current per-minute pricing) with a spending cap. Windows GPU runs happen locally before a release.
 
+### What a GPU build adds to the download
+
+Today's pycauset 0.8.0 wheel is 16.1 MB on Linux and 11.1 MB on Windows. One release (4 Pythons x 2 systems, plus the source archive) is about 110 MB, so PyPI's 10 GB project limit holds about 90 releases.
+
+NVIDIA's CUDA 13 runtime wheels, at their latest versions:
+
+| Wheel | Linux | Windows | Also pulls in |
+| --- | --- | --- | --- |
+| nvidia-cuda-runtime | 2.5 MB | 2.8 MB | nothing |
+| nvidia-cublas | 401 MB | 383 MB | nvidia-cuda-nvrtc (59 / 50 MB) |
+| nvidia-cusolver | 256 MB | 271 MB | cuBLAS, nvidia-cusparse (118 / 127 MB) and nvidia-nvjitlink (47 / 42 MB) |
+
+- **Own kernels plus the CUDA runtime** (the counting and product families) cost about 2.5 MB.
+- **Adding cuBLAS** brings the install to about 460 MB.
+- **Adding cuSOLVER** for dense spectra brings it to about 880 MB.
+
+Five representative kernels were compiled with nvcc 13.5 to see how compiled code grows:
+
+- Machine code is 32.5 KB per architecture for sm\_75 to sm\_89, 33.9 KB for sm\_90 and about 45 KB for sm\_100 and sm\_120.
+- Seven architectures plus portable PTX make 260 KB, against 33 KB for one: about 7.9x.
+- At 100 to 300 kernel instantiations, the plugin itself would be **10 to 25 MB**.
+- The order-layer families never see a dtype, which keeps the instantiation count low.
+
+The recommended layout:
+
+- **A separate `pycauset-cuda13` package.** It always depends on `nvidia-cuda-runtime`, with cuBLAS and cuSOLVER as extras. The core wheel does not change.
+- **The plugin is a plain C ABI library, with no pybind11.** Its wheel can then be tagged `py3-none`, so a release needs 2 files of 20 to 50 MB in all, not 8.
+- **The repair tools must leave NVIDIA's libraries out:** `auditwheel --exclude` for `libcublas*` and `libcudart*`, and the matching delvewheel exclusion on Windows.
+- **Bundling cuBLAS would not work:** it breaks PyPI's 100 MB file limit and fills the 10 GB quota in about 10 releases.
+
 ## Exactness and determinism
 
 | Operation group | GPU result against CPU | What is needed |
@@ -412,6 +442,101 @@ The counting design (int8 0/1 tiles, int32 products, a masked histogram in the e
 - 256 × 256 output tiles in the upper triangle; for each, only the k-range that can contribute (between the tile's first row and last column), which keeps the work at n^3/6 instead of n^3/2.
 - At n = 3,000, in 2D and 4D, the histogram matched the engine exactly in every entry. The k = 0 bin is the number of links (106,405 in 4D), so links come out of the same pass.
 - **Memory traffic.** With bits kept packed in GPU memory and expanded in shared memory, the kernel reads about n^3 / (24T) bytes for tile width T. At n = 10^5 and T = 256 that is about 160 GB, 0.16 s at 1 TB/s, against about 0.5 s of tensor-core arithmetic on an RTX 4090. So the kernel is compute-bound, as the estimates assume.
+
+### Closure products from points: the GPU layout gives the engine's answer bit for bit
+
+A second CPU prototype was laid out the way a GPU kernel would be, and checked against the engine (`_matrix_block_multiply`, which runs `bit_closure_block` for `C - C^T`).
+
+How the prototype works:
+
+- It uses 128 x 128 tiles over the upper triangle only.
+- It makes each tile's bits from the coordinates with the engine's own pair test (`MinkowskiDiamond::causality`, built without fused multiply-add).
+- It multiplies the tile as 0/1 int8 by signed int8 digits of X, accumulating in int32 per tile and in int64 across tiles.
+- It joins the digits once, at the end.
+
+The cases were 4D sets at n = 3,000, 5,000 and 8,000 with w = 4, 8 and 16, and 2D sets at n = 3,000 and 8,000.
+
+- **Integer X:** C X and (C - C^T) X equal the engine's results in every entry.
+- **Float X:** the exact sum, rounded once, equals the engine's `exact=True` result in every entry. So the engine already returns the correctly rounded sum.
+- **The Krylov one-digit mode:** results agree to 2-4e-15.
+- **Plain float64 GEMM differs:** NumPy's GEMM gives a different value in 66% to 86% of the entries. A cuBLAS DGEMM route therefore cannot stand in for this product. The integer route is needed, and it is also the fast one on a GPU.
+- **The float32 filter on the same tiles:** with margins C1 = 4 and C2 = 8, at n = 8,000, it got no bit wrong in 3.25e7 pairs. It sent 7e-7 of the pairs (4D) and 1.3e-6 (2D) to the float64 recheck.
+
+**Traffic model** (T is the tile width, d the dimension, w the columns of X and D the int8 digits per value):
+
+- **Pair test:** 3d + 1 operations per pair, or about 5d + 4 with the float32 filter's margin. Coordinates cost 2 T d 4 bytes per tile, which is about 96 operations per byte, so reading points never limits it.
+- **The sums:** T² w D multiply-adds against T w D bytes of X digits, so T multiply-adds per byte.
+- **Global traffic per direction:** about (n² / 2T)(8d + w D) bytes. That is about 0.56 TB at n = 10^6, w = 16 and D = 8, so streaming X becomes the bound at large w. Blocks of 256 rows halve it.
+
+**Estimates at n = 10^6, w = 16, both directions** (arithmetic on published rates, not measurements):
+
+- **RTX 4090:** the filter takes about 0.3 s, the int8 tensor work about 0.4 s and the X traffic about 0.6 s, so **0.6 to 1 s per pass**. Scaling the measured CPU route gives about 210 s on the 4-core VM.
+- **H100, in native float64 without the filter:** 0.4 to 0.8 s per pass. Its 67 TF of float64 tensor throughput does not help the pair test, which is not matrix arithmetic.
+
+### Where an eigensolver's time goes
+
+This measures the engine's block Krylov-Schur solver (`CpuBlockKrylov.cpp`) on 4D sets, as the best of three runs. "Products" is the share of time spent multiplying by the matrix; "rest" is the basis and the projected problem. The block width is 1 below n = 32,768, as found in the first pass.
+
+| n | eigenvalues | width | total | passes | products | rest |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10^4 | 10 | 1 | 0.18 s | 39 | 81% | 0.03 s |
+| 2 x 10^4 | 10 | 1 | 0.55 s | 39 | 83% | 0.10 s |
+| 4 x 10^4 | 10 | 4 | 1.16 s | 16 | 77% | 0.27 s |
+| 2 x 10^4 | 50 | 1 | 3.81 s | 193 | 61% | 1.50 s |
+| 4 x 10^4 | 50 | 4 | 5.08 s | 53 | 58% | 2.15 s |
+| 2 x 10^4 | 150 | 1 | 17.0 s | 439 | 31% | 11.8 s |
+
+- **The products dominate for a few eigenvalues.**
+- **For many eigenvalues, the small projected problem dominates.** Its cost grows as the cube of the basis size, not with n. At 150 eigenvalues it is mostly 440 complex Hermitian eigensolves of order about 316, at 22 ms each.
+- **Moving the n x w block over PCIe each pass is negligible:** 64 MB at n = 10^6 and w = 4, about 2.5 ms.
+
+**Estimates at n = 10^6, w = 4** (assuming the pass counts measured at n = 4 x 10^4 still hold):
+
+- **CPU, bits in RAM:** about 35 s a pass, so about 9 minutes for 10 eigenvalues and about 31 minutes for 50.
+- **H100 with the bits resident:**
+  - Moving only the product gives about 2.6 s for 10 eigenvalues and 14 s for 50. The basis work on the CPU then outweighs the GPU product.
+  - Moving the basis work too gives about 0.7 s and 4 s, another 3 to 4x.
+- **RTX 4090:** the bits fit only up to about n = 6 x 10^5, so products come from points at 0.3 to 0.5 s a pass. Moving only the product captures most of the gain: about 8 s for 10 eigenvalues and 35 s for 50.
+
+So on a data-centre card the whole Krylov loop should move. On a gaming card, the product alone is enough.
+
+## Exactness gates, dtype by dtype
+
+The engine has 15 dtypes (`core/Types.hpp`); int128 is only an internal accumulator. Storage-tier dtypes compute in their compute dtype, and a GPU route must do the same.
+
+How the atlas compares results today (`tests/atlas/atlas.py`):
+
+- Integer and bit results must be equal.
+- Float results pass within `tol·max(1, max|r|) + tol·|r|`. For products, tol is 1e-12 (float64 and complex128), 2e-5 (float32 and complex64) or 4e-3 (float16). For linear algebra it is 1e-8, 2e-3 or 5e-2.
+
+Order-layer families are stricter: every route must give the same answer.
+
+| dtype | GPU may compute in | Must equal the CPU | Overflow bound |
+| --- | --- | --- | --- |
+| bit | popcount on 64-bit words, or 0/1 int8 with int32 accumulation (tensor cores or DP4A) | always | int32 holds up to 2^31 - 1 terms |
+| int8 | s8 x s8 with int32 accumulation, chunk partial sums added in int64 | always | up to 131,071 terms per int32 chunk; in general (2^31 - 1)/(max\|a\| max\|b\|), from guaranteed value bounds, never sampled ones |
+| uint8, int16, uint16 | 8-bit digit slices recombined in int64 | always | up to 33,025 terms per chunk; the final value is checked against the result dtype |
+| int32, int64, uint32, uint64 | int64 multiply-add, or 8-bit slicing with 128-bit recombination | always, and `OverflowError` where the CPU raises it | an exact 128-bit accumulator, then a fit check |
+| float64 and complex128, order-layer products | the `ExactSum.hpp` fixed-point digits as int8 slices (or int64 lanes), lowered once with the same rounding | **always, bit for bit**, the one-digit Krylov mode included | n·2^bits ≤ 2^62 by construction |
+| float64 dense (`matmul`, `inv`, `solve`, `eigh`, `eig`, `svd`) | native DGEMM and cuSOLVER; Ozaki emulation only by explicit opt-in, with mode and bit count pinned by the plugin, never inherited from the environment | never identical: within 1e-12 or 1e-8, eigenvectors compared as subspaces | not applicable |
+| complex128 dense | ZGEMM; the 3M variant is forbidden, because it changes the error | as float64 | not applicable |
+| float32, complex64 | FP32 with TF32 pinned off, since TF32 silently drops 13 bits; where the CPU accumulates in double, the GPU must too | within 2e-5 or 2e-3 | not applicable |
+| float16 types | float32, which is their compute dtype on the CPU too | within 4e-3 or 5e-2 | 65,504 overflows to inf |
+| pair test from points | the float64 expression without contraction (`__dmul_rn` and its kin, or `-fmad=false`), or the float32 filter with its proven margin and an exact recheck | always | not applicable |
+
+Each row is gated by test suites run with the GPU route forced:
+
+- **bit rows:** `test_order_routes.py`, `test_order_intervals.py` and `test_bit_products_exact.py`.
+- **Integer and float rows:** the atlas cells, plus an overflow-boundary cell for the 64-bit integer types.
+- **Pair test:** `test_order_points.py`.
+- **Dense float64:** an error-bound test (γ\_k |A||B|), because a fixed 1e-12 becomes marginal around k = 10^4.
+
+What this means for the planner:
+
+- **It may choose the GPU by cost only on the rows marked "always".**
+- **Dense float routes are a choice the user makes per call.** Choosing them by cost would make the answer depend on the route.
+- **The float32 filter is allowed because it is a proof, not a guess:** it has a proven margin, and every uncertain pair is rechecked exactly.
+- **No fallback:** a GPU error raises an exception, and the call never retries on the CPU.
 
 ## Every atlas operation, with a GPU verdict
 
@@ -490,9 +615,64 @@ Each phase has a gate. Effort is in agent-weeks and is a rough guess.
 6. **Phase 5, dense spectra, 2 to 4 weeks.** The SJ and entanglement pipeline on the card, opt-in, with a documented tolerance.
 7. **Later.** HIP for AMD, several GPUs, Grace Hopper and MI300A tuning.
 
+## Effort for each R3 phase
+
+These are estimates. They are based on two comparable pieces of work in this repository:
+
+- **The order layer** (M1 to M4e): 9 PRs, 146 files, +6,368 / -1,673 lines, in about 2 days.
+- **The operator-layer steps 1 to 5c:** 9 PRs, +3,928 / -8,580 lines.
+
+One PR is roughly one agent session of 300 to 800 changed lines. Agent containers have no GPU, so every GPU measurement needs your card over Remote Control, a rented card or a GPU CI runner.
+
+| Phase | Agent sessions | Your review (hours) | Main risks |
+| --- | --- | --- | --- |
+| 0. CPU preparation in R2 (skew solver, tiled 4D links, block `C @ X`, the pair-test decision) | 6 to 10 | 10 to 16 | 4D links is research; the pair-test definition changes the CPU reference |
+| 1. Go / no-go benchmarks (3 throwaway kernels) | 3 to 5 | 3 to 5, plus 1 to 2 days at a card | no GPU in agent sessions |
+| 2. The plugin and the counting family (build, CI, wheels, cancellation, C table) | 8 to 12 | 15 to 25 | nvcc with MSVC on CI; GPU CI cost; the boundary between two libraries |
+| 3. Products (resident bits, points, links; the planner route) | 6 to 9 | 10 to 15 | residency in the derived-value cache; matching the digit lanes bit for bit |
+| 4. Links and ranks from points | 8 to 15 or more | 15 to 30 | open research; exactness near the light cone |
+| 5. Dense spectra (cuSOLVER, opt-in, with tolerances) | 4 to 6 | 8 to 12 | tolerance policy; eigenvector subspace tests; little gain on gaming cards |
+
+**Phases 0 to 5 total about 35 to 57 agent sessions and 60 to 100 hours of your review.** Phase 4 is the least certain.
+
+## Your card: a GTX 1060
+
+Your PC's recorded specs (Windows test notes, 11 December) are an i9-10850K (10 cores, AVX2), 32 GB of RAM and Windows 11. Those notes do not name the GPU, but the old R2 roadmap names a GTX 1060 (Pascal, sm\_61). Its spec-sheet figures for the 6 GB model:
+
+- **Compute:** about 4.4 TFLOP/s in float32, and about 0.14 TFLOP/s in float64 (1/32 rate).
+- **Integer:** about 17 TOPS of int8 through DP4A. It has no tensor cores.
+- **Memory:** 6 GB at 192 GB/s, on PCIe 3.0 x16 (about 12 GB/s).
+
+**What CUDA supports on it:** CUDA 13 dropped Pascal. CUDA 12.x still compiles for sm\_61, although 12.8 and 12.9 mark it deprecated. CUDA 12.9 covers every card from Pascal to Blackwell. PyTorch has announced that its CUDA 12.6 builds, which still cover Pascal, end with release 2.15.
+
+**What it can and cannot speed up, against your own CPU** (estimates, not measurements):
+
+- **Products from points:** maybe 10x. The float32 filter would run at about 50 to 90 G pairs/s, against an estimated 5 G pairs/s on the i9.
+- **Counting** (`C @ C`, interval abundances): maybe 3 to 6x, through DP4A. Bits fit in memory only up to n of about 2.5 x 10^5. Larger sets stream over PCIe 3, which caps the gain.
+- **Float64 dense algebra and eigensolvers:** about 4x slower than the i9, which peaks near 0.6 TFLOP/s in float64. It gives nothing here.
+
+**What it can test:**
+
+- Every exact family, through its DP4A and popcount paths, compared bit for bit with the CPU.
+- The plugin's build, loading and packaging on Windows.
+- Cancellation, and staging out-of-core matrices over PCIe.
+
+**What it cannot test:**
+
+- Tensor-core routes (these need sm\_75 or later).
+- CUDA 13 builds.
+- Float64 performance.
+- Any data-centre figure in this report.
+
+What this means for the plan:
+
+- **Phase 1's performance verdict needs a modern card for a day or two,** rented by the hour from a cloud provider. The 1060 can serve as the correctness card.
+- **The cheapest way to keep it useful** is to build the first plugin with CUDA 12.9 (sm\_61 to sm\_120) and move to CUDA 13 when the 1060 is retired.
+- **The cost of that choice:** CUDA 12 packages and a toolkit that NVIDIA is winding down for Pascal. This is added to the decisions below.
+
 ## Decisions for the maintainer
 
-- [ ] **Development hardware.** Which NVIDIA card is available now? A GTX 1060 cannot run CUDA 13. An RTX 3060 12 GB or better covers development; a 4090 or 5090 matches the estimates here.
+- [ ] **Development hardware.** Your card is a GTX 1060. Choose between building the first plugin with CUDA 12.9, which keeps the 1060 as a correctness card, and starting on CUDA 13, which needs an RTX 20-series card or newer (an RTX 3060 12 GB or better covers development). Either way, rent a modern card for phase 1's numbers.
 - [ ] **Target users.** Gaming cards on desktops, clusters with data-centre cards, or both. This report assumes both, with integer-first kernels for gaming cards and float64 dense work mainly for clusters.
 - [ ] **The pair test's definition:** float64 expression as today, or the exact sign.
 - [ ] **Dense GPU results:** accept a documented tolerance, opt-in per call.
