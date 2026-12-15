@@ -14,7 +14,7 @@ title: PyCauset
 
 <h1 class="visually-hidden">PyCauset</h1>
 
-**NumPy for causal sets: structured matrices, from a handful of elements to far larger than memory**
+**NumPy for causal sets, with a dedicated C++ physics engine**
 
 [Get started](guides/Quickstart.md){ .md-button .md-button--primary }
 [Guides](guides/index.md){ .md-button }
