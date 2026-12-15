@@ -92,6 +92,21 @@ DenseVector([0.1, 0.6], dtype=float64)
 10.0
 ```
 
+## Making a causal set
+
+Sprinkle one into a spacetime, as above, or bring your own: a causal matrix, a poset written as
+a string, or one drawn by hand.
+
+```pycon
+>>> p = pc.causet("a<b, b<c, a<d")              # a poset as a string
+>>> p.labels
+['a', 'b', 'c', 'd']
+>>> q = pc.causet(p.C)                           # from a causal matrix
+```
+
+[`pc.draw()`](docs/functions/pycauset.draw.md) opens a builder where you click events, drag
+links between them and save the result.
+
 ## How it is built
 
 Underneath is a C++ engine that calls the same BLAS and LAPACK as NumPy, but is dedicated to
