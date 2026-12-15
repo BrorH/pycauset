@@ -6,7 +6,11 @@ the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type
 (is_same_v, is_integral_v, is_floating_point_v, is_complex_v, ...) is counted everywhere else.
 
 The counts are compared with tools/dispatch_baseline.json. Above it: fail. Below it: fail too,
-until the baseline is lowered in the same PR (`--update`), so it only ever goes down."""
+until the baseline is lowered in the same PR (`--update`), so it only ever goes down.
+
+It also fails when the kernel families change: a new src/math/*Family.hpp needs a design note the
+maintainer approved, then its name added to FAMILIES here (Adding Operations.md, "No family
+fits"). One operation never justifies a family."""
 
 import json
 import re
@@ -46,6 +50,23 @@ def type_branches(text: str) -> int:
     return n
 
 
+# The kernel families (Adding Operations.md §2). Change only with an approved design note.
+FAMILIES = {"MapFamily.hpp", "ZipFamily.hpp", "ReduceFamily.hpp"}
+
+
+def families_ok() -> bool:
+    now = {p.name for p in (ROOT / "src" / "math").glob("*Family.hpp")}
+    if now == FAMILIES:
+        print(f"families: {', '.join(sorted(now))}")
+        return True
+    print(
+        f"families: {sorted(now)} differ from {sorted(FAMILIES)}: a new kernel family needs a design note "
+        "the maintainer approved (documentation/project/protocols/Adding Operations.md, 'No family fits'); "
+        "an operation that fits an existing family is a functor or an accumulator in it"
+    )
+    return False
+
+
 def counts() -> dict[str, int]:
     switches = casts = branches = 0
     for top in SOURCES:
@@ -67,7 +88,7 @@ def main() -> int:
         print("baseline:", now)
         return 0
     base = json.loads(BASELINE.read_text())
-    bad = False
+    bad = not families_ok()
     for key, n in now.items():
         if n > base.get(key, n):
             print(

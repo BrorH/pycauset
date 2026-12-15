@@ -6,9 +6,8 @@
 // outside the rulebook, the value reader, promotion and dtype dispatch, and the count only goes
 // down.
 //
-// The types: the compute types (int8 .. int64, uint64, float32, float64, complex64, complex128;
-// review/features/TIERS.md), the narrow unsigned types the reader also reads (uint8, uint16,
-// uint32) and bool. Half precision is storage only: read as float32 / complex64, results rounded
+// The types: the compute types (int8 .. int64, uint8 .. uint64, float32, float64, complex64,
+// complex128; values::is_compute_v) and bool. Half precision is storage only: read as float32 / complex64, results rounded
 // once (Values.hpp, MapFamily.hpp).
 //
 // The arithmetic is ScalarUtils.hpp's (wrapping integers, NumPy's complex product and quotient);
