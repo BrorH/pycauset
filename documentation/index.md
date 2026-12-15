@@ -35,9 +35,8 @@ spacetimes.
 PyCauset is built for:
 
 - **Matrices larger than memory.** A matrix too large for RAM is kept in a file and read as it
-  is needed, with the same code as for a small one. On a desktop with 32 GB of RAM, a causal set
-  of a million events (its causal matrix a 62.5 GB file) was built in about 3 minutes, and the 10
-  largest eigenvalues of a million by million matrix made from it found in about 6.
+  is needed, with the same code as for a small one. Causal sets of up to 10 million events are
+  within reach: the only limits are how much storage and time you have.
 - **Only what the structure needs.** A causal matrix is stored as bits in one triangle: 62.5 GB
   for a million events, where NumPy would need 8 TB of floats. A symmetric matrix keeps one
   triangle, a diagonal matrix its diagonal, and results keep the structure where the
