@@ -85,9 +85,21 @@
   #send:hover { opacity: .9; background: var(--ink); }
 
   main { --lw: 18.1538rem; --rw: 24.3077rem; display: grid; grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw); grid-template-areas: "build stage results"; min-height: 0; }
-  /* Each bar folds away by the tab on its edge of the drawing. */
-  main.fold-build { --lw: 0px; }  main.fold-results { --rw: 0px; }
-  @media (min-width: 821px) { main.fold-build #build, main.fold-results #results, main.fold-view #viewbox { display: none; } }
+  /* Each bar folds away by the tab on its edge of the drawing, sliding out past that edge: a side
+     bar keeps its width while its column narrows (the left one held at the column's end); the view
+     bar's row closes from 1fr to 0fr. Once out of sight, a folded bar is hidden from focus too. */
+  @media (min-width: 821px) {
+    main { overflow: hidden; transition: grid-template-columns .25s ease; }
+    main.fold-build { --lw: 0px; }  main.fold-results { --rw: 0px; }
+    #build { width: 18.1538rem; justify-self: end; }  #results { width: 24.3077rem; }
+    #build, #results, #viewbox { transition: visibility 0s; }
+    main.fold-build #build, main.fold-results #results, main.fold-view #viewbox { visibility: hidden; transition: visibility 0s .25s; }
+    #viewbox { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .25s ease, visibility 0s; }
+    main.fold-view #viewbox { grid-template-rows: 0fr; border-top-color: transparent; transition: grid-template-rows .25s ease, border-color 0s .25s, visibility 0s .25s; }
+    #viewclip { min-height: 0; overflow: hidden; }
+    main.nofx, main.nofx #build, main.nofx #results, main.nofx #viewbox { transition: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) { main, #build, #results, #viewbox { transition: none !important; } }
   button.fold { position: absolute; z-index: 4; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--soft); border-color: var(--rule); }
   button.fold svg { width: 0.9231rem; height: 0.9231rem; transition: transform .15s; }
   #fold-build, #fold-results { top: 50%; width: 1.0769rem; height: 3.0769rem; transform: translateY(-50%); }
@@ -301,7 +313,7 @@
     <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div><button id="helptour">How to use this page</button></div>
    </div>
     <!-- What the drawing shows: under it, in the drawing's own column. -->
-    <div id="viewbox"><div id="viewbar" role="group" aria-label="View">
+    <div id="viewbox"><div id="viewclip"><div id="viewbar" role="group" aria-label="View">
       <div class="vgroup" role="group" aria-labelledby="vc-labels"><span class="vcap" id="vc-labels">Labels</span><div class="tog">
         <label title="Draw each point's label"><input type="checkbox" id="o-labels" checked>Show</label><label title="On: a point keeps its label when it moves. Off: the labels follow the natural labelling when the drawing changes. Switching it never changes a label."><input type="checkbox" id="o-keep">Keep when moved</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
@@ -310,7 +322,7 @@
         <label title="Colour the longest chains"><input type="checkbox" id="o-chain"><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (with a spacetime)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-rel"><span class="vcap" id="vc-rel">Relations</span><div class="tog">
         <label title="Draw the links only"><input type="radio" name="o-rel" id="o-links" checked>Links</label><label title="Draw every relation, links and those implied by transitivity"><input type="radio" name="o-rel" id="o-all">All</label></div></div>
-    </div></div>
+    </div></div></div>
   </div>
   <aside id="results">
     <div id="emptyhint"><p>Results appear once the set has a point.</p><button id="tourbtn">How to use this page</button></div>
@@ -1172,6 +1184,9 @@
     }
   });
   window.addEventListener("resize", render);
+  // The drawing follows its own size too, as a bar slides open or shut: once per frame.
+  let sized = 0;
+  if (window.ResizeObserver) new ResizeObserver(() => { if (!sized) sized = requestAnimationFrame(() => { sized = 0; render(); }); }).observe($("draw"));
 
   // Folding the bars: remembered; the tour shows them all again.
   const FOLDS = "pycauset-builder-folds", BARS = { build: "left bar", results: "right bar", view: "view bar" };
@@ -1184,8 +1199,10 @@
     const folded = Object.keys(BARS).filter((k) => $("main").classList.contains("fold-" + k));
     try { localStorage.setItem(FOLDS, JSON.stringify(folded)); } catch (e) { /* storage unavailable */ }
   }
-  for (const bar of Object.keys(BARS)) $("fold-" + bar).onclick = () => { fold(bar, !$("main").classList.contains("fold-" + bar)); saveFolds(); render(); };
+  for (const bar of Object.keys(BARS)) $("fold-" + bar).onclick = () => { fold(bar, !$("main").classList.contains("fold-" + bar)); saveFolds(); };
+  $("main").classList.add("nofx");  // folded at the start: no slide
   try { for (const bar of JSON.parse(localStorage.getItem(FOLDS) || "[]")) if (bar in BARS) fold(bar, true); } catch (e) { /* none */ }
+  requestAnimationFrame(() => requestAnimationFrame(() => $("main").classList.remove("nofx")));
   // The drawing takes its colours when drawn: draw again when the theme changes.
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);

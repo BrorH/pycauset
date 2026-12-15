@@ -292,6 +292,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // Its button opens the tour: six steps, each lighting one part of the page (folded bars come back for it).
       if (!phone) {
         for (const q of ['#fold-build', '#fold-results', '#fold-view']) await page.click(q);
+        await page.waitForTimeout(400);  // they slide out
         check(!(await page.isVisible('#build')) && !(await page.isVisible('#results')) && !(await page.isVisible('#viewbar')), `${name}: the bars fold`);
       }
       if (phone) await click('#tourbtn'); else { await click('#helpbtn'); await click('#helptour'); }  // the folded right bar hides #tourbtn
