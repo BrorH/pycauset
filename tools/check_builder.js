@@ -294,29 +294,32 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#o-snap');
       await click('#o-grid');
       // Light cones: the sprinkle example.
-      await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => window.__builder.preset('sprinkle'));
       a = await analysis();
       check(a.n === 30 && a.relations === 197 && a.links === 58 && a.chain === 7, `${name}: sprinkle ${JSON.stringify(a)}`);
       await roundTrip('the sprinkle');
       // The spacetime picker shows the diamond, and its Sprinkle row draws that many points.
-      check(await page.inputValue('#spacetime') === 'cone' && await page.isVisible('#sprinklerow'), `${name}: the spacetime picker`);
-      await page.selectOption('#spacetime', 'rel');
-      check(!(await page.isVisible('#sprinklerow')), `${name}: no Sprinkle without a spacetime`);
+      // The Spacetime side of the switch: the spacetime and Sprinkle, no Create box; the other side the reverse.
+      const panes = () => Promise.all(['#sprinklerow', '#importbox'].map((q) => page.isVisible(q)));
+      check(JSON.stringify(await panes()) === '[true,false]' && await page.getAttribute('#m-cone', 'class') === 'on', `${name}: the spacetime side`);
+      await click('#m-rel');
+      check(JSON.stringify(await panes()) === '[false,true]', `${name}: the no-spacetime side`);
       await page.click('#undo');
       await page.fill('#sprinklen', '45'); await click('#sprinkle');
       a = await analysis();
       check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
       await page.evaluate(() => window.__builder.state.points[0].x = 0.9);  // outside: drawn red
       await page.evaluate(() => window.__builder.setOption('labels', true));
-      await page.selectOption('#spacetime', 'rel'); await page.selectOption('#spacetime', 'cone');
+      await click('#m-rel'); await click('#m-cone');
       check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
       await page.click('#undo'); await page.click('#undo'); await page.click('#undo');
-      await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => window.__builder.preset('sprinkle'));
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
       }
-      // A matrix in another labelling, and relation pairs.
+      // A matrix in another labelling, and relation pairs (typed on the no-spacetime side).
+      await click('#m-rel');
       await page.fill('#importbox', '[[0,0,1],[1,0,1],[0,0,0]]');
       await click('#import');
       a = await analysis();

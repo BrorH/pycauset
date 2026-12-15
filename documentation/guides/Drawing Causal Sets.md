@@ -39,11 +39,12 @@ set in the browser.
 
 ## Spacetime: none, or one whose light cones give the order
 
-*Spacetime*, at the top left, says where the order comes from.
+The switch at the top left says where the order comes from.
 
-- **None** (the default). The order is the transitive closure of the relations you draw, so
-  draw the links only. A relation that would make a cycle is refused.
-- **Minkowski diamond, 2D.** The points live in the 2D causal diamond of
+- **No spacetime** (the default). The order is the transitive closure of the relations you draw,
+  so draw the links only. A relation that would make a cycle is refused. The box under the switch
+  takes a causal matrix or a poset string (see *Create* below).
+- **Spacetime**, for now the 2D Minkowski diamond. The points live in the causal diamond of
   [`MinkowskiDiamond(2)`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md), and
   `x < y` when `y` is in the future light cone of `x`. Drag a point and its relations follow; a
   point outside the diamond is drawn red until it is moved in. *Sprinkle* places that many points
@@ -51,7 +52,7 @@ set in the browser.
   ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]], "Sets of stored points") whose
   order the engine computes.
 
-Going from a spacetime back to none brings back the relations drawn before; with none drawn,
+Going from a spacetime back to no spacetime brings back the relations drawn before; with none drawn,
 the light cones' links become the drawn relations.
 
 ## Labels

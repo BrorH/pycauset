@@ -87,6 +87,8 @@
              border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.4615rem 0.5385rem; resize: vertical; }
   #importbox { height: 10.9231rem; }
   .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
+  .modeline { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
+  .seg.wide button { padding: 0.3846rem 0.3077rem; white-space: nowrap; }
   .createrow { display: flex; gap: 0.6154rem; align-items: flex-start; margin-top: 0.3077rem; }
   .createrow #importkind { flex: 1; padding-top: 0.2308rem; line-height: 1.35; }
   button.wide { width: 100%; }
@@ -190,32 +192,25 @@
 <main>
   <aside id="build">
     <section>
-      <h2><label for="spacetime">Spacetime</label></h2>
-      <select id="spacetime" title="None: the order is the relations you draw. A spacetime: its light cones order the points.">
-        <option value="rel">None</option>
-        <option value="cone">Minkowski diamond, 2D</option>
-      </select>
-      <div class="row" id="sprinklerow" hidden>
-        <button id="sprinkle" title="Points uniform in the spacetime, at random (replaces the drawing)">Sprinkle</button>
-        <input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span>
+      <div class="seg wide" role="group" aria-label="Spacetime">
+        <button id="m-rel" class="on">No spacetime</button>
+        <button id="m-cone">Spacetime</button>
       </div>
+      <p class="modeline" id="modeline"></p>
     </section>
-    <section>
-      <h2>Start from</h2>
-      <select id="preset">
-        <option value="">An example...</option>
-        <option value="chain">Chain of 5</option>
-        <option value="antichain">Antichain of 5</option>
-        <option value="diamond">Diamond</option>
-        <option value="crown">Crown of 6</option>
-        <option value="sprinkle">30 points sprinkled in the 2D diamond</option>
-      </select>
-    </section>
-    <section>
-      <h2>Create</h2>
+    <section id="pane-rel">
       <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
       <div class="createrow"><button id="import">Create</button><div class="quiet" id="importkind"></div></div>
+    </section>
+    <section id="pane-cone" hidden>
+      <select id="spacetime" aria-label="Spacetime">
+        <option value="diamond2">Minkowski diamond, 2D</option>
+      </select>
+      <div class="row" id="sprinklerow">
+        <button id="sprinkle" title="Replaces the drawing">Sprinkle</button>
+        <input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span>
+      </div>
     </section>
     <section id="loadsec">
       <button id="open" class="wide" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden>
@@ -949,8 +944,11 @@
 
   // ---- controls ------------------------------------------------------------------------------
   function showMode() {
-    $("spacetime").value = S.mode;
-    $("sprinklerow").hidden = S.mode !== "cone";
+    $("m-rel").classList.toggle("on", S.mode === "rel");
+    $("m-cone").classList.toggle("on", S.mode === "cone");
+    $("pane-rel").hidden = S.mode !== "rel";
+    $("pane-cone").hidden = S.mode !== "cone";
+    $("modeline").textContent = S.mode === "rel" ? "Draw or type the relations." : "Light cones give the order.";
   }
   function setMode(m) {
     if (m === S.mode) return;
@@ -965,7 +963,8 @@
     showMode();
     commit(before);
   }
-  $("spacetime").onchange = (e) => setMode(e.target.value);
+  $("m-rel").onclick = () => setMode("rel");
+  $("m-cone").onclick = () => setMode("cone");
   $("sprinkle").onclick = () => {
     const k = Math.round(+$("sprinklen").value);
     if (!(k >= 1 && k <= 500)) { toast("Sprinkle 1 to 500 points."); return; }
@@ -1256,7 +1255,6 @@
     for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
     loadMatrix(m, pts);
   }
-  $("preset").onchange = (e) => { if (e.target.value) preset(e.target.value); e.target.value = ""; };
 
 
   // ---- .pycauset files -----------------------------------------------------------------------
@@ -1673,7 +1671,7 @@
   }
   window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY, ui }; },
                        loadMatrix, setMode, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,
-                       fileOf, PycausetFile, openFile, shareLink, openShared, parsePoset, loadPoset, posetText };
+                       fileOf, PycausetFile, openFile, shareLink, openShared, parsePoset, loadPoset, posetText, preset };
 })();
 </script>
 </body>
