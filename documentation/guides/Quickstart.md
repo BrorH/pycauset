@@ -49,10 +49,10 @@ DenseVector([200,   2], dtype=int16)
 ## A causal set
 
 In PyCauset there are three main ways of creating a causal set: sprinkling events into a region
-of spacetime, writing a partially ordered set as a string, or giving its causal matrix. You can
+of spacetime, giving its causal matrix, or writing a partially ordered set as a string. You can
 also draw one by hand.
 
-### Sprinkling
+### • Sprinkling
 
 Sprinkling scatters events at random through a region of spacetime and orders them by
 causality. Here 1000 events go into a four-dimensional Minkowski diamond:
@@ -66,21 +66,7 @@ CausalSet(n=1000, points in MinkowskiDiamond(4), seed=1)
 The same seed gives the same set. [Sprinkling into Minkowski space](Causal%20Sets.md#sprinkling-into-minkowski-space)
 covers the regions, dimensions and densities.
 
-### From a poset string
-
-Write the relations as text, one `<` per pair. The relations that follow from them are added for
-you, and the names become the set's labels:
-
-```pycon
->>> p = pc.causet("a<b, b<c, a<d")
->>> p.labels
-['a', 'b', 'c', 'd']
-```
-
-[Writing the relations as text](Causal%20Sets.md#writing-the-relations-as-text) has the full
-rules.
-
-### From a causal matrix
+### • From a causal matrix
 
 Give the 0/1 matrix directly, with `C[i, j] = 1` when event `i` precedes event `j`. Here a chain
 of three events, 0 < 1 < 2:
@@ -94,11 +80,27 @@ of three events, 0 < 1 < 2:
 [Causal sets from an order](Causal%20Sets.md#causal-sets-from-an-order) covers matrices, links and
 relabelling.
 
+### • From a partially ordered set (poset)
+
+Write the relations as text, one `<` per pair. The relations that follow from them are added for
+you, and the names become the set's labels:
+
+```pycon
+>>> p = pc.causet("a<b, b<c, a<d")
+>>> p.labels
+['a', 'b', 'c', 'd']
+```
+
+To see the rules for formatting these strings, visit
+[Writing the relations as text](Causal%20Sets.md#writing-the-relations-as-text).
+
 ### Drawing one
 
-The [causal set builder](../builder/) lets you place events and draw relations in the browser,
-and [`pc.build()`](../docs/functions/pycauset.build.md) opens it from Python and returns the set
-you draw. [[guides/Drawing Causal Sets|Drawing Causal Sets]] shows how.
+The [causal set builder](../builder/) lets you place events and draw relations in the browser.
+It exports what you draw to any of the three formats above, and lets you share causal sets with
+your peers. [`pc.build()`](../docs/functions/pycauset.build.md) opens the same builder from
+Python and returns the set you draw; [[guides/Drawing Causal Sets|Drawing Causal Sets]] shows
+how.
 
 ### Asking questions
 
