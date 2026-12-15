@@ -11,6 +11,7 @@
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "ZipArithmetic.hpp"
+#include "Pattern.hpp"
 #include <utility>
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -74,47 +75,7 @@ inline bool is_identity(const MatrixBase& m) {
     return m.get_structure() == Structure::IDENTITY;
 }
 
-// Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
-// triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
-// Decided once per operand; at(i, j) is the per-element test.
-struct StructuralRule {
-    enum Kind { None, OffDiagonal, Diagonal, Triangle } kind = None;
-    bool transposed = false, with_diagonal = false;
-    explicit StructuralRule(const MatrixBase& m) {
-        switch (m.get_structure()) {
-        case Structure::DIAGONAL:
-        case Structure::IDENTITY:
-            kind = OffDiagonal;
-            break;
-        case Structure::ANTISYMMETRIC:
-            kind = Diagonal;
-            break;
-        case Structure::TRIANGULAR:
-            if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m)) {
-                kind = Triangle;
-                transposed = m.is_transposed();
-                with_diagonal = t->has_diagonal();
-            }
-            break;
-        default:
-            break;
-        }
-    }
-    bool at(uint64_t i, uint64_t j) const {
-        switch (kind) {
-        case OffDiagonal:
-            return i != j;
-        case Diagonal:
-            return i == j;
-        case Triangle: {
-            const uint64_t r = transposed ? j : i, c = transposed ? i : j;
-            return with_diagonal ? r > c : r >= c;
-        }
-        default:
-            return false;
-        }
-    }
-};
+using pattern::StructuralRule;  // (Pattern.hpp)
 
 // Whether m's view factor is inf or nan (a kernel that applies the factor after a sum is then
 // not the product of the view's values).
