@@ -183,9 +183,8 @@ private:
 // rule still holds (do not close or write an object another thread computes with). Nothing in
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
 // From core::watch_from_elements() operand elements on (2^18: calls of milliseconds and more)
-// the call runs watched (core::run_watched): on a thread of its own, this one polling for Ctrl-C
-// and drawing the progress line (named by the outermost OperationName on this thread's stack:
-// the Python layer's or the operator's).
+// the call runs watched (core::run_watched, on this thread: Ctrl-C and the progress line, named by
+// the outermost OperationName on this thread's stack: the Python layer's or the operator's).
 template <typename F>
 auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
@@ -229,8 +228,7 @@ auto released_and_watched(double elements, F&& f) {
 // The same for element-wise operations, scalar operations and reductions, which are fast: the
 // GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
 // much as `a + b` of a small matrix). Same values either way. Not watched: their loops are
-// ParallelFor's, which poll Ctrl-C and draw progress themselves (long_run_tick), and handing the
-// call to the watcher's thread doubled it (A + B at n = 1024: 470 us, 246 us on this thread).
+// ParallelFor's, which poll Ctrl-C and draw progress themselves (long_run_tick).
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 template <typename F>
 auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {

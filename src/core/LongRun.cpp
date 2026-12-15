@@ -35,7 +35,8 @@ int64_t ns_of(Clock::time_point t) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
 }
 
-// What the watcher and the operation's threads share.
+// What the operation's threads share; the watch fields (below `phase`) only its watching thread
+// touches.
 struct OpState {
     const char* name = "working";
     Clock::time_point start;
@@ -46,15 +47,26 @@ struct OpState {
     std::atomic<bool> stop{false};            // Ctrl-C seen: loops throw at their next check
     std::atomic<bool> owned{false};           // an OwnProgress reports the fraction, not the loops
     std::atomic<const char*> phase{nullptr};  // OperationPhase: shown after the name
+    int64_t polled_ns = 0;                    // the last Ctrl-C check
+    bool shown = false;                       // the line is drawn
+    Clock::time_point last_draw;
+    // The line's fraction never goes back within a phase: a phase made of several loops drew each
+    // from 0 to 100% ("the percentage jumps all over the place"); from the first loop that would
+    // go back, the line shows the time spent alone, until the phase changes.
+    double shown_max = -1.0;
+    bool several_loops = false;
+    const char* drawn_phase = nullptr;
 };
 
-thread_local OpState* t_op = nullptr;       // set on an operation's worker thread
+thread_local OpState* t_op = nullptr;       // set on the threads doing an operation's work
+thread_local bool t_watching = false;       // this thread watches t_op (the one that started it)
 thread_local const char* t_name = nullptr;  // OperationName
 thread_local const char* t_phase = nullptr;  // OperationPhase before an operation starts
 
 void say(const char* text) {
     if (const NoticeReport notice = g_notice.load()) notice(text);
 }
+void watch(OpState& st, Clock::time_point now);  // below
 }  // namespace
 
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
@@ -132,6 +144,7 @@ void report_progress(double fraction) {
 
 void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
     if (OpState* op = t_op) {
+        if (t_watching) watch(*op, now);
         if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
         if (total != 0 && !op->owned.load(std::memory_order_relaxed)) {
             op->fraction.store(static_cast<double>(done) / static_cast<double>(total), std::memory_order_relaxed);
@@ -156,6 +169,7 @@ void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time
 
 void long_run_check_interrupt() {
     if (OpState* op = t_op) {
+        if (t_watching) watch(*op, Clock::now());
         if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
         return;
     }
@@ -170,6 +184,76 @@ void long_run_finish(Clock::time_point started) {
     }
 }
 
+namespace {
+
+// The watcher's turn, on the operation's own thread between pieces of its work (long_run_tick,
+// long_run_check_interrupt) or while a blocking step runs on a thread of its own: every 100 ms
+// the Ctrl-C check, from 5 s on the progress line, twice a second.
+void watch(OpState& st, Clock::time_point now) {
+    const int64_t now_ns = ns_of(now);
+    if (now_ns - st.polled_ns < kTickNs) return;
+    st.polled_ns = now_ns;
+    const double elapsed = std::chrono::duration<double>(now - st.start).count();
+    const double step_elapsed = std::max(0.0, (now_ns - st.step_start_ns.load()) * 1e-9);
+    const double f = st.fraction.load(), est = st.step_estimate.load();
+    if (!st.stop.load()) {
+        if (const InterruptPoll poll = g_poll.load(); poll && poll()) {
+            st.stop.store(true);
+            if (st.shown) {  // the notice on a line of its own, the bar redrawn below it
+                if (const ProgressReport report = g_report.load()) report(st.name, 0.0, elapsed, 0.0, true);
+                st.shown = false;
+            }
+            char text[200];
+            if (est > 0.0 && !st.step_checks.load())
+                std::snprintf(text, sizeof text,
+                              "pycauset %s: stopping (Ctrl-C) when its current BLAS / LAPACK step ends, "
+                              "in about %.0f s", st.name, std::max(est - step_elapsed, 1.0));
+            else
+                std::snprintf(text, sizeof text, "pycauset %s: stopping (Ctrl-C)", st.name);
+            say(text);
+        }
+    }
+    const ProgressReport report = g_report.load();
+    // After Ctrl-C the line is not drawn again: the notice above stays the last line (a bar
+    // ticking on under it said the work went on, and drew itself below it).
+    if (!report || st.stop.load() || elapsed < g_report_after.load() || now - st.last_draw < std::chrono::milliseconds(500))
+        return;
+    const char* phase = st.phase.load();
+    if (phase != st.drawn_phase) {  // a new phase: its own bar
+        st.drawn_phase = phase;
+        st.shown_max = -1.0;
+        st.several_loops = false;
+    }
+    const bool owned = st.owned.load();
+    double fraction = -1.0, left = owned ? -2.0 : -1.0;
+    if (f > 0.0) {
+        fraction = f;
+        left = step_elapsed * (1.0 - f) / f;
+    } else if (est > 0.0) {
+        // Past the estimate: a tenth of the time so far still to go (it is rough).
+        const double total = std::max(est, 1.1 * step_elapsed);
+        fraction = step_elapsed / total;
+        left = total - step_elapsed;
+    }
+    if (!owned && fraction >= 0.0) {
+        if (!st.several_loops && fraction < st.shown_max - 0.02) st.several_loops = true;
+        if (st.several_loops) {
+            fraction = -1.0;
+            left = -2.0;
+        } else {
+            st.shown_max = std::max(st.shown_max, fraction);
+        }
+    }
+    char label[128];
+    const bool named_phase = phase && std::strcmp(phase, st.name) != 0;
+    if (named_phase) std::snprintf(label, sizeof label, "%s: %s", st.name, phase);
+    report(named_phase ? label : st.name, fraction, elapsed, left, false);
+    st.shown = true;
+    st.last_draw = now;
+}
+
+}  // namespace
+
 void run_watched(const std::function<void()>& work) {
     if (t_op) {  // an inner call of an operation: already watched
         work();
@@ -178,23 +262,49 @@ void run_watched(const std::function<void()>& work) {
     OpState st;
     st.name = t_name ? t_name : "working";
     st.phase.store(t_phase);
+    st.drawn_phase = t_phase;
     st.start = Clock::now();
     st.step_start_ns.store(ns_of(st.start));
+    st.polled_ns = ns_of(st.start);
+    st.last_draw = st.start - std::chrono::seconds(1);
+    struct End {
+        OpState& st;
+        ~End() {
+            t_op = nullptr;
+            t_watching = false;
+            if (st.shown)
+                if (const ProgressReport report = g_report.load())
+                    report(st.name, 1.0, std::chrono::duration<double>(Clock::now() - st.start).count(), 0.0, true);
+        }
+    } end{st};
+    t_op = &st;
+    t_watching = true;
+    work();
+    if (st.stop.load()) throw interrupted("pycauset: interrupted");
+}
+
+void run_step_watched(const std::function<void()>& step) {
+    OpState* op = t_op;
+    if (!op || !t_watching) {
+        step();
+        return;
+    }
     std::mutex m;
     std::condition_variable cv;
     bool finished = false;
     std::exception_ptr error;
-    // The calling thread's per-thread settings and records the work must see: its kernel / IO
+    // The calling thread's per-thread settings and records the step must see: its kernel / IO
     // traces (written for the caller to read) and its memory-threshold override.
     void* trace_state = debug_trace::current_state();
     const int64_t threshold = thread_memory_threshold();
+    const char* name = t_name;
     std::thread worker([&] {
-        t_op = &st;
-        t_name = st.name;
+        t_op = op;
+        t_name = name;
         debug_trace::use_state(trace_state);
         set_thread_memory_threshold(threshold);
         try {
-            work();
+            step();
         } catch (...) {
             error = std::current_exception();
         }
@@ -204,87 +314,17 @@ void run_watched(const std::function<void()>& work) {
         finished = true;
         cv.notify_all();
     });
-    bool shown = false;
-    auto last_draw = st.start - std::chrono::seconds(1);
-    // The line's fraction never goes back within a phase: a phase made of several loops drew each
-    // from 0 to 100% ("the percentage jumps all over the place"); from the first loop that would
-    // go back, the line shows the time spent alone, until the phase changes.
-    double shown_max = -1.0;
-    bool several_loops = false;
-    const char* drawn_phase = st.phase.load();
-    char label[128];
     {
         std::unique_lock<std::mutex> lk(m);
         while (!cv.wait_for(lk, std::chrono::milliseconds(100), [&] { return finished; })) {
             lk.unlock();
-            const auto now = Clock::now();
-            const double elapsed = std::chrono::duration<double>(now - st.start).count();
-            const double step_elapsed = std::max(0.0, (ns_of(now) - st.step_start_ns.load()) * 1e-9);
-            const double f = st.fraction.load(), est = st.step_estimate.load();
-            if (!st.stop.load()) {
-                if (const InterruptPoll poll = g_poll.load(); poll && poll()) {
-                    st.stop.store(true);
-                    if (shown) {  // the notice on a line of its own, the bar redrawn below it
-                        if (const ProgressReport report = g_report.load()) report(st.name, 0.0, elapsed, 0.0, true);
-                        shown = false;
-                    }
-                    char text[200];
-                    if (est > 0.0 && !st.step_checks.load())
-                        std::snprintf(text, sizeof text,
-                                      "pycauset %s: stopping (Ctrl-C) when its current BLAS / LAPACK step ends, "
-                                      "in about %.0f s", st.name, std::max(est - step_elapsed, 1.0));
-                    else
-                        std::snprintf(text, sizeof text, "pycauset %s: stopping (Ctrl-C)", st.name);
-                    say(text);
-                }
-            }
-            const ProgressReport report = g_report.load();
-            // After Ctrl-C the line is not drawn again: the notice above stays the last line
-            // (a bar ticking on under it said the work went on, and drew itself below it).
-            if (report && !st.stop.load() && elapsed >= g_report_after.load() &&
-                now - last_draw >= std::chrono::milliseconds(500)) {
-                const char* phase = st.phase.load();
-                if (phase != drawn_phase) {  // a new phase: its own bar
-                    drawn_phase = phase;
-                    shown_max = -1.0;
-                    several_loops = false;
-                }
-                const bool owned = st.owned.load();
-                double fraction = -1.0, left = owned ? -2.0 : -1.0;
-                if (f > 0.0) {
-                    fraction = f;
-                    left = step_elapsed * (1.0 - f) / f;
-                } else if (est > 0.0) {
-                    // Past the estimate: a tenth of the time so far still to go (it is rough).
-                    const double total = std::max(est, 1.1 * step_elapsed);
-                    fraction = step_elapsed / total;
-                    left = total - step_elapsed;
-                }
-                if (!owned && fraction >= 0.0) {
-                    if (!several_loops && fraction < shown_max - 0.02) several_loops = true;
-                    if (several_loops) {
-                        fraction = -1.0;
-                        left = -2.0;
-                    } else {
-                        shown_max = std::max(shown_max, fraction);
-                    }
-                }
-                const bool named_phase = phase && std::strcmp(phase, st.name) != 0;
-                if (named_phase) std::snprintf(label, sizeof label, "%s: %s", st.name, phase);
-                report(named_phase ? label : st.name, fraction, elapsed, left, false);
-                shown = true;
-                last_draw = now;
-            }
+            watch(*op, Clock::now());
             lk.lock();
         }
     }
     worker.join();
-    if (shown) {
-        if (const ProgressReport report = g_report.load())
-            report(st.name, 1.0, std::chrono::duration<double>(Clock::now() - st.start).count(), 0.0, true);
-    }
     if (error) std::rethrow_exception(error);
-    if (st.stop.load()) throw interrupted("pycauset: interrupted");
+    throw_if_stopped(&op->stop);
 }
 
 }  // namespace pycauset::core
