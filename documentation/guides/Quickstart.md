@@ -86,8 +86,8 @@ Write the relations as text, one `<` per pair. The relations that follow from th
 you, and the names become the set's labels:
 
 ```pycon
->>> p = pc.causet("a<b, b<c, a<d")
->>> p.labels
+>>> p = pc.causet("a < b, b < c, a < d")
+>>> p.labels.tolist()
 ['a', 'b', 'c', 'd']
 ```
 

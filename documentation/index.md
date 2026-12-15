@@ -102,8 +102,8 @@ a poset string.
 >>> m = pc.causet([[0, 1, 1],                                     # a causal matrix:
 ...                [0, 0, 1],                                     # 0 < 1 < 2
 ...                [0, 0, 0]])
->>> p = pc.causet("a<b, b<c, a<d")                               # a poset as a string
->>> p.labels
+>>> p = pc.causet("a < b, b < c, a < d")                         # a poset as a string
+>>> p.labels.tolist()
 ['a', 'b', 'c', 'd']
 ```
 
