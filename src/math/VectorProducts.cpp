@@ -505,7 +505,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
         }
         return as_vector(std::move(out), false);
     }
-    const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32 : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32 : r;
+    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     auto ra = convert(*as_row_matrix(a), c);
     auto rb = convert(*as_row_matrix(b), c);
     auto out = ObjectFactory::create_matrix(1, 3, c, Structure::DENSE, "");

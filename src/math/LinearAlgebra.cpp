@@ -885,9 +885,7 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
 
 template <typename W>
 static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool left, DataType r, MatrixBase& res) {
-    const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
-                     : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
-                     : r;
+    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     bool ok = false;
     visit_matrix(res, [&](auto& typed) {
         if constexpr (requires { typed.data(); }) {
@@ -1061,9 +1059,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // a lower or windowed triangular operand is not upper triangular and goes dense. A half result
     // is computed in float32 / complex64 and rounded once, as the dense product (R5), so
     // matrix_power of a float16 triangle does not store its zeros.
-    const DataType tc = r == DataType::FLOAT16 ? DataType::FLOAT32
-                      : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
-                      : r;
+    const DataType tc = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     if (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR && mm_has_triangular_kernel(tc) &&
         !a.is_transposed() && !b.is_transposed() && !a.is_subview() && !b.is_subview()) {
         std::unique_ptr<MatrixBase> ha = mm_triangular_ready(a, tc) ? nullptr : convert(a, tc, Keep::Structure);
@@ -1240,9 +1236,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     }
 
     // R5 dense.
-    const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32
-                     : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32
-                     : r;
+    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once.
     const bool same = &a == &b;
