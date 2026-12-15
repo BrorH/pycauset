@@ -181,7 +181,6 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
 }  // namespace detail
 using detail::run_exact;
 using detail::apply;
-using detail::convert_in;
 using detail::keeps_structural_zeros;
 using detail::preserves_zero;
 using detail::scalar_as;

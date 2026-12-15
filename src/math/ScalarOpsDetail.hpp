@@ -62,19 +62,6 @@ PYCAUSET_SCALAR_INLINE R apply(ScalarOpKind op, R x, R s) {
     return x;
 }
 
-// A bool or real value as R (the closure views' cell values).
-template <typename R, typename In>
-R convert_in(In v) {
-    if constexpr (rules::Rules<In>::is_bool) {
-        return static_cast<R>(v ? 1 : 0);
-    } else if constexpr (std::is_arithmetic_v<R>) {
-        return static_cast<R>(v);
-    } else {
-        using V = typename R::value_type;
-        return R(static_cast<V>(v), V(0));
-    }
-}
-
 // a op s computed in the dtype `out` (exact: no value bounds, no widening), through the map family
 // (MapFamily.hpp); keep_structure keeps the operand's class where the op preserves it, else the
 // result is dense and stored in its logical orientation. `view_only`: only as a view over a
