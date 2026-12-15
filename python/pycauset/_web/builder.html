@@ -35,6 +35,7 @@
     --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }  /* hidden wins over a display rule (.row is flex) */
   /* Every size is in rem: one rem is the text size, which grows with the screen. The drawing scales with it (ui in the script). */
   html { font-size: 13px; }
   @media (min-width: 821px) { html { font-size: 14px; } }
@@ -191,7 +192,7 @@
     <section>
       <h2><label for="spacetime">Spacetime</label></h2>
       <select id="spacetime" title="None: the order is the relations you draw. A spacetime: its light cones order the points.">
-        <option value="rel">None (draw the relations)</option>
+        <option value="rel">None</option>
         <option value="cone">Minkowski diamond, 2D</option>
       </select>
       <div class="row" id="sprinklerow" hidden>

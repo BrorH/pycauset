@@ -300,6 +300,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await roundTrip('the sprinkle');
       // The spacetime picker shows the diamond, and its Sprinkle row draws that many points.
       check(await page.inputValue('#spacetime') === 'cone' && await page.isVisible('#sprinklerow'), `${name}: the spacetime picker`);
+      await page.selectOption('#spacetime', 'rel');
+      check(!(await page.isVisible('#sprinklerow')), `${name}: no Sprinkle without a spacetime`);
+      await page.click('#undo');
       await page.fill('#sprinklen', '45'); await click('#sprinkle');
       a = await analysis();
       check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
