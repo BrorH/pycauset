@@ -28,7 +28,7 @@ PyCauset is a Python library for causal sets and the massive matrices that descr
 with an interface that follows NumPy. Causal sets are a model of discrete spacetime, and
 working with them typically means handling very large data structures, where general-purpose
 tools soon become infeasible in both memory and time. Many questions are formulated as linear
-algebra on a causal set's causal matrix, a binary matrix with a row and a column for every
+algebra on a causal set's causal matrix, a triangular binary matrix with a row and a column for every
 event. PyCauset also implements the physics around them, such as sprinkling into different
 spacetimes.
 
