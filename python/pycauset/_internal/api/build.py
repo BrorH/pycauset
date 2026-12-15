@@ -46,9 +46,10 @@ def _initial(c) -> dict | None:
 
 
 def _set_of(payload: dict):
-    """The CausalSet the page sent: points in the 2D diamond (light-cone mode), or a causal
+    """The CausalSet the page sent: points in the 2D diamond (its spacetime), or a causal
     matrix in natural labelling (drawn relations), checked as an order; with the page's labels
-    when they were kept ("labels": the label of each element, in that order)."""
+    when they were kept or the points' names ("labels": each element's label or name, in that
+    order)."""
     import pycauset as pc
 
     from ...causet import CausalSet, _labels_array
@@ -187,8 +188,8 @@ def build(c: Any = None, *, open_browser: bool = True) -> Any:
     c : CausalSet or None
         A set to start from (at most 500 elements): one with 2D coordinates is drawn at its
         points with the light cones, any other as its Hasse diagram in layers; labels it has
-        (`c.labels`) are kept. None starts with
-        the last set drawn in this browser (or an example).
+        (`c.labels`) are kept, and names (a poset string's) are shown on the points. None starts
+        with the last set drawn in this browser (or an example).
     open_browser : bool
         Open the page: in a browser tab, or inline in a Jupyter notebook. False only prints its
         address (to open it yourself, for example on another machine through a tunnel).
@@ -199,7 +200,7 @@ def build(c: Any = None, *, open_browser: bool = True) -> Any:
         The set sent from the page: drawn relations give a set built from its causal matrix
         (natural labelling: the page numbers the elements upwards), light cones a set of stored
         points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the
-        page come back as `c.labels`. None when cancelled.
+        page, or the points' names, come back as `c.labels`. None when cancelled.
 
     Notes
     -----

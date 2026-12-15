@@ -16,7 +16,7 @@
   :root {
     --page: #f3f3f1; --paper: #ffffff; --ink: #1c1c1c; --soft: #5f5f5f; --faint: #8b8b8b;
     --rule: #dcdcd8; --grid: #ececea; --hover: #f0f0ee;
-    --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3;
+    --edge: #3a3a3a; --rel: #c4c4c0; --past: #2f6db3; --future: #c0661f; --chain: #b0281f; --pick: #2f6db3; --out: #e0242b;
     --warn: #8a3a12; --warnbg: #fbf1ea; color-scheme: light;
   }
   /* Dark: the system's choice, unless the page's host sets data-theme. */
@@ -24,109 +24,182 @@
     :root:not([data-theme=light]) {
       --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
       --rule: #333331; --grid: #262625; --hover: #242423;
-      --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
+      --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
       --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
     }
   }
   :root[data-theme=dark] {
     --page: #141414; --paper: #1b1b1b; --ink: #e6e6e3; --soft: #a3a3a0; --faint: #77777a;
     --rule: #333331; --grid: #262625; --hover: #242423;
-    --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee;
+    --edge: #cfcfcb; --rel: #4a4a48; --past: #6aa6ee; --future: #eb9a55; --chain: #f07468; --pick: #6aa6ee; --out: #ff5252;
     --warn: #f0b48c; --warnbg: #2a1f18; color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  /* The tour: a card, and the part of the page it is about lit with the rest dimmed. */
+  #tour { position: fixed; left: 50%; bottom: 1.5385rem; transform: translateX(-50%); z-index: 30; width: min(26rem, calc(100vw - 1.5385rem));
+          background: var(--paper); border: 1px solid var(--rule); border-radius: 0.3077rem; padding: 0.7692rem 0.9231rem; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  #tour.up { bottom: auto; top: 4.6154rem; }
+  #tour p { margin: 0.3846rem 0 0.6154rem; }
+  .tourhead { display: flex; justify-content: space-between; gap: 0.6154rem; }
+  #tour .row { margin-top: 0; }
+  #tourclose { margin-left: auto; width: 1.8462rem; height: 1.8462rem; border: 0; font-size: 1.2308rem; }
+  .tourspot { position: relative; z-index: 20; outline: 2px solid var(--pick); outline-offset: -2px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); }
+  /* Inside the documentation site's builder/ page (?embed=1): the site's header is above, so none here. */
+  .embedded body > header { display: none; }
+  .embedded body { grid-template-rows: minmax(0, 1fr); }  /* hidden wins over a display rule (.row is flex) */
+  /* Every size is in rem: one rem is the text size, which grows with the screen. The drawing scales with it (ui in the script). */
+  html { font-size: 13px; }
+  @media (min-width: 821px) { html { font-size: 14px; } }
+  @media (min-width: 1600px) { html { font-size: 15px; } }
+  @media (min-width: 2000px) { html { font-size: 16px; } }
+  @media (min-width: 2400px) { html { font-size: 17px; } }
+  @media (min-width: 3200px) { html { font-size: 19px; } }
   html, body { height: 100%; margin: 0; }
-  body { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink);
+  body { font: 1rem/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink);
          background: var(--page); display: grid; grid-template-rows: auto minmax(0, 1fr); -webkit-text-size-adjust: 100%; }
   button, select, textarea { font: inherit; color: inherit; }
-  button { background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 10px; cursor: pointer; line-height: 18px; }
+  button { background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.2308rem 0.7692rem; cursor: pointer; line-height: 1.3846rem; }
   button:hover:not(:disabled) { background: var(--hover); }
   button:disabled { color: var(--faint); cursor: default; }
-  select { background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; padding: 3px 6px; width: 100%; }
+  select { background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.2308rem 0.4615rem; width: 100%; }
   .seg { display: inline-flex; }
   .seg button { border-radius: 0; margin-left: -1px; }
-  .seg button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
-  .seg button:last-child { border-radius: 0 3px 3px 0; }
+  .seg button:first-child { border-radius: 0.2308rem 0 0 0.2308rem; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 0.2308rem 0.2308rem 0; }
   .seg button.on { background: var(--ink); border-color: var(--ink); color: var(--paper); position: relative; }
   .seg.wide { display: flex; }
   .seg.wide button { flex: 1; }
 
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 7px 14px; background: var(--paper); border-bottom: 1px solid var(--rule); }
-  header .name { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-right: 10px; white-space: nowrap; }
-  header .name .icon { height: 28px; }
-  header .name .word { height: 24px; }
-  header .name span { padding-left: 10px; border-left: 1px solid var(--rule); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7692rem 1.0769rem; padding: 0.5385rem 1.0769rem; background: var(--paper); border-bottom: 1px solid var(--rule); }
+  header .name { display: flex; align-items: center; gap: 0.6154rem; font-weight: 600; margin-right: 0.7692rem; white-space: nowrap; }
+  header .name .icon { height: 2.1538rem; }
+  header .name .word { height: 1.8462rem; }
+  header .name span { padding-left: 0.7692rem; border-left: 1px solid var(--rule); }
 
-  #session { display: none; margin-left: auto; gap: 6px; }
+  #session { display: none; margin-left: auto; gap: 0.4615rem; }
   #session.live { display: flex; }
   #send { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   #send:hover { opacity: .9; background: var(--ink); }
 
-  main { display: grid; grid-template-columns: 236px minmax(0, 1fr) 316px; grid-template-areas: "build stage results"; min-height: 0; }
-  aside { background: var(--paper); overflow-y: auto; padding: 4px 16px 20px; }
-  #build { grid-area: build; border-right: 1px solid var(--rule); }
+  main { display: grid; grid-template-columns: 18.1538rem minmax(0, 1fr) 24.3077rem; grid-template-areas: "build stage results"; min-height: 0; }
+  aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
+  #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+  /* Load is the other way to start: "or", then the button, at the foot of the left bar. */
+  #loadsec { margin-top: auto; padding: 1.2308rem 0 0.9231rem; }  /* at the foot of the left bar */
+  #pane-rel, #pane-cone { border-bottom: 0; }
+  .or { display: flex; align-items: center; gap: 0.6154rem; color: var(--faint); font-size: 0.9231rem; margin-bottom: 0.9231rem; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+  #sprinklen { width: 4.6rem; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.2308rem 0.4615rem; }
   #results { grid-area: results; border-left: 1px solid var(--rule); }
-  section { padding: 10px 0 12px; border-bottom: 1px solid var(--grid); }
+  section { padding: 0.7692rem 0 0.9231rem; border-bottom: 1px solid var(--grid); }
   section:last-child { border-bottom: 0; }
-  h2 { font-size: 12px; font-weight: 600; margin: 0 0 7px; }
-  p.note { color: var(--soft); font-size: 12px; margin: 6px 0 0; }
-  label.opt { display: flex; gap: 7px; align-items: baseline; padding: 2px 0; cursor: pointer; }
+  h2 { font-size: 0.9231rem; font-weight: 600; margin: 0 0 0.5385rem; }
+  p.note { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
+  label.opt { display: flex; gap: 0.5385rem; align-items: baseline; padding: 0.1538rem 0; cursor: pointer; }
   label.opt input { margin: 0; position: relative; top: 1px; accent-color: var(--ink); }
-  label.opt.sub { padding-left: 20px; color: var(--soft); }
-  textarea { width: 100%; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--paper);
-             border: 1px solid var(--rule); border-radius: 3px; padding: 6px 7px; resize: vertical; }
-  #importbox { height: 64px; }
-  .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
-  .quiet { color: var(--faint); font-size: 12px; }
+  label.opt.sub { padding-left: 1.5385rem; color: var(--soft); }
+  textarea { width: 100%; font: 0.9231rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--paper);
+             border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.4615rem 0.5385rem; resize: vertical; }
+  #importbox { height: 10.9231rem; }
+  .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
+  .modeline { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
+  .seg.wide button { padding: 0.3846rem 0.3077rem; white-space: nowrap; }
+  .createrow { display: flex; gap: 0.6154rem; align-items: flex-start; margin-top: 0.3077rem; }
+  .createrow #importkind { flex: 1; padding-top: 0.2308rem; line-height: 1.35; }
+  button.wide { width: 100%; }
+  /* Where the drawn set came from: a share URL or a file, shown whole (wrapped, scrolling past five lines). */
+  #source { margin-top: 0.6154rem; }
+  #source .lead { margin-bottom: 0.2308rem; }
+  #sourcetext { max-height: 6.4rem; overflow: auto; padding: 0.3846rem 0.5385rem; font: 0.8462rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                background: var(--page); border: 1px solid var(--rule); border-radius: 0.2308rem; word-break: break-all; user-select: all; -webkit-user-select: all; }
+  #posethelp { color: var(--soft); white-space: nowrap; }
+  #posethelp:hover { color: var(--ink); }
+  .row { display: flex; gap: 0.4615rem; align-items: center; margin-top: 0.4615rem; }
+  .quiet { color: var(--faint); font-size: 0.9231rem; }
 
-  #stage { grid-area: stage; position: relative; min-height: 0; background: var(--paper); }
+  #stage { grid-area: stage; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
+  #draw { position: relative; flex: 1; min-height: 0; }
+  /* What the drawing shows: four groups, each a caption over a strip of toggles (on = filled, like the mode switch).
+     One row when the drawing is wide, else two columns; the columns line up, so every toggle has a fixed place. */
+  #viewbox { container-type: inline-size; border-top: 1px solid var(--rule); }
+  #viewbar { display: grid; grid-template-columns: max-content max-content; gap: 0.6154rem 2.1538rem; padding: 0.5385rem 0.9231rem 0.6923rem; font-size: 0.9615rem; }
+  @container (min-width: 58.4615rem) { #viewbar { grid-template-columns: repeat(4, max-content); } }
+  @container (max-width: 35.3077rem) { #viewbar { grid-template-columns: max-content; } }
+  .vgroup { display: flex; flex-direction: column; gap: 0.2308rem; }
+  .vcap { font-size: 0.8462rem; color: var(--faint); line-height: 1.0769rem; }
+  .tog { display: flex; }
+  .tog label { position: relative; display: inline-flex; align-items: center; height: 2rem; padding: 0 0.7692rem; margin-left: -1px; white-space: nowrap;
+               background: var(--paper); border: 1px solid var(--rule); cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .tog label:first-child { margin-left: 0; border-radius: 0.2308rem 0 0 0.2308rem; }
+  .tog label:last-child { border-radius: 0 0.2308rem 0.2308rem 0; }
+  .tog input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  .tog label:hover { background: var(--hover); }
+  .tog label:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--paper); z-index: 1; }
+  .tog label:has(input:disabled) { background: var(--paper); border-color: var(--rule); color: var(--faint); cursor: default; z-index: 0; }
+  .tog label:has(input:disabled:checked) { background: var(--grid); }
+  .tog label:has(input:focus-visible) { outline: 0.1538rem solid var(--pick); outline-offset: 1px; z-index: 2; }
+  /* An empty set: nothing on the right but one line. */
+  #results.empty > section { display: none; }
+  #emptyhint { display: none; color: var(--faint); margin-top: 1.2308rem; }
+  #emptyhint p { margin: 0 0 0.6154rem; }
+  #results.empty #emptyhint { display: block; }
+  #savesec { border-bottom: 1px solid var(--rule); }
+  #savesec .row { margin-top: 0; flex-wrap: wrap; }
   #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  .tools { position: absolute; top: 10px; display: flex; gap: 4px; }
-  #edit { left: 10px; }
-  #viewtools { right: 10px; }
-  button.ico { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
+  .tools { position: absolute; top: 0.7692rem; display: flex; gap: 0.3077rem; }
+  #edit { left: 0.7692rem; }
+  #viewtools { right: 0.7692rem; }
+  button.ico { width: 2.3077rem; height: 2.3077rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
   /* The gestures: a card at the bottom of the drawing, shown on the first visit and by "?". */
-  #help { position: absolute; left: 10px; bottom: 10px; max-width: min(340px, calc(100% - 20px)); padding: 9px 34px 9px 12px; font-size: 12px;
-          color: var(--soft); background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; }
+  #help { position: absolute; left: 0.7692rem; bottom: 0.7692rem; max-width: min(26.1538rem, calc(100% - 1.5385rem)); padding: 0.6923rem 2.6154rem 0.6923rem 0.9231rem; font-size: 0.9231rem;
+          color: var(--soft); background: var(--paper); border: 1px solid var(--rule); border-radius: 0.2308rem; }
   #help[hidden] { display: none; }
   #help b { color: var(--ink); font-weight: 600; }
+  #helptour { margin-top: 0.4615rem; }
   #helptext span { display: block; padding: 1px 0; }
-  #helpclose { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border: 0; font-size: 16px; }
-  #toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); max-width: 90%; background: var(--warnbg); color: var(--warn);
-           border: 1px solid var(--rule); padding: 5px 10px; border-radius: 3px; font-size: 12px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #helpclose { position: absolute; right: 0.3077rem; top: 0.3077rem; width: 1.8462rem; height: 1.8462rem; border: 0; font-size: 1.2308rem; }
+  #toast { position: absolute; left: 50%; top: 0.7692rem; transform: translateX(-50%); max-width: 90%; background: var(--warnbg); color: var(--warn);
+           border: 1px solid var(--rule); padding: 0.3846rem 0.7692rem; border-radius: 0.2308rem; font-size: 0.9231rem; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #toast.show { opacity: 1; }
 
   table.stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  table.stats td { padding: 2px 0; }
+  table.stats td { padding: 0.1538rem 0; }
   table.stats td:last-child { text-align: right; }
   table.stats tr.pick td { color: var(--pick); }
-  #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rule); margin-top: 2px; }
-  #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
-  #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
+  #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rule); margin-top: 0.1538rem; }
+  #matrixinfo { color: var(--soft); font-size: 0.9231rem; min-height: 1.3846rem; margin-top: 0.2308rem; }
+  #results h3 { font-size: 0.9231rem; font-weight: 600; margin: 0.9231rem 0 0; color: var(--soft); }
+  #poset { margin: 0.3077rem 0 0; padding: 0.5385rem 0.6154rem; max-height: 9.2308rem; overflow: auto; font: 0.9231rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+           background: var(--page); border: 1px solid var(--rule); border-radius: 0.2308rem; white-space: pre-wrap; word-break: break-word; user-select: all; -webkit-user-select: all; }
+  #code { margin: 0.3077rem 0 0; padding: 0.5385rem 0.6154rem; max-height: 16.1538rem; overflow: auto; font: 0.9231rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          background: var(--page); border: 1px solid var(--rule); border-radius: 0.2308rem; white-space: pre; user-select: all; -webkit-user-select: all; }
   #savenote { display: none; }
-  #sharelink { width: 100%; margin-top: 6px; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .nosave #saves { display: none; }
+  #sharelink { width: 100%; margin-top: 0.4615rem; font: 0.9231rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .nosave #saves, .nosave #save-matrix { display: none; }
   .nosave #savenote { display: block; }
-  #labelnote { display: none; margin-top: 8px; font-size: 12px; color: var(--soft); }
+  #labelnote { display: none; margin-top: 0.6154rem; font-size: 0.9231rem; color: var(--soft); }
   #labelnote.show { display: block; }
-  #labelnote code { font-size: 11.5px; }
+  #labelnote code { font-size: 0.8846rem; }
   svg text { font: 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--soft); pointer-events: none; }
 
   /* Phones and narrow windows: the drawing, then the results, then the build options. */
   @media (max-width: 820px) {
     body { height: auto; min-height: 100%; display: block; }
-    header { padding: 7px 10px; gap: 8px; }
+    header { padding: 0.5385rem 0.7692rem; gap: 0.6154rem; }
     header .name { width: 100%; }
-    button { padding: 6px 12px; }
-    button.ico { width: 40px; height: 40px; }
+    button { padding: 0.4615rem 0.9231rem; }
+    button.ico { width: 3.0769rem; height: 3.0769rem; }
     main { display: flex; flex-direction: column; }
-    #stage { order: 1; height: 64vh; min-height: 330px; border-bottom: 1px solid var(--rule); }
+    #stage { order: 1; border-bottom: 1px solid var(--rule); }
+    #draw { flex: none; height: 64vh; min-height: 25.3846rem; }
+    #viewbar { gap: 0.7692rem 1.8462rem; padding: 0.6923rem 0.7692rem 0.8462rem; }
+    .tog label { height: 2.6154rem; padding: 0 0.9231rem; }
     #results { order: 2; border: 0; border-bottom: 1px solid var(--rule); overflow: visible; }
     #build { order: 3; border: 0; overflow: visible; }
     #session { margin-left: 0; width: 100%; }
     #session button { flex: 1; }
-    label.opt { padding: 5px 0; }
+    label.opt { padding: 0.3846rem 0; }
   }
 </style>
 </head>
@@ -141,43 +214,34 @@
 <main>
   <aside id="build">
     <section>
-      <h2>Order from</h2>
-      <div class="seg wide">
-        <button id="m-rel" class="on" title="The relations you draw">Relations</button>
-        <button id="m-cone">Light cones</button>
+      <div class="seg wide" role="group" aria-label="Spacetime">
+        <button id="m-rel" class="on">No spacetime</button>
+        <button id="m-cone">Spacetime</button>
       </div>
-      <p class="note" id="modenote"></p>
+      <p class="modeline" id="modeline"></p>
     </section>
-    <section>
-      <h2>Start from</h2>
-      <select id="preset">
-        <option value="">An example...</option>
-        <option value="chain">Chain of 5</option>
-        <option value="antichain">Antichain of 5</option>
-        <option value="diamond">Diamond</option>
-        <option value="crown">Crown of 6</option>
-        <option value="sprinkle">30 points sprinkled (light cones)</option>
+    <section id="pane-rel">
+      <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
+      <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
+      <div class="createrow"><button id="import">Create</button><div class="quiet" id="importkind"></div></div>
+    </section>
+    <section id="pane-cone" hidden>
+      <select id="spacetime" aria-label="Spacetime">
+        <option value="diamond2">Minkowski diamond, 2D</option>
       </select>
+      <div class="row" id="sprinklerow">
+        <button id="sprinkle" title="Replaces the drawing">Sprinkle</button>
+        <input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span>
+      </div>
     </section>
-    <section>
-      <h2>View</h2>
-      <label class="opt"><input type="checkbox" id="o-labels" checked> Labels</label>
-      <label class="opt sub"><input type="checkbox" id="o-keep"> Keep labels when points move</label>
-      <label class="opt"><input type="checkbox" id="o-grid"> Grid</label>
-      <label class="opt sub"><input type="checkbox" id="o-snap"> Snap to the grid</label>
-      <label class="opt"><input type="checkbox" id="o-chain" checked> <span id="chainlabel">Longest chain</span></label>
-      <label class="opt"><input type="checkbox" id="o-layers"> Layers</label>
-      <label class="opt"><input type="checkbox" id="o-all"> Every relation, not only links</label>
-      <label class="opt"><input type="checkbox" id="o-cones" checked> Light cones of the selected point</label>
-    </section>
-    <section>
-      <h2>Load</h2>
-      <textarea id="importbox" spellcheck="false" placeholder="[[0, 1, 1], [0, 0, 1], [0, 0, 0]]"></textarea>
-      <div class="row"><button id="import">Load</button></div>
-      <p class="note">A 0/1 causal matrix in any labelling, or relation pairs such as <code>[(0, 1), (1, 2)]</code> (as <code>pc.synthetic.poset</code> takes them).</p>
+    <section id="loadsec">
+      <div class="or">or</div>
+      <button id="open" class="wide" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden>
+      <div id="source" hidden><div class="lead" id="sourcekind"></div><div id="sourcetext"></div></div>
     </section>
   </aside>
   <div id="stage">
+   <div id="draw">
     <svg id="canvas" aria-label="Hasse diagram"></svg>
     <div class="tools" id="edit">
       <button id="undo" class="ico" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3"/><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7"/></svg></button>
@@ -191,32 +255,57 @@
       <button id="helpbtn" class="ico" title="How to draw" aria-label="How to draw" aria-expanded="false">?</button>
     </div>
     <div id="toast"></div>
-    <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div></div>
+    <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div><button id="helptour">How to use this page</button></div>
+   </div>
+    <!-- What the drawing shows: under it, in the drawing's own column. -->
+    <div id="viewbox"><div id="viewbar" role="group" aria-label="View">
+      <div class="vgroup" role="group" aria-labelledby="vc-labels"><span class="vcap" id="vc-labels">Labels</span><div class="tog">
+        <label title="Draw each point's label"><input type="checkbox" id="o-labels" checked>Show</label><label title="On: a point keeps its label when it moves. Off: the labels follow the natural labelling when the drawing changes. Switching it never changes a label."><input type="checkbox" id="o-keep">Keep when moved</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
+        <label title="Draw the grid"><input type="checkbox" id="o-grid">Show</label><label title="Points land on grid crossings (with the grid shown)"><input type="checkbox" id="o-snap">Snap</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-mark"><span class="vcap" id="vc-mark">Highlight</span><div class="tog">
+        <label title="Colour the longest chains"><input type="checkbox" id="o-chain" checked><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (with a spacetime)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-rel"><span class="vcap" id="vc-rel">Relations</span><div class="tog">
+        <label title="Draw the links only"><input type="radio" name="o-rel" id="o-links" checked>Links</label><label title="Draw every relation, links and those implied by transitivity"><input type="radio" name="o-rel" id="o-all">All</label></div></div>
+    </div></div>
   </div>
   <aside id="results">
-    <section>
-      <h2>This set</h2>
-      <table class="stats" id="stats"></table>
-      <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a link that opens this set in the builder">Share link</button></div>
-      <input id="sharelink" readonly hidden aria-label="The share link">
+    <div id="emptyhint"><p>Results appear once the set has a point.</p><button id="tourbtn">How to use this page</button></div>
+    <section id="savesec">
+      <div class="row" id="saves"><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a URL that opens this set in the builder">Share URL</button></div>
+      <input id="sharelink" readonly hidden aria-label="The share URL">
       <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
     </section>
     <section>
+      <h2>Causal set</h2>
+      <table class="stats" id="stats"></table>
+      <div class="row" id="natrow"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Make labelling natural</button><span class="quiet" id="natstate"></span></div>
+      <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
+        <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.</div>
+    </section>
+    <section id="matrixsec">
       <h2>Causal matrix</h2>
       <canvas id="matrix" width="10" height="10"></canvas>
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
-      <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
-      <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
-        <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
-        <div class="row"><button id="renumber">Renumber naturally</button></div></div>
+      <div class="row"><button id="copy">Copy matrix</button><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><span class="quiet" id="copied"></span></div>
+      <h3>Poset string</h3>
+      <pre id="poset"></pre>
+      <div class="row"><button id="copyposet" title="As pc.causet(text) reads it">Copy poset string</button></div>
     </section>
   </aside>
 </main>
+<div id="tour" hidden role="dialog" aria-modal="false" aria-labelledby="tourtitle">
+  <div class="tourhead"><b id="tourtitle"></b><span class="quiet" id="tourcount"></span></div>
+  <p id="tourtext"></p>
+  <div class="row"><button id="tourback">Back</button><button id="tournext">Next</button><button id="tourclose" class="ico" aria-label="Close">&times;</button></div>
+</div>
 <script>
 /*PYCAUSET_SESSION*/
 "use strict";
 (() => {
+  const EMBED = new URLSearchParams(location.search).has("embed");
+  if (EMBED) document.documentElement.classList.add("embedded");
   // ---- state ---------------------------------------------------------------------------------
   // World coordinates: x across, t up. The light-cone mode's region is the 2D causal diamond
   // |x| < min(t, 1 - t), the region of pc.spacetime.MinkowskiDiamond(2).
@@ -236,7 +325,13 @@
   const fine = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);  // a mouse, not a finger
 
   function snapshot() { return JSON.stringify(S); }
-  function commit(before) {
+  // What a point is called on the page: its name from a poset string (p.tag), or its label.
+  const shown = (v) => (S.points[v].tag != null ? S.points[v].tag : String(A.name[v]));
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  // Turning Keep off never relabels by itself: the labels stay until the drawing next changes.
+  let holdLabels = false;
+  function commit(before, hold = false) {
+    holdLabels = hold;
     undo.push(before);
     if (undo.length > 200) undo.shift();
     redo.length = 0;
@@ -253,7 +348,7 @@
     box.textContent = msg;
     box.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => box.classList.remove("show"), 2800);
+    toastTimer = setTimeout(() => box.classList.remove("show"), Math.max(2800, 45 * msg.length));
   }
 
   // ---- the order -----------------------------------------------------------------------------
@@ -295,7 +390,7 @@
     order.forEach((v, k) => { nat[v] = k; });
     // Names: natural, or kept (repaired to 0 .. n-1 if they are not that).
     const seen = new Array(n).fill(false);
-    let valid = O.keep;
+    let valid = O.keep || holdLabels;
     for (const p of P) { if (!(Number.isInteger(p.name) && p.name >= 0 && p.name < n) || seen[p.name]) { valid = false; break; } seen[p.name] = true; }
     if (!valid) P.forEach((p, v) => { p.name = nat[v]; });
     const name = P.map((p) => p.name), byName = new Array(n);
@@ -363,10 +458,11 @@
   // ---- drawing -------------------------------------------------------------------------------
   // The view: the picture fitted to the stage, then zoomed by `zoom` about the stage and moved
   // by (panX, panY) pixels (the wheel or a pinch zooms, a drag on the background pans).
-  let W = 800, H = 600, scale = 500, ox = 400, oy = 550, zoom = 1, panX = 0, panY = 0;
+  let ui = 1, W = 800, H = 600, scale = 500, ox = 400, oy = 550, zoom = 1, panX = 0, panY = 0;
   function layout() {
     const r = svg.getBoundingClientRect(), top = fine ? 40 : 52;  // below the buttons on the drawing
-    W = Math.max(200, r.width); H = Math.max(200, r.height);
+    ui = parseFloat(getComputedStyle(document.documentElement).fontSize) / 13 || 1;
+    W = Math.max(200, r.width / ui); H = Math.max(200, r.height / ui);
     const h = H - top;
     scale = Math.min(W / 1.15, h / 1.12) * zoom;
     ox = W / 2 + panX; oy = top + h / 2 + scale * 0.5 + panY;
@@ -441,7 +537,7 @@
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const P = S.points, n = P.length;
     const col = { edge: css("--edge"), rel: css("--rel"), past: css("--past"), future: css("--future"), chain: css("--chain"),
-                  pick: css("--pick"), rule: css("--rule"), grid: css("--grid"), paper: css("--paper"), ink: css("--ink") };
+                  pick: css("--pick"), out: css("--out"), rule: css("--rule"), grid: css("--grid"), paper: css("--paper"), ink: css("--ink") };
     if (O.grid) drawGrid(S.mode === "cone" ? col.rule : col.grid);
     const diamond = `M${sx(0)},${sy(0)} L${sx(0.5)},${sy(0.5)} L${sx(0)},${sy(1)} L${sx(-0.5)},${sy(0.5)} Z`;
     if (S.mode === "cone") {
@@ -467,9 +563,11 @@
       el("path", { d: `M${sx(p.x - dn)},${sy(p.t - dn)} L${sx(p.x)},${sy(p.t)} L${sx(p.x + dn)},${sy(p.t - dn)} Z`,
                    fill: col.past, "fill-opacity": 0.07, stroke: col.past, "stroke-opacity": 0.6, "clip-path": "url(#inside)" });
     }
+    const segs = [];  // the lines drawn, which labels keep clear of (placeLabels)
     if (O.all) {
       for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (A.C[a][b]) {
         const p = P[inv[a]], q = P[inv[b]];
+        if (A.relations <= 20000) segs.push([sx(p.x), sy(p.t), sx(q.x), sy(q.t)]);
         el("line", { x1: sx(p.x), y1: sy(p.t), x2: sx(q.x), y2: sy(q.t), stroke: col.rel, "stroke-width": 1 });
       }
     }
@@ -482,6 +580,7 @@
     for (const [a, b] of A.links) {
       const p = P[inv[a]], q = P[inv[b]], ks = onChain.get(a + "," + b), c = ks ? chainColour(ks[0]) : col.edge;
       const X1 = sx(p.x), Y1 = sy(p.t), X2 = sx(q.x), Y2 = sy(q.t);
+      if (!O.all || A.relations > 20000) segs.push([X1, Y1, X2, Y2]);
       if (!ks) el("line", { x1: X1, y1: Y1, x2: X2, y2: Y2, stroke: c, "stroke-width": 1.2 });
       else {
         const L = Math.hypot(X2 - X1, Y2 - Y1) || 1, nx = -(Y2 - Y1) / L, ny = (X2 - X1) / L, w = ks.length > 1 ? 1.8 : 2.2;
@@ -511,7 +610,7 @@
     }
     const chainOf = new Map();  // element -> the first chain through it
     if (O.chain) A.chains.forEach((ch, k) => ch.forEach((a) => { if (!chainOf.has(a)) chainOf.set(a, k); }));
-    const r = fine ? 4.5 : 6;
+    const r = fine ? 4.5 : 6, labels = [];
     for (let v = 0; v < n; v++) {
       const p = P[v], a = nat[v], X = sx(p.x), Y = sy(p.t);
       let fill = col.ink;
@@ -522,10 +621,14 @@
       if (mark[a] === "between") fill = col.pick;
       if (sel.includes(v)) el("circle", { cx: X, cy: Y, r: r + 4, fill: "none", stroke: col.pick, "stroke-width": 1.5 });
       const dot = el("circle", { cx: X, cy: Y, r, fill, stroke: col.paper, "stroke-width": 1.5 });
-      if (S.mode === "cone" && !inside(p)) { dot.setAttribute("fill", col.paper); dot.setAttribute("stroke", fill); dot.setAttribute("stroke-dasharray", "2 2"); }
-      if (O.labels) el("text", { x: X + r + 3, y: Y - r - 1 }).textContent = String(A.name[v]);
+      if (S.mode === "cone" && !inside(p)) {  // outside the spacetime: red, with a dashed red ring
+        dot.setAttribute("fill", col.out);
+        el("circle", { cx: X, cy: Y, r: r + 3.5, fill: "none", stroke: col.out, "stroke-width": 1.5, "stroke-dasharray": "2.5 2" });
+      }
+      if (O.labels) labels.push({ v, X, Y, text: String(shown(v)) });
       el("circle", { cx: X, cy: Y, r: fine ? 10 : 18, fill: "transparent", "data-p": v, style: "cursor:grab" });
     }
+    placeLabels(labels, segs, r, P.map((p) => [sx(p.x), sy(p.t)]));
     renderPanel(sel, mark);
   }
 
@@ -541,27 +644,80 @@
     ];
     const pick = [];
     if (sel.length === 1) {
-      const nm = A.name[sel[0]];
+      const nm = esc(shown(sel[0]));
       pick.push([`Past of ${nm}`, mark.filter((m) => m === "past").length]);
       pick.push([`Future of ${nm}`, mark.filter((m) => m === "future").length]);
     } else if (sel.length === 2) {
       const [i, j] = A.nat[sel[0]] < A.nat[sel[1]] ? sel : [sel[1], sel[0]];
-      pick.push([`Between ${A.name[i]} and ${A.name[j]}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
+      pick.push([`Between ${esc(shown(i))} and ${esc(shown(j))}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
     }
-    $("stats").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
+    $("stats").innerHTML = !n ? "" : rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
       pick.map(([k, v]) => `<tr class="pick"><td>${k}</td><td>${v}</td></tr>`).join("");
     drawMatrix(sel);
     $("code").textContent = matrixText();
+    $("poset").textContent = posetText();
     $("labelnote").classList.toggle("show", !A.natural);
+    $("renumber").disabled = A.natural || !A.n;
+    $("natrow").hidden = !A.n;
+    $("results").classList.toggle("empty", !A.n);  // an empty set: no counts, nothing to relabel
+    $("natstate").textContent = A.n ? (A.natural ? "The labelling is natural" : "Not natural") : "";
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
     $("o-cones").disabled = S.mode !== "cone";
     $("chainlabel").textContent = A.chainCount <= 1 ? "Longest chain"
-      : A.chainCount > A.chains.length ? `Longest chains (${A.chains.length} of ${A.chainCount} drawn)` : "Longest chains";
-    $("modenote").textContent = S.mode === "cone"
-      ? "Points live in the 2D causal diamond; one precedes another when the second is in its future light cone."
-      : "The order is the transitive closure of the relations you draw, so the links are enough.";
+      : A.chainCount > A.chains.length ? `Longest chains (${A.chains.length} of ${A.chainCount})` : "Longest chains";
     $("helptext").innerHTML = helpText();
+  }
+
+  // Each label goes to the first of eight places around its point (above right first) that no
+  // drawn line, point or earlier label crosses; if every place is crossed, the least crossed one.
+  // A label never moves further than beside its point.
+  const LABEL_SPOTS = [  // [dx, dy] of the text's anchor in point radii and pixels, its text-anchor
+    [(r) => [r + 3, -r - 1], "start"], [(r) => [-r - 3, -r - 1], "end"], [(r) => [r + 3, r + 10], "start"], [(r) => [-r - 3, r + 10], "end"],
+    [(r) => [r + 5, 4], "start"], [(r) => [-r - 5, 4], "end"], [(r) => [0, -r - 4], "middle"], [(r) => [0, r + 13], "middle"]];
+  function placeLabels(labels, segs, r, dots) {
+    if (!labels.length) return;
+    // The lines in buckets of 48 px, so a label tests only the lines near it.
+    const B = 48, grid = new Map(), key = (i, j) => i * 65536 + j;
+    segs.forEach((g, k) => {
+      const i0 = Math.floor(Math.min(g[0], g[2]) / B), i1 = Math.floor(Math.max(g[0], g[2]) / B);
+      const j0 = Math.floor(Math.min(g[1], g[3]) / B), j1 = Math.floor(Math.max(g[1], g[3]) / B);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) return;  // a line across the whole drawing: left out (far from most labels)
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const c = key(i, j); if (!grid.has(c)) grid.set(c, []); grid.get(c).push(k); }
+    });
+    const dotGrid = new Map();
+    dots.forEach((d, k) => { const c = key(Math.floor(d[0] / B), Math.floor(d[1] / B)); if (!dotGrid.has(c)) dotGrid.set(c, []); dotGrid.get(c).push(k); });
+    const near = (m, b) => { const out = new Set();
+      for (let i = Math.floor(b[0] / B); i <= Math.floor(b[2] / B); i++) for (let j = Math.floor(b[1] / B); j <= Math.floor(b[3] / B); j++) for (const k of m.get(key(i, j)) || []) out.add(k);
+      return out; };
+    // Does the segment cross the box (Liang-Barsky)?
+    const crosses = (g, b) => {
+      let t0 = 0, t1 = 1; const dx = g[2] - g[0], dy = g[3] - g[1];
+      for (const [p, q] of [[-dx, g[0] - b[0]], [dx, b[2] - g[0]], [-dy, g[1] - b[1]], [dy, b[3] - g[1]]]) {
+        if (p === 0) { if (q < 0) return false; continue; }
+        const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+      }
+      return true;
+    };
+    const placed = [];
+    for (const L of labels) {
+      const w = 6.4 * L.text.length + 1;
+      let best = null;
+      for (let s = 0; s < LABEL_SPOTS.length; s++) {
+        const [d, anchor] = LABEL_SPOTS[s], [dx, dy] = d(r), x = L.X + dx, y = L.Y + dy;
+        const left = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+        const b = [left - 1, y - 9, left + w + 1, y + 2];
+        let cost = 0;
+        for (const k of near(grid, b)) if (crosses(segs[k], b)) cost += 1;
+        for (const k of near(dotGrid, [b[0] - r, b[1] - r, b[2] + r, b[3] + r])) {
+          const [px, py] = dots[k]; if (px > b[0] - r && px < b[2] + r && py > b[1] - r && py < b[3] + r) cost += 2; }
+        for (const o of placed) if (o[0] < b[2] && b[0] < o[2] && o[1] < b[3] && b[1] < o[3]) cost += 1.5;
+        if (!best || cost < best.cost) best = { cost, x, y, anchor, b };
+        if (cost === 0) break;
+      }
+      placed.push(best.b);
+      el("text", { x: best.x, y: best.y, "text-anchor": best.anchor }).textContent = L.text;
+    }
   }
 
   function helpText() {
@@ -584,7 +740,7 @@
 
   function drawMatrix(sel) {
     const n = A.n, cv = $("matrix");
-    const cell = n ? Math.max(2, Math.min(16, Math.floor(280 / n))) : 16;
+    const big = Math.round(16 * ui), cell = n ? Math.max(2, Math.min(big, Math.floor(280 * ui / n))) : big;  // grows with the text
     cv.width = Math.max(1, n * cell); cv.height = Math.max(1, n * cell);
     cv.style.width = cv.width + "px";
     const g = cv.getContext("2d");
@@ -629,7 +785,7 @@
     const t = e.target;
     return t && t.dataset && t.dataset.link ? t.dataset.link.split(",").map(Number) : null;
   }
-  function local(e) { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  function local(e) { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / ui, (e.clientY - r.top) / ui]; }
   function twice(key) {  // the second click or tap on the same thing within 400 ms
     const now = performance.now(), hit = lastTap && lastTap.key === key && now - lastTap.at < 400;
     lastTap = hit ? null : { key, at: now };
@@ -776,7 +932,7 @@
   }
 
   function relate(i, j) {
-    const a = S.points[i].id, b = S.points[j].id, na = A.nat[i], nb = A.nat[j], ni = A.name[i], nj = A.name[j];
+    const a = S.points[i].id, b = S.points[j].id, na = A.nat[i], nb = A.nat[j], ni = shown(i), nj = shown(j);
     if (A.C[nb][na]) { toast(`${nj} already precedes ${ni}, so ${ni} < ${nj} would make a cycle.`); render(); return; }
     if (A.C[na][nb]) { toast(`${ni} < ${nj} already holds.`); render(); return; }
     const before = snapshot();
@@ -823,13 +979,16 @@
   function showMode() {
     $("m-rel").classList.toggle("on", S.mode === "rel");
     $("m-cone").classList.toggle("on", S.mode === "cone");
+    $("pane-rel").hidden = S.mode !== "rel";
+    $("pane-cone").hidden = S.mode !== "cone";
+    $("modeline").textContent = S.mode === "rel" ? "Draw or type the relations." : "Light cones give the order.";
   }
   function setMode(m) {
     if (m === S.mode) return;
     const before = snapshot();
     if (m === "cone") {
       const out = S.points.filter((p) => !inside(p)).length;
-      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (dashed): move ${out > 1 ? "them" : "it"} inside.`);
+      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (red): move ${out > 1 ? "them" : "it"} inside.`);
     } else if (!S.edges.length) {  // nothing drawn before: the light cones' links become drawn relations
       S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
     }  // else the relations drawn before come back, as they were
@@ -839,6 +998,11 @@
   }
   $("m-rel").onclick = () => setMode("rel");
   $("m-cone").onclick = () => setMode("cone");
+  $("sprinkle").onclick = () => {
+    const k = Math.round(+$("sprinklen").value);
+    if (!(k >= 1 && k <= 500)) { toast("Sprinkle 1 to 500 points."); return; }
+    sprinkleDiamond(k, Math.random);
+  };
   $("fit").onclick = resetView;
   $("zoomin").onclick = () => zoomStep(ZOOM_STEP);
   $("zoomout").onclick = () => zoomStep(1 / ZOOM_STEP);
@@ -849,6 +1013,38 @@
   }
   $("helpbtn").onclick = () => showHelp($("help").hidden);
   $("helpclose").onclick = () => showHelp(false);
+
+  // The tour of the page: one step per part, that part lit.
+  const TOUR = [
+    ["#build > section:first-child", "Start", () => "No spacetime: draw or type the relations yourself. Spacetime: sprinkle points, and their light cones give the order."],
+    ["#draw", "Draw", () => fine ? "Double-click to add a point; right-drag from one point to a later one to relate them. ? lists every gesture."
+                                 : "Double-tap to add a point; double-tap and drag from a point to relate it. ? lists every gesture."],
+    [() => (S.mode === "rel" ? "#pane-rel" : "#pane-cone"), "Or type, or sprinkle", () => (S.mode === "rel"
+      ? "Enter a causal matrix or a poset string, then Create." : "Choose how many points, then Sprinkle.")],
+    ["#loadsec", "Or open a file", () => "A .pycauset file saved here or from Python."],
+    ["#viewbox", "View", () => "What the drawing shows."],
+    ["#results", "Results", () => "Counts, the causal matrix and the poset string, with Save and Share URL."],
+  ];
+  let tourAt = -1;
+  function tour(k) {
+    document.querySelectorAll(".tourspot").forEach((e) => e.classList.remove("tourspot"));
+    tourAt = k;
+    $("tour").hidden = k < 0;
+    if (k < 0) return;
+    const [where, title, text] = TOUR[k], el = document.querySelector(typeof where === "function" ? where() : where);
+    if (el) { el.classList.add("tourspot"); el.scrollIntoView({ block: "nearest" }); }
+    const r = el ? el.getBoundingClientRect() : null;  // the card goes where it covers least of the lit part
+    $("tour").classList.toggle("up", !!r && r.top > innerHeight * 0.45);
+    $("tourtitle").textContent = title;
+    $("tourcount").textContent = `${k + 1} of ${TOUR.length}`;
+    $("tourtext").textContent = text();
+    $("tourback").disabled = k === 0;
+    $("tournext").textContent = k === TOUR.length - 1 ? "Done" : "Next";
+  }
+  $("tourbtn").onclick = $("helptour").onclick = () => { showHelp(false); tour(0); };
+  $("tourback").onclick = () => tour(Math.max(0, tourAt - 1));
+  $("tournext").onclick = () => tour(tourAt + 1 < TOUR.length ? tourAt + 1 : -1);
+  $("tourclose").onclick = () => tour(-1);
   try { if (!localStorage.getItem("pycauset-builder-help-seen")) $("help").hidden = false; } catch (e) { $("help").hidden = false; }
   function restore(text) {
     S = JSON.parse(text);
@@ -857,20 +1053,23 @@
   }
   $("undo").onclick = () => { if (!undo.length) return; redo.push(snapshot()); restore(undo.pop()); changed(); };
   $("redo").onclick = () => { if (!redo.length) return; undo.push(snapshot()); restore(redo.pop()); changed(); };
-  $("clear").onclick = () => { const before = snapshot(); S = { mode: S.mode, points: [], edges: [], next: 0 }; selected = []; commit(before); };
+  $("clear").onclick = () => { setSource(null); const before = snapshot(); S = { mode: S.mode, points: [], edges: [], next: 0 }; selected = []; commit(before); };
   $("renumber").onclick = () => { const before = snapshot(); S.points.forEach((p, v) => { p.name = A.nat[v]; }); commit(before); };
 
   const OPTION_IDS = { labels: "o-labels", keep: "o-keep", grid: "o-grid", snap: "o-snap", chain: "o-chain", layers: "o-layers", all: "o-all", cones: "o-cones" };
   function setOption(k, on) {
     O[k] = on;
     $(OPTION_IDS[k]).checked = on;
+    if (k === "all") $("o-links").checked = !on;
     try { localStorage.setItem(OPTS, JSON.stringify(O)); } catch (e) { /* storage unavailable */ }
   }
   for (const k in OPTION_IDS) $(OPTION_IDS[k]).onchange = (e) => {
     setOption(k, e.target.checked);
     if (k === "keep" && O.keep && !O.labels) setOption("labels", true);
+    if (k === "keep") holdLabels = !O.keep;  // the toggle itself changes no label
     changed();
   };
+  $("o-links").onchange = () => { setOption("all", false); changed(); };
 
   $("copy").onclick = async () => {
     const text = matrixText();
@@ -883,6 +1082,7 @@
     setTimeout(() => { $("copied").textContent = ""; }, 1500);
   };
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && tourAt >= 0) { tour(-1); return; }
     if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).click(); return; }
@@ -907,7 +1107,10 @@
   // A relation given as a 0 / 1 matrix (any labelling: its labels are the points' names), drawn
   // as its links in layers; with points, at the points (light cones). `labels`, when it is a
   // permutation of 0 .. n-1, names element i labels[i] and keeps the labels.
-  function loadMatrix(M, points, labels) {
+  // M: the order in the caller's indices; labels: element i's label (0 .. n-1 in some order);
+  // tags: element i's name from a poset string; keep: keep the labels even when they are 0 .. n-1.
+  function loadMatrix(M, points, labels, tags, keep) {
+    setSource(null);  // a new set: a file or a URL says so after loading it
     const n = M.length;
     if (!M.every((r) => Array.isArray(r) && r.length === n)) throw new Error("a square matrix: n rows of n entries");
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -919,6 +1122,7 @@
     const next = { mode: points ? "cone" : "rel", points: [], edges: [], next: n };
     if (points) {
       points.forEach(([t, x], i) => next.points.push({ id: i, x, t, name: names ? names[i] : i }));
+      if (tags) next.points.forEach((p, i) => { p.tag = tags[i]; });
     } else {
       // Ranks by a topological sort (refusing a cycle), then layers across.
       const indeg = new Array(n).fill(0);
@@ -938,8 +1142,9 @@
         next.points.push({ id: i, x: w === 1 ? 0 : -0.45 + 0.9 * k / (w - 1), t: top ? 0.05 + 0.9 * rank[i] / top : 0.5, name: names ? names[i] : i });
       }
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) next.edges.push([i, j]);
+      if (tags) next.points.forEach((p, i) => { p.tag = tags[i]; });
     }
-    if (names && names.some((v, k) => v !== k)) setOption("keep", true);
+    if ((names && names.some((v, k) => v !== k)) || keep) setOption("keep", true);
     const before = snapshot();
     S = next; selected = [];
     showMode();
@@ -947,6 +1152,121 @@
     if (S.mode === "rel") S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);  // the links only
     commit(before);
   }
+  // ---- poset strings ("a < b < c, a < d"), as pc.causet reads them ----------------------------
+  // The rules (documentation/guides/Causal Sets.md; causet.py's _poset_string is the reference,
+  // and this reads every string the same way): spaces are ignored; commas separate claims; a
+  // claim is A x B or a chain A x B x C ... (each adjacent pair related), x one of < > =; names
+  // are numbered by first appearance, or are the indices themselves when all are integers (the
+  // numbers not named are elements with no relations); A = B names both by the one named first
+  // (the lower number), and x = x names an element with no relations. The relation is strict:
+  // <=, >=, ≤, ≥ are read as < and > (x <= x dropped) with a notice; x < x is refused. The page
+  // closes the relations (a cycle is refused).
+  const POSET_SYMBOLS = /(<=|>=|≤|≥|<|>|=)/;
+  const isPosetString = (text) => /[<>=≤≥]/.test(text) && !/^\s*[[(]/.test(text);
+  function parsePoset(text) {
+    const chains = text.replace(/\s+/gu, "").split(",").map((claim, k) => {
+      const parts = claim.split(POSET_SYMBOLS), names = parts.filter((_, i) => i % 2 === 0), symbols = parts.filter((_, i) => i % 2 === 1);
+      if (names.length < 2 || names.some((m) => !m))
+        throw new Error(`${claim ? `claim ${k + 1}, '${claim}'` : `claim ${k + 1} is empty`}: a claim is A < B (or a chain A < B < C ...), ` +
+                        "with a name on each side of every <, > or =; write A = A to name an element with no relations");
+      return [names, symbols];
+    });
+    const order = [...new Set(chains.flatMap(([names]) => names))];
+    const integers = order.every((m) => /^[0-9]+$/.test(m));
+    const key = new Map(order.map((m, i) => [m, integers ? Number(m) : i]));
+    const parent = new Map(order.map((m) => [m, m]));
+    const find = (m) => { while (parent.get(m) !== m) { parent.set(m, parent.get(parent.get(m))); m = parent.get(m); } return m; };
+    for (const [names, symbols] of chains) symbols.forEach((x, i) => {
+      if (x !== "=") return;
+      let a = find(names[i]), b = find(names[i + 1]);
+      if (key.get(b) < key.get(a)) [a, b] = [b, a];
+      parent.set(b, a);
+    });
+    let n, index, tags = null;
+    if (integers) {
+      n = Math.max(...key.values()) + 1;
+      if (n > 500) throw new Error(`the builder takes at most 500 elements, and integer names are the indices (${n - 1} is named)`);
+      index = (m) => key.get(find(m));
+    } else {
+      tags = order.filter((m) => find(m) === m);
+      if (tags.length > 500) throw new Error("the builder takes at most 500 elements");
+      const position = new Map(tags.map((m, i) => [m, i]));
+      n = tags.length;
+      index = (m) => position.get(find(m));
+    }
+    const M = Array.from({ length: n }, () => new Array(n).fill(0)), loose = [];
+    for (const [names, symbols] of chains) symbols.forEach((x, i) => {
+      if (x === "=") return;
+      const strict = x === "<" || x === ">";
+      if (!strict) loose.push(x);
+      let [a, b] = [names[i], names[i + 1]];
+      if (x === ">" || x === ">=" || x === "≥") [a, b] = [b, a];
+      if (index(a) === index(b)) {
+        if (strict) throw new Error(`${a} < ${b} says an element precedes itself${a !== b ? ` (${a} and ${b} are one element by =)` : ""}, so it is not an order`);
+        return;  // x <= x: the reflexive part, not stored
+      }
+      M[index(a)][index(b)] = 1;
+    });
+    return { M, tags, integers, loose: [...new Set(loose)] };
+  }
+  // The natural labelling pc.natural_labelling gives: a topological order taking the lowest
+  // index free each time (so a labelling that is already natural stays). Refuses a cycle.
+  function naturalOrder(M) {
+    const n = M.length, indeg = new Array(n).fill(0), order = [], done = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (+M[i][j]) indeg[j]++;
+    for (let k = 0; k < n; k++) {
+      let v = 0;
+      while (v < n && (done[v] || indeg[v])) v++;
+      if (v === n) throw new Error("the relation has a cycle, so it is not an order");
+      done[v] = true; order.push(v);
+      for (let j = 0; j < n; j++) if (+M[v][j]) indeg[j]--;
+    }
+    return order;
+  }
+  function loadPoset(text) {
+    const { M, tags, integers, loose } = parsePoset(text), n = M.length;
+    // Numbered as pc.causet(text) numbers them: integer names are the labels; other names are
+    // labelled by the natural labelling that keeps their order of appearance where it can.
+    let labels = [...Array(n).keys()];
+    if (!integers) naturalOrder(M).forEach((i, k) => { labels[i] = k; });
+    loadMatrix(M, null, labels, tags, true);
+    if (loose.length) toast(`PyCauset uses the strict relation (x < y) everywhere, so ${loose.join(", ")} ${loose.length === 1 ? "was" : "were"} read as < or >.`);
+  }
+  // The set as a poset string pc.causet reads back as the same set: its links as chains, in the
+  // natural order, and x = x for an element with no relations. The names are the points' names
+  // from a poset string when they have them, else their labels (integers: the indices).
+  // The set's names in natural order, when its points have names (a point without one is called
+  // by its label): what the poset string, the .pycauset file and Python get. Null when no point
+  // has a name, or when the names would not be names (repeated, or all integers: indices).
+  function namesByNat() {
+    const n = A.n, P = S.points;
+    if (!P.some((p) => p.tag != null)) return null;
+    const ids = A.order.map((v) => (P[v].tag != null ? P[v].tag : String(A.name[v])));
+    return new Set(ids).size < n || ids.every((m) => /^[0-9]+$/.test(m)) ? null : ids;
+  }
+  function posetText() {
+    const n = A.n;
+    if (!n) return "";
+    const ids = namesByNat() || A.order.map((v) => String(A.name[v]));
+    const out = Array.from({ length: n }, () => []), linked = new Array(n).fill(false);
+    for (const [a, b] of A.links) { out[a].push(b); linked[a] = linked[b] = true; }
+    for (const o of out) o.sort((x, y) => x - y);
+    const claims = [];
+    for (let a = 0; a < n; a++) {
+      if (!linked[a]) { claims.push(`${ids[a]} = ${ids[a]}`); continue; }
+      while (out[a].length) {
+        const chain = [a];
+        for (let v = a; out[v].length;) { v = out[v].shift(); chain.push(v); }
+        claims.push(chain.map((k) => ids[k]).join(" < "));
+      }
+    }
+    return claims.join(", ");
+  }
+  $("copyposet").onclick = async () => {
+    try { await navigator.clipboard.writeText(posetText()); toast("Poset string copied"); }
+    catch (e) { const range = document.createRange(); range.selectNodeContents($("poset")); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+  };
+
   // Relation pairs (i, j): i precedes j. The elements are 0 .. the largest index.
   function pairsMatrix(pairs) {
     if (!pairs.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => Number.isInteger(v) && v >= 0)))
@@ -957,16 +1277,28 @@
     for (const [i, j] of pairs) { if (i === j) throw new Error(`${i} cannot precede itself`); M[i][j] = 1; }
     return M;
   }
+  // The Create box: a poset string, relation pairs or a causal matrix, told apart by their form.
+  function readLoad(text) {
+    if (isPosetString(text)) return { kind: "a poset string", load: () => loadPoset(text) };
+    let data;
+    try { data = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]")); }
+    catch (e) { throw new Error("write relations such as a < b, b < c, or a matrix such as [[0, 1], [0, 0]]"); }
+    if (!Array.isArray(data)) throw new Error("a matrix is a list of rows; relation pairs are a list of (i, j)");
+    const square = data.every((r) => Array.isArray(r) && r.length === data.length);
+    if (text.includes("(") || !square) return { kind: "relation pairs", load: () => loadMatrix(pairsMatrix(data), null) };
+    return { kind: `a ${data.length} x ${data.length} causal matrix`, load: () => loadMatrix(data, null) };
+  }
+  $("importbox").addEventListener("input", () => {
+    const text = $("importbox").value.trim();
+    let said = "";
+    if (text) try { said = "Reads as " + readLoad(text).kind; } catch (e) { said = "Not yet: " + e.message; }
+    $("importkind").textContent = said;
+  });
   $("import").onclick = () => {
     const text = $("importbox").value.trim();
     if (!text) return;
-    try {
-      const tuples = text.includes("(");
-      const data = JSON.parse(text.replace(/\bTrue\b/g, "1").replace(/\bFalse\b/g, "0").replace(/\(/g, "[").replace(/\)/g, "]").replace(/,\s*]/g, "]"));
-      if (!Array.isArray(data)) throw new Error("a nested list");
-      const square = data.every((r) => Array.isArray(r) && r.length === data.length);
-      loadMatrix(tuples || !square ? pairsMatrix(data) : data, null);
-    } catch (e) { toast("Could not load: " + e.message); }
+    try { const r = readLoad(text); try { r.load(); } catch (e) { toast(`Could not create the set from ${r.kind}: ${e.message}`); } }
+    catch (e) { toast("Could not create the set: " + e.message); }
   };
 
   function preset(name) {
@@ -975,19 +1307,20 @@
     if (name === "antichain") loadMatrix(M(n));
     if (name === "diamond") { const m = M(4); m[0][1] = m[0][2] = m[0][3] = m[1][3] = m[2][3] = 1; loadMatrix(m); }
     if (name === "crown") { const m = M(6); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) m[i][3 + j] = 1; loadMatrix(m); }
-    if (name === "sprinkle") {
-      // 30 points uniform in the diamond (rejection from the square), a fixed seed.
+    if (name === "sprinkle") {  // 30 points, a fixed seed
       let s = 12345;
-      const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
-      const pts = [];
-      while (pts.length < 30) { const t = rnd(), x = rnd() - 0.5; if (Math.abs(x) < Math.min(t, 1 - t)) pts.push([t, x]); }
-      pts.sort((a, b) => a[0] - b[0]);
-      const m = M(30);
-      for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
-      loadMatrix(m, pts);
+      sprinkleDiamond(30, () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; });
     }
   }
-  $("preset").onchange = (e) => { if (e.target.value) preset(e.target.value); e.target.value = ""; };
+  // k points uniform in the 2D causal diamond (rejection from the square), ordered by its light cones.
+  function sprinkleDiamond(k, rnd) {
+    const pts = [];
+    while (pts.length < k) { const t = rnd(), x = rnd() - 0.5; if (Math.abs(x) < Math.min(t, 1 - t)) pts.push([t, x]); }
+    pts.sort((a, b) => a[0] - b[0]);
+    const m = Array.from({ length: k }, () => new Array(k).fill(0));
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) if (coneBefore({ t: pts[i][0], x: pts[i][1] }, { t: pts[j][0], x: pts[j][1] })) m[i][j] = 1;
+    loadMatrix(m, pts);
+  }
 
 
   // ---- .pycauset files -----------------------------------------------------------------------
@@ -1097,7 +1430,8 @@
     function matrix(C) { return container(triangle(C), [], matrixMeta(C.length)); }
     // The causal set, as c.save(path): its matrix, or its points (t, x) in natural labelling;
     // labels: element k's label, or null for 0 .. n-1.
-    function causalSet(C, points, labels) {
+    // names: element k's name (a poset string's), kept in the metadata as the engine keeps them.
+    function causalSet(C, points, labels, names) {
       const n = C.length, sections = [];
       let payload, meta;
       if (points) {
@@ -1112,7 +1446,8 @@
       }
       Object.assign(meta, { object_type: "CausalSet", n, spacetime: { type: "MinkowskiDiamond", args: { dimension: 2 } },
                             embedded: !!points, seed_kept: false });
-      if (labels) {
+      if (names) meta.label_names = names;
+      else if (labels) {
         const b = new Uint8Array(8 * n), dv = new DataView(b.buffer);
         labels.forEach((v, k) => dv.setBigInt64(8 * k, BigInt(v), true));
         sections.push(["labels", b, { structure: "vector", dtype: "int64", rows: n, cols: 1 }]);
@@ -1137,7 +1472,91 @@
       dv.setUint32(end + 12, 46 + nm.length, true); dv.setUint32(end + 16, cd, true);
       return out;
     }
-    return { matrix, causalSet, checksum, zip };
+    // Reading: a causal matrix (pc.save(c.C, path)) or a causal set (c.save(path)), as
+    // {C (natural labelling, n x n 0/1), points ([t, x] per element, or null), labels (element
+    // k's label, or null), names (element k's name from a poset string, or null)}. The header
+    // slot with the higher generation whose CRC holds, the metadata block's CRC and the
+    // payload and section checksums are all checked; anything else is refused, never guessed.
+    function decode(b, at) {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), td = new TextDecoder("utf-8", { fatal: true });
+      const one = () => {
+        const tag = b[at++];
+        if (tag === 1) return !!b[at++];
+        if (tag === 2 || tag === 3) { const v = tag === 2 ? dv.getBigInt64(at, true) : dv.getBigUint64(at, true); at += 8; return v; }
+        if (tag === 4) { const v = dv.getFloat64(at, true); at += 8; return v; }
+        if (tag === 5) { const len = dv.getUint32(at, true); at += 4; const v = td.decode(b.subarray(at, at + len)); at += len; return v; }
+        if (tag === 7) { const len = dv.getUint32(at, true); at += 4; const v = []; for (let k = 0; k < len; k++) v.push(one()); return v; }
+        if (tag === 8) {
+          const len = dv.getUint32(at, true); at += 4; const v = {};
+          for (let k = 0; k < len; k++) { const kl = dv.getUint16(at, true); at += 2; const key = td.decode(b.subarray(at, at + kl)); at += kl; v[key] = one(); }
+          return v;
+        }
+        throw new Error(`unknown metadata tag ${tag}`);
+      };
+      return one();
+    }
+    const int = (v, what) => { if (typeof v !== "bigint" || v < 0n || v > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`bad ${what}`); return Number(v); };
+    function read(bytes) {
+      const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      const damaged = (what) => new Error(`the file is damaged (${what})`);
+      if (b.length < 4096 || new TextDecoder().decode(b.subarray(0, 8)) !== "PYCAUSET") throw new Error("not a .pycauset file");
+      if (dv.getUint32(8, true) !== 1) throw new Error(`a .pycauset file of version ${dv.getUint32(8, true)}, which this page does not read`);
+      let slot = null;
+      for (const at of [16, 144]) {
+        if (crc32(b.subarray(at, at + 56)) !== dv.getUint32(at + 56, true)) continue;
+        const f = [0, 1, 2, 3, 4].map((k) => dv.getBigUint64(at + 8 * k, true));
+        if (!slot || f[0] > slot[0]) slot = f;
+      }
+      if (!slot) throw damaged("no header slot holds");
+      const [, po, pl, mo, ml] = slot.map((v, k) => (k ? int(v, "header") : v));
+      if (po + pl > b.length || mo + ml > b.length || ml < 32) throw damaged("cut short");
+      if (new TextDecoder().decode(b.subarray(mo, mo + 4)) !== "PCMB") throw damaged("no metadata block");
+      const bodyLen = int(dv.getBigUint64(mo + 16, true), "metadata"), body = b.subarray(mo + 32, mo + 32 + bodyLen);
+      if (body.length !== bodyLen || crc32(body) !== dv.getUint32(mo + 24, true)) throw damaged("metadata checksum");
+      const meta = decode(body, 0), payload = b.subarray(po, po + pl);
+      if (meta.payload_checksum !== checksum(payload)) throw damaged("payload checksum");
+      const set = meta.object_type === "CausalSet";
+      const n = int(set ? meta.n : meta.rows, "size");
+      if (n > 500) throw new Error(`the builder takes at most 500 elements, and this ${set ? "set" : "matrix"} has ${n}`);
+      const view = meta.view || {};
+      let C = null, points = null;
+      if (set && meta.representation === "points") {
+        const st = meta.spacetime || {}, dim = st.args && st.args.dimension;
+        if (st.type !== "MinkowskiDiamond" || int(dim, "dimension") !== 2)
+          throw new Error(`this set's points are in ${st.type || "a spacetime"}${dim != null ? ` of dimension ${dim}` : ""}; the builder draws points of the 2D causal diamond (MinkowskiDiamond(2)), or a set from its matrix`);
+        if (meta.dtype !== "float64" || int(meta.cols, "columns") !== 2 || pl !== 16 * n || (meta.payload_layout || {}).kind !== "raw_dense" || view.is_transposed)
+          throw new Error("its points are not stored as n x 2 float64 (t, x)");
+        const pv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+        points = [...Array(n).keys()].map((k) => [pv.getFloat64(16 * k, true), pv.getFloat64(16 * k + 8, true)]);
+        C = Array.from({ length: n }, () => new Array(n).fill(0));
+      } else {
+        if (meta.structure !== "triangular" || meta.dtype !== "bool" || meta.has_diagonal || view.is_transposed ||
+            (meta.payload_layout || {}).kind !== "raw_triangular" || int(meta.cols, "columns") !== n)
+          throw new Error(`this file holds a ${meta.structure || "?"} ${meta.dtype || "?"} matrix${view.is_transposed ? " (transposed)" : ""}; ` +
+                          "the builder opens a causal matrix, pc.save(c.C, path), or a causal set, c.save(path)");
+        C = Array.from({ length: n }, () => new Array(n).fill(0));
+        let off = 0;
+        for (let i = 0; i < n; i++) {
+          for (let j = i + 1; j < n; j++) { const k = j - i - 1; C[i][j] = (payload[off + (k >> 3)] >> (k & 7)) & 1; }
+          off += Math.ceil((n - 1 - i) / 64) * 8;
+        }
+        if (off > pl) throw damaged("payload too short");
+      }
+      let labels = null, names = null;
+      if (set && meta.labels) {
+        const sec = meta.labels, at = int(sec.offset, "labels"), len = int(sec.length, "labels"), lb = b.subarray(at, at + len);
+        if (sec.dtype !== "int64" || len !== 8 * n || lb.length !== len) throw new Error("its labels are not n int64 values");
+        if (sec.checksum !== checksum(lb)) throw damaged("labels checksum");
+        const lv = new DataView(lb.buffer, lb.byteOffset, lb.byteLength);
+        labels = [...Array(n).keys()].map((k) => Number(lv.getBigInt64(8 * k, true)));
+      }
+      if (set && Array.isArray(meta.label_names)) {
+        if (meta.label_names.length !== n || !meta.label_names.every((m) => typeof m === "string")) throw new Error("its label names are not n strings");
+        names = meta.label_names;
+      }
+      return { kind: set ? "set" : "matrix", C, points, labels, names };
+    }
+    return { matrix, causalSet, checksum, zip, read };
   })();
 
   // The set as the files hold it: natural labelling, the labels when they are not 0 .. n-1.
@@ -1147,7 +1566,7 @@
     if (what === "matrix") return PycausetFile.matrix(A.C);
     const labels = A.order.map((v) => A.name[v]);
     return PycausetFile.causalSet(A.C, S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null,
-                                  labels.every((m, k) => m === k) ? null : labels);
+                                  labels.every((m, k) => m === k) ? null : labels, namesByNat());
   }
   // A page in Claude's artifact viewer cannot start downloads: it saves through the viewer's
   // file saver, which takes .zip but not .pycauset, so there the file comes zipped.
@@ -1173,6 +1592,27 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
+  // Opening a .pycauset file: a causal matrix (its labelling, natural) or a causal set (its
+  // points in the diamond, or its matrix; its labels and names kept).
+  // Where the drawn set came from (kind "URL" or "file"), until another set replaces it.
+  function setSource(kind, text) {
+    $("source").hidden = !kind;
+    $("sourcekind").textContent = kind ? "Loaded from " + kind : "";
+    $("sourcetext").textContent = text || "";
+  }
+  function openFile(bytes) {
+    const f = PycausetFile.read(bytes);
+    loadMatrix(f.C, f.points, f.labels || [...Array(f.C.length).keys()], f.names, true);  // the file's numbering
+    return f.kind;
+  }
+  $("open").onclick = () => $("openfile").click();
+  $("openfile").onchange = async () => {
+    const file = $("openfile").files[0];
+    $("openfile").value = "";
+    if (!file) return;
+    try { const kind = openFile(new Uint8Array(await file.arrayBuffer())); toast(`Loaded ${kind === "set" ? "the causal set" : "the causal matrix"} in ${file.name}`); setSource("file", file.name); }
+    catch (e) { toast("Could not load " + file.name + ": " + e.message); }
+  };
   $("save-matrix").onclick = () => download("matrix", "causal_matrix.pycauset");
   $("save-set").onclick = () => download("set", "causal_set.pycauset");
 
@@ -1184,6 +1624,8 @@
   // cones' order nor the order of the points in time (which sets the natural labelling), else
   // exact (q: 0): the link opens the same set.
   const SHARE_BASE = "https://brorh.github.io/pycauset/builder/";
+  // In the site's builder/ page the page itself is builder/app/: its URLs are the outer page's.
+  const PAGE_URL = EMBED ? new URL("../", location.origin + location.pathname).href : location.origin + location.pathname;
   const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
                           return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
   const unb64url = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -1200,9 +1642,10 @@
     const q = sameSet(P, Q) ? 1e6 : 0;
     const d = { v: 1, m: S.mode, q, p: P.flatMap((p) => q ? [Math.round(p.x * q), Math.round(p.t * q)] : [p.x, p.t]) };
     if (S.mode === "rel") d.e = S.edges.flatMap(([a, b]) => [at.get(a), at.get(b)]);
-    if (O.keep) { d.k = 1; d.n = P.map((p) => p.name); }
+    if (O.keep || holdLabels) { d.k = O.keep ? 1 : 0; d.n = P.map((p) => p.name); }
+    if (P.some((p) => p.tag != null)) d.g = P.map((p) => (p.tag != null ? p.tag : null));
     const z = await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw"));
-    const base = location.protocol === "https:" && !inViewer() ? location.origin + location.pathname : SHARE_BASE;
+    const base = location.protocol === "https:" && !inViewer() ? PAGE_URL : SHARE_BASE;
     return base + "#set=" + b64url(z);
   }
   async function openShared(fragment) {
@@ -1210,8 +1653,10 @@
     if (d.v !== 1 || !["rel", "cone"].includes(d.m) || !Array.isArray(d.p) || d.p.length % 2) throw new Error("not a builder link");
     const n = d.p.length / 2, q = d.q || 1, idx = (v) => Number.isInteger(v) && v >= 0 && v < n;
     if (n > 500 || !d.p.every(Number.isFinite) || (d.e && (!Array.isArray(d.e) || d.e.length % 2 || !d.e.every(idx))) ||
-        (d.n && (!Array.isArray(d.n) || d.n.length !== n || !d.n.every(idx)))) throw new Error("not a builder link");
+        (d.n && (!Array.isArray(d.n) || d.n.length !== n || !d.n.every(idx))) ||
+        (d.g && (!Array.isArray(d.g) || d.g.length !== n || !d.g.every((g) => g === null || typeof g === "string")))) throw new Error("not a builder link");
     const points = [...Array(n).keys()].map((i) => ({ id: i, x: d.p[2 * i] / q, t: d.p[2 * i + 1] / q, name: d.n ? d.n[i] : i }));
+    if (d.g) points.forEach((p, i) => { if (d.g[i] !== null) p.tag = d.g[i]; });
     const edges = [];
     for (let k = 0; k < (d.e || []).length; k += 2) edges.push([d.e[k], d.e[k + 1]]);
     // Drawn relations must be an order: no cycle (Kahn's algorithm reaches every point).
@@ -1226,13 +1671,13 @@
     S = { mode: d.m, points, edges, next: n };
     selected = [];
     showMode();
-    commit(before);
+    commit(before, !!d.n && !d.k);  // labels sent with Keep off: shown as sent, until the drawing changes
   }
   $("share").onclick = async () => {
     if (!A.n) { toast("Add a point first"); return; }
-    if (typeof CompressionStream === "undefined") { toast("This browser cannot make share links"); return; }
+    if (typeof CompressionStream === "undefined") { toast("This browser cannot make share URLs"); return; }
     const url = await shareLink();
-    try { await navigator.clipboard.writeText(url); toast("Link copied"); }
+    try { await navigator.clipboard.writeText(url); toast("URL copied"); }
     catch (e) { const box = $("sharelink"); box.value = url; box.hidden = false; box.focus(); box.select(); }
   };
 
@@ -1251,8 +1696,8 @@
       const points = S.mode === "cone" ? A.order.map((v) => [S.points[v].t, S.points[v].x]) : null;
       if (points && S.points.some((p) => !inside(p))) { toast("Move every point inside the diamond first."); return null; }
       if (!A.n) { toast("The set is empty: add a point first."); return null; }
-      const labels = A.order.map((v) => A.name[v]);
-      return { mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points, labels: labels.every((m, k) => m === k) ? null : labels };
+      const labels = A.order.map((v) => A.name[v]), names = namesByNat();
+      return { mode: S.mode, matrix: A.C.map((r) => Array.from(r)), points, labels: names || (labels.every((m, k) => m === k) ? null : labels) };
     };
     $("send").onclick = async () => {
       const set = theSet();
@@ -1271,10 +1716,13 @@
   // ---- start ---------------------------------------------------------------------------------
   try { Object.assign(O, JSON.parse(localStorage.getItem(OPTS) || "{}")); } catch (e) { /* none */ }
   for (const k in OPTION_IDS) $(OPTION_IDS[k]).checked = !!O[k];
+  $("o-links").checked = !O.all;
   let started = false;
   if (SESSION && SESSION.initial) {
     setOption("keep", false);
-    try { loadMatrix(SESSION.initial.matrix, SESSION.initial.points, SESSION.initial.labels); started = true; } catch (e) { toast("Could not load the set: " + e.message); }
+    // Labels that are strings are names (a poset string's): shown on the points, sent back.
+    const { matrix, points, labels } = SESSION.initial, named = Array.isArray(labels) && labels.some((v) => typeof v === "string");
+    try { loadMatrix(matrix, points, named ? null : labels, named ? labels.map(String) : null); started = true; } catch (e) { toast("Could not load the set: " + e.message); }
     undo.length = 0;
   } else {
     try { const saved = localStorage.getItem(STORE); if (saved) { restore(saved); started = true; } } catch (e) { /* none */ }
@@ -1285,12 +1733,13 @@
   // A share link opens its set (the link is then cleared, so a reload keeps later edits).
   const shared = !SESSION && location.hash.startsWith("#set=") ? location.hash.slice(5) : null;
   if (shared) {
+    const url = PAGE_URL + location.hash;
     history.replaceState(null, "", location.pathname + location.search);
-    openShared(shared).then(() => { undo.length = 0; }, (e) => toast("Could not open the link: " + e.message));
+    openShared(shared).then(() => { undo.length = 0; setSource("URL", url); }, (e) => toast("Could not open the URL: " + e.message));
   }
-  window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY }; },
+  window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY, ui }; },
                        loadMatrix, setMode, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,
-                       fileOf, PycausetFile, shareLink, openShared };
+                       fileOf, PycausetFile, openFile, shareLink, openShared, parsePoset, loadPoset, posetText, preset };
 })();
 </script>
 </body>

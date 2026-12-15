@@ -1,0 +1,39 @@
+{% extends "main.html" %}
+
+{#- The causal set builder (builder/): the site's header over the page itself, which is
+    python/pycauset/_web/builder.html served at builder/app/ (tools/mkdocs/builder_page.py) and
+    shown here in a frame that fills the rest of the window. A share URL's #set=... is handed
+    to the frame. -#}
+{% block site_nav %}{% endblock %}
+{% block container %}
+  <div class="md-content pc-builder" data-md-component="content">
+    <iframe id="pc-builder-app" src="app/?embed=1" title="Causal set builder" allow="clipboard-write"></iframe>
+    <script>
+      (function () {
+        var f = document.getElementById("pc-builder-app");
+        if (location.hash) {
+          f.src = "app/?embed=1" + location.hash;
+          history.replaceState(null, "", location.pathname + location.search);
+        }
+        function fit() {
+          var h = document.querySelector(".md-header");
+          f.style.height = (window.innerHeight - (h ? h.getBoundingClientRect().bottom : 0)) + "px";
+        }
+        fit();
+        window.addEventListener("resize", fit);
+      })();
+    </script>
+  </div>
+{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block extrahead %}
+  {{ super() }}
+  <style>
+    .md-main__inner:has(.pc-builder) { max-width: none; margin: 0; padding: 0; }
+    .pc-builder { margin: 0; max-width: none; width: 100%; }
+    .pc-builder iframe { display: block; width: 100%; height: calc(100vh - 2.4rem); border: 0; }
+    .md-top { display: none; }
+    html:has(.pc-builder) { overflow: hidden; }  /* the frame scrolls itself */
+  </style>
+{% endblock %}

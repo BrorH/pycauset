@@ -12,6 +12,9 @@ const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : nul
 // --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
 // labels}) into dir (tests/engine/test_build.py compares them with the engine's), and stop.
 const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
+// --open paths.json out.json: open each .pycauset file in the page (as Load .pycauset file does)
+// and write what the page then holds (tests/engine/test_build.py compares it with the engine's).
+const opens = args.includes('--open') ? args.slice(args.indexOf('--open') + 1, args.indexOf('--open') + 3) : null;
 const fileUrl = 'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
 const url = args.find((a) => /^(https?|file):/.test(a)) || fileUrl;
 
@@ -19,13 +22,35 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
 
 (async () => {
   const browser = await chromium.launch(process.env.PYCAUSET_CHROMIUM ? { executablePath: process.env.PYCAUSET_CHROMIUM } : {});
+  if (opens) {
+    const fs = require('fs');
+    const page = await browser.newPage();
+    await page.goto(url);
+    const out = [];
+    for (const file of JSON.parse(fs.readFileSync(opens[0], 'utf8'))) {
+      out.push(await page.evaluate((bytes) => {
+        const B = window.__builder;
+        try {
+          const kind = B.openFile(Uint8Array.from(bytes)), A = B.analysis, P = B.state.points;
+          const byNat = A.order;  // natural index -> point
+          return { kind, mode: B.state.mode, n: A.n, M: A.M.map((r) => Array.from(r)), keep: B.options.keep,
+                   labels: byNat.map((v) => A.name[v]), names: byNat.map((v) => (P[v].tag != null ? P[v].tag : null)),
+                   points: B.state.mode === 'cone' ? byNat.map((v) => [P[v].t, P[v].x]) : null };
+        } catch (e) { return { error: e.message }; }
+      }, Array.from(fs.readFileSync(file))));
+    }
+    fs.writeFileSync(opens[1], JSON.stringify(out));
+    await browser.close();
+    console.log('ok');
+    return;
+  }
   if (files) {
     const fs = require('fs');
     const page = await browser.newPage();
     await page.goto(url);
     for (const c of JSON.parse(fs.readFileSync(files[0], 'utf8'))) {
-      const bytes = await page.evaluate(({ what, C, points, labels }) => Array.from(what === 'matrix'
-        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels)), c);
+      const bytes = await page.evaluate(({ what, C, points, labels, names }) => Array.from(what === 'matrix'
+        ? window.__builder.PycausetFile.matrix(C) : window.__builder.PycausetFile.causalSet(C, points, labels, names)), c);
       fs.writeFileSync(path.join(files[1], c.name + '.pycauset'), Buffer.from(bytes));
     }
     await browser.close();
@@ -56,6 +81,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await other.goto(fileUrl + link.slice(link.indexOf('#')));  // the page alone (a link never opens a Python session)
       await other.waitForFunction(() => !location.hash);
       await other.waitForTimeout(100);
+      const source = await other.evaluate(() => [document.getElementById('source').hidden, document.getElementById('sourcekind').textContent,
+                                                 document.getElementById('sourcetext').textContent]);
+      check(!source[0] && source[1] === 'Loaded from URL' && source[2].endsWith(link.slice(link.indexOf('#'))), `${what}: says it came from the URL ${JSON.stringify(source)}`);
       const there = await other.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
         C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name.join(), keep: window.__builder.options.keep }; });
       const here = await page.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
@@ -162,8 +190,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     // background pans; Reset zoom goes back.
     const getView = () => page.evaluate(() => window.__builder.view);
     const p0 = await page.evaluate(() => window.__builder.state.points[0]);
-    const screenOf = () => page.evaluate(() => { const c = document.querySelector('#canvas circle[data-p="0"]'), r = document.getElementById('canvas').getBoundingClientRect();
-      return [r.left + +c.getAttribute('cx'), r.top + +c.getAttribute('cy')]; });
+    const screenOf = () => page.evaluate(() => { const r = document.querySelector('#canvas circle[data-p="0"]').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2]; });
     const before0 = await screenOf();
     if (phone) {
       const m = at(0.5, 0.5);
@@ -181,7 +209,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       const n0 = (await analysis()).n, bg = at(0.08, 0.1);
       await page.mouse.move(...bg); await page.mouse.down(); await page.mouse.move(bg[0] + 60, bg[1] + 30, { steps: 5 }); await page.mouse.up();
       const panned = await getView();
-      check((await analysis()).n === n0 && Math.abs(panned.panX - view.panX - 60) < 1 && Math.abs(panned.panY - view.panY - 30) < 1,
+      check((await analysis()).n === n0 && Math.abs((panned.panX - view.panX) * view.ui - 60) < 1 && Math.abs((panned.panY - view.panY) * view.ui - 30) < 1,
             `${name}: a background drag pans ${JSON.stringify([view, panned])}`);
     }
     await click('#fit');
@@ -238,6 +266,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#o-keep');
       await move(pts[3], at(0.75, 0.15));
       check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: moved, labels kept`);
+      await click('#o-keep');  // off: the switch itself changes no label (the next change does)
+      check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: switching Keep off changes no label`);
+      await click('#o-keep');
       // A kept labelling that is not natural: a new point (label 4) below 0, related to it.
       const low = at(0.3, 0.88);
       await add(low);
@@ -250,6 +281,17 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#renumber');
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
+      check(await page.isDisabled('#renumber') && await page.textContent('#natstate') === 'The labelling is natural', `${name}: natural, nothing to renumber`);
+      // An empty set: the right side is one line.
+      await page.evaluate(() => { document.getElementById('clear').click(); });
+      check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
+      // Its button opens the tour: six steps, each lighting one part of the page.
+      await click('#tourbtn');
+      const lit = [];
+      for (let k = 0; k < 6; k++) { lit.push(await page.evaluate(() => document.querySelectorAll('.tourspot').length)); await page.click('#tournext'); }
+      check(JSON.stringify(lit) === '[1,1,1,1,1,1]' && !(await page.isVisible('#tour')) && !(await page.evaluate(() => document.querySelector('.tourspot'))),
+            `${name}: the tour ${JSON.stringify(lit)}`);
+      await page.click('#undo');
         await click('#o-keep');
       // The grid, and points snapped to it.
       await click('#o-grid');
@@ -262,15 +304,32 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#o-snap');
       await click('#o-grid');
       // Light cones: the sprinkle example.
-      await page.selectOption('#preset', 'sprinkle'); await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => window.__builder.preset('sprinkle'));
       a = await analysis();
       check(a.n === 30 && a.relations === 197 && a.links === 58 && a.chain === 7, `${name}: sprinkle ${JSON.stringify(a)}`);
       await roundTrip('the sprinkle');
+      // The spacetime picker shows the diamond, and its Sprinkle row draws that many points.
+      // The Spacetime side of the switch: the spacetime and Sprinkle, no Create box; the other side the reverse.
+      const panes = () => Promise.all(['#sprinklerow', '#importbox'].map((q) => page.isVisible(q)));
+      check(JSON.stringify(await panes()) === '[true,false]' && await page.getAttribute('#m-cone', 'class') === 'on', `${name}: the spacetime side`);
+      await click('#m-rel');
+      check(JSON.stringify(await panes()) === '[false,true]', `${name}: the no-spacetime side`);
+      await page.click('#undo');
+      await page.fill('#sprinklen', '45'); await click('#sprinkle');
+      a = await analysis();
+      check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
+      await page.evaluate(() => window.__builder.state.points[0].x = 0.9);  // outside: drawn red
+      await page.evaluate(() => window.__builder.setOption('labels', true));
+      await click('#m-rel'); await click('#m-cone');
+      check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
+      await page.click('#undo'); await page.click('#undo'); await page.click('#undo');
+      await page.evaluate(() => window.__builder.preset('sprinkle'));
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });
       }
-      // A matrix in another labelling, and relation pairs.
+      // A matrix in another labelling, and relation pairs (typed on the no-spacetime side).
+      await click('#m-rel');
       await page.fill('#importbox', '[[0,0,1],[1,0,1],[0,0,0]]');
       await click('#import');
       a = await analysis();
@@ -286,6 +345,70 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#import');
       a = await analysis();
       check(a.n === 4 && a.relations === 4 && a.links === 3, `${name}: pairs ${JSON.stringify(a)}`);
+    }
+    if (!phone && !send) {
+      // Poset strings, read as pc.causet reads them (tests/engine/test_poset_string.py's cases):
+      // the relations by name (closed), the number of elements, and what is refused. Each set's
+      // own poset string reads back as the same set.
+      const posets = await page.evaluate(() => {
+        const B = window.__builder, closure = (pairs) => { const out = new Set(pairs.map((p) => p.join('<')));
+          for (let more = true; more;) { more = false; for (const x of [...out]) for (const y of [...out]) { const [a, b] = x.split('<'), [c, d] = y.split('<');
+            if (b === c && !out.has(a + '<' + d)) { out.add(a + '<' + d); more = true; } } } return [...out].sort().join(' '); };
+        const relations = () => { const A = B.analysis, P = B.state.points, name = (v) => (P[v].tag != null ? P[v].tag : String(A.name[v])), out = [];
+          for (let u = 0; u < A.n; u++) for (let v = 0; v < A.n; v++) if (A.C[A.nat[u]][A.nat[v]]) out.push(name(u) + '<' + name(v)); return out.sort().join(' '); };
+        const load = (text) => { try { B.loadPoset(text); return null; } catch (e) { return e.message; } };
+        const cases = [
+          ['a<b, b<c, a<d', 4, [['a', 'b'], ['b', 'c'], ['a', 'd']], false],
+          [' x < y <= z ,  w >= z ,v ≤ x, u ≥ w , t>u', 7, [['x', 'y'], ['y', 'z'], ['z', 'w'], ['v', 'x'], ['w', 'u'], ['u', 't']], true],
+          ['A<B, C=A, C<D', 3, [['A', 'B'], ['A', 'D']], false],
+          ['q < r, s = q, r < s2, s < t', 4, [['q', 'r'], ['r', 's2'], ['q', 't']], false],
+          ['1<=2,2<4,5<=1, 5<6', 7, [['1', '2'], ['2', '4'], ['5', '1'], ['5', '6']], true],
+          ['0 < 1, 1 < 3', 4, [['0', '1'], ['1', '3']], false],
+          ['3 = 1, 1 < 2', 4, [['1', '2']], false],
+          ['a < b, c = c', 3, [['a', 'b']], false],
+          ['a<b c', 2, [['a', 'bc']], false],
+        ];
+        const bad = [];
+        for (const [text, n, pairs, notice] of cases) {
+          document.getElementById('toast').classList.remove('show');
+          const err = load(text), want = closure(pairs), got = relations(), noted = /strict relation/.test(document.getElementById('toast').textContent) && document.getElementById('toast').classList.contains('show');
+          if (err || B.analysis.n !== n || got !== want || noted !== notice) { bad.push([text, err, B.analysis.n, got, want, noted]); continue; }
+          const again = B.posetText();
+          if (load(again) || relations() !== want || B.analysis.n !== n || /<=|>/.test(again)) bad.push(['round trip', text, again, relations()]);
+        }
+        for (const [text, what] of [['a < a', 'precedes itself'], ['a < b, b = a', 'precedes itself'], ['a > b = a', 'precedes itself'],
+                                    ['a<b,', 'claim 2 is empty'], ['a<b,,c<d', 'claim 2 is empty'], ['a<b, c', "claim 2, 'c'"], ['a<', "claim 1, 'a<'"],
+                                    ['<a', "claim 1, '<a'"], ['a<<b', "claim 1, 'a<<b'"], ['a < b, b < c, c < a', 'cycle']]) {
+          const err = load(text);
+          if (!err || !err.includes(what)) bad.push(['refused', text, err]);
+        }
+        return bad;
+      });
+      check(posets.length === 0, `${name}: poset strings ${JSON.stringify(posets)}`);
+      // The writer: links as chains, = for a lone element, < only.
+      const written = await page.evaluate(() => { window.__builder.loadPoset('a < b < c, a < d, e = e'); return [window.__builder.posetText(), document.getElementById('poset').textContent]; });
+      check(written[0] === 'a < b < c, a < d, e = e' && written[1] === written[0], `${name}: poset string written ${JSON.stringify(written)}`);
+      // Load .pycauset file: the page's own causal set file opens as the same set and labels.
+      const saved = await page.evaluate(() => { window.__builder.loadPoset('2 < 0, 0 < 1, 3 = 3');
+        return { bytes: Array.from(window.__builder.fileOf('set')), M: window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/') }; });
+      await page.evaluate(() => window.__builder.loadPoset('a < b'));
+      await page.setInputFiles('#openfile', { name: 'set.pycauset', mimeType: 'application/octet-stream', buffer: Buffer.from(saved.bytes) });
+      await page.waitForTimeout(150);
+      const opened = await page.evaluate(() => window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/'));
+      check(opened === saved.M && saved.M === '0100/0000/1100/0000', `${name}: open a .pycauset file ${JSON.stringify([saved.M, opened])}`);
+      const from = await page.evaluate(() => [document.getElementById('sourcekind').textContent, document.getElementById('sourcetext').textContent]);
+      check(await page.isVisible('#sourcetext') && from[0] === 'Loaded from file' && from[1] === 'set.pycauset', `${name}: says it came from the file ${JSON.stringify(from)}`);
+      // The Create box takes a poset string.
+      check((await page.getAttribute('#posethelp', 'href')).endsWith('/guides/Causal%20Sets%20from%20a%20Poset/') && await page.isVisible('#posethelp'),
+            `${name}: the link to how to write posets`);
+      // It says what it reads as you type: a poset string, a matrix or pairs.
+      const kinds = [];
+      for (const t of ['a < b', '[[0, 1], [0, 0]]', '[(0, 1), (1, 2)]', 'ab']) { await page.fill('#importbox', t); kinds.push(await page.textContent('#importkind')); }
+      check(kinds[0] === 'Reads as a poset string' && kinds[1] === 'Reads as a 2 x 2 causal matrix' && kinds[2] === 'Reads as relation pairs' &&
+            kinds[3].startsWith('Not yet'), `${name}: what Load reads ${JSON.stringify(kinds)}`);
+      await page.fill('#importbox', 'p < q, q < r');
+      await click('#import');
+      check((await analysis()).n === 3 && (await analysis()).relations === 3, `${name}: poset string from Load`);
     }
     check(errors.length === 0, `${name}: page errors ${errors}`);
     await ctx.close();
@@ -304,11 +427,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.goto(url);
     await page.waitForTimeout(200);
     await page.evaluate(() => window.__builder.loadMatrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]]));
-    // The save buttons sit under the counts, with no note in the preview.
+    // The save buttons come first on the right, above the counts, with no note in the preview;
+    // the view options sit under the drawing.
     const shown = await page.evaluate(() => [getComputedStyle(document.getElementById('saves')).display,
                                              getComputedStyle(document.getElementById('savenote')).display,
-                                             document.getElementById('saves').parentElement.querySelector('h2').textContent]);
-    check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'This set', `viewer: save buttons ${shown}`);
+                                             document.querySelector('#results > section').id,
+                                             document.getElementById('o-layers').closest('#stage') !== null]);
+    check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'savesec' && shown[3], `viewer: layout ${shown}`);
     await page.click('#save-matrix');
     await page.click('#save-set');
     await page.waitForTimeout(100);
