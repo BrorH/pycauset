@@ -94,14 +94,17 @@ DenseVector([0.1, 0.6], dtype=float64)
 
 ## Making a causal set
 
-Sprinkle one into a spacetime, as above, or bring your own: a causal matrix, a poset written as
-a string, or one drawn by hand.
+There are three main ways: sprinkle one into a spacetime, write it as a poset string, or give
+its causal matrix.
 
 ```pycon
->>> p = pc.causet("a<b, b<c, a<d")              # a poset as a string
+>>> s = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)   # sprinkled
+>>> p = pc.causet("a<b, b<c, a<d")                               # a poset as a string
 >>> p.labels
 ['a', 'b', 'c', 'd']
->>> q = pc.causet(p.C)                           # from a causal matrix
+>>> m = pc.causet([[0, 1, 1],                                     # a causal matrix:
+...                [0, 0, 1],                                     # 0 < 1 < 2
+...                [0, 0, 0]])
 ```
 
 [`pc.draw()`](docs/functions/pycauset.draw.md) opens a builder where you click events, drag
