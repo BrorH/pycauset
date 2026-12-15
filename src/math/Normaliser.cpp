@@ -12,4 +12,21 @@ Operand rows_operand(const MatrixBase& m, bool keep_bit_views) {
     return Operand(m, std::move(held));
 }
 
+bool runs_transposed(const MatrixBase& a, const MatrixBase& b, bool absorbs) {
+    if (a.is_subview() || b.is_subview()) return false;
+    auto tri = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR; };
+    auto neutral = [](const MatrixBase& m) {
+        const Structure s = m.get_structure();
+        return s == Structure::DIAGONAL || s == Structure::IDENTITY ||
+               (s == Structure::DENSE && (m.rows() == 1 || m.cols() == 1));
+    };
+    auto flips = [&](const MatrixBase& m) {
+        return !neutral(m) && m.is_transposed() && (m.get_structure() == Structure::DENSE || tri(m));
+    };
+    if (!flips(a) && !flips(b)) return false;
+    const bool lower = (flips(a) && tri(a)) || (flips(b) && tri(b));
+    auto ok = [&](const MatrixBase& m) { return neutral(m) || m.is_transposed() || (!tri(m) && absorbs && lower); };
+    return ok(a) && ok(b);
+}
+
 }  // namespace pycauset

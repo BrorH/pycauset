@@ -80,16 +80,6 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
                                     "," + std::to_string(a.cols()) + ") and (" + std::to_string(b.rows()) + "," +
                                     std::to_string(b.cols()) + ")");
     const bool sb = b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1);
-    // Transposed operands (dense or triangular, no window) of one shape, or one against a 1 x 1
-    // operand: A^T op B^T = (A op B)^T, compared in their stored order and returned as the
-    // transposed view (O(1)), as + - * / do.
-    auto transposed = [](const MatrixBase& m) {
-        const Structure s = m.get_structure();
-        return m.is_transposed() && !m.is_subview() && m.rows() * m.cols() > 1 && (s == Structure::DENSE || s == Structure::TRIANGULAR);
-    };
-    if (transposed(a) && ((transposed(b) && a.rows() == b.rows() && a.cols() == b.cols()) || sb))
-        return compare_pair(*a.transpose(), sb ? b : *b.transpose(), op)->transpose();
-
     // The result's class: kept where the comparison is False on the operands' structural zeros.
     using S = Structure;
     auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed() && !m.is_subview(); };
@@ -165,26 +155,9 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand on the left is swapped to the right, so the scalar kernels have it on one side only.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa && !sb) return compare(b, a, mirrored(op));
-    // Normaliser rule (before the storage tier's conversion, which would write the transposed
-    // operand out in its read order: uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1):
-    // a transposed dense matrix against a broadcast row or column (any layout):
-    // A^T op c = (A op c^T)^T, A read in its own order (A.T < col of int8 at n = 1500 read A down
-    // its columns: 3.5 ms, NumPy 0.21). As the element-wise rule (Elementwise.cpp transposed_pair).
-    {
-        auto line = [](const MatrixBase& m) {
-            return m.get_structure() == Structure::DENSE && !m.is_subview() && (m.rows() == 1 || m.cols() == 1);
-        };
-        auto big_t = [](const MatrixBase& m) {
-            return m.get_structure() == Structure::DENSE && m.is_transposed() && !m.is_subview() && m.rows() > 1 &&
-                   m.cols() > 1 && m.get_data_type() != DataType::BIT;
-        };
-        if ((big_t(a) && line(b)) || (line(a) && big_t(b))) return compare(*a.transpose(), *b.transpose(), op)->transpose();
-    }
-    // A lower triangle (a transposed one) against a scalar: (U op k)^T, so the scalar rules keep
-    // the triangle where 0 op k is False, as for U (U.T > 0 and C.T != 0 were dense; Matrix Guide,
-    // Comparisons).
-    if (a.get_structure() == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview() && sb)
-        return compare(*a.transpose(), b, op)->transpose();
+    // The orientation rule (Normaliser.hpp), before the storage tier's conversion, which would
+    // write a transposed operand out in its read order (uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1).
+    if (runs_transposed(a, b, false)) return compare(*a.transpose(), *b.transpose(), op)->transpose();
     // Normaliser rule: -x op -y is x mirror(op) y (negation is exact and reverses the order; a
     // NaN compares the same either way). Two negated real operands (an antisymmetric A^T is the
     // view -A, as is -X) compare their stored values, which the bulk kernels read without a
