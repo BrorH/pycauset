@@ -173,7 +173,9 @@ reader, the declarations and the map family before any existing operation moves.
    narrow unsigned ones too). The closure, cast-view, packed, dense and bit special paths of
    Reductions.cpp deleted. Then a vector's sum and NumPy's `sum(axis)` (`each_row`, `column_sums`;
    exact integer lines; the column sums of causal bits keep the bit kernels' product with ones);
-   the axis-sum kernels and the dense vector sums deleted. prod and the norms remain.
+   the axis-sum kernels and the dense vector sums deleted. Then the Frobenius / L2 norm
+   (`frobenius_norm`, SquareSum: BLAS ddot blocks for double, SSE2 lanes for single, bytes exact);
+   CpuSolver's norm paths and the closure norm deleted. (No `prod` reduction exists.)
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2; done: Elementwise.cpp, VectorProducts.cpp, MatVec.cpp, LinearAlgebra.cpp for the
    matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations.

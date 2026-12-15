@@ -39,6 +39,7 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "ReduceFamily.hpp"
@@ -175,25 +176,6 @@ std::optional<Acc> bulk_sum(const M& typed, const MatrixBase& m, Chunk chunk, Co
         if (!ok) return std::nullopt;
         return tree_combine(part, 0, part.size(), combine);
     }
-}
-
-// The distinct logical values of an unmaterialized closure C +- C^T with how many elements hold
-// each (C's popcount): a set bit's upper cell and its mirror, a clear bit's and its mirror, the
-// diagonal (`zero`, or +0 for C - C^T). The view rule on each (ViewValue.hpp); a count of 0
-// contributes nothing (0 * inf would be nan).
-template <typename T>
-std::array<std::pair<std::complex<double>, int128>, 5> closure_value_counts(const BitClosure<T>& c) {
-    const int128 n = static_cast<int128>(c.rows());
-    const int128 pairs = n * (n - 1) / 2;
-    const int128 ones = n >= 2 ? count_ones(c.bits()) : 0;
-    const std::complex<double> s = c.get_scalar();
-    const bool cj = c.is_conjugated(), anti = c.sign() < 0;
-    auto v = [&](T raw) { return view_value(raw, s, cj); };
-    return {{{v(c.one()), ones},
-             {v(c.mirrored(c.one())), ones},
-             {v(c.zero()), pairs - ones},
-             {v(c.mirrored(c.zero())), pairs - ones},
-             {anti ? std::complex<double>(0.0, 0.0) : v(c.zero()), n}}};
 }
 
 }  // namespace
@@ -734,6 +716,94 @@ struct ComplexSum {
     bool done() const { return false; }
 };
 
+// Sum of squares |x|^2 in double (the Frobenius norm). Double and float spans through BLAS ddot
+// (its run-time AVX2 / FMA kernels; the engine is built for the baseline ISA) in blocks of at
+// most 8,192 values: OpenBLAS runs a ddot that short on one thread, so the result is the same for
+// any thread count. Single precision is widened to double first (OpenBLAS's dsdot adds in single
+// precision: (3e19, 4e19, 0...) gave inf), in SSE2 lanes. Complex: the interleaved parts, re . re + im . im (zdotc
+// mixes inf - inf into an infinite element's square). Bytes exactly in 32-bit blocks.
+template <typename R>
+static double real_squares(const R* x, uint64_t len) {
+    constexpr uint64_t kBlock = 8192;
+    double s = 0.0;
+    if constexpr (std::is_same_v<R, double>) {
+        for (uint64_t o = 0; o < len; o += kBlock) {
+            const int c = static_cast<int>(std::min(kBlock, len - o));
+            s += cblas_ddot(c, x + o, 1, x + o, 1);
+        }
+    } else if constexpr (std::is_same_v<R, float>) {
+        uint64_t q = 0;
+#if defined(__SSE2__) || defined(_M_X64)
+        // Widened four at a time into eight double lanes (a widening copy and BLAS cost three
+        // instructions a value).
+        __m128d a0 = _mm_setzero_pd(), a1 = a0, a2 = a0, a3 = a0;
+        for (; q + 8 <= len; q += 8) {
+            const __m128 v0 = _mm_loadu_ps(x + q), v1 = _mm_loadu_ps(x + q + 4);
+            const __m128d d0 = _mm_cvtps_pd(v0), d1 = _mm_cvtps_pd(_mm_movehl_ps(v0, v0));
+            const __m128d d2 = _mm_cvtps_pd(v1), d3 = _mm_cvtps_pd(_mm_movehl_ps(v1, v1));
+            a0 = _mm_add_pd(a0, _mm_mul_pd(d0, d0)), a1 = _mm_add_pd(a1, _mm_mul_pd(d1, d1));
+            a2 = _mm_add_pd(a2, _mm_mul_pd(d2, d2)), a3 = _mm_add_pd(a3, _mm_mul_pd(d3, d3));
+        }
+        alignas(16) double lane[2];
+        _mm_store_pd(lane, _mm_add_pd(_mm_add_pd(a0, a1), _mm_add_pd(a2, a3)));
+        s = lane[0] + lane[1];
+#endif
+        for (; q < len; ++q) s += static_cast<double>(x[q]) * static_cast<double>(x[q]);
+    } else if constexpr (sizeof(R) == 1) {
+        for (uint64_t o = 0; o < len; o += 32768) {  // 32768 * 255^2 < 2^32
+            const uint64_t e = std::min(len, o + 32768);
+            uint32_t a = 0;
+            for (uint64_t q = o; q < e; ++q) a += static_cast<uint32_t>(static_cast<int32_t>(x[q]) * static_cast<int32_t>(x[q]));
+            s += static_cast<double>(a);
+        }
+    } else {
+        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        uint64_t q = 0;
+        for (; q + 4 <= len; q += 4) {
+            const double v0 = static_cast<double>(x[q]), v1 = static_cast<double>(x[q + 1]);
+            const double v2 = static_cast<double>(x[q + 2]), v3 = static_cast<double>(x[q + 3]);
+            a0 += v0 * v0, a1 += v1 * v1, a2 += v2 * v2, a3 += v3 * v3;
+        }
+        for (; q < len; ++q) a0 += static_cast<double>(x[q]) * static_cast<double>(x[q]);
+        s = (a0 + a1) + (a2 + a3);
+    }
+    return s;
+}
+
+template <typename C>
+struct SquareSum {
+    static constexpr bool kCounts = true, kNegates = true;  // (a mirror's square is its own)
+    double s = 0.0;
+    void add(double v, Mirror m) { s += m == Mirror::None ? v : 2 * v; }
+    void values(const C* x, uint64_t len, Mirror m) {
+        if constexpr (values::is_complex_v<C>) add(real_squares(reinterpret_cast<const typename C::value_type*>(x), 2 * len), m);
+        else add(real_squares(x, len), m);
+    }
+    // The logical values C(double(x) * k) (the reader's rule), squared; four accumulators.
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        if constexpr (std::is_floating_point_v<C>) {
+            double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+            auto sq = [k](C v) {
+                const double y = static_cast<double>(detail::round_to_storage<C>(static_cast<double>(v) * k));
+                return y * y;
+            };
+            uint64_t q = 0;
+            for (; q + 4 <= len; q += 4) a0 += sq(x[q]), a1 += sq(x[q + 1]), a2 += sq(x[q + 2]), a3 += sq(x[q + 3]);
+            for (; q < len; ++q) a0 += sq(x[q]);
+            add((a0 + a1) + (a2 + a3), m);
+        }
+    }
+    void repeat(C v, uint64_t count, Mirror m) {
+        double q;
+        if constexpr (values::is_complex_v<C>) q = std::norm(std::complex<double>(v));
+        else q = static_cast<double>(v) * static_cast<double>(v);
+        add(static_cast<double>(count) * q, m);
+    }
+    bool covers(C) const { return false; }
+    void merge(const SquareSum& o) { s += o.s; }
+    bool done() const { return false; }
+};
+
 // Real extremes (integers and floats): the span kernel (pick_minmax_span); a nan makes both nan.
 // An antisymmetric span also stands for its negation (floats: integers would wrap at the minimum).
 // Bits stop once a 0 and a 1 are seen (`top`: the largest value there can be).
@@ -961,6 +1031,25 @@ std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.sum_rows" : "reduce.sum_columns");
     return out;
+}
+
+// Entry: the Frobenius norm (NumPy's norm of a matrix; a vector's L2 norm through its 1 x n row).
+//   result:  sqrt(sum |x|^2) over the view's logical values (rounded to a half / single view's
+//            dtype; integers under an integer factor wrapped first), summed in double
+//   kernel:  the reduce family with SquareSum: a mirror counts twice, bits by their counts, a
+//            diagonal by its n values; transposition is read as stored
+double frobenius_norm(const MatrixBase& m) {
+    if (m.rows() == 0 || m.cols() == 0) return 0.0;
+    const ReductionValue::Kind k = value_kind(m);
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    double s = 0.0;
+    with_reduce_compute(m, k, [&](auto c) {
+        using C = decltype(c);
+        s = reduce::run<C>(a, SquareSum<C>{}).s;
+    });
+    debug_trace::set_last("reduce.norm");
+    return std::sqrt(s);
 }
 
 namespace {
@@ -1194,51 +1283,6 @@ Extremes extremes(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);
     return extremes(*row);
-}
-
-// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts:
-// the root of the sum of count * |value|^2; nullopt for anything else.
-std::optional<double> closure_frobenius_norm(const MatrixBase& m) {
-    if (m.is_subview()) return std::nullopt;
-    // A cast view k * C or shift C + cI (BitScaledMatrix): `one` at the set bits, `zero` at the
-    // clear stored cells, the shift's diagonal, and the empty triangle's structural zero; its
-    // norm read every element (2.5 * C at n = 1024: 1.0 ms, NumPy 0.06).
-    auto scaled_norm = [&](const auto* v) -> std::optional<double> {
-        if (!v || v->is_materialized()) return std::nullopt;
-        using T = std::decay_t<decltype(v->one())>;
-        const auto& bits = v->bits();
-        const int128 n = static_cast<int128>(m.rows());
-        const int128 cells = bits.has_diagonal() ? n * (n + 1) / 2 : n * (n - 1) / 2;
-        const int128 ones = cells > 0 ? count_ones(bits) : 0;
-        const int128 empty = n * n - cells - (v->diag() ? n : 0);
-        const std::complex<double> s = m.get_scalar();
-        const bool cj = m.is_conjugated();
-        double acc = 0.0;
-        auto add = [&](std::complex<double> value, int128 count) {
-            if (count > 0) acc += static_cast<double>(count) * std::norm(value);
-        };
-        add(view_value(v->one(), s, cj), ones);
-        add(view_value(v->zero(), s, cj), cells - ones);
-        if (v->diag()) add(view_value(*v->diag(), s, cj), n);
-        add(structural_zero<T>(s, cj), empty);
-        debug_trace::set_last("norm.scaled_counts");
-        return std::sqrt(acc);
-    };
-    if (dynamic_cast<const BitView*>(&m) && !dynamic_cast<const BitClosureMatrix*>(&m)) {
-        if (auto r = scaled_norm(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
-        return with_int_cells<BitScaledMatrix>(m, scaled_norm);
-    }
-    if (dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) return std::nullopt;
-    auto norm_of = [](const auto* c) -> std::optional<double> {
-        if (!c || c->is_materialized()) return std::nullopt;
-        double acc = 0.0;
-        for (const auto& [value, count] : closure_value_counts(*c))
-            if (count > 0) acc += static_cast<double>(count) * std::norm(value);
-        return std::sqrt(acc);
-    };
-    if (auto r = with_int_cells<BitClosure>(m, norm_of)) return r;
-    if (auto r = norm_of(dynamic_cast<const BitClosure<double>*>(&m))) return r;
-    return norm_of(dynamic_cast<const BitClosure<std::complex<double>>*>(&m));
 }
 
 }  // namespace pycauset
