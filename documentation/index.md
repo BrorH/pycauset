@@ -65,14 +65,7 @@ CausalSet(n=500, points in MinkowskiDiamond(2), seed=1)
 42
 >>> len(c.interval(10, 450))     # events between event 10 and event 450
 251
-```
-
-The same interval, and every other one, comes out of a matrix product: the entries of `C.dot(C)`
-count the events between each pair.
-
-```pycon
->>> paths = C.dot(C)
->>> paths[10, 450]
+>>> (C @ C)[10, 450]             # the same count, as linear algebra
 251
 ```
 
