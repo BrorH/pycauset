@@ -1,4 +1,4 @@
-"""The R1 causal-set workloads, PyCauset against the best NumPy / SciPy route (review/R1.md §3).
+"""The R1 causal-set workloads, PyCauset against the best NumPy / SciPy route (documentation/dev/R1.md §3).
 
     python benchmarks/causal.py                      # default sizes
     python benchmarks/causal.py --n 2000 8000 --eig-n 1000 2000 --d 2

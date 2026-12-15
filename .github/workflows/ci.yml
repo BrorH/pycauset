@@ -48,7 +48,7 @@ jobs:
   test:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    # No macOS job: macOS is not supported in R1 (review/R1.md section 8, 2026-12-05).
+    # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
       fail-fast: false
       matrix:

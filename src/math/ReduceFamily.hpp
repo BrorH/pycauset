@@ -1,5 +1,5 @@
 #pragma once
-// The reduce family (review/features/OPERATOR_LAYER.md §3.4): one value from every logical
+// The reduce family (documentation/dev/design/OPERATOR_LAYER.md §3.4): one value from every logical
 // element of a matrix. One loop for every reduction; the reduction is the accumulator `Acc`, a
 // template argument of that loop only. The family reads the operand through the value reader
 // (Values.hpp) in the zip family's pieces (ZipFamily.hpp): a row is cut into

@@ -98,4 +98,4 @@ division by a signed zero → NumPy's algorithm in `scalar::true_divide`).
 
 - [[project/protocols/Adding Operations|Adding Operations]]
 - `include/pycauset/math/ViewValue.hpp`: the view rule
-- `review/features/ATLAS.md`: the atlas
+- `documentation/dev/design/ATLAS.md`: the atlas

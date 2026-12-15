@@ -32,7 +32,7 @@ device layers" on the review branch):
 ## Bringing it back
 Re-add `bind_cuda_controls(m)` to `bind_core.cpp`, move `python/cuda.py` back to
 `python/pycauset/`, port to the current engine (structure classes, views per
-review/features/LAZY.md), and restore the tests and docs.
+documentation/dev/design/LAZY.md), and restore the tests and docs.
 
 The `pip install pycauset[gpu]` extra (NVIDIA runtime wheels `nvidia-cuda-runtime-cu12`,
 `nvidia-cublas-cu12`, `nvidia-cusolver-cu12`, all `>=12.6`) was removed from `pyproject.toml`

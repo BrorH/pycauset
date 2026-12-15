@@ -6,7 +6,7 @@ name: Wheels
 #   * as a check (Linux and Windows, Python 3.12): by hand ("Run workflow") and on pushes to
 #     main that change the build (CMake, pyproject, these workflows, the repair and
 #     test helpers). Each wheel installs in a clean environment and runs the engine and
-#     block-matrix suites (tools/test_wheel.py). R1's "Installs" item (review/R1.md section 5).
+#     block-matrix suites (tools/test_wheel.py). R1's "Installs" item (documentation/dev/R1.md section 5).
 #   * by publish.yml (every supported Python on Linux and Windows), whose publish job
 #     uploads only from a published Release (documentation/project/protocols/Release Process.md).
 
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux and Windows (macOS is not supported in R1, review/R1.md section 7).
+        # Linux and Windows (macOS is not supported in R1, documentation/dev/R1.md section 7).
         os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
 
     steps:

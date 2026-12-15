@@ -639,7 +639,7 @@ static void zero_structural(MatrixBase& out, const MatrixBase& a) {
 static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
 // ------------------------------------------------------------- the storage tier
-// Unsigned integers are storage-tier dtypes (review/features/TIERS.md): an operation widens the
+// Unsigned integers are storage-tier dtypes (documentation/dev/design/TIERS.md): an operation widens the
 // operand to its compute dtype (uint8 -> int16, uint16 -> int32, uint32 / uint64 -> int64, structure
 // kept), computes in the fast tier and narrows the result to the dtype the rules give for the
 // original dtypes. Exact: the compute dtype holds every operand value and the result's range.

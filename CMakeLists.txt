@@ -365,7 +365,8 @@ if(WIN32)
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
 elseif(APPLE)
     # The same on macOS (not tested here: check the dylib's install name, `otool -D`, resolves
-    # through @loader_path; the Windows run's notes, review/WINDOWS_RUN.md §6).
+    # through @loader_path; the Windows run's notes,
+    # `git show cdc4319:review/WINDOWS_RUN.md` §6).
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.dylib" DESTINATION pycauset)
 else()
     # Linux: the RUNPATH's second entry is the build environment's scipy-openblas64, which pip's

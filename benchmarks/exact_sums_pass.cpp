@@ -1,4 +1,4 @@
-// Cost of exact (fixed-point) sums in a bit pass: review/features/ORDER_LAYER.md §6.
+// Cost of exact (fixed-point) sums in a bit pass: documentation/dev/design/ORDER_LAYER.md §6.
 // A toy of the stored kernel's innermost loop (bit_rows_tile in CpuSolverMatvec.cpp): one random
 // strict triangle of density p, a W-wide gather and scatter per set bit, in float64 against two
 // int64 parts per value (the adds only; the split before and the rounding after are O(n w)).

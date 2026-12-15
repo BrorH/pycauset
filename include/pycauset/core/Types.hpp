@@ -56,7 +56,7 @@ constexpr bool is_unsigned_int_dtype(DataType d) {
 constexpr bool is_int_dtype(DataType d) { return is_signed_int_dtype(d) || is_unsigned_int_dtype(d); }  // not bool
 constexpr bool is_integer_or_bit(DataType d) { return d == DataType::BIT || is_int_dtype(d); }
 
-// The two dtype tiers (review/features/TIERS.md). Fast-tier dtypes have kernels. A storage-tier
+// The two dtype tiers (documentation/dev/design/TIERS.md). Fast-tier dtypes have kernels. A storage-tier
 // dtype is stored, read, converted, exported and saved like any other, but an operation converts
 // it to its compute dtype first (exact: the compute dtype holds every value, uint64 only below
 // 2^63) and narrows a storage-tier result at the end.

@@ -75,7 +75,7 @@ through it.
 
 Results are computed when the operation runs, except where a lazy form is smaller or cheaper
 and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; design:
-`review/features/LAZY.md`):
+`documentation/dev/design/LAZY.md`):
 
 - **Views** (O(1)): a factor (`k * A`, `-A`), transposition, conjugation and slices share
   `A`'s storage and are read by the view rule.
@@ -188,6 +188,6 @@ Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet
 ## Verification
 
 NumPy is the oracle, never a backend. `tests/atlas` enumerates every operation x dtype x
-structure x view x storage against NumPy (`review/atlas/ATLAS.md`); `tests/engine` holds
+structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`); `tests/engine` holds
 the subject suites and the regression tests of fixed bugs; the code in README.md, the guides
 and the API pages (`documentation/docs/`) runs (`test_doc_snippets.py`).

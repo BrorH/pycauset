@@ -1,5 +1,5 @@
 #pragma once
-// The map family (review/features/OPERATOR_LAYER.md §3.4): out = f(a) element by element. One
+// The map family (documentation/dev/design/OPERATOR_LAYER.md §3.4): out = f(a) element by element. One
 // loop for every unary element-wise operation; the operation is the functor `f`, a template
 // argument of that loop only. An operation declares its algebra (Pattern.hpp), its result dtype
 // and the compute dtype it runs in; the family picks the result's class, reads the operand

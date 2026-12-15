@@ -1,6 +1,6 @@
 """Operation atlas: every operation x dtype x structure x view, checked and classified.
 
-Design: review/features/ATLAS.md. One *cell* is (operation, dtype, structure, view, storage).
+Design: documentation/dev/design/ATLAS.md. One *cell* is (operation, dtype, structure, view, storage).
 For each cell the atlas builds the operand(s) in PyCauset and the same logical values in NumPy,
 runs the operation in both, and records
 
@@ -16,7 +16,7 @@ Value rules (PyCauset differs from NumPy on purpose in places):
   * a result *kind* below NumPy's (float result returned as integer, complex as real) is wrong:
     it loses values. A kind above NumPy's (bool -> int32) is a recorded difference, not an error.
 
-Run `python -m tests.atlas.atlas` (from the repo root) to regenerate review/atlas/; the gate test
+Run `python -m tests.atlas.atlas` (from the repo root) to regenerate documentation/dev/atlas/; the gate test
 (tests/atlas/test_atlas.py) runs the correctness part and checks it against KNOWN_GAPS.
 """
 from __future__ import annotations

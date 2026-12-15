@@ -8,7 +8,7 @@ that produced it.
 | Command | What it measures |
 |---|---|
 | `python benchmarks/parity.py` | headline dense float64 ops at N = 1024 (CI runs it, report-only) |
-| `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `review/atlas/TIMING.md` |
+| `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `documentation/dev/atlas/TIMING.md` |
 | `python benchmarks/parity.py` I/O rows | import from / export to NumPy, `save`, `load` + a full read |
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
@@ -200,12 +200,12 @@ i9-10850K, 2026-12-11; one run):
 | `A[ix][:, ix]` (every third row and column) | 1.0 ms | 0.4 ms | 2.8x |
 | import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy) |
 
-Across the whole operation atlas (`review/atlas/TIMING.md`: every op x dtype x structure x
+Across the whole operation atlas (`documentation/dev/atlas/TIMING.md`: every op x dtype x structure x
 view on the same machine; 14,356 cells timed) 2,191 cells are below 0.9x. Every fast-tier
 operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x except the 67
 listed there that meet NumPy's AVX-512 loops (PyCauset's kernels stop at AVX2 in Release 1:
 matrix-vector products of the packed classes, norms, and a few int8 / bool operations; the
-Windows table, `review/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
+Windows table, `documentation/dev/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
 storage-tier dtypes (unsigned integers, float16, complex32: computed through a wider type, as
 NumPy's float16 is); the 945 fast-tier ones are mostly products (`matmul`, `matrix_power`,
 matrix-vector) and factorizations (`eig`, `solve`) of complex and of packed (symmetric-family,

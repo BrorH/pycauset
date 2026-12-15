@@ -1,4 +1,4 @@
-"""The machine stays usable while PyCauset works on data larger than RAM (review/features/MEMORY_SAFETY.md).
+"""The machine stays usable while PyCauset works on data larger than RAM (documentation/dev/design/MEMORY_SAFETY.md).
 
 PyCauset itself must keep the machine usable: no external tool, a headroom that adapts to the
 machine and to what else runs on it. This test is the proof. Each case runs a worker process

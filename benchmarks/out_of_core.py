@@ -1,4 +1,4 @@
-"""Causal sets bigger than RAM: the R1 headline, measured (review/R1.md section 4).
+"""Causal sets bigger than RAM: the R1 headline, measured (documentation/dev/R1.md section 4).
 
     python benchmarks/out_of_core.py --n 100000 --dir D:/scratch
     python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain topk --dir D:/scratch
