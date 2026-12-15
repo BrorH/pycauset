@@ -36,6 +36,11 @@ inline constexpr Kind kind_of =
     : std::is_signed_v<T>                                         ? Kind::Signed
                                                                   : Kind::Unsigned;
 
+// The types BLAS and LAPACK compute in: float32, float64, complex64, complex128.
+template <typename T>
+inline constexpr bool is_blas_v = std::is_same_v<T, float> || std::is_same_v<T, double> ||
+                                  std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
+
 template <typename T> struct real_of { using type = T; };
 template <typename T> struct real_of<std::complex<T>> { using type = T; };
 template <> struct real_of<complex_half> { using type = float16_t; };
@@ -130,6 +135,11 @@ struct Rules {
     static PYCAUSET_SCALAR_INLINE T div(T x, T y) {
         if constexpr (is_float) return scalar::true_divide(x, y);
         else throw std::logic_error("true division with an integer result");
+    }
+    // conj(x): a real value is its own.
+    static constexpr PYCAUSET_SCALAR_INLINE T conj(const T& x) {
+        if constexpr (is_complex) return T(x.real(), -x.imag());
+        else return x;
     }
     // x * k for an integer view factor k: wrapping (integers); bool and floats are unchanged
     // (their factors are applied as values).

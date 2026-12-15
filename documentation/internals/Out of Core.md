@@ -145,7 +145,7 @@ Values never depend on any of it.
 
 `core/LongRun.hpp`. **Operations.** A call from Python is named on its thread
 (`core::OperationName`: the Python layer wraps every public function, causal-set method and heavy
-matrix method in `_native._Operation(name)`, `operation_names.py`; the bindings name the
+matrix method between `_native._operation_enter(name)` and `_operation_exit()`, `operation_names.py`; the bindings name the
 operators, the export and lazy computations). **Watched calls.** The bindings' `without_gil`
 (and `released_and_watched`, `maybe_without_gil`) run an engine call of 2^18 operand elements or
 more through `core::run_watched`: the work on a thread of its own, the Python thread watching.

@@ -41,13 +41,9 @@ static inline auto magnitude(const T& v) {
     else return std::abs(v);
 }
 
-// x * y by the plain formula (std::complex's operator may call a library routine per element).
+// x * y: the rulebook's plain product (std::complex's operator may call a library routine per element).
 template <typename T>
-static inline T times(const T& x, const T& y) {
-    if constexpr (is_complex<T>::value)
-        return T(x.real() * y.real() - x.imag() * y.imag(), x.real() * y.imag() + x.imag() * y.real());
-    else return x * y;
-}
+static PYCAUSET_SCALAR_INLINE T times(const T& x, const T& y) { return scalar::multiply(x, y); }
 
 // Triangles up to this order are solved by the loop below: OpenBLAS's ?trsm hands every
 // triangle of order 8 or more to its threads, and waking them costs more than the solve (a

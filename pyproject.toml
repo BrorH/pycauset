@@ -110,8 +110,8 @@ line-length = 120
 select = ["E", "F", "I", "UP"]
 
 [tool.ruff.lint.isort]
-# pycauset is imported before NumPy (the BLAS thread policy is set at pycauset's import):
-# its own section, ahead of the third-party one.
+# pycauset in its own section, ahead of the third-party one (the house order; the import order
+# no longer matters for speed: compute/cpu/BlasSpin.cpp).
 section-order = ["future", "standard-library", "pycauset", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.lint.isort.sections]

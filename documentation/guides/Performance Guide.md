@@ -94,9 +94,11 @@ To time code fairly, see [[guides/howto/Time an Operation|Time an Operation]].
 
 ## Threads
 
-Import pycauset before numpy, or set `OPENBLAS_THREAD_TIMEOUT=18` in your shell. NumPy brings
-its own copy of the OpenBLAS library, and two copies whose idle threads keep spinning slow each
-other down; `import pycauset` sets that variable before NumPy reads it.
+Import pycauset and numpy in either order. NumPy brings its own copy of the OpenBLAS library,
+and by default its idle threads keep spinning for about 0.1 s after each call, which slows the
+PyCauset call next to them. `import pycauset` shortens that spin to about 0.1 ms for every
+OpenBLAS in the process, NumPy's too, whichever was imported first (Linux; on Windows the
+threads do not spin).
 
 By default PyCauset uses every core.
 [`pc.set_num_threads(n)`](../docs/functions/pycauset.set_num_threads.md) sets the number; more

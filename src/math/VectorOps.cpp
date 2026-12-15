@@ -51,7 +51,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         using M = typename DenseMatrixOf<T>::type;
         const auto& mapper = static_cast<const typename DenseVectorOf<T>::type&>(v).shared_mapper();
         std::unique_ptr<MatrixBase> out;
-        if constexpr (std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_bool) {
             // A bit-matrix row is padded to 64 bytes; vectors are too (DenseVector<bool>), but
             // check, so a short buffer is copied instead of over-read.
             const uint64_t row_bytes = (((n + 63) / 64) * 8 + 63) & ~63ULL;
@@ -136,7 +136,7 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
+        if constexpr (!rules::Rules<T>::is_bool) {
             using V = typename DenseVectorOf<T>::type;
             const auto* src = dynamic_cast<const V*>(&rp);
             if (!src) return;
@@ -284,7 +284,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         std::unique_ptr<W[]> heap(n > kStack ? new W[n] : nullptr);
         W* const buf = heap ? heap.get() : reinterpret_cast<W*>(stack);
         if (n) read_diagonal(a, offset, buf);
-        if constexpr (std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_bool) {
             // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
             uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();
             for (uint64_t j0 = 0; j0 < n; j0 += 64) {

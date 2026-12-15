@@ -292,7 +292,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
     R* y = out->data();
-    if constexpr (std::is_integral_v<R>) {
+    if constexpr (!rules::Rules<R>::is_float) {
         const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
             std::vector<int64_t> acc(ny);
@@ -837,7 +837,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             W* y = out->data();
             for (uint64_t i = 0; i < n; ++i) {
                 W xi = static_cast<W>(xp[i]);
-                if constexpr (is_std_complex_v<W>) if (cj) xi = std::conj(xi);
+                if (cj) xi = rules::Rules<W>::conj(xi);
                 y[i] = finish(dd[i] * xi);
             }
             out->set_scalar(1.0);
@@ -848,7 +848,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         read_rows(*as_row_matrix(v), 0, 1, xw.data());
         std::vector<W> x(n);
         for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
-        if constexpr (is_std_complex_v<W>) if (cj) for (auto& e : x) e = std::conj(e);
+        if (cj) for (auto& e : x) e = rules::Rules<W>::conj(e);
         W* y = out->data();
         const TriangularMatrixBase* tri = nullptr;
         bool diag = true;
@@ -910,12 +910,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
             // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
             // nested ones.)
-            auto cmul = [](auto a, auto b) {  // NumPy's plain product
-                using V = decltype(a);
-                if constexpr (is_std_complex_v<V>)
-                    return V(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
-                else return a * b;
-            };
+            auto cmul = [](auto a, auto b) { return scalar::multiply(a, b); };  // NumPy's plain product
             auto mconj = [&](auto v) {
                 using V = decltype(v);
                 if constexpr (is_std_complex_v<V>) return V(v.real(), cs * v.imag());

@@ -30,10 +30,8 @@ import platform
 import time
 import warnings
 
-import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must be set first)
+import pycauset as pc
 
-if pc._numpy_imported_first:
-    raise SystemExit("causal.py: NumPy was imported before pycauset; run it as a script")
 pc._native._set_derived_cache(False)  # time the computation, not a cached answer
 warnings.simplefilter("ignore")  # the documented dtype warnings (bit counting) would flood the table
 

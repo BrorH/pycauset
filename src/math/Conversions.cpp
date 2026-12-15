@@ -467,7 +467,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                     for (uint64_t i = 0; i < rows; ++i)
                         p[i * cols + i] = hermitian_diagonal(p[i * cols + i], f,
                                                              a.get_structure() == Structure::SKEW_HERMITIAN);
-            } else if constexpr (!std::is_same_v<T, bool>) {
+            } else if constexpr (!rules::Rules<T>::is_bool) {
                 if (!viewed) r = packed_dense_copy<T>(a);
             }
         });
@@ -502,7 +502,7 @@ static bool antisymmetric_stores_lowest(const MatrixBase& m) {
     bool found = false;
     visit_dtype(m.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && std::is_signed_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
             if (const auto* p = dynamic_cast<const SymmetricMatrix<T>*>(&m)) found = stores_lowest<T>(*p);
         }
     });
@@ -637,7 +637,7 @@ static std::unique_ptr<MatrixBase> diagonal_values_as(const MatrixBase& a, DataT
     bool copied = false;
     visit_dtype(in, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
+        if constexpr (!rules::Rules<T>::is_bool) {
             const auto* d = dynamic_cast<const DiagonalMatrix<T>*>(src);
             auto* r = dynamic_cast<DenseMatrix<T>*>(row.get());
             if (d && r) {
@@ -655,7 +655,7 @@ static std::unique_ptr<MatrixBase> diagonal_values_as(const MatrixBase& a, DataT
     bool stored = false;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
+        if constexpr (!rules::Rules<T>::is_bool) {
             const auto* r = dynamic_cast<const DenseMatrix<T>*>(cast.get());
             auto* d = dynamic_cast<DiagonalMatrix<T>*>(out.get());
             if (d && r) {
@@ -881,7 +881,7 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
         std::optional<bool> r;
         visit_dtype(dt, [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
+            if constexpr (rules::Rules<T>::is_int)
                 if (const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a))
                     r = tiled_structure<T>(d->data(), n, s == Structure::ANTISYMMETRIC);
         });
@@ -1065,7 +1065,7 @@ namespace {
 // triangle of its first n rows.
 template <typename T>
 void require_negatable_upper(const T* p, uint64_t n, uint64_t cols) {
-    if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+    if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
         constexpr T lowest = std::numeric_limits<T>::min();
         std::atomic<bool> found{false};
         ParallelFor(0, n, [&](size_t i) {
@@ -1158,7 +1158,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                                              S == Structure::SKEW_HERMITIAN;
                 if constexpr (S == Structure::DIAGONAL) {
                     for (uint64_t i = 0; i < n; ++i) dst.set_diagonal(i, E(src.get(i, i)));
-                } else if constexpr (S == Structure::TRIANGULAR && std::is_same_v<T, bool>) {
+                } else if constexpr (S == Structure::TRIANGULAR && rules::Rules<T>::is_bool) {
                     // Bit rows: row i of the triangle holds columns first_col(i).. from bit 0.
                     const uint64_t* sw = srcd.data();
                     const uint64_t sstride = srcd.stride_bytes() / 8;
@@ -1177,7 +1177,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                             out_row[w] = v;
                         }
                     });
-                } else if constexpr (packed_rows && std::is_same_v<T, bool>) {
+                } else if constexpr (packed_rows && rules::Rules<T>::is_bool) {
                     // Bool symmetric storage is one byte per element: the dense bit rows unpacked.
                     const uint64_t* sw = srcd.data();
                     const uint64_t sstride = srcd.stride_bytes() / 8;
@@ -1190,7 +1190,7 @@ std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_d
                     if constexpr (S != Structure::TRIANGULAR) {
                         for (uint64_t i = 0; i < n; ++i) dst.set(i, i, src.get(i, i));  // the diagonal checks
                     }
-                } else if constexpr (packed_rows && !std::is_same_v<T, bool>) {
+                } else if constexpr (packed_rows && !rules::Rules<T>::is_bool) {
                     const T* sp = srcd.data();
                     if constexpr (S == Structure::ANTISYMMETRIC) require_negatable_upper(sp, n, cols);
                     char* base = reinterpret_cast<char*>(dst.data());

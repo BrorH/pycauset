@@ -6,6 +6,7 @@
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
 #include <complex>
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 
 #include <algorithm>
@@ -141,8 +142,7 @@ void transpose_conj_into(const T* src, T* dst, size_t n) {
             const size_t j1 = std::min(n, j0 + B);
             for (size_t i = i0; i < i1; ++i)
                 for (size_t j = j0; j < j1; ++j) {
-                    if constexpr (is_complex_v<T>) dst[i * n + j] = std::conj(src[j * n + i]);
-                    else dst[i * n + j] = src[j * n + i];
+                    dst[i * n + j] = rules::Rules<T>::conj(src[j * n + i]);
                 }
         }
     });

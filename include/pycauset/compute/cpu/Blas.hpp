@@ -13,6 +13,9 @@
 
 #include <complex>
 #include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace pycauset {
 
@@ -130,5 +133,12 @@ inline double dot_double(blas_int n, const float* x, blas_int incx, const float*
 
 // Installs the fork and exit handlers of BlasGuard.cpp (once, when the extension loads).
 void install_blas_guard();
+
+// Every OpenBLAS already loaded in the process (NumPy's, when NumPy was imported first) gets
+// the spin timeout OPENBLAS_THREAD_TIMEOUT names, as if it had loaded after it (BlasSpin.cpp).
+// Called once, when the extension loads.
+void limit_blas_spin();
+// The OpenBLAS libraries it found: path and spin timeout in cycles (0: not found), for _blas_info.
+std::vector<std::pair<std::string, unsigned>> blas_spin();
 
 }  // namespace pycauset

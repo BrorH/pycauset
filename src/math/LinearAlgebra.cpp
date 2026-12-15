@@ -1,5 +1,6 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
 #include "LinearAlgebraShared.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 
@@ -128,25 +129,12 @@ bool mm_has_diagonal(const MatrixBase& m) {
 }
 }  // namespace
 
-// A product value as the element type E of a diagonal result (every offered dtype).
-template <typename E>
-static E diag_elem(std::complex<double> z) {
-    if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>> ||
-                  std::is_same_v<E, complex_half>) {
-        return E(z);
-    } else if constexpr (std::is_same_v<E, float16_t>) {
-        return float16_t(z.real());
-    } else if constexpr (std::is_same_v<E, bool>) {
-        return z.real() != 0.0;
-    } else {
-        return static_cast<E>(z.real());
-    }
-}
-
+// A product value as the element type E of a diagonal result (every offered dtype): the rulebook's
+// cast of a complex128 (Rules<E>::from_complex); an exact integer value as it is.
 template <typename E>
 static E diag_elem_from_int(int128 v) {
-    if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) return static_cast<E>(v);
-    else return diag_elem<E>(std::complex<double>(static_cast<double>(v), 0.0));
+    if constexpr (rules::Rules<E>::is_int) return static_cast<E>(v);
+    else return rules::Rules<E>::from_complex(std::complex<double>(static_cast<double>(v), 0.0));
 }
 
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas);
@@ -167,7 +155,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     const uint64_t blocks = (n + block - 1) / block;
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             T* o = static_cast<DenseMatrix<T>&>(*out).data();
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
@@ -843,7 +831,7 @@ static bool diag_dense_fill(const W* x, uint64_t xc, const W* d, bool left, uint
                 if (wide || v < lo || v > hi) return false;
                 z[j] = diag_elem_from_int<E>(v);
             } else {
-                z[j] = diag_elem<E>(std::complex<double>(diag_round_to<W>(f * diag_round_to<W>(xr[j], c), c)));
+                z[j] = rules::Rules<E>::from_complex(std::complex<double>(diag_round_to<W>(f * diag_round_to<W>(xr[j], c), c)));
             }
         }
     }
@@ -1121,14 +1109,14 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             read_diagonal(a, x.data());
             read_diagonal(b, y.data());
             debug_trace::set_last("cpu.matmul.diagonal");
-            write([&]<typename E>(uint64_t i) { return diag_elem<E>(x[i] * y[i]); });
+            write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(x[i] * y[i]); });
             return res;
         } else {
             std::vector<double> x(m), y(m);
             read_diagonal(a, x.data());
             read_diagonal(b, y.data());
             debug_trace::set_last("cpu.matmul.diagonal");
-            write([&]<typename E>(uint64_t i) { return diag_elem<E>(std::complex<double>(x[i] * y[i], 0.0)); });
+            write([&]<typename E>(uint64_t i) { return rules::Rules<E>::from_complex(std::complex<double>(x[i] * y[i], 0.0)); });
             return res;
         }
     }
@@ -1184,7 +1172,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                                             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                                         typed.set(i, j, diag_elem_from_int<E>(v));
                                     } else {
-                                        typed.set(i, j, diag_elem<E>(std::complex<double>(f * t)));
+                                        typed.set(i, j, rules::Rules<E>::from_complex(std::complex<double>(f * t)));
                                     }
                                 }
                         }

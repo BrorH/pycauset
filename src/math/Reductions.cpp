@@ -247,12 +247,12 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         }
         out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (!std::is_integral_v<T>) {
+            if constexpr (rules::Rules<T>::is_float) {
                 throw std::logic_error("trace: integer path on a non-integer matrix");
             } else {
                 int128 acc = 0;
                 for (uint64_t i = 0; i < n; ++i) {
-                    if constexpr (std::is_same_v<T, bool>) acc += typed.get(i, i) ? 1 : 0;
+                    if constexpr (rules::Rules<T>::is_bool) acc += typed.get(i, i) ? 1 : 0;
                     else acc = checked_add(acc, scalar::wrap_scale<T>(typed.get(i, i), k));
                 }
                 return acc;
@@ -527,14 +527,14 @@ int128 int_span_sum(const T* __restrict p, uint64_t len) {
         for (; q + 32 <= len; q += 32) {
             __m128i v0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + q));
             __m128i v1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + q + 16));
-            if constexpr (std::is_signed_v<T>) v0 = _mm_xor_si128(v0, flip), v1 = _mm_xor_si128(v1, flip);
+            if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) v0 = _mm_xor_si128(v0, flip), v1 = _mm_xor_si128(v1, flip);
             a0 = _mm_add_epi64(a0, _mm_sad_epu8(v0, zero));
             a1 = _mm_add_epi64(a1, _mm_sad_epu8(v1, zero));
         }
         alignas(16) uint64_t lane[2];
         _mm_store_si128(reinterpret_cast<__m128i*>(lane), _mm_add_epi64(a0, a1));
         total = static_cast<int128>(lane[0]) + lane[1];
-        if constexpr (std::is_signed_v<T>) total -= static_cast<int128>(128) * q;
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) total -= static_cast<int128>(128) * q;
 #endif
         for (; q < len; ++q) total += p[q];
     } else if constexpr (sizeof(T) == 2) {
@@ -979,11 +979,11 @@ Extremes extremes_compute(const MatrixBase& m) {
         visit_matrix(m, [&](const auto& t) {
             using T = std::decay_t<decltype(t.get(0, 0))>;
             const T raw = t.get(0, 0);
-            if constexpr (std::is_same_v<T, bool>) {
+            if constexpr (rules::Rules<T>::is_bool) {
                 x.kind = ReductionValue::Kind::Int;
                 x.i = raw ? 1 : 0;
                 return;
-            } else if constexpr (std::is_integral_v<T>) {
+            } else if constexpr (!rules::Rules<T>::is_float) {
                 if (scalar::is_exact_int_factor(f)) {
                     x.kind = ReductionValue::Kind::Int;
                     x.i = static_cast<int128>(scalar::wrap_scale(raw, static_cast<int64_t>(f.real())));

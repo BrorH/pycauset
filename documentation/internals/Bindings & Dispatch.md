@@ -9,7 +9,7 @@ kernel) is [[internals/Compute Architecture]].
   `_internal/api/`): the public names. Thin: argument checks, then the engine.
 - **`pycauset._pycauset`**: the pybind11 module. `src/bindings.cpp` is the
   `PYBIND11_MODULE` entry (it also installs the exception translator, the Ctrl-C poll and the
-  progress printer, and binds `_Operation` and `_set_progress`); the bindings live in
+  progress printer, and binds `_operation_enter` / `_operation_exit` and `_set_progress`); the bindings live in
   `src/bindings/`, one file per subsystem:
 
 | File | Binds |

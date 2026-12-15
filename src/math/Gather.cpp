@@ -8,6 +8,7 @@
 // large one; a scatter keeps it: Gather.hpp). Loops are scheduled by ParallelBlocks (on the
 // calling thread below 2^17 elements).
 #include "pycauset/math/Gather.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -80,17 +81,15 @@ using wide_t = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
                                   std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
 template <typename T, typename W>
 inline T narrow(const W& v) {
-    if constexpr (std::is_same_v<T, bool>) return v != W(0);
-    else if constexpr (std::is_same_v<T, float16_t>) return float16_t(v);
-    else if constexpr (std::is_same_v<T, complex_half>) return complex_half(v);
-    else return static_cast<T>(v);
+    if constexpr (rules::Rules<T>::is_bool) return v != W(0);
+    else return static_cast<T>(v);  // (half precision: rounded once, by its converting constructor)
 }
 
 // The integer factor a vector of a dense matrix's stored values folds in (the vector readers take
 // no integer factor), 1 when it keeps the factor as its view instead.
 template <typename T>
 int64_t folded_int_factor(const MatrixBase& a) {
-    if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+    if constexpr (rules::Rules<T>::is_int) {
         const std::complex<double> f = a.get_scalar();
         if (f != std::complex<double>(1.0, 0.0) && scalar::is_exact_int_factor(f)) return static_cast<int64_t>(f.real());
     }
@@ -223,7 +222,7 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
     const bool t = a.is_transposed();
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseVector<bool>>(count, std::string());  // zeroed
         out->set_scalar(a.get_scalar());  // kept as the vector's view, as every dense dtype's
         out->set_conjugated(a.is_conjugated());
@@ -444,7 +443,7 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_
 template <typename T>
 std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Positions cols) {
     const uint64_t nr = rows.size(), nc = cols.size();
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
         if (nr && nc) rows_into_bits(a, rows, cols, out->data(), out->stride_bytes() / 8);
         return out;
@@ -462,7 +461,7 @@ std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Pos
 template <typename T>
 std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Positions cols) {
     const uint64_t n = rows.size() * cols.size();
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseVector<bool>>(n, std::string());  // zeroed
         if (n) rows_into_bits(a, rows, cols, out->data(), 0);
         return out;
@@ -575,7 +574,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     d->ensure_unique();  // the write gate, once (copy on write: a view sharing the storage keeps its values)
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (rules::Rules<T>::is_bool) {
         // One thread: a transposed target's rows share words, and so do a row's columns.
         uint64_t* w = d->data();
         const uint64_t ss = d->stride_bytes() / 8;
@@ -747,7 +746,7 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
         const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
         if (!d) return;
         debug_trace::set_last("gather_dense");
-        if constexpr (std::is_same_v<T, bool>) out = grid_bits(*d, rows, cols, run);
+        if constexpr (rules::Rules<T>::is_bool) out = grid_bits(*d, rows, cols, run);
         else out = grid_dense<T>(*d, rows, cols, run);
     });
     return out;
@@ -784,7 +783,7 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
         const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
         if (!d) return;
         debug_trace::set_last("gather_dense_line");
-        if constexpr (std::is_same_v<T, bool>) out = line_bits(*d, row_fixed, fixed, start, step, count, run);
+        if constexpr (rules::Rules<T>::is_bool) out = line_bits(*d, row_fixed, fixed, start, step, count, run);
         else out = line_dense<T>(*d, row_fixed, fixed, start, step, count, run);
     });
     return out;

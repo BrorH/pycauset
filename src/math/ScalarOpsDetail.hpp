@@ -65,7 +65,7 @@ PYCAUSET_SCALAR_INLINE R apply(ScalarOpKind op, R x, R s) {
 // A bool or real value as R (the closure views' cell values).
 template <typename R, typename In>
 R convert_in(In v) {
-    if constexpr (std::is_same_v<In, bool>) {
+    if constexpr (rules::Rules<In>::is_bool) {
         return static_cast<R>(v ? 1 : 0);
     } else if constexpr (std::is_arithmetic_v<R>) {
         return static_cast<R>(v);

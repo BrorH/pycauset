@@ -1,5 +1,6 @@
 #pragma once
 #include <limits>
+#include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
 #include <complex>
@@ -257,7 +258,7 @@ public:
         auto value = [&](uint64_t i, uint64_t j) -> T {
             const T raw = source.get(i, j);
             if (plain) return raw;
-            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) return scalar::wrap_scale(raw, static_cast<int64_t>(s.real()));
+            if constexpr (rules::Rules<T>::is_int) return scalar::wrap_scale(raw, static_cast<int64_t>(s.real()));
             else if constexpr (kComplex) return static_cast<T>(view_value(raw, s, conj));
             else return static_cast<T>(view_value(raw, s, false).real());
         };
@@ -275,10 +276,10 @@ private:
     // commute with a negative factor: -s * (0 - u) and 0 - (-s * u) differ at zeros, so a scaled
     // view and its materialized copy would read different zero signs; -v commutes.
     static T negate(T v) {
-        if constexpr (std::is_same_v<T, bool>) return v;  // never reached: bool is never antisymmetric
+        if constexpr (rules::Rules<T>::is_bool) return v;  // never reached: bool is never antisymmetric
         // A signed integer's minimum has no negation (stored only through casts that wrap):
         // -v is undefined for it; unsigned arithmetic wraps it to itself.
-        else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+        else if constexpr (rules::Rules<T>::kind == rules::Kind::Signed)
             return static_cast<T>(0u - static_cast<std::make_unsigned_t<T>>(v));
         else return static_cast<T>(-v);
     }
@@ -293,7 +294,7 @@ private:
     // An antisymmetric integer element must have a negative in its dtype: the most negative
     // value has none (-(-128) is not an int8), and the two triangles then disagreed by route.
     void check_mirror(T v) const {
-        if constexpr (std::is_integral_v<T> && std::is_signed_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
             if (kind_ == Structure::ANTISYMMETRIC && v == std::numeric_limits<T>::min()) {
                 throw std::overflow_error("antisymmetric matrix: the negative of this value does not fit the dtype");
             }

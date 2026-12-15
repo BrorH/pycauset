@@ -470,7 +470,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
             measured = false;
             const C xa[2] = {pa.mode == Mode::Bits ? pa.run.v0 : pa.value, pa.mode == Mode::Bits ? pa.run.v1 : pa.value};
             const C xb[2] = {pb.mode == Mode::Bits ? pb.run.v0 : pb.value, pb.mode == Mode::Bits ? pb.run.v1 : pb.value};
-            if constexpr (std::is_same_v<Out, bool>) {
+            if constexpr (rules::Rules<Out>::is_bool) {
                 if (sink) {
                     // A word of results from a word of each operand's bits (a constant: no bits):
                     // the four results as masks.
@@ -517,7 +517,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                 std::fill(out, out + len, narrow1<Out>(f(xa[0], xb[0])));
             }
         } else {
-            if constexpr (std::is_same_v<Out, bool>) {
+            if constexpr (rules::Rules<Out>::is_bool) {
                 if (sink) {
                     // Each operand as a constant, a scaled stored row or values.
                     const auto operand = [&](const Side<C>& S, const Piece<C>& p, Lazy<C>& buf, Lazy<C>& sp, const C* blk,
@@ -627,6 +627,37 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         return;
     }
 
+    if constexpr (rules::Rules<Out>::is_bool) {
+        // Two-valued operands (or a 1 x 1) stored in the result's own bit layout, f false on the
+        // pair of clear bits (so the rows' zero padding stays zero): one span of words, no rows.
+        // (Row by row, C & D of a 256 x 256 causal pair spent its time on 256 short rows: 24 us,
+        // NumPy 3.)
+        const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc;
+        const auto sa = A.bits ? A.r.bit_storage() : typename values::Reader<C>::BitStorage{};
+        const auto sb = B.bits ? B.r.bit_storage() : typename values::Reader<C>::BitStorage{};
+        const bool tri = st == Structure::TRIANGULAR;
+        uint64_t stride = 0;
+        if (st == Structure::DENSE) stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
+        const auto fits = [&](const auto& s) {
+            return s.words && s.triangle == tri && (tri ? s.has_diagonal == has_diagonal : s.stride == stride);
+        };
+        if ((tri || st == Structure::DENSE) && (ka || fits(sa)) && (kb || fits(sb)) && (!ka || !kb)) {
+            const C xa[2] = {ka ? A.k : sa.v0, ka ? A.k : sa.v1}, xb[2] = {kb ? B.k : sb.v0, kb ? B.k : sb.v1};
+            if (!f(xa[0], xb[0])) {
+                const uint64_t t01 = f(xa[0], xb[1]) ? ~uint64_t{0} : 0, t10 = f(xa[1], xb[0]) ? ~uint64_t{0} : 0,
+                               t11 = f(xa[1], xb[1]) ? ~uint64_t{0} : 0;
+                uint64_t* o = static_cast<uint64_t*>(out.require_mapper()->get_data());
+                const uint64_t total = tri ? out.require_mapper()->get_data_size() / 8 : rows * stride;
+                constexpr uint64_t kBlock = uint64_t{1} << 13;
+                ParallelFor(0, (total + kBlock - 1) / kBlock, [&](size_t t) {
+                    const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+                    whole_words(o + k0, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
+                });
+                return;
+            }
+        }
+    }
+
     const C* fa = A.row_bc || A.col_bc ? nullptr : A.r.contiguous();
     const C* fb = B.row_bc || B.col_bc ? nullptr : B.r.contiguous();
     const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc;  // 1 x 1: a constant
@@ -635,7 +666,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Out* o = nullptr;
-        if constexpr (!std::is_same_v<Out, bool>) o = map::out_row<Out>(out, 0);
+        if constexpr (!rules::Rules<Out>::is_bool) o = map::out_row<Out>(out, 0);
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
@@ -659,7 +690,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         tile = 1;
         spans = std::clamp<uint64_t>(n >> 14, 1, 64);
         if (bulk_a || bulk_b) spans = 1;
-        if constexpr (std::is_same_v<Out, bool>) spans = std::max<uint64_t>(1, std::min(spans, n / 64));
+        if constexpr (rules::Rules<Out>::is_bool) spans = std::max<uint64_t>(1, std::min(spans, n / 64));
     } else {
         // (A bool result: tiles of 32 rows where there are rows for them. Its rows are short, and
         // per-task costs dominated a diagonal's D != 1 at 4 rows a task.)
@@ -673,7 +704,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     }
     if (mirror) spans = 1;
     uint64_t span = (n + spans - 1) / spans;
-    if constexpr (std::is_same_v<Out, bool>) span = (span + 63) / 64 * 64;  // (tasks own whole words)
+    if constexpr (rules::Rules<Out>::is_bool) span = (span + 63) / 64 * 64;  // (tasks own whole words)
     spans = (n + span - 1) / span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
@@ -693,7 +724,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
                 // A bool symmetric result: bytes.
                 zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb);
-            } else if constexpr (std::is_same_v<Out, bool>) {
+            } else if constexpr (rules::Rules<Out>::is_bool) {
                 const BitSink sink{bit_row(out, i), c.j0};
                 // The row's last word and its padding (the storage is not zeroed; a triangle's rows
                 // are whole words, and it has no column spans: it is square).
@@ -712,14 +743,14 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             }
         }
     });
-    if constexpr (std::is_same_v<Out, bool>) {
+    if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
             auto& d = static_cast<DenseMatrix<bool>&>(out);
             mirror_upper_bits(d.data(), d.stride_bytes() / 8, n, [](size_t count, auto&& g) { ParallelFor(0, count, g); });
         }
     }
     bounds.record(out);
-    if constexpr (!std::is_same_v<Out, bool>) map::structural_diagonal<Out>(out, st);
+    if constexpr (!rules::Rules<Out>::is_bool) map::structural_diagonal<Out>(out, st);
 }
 
 // The storage types a result computed in C may have: C itself, half precision for single, and

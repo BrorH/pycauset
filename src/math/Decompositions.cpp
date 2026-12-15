@@ -2,6 +2,7 @@
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
 #include "pycauset/math/DerivedAlgebra.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"
@@ -505,9 +506,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<E, float> || std::is_same_v<E, double>) typed.set(i, j, static_cast<E>(z.real()));
-        else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>>)
-            typed.set(i, j, E(z));
+        if constexpr (rules::is_blas_v<E>) typed.set(i, j, rules::Rules<E>::from_complex(z));
         else throw std::logic_error("set_complex: the matrix is not in a LAPACK dtype");
     });
 }
@@ -1313,17 +1312,13 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
     const DataType dt = u->get_data_type();
     return visit_dtype(dt, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, std::complex<float>> ||
-                      std::is_same_v<T, std::complex<double>>) {
-            using R = std::conditional_t<std::is_same_v<T, float> || std::is_same_v<T, std::complex<float>>, float, double>;
+        if constexpr (rules::is_blas_v<T>) {
+            using R = typename rules::Rules<T>::Real;
             const R* sp = static_cast<const DenseVector<R>&>(*s).data();
             R smax = 0;
             for (uint64_t l = 0; l < k; ++l) smax = std::max(smax, sp[l]);
             const R cutoff = static_cast<R>(std::max(m, n)) * std::numeric_limits<R>::epsilon() * smax;
-            auto conj = [](T x) {
-                if constexpr (std::is_same_v<T, R>) return x;
-                else return std::conj(x);
-            };
+            auto conj = [](auto x) { return rules::Rules<decltype(x)>::conj(x); };
             // VS: n x k, VS[i][l] = conj(VT[l][i]) / s_l (0 for s_l <= cutoff). UH: k x m.
             const T* up = static_cast<const DenseMatrix<T>&>(*u).data();
             const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data();
