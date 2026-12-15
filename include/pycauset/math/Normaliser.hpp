@@ -30,4 +30,14 @@ private:
 //   - anything else as it is (the readers apply transposition, factors and conjugation).
 Operand rows_operand(const MatrixBase& m, bool keep_bit_views = false);
 
+// The orientation rule of every element-wise operation of two operands (+ - * /, comparisons,
+// bitwise): A^T op B^T = (A op B)^T. True when the entry should run on the transposes and
+// return the result transposed (an O(1) view): some operand is a transposed dense or triangular
+// matrix (read in storage order once flipped; a lower triangle becomes the upper one the
+// structure rules know) and no operand loses by the flip: an upper triangle (its structure) or
+// another untransposed matrix (read across its rows). Diagonals, identities and dense rows,
+// columns and 1 x 1 operands read the same either way. `absorbs`: the op's zero wins (multiply), so a lower
+// triangle keeps the result lower whatever the other operand is. No windows.
+bool runs_transposed(const MatrixBase& a, const MatrixBase& b, bool absorbs);
+
 }  // namespace pycauset

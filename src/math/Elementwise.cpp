@@ -114,70 +114,6 @@ static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const M
     return nullptr;
 }
 
-// Normaliser rule: A^T op B^T for dense A, B of one shape is (A op B)^T. The kernel then reads
-// both operands contiguously and the result is returned viewed transposed, as NumPy keeps
-// column order (strided reads made dense.T + dense.T 0.27x NumPy; complex32 too since its dense
-// class is the generic one: X.T + Y.T 19 -> ~3 ms at n = 1024). Bit storage is its
-// own class and goes the general way (bool + - * stay bits: the entry counts the words). For
-// `division`, transposed triangles and bits too: the quotient is dense (0 / 0 is nan in a
-// triangle's empty part; + - * keep a lower triangle through lower_pair) and of a float dtype;
-// A^T / B^T is read in the storage order of the column-stored triangles (row by row would be
-// several times slower) and from bits transposed in blocks.
-template <typename Op>
-static std::unique_ptr<MatrixBase> transposed_pair(const MatrixBase& a, const MatrixBase& b,
-                                                   const std::string& result_file, Op op, bool division = false) {
-    if (!result_file.empty()) return nullptr;
-    auto layout = [division](const MatrixBase& m) {
-        const Structure s = m.get_structure();
-        return s == Structure::DENSE || (division && s == Structure::TRIANGULAR);
-    };
-    if (!layout(a) || !layout(b)) return nullptr;
-    if (a.is_subview() || b.is_subview()) return nullptr;
-    // A transposed dense matrix against a broadcast row or column (any layout: a line's
-    // transpose reads the same storage): A^T op c = (A op c^T)^T, A read in its own order.
-    // (Reading A.T down its columns would be far slower.)
-    auto line = [](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && (m.rows() == 1 || m.cols() == 1);
-    };
-    auto big_t = [&](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && m.is_transposed() && m.rows() > 1 && m.cols() > 1;
-    };
-    const bool broadcast = (big_t(a) && line(b)) || (line(a) && big_t(b));
-    if (!broadcast) {
-        if (!a.is_transposed() || !b.is_transposed()) return nullptr;
-        if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
-    }
-    for (DataType dt : {a.get_data_type(), b.get_data_type()}) {
-        if (dt == DataType::BIT && !division) return nullptr;
-    }
-    const auto at = a.transpose();
-    const auto bt = b.transpose();
-    return op(*at, *bt)->transpose();
-}
-
-// Normaliser rule: an operand lower triangular (a transposed triangle: T.T, C.T * 2) and none
-// upper: A op B = (A^T op B^T)^T, so the structure rules (which know the upper triangle) keep
-// the lower one: lower + diagonal, lower + lower and lower * anything are lower triangular.
-// They came out dense. Division keeps no structure.
-template <typename Op>
-static std::unique_ptr<MatrixBase> lower_pair(const MatrixBase& a, const MatrixBase& b, bool multiply,
-                                              const std::string& result_file, Op op) {
-    if (!result_file.empty() || a.is_subview() || b.is_subview()) return nullptr;
-    if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return nullptr;
-    auto tri = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR; };
-    auto lower = [&](const MatrixBase& m) { return tri(m) && m.is_transposed(); };
-    auto upper = [&](const MatrixBase& m) { return tri(m) && !m.is_transposed(); };
-    auto diag = [](const MatrixBase& m) {
-        return m.get_structure() == Structure::DIAGONAL || m.get_structure() == Structure::IDENTITY;
-    };
-    if (!(lower(a) || lower(b)) || upper(a) || upper(b)) return nullptr;
-    // + and -: the other operand must have no upper part either (lower or diagonal).
-    if (!multiply && !((lower(a) || diag(a)) && (lower(b) || diag(b)))) return nullptr;
-    const auto at = a.transpose();
-    const auto bt = b.transpose();
-    return op(*at, *bt)->transpose();
-}
-
 // C + cI, C - cI, cI +- C for a strict causal C (LAZY.md L2, the diagonal shift; I - C is the
 // matrix whose inverse counts chains): a BitScaledMatrix over C's bits with a diagonal value,
 // when the result is int32 / float64 triangular. Its three stored values (bit set, bit clear,
@@ -322,7 +258,7 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
 // The exact 64-bit loop writes a dense result: the class the structure rules give for these
 // operands, packed from it (D * X with uint64 values past int64 is as structured as with smaller values: a
 // DiagonalMatrix; DiagonalMatrix.md, TriangularMatrix.md). A lower triangle by the rules on the
-// transposes (they know upper ones, as lower_pair); never an identity result.
+// transposes (they know upper ones; Normaliser.hpp runs_transposed); never an identity result.
 static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
                                                   std::unique_ptr<MatrixBase> r) {
     if (!r || r->get_structure() != Structure::DENSE || r->rows() != r->cols()) return r;
@@ -457,15 +393,10 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
 
-    if (auto r = transposed_pair(a, b, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
-            return elementwise_entry(op, x, y, "");
-        }, op == Ew::Div)) return r;
-    if (op != Ew::Div) {
-        if (auto r = lower_pair(a, b, op == Ew::Mul, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
-                return elementwise_entry(op, x, y, "");
-            })) return r;
+    if (result_file.empty() && runs_transposed(a, b, op == Ew::Mul))
+        return elementwise_entry(op, *a.transpose(), *b.transpose(), "")->transpose();
+    if (op != Ew::Div)
         if (auto r = identity_pair(a, b, bop, name, result_file)) return r;
-    }
     if (op == Ew::Add || op == Ew::Sub) {
         if (auto closure = try_bit_closure(a, b, op == Ew::Add ? +1 : -1, result_file)) return closure;
         if (op == Ew::Sub)

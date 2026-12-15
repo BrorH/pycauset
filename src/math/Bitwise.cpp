@@ -88,16 +88,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
         throw std::invalid_argument("bitwise ops: operands could not be broadcast together with shapes (" +
                                     std::to_string(a.rows()) + "," + std::to_string(a.cols()) + ") and (" +
                                     std::to_string(b.rows()) + "," + std::to_string(b.cols()) + ")");
-    const bool sb = b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1);
-    // Transposed operands (dense or triangular, no window) of one shape, or one against a 1 x 1
-    // operand: A^T op B^T = (A op B)^T, computed in their stored order and returned as the
-    // transposed view (O(1)), as + - * / and the comparisons do.
-    auto transposed = [](const MatrixBase& m) {
-        const Structure s = m.get_structure();
-        return m.is_transposed() && !m.is_subview() && (s == Structure::DENSE || s == Structure::TRIANGULAR);
-    };
-    if (transposed(a) && ((transposed(b) && a.rows() == b.rows() && a.cols() == b.cols()) || sb))
-        return bitwise(*a.transpose(), sb ? b : *b.transpose(), op)->transpose();
+    if (runs_transposed(a, b, false)) return bitwise(*a.transpose(), *b.transpose(), op)->transpose();  // Normaliser.hpp
 
     const bool bits = da == DataType::BIT && db == DataType::BIT;
     const DataType r = bits ? DataType::BIT : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
