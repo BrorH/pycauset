@@ -957,7 +957,7 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("a").none(false));
 
     // Internal (tests, benchmarks): the eigensolver's block product a @ x for an n x w float64
-    // array x (math/LinearAlgebra.cpp): exact=True, each column bit for bit a @ x[:, c]; False,
+    // array x (math/MatVec.cpp): exact=True, each column bit for bit a @ x[:, c]; False,
     // a lazy closure's values rounded to one digit first (the Krylov products).
     m.def(
         "_matrix_block_multiply",

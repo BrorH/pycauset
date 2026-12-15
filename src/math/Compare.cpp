@@ -169,7 +169,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand out in its read order: uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1):
     // a transposed dense matrix against a broadcast row or column (any layout):
     // A^T op c = (A op c^T)^T, A read in its own order (A.T < col of int8 at n = 1500 read A down
-    // its columns: 3.5 ms, NumPy 0.21). As the element-wise rule (LinearAlgebra.cpp transposed_pair).
+    // its columns: 3.5 ms, NumPy 0.21). As the element-wise rule (Elementwise.cpp transposed_pair).
     {
         auto line = [](const MatrixBase& m) {
             return m.get_structure() == Structure::DENSE && !m.is_subview() && (m.rows() == 1 || m.cols() == 1);

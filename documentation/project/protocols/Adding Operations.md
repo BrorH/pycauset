@@ -28,7 +28,7 @@ kernel(s) with a written contract     src/compute/cpu/ (CpuMatmul.cpp, ...), src
 
 Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
 (`src/compute/cpu/CpuMatmul.cpp`), review F-080: five rules and four kernel contracts replaced
-~25 front-end branches and 9 device fallbacks. `elementwise_entry` (`src/math/LinearAlgebra.cpp`)
+~25 front-end branches and 9 device fallbacks. `elementwise_entry` (`src/math/Elementwise.cpp`)
 and the zip family (`src/math/ZipFamily.hpp`): the entry decides the result's dtype and class,
 the family runs one loop per operator over two value readers; no kernel per class or dtype.
 
