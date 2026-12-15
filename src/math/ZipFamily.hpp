@@ -627,6 +627,37 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         return;
     }
 
+    if constexpr (rules::Rules<Out>::is_bool) {
+        // Two-valued operands (or a 1 x 1) stored in the result's own bit layout, f false on the
+        // pair of clear bits (so the rows' zero padding stays zero): one span of words, no rows.
+        // (Row by row, C & D of a 256 x 256 causal pair spent its time on 256 short rows: 24 us,
+        // NumPy 3.)
+        const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc;
+        const auto sa = A.bits ? A.r.bit_storage() : typename values::Reader<C>::BitStorage{};
+        const auto sb = B.bits ? B.r.bit_storage() : typename values::Reader<C>::BitStorage{};
+        const bool tri = st == Structure::TRIANGULAR;
+        uint64_t stride = 0;
+        if (st == Structure::DENSE) stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
+        const auto fits = [&](const auto& s) {
+            return s.words && s.triangle == tri && (tri ? s.has_diagonal == has_diagonal : s.stride == stride);
+        };
+        if ((tri || st == Structure::DENSE) && (ka || fits(sa)) && (kb || fits(sb)) && (!ka || !kb)) {
+            const C xa[2] = {ka ? A.k : sa.v0, ka ? A.k : sa.v1}, xb[2] = {kb ? B.k : sb.v0, kb ? B.k : sb.v1};
+            if (!f(xa[0], xb[0])) {
+                const uint64_t t01 = f(xa[0], xb[1]) ? ~uint64_t{0} : 0, t10 = f(xa[1], xb[0]) ? ~uint64_t{0} : 0,
+                               t11 = f(xa[1], xb[1]) ? ~uint64_t{0} : 0;
+                uint64_t* o = static_cast<uint64_t*>(out.require_mapper()->get_data());
+                const uint64_t total = tri ? out.require_mapper()->get_data_size() / 8 : rows * stride;
+                constexpr uint64_t kBlock = uint64_t{1} << 13;
+                ParallelFor(0, (total + kBlock - 1) / kBlock, [&](size_t t) {
+                    const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+                    whole_words(o + k0, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
+                });
+                return;
+            }
+        }
+    }
+
     const C* fa = A.row_bc || A.col_bc ? nullptr : A.r.contiguous();
     const C* fb = B.row_bc || B.col_bc ? nullptr : B.r.contiguous();
     const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc;  // 1 x 1: a constant
