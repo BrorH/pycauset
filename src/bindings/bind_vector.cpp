@@ -41,7 +41,7 @@ using namespace pycauset_bindings::numpy_import;
 namespace {
 
 // Inner product of two vectors (orientation ignored, no conjugation, like np.dot).
-// The engine's one dot (math/LinearAlgebra.cpp `dot`: matmul's rule), its 1 x 1 result read as
+// The engine's one dot (math/VectorProducts.cpp `dot`: matmul's rule), its 1 x 1 result read as
 // a Python scalar. It warns about dtype under-promotion as the matrix products do.
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
     maybe_warn_float_underpromotion("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());

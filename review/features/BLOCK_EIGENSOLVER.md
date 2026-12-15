@@ -28,7 +28,7 @@ runs' time by this much.
   **The antisymmetric Pauli-Jordan operator went to the general Arnoldi** (complex arithmetic
   in the projection, real parts of the values rounding noise, the order inside a +-i mu pair
   decided by that noise).
-- The products: `MatVecOperator` -> `matrix_vector_multiply` (math/LinearAlgebra.cpp, the
+- The products: `MatVecOperator` -> `matrix_vector_multiply` (math/MatVec.cpp, the
   matvec entry: every class) -> for a lazy closure k (C +- C^T) (`BitClosureMatrix`, structure
   SYMMETRIC / ANTISYMMETRIC) the device's closure branch: `bit_rows_pass<false, double, true,
   true>` from 32,768 columns (one pass over the bits gives C x and C^T x), `bit_gather` +
@@ -106,7 +106,7 @@ special cases for deflation. The price is the second n x m array.
 
 ### 4.3 The block product, per class
 
-`matrix_block_multiply(a, X, w, Y)` (math/LinearAlgebra.cpp, next to the matvec entry): Y = A X
+`matrix_block_multiply(a, X, w, Y)` (math/MatVec.cpp, next to the matvec entry): Y = A X
 for w float64 vectors, **column c bit for bit `matrix_vector_multiply(a, X[:, c])`** as float64.
 
 - **The one new kernel: the closure k (C +- C^T) over causal bits**, when its single products

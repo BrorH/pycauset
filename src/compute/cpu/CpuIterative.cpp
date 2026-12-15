@@ -69,7 +69,7 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
 
 namespace {
 
-// y = A x through the matvec entry (math/LinearAlgebra.cpp), so every structure, dtype and
+// y = A x through the matvec entry (math/MatVec.cpp), so every structure, dtype and
 // storage (RAM or disk-backed) works here. Spectra drives it.
 class MatVecOperator {
 public:

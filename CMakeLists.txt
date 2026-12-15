@@ -246,6 +246,9 @@ set(PYCAUSET_SOURCES
     src/math/ValuesReal.cpp
     src/math/ValuesComplex.cpp
     src/math/LinearAlgebra.cpp
+    src/math/Elementwise.cpp
+    src/math/VectorProducts.cpp
+    src/math/MatVec.cpp
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp

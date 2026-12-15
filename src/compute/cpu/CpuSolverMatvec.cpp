@@ -321,7 +321,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // below 2^30, a real vector, a DenseVector<double> result: a gather and a scatter over the
 // bits, nothing materialized. (2) A bit matrix with a real vector (bit_matvec). (3) A
 // structured float64 / complex128 product (below). Every other matrix-vector product is matmul
-// (the matvec entry, math/LinearAlgebra.cpp).
+// (the matvec entry, math/MatVec.cpp).
 namespace {
 // One ?gemv for a dense float / complex matrix view (CpuSolver::dense_gemv). The storage S is
 // row-major base_rows x base_cols; the logical matrix is factor * op(S) with op one of S, S^T,

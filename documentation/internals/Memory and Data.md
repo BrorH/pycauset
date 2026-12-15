@@ -50,7 +50,7 @@ siblings share one) and the view metadata.
 ### The temporary-storage bound
 
 `core/TempBudget.hpp`: an operation that returns a small result opens a `TempBudget` scope (the
-matrix-vector entries of math/LinearAlgebra.cpp: twice its operands' storage and its result
+matrix-vector entries of math/MatVec.cpp: twice its operands' storage and its result
 plus 64 MB, or a share of the free memory, 0.5 by default, whichever is larger). Every storage
 created on that thread under the scope (`PersistentObject` construction, RAM or file) is charged;
 past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope

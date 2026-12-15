@@ -173,7 +173,8 @@ reader, the declarations and the map family before any existing operation moves.
    narrow unsigned ones too). The closure, cast-view, packed, dense and bit special paths of
    Reductions.cpp deleted. Axis sums, vectors, prod and the norms remain.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
-   mathA-2); rewrite Adding Operations.md around declarations.
+   mathA-2; done: Elementwise.cpp, VectorProducts.cpp, MatVec.cpp, LinearAlgebra.cpp for the
+   matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations.
 7. Then the §1b family (`//`, `%`, `<<`, `>>`, `clip`, `round`, `cumsum`, `argmax`, `pc.where`
    with out-of-core index results), each a declaration on a family that exists.
 
