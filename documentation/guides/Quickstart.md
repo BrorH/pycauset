@@ -191,7 +191,7 @@ os.chdir(tempfile.mkdtemp())
 ```pycon
 >>> pc.save(c, "diamond.pycauset")
 >>> pc.load("diamond.pycauset")
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Opening a file does not read it: values are read as they are used, so a file far larger than
