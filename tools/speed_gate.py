@@ -76,6 +76,18 @@ CASES.update({
     "bits 2.5*C[idx]": (f"({BITS}, {IDX})", "(2.5 * o[0])[o[1]]"),
 })
 
+# Linear algebra (the BLAS / LAPACK calls) at n = 128, every BLAS type.
+SQ = "pc.matrix((lambda a: a @ a.conj().T + 128 * np.eye(128))(rng.random((128, 128)) + {im}).astype('{dt}'))"
+for dt, im in (("float32", "0"), ("float64", "0"), ("complex64", "1j * rng.random((128, 128))"),
+               ("complex128", "1j * rng.random((128, 128))")):
+    m = SQ.format(dt=dt, im=im)
+    CASES[f"{dt} A@B"] = (f"({m}, {m})", "o[0] @ o[1]")
+    for op in ("solve", "lstsq"):
+        CASES[f"{dt} {op}"] = (f"({m}, {m})", f"pc.{op}(o[0], o[1])")
+    for op in ("inv", "det", "eigh", "eigvals", "svd", "qr", "cholesky"):
+        CASES[f"{dt} {op}"] = (f"({m},)", f"pc.{op}(o[0])")
+    CASES[f"{dt} triu inv"] = (f"(pc.matrix(np.triu({m}.__array__())),)", "pc.inv(o[0])")
+
 OBJECTS = re.compile(r"_pycauset|libm\.so|openblas|libgomp|libstdc\+\+")
 
 SCRIPT = """

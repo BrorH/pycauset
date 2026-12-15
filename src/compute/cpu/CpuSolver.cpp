@@ -71,12 +71,10 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
         constexpr uint64_t kBlock = 8192;
         const uint64_t blocks = (n + kBlock - 1) / kBlock;
         std::vector<double> part(blocks, 0.0);
-        using E = std::remove_cv_t<std::remove_pointer_t<decltype(x)>>;
         ParallelFor(0, blocks, [&](size_t blk) {
             const uint64_t lo = static_cast<uint64_t>(blk) * kBlock, hi = std::min(n, lo + kBlock);
             const int len = static_cast<int>(hi - lo);
-            if constexpr (std::is_same_v<E, double>) part[blk] = cblas_ddot(len, x + lo, 1, y + lo, 1);
-            else part[blk] = cblas_dsdot(len, x + lo, 1, y + lo, 1);
+            part[blk] = blas::dot_double(len, x + lo, 1, y + lo, 1);
         });
         double sum = 0.0;
         for (double q : part) sum += q;
@@ -212,10 +210,7 @@ lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_
     // One LAPACK call: a blocking step of the operation (svd, svdvals, pinv, matrix_rank, norm 2).
     const double work = double(m) * n * std::min(m, n) * (is_std_complex_v<T> ? 4.0 : 1.0);
     return cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
-        if constexpr (std::is_same_v<T, double>) return LAPACKE_dgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-        else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-        else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-        else return LAPACKE_cgesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+        return blas::gesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
     });
 }
 
@@ -284,25 +279,13 @@ lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
 // f (leading dimension ldf).
 template <typename T>
 void trsm_call(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int m, int k, const T* f, int ldf, T* b, int ldb) {
-    if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, 1.0, f, ldf, b, ldb);
-    else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, 1.0f, f, ldf, b, ldb);
-    else {
-        const T one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, &one, f, ldf, b, ldb);
-        else cblas_ctrsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, &one, f, ldf, b, ldb);
-    }
+    blas::trsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, T(1), f, ldf, b, ldb);
 }
 
 // C := C - A op(B) (C m x n, A m x k, op(B) k x n; column-major).
 template <typename T>
 void gemm_subtract(CBLAS_TRANSPOSE tb, int m, int n, int k, const T* a, int lda, const T* b, int ldb, T* c, int ldc) {
-    if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, -1.0, a, lda, b, ldb, 1.0, c, ldc);
-    else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, -1.0f, a, lda, b, ldb, 1.0f, c, ldc);
-    else {
-        const T minus(-1), one(1);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, &minus, a, lda, b, ldb, &one, c, ldc);
-        else cblas_cgemm(CblasColMajor, CblasNoTrans, tb, m, n, k, &minus, a, lda, b, ldb, &one, c, ldc);
-    }
+    blas::gemm(CblasColMajor, CblasNoTrans, tb, m, n, k, T(-1), a, lda, b, ldb, T(1), c, ldc);
 }
 
 // B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n), with
@@ -419,10 +402,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     const auto LDB = static_cast<lapack_int>(ldb);
     const double lwork = double(M) * N * std::min(M, N) * (is_std_complex_v<T> ? 4.0 : 1.0);
     info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
-        if constexpr (std::is_same_v<T, double>) return LAPACKE_dgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-        else if constexpr (std::is_same_v<T, float>) return LAPACKE_sgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-        else if constexpr (std::is_same_v<T, std::complex<double>>) return LAPACKE_zgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
-        else return LAPACKE_cgelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+        return blas::gelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
     });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
     if (info < 0) throw std::runtime_error("lstsq: illegal argument to gelsd");
@@ -489,28 +469,13 @@ static void plus_zero_upper(R* p, uint64_t n, uint64_t parts) {
 // ?trtri of the upper triangle of the row-major n x n block at `a` (leading dimension ld).
 template <typename T>
 lapack_int trtri_call(lapack_int n, T* a, lapack_int ld) {
-    if constexpr (std::is_same_v<T, double>) return LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
-    else if constexpr (std::is_same_v<T, float>) return LAPACKE_strtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
-    else if constexpr (std::is_same_v<T, std::complex<double>>)
-        return LAPACKE_ztrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, reinterpret_cast<lapack_complex_double*>(a), ld);
-    else return LAPACKE_ctrtri(LAPACK_ROW_MAJOR, 'U', 'N', n, reinterpret_cast<lapack_complex_float*>(a), ld);
+    return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
 }
 
 // B := alpha op(T) B (left) or alpha B op(T) (right) for the upper triangle T, row-major ?trmm.
 template <typename T>
 void trmm_call(bool left, lapack_int m, lapack_int n, double alpha, const T* t, lapack_int ldt, T* b, lapack_int ldb) {
-    const auto side = left ? CblasLeft : CblasRight;
-    if constexpr (std::is_same_v<T, double>)
-        cblas_dtrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, alpha, t, ldt, b, ldb);
-    else if constexpr (std::is_same_v<T, float>)
-        cblas_strmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, static_cast<float>(alpha), t, ldt, b, ldb);
-    else {
-        const T al(static_cast<typename T::value_type>(alpha));
-        if constexpr (std::is_same_v<T, std::complex<double>>)
-            cblas_ztrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, &al, t, ldt, b, ldb);
-        else
-            cblas_ctrmm(CblasRowMajor, side, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, &al, t, ldt, b, ldb);
-    }
+    blas::trmm(CblasRowMajor, left ? CblasLeft : CblasRight, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, T(alpha), t, ldt, b, ldb);
 }
 
 // The upper triangle's inverse in place, by blocks: inv [[A, B], [0, D]] is
