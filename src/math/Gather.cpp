@@ -120,8 +120,11 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
     const uint64_t* cp = cols.data();
     if (!a.is_transposed()) {
         const bool contiguous = is_run(cols);
+        // A contiguous row is one memcpy: its work is its 8-byte words (int8 A[idx] of 64 rows of
+        // 2,048 went to the pool as 2^17 elements: 90 us, NumPy's single-threaded copy 22).
+        const uint64_t work = contiguous ? (nc * sizeof(T) + 7) / 8 : nc;
         run_loop(run, nr * nc, [&] {
-            ParallelBlocks(nr, nc, [&](size_t r0, size_t r1) {
+            ParallelBlocks(nr, work, [&](size_t r0, size_t r1) {
                 for (size_t r = r0; r < r1; ++r) {
                     const T* __restrict s = base + rp[r] * bc;
                     T* __restrict d = dst + r * nc;
