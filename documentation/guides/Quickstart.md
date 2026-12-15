@@ -62,7 +62,7 @@ CausalSet(n=1000, points in MinkowskiDiamond(4), seed=1)
 ...                [0, 0, 0]])
 ```
 
-Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
+The sprinkled set's causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
 
 ```pycon
 >>> C = c.C
