@@ -7,7 +7,10 @@ difference divided by `reps` is the operation's cost. Two builds are compared ca
 
     python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH [--cases substr,...] [--jobs 4]
 
-Fails (exit 1) when a case costs more than 2% more instructions in the new build. Threaded and
+Fails (exit 1) when a case costs more than 2% more instructions in the new build. A case over the
+limit is measured again, alone, and each build keeps its lower count: the engine's idle threads
+spin-wait for a while before they sleep, and how long depends on the machine's load (a loaded
+machine moved a few cases by 3-10%; alone they agree to 0.01%). Threaded and
 memory-bound behaviour (page faults, bandwidth) is not visible here: time those cases with
 interleaved runs and list what is waved through as noise on the re-check list.
 """
@@ -114,6 +117,9 @@ def main() -> int:
     with ThreadPoolExecutor(args.jobs) as pool:
         base = dict(zip(names, pool.map(lambda c: per_call(args.base, c), names)))
         new = dict(zip(names, pool.map(lambda c: per_call(args.new, c), names)))
+    for c in [c for c in names if new[c] > args.limit * base[c]]:
+        base[c] = min(base[c], per_call(args.base, c))
+        new[c] = min(new[c], per_call(args.new, c))
     bad = []
     print("| case | base | new | new / base |\n|---|---|---|---|")
     for c in names:

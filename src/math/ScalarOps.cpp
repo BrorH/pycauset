@@ -431,8 +431,7 @@ std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKi
     }
     const bool ua = a.get_data_type() == DataType::UINT64;
     std::vector<int64_t> x(rows * cols);
-    std::unique_ptr<MatrixBase> h;
-    if (!x.empty() && !read_rows(a, 0, rows, x.data())) { h = write_out(a); read_rows(*h, 0, rows, x.data()); }
+    if (!x.empty()) read_rows(a, 0, rows, x.data());
     auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
     const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
     const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())

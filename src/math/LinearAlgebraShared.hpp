@@ -222,7 +222,7 @@ inline std::optional<IntPlan> int_plan(const VectorBase& a, const VectorBase& b,
 // The int64 buffer of a vector's values (uint64 values mod 2^64) and whether they are uint64.
 inline std::vector<int64_t> int_values(const VectorBase& v) {
     std::vector<int64_t> x(v.size());
-    if (!x.empty() && !read_rows(*as_row_matrix(v), 0, 1, x.data())) throw std::logic_error("int_values: unreadable vector");
+    if (!x.empty()) read_rows(*as_row_matrix(v), 0, 1, x.data());
     return x;
 }
 
@@ -259,7 +259,7 @@ inline bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, s
     if (rows == 0 || cols == 0) return true;
     if (rule.kind == StructuralRule::OffDiagonal) {
         std::vector<double> d(std::min(rows, cols));
-        if (!read_diagonal(x, d.data())) return false;
+        read_diagonal(x, d.data());
         for (uint64_t i = 0; i < d.size(); ++i)
             if (!std::isfinite(d[i])) out.push_back({i, i, d[i]});
         return true;
@@ -268,7 +268,7 @@ inline bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, s
     std::vector<double> buf(std::min(block, rows) * cols);
     for (uint64_t i0 = 0; i0 < rows; i0 += block) {
         const uint64_t i1 = std::min(rows, i0 + block);
-        if (!read_rows(x, i0, i1, buf.data())) return false;
+        read_rows(x, i0, i1, buf.data());
         for (uint64_t i = i0; i < i1; ++i) {
             const double* p = buf.data() + (i - i0) * cols;
             for (uint64_t j = 0; j < cols; ++j)

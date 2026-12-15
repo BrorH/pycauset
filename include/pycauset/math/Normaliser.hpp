@@ -27,8 +27,6 @@ private:
 //   - a view over causal bits not materialized (k * C, C +- C^T, ...): its packed class, one
 //     parallel pass (read through the view, element-wise ops cost more than the packing), unless
 //     `keep_bit_views` (a kernel reads the bits themselves, e.g. two closures);
-//   - an operand no row reader reads (a window of a structured or bit class): written out to
-//     dense storage of its dtype (logical values, typed);
 //   - anything else as it is (the readers apply transposition, factors and conjugation).
 Operand rows_operand(const MatrixBase& m, bool keep_bit_views = false);
 

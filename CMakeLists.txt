@@ -257,7 +257,6 @@ set(PYCAUSET_SOURCES
     src/math/Conversions.cpp
     src/math/Gather.cpp
     src/math/Normaliser.cpp
-    src/math/ViewRead.cpp
     src/math/ViewReadInt64.cpp
     src/math/ViewReadFloat64.cpp
     src/math/ViewReadComplex128.cpp
