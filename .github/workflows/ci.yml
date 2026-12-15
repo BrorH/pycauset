@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   lint:
-    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset before
-    # NumPy, pyupgrade UP): the codebase is clean for all of it.
+    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
+    # its own section, pyupgrade UP): the codebase is clean for all of it.
     name: ruff
     runs-on: ubuntu-latest
     steps:

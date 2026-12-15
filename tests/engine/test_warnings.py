@@ -77,17 +77,23 @@ def test_integer_matmul_overflow_raises():
         pc.matrix(np.full((2, 2), 2**40, np.int64)) @ pc.matrix(np.full((2, 2), 2**40, np.int64))
 
 
-def test_numpy_imported_first_imports_under_warnings_as_errors():
-    """Review 3.8 C-13: the import-time warning broke `-W error` for the usual import order; the
-    case is recorded in `pycauset._numpy_imported_first` instead (Performance Guide)."""
-    code = "import numpy; import pycauset; print(pycauset._numpy_imported_first)"
+@pytest.mark.parametrize("first", ["numpy", "pycauset"])
+def test_numpy_imported_first_imports_under_warnings_as_errors_and_spins_as_briefly(first):
+    """Review 3.8 C-13: an import-time warning for NumPy imported first broke `-W error`. R2 1e:
+    NumPy's OpenBLAS, loaded first, read no OPENBLAS_THREAD_TIMEOUT and its threads spun ~0.1 s
+    after each NumPy call, slowing PyCauset's calls next to them 1.5-4x. When the engine loads,
+    every OpenBLAS in the process gets the timeout pycauset sets (2^18 cycles), in either order
+    (compute/cpu/BlasSpin.cpp; Linux: the Windows server does not spin)."""
+    other = "pycauset" if first == "numpy" else "numpy"
+    code = f"import {first}; import {other}; print(sorted(pycauset._native._blas_info()['spin'].values()))"
     env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_THREAD_TIMEOUT"}
     env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(pc.__file__)))
     r = subprocess.run(
         [sys.executable, "-W", "error", "-c", code], capture_output=True, text=True, env=env, timeout=120
     )
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "True"
+    if sys.platform.startswith("linux"):
+        assert r.stdout.strip() == str([1 << 18, 1 << 18]), r.stdout  # NumPy's OpenBLAS and ours
 
 
 @pytest.mark.parametrize("make", [
