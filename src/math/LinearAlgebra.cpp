@@ -157,13 +157,12 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
 // kernels cannot take (a uint64 result from negative operands), not for speed.
 static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const MatrixBase& b, DataType target,
                                                     const std::string& saveas) {
-    if (!rows_readable(a) || !rows_readable(b)) return nullptr;
     const uint64_t n = a.rows(), k = a.cols(), m = b.cols();
     std::vector<int64_t> bv(k * m);
-    if (k * m != 0 && !read_rows(b, 0, k, bv.data())) return nullptr;
+    if (k * m != 0) read_rows(b, 0, k, bv.data());
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
     auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE, saveas);
-    std::atomic<bool> overflow{false}, unreadable{false};
+    std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(k, 1));
     const uint64_t blocks = (n + block - 1) / block;
     visit_dtype(target, [&](auto tag) {
@@ -173,10 +172,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);
                 std::vector<int64_t> av((i1 - i0) * k);
-                if (k != 0 && !read_rows(a, i0, i1, av.data())) {
-                    unreadable = true;
-                    return;
-                }
+                if (k != 0) read_rows(a, i0, i1, av.data());
                 std::vector<int128> acc(m);
                 for (uint64_t i = i0; i < i1 && !overflow.load(std::memory_order_relaxed); ++i) {
                     std::fill(acc.begin(), acc.end(), int128{0});
@@ -205,7 +201,6 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
             });
         }
     });
-    if (unreadable) return nullptr;
     if (overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     debug_trace::set_last("cpu.matmul.int_exact");
     return out;
@@ -229,10 +224,7 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     // uint64 (a non-negative product past int64) from a negative operand: the operands cannot be
     // widened to uint64 (a negative one would wrap), and int64 does not hold the result. Exact in
     // 128 bits per element ([[-2^33]] @ [[-2^30]] = 2^63 is exact, not a "does not fit" error).
-    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) {
-        if (auto out = int_matmul_exact(a, b, target, saveas)) return out;
-        target = DataType::INT64;  // (not readable as rows: the kernel raises on an actual overflow)
-    }
+    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) return int_matmul_exact(a, b, target, saveas);
     if (target == r) return nullptr;  // NumPy's dtype holds it, or already 64-bit: the kernels' check decides
     auto keep = [](const MatrixBase& m) {
         auto c = m.clone();
@@ -543,7 +535,7 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
         a_by_row[e.i].push_back({e.j, e.v});
         if (b_rows.count(e.j)) continue;
         std::vector<double> row(n);
-        if (!read_rows(b, e.j, e.j + 1, row.data())) return nullptr;
+        read_rows(b, e.j, e.j + 1, row.data());
         b_rows.emplace(e.j, std::move(row));
     }
     std::map<uint64_t, std::vector<std::pair<uint64_t, double>>> b_by_row;
@@ -554,7 +546,7 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
         const auto at = a.transpose();
         for (const auto& kv : b_by_row) {
             std::vector<double> col(m);
-            if (!read_rows(*at, kv.first, kv.first + 1, col.data())) return nullptr;
+            read_rows(*at, kv.first, kv.first + 1, col.data());
             b_keys.push_back(kv.first);
             a_cols.push_back(std::move(col));
         }
@@ -866,7 +858,7 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     const uint64_t rows_out = left ? std::min(m, nd) : m;  // the rows of X read
     const uint64_t cols_out = left ? n : std::min(nd, n);  // the columns written
     std::vector<W> d(nd);
-    if (nd > 0 && !read_diagonal(D, d.data())) return false;
+    read_diagonal(D, d.data());
     for (auto& v : d) v = diag_round_to<W>(v, c);
     const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
     const bool u64 = r == DataType::UINT64;
@@ -880,7 +872,7 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     const W* dp = d.data();
     for (uint64_t i0 = 0; i0 < rows_out; i0 += block) {
         const uint64_t i1 = std::min(rows_out, i0 + block);
-        if (!read_rows(X, i0, i1, rows.data())) return false;
+        read_rows(X, i0, i1, rows.data());
         std::atomic<bool> overflow{false};
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
             if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, u64, lo, hi, out, n))
@@ -1104,44 +1096,44 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         };
         if (mm_int(r)) {
             std::vector<int64_t> x(m), y(m);
-            if (read_diagonal(a, x.data()) && read_diagonal(b, y.data())) {
-                const bool u64 = r == DataType::UINT64;
-                const auto [lo_d, hi_d] = mm_int_range(r);
-                // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
-                // wrapped. The range ends are exact integers in double, except
-                // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
-                const int128 lo = static_cast<int128>(lo_d);
-                const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                  : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                                        : static_cast<int128>(hi_d);
-                std::vector<int128> p(m);
-                for (uint64_t i = 0; i < m; ++i) {
-                    // (uint64 products reach 2^128: checked, as in int_dot.)
-                    const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(x[i])),
-                                                         static_cast<int128>(static_cast<uint64_t>(y[i])), &p[i])
-                                          : mul_overflow(static_cast<int128>(x[i]), static_cast<int128>(y[i]), &p[i]);
-                    if (wide || p[i] < lo || p[i] > hi) {
-                        throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-                    }
+            read_diagonal(a, x.data());
+            read_diagonal(b, y.data());
+            const bool u64 = r == DataType::UINT64;
+            const auto [lo_d, hi_d] = mm_int_range(r);
+            // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
+            // wrapped. The range ends are exact integers in double, except
+            // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
+            const int128 lo = static_cast<int128>(lo_d);
+            const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
+                              : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
+                                    : static_cast<int128>(hi_d);
+            std::vector<int128> p(m);
+            for (uint64_t i = 0; i < m; ++i) {
+                // (uint64 products reach 2^128: checked, as in int_dot.)
+                const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(x[i])),
+                                                     static_cast<int128>(static_cast<uint64_t>(y[i])), &p[i])
+                                      : mul_overflow(static_cast<int128>(x[i]), static_cast<int128>(y[i]), &p[i]);
+                if (wide || p[i] < lo || p[i] > hi) {
+                    throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
                 }
-                debug_trace::set_last("cpu.matmul.diagonal");
-                write([&]<typename E>(uint64_t i) { return diag_elem_from_int<E>(p[i]); });
-                return res;
             }
+            debug_trace::set_last("cpu.matmul.diagonal");
+            write([&]<typename E>(uint64_t i) { return diag_elem_from_int<E>(p[i]); });
+            return res;
         } else if (is_complex_dtype(r)) {
             std::vector<std::complex<double>> x(m), y(m);
-            if (read_diagonal(a, x.data()) && read_diagonal(b, y.data())) {
-                debug_trace::set_last("cpu.matmul.diagonal");
-                write([&]<typename E>(uint64_t i) { return diag_elem<E>(x[i] * y[i]); });
-                return res;
-            }
+            read_diagonal(a, x.data());
+            read_diagonal(b, y.data());
+            debug_trace::set_last("cpu.matmul.diagonal");
+            write([&]<typename E>(uint64_t i) { return diag_elem<E>(x[i] * y[i]); });
+            return res;
         } else {
             std::vector<double> x(m), y(m);
-            if (read_diagonal(a, x.data()) && read_diagonal(b, y.data())) {
-                debug_trace::set_last("cpu.matmul.diagonal");
-                write([&]<typename E>(uint64_t i) { return diag_elem<E>(std::complex<double>(x[i] * y[i], 0.0)); });
-                return res;
-            }
+            read_diagonal(a, x.data());
+            read_diagonal(b, y.data());
+            debug_trace::set_last("cpu.matmul.diagonal");
+            write([&]<typename E>(uint64_t i) { return diag_elem<E>(std::complex<double>(x[i] * y[i], 0.0)); });
+            return res;
         }
     }
 
@@ -1166,7 +1158,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             auto run = [&](auto wtag) -> bool {
                 using W = typename decltype(wtag)::type;
                 std::vector<W> d(m);
-                if (!read_diagonal(D, d.data())) return false;
+                read_diagonal(D, d.data());
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
                 std::vector<W> rows(std::min(block, m) * n);
                 const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
@@ -1179,9 +1171,9 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 visit_matrix(*res, [&](auto& typed) {
                     using E = std::decay_t<decltype(typed.get(0, 0))>;
                     if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, E{}); }) {
-                        for (uint64_t i0 = 0; i0 < m && ok; i0 += block) {
+                        for (uint64_t i0 = 0; i0 < m; i0 += block) {
                             const uint64_t i1 = std::min(m, i0 + block);
-                            if (!(ok = read_rows(T, i0, i1, rows.data()))) break;
+                            read_rows(T, i0, i1, rows.data());
                             for (uint64_t i = i0; i < i1; ++i)
                                 for (uint64_t j = 0; j < n; ++j) {
                                     if (!stored(i, j)) continue;
