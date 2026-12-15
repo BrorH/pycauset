@@ -41,7 +41,9 @@ PyCauset is built for:
 - **Smart, optimized storage.** A causal matrix is just bits, so a single bit on disk represents
   a causal relation, and since its lower triangle is trivial it is not stored at all: 62.5 GB for
   a million events, where NumPy would need 8 TB of floats. A transpose, negation or scaled copy
-  (`C.T`, `-A`, `2 * A`) shares the original's storage instead of writing a new matrix.
+  (`C.T`, `-A`, `2 * A`) shares the original's storage instead of writing a new matrix. And a
+  causal set need not be stored as a matrix at all: a sprinkled set keeps only its coordinates
+  and reads its relations from them, so a million events take 16 MB instead of 62.5 GB.
 - **Lazy and smart computation.** Underneath is an optimized C++ engine with its own thread pool,
   calling BLAS and LAPACK (OpenBLAS) for the heavy linear algebra. Work is only done when it is
   needed: a product is computed when it is used, a scaled matrix stays its original times a
