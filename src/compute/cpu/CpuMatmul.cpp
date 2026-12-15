@@ -62,17 +62,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         const blas_int rows = std::min(step, M - i0);
         const T* ap = a_rows ? a + static_cast<size_t>(i0) * lda : a + i0;
         T* cp = c + static_cast<size_t>(i0) * ldc;
-        if constexpr (std::is_same_v<T, double>) {
-            cblas_dgemm(CblasRowMajor, ta, tb, rows, N, K, 1.0, ap, lda, b, ldb, 0.0, cp, ldc);
-        } else if constexpr (std::is_same_v<T, float>) {
-            cblas_sgemm(CblasRowMajor, ta, tb, rows, N, K, 1.0f, ap, lda, b, ldb, 0.0f, cp, ldc);
-        } else {
-            const T one(1), zero(0);
-            if constexpr (std::is_same_v<T, std::complex<double>>)
-                cblas_zgemm(CblasRowMajor, ta, tb, rows, N, K, &one, ap, lda, b, ldb, &zero, cp, ldc);
-            else
-                cblas_cgemm(CblasRowMajor, ta, tb, rows, N, K, &one, ap, lda, b, ldb, &zero, cp, ldc);
-        }
+        blas::gemm(CblasRowMajor, ta, tb, rows, N, K, T(1), ap, lda, b, ldb, T(0), cp, ldc);
         if (panels > 1)
             core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(i0 + rows), static_cast<size_t>(M),
                                 started, reported);
@@ -281,8 +271,7 @@ namespace {
                         // At least 1 (an empty inner dimension would give lda 0, which
                         // OpenBLAS's xerbla reports); nothing is read then.
                         ld = std::max(ld, 1), incx = std::max(incx, 1), incy = std::max(incy, 1);
-                        if constexpr (std::is_same_v<T, double>) cblas_dgemv(CblasRowMajor, t, rows, cols, 1.0, mat, ld, x, incx, 0.0, y, incy);
-                        else cblas_sgemv(CblasRowMajor, t, rows, cols, 1.0f, mat, ld, x, incx, 0.0f, y, incy);
+                        blas::gemv(CblasRowMajor, t, rows, cols, T(1), mat, ld, x, incx, T(0), y, incy);
                     };
                     if (N == 1) {  // y (M) = op(A) x, x = B's column, y = C's column
                         const int incx = t_b ? 1 : ldb;

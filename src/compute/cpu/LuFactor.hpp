@@ -87,13 +87,7 @@ static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda,
         if (c0) core::long_run_check_interrupt();
         const blas_int w = std::min(step, n2 - c0);
         T* bp = b + static_cast<size_t>(c0) * lda;
-        if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0, a, lda, bp, lda);
-        else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0f, a, lda, bp, lda);
-        else {
-            const T one(1);
-            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
-            else cblas_ctrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
-        }
+        blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, T(1), a, lda, bp, lda);
     }
 }
 
@@ -108,13 +102,7 @@ static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, con
         const blas_int w = std::min(step, n - c0);
         const T* bp = b + static_cast<size_t>(c0) * ld;
         T* cp = c + static_cast<size_t>(c0) * ld;
-        if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0, a, ld, bp, ld, 1.0, cp, ld);
-        else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0f, a, ld, bp, ld, 1.0f, cp, ld);
-        else {
-            const T minus(-1), one(1);
-            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
-            else cblas_cgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
-        }
+        blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, T(-1), a, ld, bp, ld, T(1), cp, ld);
     }
 }
 
@@ -133,10 +121,7 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
     if (cols * (k1 - k0) >= kSmallSwap) {
         const lapack_int n = static_cast<lapack_int>(cols), ld = static_cast<lapack_int>(lda);
         const lapack_int first = static_cast<lapack_int>(k0 + 1), last = static_cast<lapack_int>(k1);  // 1-based, inclusive
-        if constexpr (std::is_same_v<T, double>) LAPACKE_dlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else if constexpr (std::is_same_v<T, float>) LAPACKE_slaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else if constexpr (std::is_same_v<T, std::complex<double>>) LAPACKE_zlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else LAPACKE_claswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        blas::laswp(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
         return;
     }
     for (int64_t c = 0; c < cols; ++c) {

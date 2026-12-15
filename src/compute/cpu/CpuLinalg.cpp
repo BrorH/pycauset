@@ -121,10 +121,7 @@ namespace {
 // symmetric) or conj(A) (Hermitian): the same eigenvalues, and eigenvectors conj(v).
 template <typename T>
 lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
-    if constexpr (std::is_same_v<T, float>) return LAPACKE_ssyevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
-    else if constexpr (std::is_same_v<T, double>) return LAPACKE_dsyevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
-    else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cheevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
-    else return LAPACKE_zheevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
+    return blas::heevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
 }
 
 // n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
@@ -179,14 +176,7 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
 // One ?geev call, row-major: complex T fills w (wi unused); real T fills wr, wi.
 template <typename T>
 lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_int ldvr) {
-    if constexpr (std::is_same_v<T, std::complex<float>>)
-        return LAPACKE_cgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, nullptr, 1, vr, ldvr);
-    else if constexpr (std::is_same_v<T, std::complex<double>>)
-        return LAPACKE_zgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, nullptr, 1, vr, ldvr);
-    else if constexpr (std::is_same_v<T, float>)
-        return LAPACKE_sgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
-    else
-        return LAPACKE_dgeev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
+    return blas::geev(LAPACK_ROW_MAJOR, 'N', jobvr, n, a, n, w, wi, nullptr, 1, vr, ldvr);
 }
 
 template <typename T>
@@ -250,10 +240,7 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
     // so A = U^T conj(U) and L = U^T, which is the column-major U read row-major. L is in the
     // buffer's lower triangle as it stands, real or complex.
     info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
-        if constexpr (std::is_same_v<T, float>) return LAPACKE_spotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-        else if constexpr (std::is_same_v<T, double>) return LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-        else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
-        else return LAPACKE_zpotrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        return blas::potrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
     });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
@@ -290,10 +277,7 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     if (k > 0) {
         const double work = double(m) * n * k * (is_complex_v<T> ? 4.0 : 1.0);
         info = cpu::blocking(cpu::Work::Qr, work, [&] {
-            if constexpr (std::is_same_v<T, float>) return LAPACKE_sgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-            else if constexpr (std::is_same_v<T, double>) return LAPACKE_dgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-            else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
-            else return LAPACKE_zgeqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
+            return blas::geqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
@@ -308,10 +292,7 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         core::long_run_check_interrupt();  // between the two LAPACK steps
         const double work = double(m) * qc * k * (is_complex_v<T> ? 4.0 : 1.0);
         info = cpu::blocking(cpu::Work::Qr, work, [&] {
-            if constexpr (std::is_same_v<T, float>) return LAPACKE_sorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-            else if constexpr (std::is_same_v<T, double>) return LAPACKE_dorgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-            else if constexpr (std::is_same_v<T, std::complex<float>>) return LAPACKE_cungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
-            else return LAPACKE_zungqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
+            return blas::orgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
         });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }

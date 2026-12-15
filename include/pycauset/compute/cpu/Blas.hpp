@@ -7,6 +7,8 @@
 //
 // The kernels call the usual names (cblas_dgemm, LAPACKE_dgesdd, CblasRowMajor, lapack_int, ...):
 // they are declared here, in namespace pycauset, as inline wrappers over the renamed symbols.
+// A kernel templated on the element type calls the typed overloads instead (blas::gemm, ...,
+// below): no `if constexpr` per BLAS type.
 // Do not include <cblas.h> or <lapacke.h> anywhere in the engine.
 
 #include <complex>
@@ -66,6 +68,65 @@ struct BlasCall {
 #include "pycauset/compute/cpu/BlasFunctions.def"
 #undef PYCAUSET_BLAS_FN
 #undef PYCAUSET_BLAS_SYMBOL
+
+// One name per routine for every BLAS type (float, double, complex<float>, complex<double>), so a
+// kernel templated on T calls blas::gemm(...) and never branches on T: overloads over the
+// wrappers above. Scalars are T (complex ones go to CBLAS by address); R is T's real type.
+namespace blas {
+inline float arg(float x) { return x; }
+inline double arg(double x) { return x; }
+inline const void* arg(const std::complex<float>& x) { return &x; }
+inline const void* arg(const std::complex<double>& x) { return &x; }
+
+#define PYCAUSET_BLAS_TYPES(X) X(s, float, float) X(d, double, double) \
+    X(c, std::complex<float>, float) X(z, std::complex<double>, double)
+#define PYCAUSET_BLAS_TYPED(p, T, R) \
+    inline void gemm(CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, const T& alpha, \
+                     const T* a, blas_int lda, const T* b, blas_int ldb, const T& beta, T* c, blas_int ldc) { \
+        cblas_##p##gemm(o, ta, tb, m, n, k, arg(alpha), a, lda, b, ldb, arg(beta), c, ldc); } \
+    inline void gemv(CBLAS_ORDER o, CBLAS_TRANSPOSE t, blas_int m, blas_int n, const T& alpha, const T* a, blas_int lda, \
+                     const T* x, blas_int incx, const T& beta, T* y, blas_int incy) { \
+        cblas_##p##gemv(o, t, m, n, arg(alpha), a, lda, x, incx, arg(beta), y, incy); } \
+    inline void trsm(CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, \
+                     const T& alpha, const T* a, blas_int lda, T* b, blas_int ldb) { \
+        cblas_##p##trsm(o, s, u, t, d, m, n, arg(alpha), a, lda, b, ldb); } \
+    inline void trmm(CBLAS_ORDER o, CBLAS_SIDE s, CBLAS_UPLO u, CBLAS_TRANSPOSE t, CBLAS_DIAG d, blas_int m, blas_int n, \
+                     const T& alpha, const T* a, blas_int lda, T* b, blas_int ldb) { \
+        cblas_##p##trmm(o, s, u, t, d, m, n, arg(alpha), a, lda, b, ldb); } \
+    inline lapack_int trtri(int l, char uplo, char diag, lapack_int n, T* a, lapack_int lda) { \
+        return LAPACKE_##p##trtri(l, uplo, diag, n, a, lda); } \
+    inline lapack_int potrf(int l, char uplo, lapack_int n, T* a, lapack_int lda) { return LAPACKE_##p##potrf(l, uplo, n, a, lda); } \
+    inline lapack_int geqrf(int l, lapack_int m, lapack_int n, T* a, lapack_int lda, T* tau) { \
+        return LAPACKE_##p##geqrf(l, m, n, a, lda, tau); } \
+    inline lapack_int laswp(int l, lapack_int n, T* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, \
+                            lapack_int incx) { return LAPACKE_##p##laswp_work(l, n, a, lda, k1, k2, ipiv, incx); } \
+    inline lapack_int gelsd(int l, lapack_int m, lapack_int n, lapack_int nrhs, T* a, lapack_int lda, T* b, lapack_int ldb, \
+                            R* s, R rcond, lapack_int* rank) { \
+        return LAPACKE_##p##gelsd(l, m, n, nrhs, a, lda, b, ldb, s, rcond, rank); } \
+    inline lapack_int gesdd(int l, char jobz, lapack_int m, lapack_int n, T* a, lapack_int lda, R* s, T* u, lapack_int ldu, \
+                            T* vt, lapack_int ldvt) { return LAPACKE_##p##gesdd(l, jobz, m, n, a, lda, s, u, ldu, vt, ldvt); }
+PYCAUSET_BLAS_TYPES(PYCAUSET_BLAS_TYPED)
+#undef PYCAUSET_BLAS_TYPED
+#undef PYCAUSET_BLAS_TYPES
+// The routines whose names differ between real and complex values. geev's real form returns the
+// eigenvalues as w (real parts) and wi (imaginary parts); the complex form fills w and ignores wi.
+inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, float* a, lapack_int lda, float* w) { return LAPACKE_ssyevd(l, jobz, uplo, n, a, lda, w); }
+inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, double* a, lapack_int lda, double* w) { return LAPACKE_dsyevd(l, jobz, uplo, n, a, lda, w); }
+inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, std::complex<float>* a, lapack_int lda, float* w) { return LAPACKE_cheevd(l, jobz, uplo, n, a, lda, w); }
+inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, std::complex<double>* a, lapack_int lda, double* w) { return LAPACKE_zheevd(l, jobz, uplo, n, a, lda, w); }
+inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, float* a, lapack_int lda, const float* tau) { return LAPACKE_sorgqr(l, m, n, k, a, lda, tau); }
+inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, double* a, lapack_int lda, const double* tau) { return LAPACKE_dorgqr(l, m, n, k, a, lda, tau); }
+inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, std::complex<float>* a, lapack_int lda, const std::complex<float>* tau) { return LAPACKE_cungqr(l, m, n, k, a, lda, tau); }
+inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, std::complex<double>* a, lapack_int lda, const std::complex<double>* tau) { return LAPACKE_zungqr(l, m, n, k, a, lda, tau); }
+inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, float* a, lapack_int lda, float* w, float* wi, float* vl, lapack_int ldvl, float* vr, lapack_int ldvr) { return LAPACKE_sgeev(l, jvl, jvr, n, a, lda, w, wi, vl, ldvl, vr, ldvr); }
+inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, double* a, lapack_int lda, double* w, double* wi, double* vl, lapack_int ldvl, double* vr, lapack_int ldvr) { return LAPACKE_dgeev(l, jvl, jvr, n, a, lda, w, wi, vl, ldvl, vr, ldvr); }
+inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, std::complex<float>* a, lapack_int lda, std::complex<float>* w, std::complex<float>*, std::complex<float>* vl, lapack_int ldvl, std::complex<float>* vr, lapack_int ldvr) { return LAPACKE_cgeev(l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr); }
+inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, std::complex<double>* a, lapack_int lda, std::complex<double>* w, std::complex<double>*, std::complex<double>* vl, lapack_int ldvl, std::complex<double>* vr, lapack_int ldvr) { return LAPACKE_zgeev(l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr); }
+// x . y as a double: ddot, or dsdot for float input (OpenBLAS's dsdot forms the products in single
+// precision: Reductions.cpp's real_squares widens first).
+inline double dot_double(blas_int n, const double* x, blas_int incx, const double* y, blas_int incy) { return cblas_ddot(n, x, incx, y, incy); }
+inline double dot_double(blas_int n, const float* x, blas_int incx, const float* y, blas_int incy) { return cblas_dsdot(n, x, incx, y, incy); }
+}  // namespace blas
 
 // Installs the fork and exit handlers of BlasGuard.cpp (once, when the extension loads).
 void install_blas_guard();

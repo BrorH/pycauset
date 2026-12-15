@@ -27,6 +27,7 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include <stdexcept>
 #include <algorithm>
@@ -352,15 +353,7 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
     // "On entry to DGEMV parameter number 6 had an illegal value"; y is then 0.
     const blas_int ld = std::max<blas_int>(c, 1);
-    if constexpr (std::is_same_v<T, double>) {
-        cblas_dgemv(order, op, rows, cols, alpha.real(), a, ld, x, 1, 0.0, y, 1);
-    } else if constexpr (std::is_same_v<T, float>) {
-        cblas_sgemv(order, op, rows, cols, static_cast<float>(alpha.real()), a, ld, x, 1, 0.0f, y, 1);
-    } else {
-        const T al(alpha), zero(0);
-        if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemv(order, op, rows, cols, &al, a, ld, x, 1, &zero, y, 1);
-        else cblas_cgemv(order, op, rows, cols, &al, a, ld, x, 1, &zero, y, 1);
-    }
+    blas::gemv(order, op, rows, cols, rules::Rules<T>::from_complex(alpha), a, ld, x, 1, T(0), y, 1);
     Y->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.gemv");
     return true;
@@ -801,12 +794,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             std::vector<W> buf((i1 - i0) * cols);
             read_rows(m, i0, i1, buf.data());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-            if constexpr (std::is_same_v<W, double>) {
-                cblas_dgemv(CblasRowMajor, CblasNoTrans, r, c, 1.0, buf.data(), ld, x.data(), 1, 0.0, y + i0, 1);
-            } else {
-                const W one(1.0), zero_c(0.0);
-                cblas_zgemv(CblasRowMajor, CblasNoTrans, r, c, &one, buf.data(), ld, x.data(), 1, &zero_c, y + i0, 1);
-            }
+            blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.data(), ld, x.data(), 1, W(0), y + i0, 1);
         });
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64" : "cpu.matvec.rows_c128");
