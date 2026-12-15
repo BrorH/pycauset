@@ -13669,12 +13669,12 @@ def test_astype_of_a_plain_real_matrix_or_vector_is_one_typed_cast_loop():
                 for a in (pc.vector(xs), pc.matrix(xs[None])):
                     pc._native._debug_clear_kernel_trace()
                     got = np.asarray(a.astype(dt)).ravel()
-                    assert pc._native._debug_last_kernel_trace() == "convert.real_cast", (src, dt)
+                    assert pc._native._debug_last_kernel_trace() == "convert.map", (src, dt)
                     assert got.dtype == np.dtype(dt)
                     np.testing.assert_array_equal(got, xs.astype(dt), err_msg=f"{src} -> {dt}")
     pc._native._debug_clear_kernel_trace()
     pc.vector(np.array([0.5, -2.0], dtype=np.float16)).copy()
-    assert pc._native._debug_last_kernel_trace() == "convert.real_cast"
+    assert pc._native._debug_last_kernel_trace() == "convert.map"
 
 
 def test_factorizations_of_a_diagonal_or_identity_matrix_are_answered_from_its_diagonal():
@@ -13792,7 +13792,7 @@ def test_extremes_and_casts_of_a_window_read_its_stored_rows():
         for target in ("int16", "float64", "complex64", "uint8"):
             pc._native._debug_clear_kernel_trace()
             got = w.astype(target)
-            assert pc._native._debug_last_kernel_trace() == "convert.real_cast"
+            assert pc._native._debug_last_kernel_trace() == "convert.map"
             with np.errstate(invalid="ignore"):
                 np.testing.assert_array_equal(np.asarray(got), a[3:30, 2:39].astype(target))
 

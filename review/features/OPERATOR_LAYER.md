@@ -158,8 +158,11 @@ reader, the declarations and the map family before any existing operation moves.
 2. Element-wise math (§5) on the map family: new API, nothing replaced.
 3. Unary operations onto map: negation, `A + s` / `A * s` / ... (ScalarOps.cpp's kernels; the O(1)
    factor views stay rules), casts (`astype`, the Conversions kernels). Done for the scalar ops,
-   negation and the casts that went through them (ScalarKernels* deleted); Conversions' own
-   packed and closure copies remain.
+   negation and the casts that went through them (ScalarKernels* deleted). Then every cast:
+   `astype` is the map of `map::Identity`, read straight into the result's type (a dense result
+   of the compute type is written by the reader itself). Conversions.cpp's cast loops, packed half
+   casts, float-to-uint64 rule and the unsigned / half detours deleted; its bit packing (a bool
+   result) and the packed and closure write-outs (faster than the map's mirrored reads) remain.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons

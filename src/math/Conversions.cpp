@@ -89,53 +89,6 @@ std::unique_ptr<MatrixBase> closure_dense(const BitClosureMatrix& cl, double v1,
     debug_trace::set_last("convert.closure_dense");
     return out;
 }
-// A packed class (triangular, diagonal, the symmetric family) between a half-precision dtype and a
-// wider float / complex one, structure kept (review/features/TIERS.md: float16 / complex32 compute
-// in float32 / complex64). Widening is exact, so the source's view (factor, conjugation, transpose)
-// is kept as the result's view; narrowing rounds each stored value once, as the dense path does,
-// and takes plain sources only (a transpose is a flag). Null: not this case.
-template <typename To, typename From>
-std::unique_ptr<MatrixBase> packed_cast(const MatrixBase& a) {
-    const uint64_t n = a.rows();
-    auto rows_of = [&](const auto& src, auto& dst, auto first_col) {
-        const auto* sb = reinterpret_cast<const uint8_t*>(src.data());
-        auto* db = reinterpret_cast<uint8_t*>(dst.data());
-        ParallelFor(0, n, [&](size_t i) {
-            const uint64_t j0 = first_col(i);
-            if (j0 >= n) return;
-            const From* x = reinterpret_cast<const From*>(sb + src.get_row_offset(i));
-            To* z = reinterpret_cast<To*>(db + dst.get_row_offset(i));
-            for (uint64_t k = 0; k < n - j0; ++k) z[k] = To(x[k]);
-        });
-    };
-    std::unique_ptr<MatrixBase> out;
-    if (const auto* t = dynamic_cast<const TriangularMatrix<From>*>(&a)) {
-        auto r = std::make_unique<TriangularMatrix<To>>(n, std::string(), t->has_diagonal());
-        const bool d = t->has_diagonal();
-        rows_of(*t, *r, [d](uint64_t i) { return d ? i : i + 1; });
-        out = std::move(r);
-    } else if (const auto* sm = dynamic_cast<const SymmetricMatrix<From>*>(&a)) {
-        auto r = std::make_unique<SymmetricMatrix<To>>(n, std::string(), sm->kind());
-        rows_of(*sm, *r, [](uint64_t i) { return i; });
-        out = std::move(r);
-    } else if (const auto* dg = dynamic_cast<const DiagonalMatrix<From>*>(&a); dg && a.get_structure() == Structure::DIAGONAL) {
-        auto r = std::make_unique<DiagonalMatrix<To>>(n, std::string());
-        const From* x = dg->data();
-        To* z = r->data();
-        ParallelForRange(0, n, [&](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) z[k] = To(x[k]);
-        });
-        out = std::move(r);
-    } else {
-        return nullptr;
-    }
-    out->set_scalar(a.get_scalar());
-    out->set_conjugated(a.is_conjugated());
-    out->set_transposed(a.is_transposed());
-    debug_trace::set_last("convert.packed_cast");
-    return out;
-}
-
 // A packed class (a triangle or the symmetric family; no factor, no conjugation, no window, any
 // orientation) in its own dtype, written out dense. The symmetric family: each stored row copied
 // into its result row (through the mirror when transposed: (S^T)(i, j) = S(j, i) is the mirror of
@@ -246,180 +199,10 @@ std::unique_ptr<MatrixBase> packed_dense_copy(const MatrixBase& a) {
     return out;
 }
 
-std::unique_ptr<MatrixBase> packed_half_cast(const MatrixBase& a, DataType dt) {
-    if (a.is_subview() || a.rows() != a.cols() || a.rows() == 0) return nullptr;
-    const Structure st = a.get_structure();
-    if (st == Structure::DENSE || st == Structure::IDENTITY) return nullptr;
-    const DataType in = a.get_data_type();
-    if (dt == DataType::FLOAT32 && in == DataType::FLOAT16) return packed_cast<float, float16_t>(a);
-    if (dt == DataType::COMPLEX_FLOAT32 && in == DataType::COMPLEX_FLOAT16) return packed_cast<std::complex<float>, complex_half>(a);
-    if (!is_plain(a)) return nullptr;  // narrowing: plain sources only
-    if (dt == DataType::FLOAT16) {
-        if (in == DataType::FLOAT32) return packed_cast<float16_t, float>(a);
-        if (in == DataType::FLOAT64) return packed_cast<float16_t, double>(a);
-    } else if (dt == DataType::COMPLEX_FLOAT16) {
-        if (in == DataType::COMPLEX_FLOAT32) return packed_cast<complex_half, std::complex<float>>(a);
-        if (in == DataType::COMPLEX_FLOAT64) return packed_cast<complex_half, std::complex<double>>(a);
-    }
-    return nullptr;
-}
 }  // namespace
 
-// One real element into O as convert()'s rules (the real-source cast loop): see there.
-static bool is_real_dtype_no_bit(DataType d) {
-    return d != DataType::BIT && (is_int_dtype(d) || is_real_float_dtype(d));
-}
-template <typename O, typename I>
-static inline O real_cast(I v) {
-    if constexpr (std::is_same_v<O, I>) {
-        return v;
-    } else if constexpr (std::is_same_v<I, float16_t>) {
-        return real_cast<O>(static_cast<float>(v));  // exact
-    } else if constexpr (std::is_same_v<O, float16_t>) {
-        return float16_t(static_cast<double>(v));  // one rounding (round-odd to float first)
-    } else if constexpr (std::is_integral_v<I>) {
-        if constexpr (std::is_arithmetic_v<O>) return static_cast<O>(v);
-        else return O(static_cast<typename O::value_type>(v), 0);
-    } else {  // float / double
-        if constexpr (std::is_floating_point_v<O>) {
-            return static_cast<O>(v);
-        } else if constexpr (std::is_integral_v<O>) {
-            if constexpr (sizeof(O) < 4) return static_cast<O>(static_cast<int32_t>(v));
-            else if constexpr (std::is_same_v<O, uint32_t>) return static_cast<O>(static_cast<int64_t>(v));
-            else return static_cast<O>(v);
-        } else {
-            return O(static_cast<typename O::value_type>(v), 0);
-        }
-    }
-}
-
-// The loop over n elements, in a function template: a lambda nested in generic lambdas must not
-// take their type aliases (MSVC resolves them from another instantiation; CLAUDE.md).
-template <typename O, typename I>
-static void real_cast_loop(const I* x, O* z, uint64_t n) {
-    ParallelForRange(0, n, [x, z](size_t k0, size_t k1) {
-        const I* __restrict xr = x;  // (no aliasing: the loop vectorizes)
-        O* __restrict zr = z;
-        for (size_t k = k0; k < k1; ++k) zr[k] = real_cast<O>(xr[k]);
-    });
-}
-
-// The same with an integer factor k (|k| <= 2^20) on integers of at most 32 bits: each value
-// k x exact in int64 (and in double), then the one cast real_cast gives an integer.
-template <typename O, typename I>
-static void real_cast_scaled_loop(const I* x, O* z, uint64_t n, int64_t k) {
-    ParallelForRange(0, n, [x, z, k](size_t k0, size_t k1) {
-        const I* __restrict xr = x;
-        O* __restrict zr = z;
-        for (size_t q = k0; q < k1; ++q) zr[q] = real_cast<O>(static_cast<int64_t>(xr[q]) * k);
-    });
-}
-
-// A window (rows x cols of a storage row stride `stride`, starting at x): the same loop per row.
-template <typename O, typename I>
-static void real_cast_rows(const I* x, uint64_t stride, O* z, uint64_t rows, uint64_t cols) {
-    const uint64_t per = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(cols, 1));
-    ParallelForRange(0, rows, [x, z, stride, cols](size_t i0, size_t i1) {
-        for (size_t i = i0; i < i1; ++i) {
-            const I* __restrict xr = x + i * stride;
-            O* __restrict zr = z + i * cols;
-            for (uint64_t k = 0; k < cols; ++k) zr[k] = real_cast<O>(xr[k]);
-        }
-    }, per);
-}
-
-// A float or complex matrix into uint64, element by element as NumPy's astype on x86: below 2^63
-// through int64 (negative values wrap; nan, -inf and values below -2^63 give 2^63), from 2^63 as
-// int64(x - 2^63) with the top bit flipped ([2^63, 2^64) exact); inf and values from 2^64 give
-// what NumPy's build gives there: 0 with GCC / Clang (Linux), 2^63 with MSVC (Windows); a complex
-// value by its real part. The integer kernels compute uint64 in int64, which saturated
-// every value from 2^63. Dense: convert() packs the class back.
-static std::unique_ptr<MatrixBase> float_to_uint64(const MatrixBase& a) {
-    const bool cplx = is_complex_dtype(a.get_data_type());
-    auto wide = convert(a, cplx ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64, Keep::Dense);
-    const uint64_t n = a.rows() * a.cols();
-    auto out = make_matrix(Structure::DENSE, DataType::UINT64, a.rows(), a.cols(), "", MatrixOptions{});
-    uint64_t* dst = static_cast<DenseMatrix<uint64_t>&>(*out).data();
-    auto cast = [](double x) -> uint64_t {
-        constexpr double two63 = 9223372036854775808.0;
-        constexpr uint64_t top = uint64_t{1} << 63;
-        if (x >= two63) {
-            const double y = x - two63;
-#ifdef _WIN32
-            constexpr uint64_t past = top;
-#else
-            constexpr uint64_t past = 0;
-#endif
-            return y < two63 ? static_cast<uint64_t>(static_cast<int64_t>(y)) ^ top : past;
-        }
-        return x > -two63 ? static_cast<uint64_t>(static_cast<int64_t>(x)) : top;
-    };
-    if (cplx) {
-        const auto* src = static_cast<const DenseMatrix<std::complex<double>>&>(*wide).data();
-        ParallelFor(0, n, [&](size_t i) { dst[i] = cast(src[i].real()); });
-    } else {
-        const double* src = static_cast<const DenseMatrix<double>&>(*wide).data();
-        ParallelFor(0, n, [&](size_t i) { dst[i] = cast(src[i]); });
-    }
-    return out;
-}
-
 static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt, Keep keep) {
-    if (dt == DataType::UINT64 && (is_real_float_dtype(a.get_data_type()) || is_complex_dtype(a.get_data_type())))
-        return float_to_uint64(a);  // not through int64
     const uint64_t rows = a.rows(), cols = a.cols();
-    // A real (integer or float) plain dense matrix into a real or complex dtype: one cast loop.
-    // The general path reads every element as a complex double, which is far slower than one cast
-    // loop (int16 -> float32, float16 -> float16 over 90,000 elements). The values are the
-    // general path's: a float into a signed integer, uint8 or uint16 through int32 and into
-    // uint32 through int64 (NumPy on x86; the explicit integer step keeps the compiler from a
-    // saturating vector pack), integers into floats rounded once. A float into
-    // uint64 keeps its own rule (float_to_uint64).
-    // An integer factor on integers of at most 32 bits (2 * M of uint8: 9 ms at n = 2000 through
-    // the general path, 0.6 unscaled; the storage tier's comparisons convert first): k x in int64.
-    const std::complex<double> fk = a.get_scalar();
-    const bool int_factor = fk.imag() == 0.0 && fk.real() == std::nearbyint(fk.real()) && std::abs(fk.real()) <= 1048576.0;
-    const DataType in0 = a.get_data_type();
-    const bool narrow_int = in0 == DataType::INT8 || in0 == DataType::UINT8 || in0 == DataType::INT16 ||
-                            in0 == DataType::UINT16 || in0 == DataType::INT32 || in0 == DataType::UINT32;
-    const bool scaled_ok = int_factor && narrow_int && dt != DataType::UINT64 && !a.is_subview() && !a.is_conjugated();
-    if (const DataType in = a.get_data_type(); is_real_dtype_no_bit(in) && dt != DataType::BIT && dt != DataType::COMPLEX_FLOAT16 &&
-        !(dt == DataType::UINT64 && !is_int_dtype(in)) && a.get_structure() == Structure::DENSE && !a.is_transposed() &&
-        (fk == std::complex<double>(1.0, 0.0) || scaled_ok)) {
-        std::unique_ptr<MatrixBase> out;
-        visit_dtype(in, [&](auto itag) {
-            using I = typename decltype(itag)::type;
-            if constexpr ((std::is_arithmetic_v<I> && !std::is_same_v<I, bool>) || std::is_same_v<I, float16_t>) {
-                visit_dtype(dt, [&](auto otag) {
-                    using O = typename decltype(otag)::type;
-                    if constexpr (!std::is_same_v<O, bool> && !std::is_same_v<O, complex_half>) {
-                        // (Checked: a factor's view may report a wider dtype than its storage.)
-                        const auto* dp = dynamic_cast<const DenseMatrix<I>*>(&a);
-                        if (!dp) return;
-                        std::unique_ptr<DenseMatrix<O>> res;
-                        {
-                            UninitializedStorage u;  // every element is written below
-                            res = std::make_unique<DenseMatrix<O>>(rows, cols, std::string());
-                        }
-                        const auto& d = *dp;
-                        O* z = res->data();
-                        debug_trace::set_last("convert.real_cast");
-                        // A window (a.T[...] is excluded above) is read a stored row at a time
-                        // (through the general path, 18x the whole matrix's time).
-                        if (fk != std::complex<double>(1.0, 0.0)) {
-                            if constexpr (std::is_integral_v<I> && sizeof(I) <= 4)
-                                real_cast_scaled_loop(d.data(), z, rows * cols, static_cast<int64_t>(fk.real()));
-                        } else if (a.is_subview())
-                            real_cast_rows(d.data() + a.row_offset() * a.base_cols() + a.col_offset(), a.base_cols(), z, rows, cols);
-                        else
-                            real_cast_loop(d.data(), z, rows * cols);
-                        out = std::move(res);
-                    }
-                });
-            }
-        });
-        if (out) return out;
-    }
     // An unmaterialized real closure into a dense real result: from the bits (closure_dense).
     if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a);
         cl && !cl->is_materialized() && keep == Keep::Dense && !a.is_subview() && is_real_float_dtype(dt) &&
@@ -659,55 +442,7 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             if (dt == a.get_data_type()) return packed;
             return convert(*packed, dt, keep);
         }
-    // A view over half storage (a factor or a conjugation) into another dtype: first written out
-    // in its own dtype, so the cast holds the rounded values every other route reads,
-    // not a float32 or float64 product.
-    {
-        const DataType hin = a.get_data_type();
-        const bool half_in = hin == DataType::FLOAT16 || hin == DataType::COMPLEX_FLOAT16;
-        const bool viewed = a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated();
-        if (half_in && viewed && dt != hin) return convert(*convert(a, hin, keep), dt, keep);
-    }
-    // Half-precision targets: the typed float64 / complex128 conversion (exact for every
-    // source the old per-element path read exactly), then one rounding to half precision.
-    if (keep == Keep::Structure && dt != a.get_data_type())
-        if (auto r = packed_half_cast(a, dt)) return r;
-    // Other pairs with a half-precision end, structured: through float32 / complex64 (the packed
-    // casts above), as for the unsigned integers below.
-    if (keep == Keep::Structure && dt != a.get_data_type() && a.get_structure() != Structure::DENSE &&
-        a.get_structure() != Structure::IDENTITY) {
-        const DataType hin = a.get_data_type();
-        const bool half_in = hin == DataType::FLOAT16 || hin == DataType::COMPLEX_FLOAT16;
-        const bool half_out = dt == DataType::FLOAT16 || dt == DataType::COMPLEX_FLOAT16;
-        if (half_in && dt != compute_dtype(hin)) return convert(*convert(a, compute_dtype(hin), keep), dt, keep);
-        if (half_out && hin != compute_dtype(dt) && !(dt == DataType::FLOAT16 && hin == DataType::FLOAT64) &&
-            !(dt == DataType::COMPLEX_FLOAT16 && hin == DataType::COMPLEX_FLOAT64) && is_plain(a))
-            return convert(*convert(a, compute_dtype(dt), keep), dt, keep);
-    }
     const DataType in = a.get_data_type();
-    // Unsigned integers are storage-tier dtypes (review/features/TIERS.md): the typed conversions
-    // that keep a structure exist only between each and its compute dtype (uint8 <-> int16,
-    // uint16 <-> int32, uint32 / uint64 <-> int64); any other pair goes through them. The integer
-    // casts are modular (NumPy's astype), so the detour gives the same values. A uint64 source from
-    // 2^63 into a float dtype must not pass through int64: it takes the general path below. A view
-    // written out in its own unsigned dtype (write_out) takes the same detour.
-    if (keep == Keep::Structure && (in != dt || !is_plain(a))) {
-        if (is_unsigned_int_dtype(in) && dt != compute_dtype(in)) {
-            bool through = true;
-            if (in == DataType::UINT64 && !is_int_dtype(dt)) {
-                const auto r = int_range(a);
-                through = r && r->hi <= std::numeric_limits<int64_t>::max();
-            }
-            if (through) return convert(*convert(a, compute_dtype(in), keep), dt, keep);
-        }
-        if (is_unsigned_int_dtype(dt) && in != compute_dtype(dt)) return convert(*convert(a, compute_dtype(dt), keep), dt, keep);
-    }
-    // A window of a dense matrix in its own dtype: its rows in bulk (window_copy).
-    if (dt == in && keep == Keep::Dense && a.is_subview() && !a.is_transposed()) {
-        std::vector<uint64_t> all(rows);
-        for (uint64_t i = 0; i < rows; ++i) all[i] = i;
-        if (auto w = window_copy(a, all, 0, cols)) return w;
-    }
     // A packed class written out in its own dtype (write_out, export, a structured matmul operand,
     // a comparison's operand): its stored values copied out dense. A complex class under a finite
     // factor or a conjugation too, the view applied to the copy in place (it is element-wise on
@@ -1016,8 +751,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
                            dynamic_cast<const BitClosureMatrix*>(&a) == nullptr;  // (views over bits: small values, class kept)
     std::unique_ptr<MatrixBase> dense_src;
     if (via_dense) dense_src = write_out(a);
-    // (A dense source's cast is the same with either keep; Structure takes the unsigned detour
-    // through the compute dtype, as a dense matrix's astype does.)
+    // (A dense source's cast is the same with either keep.)
     auto out = via_dense ? convert_body(*dense_src, dt, Keep::Structure)
                          : convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
     if (via_dense && keep == Keep::Structure) {
@@ -1042,14 +776,11 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     const bool negated_pairs = st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN;
     const bool has_class = dt == in || (dt != DataType::BIT && is_offered(st, dt) &&
                                         (!negated_pairs || is_real_float_dtype(dt) || is_complex_dtype(dt)));
-    // Views over causal bits keep their class in convert_body, except into uint64 from a float
-    // (float_to_uint64 is dense for every source): those are packed here too ((C * 0.5) and
-    // 0.5 * (C + C.T) astype("uint64") would be dense, as every other dtype keeps the class).
-    const bool float_to_u64 = dt == DataType::UINT64 && (is_real_float_dtype(in) || is_complex_dtype(in));
+    // Views over causal bits keep their class in convert_body.
     const bool bit_source = dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
     if (keep != Keep::Structure || !out || !has_class || dt == DataType::BIT || out->get_structure() == st ||
         source_st == Structure::DENSE || source_st == Structure::IDENTITY || a.is_subview() ||
-        (bit_source && !float_to_u64))
+        bit_source)
         return out;
     const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&a);
     const bool hd = st == Structure::TRIANGULAR && tri && tri->has_diagonal();
