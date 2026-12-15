@@ -103,7 +103,7 @@ inline void index_positions(const char* p, py::ssize_t n, py::ssize_t stride, ui
     for (py::ssize_t k = 0; k < n; ++k) {
         I v;
         std::memcpy(&v, p + k * stride, sizeof(I));
-        if constexpr (std::is_unsigned_v<I>) {
+        if constexpr (pycauset::rules::Rules<I>::kind == pycauset::rules::Kind::Unsigned) {
             if (static_cast<uint64_t>(v) >= dim) throw py::index_error("Index out of bounds");
             out[k] = static_cast<uint64_t>(v);
         } else {
@@ -343,7 +343,7 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
     (void)mat.require_mapper();  // a window of a closed matrix had no storage
     // DenseMatrix<bool> (DenseBitMatrix) does not support the mapper/view-offset constructor.
     // Guard the view path at compile time so the bool instantiation still compiles.
-    if constexpr (!std::is_same_v<T, bool>) {
+    if constexpr (!pycauset::rules::Rules<T>::is_bool) {
         const bool can_view = !r.is_array && !c.is_array && r.step == 1 && c.step == 1;
         if (can_view) {
             const uint64_t logical_rows = mat.is_transposed() ? slice_length(c) : slice_length(r);
@@ -373,33 +373,10 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
     return std::shared_ptr<MatrixBase>(out.release());
 }
 
-// pybind11 has no NumPy type for the half-precision elements ("NumPy type info missing for
-// struct pycauset::float16_t" on every array assigned into a float16 / complex_float16 slice):
-// an array reaches float16 as NumPy float16 bits (the same IEEE half, NumPy's own rounding) and
-// complex_float16, which has no NumPy dtype, as complex128, each part then rounded once to half
-// (through complex64 a float64 value near a half midpoint was rounded twice, to the wrong
-// neighbour: 14548.00048828125 gave 14544, float16 14552).
-template <typename T>
-using assignment_wire_t = std::conditional_t<std::is_same_v<T, pycauset::float16_t>, uint16_t,
-                          std::conditional_t<std::is_same_v<T, pycauset::complex_half>, std::complex<double>, T>>;
-
-template <typename T>
-inline py::dtype assignment_dtype() {
-    if constexpr (std::is_same_v<T, pycauset::float16_t>) return py::dtype("float16");
-    else if constexpr (std::is_same_v<T, pycauset::complex_half>) return py::dtype("complex128");
-    else return py::dtype::of<T>();
-}
-
-template <typename T>
-inline T from_assignment_wire(assignment_wire_t<T> w) {
-    if constexpr (std::is_same_v<T, pycauset::float16_t>) return pycauset::float16_t(static_cast<uint16_t>(w));  // the bits
-    else return static_cast<T>(w);
-}
-
 template <typename T>
 inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
-    constexpr bool kComplexHalf = std::is_same_v<T, pycauset::complex_half>;  // no NumPy dtype: always a cast
-    const py::dtype target_dtype = assignment_dtype<T>();
+    constexpr bool kComplexHalf = !NumpyWire<T>::exists;  // no NumPy dtype: always a cast
+    const py::dtype target_dtype = NumpyWire<T>::dtype();
     if (!kComplexHalf && src_dtype.equal(target_dtype)) {
         return;
     }
@@ -415,7 +392,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
         "PyCausetDTypeWarning",
         /*stacklevel=*/3);
 
-    if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+    if constexpr (pycauset::rules::Rules<T>::is_int) {
         const py::ssize_t src_size = src_dtype.itemsize();
         const py::ssize_t tgt_size = static_cast<py::ssize_t>(sizeof(T));
         const char kind = src_dtype.kind();
@@ -510,10 +487,8 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             const uint64_t rows = (buf.ndim == 1) ? 1 : static_cast<uint64_t>(buf.shape[0]);
             const uint64_t cols = (buf.ndim == 1) ? static_cast<uint64_t>(buf.shape[0]) : static_cast<uint64_t>(buf.shape[1]);
             // NumPy casts the array (forcecast: its unsafe astype) into the element's wire type.
-            using Wire = assignment_wire_t<T>;
-            py::object wire_src = arr;
-            if constexpr (std::is_same_v<T, pycauset::float16_t>)
-                wire_src = arr.attr("astype")(assignment_dtype<T>()).attr("view")("uint16");
+            using Wire = typename NumpyWire<T>::type;
+            const py::object wire_src = NumpyWire<T>::array(arr);
             py::array_t<Wire, py::array::c_style | py::array::forcecast> arr_t = py::array_t<Wire, py::array::c_style | py::array::forcecast>::ensure(wire_src);
             if (!arr_t) {
                 throw py::type_error("Assignment array dtype is not convertible to target matrix dtype");
@@ -522,7 +497,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             auto converted = arr_t.request();
             const Wire* src = static_cast<const Wire*>(converted.ptr);  // C-ordered (c_style)
             std::shared_ptr<DenseMatrix<T>> m;
-            if constexpr (std::is_same_v<T, bool>) {
+            if constexpr (pycauset::rules::Rules<T>::is_bool) {
                 // Packed 64 at a time (set() per bit: a 500 x 2000 value 11 ms, NumPy's write 0.06).
                 m = std::make_shared<DenseMatrix<T>>(rows, cols);
                 pack_bools(src, static_cast<ptrdiff_t>(cols), 1, rows, cols, m->data(), m->stride_bytes() / 8);
@@ -534,10 +509,10 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
                     m = std::make_shared<DenseMatrix<T>>(rows, cols, std::string());
                 }
                 T* dst = m->data();
-                if constexpr (std::is_same_v<Wire, T>) {
+                if constexpr (NumpyWire<T>::direct) {
                     if (rows * cols > 0) std::memcpy(dst, src, rows * cols * sizeof(T));
                 } else {
-                    for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = from_assignment_wire<T>(src[k]);
+                    for (uint64_t k = 0; k < rows * cols; ++k) dst[k] = NumpyWire<T>::from(src[k]);
                 }
             }
             out.is_scalar = false;
@@ -705,9 +680,8 @@ inline py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
         using E = element_of_t<std::decay_t<decltype(typed)>>;
         const E v = scaled ? pycauset::scalar::wrap_scale(typed.get(i, j), k) : typed.get(i, j);
-        if constexpr (std::is_same_v<E, bool>) return py::bool_(v);
-        else if constexpr (std::is_integral_v<E>) return py::int_(v);
-        else throw std::logic_error("unreachable: non-integer dtype in the exact read path");
+        if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
+        else return element_to_py(v);
     });
 }
 
@@ -716,22 +690,18 @@ inline py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
 template <typename M>
 auto viewed_element(const M& typed, uint64_t i, uint64_t j, std::complex<double> s, bool conj) {
     using E = element_of_t<M>;
-    if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) {
+    using R = pycauset::rules::Rules<E>;
+    if constexpr (R::is_int) {
         return pycauset::scalar::wrap_scale(typed.get(i, j), static_cast<int64_t>(s.real()));
-    } else if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                         std::is_same_v<E, pycauset::complex_half>) {
-        // (complex_half, the complex_float16 element, fell to the real branch below: a write
-        // into a view of one dropped every imaginary part.)
-        std::complex<double> z = pycauset::view_value(typed.get(i, j), s, conj);
+    } else {
+        std::complex<double> z = pycauset::view_value(typed.get(i, j), s, R::is_complex && conj);
         // A Hermitian (skew-Hermitian) diagonal as the view reads it: real (imaginary) under a
         // real factor, `2 * H` with inf on it reads inf + 0j where the complex product gives
         // inf + nan j, which the class would refuse when a write folds the view.
         const auto st = typed.get_structure();
         if (i == j && (st == pycauset::Structure::HERMITIAN || st == pycauset::Structure::SKEW_HERMITIAN))
             z = pycauset::hermitian_diagonal(z, s, st == pycauset::Structure::SKEW_HERMITIAN);
-        return static_cast<E>(z);
-    } else {
-        return static_cast<E>(pycauset::view_value(typed.get(i, j), s, false).real());
+        return R::from_complex(z);
     }
 }
 
@@ -773,7 +743,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
     pycauset::visit_matrix(mat, [&](auto& typed) {
         using M = std::decay_t<decltype(typed)>;
         using E = element_of_t<M>;
-        if constexpr (std::is_same_v<E, bool>) {
+        if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bit matrix carries a scale factor");
         } else if constexpr (requires { typed.set(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
             // All or nothing: a viewed value the class refuses (a Hermitian view's diagonal under
@@ -783,7 +753,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
             // diagonal, and every element of a signed integer antisymmetric matrix (the dtype's
             // most negative value has no mirror).
             if constexpr (requires { typed.check(uint64_t{0}, uint64_t{0}, viewed_element(typed, 0, 0, s, conj)); }) {
-                const bool every_element = std::is_integral_v<E> && std::is_signed_v<E> && typed.is_antisymmetric();
+                const bool every_element = pycauset::rules::Rules<E>::kind == pycauset::rules::Kind::Signed && typed.is_antisymmetric();
                 const uint64_t n = typed.rows();
                 for (uint64_t i = 0; i < n; ++i) {
                     for (uint64_t j = i; j < (every_element ? n : i + 1); ++j) {
@@ -910,15 +880,7 @@ inline py::object block_scalar_value(const MatrixBase& mat, const py::object& va
     py::object out;
     pycauset::visit_matrix(mat, [&](const auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
-        const E x = py_to_element<E>(value);
-        if constexpr (std::is_same_v<E, bool>) out = py::bool_(x);
-        else if constexpr (std::is_integral_v<E>) out = py::int_(x);
-        else if constexpr (std::is_same_v<E, pycauset::float16_t>) out = py::float_(static_cast<double>(static_cast<float>(x)));
-        else if constexpr (std::is_floating_point_v<E>) out = py::float_(static_cast<double>(x));
-        else {
-            const std::complex<double> z = static_cast<std::complex<double>>(x);
-            out = py::reinterpret_steal<py::object>(PyComplex_FromDoubles(z.real(), z.imag()));
-        }
+        out = element_to_py(py_to_element<E>(value));
     });
     return out;
 }
@@ -959,9 +921,9 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     if (!python_value) {
         pycauset::visit_matrix(mat, [&](auto& typed) {
             using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (!std::is_same_v<E, pycauset::complex_half>) {
+            if (NumpyWire<E>::exists) {
                 maybe_warn_assignment_cast<E>(values.dtype());
-                values = values.attr("astype")(assignment_dtype<E>());
+                values = values.attr("astype")(NumpyWire<E>::dtype());
             }
         });
     }
@@ -1116,12 +1078,8 @@ struct ValueChunk {
 
 template <typename E>
 E chunk_value(const ValueChunk& c, size_t t) {
-    if constexpr (std::is_same_v<E, bool>) return c.ints[t] != 0;
-    else if constexpr (std::is_integral_v<E>) return static_cast<E>(c.ints[t]);
-    else if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                       std::is_same_v<E, pycauset::complex_half>)
-        return static_cast<E>(c.values[t]);
-    else return static_cast<E>(c.values[t].real());
+    if constexpr (pycauset::rules::Rules<E>::is_float) return pycauset::rules::Rules<E>::from_complex(c.values[t]);
+    else return static_cast<E>(c.ints[t]);  // (bool: != 0)
 }
 
 // Reads positions [k0, k1) of `sel` from any matrix through its view (the one view rule).
@@ -1140,9 +1098,9 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
         using E = element_of_t<M>;
         for (uint64_t k = k0; k < k1; ++k) {
             const auto [i, j] = sel.at(k);
-            if constexpr (std::is_same_v<E, bool>) {
+            if constexpr (pycauset::rules::Rules<E>::is_bool) {
                 out.ints.push_back(typed.get(i, j) ? 1 : 0);  // bit matrices carry no factor
-            } else if constexpr (std::is_integral_v<E>) {
+            } else if constexpr (pycauset::rules::Rules<E>::is_int) {
                 out.ints.push_back(static_cast<int64_t>(viewed_element(typed, i, j, s, conj)));
             } else {
                 out.values.push_back(mat.get_element_as_complex(i, j));
@@ -1156,7 +1114,7 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
 // version bump each). New storage is zeroed: bits only set.
 template <typename T>
 inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, const ValueChunk& chunk, uint64_t k0, uint64_t k1) {
-    if constexpr (std::is_same_v<T, bool>) {
+    if constexpr (pycauset::rules::Rules<T>::is_bool) {
         if (out_v) {
             uint64_t* w = dynamic_cast<pycauset::DenseVector<bool>&>(*out_v).data();
             for (uint64_t k = k0; k < k1; ++k)

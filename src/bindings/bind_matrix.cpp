@@ -866,10 +866,7 @@ void bind_matrix_classes(py::module_& m) {
                                           : st == Structure::DIAGONAL ? i == j : false;
                         const std::complex<double> z = a(static_cast<py::ssize_t>(i), static_cast<py::ssize_t>(j));
                         if (!stored || z == std::complex<double>(0.0, 0.0)) continue;
-                        if constexpr (std::is_same_v<T, bool>) typed.set(i, j, z.real() != 0.0);
-                        else if constexpr (pycauset::is_complex_element_v<T> || std::is_same_v<T, std::complex<double>>)
-                            typed.set(i, j, T(z));
-                        else typed.set(i, j, static_cast<T>(z.real()));
+                        typed.set(i, j, pycauset::rules::Rules<T>::from_complex(z));
                     }
                 }
             } else {

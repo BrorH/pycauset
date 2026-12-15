@@ -12,6 +12,7 @@
 #include "bindings_common.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/Int128.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset_bindings {
 
@@ -41,6 +42,37 @@ inline double py_float(const py::object& value) {
 
 template <typename E>
 E py_to_element_rules(const py::object& value);
+
+// How an element type travels to and from NumPy: the array dtype it is cast to (`dtype`), the C
+// type its values are read as (`type`) and the element of one (`from`). pybind11 has no NumPy type
+// for the half-precision elements: float16 travels as NumPy float16 bits (the same IEEE half,
+// NumPy's own rounding); complex_float16 has no NumPy dtype (`exists` false) and travels as
+// complex128, each part rounded once to half (through complex64 a float64 value near a half
+// midpoint was rounded twice, to the wrong neighbour: 14548.00048828125 gave 14544, float16 14552).
+template <typename T>
+struct NumpyWire {
+    using type = T;
+    static constexpr bool exists = true, direct = true;  // direct: the wire values are the elements
+    static py::dtype dtype() { return py::dtype::of<T>(); }
+    static py::object array(const py::object& a) { return a; }  // the array whose buffer holds `type`
+    static T from(T w) { return w; }
+};
+template <>
+struct NumpyWire<pycauset::float16_t> {
+    using type = uint16_t;  // the bits
+    static constexpr bool exists = true, direct = false;
+    static py::dtype dtype() { return py::dtype("float16"); }
+    static py::object array(const py::object& a) { return a.attr("astype")(dtype()).attr("view")("uint16"); }
+    static pycauset::float16_t from(uint16_t w) { return pycauset::float16_t(w); }
+};
+template <>
+struct NumpyWire<pycauset::complex_half> {
+    using type = std::complex<double>;
+    static constexpr bool exists = false, direct = false;
+    static py::dtype dtype() { return py::dtype("complex128"); }
+    static py::object array(const py::object& a) { return a; }
+    static pycauset::complex_half from(std::complex<double> w) { return static_cast<pycauset::complex_half>(w); }
+};
 
 // A NumPy scalar or 0-d array (np.float64 and np.complex128 are Python float / complex
 // subclasses, and NumPy scalars too).
@@ -88,15 +120,10 @@ inline void refuse_time_values(const py::object& value) {
 template <typename E>
 E py_to_element(const py::object& value) {
     auto numpy_cast = [&]() -> py::object {
-        if constexpr (std::is_same_v<E, pycauset::complex_half>) {
-            return py::object();  // no NumPy dtype
-        } else {
-            const char* name = std::is_same_v<E, pycauset::float16_t> ? "float16" : nullptr;
-            const py::object dt = name ? py::object(py::dtype(name)) : py::object(py::dtype::of<E>());
-            return py::module_::import("numpy").attr("asarray")(value).attr("astype")(dt).attr("item")();
-        }
+        if (!NumpyWire<E>::exists) return py::object();
+        return py::module_::import("numpy").attr("asarray")(value).attr("astype")(NumpyWire<E>::dtype()).attr("item")();
     };
-    constexpr bool integer = std::is_integral_v<E> && !std::is_same_v<E, bool>;
+    using R = pycauset::rules::Rules<E>;
     // A sequence for one element is NumPy's ValueError.
     PyObject* p = value.ptr();
     if (!PyFloat_Check(p) && !PyLong_Check(p) && !PyComplex_Check(p) &&
@@ -114,9 +141,9 @@ E py_to_element(const py::object& value) {
         const bool zero_d_nan = e.matches(PyExc_ValueError) && py::isinstance<py::array>(value) && is_numpy_scalar_value(value);
         if (!zero_d_nan && (!(e.matches(PyExc_OverflowError) || e.matches(PyExc_TypeError)) || !is_numpy_scalar_value(value)))
             throw;
-        if constexpr (integer) {
+        if constexpr (R::is_int) {
             if (e.matches(PyExc_OverflowError) && !py::isinstance<py::array>(value)) {
-                if constexpr (std::is_signed_v<E>) throw;
+                if constexpr (R::kind == pycauset::rules::Kind::Signed) throw;
                 const py::handle floating = PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("floating"));
                 if (py::isinstance(value, floating) && !std::isfinite(py_float(value))) throw;
             }
@@ -125,7 +152,7 @@ E py_to_element(const py::object& value) {
         if (!(py::isinstance<py::array>(value) && is_numpy_scalar_value(value))) throw;
     } catch (const py::type_error&) {
         if (!is_numpy_scalar_value(value)) throw;
-        if constexpr (integer && std::is_signed_v<E>) {
+        if constexpr (R::kind == pycauset::rules::Kind::Signed) {
             if (!py::isinstance<py::array>(value)) {
                 const py::handle complexfloating =
                     PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("complexfloating"));
@@ -140,9 +167,10 @@ E py_to_element(const py::object& value) {
 
 template <typename E>
 E py_to_element_rules(const py::object& value) {
-    if constexpr (std::is_same_v<E, bool>) {
+    using R = pycauset::rules::Rules<E>;
+    if constexpr (R::is_bool) {
         return coerce_bit_value(value);
-    } else if constexpr (std::is_integral_v<E>) {
+    } else if constexpr (R::is_int) {
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to an integer matrix");
         if (PyUnicode_Check(value.ptr())) {  // int(value), as NumPy: '3' is 3, '1.5' a ValueError
             PyObject* i = PyNumber_Long(value.ptr());
@@ -164,7 +192,7 @@ E py_to_element_rules(const py::object& value) {
         py::int_ iv(value);  // accepts Python ints, bools and NumPy integer scalars
         // (A NumPy integer scalar is not a "Python integer": the message names it by its value.)
         const std::string kind = PyLong_CheckExact(value.ptr()) ? "Python integer " : "integer ";
-        if constexpr (std::is_signed_v<E>) {
+        if constexpr (R::kind == pycauset::rules::Kind::Signed) {
             int overflow = 0;
             const long long v = PyLong_AsLongLongAndOverflow(iv.ptr(), &overflow);
             if (overflow != 0 || v < std::numeric_limits<E>::min() || v > std::numeric_limits<E>::max()) {
@@ -182,13 +210,10 @@ E py_to_element_rules(const py::object& value) {
             }
             return static_cast<E>(v);
         }
-    } else if constexpr (std::is_same_v<E, pycauset::float16_t>) {
-        if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
-        return pycauset::float16_t(value.is_none() ? std::numeric_limits<double>::quiet_NaN() : py_float(value));
-    } else if constexpr (std::is_floating_point_v<E>) {
+    } else if constexpr (R::is_real) {
         // None is NaN for float dtypes, as in NumPy.
         if (PyComplex_Check(value.ptr())) throw py::type_error("can't assign a complex value to a real matrix");
-        return value.is_none() ? std::numeric_limits<E>::quiet_NaN() : static_cast<E>(py_float(value));
+        return static_cast<E>(value.is_none() ? std::numeric_limits<double>::quiet_NaN() : py_float(value));
     } else {
         // complex(value), with Python's errors and its string parsing ('1+2j'), as NumPy.
         // None is nan + nan j, as NumPy (complex(nan) would be nan + 0j).
@@ -196,6 +221,19 @@ E py_to_element_rules(const py::object& value) {
         const py::handle complex_type = PYCAUSET_PY_ONCE(py::module_::import("builtins").attr("complex"));
         const py::object z = complex_type(value);
         return static_cast<E>(z.template cast<std::complex<double>>());
+    }
+}
+
+// An element as the Python value NumPy's item() gives: bool, int, float or complex.
+template <typename E>
+py::object element_to_py(E x) {
+    using R = pycauset::rules::Rules<E>;
+    if constexpr (R::is_bool) return py::bool_(x);
+    else if constexpr (R::is_int) return py::int_(x);
+    else {
+        const std::complex<double> z = R::to_complex(x);
+        if constexpr (R::is_real) return py::float_(z.real());
+        else return py::reinterpret_steal<py::object>(PyComplex_FromDoubles(z.real(), z.imag()));
     }
 }
 
