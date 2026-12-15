@@ -6,8 +6,8 @@ and matrices far larger than memory. To install it, run `pip install pycauset`
 
 ## Matrices
 
-PyCauset's matrices and vectors behave like NumPy's arrays, with the same names for the same
-operations:
+PyCauset's matrices and vectors behave like NumPy's arrays, with the same names for most of the
+operations. PyCauset sticks to matrices and vectors: it has no n-dimensional arrays.
 
 ```pycon
 >>> import pycauset as pc
@@ -48,19 +48,63 @@ DenseVector([200,   2], dtype=int16)
 
 ## A causal set
 
-A causal set is a set of events in which some pairs are ordered, one before the other, just as
-one event in spacetime comes before another when it can influence it. Causal set theory uses them as a
-discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
-scattering ("sprinkling") events at random through a region of spacetime, here a
-four-dimensional Minkowski diamond, and ordering them by causality:
+In PyCauset there are three main ways of creating a causal set: sprinkling events into a region
+of spacetime, giving its causal matrix, or writing a partially ordered set as a string. You can
+also draw one by hand.
+
+### • Sprinkling
+
+Sprinkling scatters events at random through a region of spacetime and orders them by
+causality. Here 1000 events go into a four-dimensional Minkowski diamond:
 
 ```pycon
->>> c = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> c
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
-Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
+The same seed gives the same set. [Sprinkling into Minkowski space](Causal%20Sets.md#sprinkling-into-minkowski-space)
+covers the regions, dimensions and densities.
+
+### • From a causal matrix
+
+Give the 0/1 matrix directly, with `C[i, j] = 1` when event `i` precedes event `j`. Here a chain
+of three events, 0 < 1 < 2:
+
+```pycon
+>>> m = pc.causet([[0, 1, 1],
+...                [0, 0, 1],
+...                [0, 0, 0]])
+```
+
+[Causal sets from an order](Causal%20Sets.md#causal-sets-from-an-order) covers matrices, links and
+relabelling.
+
+### • From a partially ordered set (poset)
+
+Write the relations as text, one `<` per pair. The relations that follow from them are added for
+you, and the names become the set's labels:
+
+```pycon
+>>> p = pc.causet("a < b, b < c, a < d")
+>>> p.labels.tolist()
+['a', 'b', 'c', 'd']
+```
+
+To see the rules for formatting these strings, visit
+[Writing the relations as text](Causal%20Sets.md#writing-the-relations-as-text).
+
+### Drawing one
+
+The [causal set builder](../builder/) lets you place events and draw relations in the browser.
+It exports what you draw to any of the three formats above, and lets you share causal sets with
+your peers. [`pc.build()`](../docs/functions/pycauset.build.md) opens the same builder from
+Python and returns the set you draw; [[guides/Drawing Causal Sets|Drawing Causal Sets]] shows
+how.
+
+### Asking questions
+
+The sprinkled set's causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
 
 ```pycon
 >>> C = c.C
@@ -147,7 +191,7 @@ os.chdir(tempfile.mkdtemp())
 ```pycon
 >>> pc.save(c, "diamond.pycauset")
 >>> pc.load("diamond.pycauset")
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Opening a file does not read it: values are read as they are used, so a file far larger than
