@@ -19,6 +19,7 @@ title: PyCauset
 [Get started](guides/Quickstart.md){ .md-button .md-button--primary }
 [Guides](guides/index.md){ .md-button }
 [API reference](docs/index.md){ .md-button }
+[Draw a causal set](builder.md){ .md-button }
 
 </div>
 

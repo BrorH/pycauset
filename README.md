@@ -5,6 +5,7 @@
   <br><br>
 
 [![Documentation](https://img.shields.io/badge/docs-live-blue)](https://brorh.github.io/pycauset/)
+[![Causal set builder](https://img.shields.io/badge/builder-draw_a_causal_set-orange)](https://brorh.github.io/pycauset/builder/)
 [![PyPI version](https://badge.fury.io/py/pycauset.svg)](https://badge.fury.io/py/pycauset)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -20,6 +21,11 @@ of spacetime. Most questions about a causal set, from how many events lie betwee
 how a quantum field behaves on it, are linear algebra on its causal matrix, which has a row and
 a column for every event. PyCauset handles both, at any size: a matrix too large for memory is
 kept in a file, and the same code runs on ten events or a million.
+
+**Draw one in your browser.** The [causal set builder](https://brorh.github.io/pycauset/builder/)
+draws a causal set as you click: add points, relate them, or sprinkle points into a 2D spacetime
+and let their light cones give the order. It shows the counts, the causal matrix and a poset
+string as you go, and a Share URL opens the same set for anyone.
 
 ```pycon
 >>> import pycauset as pc
