@@ -69,7 +69,14 @@ CausalSet(n=500, points in MinkowskiDiamond(2), seed=1)
 251
 ```
 
-![Hasse diagram of a sprinkled causal set](docs/assets/gallery/diamond_hasse.png)
+PyCauset also draws what it computes. [`pc.plot`](docs/functions/pycauset.plot.md) shows a
+causal set's links as an interactive figure:
+
+```pycon
+>>> fig = pc.plot(st.sprinkle(80, seed=7))
+```
+
+![Hasse diagram of an 80-event sprinkle](docs/assets/gallery/diamond_hasse.png){ width="60%" style="display: block; margin: 0 auto" }
 
 Nothing here is special to causal sets: the same functions work on any matrix.
 
