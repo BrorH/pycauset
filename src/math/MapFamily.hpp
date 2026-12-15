@@ -106,6 +106,33 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
     if constexpr (kSelect)
         if (reader.reads_bits()) f01[0] = static_cast<Out>(f(C(0))), f01[1] = static_cast<Out>(f(C(1)));
     constexpr bool kDirect = std::is_same_v<F, Identity> && std::is_same_v<Out, C>;
+    // o[k] = f(x[k]) for k < len, as Out.
+    auto store = [](const F g, const C* __restrict x, uint64_t len, Out* __restrict o) {
+        if constexpr (std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>) {
+            // Half precision: computed a chunk at a time, then narrowed in bulk (F16C; one at a
+            // time the conversion was a third of a float16 exp). A double precision result is
+            // narrowed to single rounding to odd first, so the half is rounded once (float16_t's
+            // own rule).
+            using R = decltype(g(C{}));
+            constexpr bool wide = std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>;
+            constexpr uint64_t kChunk = 512, per = values::is_complex_v<R> ? 2 : 1;
+            R tmp[kChunk];
+            float narrow[wide ? per * kChunk : 1];
+            for (uint64_t k0 = 0; k0 < len; k0 += kChunk) {
+                const uint64_t m = std::min(kChunk, len - k0);
+                for (uint64_t k = 0; k < m; ++k) tmp[k] = g(x[k0 + k]);
+                const float* fl = reinterpret_cast<const float*>(tmp);
+                if constexpr (wide) {
+                    const double* d = reinterpret_cast<const double*>(tmp);
+                    for (uint64_t k = 0; k < per * m; ++k) narrow[k] = detail::double_to_float_round_odd(d[k]);
+                    fl = narrow;
+                }
+                cpu_detail::floats_to_halves(fl, reinterpret_cast<uint16_t*>(o + k0), per * m);
+            }
+        } else {
+            for (uint64_t k = 0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
+        }
+    };
     auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr, const bool* bits = nullptr) {
         // A local copy: an int8 / uint8 store may alias anything, so through the reference every
         // store would reload the functor's fields and the loop would not vectorize.
@@ -144,42 +171,22 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
                 return;
             }
         }
-        const C* __restrict x = read ? read + j0 : reader.segment(i, j0, j1, buf);
-        if constexpr (std::is_same_v<Out, float16_t> || std::is_same_v<Out, complex_half>) {
-            // Half precision: computed a chunk at a time, then narrowed in bulk (F16C; one at a
-            // time the conversion was a third of a float16 exp). A double precision result is
-            // narrowed to single rounding to odd first, so the half is rounded once (float16_t's
-            // own rule).
-            using R = decltype(f(C{}));
-            constexpr bool wide = std::is_same_v<R, double> || std::is_same_v<R, std::complex<double>>;
-            constexpr uint64_t kChunk = 512, per = values::is_complex_v<R> ? 2 : 1;
-            R tmp[kChunk];
-            float narrow[wide ? per * kChunk : 1];
-            for (uint64_t k0 = j0; k0 < j1; k0 += kChunk) {
-                const uint64_t len = std::min(kChunk, j1 - k0);
-                for (uint64_t k = 0; k < len; ++k) tmp[k] = g(x[k0 - j0 + k]);
-                const float* fl = reinterpret_cast<const float*>(tmp);
-                if constexpr (wide) {
-                    const double* d = reinterpret_cast<const double*>(tmp);
-                    for (uint64_t k = 0; k < per * len; ++k) narrow[k] = detail::double_to_float_round_odd(d[k]);
-                    fl = narrow;
-                }
-                cpu_detail::floats_to_halves(fl, reinterpret_cast<uint16_t*>(o + (k0 - j0)), per * len);
-            }
-        } else {
-            for (uint64_t k = 0, len = j1 - j0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
-        }
+        store(g, read ? read + j0 : reader.segment(i, j0, j1, buf), j1 - j0, o);
     };
-    if (kSelect && st == Structure::DIAGONAL && reader.reads_diagonal()) {
-        // A diagonal result of a diagonal: its n values as one span, in chunks.
+    // A diagonal result of a diagonal or an identity (Pattern.hpp: no other class gives one): its
+    // n values as one span, in chunks, or the identity's one value (its rows read whole: n^2).
+    C dv{};
+    const bool constant = a.get_structure() == Structure::IDENTITY && reader.diagonal_constant(dv);
+    if (st == Structure::DIAGONAL && constant) {
+        Out v{};
+        store(f, &dv, 1, &v);
+        std::fill(out_row<Out>(*out, 0), out_row<Out>(*out, 0) + rows, v);
+    } else if (st == Structure::DIAGONAL && reader.reads_diagonal()) {
         constexpr uint64_t kChunk = uint64_t{1} << 14;
         ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
             const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
             const core::PoolScratch<C> buf(i1 - i0);
-            const F g = f;
-            const C* __restrict x = reader.diagonal(i0, i1, buf.get());
-            Out* __restrict o = out_row<Out>(*out, i0);
-            for (uint64_t k = 0, len = i1 - i0; k < len; ++k) o[k] = static_cast<Out>(g(x[k]));
+            store(f, reader.diagonal(i0, i1, buf.get()), i1 - i0, out_row<Out>(*out, i0));
         });
     } else if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
         const uint64_t spans = std::clamp<uint64_t>(n >> 14, 1, 64), span = (n + spans - 1) / spans;

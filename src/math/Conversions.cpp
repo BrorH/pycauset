@@ -54,8 +54,8 @@ bool is_plain(const MatrixBase& a) {
            !(a.is_conjugated() && is_complex_dtype(a.get_data_type()));
 }
 
-// The one conversion. Multiplying by one in the target type is exact; half-precision targets go
-// through float64 / complex128 and round once (always dense); a bool target only from bool.
+// The one conversion. Multiplying by one in the target type is exact (the map family; half-precision
+// targets computed in single / double precision and rounded once); a bool target only from bool.
 namespace {
 // An unmaterialized closure C +- C^T written out dense in a real dtype O: the upper rows from C's
 // bits, the lower ones from C^T's (a bit transpose), each through a two-value table (the
@@ -234,18 +234,15 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
     if (dt == DataType::BIT) {
         if (a.get_data_type() != DataType::BIT)
             throw std::invalid_argument("convert: no conversion to bool (compare with != 0 instead)");
-        // Keep::Structure: bits without a factor are their own stored values. A causal matrix keeps
-        // its class (a transpose stays a flag, as the other dtypes' triangles: C.T.copy()); a dense
-        // view is written out below. (Both would go to the scalar kernel, which has no bool result:
-        // C.T.copy() would raise ValueError.)
-        const bool unit = a.get_scalar() == std::complex<double>(1.0, 0.0);
-        // (Every structured bool class: a transposed diagonal's .copy() would raise the same way.)
-        if (keep == Keep::Structure && unit && !a.is_subview() && a.get_structure() != Structure::DENSE) {
+        // Keep::Structure: bits without a factor are their own stored values. A structured bool
+        // class keeps its class (a transpose stays a flag, as the other dtypes' triangles:
+        // C.T.copy(), D.T.copy()); everything else (a dense matrix, a window: C[0:3, 0:3].T) is
+        // written out below. (The scalar kernel has no bool result.)
+        if (keep == Keep::Structure && a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_subview() &&
+            a.get_structure() != Structure::DENSE) {
             auto c = a.clone();  // the storage shared copy-on-write: a write to either copies it
             return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
         }
-        if (keep == Keep::Structure && !(unit && a.get_structure() == Structure::DENSE))
-            return run_exact(a, dt, ScalarOpKind::Mul, ScalarArg::from_int64(1));
         // Packed bits from the typed row reader (a block of rows at a time); the virtual
         // accessor only where the reader cannot read (structured windows, closures).
         auto out = std::make_unique<DenseMatrix<bool>>(rows, cols, std::string());
@@ -355,49 +352,15 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
                 if (d[i] != 0) words[i * stride + i / 64] |= uint64_t{1} << (i % 64);
             return out;
         }
-        // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
+        // A transposed dense bit matrix (D.T; C.T is above): its stored words, 64 x 64 blocks
         // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms.)
         if (a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
-            (dynamic_cast<const DenseMatrix<bool>*>(&a) || dynamic_cast<const TriangularMatrix<bool>*>(&a))) {
+            dynamic_cast<const DenseMatrix<bool>*>(&a)) {
             const auto u = a.transposed_clone();  // the stored orientation, plain
-            // A causal matrix (bit triangle): 64 x 64 blocks gathered straight from its packed rows,
-            // only those below the diagonal (the rest stay zero). Written out dense first it was
-            // two passes and an n^2 / 8 buffer: 0.17 ms at n = 1024.
-            if (const auto* tt = dynamic_cast<const TriangularMatrix<bool>*>(u.get()); tt && is_plain(*u)) {
-                const auto* src8 = reinterpret_cast<const uint8_t*>(tt->data());
-                const uint64_t srows = tt->rows();
-                debug_trace::set_last("convert.bit_transpose");
-                ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
-                    uint64_t blk[64];
-                    const uint64_t c0 = 64 * bi;  // the source's columns c0 .. c0 + 63: output rows
-                    for (uint64_t bj = 0; bj <= bi; ++bj) {
-                        for (uint64_t r = 0; r < 64; ++r) {
-                            const uint64_t sr = 64 * bj + r;
-                            uint64_t v = 0;
-                            if (sr < srows) {
-                                if (const uint64_t nb = tt->row_bits(sr)) {
-                                    const auto* w = reinterpret_cast<const uint64_t*>(src8 + tt->get_row_offset(sr));
-                                    const uint64_t nw = (nb + 63) / 64, fc = tt->first_col(sr);
-                                    v = c0 >= fc ? bits64_at(w, nw, c0 - fc) : (fc - c0 < 64 ? bits64_at(w, nw, 0) << (fc - c0) : 0);
-                                }
-                            }
-                            blk[r] = v;
-                        }
-                        transpose_bits64(blk);
-                        for (uint64_t r = 0; r < 64 && c0 + r < rows; ++r) words[(c0 + r) * stride + bj] = blk[r];
-                    }
-                });
-                return out;
-            }
-            std::unique_ptr<MatrixBase> h;
-            const auto* d = dynamic_cast<const DenseMatrix<bool>*>(u.get());
-            if (!(d && u->rows() == u->base_rows() && u->cols() == u->base_cols())) {
-                h = convert(*u, DataType::BIT, Keep::Dense);
-                d = static_cast<const DenseMatrix<bool>*>(h.get());
-            }
-            const uint64_t* src = d->data();
-            const uint64_t ss = d->stride_bytes() / 8;
-            const uint64_t srows = d->rows();  // = cols
+            const auto& d = static_cast<const DenseMatrix<bool>&>(*u);
+            const uint64_t* src = d.data();
+            const uint64_t ss = d.stride_bytes() / 8;
+            const uint64_t srows = d.rows();  // = cols
             debug_trace::set_last("convert.bit_transpose");
             ParallelFor(0, (rows + 63) / 64, [&](size_t bi) {
                 uint64_t blk[64];
@@ -509,19 +472,10 @@ static bool antisymmetric_stores_lowest(const MatrixBase& m) {
     return found;
 }
 
-// Keep::Structure keeps the class of a packed source (a triangle, the symmetric family, a
-// diagonal; not a window, whose values need not have it, nor an identity, which stores nothing).
-// The conversions above without a typed structured kernel write it out dense: every
-// half-precision target, and the complex views of the packed classes (2 * D of a complex
-// diagonal, T.T of a complex_float16 triangle, every view of a Hermitian matrix), so copy(),
-// materialize() and astype() would lose the class. A packed class's logical values have its structure
-// (the class invariant), and an element-wise cast keeps it: equal elements stay equal and zeros
-// stay zero, so a triangle, a diagonal and a symmetric matrix keep their class in every dtype;
-// the real part of a Hermitian (skew-Hermitian) matrix is symmetric (antisymmetric). A negated
-// pair survives a cast to a float or complex dtype (rounding is odd), not to an integer one
-// (-128.0 and 128.0 both become -128 in int8), so the antisymmetric kinds keep their class only
-// there. The dense result is packed back into the class (a transposed triangle as the upper one
-// of its transpose, then the flag).
+// Keep::Structure keeps the class of a packed source where the target dtype offers it (the map
+// family's rule, Pattern.hpp's unary_result: a Hermitian matrix's real part is symmetric, an
+// antisymmetric matrix in uint8 is dense; a window or an identity's off-diagonal stores nothing
+// of a class).
 // A float or complex identity into another float or complex dtype, its class kept, when the
 // target holds its value exactly: an identity with that value (a float16 identity
 // as a dense float32 matrix on the way to float16 I * M would have its off-diagonal zeros read
@@ -551,32 +505,6 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::IDENTITY, "");
     out->set_scalar(v);
     debug_trace::set_last("convert.identity");
-    return out;
-}
-
-// A square float or complex identity into its own dtype (a fold written out: (I * 65504) * 1e30
-// of float16): the diagonal of the value its elements read, O(n), and structural zeros off it.
-// Through the general path a float16 one comes back dense, and 0 * inf reads nan off the
-// diagonal. Null: not this case.
-static std::unique_ptr<MatrixBase> identity_as_diagonal(const MatrixBase& a, DataType dt) {
-    if (a.get_structure() != Structure::IDENTITY || a.is_subview() || a.rows() != a.cols() || dt != a.get_data_type() ||
-        !(is_real_float_dtype(dt) || is_complex_dtype(dt)))
-        return nullptr;
-    const uint64_t n = a.rows();
-    const std::complex<double> z = n > 0 ? a.get_element_as_complex(0, 0) : std::complex<double>(0.0, 0.0);
-    auto out = ObjectFactory::create_matrix(n, n, dt, Structure::DIAGONAL, "");
-    bool done = false;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_float) {
-            const T v = rules::Rules<T>::from_complex(z);
-            T* d = static_cast<DiagonalMatrix<T>&>(*out).data();
-            for (uint64_t i = 0; i < n; ++i) d[i] = v;
-            done = true;
-        }
-    });
-    if (!done) return nullptr;
-    debug_trace::set_last("convert.identity_diagonal");
     return out;
 }
 
@@ -620,77 +548,12 @@ static std::unique_ptr<MatrixBase> diagonal_dense(const MatrixBase& a, DataType 
     return out;
 }
 
-// A diagonal (not a window) cast to a dtype, its own included, kept diagonal: its n stored
-// values as a 1 x n dense row carrying the view's factor and conjugation, cast by the one dense
-// conversion and stored back. Complex to real, float to uint64, views of complex and half
-// diagonals and the unsigned and half detours in their own dtype went through an n x n dense
-// copy packed again: astype("float32") of a complex128 diagonal at n = 10^5 asked for an 80 GB
-// file. Null: not this case.
-static std::unique_ptr<MatrixBase> diagonal_values_as(const MatrixBase& a, DataType dt) {
-    const DataType in = a.get_data_type();
-    if (a.get_structure() != Structure::DIAGONAL || a.is_subview() || a.rows() != a.cols() ||
-        dt == DataType::BIT || in == DataType::BIT)
-        return nullptr;
-    const MatrixBase* src = &a;
-    const uint64_t n = a.rows();
-    auto row = ObjectFactory::create_matrix(1, n, in, Structure::DENSE, "");
-    bool copied = false;
-    visit_dtype(in, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (!rules::Rules<T>::is_bool) {
-            const auto* d = dynamic_cast<const DiagonalMatrix<T>*>(src);
-            auto* r = dynamic_cast<DenseMatrix<T>*>(row.get());
-            if (d && r) {
-                if (n) std::copy(d->data(), d->data() + n, r->data());
-                copied = true;
-            }
-        }
-    });
-    if (!copied) return nullptr;
-    row->set_scalar(a.get_scalar());  // the view's factor and conjugation, on the row
-    row->set_conjugated(a.is_conjugated());
-    auto cast = convert(*row, dt, Keep::Dense);
-    if (!cast || cast->get_data_type() != dt || cast->get_structure() != Structure::DENSE || !is_plain(*cast)) return nullptr;
-    auto out = ObjectFactory::create_matrix(n, n, dt, Structure::DIAGONAL, "");
-    bool stored = false;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (!rules::Rules<T>::is_bool) {
-            const auto* r = dynamic_cast<const DenseMatrix<T>*>(cast.get());
-            auto* d = dynamic_cast<DiagonalMatrix<T>*>(out.get());
-            if (d && r) {
-                if (n) std::copy(r->data(), r->data() + n, d->data());
-                stored = true;
-            }
-        }
-    });
-    if (!stored) return nullptr;
-    debug_trace::set_last("convert.diagonal_values");
-    return out;
-}
-
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     if (keep == Keep::Structure) {
         if (auto r = identity_as(a, dt)) return r;
-        if (auto r = identity_as_diagonal(a, dt)) return r;
-        if (auto r = diagonal_values_as(a, dt)) return r;
     }
     if (keep == Keep::Dense) {
         if (auto r = diagonal_dense(a, dt)) return r;
-        // A half-precision packed class without a factor, dense in its own dtype: its values are
-        // halves, exact in single precision, so through float32 / complex64 (the typed packed
-        // readers) and back, exactly, where the double-precision pass rounded each element in
-        // software (float16 symmetric n = 3000 43 ms, complex_float16 142).
-        const DataType in = a.get_data_type();
-        // (Only a plain dense result is taken: the caller reads it as dense storage. Not a
-        // conjugated view: its conversion to another dtype goes through its own dtype first,
-        // which came back here, without end.)
-        if ((in == DataType::FLOAT16 || in == DataType::COMPLEX_FLOAT16) && dt == in && a.get_structure() != Structure::DENSE &&
-            a.get_structure() != Structure::IDENTITY && a.get_scalar() == std::complex<double>(1.0, 0.0) &&
-            !a.is_conjugated() && dynamic_cast<const BitView*>(&a) == nullptr && dynamic_cast<const BitClosureMatrix*>(&a) == nullptr) {
-            auto r = convert(*convert(a, compute_dtype(in), Keep::Dense), dt, Keep::Dense);
-            if (r && r->get_structure() == Structure::DENSE && is_plain(*r) && r->get_data_type() == dt) return r;
-        }
     }
     const Structure source_st = a.get_structure();
     // A real identity with a non-finite factor (I * inf, I * nan), written out: the factor on the
@@ -708,20 +571,6 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             return dt == DataType::FLOAT64 ? std::move(plain) : convert(*plain, dt, keep);
         }
     }
-    // A view (a factor, conjugation) of a Hermitian or skew-Hermitian matrix into a real dtype: its
-    // values in its own dtype first (the packed copy applies the structural rule of the diagonal,
-    // a skew-Hermitian's real part 0 under any real factor: 24b), then the cast. The direct cast
-    // read 0 * inf = nan there, and packing that as antisymmetric raised "Diagonal of an
-    // antisymmetric matrix must be zero" for (inf * S).astype("float32").
-    if ((source_st == Structure::HERMITIAN || source_st == Structure::SKEW_HERMITIAN) && !is_complex_dtype(dt) &&
-        dt != a.get_data_type() && !a.is_subview() &&
-        (a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated()))
-        return convert(*convert(a, a.get_data_type(), Keep::Structure), dt, keep);
-    // A class the target dtype does not have (antisymmetric in uint8, Hermitian in a real dtype):
-    // the cast is computed dense (keeping the class raised "antisymmetric matrices need a signed
-    // dtype" for an antisymmetric astype("uint8")); the packing below gives the class it can.
-    const bool offered_there = source_st == Structure::DENSE || source_st == Structure::IDENTITY ||
-                               dt == DataType::BIT || is_offered(source_st, dt);
     // Floats of the negated-pair and Hermitian classes into an integer dtype: their values
     // dense first, then the dense cast (NumPy's x86 values past the target's range: float64
     // 2.5e10 to uint16 is 0, as the dense, triangular and diagonal classes give; these classes
@@ -735,7 +584,7 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
     if (via_dense) dense_src = write_out(a);
     // (A dense source's cast is the same with either keep.)
     auto out = via_dense ? convert_body(*dense_src, dt, Keep::Structure)
-                         : convert_body(a, dt, keep == Keep::Structure && !offered_there ? Keep::Dense : keep);
+                         : convert_body(a, dt, keep);
     if (via_dense && keep == Keep::Structure) {
         // The class back where the cast values still form it (values past the range can break a
         // pair: 2.5e10 and -2.5e10 both INT_MIN in int32).
@@ -748,30 +597,10 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
             }
         }
     }
-    const DataType in = a.get_data_type();
     // An integer cast that reached the most negative value: the class cannot hold it, the values
     // (NumPy's: the value on both sides) are written out dense.
-    if (out && dt != in && antisymmetric_stores_lowest(*out)) return write_out(*out);
-    Structure st = source_st;
-    if (!is_complex_dtype(dt) && st == Structure::HERMITIAN) st = Structure::SYMMETRIC;
-    if (!is_complex_dtype(dt) && st == Structure::SKEW_HERMITIAN) st = Structure::ANTISYMMETRIC;
-    const bool negated_pairs = st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN;
-    const bool has_class = dt == in || (dt != DataType::BIT && is_offered(st, dt) &&
-                                        (!negated_pairs || is_real_float_dtype(dt) || is_complex_dtype(dt)));
-    // Views over causal bits keep their class in convert_body.
-    const bool bit_source = dynamic_cast<const BitView*>(&a) != nullptr || dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
-    if (keep != Keep::Structure || !out || !has_class || dt == DataType::BIT || out->get_structure() == st ||
-        source_st == Structure::DENSE || source_st == Structure::IDENTITY || a.is_subview() ||
-        bit_source)
-        return out;
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&a);
-    const bool hd = st == Structure::TRIANGULAR && tri && tri->has_diagonal();
-    if (st == Structure::TRIANGULAR && a.is_transposed()) {
-        auto packed = pack_as(*out->transpose(), st, hd);
-        packed->set_transposed(true);
-        return packed;
-    }
-    return pack_as(*out, st, hd);
+    if (out && dt != a.get_data_type() && antisymmetric_stores_lowest(*out)) return write_out(*out);
+    return out;
 }
 
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
@@ -43,11 +44,13 @@ inline Structure unary_class(const MatrixBase& a, Algebra f) {
 
 // The class of f(a) as `result` dtype. A triangle here is an upper one (a lower triangle is mapped
 // through its transpose: map::unary); a window or a rectangle is dense; a real result of a
-// Hermitian class is symmetric (|z| of a Hermitian matrix).
+// Hermitian class is symmetric (|z| of a Hermitian matrix); a class the result dtype does not
+// offer is dense (an antisymmetric matrix cast to uint8).
 inline Structure unary_result(const MatrixBase& a, Algebra f, DataType result) {
-    const Structure st = unary_class(a, f);
-    if (is_complex_dtype(result)) return st;
-    return st == Structure::HERMITIAN ? Structure::SYMMETRIC : st == Structure::SKEW_HERMITIAN ? Structure::ANTISYMMETRIC : st;
+    Structure st = unary_class(a, f);
+    if (!is_complex_dtype(result))
+        st = st == Structure::HERMITIAN ? Structure::SYMMETRIC : st == Structure::SKEW_HERMITIAN ? Structure::ANTISYMMETRIC : st;
+    return st == Structure::DENSE || is_offered(st, result) ? st : Structure::DENSE;
 }
 
 // The columns [j0, j1) a class stores in row i of n (an upper triangle from its diagonal, or

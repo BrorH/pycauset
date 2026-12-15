@@ -171,15 +171,22 @@ PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, int64_t
 }
 
 // The diagonal elements among dst[q * stride], q < n, of a Hermitian / skew-Hermitian matrix: a
-// real (imaginary) number under the view (ViewValue.hpp, hermitian_diagonal).
+// real (imaginary) number under the view (ViewValue.hpp, hermitian_diagonal); read as a real C,
+// that number's real part (a skew-Hermitian diagonal's is 0 under any real factor: inf * S).
 template <typename C, typename Src>
 void patch_hermitian(const Src& m, const MatrixBase& a, C* dst, uint64_t n, uint64_t stride) {
     using In = std::decay_t<decltype(m.get(0, 0))>;
-    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && is_complex_v<C>) {
+    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> &&
+                  (is_complex_v<C> || (is_complex_element_v<In> && std::is_floating_point_v<C>))) {
         const Structure k = m.kind();
         if (k != Structure::HERMITIAN && k != Structure::SKEW_HERMITIAN) return;
         const std::complex<double> s = a.get_scalar();
-        for (uint64_t q = 0; q < n; ++q) dst[q * stride] = hermitian_diagonal(dst[q * stride], s, k == Structure::SKEW_HERMITIAN);
+        const bool skew = k == Structure::SKEW_HERMITIAN;
+        for (uint64_t q = 0; q < n; ++q) {
+            C& d = dst[q * stride];
+            if constexpr (is_complex_v<C>) d = hermitian_diagonal(d, s, skew);
+            else d = hermitian_diagonal(std::complex<C>(d, C(0)), s, skew).real();
+        }
     }
 }
 
