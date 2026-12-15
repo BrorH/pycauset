@@ -85,7 +85,7 @@ Write `x = x` to name an element that is related to nothing:
 
 ### Integers as indices
 
-When every name is an integer, the integers are the elements' indices, and numbers you do not
+When every name in a poset is an integer, the integers are the elements' indices, and numbers you do not
 name are elements with no relations. Here the elements are renumbered so that earlier ones come
 first, and `labels` gives each one's original number:
 
