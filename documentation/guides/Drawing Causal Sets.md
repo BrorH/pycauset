@@ -53,8 +53,13 @@ The switch at the top left says where the order comes from.
   ([[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]], "Sets of stored points") whose
   order the engine computes.
 
-Going from a spacetime back to no spacetime brings back the relations drawn before; with none drawn,
-the light cones' links become the drawn relations.
+The switch never changes a set's order. Going from a spacetime back to no spacetime brings back the
+relations drawn before; with none drawn, the light cones' links become the drawn relations. Going to
+a spacetime keeps the set only if every point is inside it and the light cones give exactly its
+relations; otherwise the page asks first (*Clear and switch* or *Cancel*), and the spacetime starts
+empty; Undo brings the set back. A loaded set (a file
+or a share URL) opens in the mode it was saved in, whatever the switch showed: a set of points in
+the 2D diamond in Spacetime, anything else with no spacetime.
 
 ## Labels
 

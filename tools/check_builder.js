@@ -325,10 +325,22 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       check(a.n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: sprinkle 45 ${JSON.stringify(a)}`);
       await page.evaluate(() => window.__builder.state.points[0].x = 0.9);  // outside: drawn red
       await page.evaluate(() => window.__builder.setOption('labels', true));
-      await click('#m-rel'); await click('#m-cone');
+      await click('#o-grid'); await click('#o-grid');  // drawn again
       check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
-      await page.click('#undo'); await page.click('#undo'); await page.click('#undo');
+      // The switch never changes a set's order: back to Spacetime, an order its light cones do not give starts empty.
+      await click('#m-rel'); await click('#m-cone');  // asks first: Cancel keeps all
+      check(await page.isVisible('#modewarn') && (await analysis()).n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'rel', `${name}: the switch asks first`);
+      await click('#modekeep');
+      check(!(await page.isVisible('#modewarn')) && (await analysis()).n === 45, `${name}: Cancel keeps the set`);
+      await click('#m-cone'); await click('#modeclear');
+      check((await analysis()).n === 0 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: the switch keeps the order`);
+      await page.click('#undo');
+      check((await analysis()).n === 45, `${name}: Undo brings the set back`);
+      await page.click('#undo'); await page.click('#undo');
       await page.evaluate(() => window.__builder.preset('sprinkle'));
+      await click('#m-rel'); await click('#m-cone');  // there and back: the order is the light cones', so the set stays
+      a = await analysis();
+      check(a.n === 30 && a.relations === 197, `${name}: a sprinkle survives the switch ${JSON.stringify(a)}`);
       if (shots) {
         await tap(at(0.5, 0.45));  // select a point for its cones, if one is there
         await page.screenshot({ path: path.join(shots, `builder-${name}-cones.png`), fullPage: phone });

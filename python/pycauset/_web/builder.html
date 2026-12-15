@@ -116,6 +116,10 @@
   #importbox { height: 10.9231rem; }
   .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
   .modeline { color: var(--soft); font-size: 0.9231rem; margin: 0.4615rem 0 0; }
+  #modewarn { margin-top: 0.6154rem; padding: 0.6154rem 0.7692rem; border-radius: 0.3077rem; background: var(--warnbg); color: var(--warn); font-size: 0.9231rem; }
+  #modewarn p { margin: 0 0 0.5385rem; }
+  #modewarn .row { margin-top: 0; }
+  #modewarn button { white-space: nowrap; }
   .seg.wide button { padding: 0.3846rem 0.3077rem; white-space: nowrap; }
   #importkind { min-height: 1.25em; margin-top: 0.3077rem; line-height: 1.35; }
   /* Create and Sprinkle end their pane: the one large button, centred under it. */
@@ -237,6 +241,8 @@
         <button id="m-cone">Spacetime</button>
       </div>
       <p class="modeline" id="modeline"></p>
+      <div id="modewarn" hidden role="alert"><p>Light cones would change this set's order. Start an empty spacetime? Undo brings the set back.</p>
+        <div class="row"><button id="modeclear">Clear and switch</button><button id="modekeep">Cancel</button></div></div>
     </section>
     <section id="pane-rel">
       <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
@@ -360,6 +366,7 @@
     changed();
   }
   function changed() {
+    $("modewarn").hidden = true;  // its question was about the set before this change
     analyse();
     try { if (!SESSION) localStorage.setItem(STORE, snapshot()); } catch (e) { /* storage unavailable */ }
     render();
@@ -1005,21 +1012,32 @@
     $("pane-cone").hidden = S.mode !== "cone";
     $("modeline").textContent = S.mode === "rel" ? "Draw or type the relations." : "Light cones give the order.";
   }
-  function setMode(m) {
+  // The switch never changes a set's order. To a spacetime, the set stays only if every point is
+  // inside and the light cones of its positions give exactly its relations; otherwise the page asks
+  // first, and then the spacetime starts empty (Undo brings the set back).
+  function conesKeep() {
+    const P = S.points, n = P.length;
+    let same = P.every(inside);
+    for (let i = 0; i < n && same; i++) for (let j = 0; j < n && same; j++)
+      same = i === j || coneBefore(P[i], P[j]) === !!A.C[A.nat[i]][A.nat[j]];
+    return same;
+  }
+  function setMode(m, clear = false) {
+    $("modewarn").hidden = true;
     if (m === S.mode) return;
+    if (m === "cone" && !clear && !conesKeep()) { $("modewarn").hidden = false; return; }
     const before = snapshot();
-    if (m === "cone") {
-      const out = S.points.filter((p) => !inside(p)).length;
-      if (out) toast(`${out} point${out > 1 ? "s are" : " is"} outside the diamond (red): move ${out > 1 ? "them" : "it"} inside.`);
-    } else if (!S.edges.length) {  // nothing drawn before: the light cones' links become drawn relations
-      S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
-    }  // else the relations drawn before come back, as they were
+    if (clear) { S.points = []; S.edges = []; selected = []; setSource(null); }
+    // Back to no spacetime: the relations drawn before come back; with none, the light cones' links.
+    if (m === "rel" && !S.edges.length) S.edges = A.links.map(([a, b]) => [S.points[A.order[a]].id, S.points[A.order[b]].id]);
     S.mode = m;
     showMode();
     commit(before);
   }
   $("m-rel").onclick = () => setMode("rel");
   $("m-cone").onclick = () => setMode("cone");
+  $("modeclear").onclick = () => setMode("cone", true);
+  $("modekeep").onclick = () => { $("modewarn").hidden = true; };
   $("sprinkle").onclick = () => {
     const k = Math.round(+$("sprinklen").value);
     if (!(k >= 1 && k <= 500)) { toast("Sprinkle 1 to 500 points."); return; }
