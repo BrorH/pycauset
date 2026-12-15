@@ -79,14 +79,15 @@ The bar under the drawing groups what it shows; a filled toggle is on.
 - *Labels*: show the labels, and *Keep when moved* (see above).
 - *Grid*: show a grid (a square grid, or the null lines of the diamond with light cones), and
   *Snap* points to it.
-- *Highlight*: the longest chains (each in its own colour), the layers (coloured by rank) and
+- *Highlight*: the longest chains (each in its own colour; off at first), the layers (coloured by rank) and
   the light cones of the selected point (with a spacetime).
 - *Relations*: the *Links* only, or *All* relations.
 
 ## Results
 
 On the right: the counts (elements, relations, links, the longest chain, layers, the relation
-fraction and the Myrheim-Meyer dimension, and the past, future or interval of the selection),
+fraction, the Myrheim-Meyer dimension, whether the labelling is natural, and the past, future or
+interval of the selection),
 the causal matrix (hover a cell to name the pair; dark cells are links), and the matrix as
 nested lists. *Copy matrix* copies just those lists, in the labels shown:
 

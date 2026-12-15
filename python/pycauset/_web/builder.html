@@ -306,7 +306,7 @@
       <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
         <label title="Draw the grid"><input type="checkbox" id="o-grid">Show</label><label title="Points land on grid crossings (with the grid shown)"><input type="checkbox" id="o-snap">Snap</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-mark"><span class="vcap" id="vc-mark">Highlight</span><div class="tog">
-        <label title="Colour the longest chains"><input type="checkbox" id="o-chain" checked><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (with a spacetime)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
+        <label title="Colour the longest chains"><input type="checkbox" id="o-chain"><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (with a spacetime)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-rel"><span class="vcap" id="vc-rel">Relations</span><div class="tog">
         <label title="Draw the links only"><input type="radio" name="o-rel" id="o-links" checked>Links</label><label title="Draw every relation, links and those implied by transitivity"><input type="radio" name="o-rel" id="o-all">All</label></div></div>
     </div></div>
@@ -358,7 +358,7 @@
   let selected = [];       // point ids (one: past and future; two: the interval)
   let hoverCell = null;
   const undo = [], redo = [];
-  const O = { labels: true, keep: false, grid: false, snap: false, chain: true, layers: false, all: false, cones: true };
+  const O = { labels: true, keep: false, grid: false, snap: false, chain: false, layers: false, all: false, cones: true };
 
   const $ = (id) => document.getElementById(id);
   const svg = $("canvas");

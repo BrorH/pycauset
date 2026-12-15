@@ -358,10 +358,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // Two longest chains (a diamond): both drawn, each in its own colour, and counted.
       await page.fill('#importbox', '[[0,1,1,1],[0,0,0,1],[0,0,0,1],[0,0,0,0]]');
       await click('#import');
+      check(!(await page.isChecked('#o-chain')), `${name}: the longest chain is not highlighted by default`);
+      await click('#o-chain');
       const chains = await page.evaluate(() => ({ count: window.__builder.analysis.chainCount, drawn: window.__builder.analysis.chains.length,
         label: document.getElementById('chainlabel').textContent,
         colours: new Set([...document.querySelectorAll('#canvas line[stroke-width="1.8"], #canvas line[stroke-width="2.2"]')].map((l) => l.getAttribute('stroke'))).size }));
       check(chains.count === 2 && chains.drawn === 2 && chains.label === 'Longest chains' && chains.colours === 2, `${name}: longest chains ${JSON.stringify(chains)}`);
+      await click('#o-chain');
       await page.fill('#importbox', '[(0, 1), (1, 2), (0, 3)]');
       await click('#import');
       a = await analysis();
