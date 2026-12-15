@@ -36,6 +36,11 @@ inline constexpr Kind kind_of =
     : std::is_signed_v<T>                                         ? Kind::Signed
                                                                   : Kind::Unsigned;
 
+// The types BLAS and LAPACK compute in: float32, float64, complex64, complex128.
+template <typename T>
+inline constexpr bool is_blas_v = std::is_same_v<T, float> || std::is_same_v<T, double> ||
+                                  std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
+
 template <typename T> struct real_of { using type = T; };
 template <typename T> struct real_of<std::complex<T>> { using type = T; };
 template <> struct real_of<complex_half> { using type = float16_t; };
