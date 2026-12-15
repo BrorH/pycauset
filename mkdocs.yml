@@ -60,6 +60,7 @@ extra:
 
 hooks:
   - tools/mkdocs/code_brackets.py
+  - tools/mkdocs/builder_page.py
 
 plugins:
   # Words split on dots too, so `eig_skew` matches the page titled pycauset.eig_skew (it was one
@@ -141,6 +142,7 @@ nav:
     - Scale and tuning:
       - Performance Guide: guides/Performance Guide.md
       - Advanced Usage: guides/Advanced Usage.md
+  - Builder: builder.md
   - API Reference:
     - docs/index.md
     - Classes:
