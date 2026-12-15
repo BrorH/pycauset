@@ -33,7 +33,7 @@ Nothing in `_internal/` should be treated as a public API.
 | `io_observability.py` | IO traces (`last_io_trace`) |
 | `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
 | `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |
-| `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them in `_native._Operation(name)`; `LABELS` holds the readable names) |
+| `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them between `_native._operation_enter(name)` and `_operation_exit()`; `LABELS` holds the readable names) |
 
 If you’re unsure where a new helper belongs, prefer `_internal/` first.
 

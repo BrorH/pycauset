@@ -92,6 +92,25 @@ void python_notice(const char* text) {
 }
 }  // namespace
 
+namespace {
+// The operation names a Python thread has open (operation_names.py), innermost last.
+thread_local std::vector<std::unique_ptr<pycauset::core::OperationName>> t_operation_scopes;
+
+PyObject* operation_enter(PyObject*, PyObject* name) {
+    if (!PyBytes_Check(name)) {
+        PyErr_SetString(PyExc_TypeError, "_operation_enter: the name must be bytes");
+        return nullptr;
+    }
+    t_operation_scopes.push_back(std::make_unique<pycauset::core::OperationName>(PyBytes_AS_STRING(name)));
+    Py_RETURN_NONE;
+}
+
+PyObject* operation_exit(PyObject*, PyObject*) {
+    if (!t_operation_scopes.empty()) t_operation_scopes.pop_back();  // (an exit without its enter: nothing)
+    Py_RETURN_NONE;
+}
+}  // namespace
+
 PYBIND11_MODULE(_pycauset, m) {
     g_main_thread_ident = py::module_::import("threading").attr("main_thread")().attr("ident").cast<unsigned long>();
     pycauset::core::set_interrupt_poll(&python_interrupt_pending);
@@ -104,24 +123,17 @@ PYBIND11_MODULE(_pycauset, m) {
     m.def("_set_watch_from_elements", [](double e) { pycauset::core::set_watch_from_elements(e); },
           py::arg("elements"),
           "Internal (tests): engine calls run watched (Ctrl-C, progress) from this many operand elements on (default 2**18).");
-    // `with pycauset._native._Operation("eigenvalues"):` names the operation its engine calls'
-    // progress lines report (core::OperationName; the outermost name stays). One object per public
-    // function, made once (operation_names.py): its scopes are this thread's, so one object serves
-    // nested and concurrent calls. (A new object per call, its name converted each time, cost every
-    // public call 1 us: pc.trace 4.6 us, now 3.5.)
-    struct PyOperation {
-        std::string name;
-    };
-    static thread_local std::vector<std::unique_ptr<pycauset::core::OperationName>> operation_scopes;
-    py::class_<PyOperation>(m, "_Operation")
-        .def(py::init([](std::string name) { return PyOperation{std::move(name)}; }), py::arg("name"))
-        .def("__enter__", [](const PyOperation& o) {
-            operation_scopes.push_back(std::make_unique<pycauset::core::OperationName>(o.name.c_str()));
-        })
-        .def("__exit__", [](const PyOperation&, const py::object&, const py::object&, const py::object&) {
-            operation_scopes.pop_back();
-            return false;
-        }, py::arg("exc_type"), py::arg("exc"), py::arg("traceback"));
+    // _operation_enter(name) / _operation_exit() name the operation the engine's progress lines
+    // report (core::OperationName; the outermost name stays) around each public function
+    // (operation_names.py). Plain C functions: through pybind11 (a context manager object) the
+    // pair cost every public call 1.1 us, pc.trace of a small matrix 4.6 us to NumPy's 2.1.
+    static PyMethodDef operation_functions[] = {
+        {"_operation_enter", &operation_enter, METH_O,
+         "_operation_enter(name: bytes) -> None\n\nInternal: start an operation's name on this thread (the bytes must outlive it)."},
+        {"_operation_exit", &operation_exit, METH_NOARGS,
+         "_operation_exit() -> None\n\nInternal: end the innermost operation name of this thread."},
+        {nullptr, nullptr, 0, nullptr}};
+    if (PyModule_AddFunctions(m.ptr(), operation_functions) != 0) throw py::error_already_set();
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner).
