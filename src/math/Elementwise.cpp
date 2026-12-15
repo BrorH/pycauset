@@ -1,5 +1,6 @@
 // The element-wise entry of LinearAlgebra.hpp (add, subtract, multiply, divide of two matrices): rules, then the zip family.
 #include "LinearAlgebraShared.hpp"
+#include "ZipEntry.hpp"
 
 namespace pycauset {
 
@@ -168,6 +169,16 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
 namespace {
 enum class Ew { Add, Sub, Mul, Div };
 
+// What each operation declares (StructureResolver.hpp): + and - keep zeros and are odd, * absorbs
+// zeros and multiplies signs, / keeps nothing (0 / 0 is nan). (Not a mirror rule for /: (-a) / 0
+// is -(a / 0) only where the zero has a sign to flip.)
+constexpr structure::BinaryAlgebra algebra[] = {
+    {.zero = true, .swap = 1, .negate = 1, .conj = true, .unit = true},
+    {.zero = true, .swap = -1, .negate = 1, .conj = true, .unit = true},
+    {.zero = true, .absorbs = true, .swap = 1, .negate = -1, .conj = true},
+    {},
+};
+
 // The one entry of the four element-wise operations (defined below).
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file,
                                               DataType bounded = DataType::UNKNOWN);
@@ -258,8 +269,8 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
 // The exact 64-bit loop writes a dense result: the class the structure rules give for these
 // operands, packed from it (D * X with uint64 values past int64 is as structured as with smaller values: a
 // DiagonalMatrix; DiagonalMatrix.md, TriangularMatrix.md). A lower triangle by the rules on the
-// transposes (they know upper ones; Normaliser.hpp runs_transposed); never an identity result.
-static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
+// transposes (they know upper ones; ZipEntry.hpp runs_transposed); never an identity result.
+static std::unique_ptr<MatrixBase> rule_structure(Ew op, const MatrixBase& a, const MatrixBase& b,
                                                   std::unique_ptr<MatrixBase> r) {
     if (!r || r->get_structure() != Structure::DENSE || r->rows() != r->cols()) return r;
     auto lower = [](const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); };
@@ -268,13 +279,13 @@ static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const
     if (lower(a) || lower(b)) {  // the rules on the transposes, the result packed transposed
         if (upper(a) || upper(b)) return r;
         const auto at = a.transpose(), bt = b.transpose();
-        const auto rs = structure::resolve_result_structure(bop, *at, *bt, r->get_data_type());
+        const auto rs = structure::resolve_result_structure(algebra[static_cast<int>(op)], *at, *bt, r->get_data_type());
         // A diagonal is its own transpose (T.T * D is diagonal whatever the values).
         if (rs.structure == Structure::DIAGONAL) return pack_as(*r, rs.structure, rs.has_diagonal);
         if (rs.structure != Structure::TRIANGULAR) return r;
         return pack_as(*r->transpose(), rs.structure, rs.has_diagonal)->transpose();
     }
-    const auto rs = structure::resolve_result_structure(bop, a, b, r->get_data_type());
+    const auto rs = structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type());
     if (rs.structure == Structure::DENSE || rs.structure == Structure::IDENTITY) return r;
     return pack_as(*r, rs.structure, rs.has_diagonal);
 }
@@ -282,13 +293,12 @@ static std::unique_ptr<MatrixBase> rule_structure(promotion::BinaryOp bop, const
 // The exact 64-bit loop for operands whose result the structure rules make diagonal (D + D,
 // D * X): the n diagonal values of each as a 1 x n row, the loop on them, a diagonal result (the
 // dense loop reads and writes n x n). Anything else: the dense loop, then the class.
-static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, promotion::BinaryOp bop, const MatrixBase& a,
-                                                            const MatrixBase& b, bool to_signed, const char* name,
-                                                            const IntRange& range) {
+static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixBase& a, const MatrixBase& b,
+                                                            bool to_signed, const char* name, const IntRange& range) {
     const uint64_t n = a.rows();
     const bool square_pair = n == a.cols() && b.rows() == n && b.cols() == n && n > 0 && !a.is_subview() && !b.is_subview();
     if (square_pair && (a.get_structure() != Structure::DENSE || b.get_structure() != Structure::DENSE) &&
-        structure::resolve_result_structure(bop, a, b, to_signed ? DataType::INT64 : DataType::UINT64).structure ==
+        structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, to_signed ? DataType::INT64 : DataType::UINT64).structure ==
             Structure::DIAGONAL) {
         auto diag_row = [n](const MatrixBase& m) -> std::unique_ptr<MatrixBase> {
             const DataType dt = m.get_data_type() == DataType::UINT64 ? DataType::UINT64 : DataType::INT64;
@@ -304,7 +314,7 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, promotion::Bi
             return diagonal_from_vector(*as_vector(std::move(r), false));
         }
     }
-    return rule_structure(bop, a, b, checked_int64_elementwise(op, a, b, to_signed, broadcast_shape_2d(a, b, name), range));
+    return rule_structure(op, a, b, checked_int64_elementwise(op, a, b, to_signed, zip::broadcast_shape(a, b, name), range));
 }
 
 // Value bounds (integer arithmetic never wraps silently). For
@@ -338,7 +348,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
             const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file);
         }
-        return checked_int64_structured(op, bop, a, b, to_signed, name, r);
+        return checked_int64_structured(op, a, b, to_signed, name, r);
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
@@ -361,7 +371,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
         return elementwise_entry(op, *wa, *wb, result_file);
     }
-    return checked_int64_structured(op, bop, a, b, past64_signed(r, floor), name, r);
+    return checked_int64_structured(op, a, b, past64_signed(r, floor), name, r);
 }
 
 // The one entry of the four element-wise operations (four copies of this body).
@@ -387,13 +397,14 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             if (const auto rb = diagonal_row(b)) {
                 auto r = elementwise_entry(op, *ra, *rb, "", bounded);
                 if (r && r->rows() == 1 &&
-                    structure::resolve_result_structure(bop, a, b, r->get_data_type()).structure == Structure::DIAGONAL)
+                    structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type()).structure ==
+                        Structure::DIAGONAL)
                     return diagonal_from_vector(*as_vector(std::move(r), false));
             }
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
 
-    if (result_file.empty() && runs_transposed(a, b, op == Ew::Mul))
+    if (result_file.empty() && zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs))
         return elementwise_entry(op, *a.transpose(), *b.transpose(), "")->transpose();
     if (op != Ew::Div)
         if (auto r = identity_pair(a, b, bop, name, result_file)) return r;
@@ -405,7 +416,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
                 return elementwise_entry(op, x, y, "");
             })) return shift;
     }
-    const auto [out_rows, out_cols] = broadcast_shape_2d(a, b, name);
+    (void)zip::broadcast_shape(a, b, name);
 
     const DataType type_a = a.get_data_type(), type_b = b.get_data_type();
     const DataType res_dtype = bounded != DataType::UNKNOWN ? bounded : promotion::resolve(bop, type_a, type_b).result_dtype;
@@ -428,34 +439,19 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
         const int128 top = std::numeric_limits<int64_t>::max();
         if (ra->hi > top || rb->hi > top || r.hi > top)
-            return checked_int64_structured(op, bop, a, b, past64_signed(r, res_dtype), name, r);
-    }
-    Structure res_mtype = Structure::DENSE;
-    bool has_diagonal = false;
-    {
-        // (Division too: symmetric / symmetric and antisymmetric / antisymmetric are symmetric.)
-        const auto res_shape = structure::resolve_result_structure(bop, a, b, res_dtype);
-        res_mtype = res_shape.structure;
-        has_diagonal = res_shape.has_diagonal;
+            return checked_int64_structured(op, a, b, past64_signed(r, res_dtype), name, r);
     }
     // A bool product is an AND (the zip family writes its words; any structure, broadcasting).
     if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN && result_file.empty())
         return bitwise(a, b, BitwiseOp::And);
+    const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, res_dtype,
+                                      [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y, ""); });
 
-    std::unique_ptr<MatrixBase> result;
-    {
-        // A dense result is written completely by the kernel: no zeroing.
-        std::optional<UninitializedStorage> u;
-        if (res_mtype == Structure::DENSE && res_dtype != DataType::BIT && result_file.empty()) u.emplace();
-        result = ObjectFactory::create_matrix(out_rows, out_cols, res_dtype, res_mtype, result_file, MatrixOptions{has_diagonal});
-    }
-    // The normaliser: a window of a structured class written out; a view over causal bits kept
-    // (the zip family reads its bits) unless it is transposed.
-    auto keep_views = [](const MatrixBase& m) { return m.get_structure() != Structure::DENSE && !m.is_transposed(); };
-    const Operand oa = rows_operand(a, keep_views(a)), ob = rows_operand(b, keep_views(b));
     static constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
-    detail::zip_arithmetic(ariths[static_cast<int>(op)], *oa, *ob, *result,
-                           promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic));
+    const DataType compute = promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic);
+    auto result = zip::run(name, a, b, res_dtype, rs, result_file, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+        detail::zip_arithmetic(ariths[static_cast<int>(op)], x, y, out, compute);
+    });
     // A structural zero times anything is 0 (documented rule; Differences from NumPy), but a kernel
     // reads it as a stored 0, so 0 * inf = nan where the other operand holds inf / nan: an
     // antisymmetric operand's diagonal, a strict triangle's or causal matrix's

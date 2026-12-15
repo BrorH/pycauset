@@ -17,7 +17,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  bindings      src/bindings.cpp + src/bindings/*.cpp  ->  pycauset._pycauset
  ──────────────────────────────────────────────────────────────────────────────────
  C++ engine    structure classes        include/pycauset/{matrix,vector}
- (linked into  operation entries        src/math (structure rules, normaliser)
+ (linked into  operation entries        src/math (dtype and class rules)
   _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
                order layer              src/order: relations (stored bits, points) -> families
                storage                  PersistentObject, MemoryMapper, MemoryGovernor

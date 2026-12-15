@@ -16,7 +16,6 @@
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/core/TempBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
-#include "pycauset/math/Normaliser.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -69,32 +68,6 @@ inline bool lazy_float(DataType d) {
     return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
            d == DataType::COMPLEX_FLOAT64;
 }
-
-    inline std::pair<uint64_t, uint64_t> broadcast_shape_2d(const MatrixBase& a, const MatrixBase& b, const char* opname) {
-        const uint64_t ar = a.rows();
-        const uint64_t ac = a.cols();
-        const uint64_t br = b.rows();
-        const uint64_t bc = b.cols();
-        if (ar == br && ac == bc) return {ar, ac};
-        // NumPy's 2D broadcasting: equal axes, or one of them 1 (then the other, 0 included). A
-        // flag, not 0, marks failure: (0, 3) + (1, 3) is (0, 3).
-        bool ok = true;
-        auto dim = [&ok](uint64_t x, uint64_t y) -> uint64_t {
-            if (x == y || y == 1) return x;
-            if (x == 1) return y;
-            ok = false;
-            return 0;
-        };
-        const uint64_t rr = dim(ar, br);
-        const uint64_t rc = dim(ac, bc);
-        if (!ok) {
-            std::string msg = std::string(opname) + ": operands could not be broadcast together with shapes (" +
-                              std::to_string(ar) + "," + std::to_string(ac) + ") and (" +
-                              std::to_string(br) + "," + std::to_string(bc) + ")";
-            throw std::invalid_argument(msg);
-        }
-        return {rr, rc};
-    }
 
 inline bool is_identity(const MatrixBase& m) {
     return m.get_structure() == Structure::IDENTITY;

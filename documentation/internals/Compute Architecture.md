@@ -9,13 +9,14 @@ cost model, a plugin loader, a hardware profile). The core has none of it.
 ```mermaid
 flowchart LR
     Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
-    Bind --> Entry["engine entry function<br/>(structure rules, normaliser)"]
+    Bind --> Entry["engine entry function<br/>(result dtype and class)"]
     Entry --> Ctx["ComputeContext::get_device()"]
     Ctx --> Solver["CpuSolver kernels<br/>(on RAM or mapped storage)"]
 ```
 
-- **Entry function.** Each operation has one: it applies the structure rules (which class
-  the result is), the normaliser (views read in place) and allocates the result. The
+- **Entry function.** Each operation has one: it resolves the result's dtype and class (the
+  class from the operation's algebra) and allocates the result; the family reads views in
+  place. The
   procedure is [[project/protocols/Adding Operations|Adding Operations]].
 - **`ComputeContext`** (`src/compute/ComputeContext.cpp`): a singleton holding the device, a
   `CpuSolver`.

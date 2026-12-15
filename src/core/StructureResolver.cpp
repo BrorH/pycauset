@@ -1,4 +1,5 @@
-// Result-structure rules for element-wise binary ops. See StructureResolver.hpp.
+// The class of an element-wise result of two operands, from the operation's algebra. See
+// StructureResolver.hpp.
 #include "pycauset/core/StructureResolver.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -16,30 +17,60 @@ bool is_diagonal_like(const MatrixBase& m) {
     const Structure t = m.get_structure();
     return t == Structure::DIAGONAL || t == Structure::IDENTITY;
 }
-bool is_symmetric_like(const MatrixBase& m) {
-    return m.get_structure() == Structure::SYMMETRIC || is_diagonal_like(m);
+
+// An upper triangle as stored (not viewed transposed).
+bool is_upper(const MatrixBase& m) {
+    return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed() &&
+           dynamic_cast<const TriangularMatrixBase*>(&m) != nullptr;
 }
-bool is_antisymmetric(const MatrixBase& m) { return m.get_structure() == Structure::ANTISYMMETRIC; }
+bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); }
+
+// Whether m's diagonal is not a structural zero: a triangle without its diagonal and an
+// antisymmetric matrix have structural zeros there; every other class holds values (a symmetric
+// closure C + C^T stores no diagonal but its 0s there are values: (C + C^T) * T must give
+// 0 * inf = nan there). (Symmetric classes derive from the packed triangle, so its
+// has_diagonal is asked of triangles only.)
+bool stores_diagonal(const MatrixBase& m) {
+    if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
+    if (m.get_structure() != Structure::TRIANGULAR) return true;
+    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
+    return tri == nullptr || tri->has_diagonal();
+}
+
+// The sign of a mirrored class, m(j, i) = sign * m(i, j) (conjugated for the Hermitian kinds): +1
+// for the symmetric kinds (a diagonal one too), -1 for the antisymmetric ones, 0 for the rest.
+int mirror_sign(const MatrixBase& m) {
+    switch (m.get_structure()) {
+        case Structure::SYMMETRIC:
+        case Structure::HERMITIAN:
+        case Structure::DIAGONAL:
+        case Structure::IDENTITY: return 1;
+        case Structure::ANTISYMMETRIC:
+        case Structure::SKEW_HERMITIAN: return -1;
+        default: return 0;
+    }
+}
+bool hermitian_kind(const MatrixBase& m) {
+    return m.get_structure() == Structure::HERMITIAN || m.get_structure() == Structure::SKEW_HERMITIAN;
+}
 
 // B is the transpose view of A: same storage, opposite transpose flag, same factor and
-// conjugation, full square span. Then A + B is exactly symmetric and A - B exactly
-// antisymmetric (LAZY.md L2a).
+// conjugation, full square span. Then f(A, B) is exactly symmetric for a commuting f and
+// antisymmetric for an anticommuting one (LAZY.md L2a).
 bool is_transpose_pair(const MatrixBase& a, const MatrixBase& b) {
     if (a.get_structure() != b.get_structure()) return false;
     if (!a.shared_mapper() || a.shared_mapper() != b.shared_mapper()) return false;
     if (a.is_transposed() == b.is_transposed()) return false;
     if (a.get_scalar() != b.get_scalar() || a.is_conjugated() != b.is_conjugated()) return false;
-    if (a.is_subview() || b.is_subview()) return false;
     // Two lazy views of one source share its storage; they are one matrix only when they come
     // from one evaluation (two eager results are separate storages; PersistentObject::view_origin).
     if (a.view_origin() != b.view_origin()) return false;
-    return a.rows() == a.cols() && a.rows() == a.base_rows() && a.cols() == a.base_cols();
+    return a.rows() == a.base_rows() && a.cols() == a.base_cols();
 }
 
-// A - A^T has an exactly zero diagonal unless A's diagonal holds inf/NaN (inf - inf = NaN),
-// which packed antisymmetric storage can't represent. Integers: always zero. O(n) check of the
-// viewed values (a non-finite factor makes them non-finite too); complex values by both parts
-// (complex inf - inf was packed with a 0 diagonal where NumPy has nan).
+// f(x, x) = -f(x, x) is 0 unless x is inf / nan (inf - inf = nan), which packed antisymmetric
+// storage can't represent. Integers: always zero. O(n) check of the viewed values (a non-finite
+// factor makes them non-finite too); complex values by both parts.
 bool diagonal_is_finite(const MatrixBase& a) {
     const DataType dt = a.get_data_type();
     const bool complex_dt = is_complex_dtype(dt);
@@ -55,125 +86,61 @@ bool diagonal_is_finite(const MatrixBase& a) {
     return true;
 }
 
-// Can an element-wise result keep structure t in dtype dt? The pair must exist (the catalogue,
-// DTypeDispatch.hpp) and the zip family must write it: every dtype but bit (the word kernels,
-// math/Bitwise.cpp). The zero-pattern and symmetry rules hold for complex values (Hermitian has
-// its own rules below).
-bool can_make(Structure t, DataType dt) {
-    if (t == Structure::DENSE) return true;
-    const bool writable = dt != DataType::BIT && dt != DataType::UNKNOWN;
-    return writable && is_offered(t, dt);
-}
-
-Structure or_dense(Structure t, DataType dt) { return can_make(t, dt) ? t : Structure::DENSE; }
-
-// An upper triangle as stored (not viewed transposed), with or without its diagonal.
-bool is_upper(const MatrixBase& m) {
-    return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed() &&
-           dynamic_cast<const TriangularMatrixBase*>(&m) != nullptr;
-}
-// Whether m's diagonal is not a structural zero: a triangle without its diagonal and an
-// antisymmetric matrix have structural zeros there; every other class holds values (a symmetric
-// closure C + C^T stores no diagonal but its 0s there are values: (C + C^T) * T must give
-// 0 * inf = nan there). (Symmetric classes derive from the packed triangle, so its
-// has_diagonal is asked of triangles only.)
-bool stores_diagonal(const MatrixBase& m) {
-    if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
-    if (m.get_structure() != Structure::TRIANGULAR) return true;
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
-    return tri == nullptr || tri->has_diagonal();
-}
-bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); }
-
-ResultStructure triangular_or_dense(bool has_diagonal, DataType dt) {
-    if (!can_make(Structure::TRIANGULAR, dt)) return {};
-    return {Structure::TRIANGULAR, has_diagonal};
-}
-ResultStructure of(Structure t, DataType dt) { return {or_dense(t, dt), false}; }
-
-// Both operands stored as structure t in the result dtype, read as stored or through a finite
-// factor or conjugation (no window, not transposed): the Hermitian rules below keep the class
-// only then (a Hermitian kind times a real factor, or conjugated, is still that kind; its class
-// carries real factors only). The zip family writes any class; these conditions are the rules'.
-bool packed_operand(const MatrixBase& m, Structure t, DataType dt) {
-    if (m.get_structure() != t || m.get_data_type() != dt) return false;
+// A Hermitian-kind operand stored as its class in the result dtype, read as stored or through a
+// finite factor or conjugation (not transposed): its class carries real factors only, and these
+// conditions keep a Hermitian kind times a real factor, or conjugated, that kind.
+bool packed_operand(const MatrixBase& m, DataType dt) {
+    if (m.get_data_type() != dt || !is_offered(m.get_structure(), dt)) return false;
     if (is_plain(m)) return true;
     const std::complex<double> f = m.get_scalar();
-    return !m.is_subview() && !m.is_transposed() && !is_integer_or_bit(dt) && std::isfinite(f.real()) &&
-           std::isfinite(f.imag());
+    return !m.is_transposed() && !is_integer_or_bit(dt) && std::isfinite(f.real()) && std::isfinite(f.imag());
 }
-bool packed_pair(const MatrixBase& a, Structure ta, const MatrixBase& b, Structure tb, DataType dt) {
-    return packed_operand(a, ta, dt) && packed_operand(b, tb, dt) && is_offered(ta, dt) && is_offered(tb, dt);
-}
-bool packed_same(const MatrixBase& a, const MatrixBase& b, Structure t, DataType dt) {
-    return packed_pair(a, t, b, t, dt);
+
+ResultStructure of(Structure t, DataType dt, bool has_diagonal = false) {
+    if (!writable(t, dt)) return {};
+    return {t, has_diagonal};
 }
 
 }  // namespace
 
-ResultStructure resolve_result_structure(promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b,
-                                          DataType dt) {
-    using promotion::BinaryOp;
-    // Structured results only for equal square shapes: a 1 x 1 operand is square too but
-    // broadcasts, and the n x n operand's structure does not survive that (Diagonal(3) +
-    // Diagonal(1) lost its off-diagonal values).
-    if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return {};
+bool writable(Structure t, DataType dt) {
+    return t == Structure::DENSE || (dt != DataType::UNKNOWN && is_offered(t, dt));
+}
 
-    if (op == BinaryOp::Add || op == BinaryOp::Subtract) {
-        // A + A^T / A - A^T (e.g. the comparability matrix C + C^T, Pauli-Jordan-like C - C^T).
-        if (is_transpose_pair(a, b)) {
-            if (op == BinaryOp::Add) return of(Structure::SYMMETRIC, dt);
-            if (diagonal_is_finite(a)) return of(Structure::ANTISYMMETRIC, dt);
-        }
-        // Non-zero pattern is the union of the operands' patterns.
-        if (is_diagonal_like(a) && is_diagonal_like(b)) return of(Structure::DIAGONAL, dt);
-        if (is_symmetric_like(a) && is_symmetric_like(b)) return of(Structure::SYMMETRIC, dt);
-        if (is_antisymmetric(a) && is_antisymmetric(b)) return of(Structure::ANTISYMMETRIC, dt);
-        // Upper + upper stays upper (with a diagonal if either has one); upper + diagonal is
-        // upper with a diagonal. Upper + lower (e.g. C + C.T) is a full matrix.
-        if (is_upper(a) && is_upper(b)) return triangular_or_dense(stores_diagonal(a) || stores_diagonal(b), dt);
-        if ((is_upper(a) && is_diagonal_like(b)) || (is_diagonal_like(a) && is_upper(b))) {
-            return triangular_or_dense(true, dt);
-        }
-        // Hermitian +- Hermitian is Hermitian; skew-Hermitian +- skew-Hermitian is skew-Hermitian.
-        for (Structure t : {Structure::HERMITIAN, Structure::SKEW_HERMITIAN}) {
-            if (packed_same(a, b, t, dt)) return {t, false};
-        }
-        return {};
-    }
-    if (op == BinaryOp::ElementwiseMultiply) {
-        // Non-zero pattern is the intersection. A structural zero times inf / nan is 0 here
-        // (NumPy: nan); documented on the class pages and in the User Guide.
+ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBase& a, const MatrixBase& b,
+                                         DataType dt) {
+    if (a.rows() != a.cols() || b.rows() != b.cols() || a.rows() != b.rows()) return {};
+    if (a.is_subview() || b.is_subview()) return {};
+
+    // The zero patterns: where f takes zeros to zero, the intersection of the operands' patterns
+    // (absorbing f: a diagonal against anything, an upper triangle against anything but a lower
+    // one) or their union (a diagonal with a diagonal, a triangle with a triangle or a diagonal).
+    // A structural zero times inf / nan is 0 here (NumPy: nan); documented on the class pages.
+    if (f.absorbs) {
         if (is_diagonal_like(a) || is_diagonal_like(b)) return of(Structure::DIAGONAL, dt);
-        // Upper * (anything but lower) is upper; the diagonal survives where both can be
-        // non-zero on it.
-        if ((is_upper(a) && !is_lower(b)) || (is_upper(b) && !is_lower(a))) {
-            return triangular_or_dense(stores_diagonal(a) && stores_diagonal(b), dt);
-        }
-        if ((is_symmetric_like(a) && is_symmetric_like(b)) || (is_antisymmetric(a) && is_antisymmetric(b))) {
-            return of(Structure::SYMMETRIC, dt);
-        }
-        if ((is_symmetric_like(a) && is_antisymmetric(b)) || (is_antisymmetric(a) && is_symmetric_like(b))) {
-            return of(Structure::ANTISYMMETRIC, dt);
-        }
-        // The element-wise product of Hermitian matrices is Hermitian (conj(x) conj(y) = conj(xy)),
-        // of skew-Hermitian ones too ((-conj x)(-conj y)), and a Hermitian times a skew-Hermitian
-        // one is skew-Hermitian (the packed kernel writes either class from the stored triangles).
-        constexpr Structure H = Structure::HERMITIAN, SH = Structure::SKEW_HERMITIAN;
-        if (packed_same(a, b, H, dt) || packed_same(a, b, SH, dt)) return of(H, dt);
-        if (packed_pair(a, H, b, SH, dt) || packed_pair(a, SH, b, H, dt)) return of(SH, dt);
-        return {};
+        if ((is_upper(a) && !is_lower(b)) || (is_upper(b) && !is_lower(a)))
+            return of(Structure::TRIANGULAR, dt, stores_diagonal(a) && stores_diagonal(b));
+    } else if (f.zero) {
+        if (is_diagonal_like(a) && is_diagonal_like(b)) return of(Structure::DIAGONAL, dt);
+        if ((is_upper(a) || is_diagonal_like(a)) && (is_upper(b) || is_diagonal_like(b)))
+            return of(Structure::TRIANGULAR, dt, stores_diagonal(a) || stores_diagonal(b));
     }
-    // Division of symmetric by symmetric is symmetric: the same quotient below the diagonal (0 / 0
-    // = nan where both are zero too). Real dtypes (the symmetric-rows kernel). Dense storage would do twice
-    // the work and gather the lower triangle.
-    // Not antisymmetric by antisymmetric: (-a) / 0 is -(a / 0) where the zero
-    // has no sign to flip (integers, NumPy's +0.0 of k - k.T).
-    if (op == BinaryOp::Divide && !is_complex_dtype(dt) && is_symmetric_like(a) && is_symmetric_like(b) &&
-        !(is_diagonal_like(a) && is_diagonal_like(b))) {
-        return of(Structure::SYMMETRIC, dt);
+    // f(A, A^T), A with its own transpose (the comparability matrix C + C^T, the Pauli-Jordan-like
+    // C - C^T): symmetric for a commuting f, antisymmetric for an anticommuting one.
+    if (f.swap != 0 && is_transpose_pair(a, b)) {
+        if (f.swap > 0) return of(Structure::SYMMETRIC, dt);
+        if (diagonal_is_finite(a)) return of(Structure::ANTISYMMETRIC, dt);
     }
-    // Other division (0/0 = NaN breaks every zero pattern) and anything else: dense.
+    // The mirrored classes: f of two mirrored operands is mirrored with the sign f gives their
+    // signs (any f keeps two symmetric operands symmetric; the Hermitian kinds by f's conjugation).
+    const int sa = mirror_sign(a), sb = mirror_sign(b);
+    if (sa == 0 || sb == 0) return {};
+    const int s = sa > 0 && sb > 0 ? 1 : sa == sb ? -f.negate : f.negate == -1 ? -1 : 0;
+    if (s == 0) return {};
+    const bool ha = hermitian_kind(a), hb = hermitian_kind(b);
+    if (!ha && !hb) return of(s > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt);
+    if (ha && hb && f.conj && packed_operand(a, dt) && packed_operand(b, dt))
+        return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
     return {};
 }
 

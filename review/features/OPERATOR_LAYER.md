@@ -215,7 +215,9 @@ reader, the declarations and the map family before any existing operation moves.
    the axis-sum kernels and the dense vector sums deleted. Then the Frobenius / L2 norm
    (`frobenius_norm`, SquareSum: BLAS ddot blocks for double, SSE2 lanes for single, bytes exact);
    CpuSolver's norm paths and the closure norm deleted. (No `prod` reduction exists.)
-6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
+6. Delete what §4 lists (done for the normaliser and the per-operation structure rules of the zip entries:
+   + - * /, comparisons and & | ^ take their class from a declared `BinaryAlgebra`,
+   StructureResolver.hpp, and share one set of entry steps, ZipEntry.hpp); split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2; done: Elementwise.cpp, VectorProducts.cpp, MatVec.cpp, LinearAlgebra.cpp for the
    matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations.
 7. Then the §1b family (`//`, `%`, `<<`, `>>`, `clip`, `round`, `cumsum`, `argmax`, `pc.where`
