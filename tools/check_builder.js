@@ -275,7 +275,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
         await relate(low, pts[0]);
       a = await analysis();
       check(a.n === 5 && !a.natural && a.names[4] === 4, `${name}: kept, not natural ${JSON.stringify(a)}`);
-      check(await page.isVisible('#labelnote'), `${name}: the note on natural labelling`);
+      check(await page.isVisible('#renumber'), `${name}: Force natural labelling, offered`);
       await roundTrip('kept labels');
       check((await page.textContent('#code')).startsWith('[[0, 1, 1, 1, 0],'), `${name}: matrix in kept labels`);
       await click('#renumber');

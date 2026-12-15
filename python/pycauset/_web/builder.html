@@ -215,9 +215,6 @@
   #sharelink { width: 100%; margin-top: 0.4615rem; font: 0.9231rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .nosave #saves, .nosave #save-matrix { display: none; }
   .nosave #savenote { display: block; }
-  #labelnote { display: none; margin-top: 0.6154rem; font-size: 0.9231rem; color: var(--soft); }
-  #labelnote.show { display: block; }
-  #labelnote code { font-size: 0.8846rem; }
   svg text { font: 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--soft); pointer-events: none; }
 
   /* Phones and narrow windows: the drawing, then the results, then the build options. */
@@ -325,8 +322,6 @@
     <section>
       <h2>Causal set</h2>
       <table class="stats" id="stats"></table>
-      <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
-        <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.</div>
     </section>
     <section id="matrixsec">
       <h2>Causal matrix</h2>
@@ -720,7 +715,6 @@
     drawMatrix(sel);
     $("code").textContent = matrixText();
     $("poset").textContent = posetText();
-    $("labelnote").classList.toggle("show", !A.natural);
     $("results").classList.toggle("empty", !A.n);  // an empty set: no counts, nothing to relabel
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
