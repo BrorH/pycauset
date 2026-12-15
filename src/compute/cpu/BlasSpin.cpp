@@ -1,4 +1,4 @@
-// How long the worker threads of every OpenBLAS in the process spin after a call (review/R2.md
+// How long the worker threads of every OpenBLAS in the process spin after a call (documentation/dev/R2.md
 // 1e: import order must not matter).
 //
 // After each threaded call an OpenBLAS worker busy-waits for its next job for `thread_timeout`

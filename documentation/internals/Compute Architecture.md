@@ -130,7 +130,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   extension loads, every OpenBLAS already in the process (a library exporting
   `openblas_get_config` under one of its four names) gets that value too: its static
   `thread_timeout` is found in its ELF symbol table and set, so NumPy's OpenBLAS, imported
-  first, no longer spins ~0.1 s next to PyCauset's calls (review/R2.md 1e). OpenBLAS has no
+  first, no longer spins ~0.1 s next to PyCauset's calls (documentation/dev/R2.md 1e). OpenBLAS has no
   public setter; its threads callback was tried and dropped (LU bypasses it). Linux only (the
   Windows server waits on events). `pc._native._blas_info()["spin"]` lists the libraries and
   their timeouts (0: the symbol was not found, the library keeps its value).
