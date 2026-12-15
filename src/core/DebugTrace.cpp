@@ -14,7 +14,7 @@ struct State {
     std::vector<size_t> marks;
 };
 thread_local State t_own;
-// The state this thread writes: its own, or (an operation's worker thread, core::run_watched)
+// The state this thread writes: its own, or (a blocking step's thread, core::run_step_watched)
 // the calling thread's, which waits meanwhile, so the caller reads its operation's traces.
 thread_local State* t_state = &t_own;
 }  // namespace

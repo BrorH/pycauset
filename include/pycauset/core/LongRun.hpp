@@ -3,18 +3,22 @@
 //
 // An operation is one call from Python (a function, an operator, a method), named by the
 // bindings or the Python layer (OperationName: "eigenvalues", "matrix product"). The bindings run
-// its engine work through run_watched: the work on a thread of its own, the calling thread
-// watching it. Every 100 ms the watcher asks the registered poll function whether Ctrl-C is
-// pending (the bindings check Python's signals); if so it raises the operation's stop flag and
-// shows a notice. The engine's loops check that flag between their pieces (ParallelFor's chunks,
-// long_run_check_interrupt in other loops) and throw pycauset::interrupted, which reaches Python
-// as KeyboardInterrupt; a blocking BLAS / LAPACK call ends its step first. From 5 s on the
-// watcher draws one progress line (the registered report function), twice a second: the
-// operation's name, a bar, the time spent and the time left. The fraction comes from the loop
-// running now (ParallelFor reports it) or from a blocking step's estimate
-// (begin_blocking_step); with neither, the line shows the time spent alone. The line is erased
-// when the operation ends. Calls on threads outside an operation (C++-only use) keep the older
-// direct path: the loop's thread polls and reports itself.
+// its engine work through run_watched, on the calling thread: no thread is started for it. That
+// thread watches its own operation between pieces of the work (the ticks of ParallelFor's
+// calling thread, long_run_check_interrupt in other loops): every 100 ms it asks the registered
+// poll function whether Ctrl-C is pending (the bindings check Python's signals); if so it raises
+// the operation's stop flag and shows a notice. The engine's loops check that flag between their
+// pieces (the pool's workers too) and throw pycauset::interrupted, which reaches Python as
+// KeyboardInterrupt. A blocking BLAS / LAPACK call has no pieces: a step estimated at half a
+// second or more runs on a thread of its own (run_step_watched, through cpu::blocking) while the
+// calling thread watches, and ends its step first. From 5 s on the watcher draws one progress
+// line (the registered report function), twice a second: the operation's name, a bar, the time
+// spent and the time left. The fraction comes from the loop running now (ParallelFor reports it)
+// or from a blocking step's estimate (begin_blocking_step); with neither, the line shows the time
+// spent alone. The line is erased when the operation ends. A loop that neither runs through
+// ParallelFor nor calls long_run_check_interrupt is not watched while it runs. Calls on threads
+// outside an operation (C++-only use) keep the direct path: the loop's thread polls and reports
+// itself.
 // The core library knows nothing of Python: the poll, report and notice functions are set by
 // the bindings (none in C++-only use). Values never depend on any of it. State in LongRun.cpp.
 
@@ -62,7 +66,7 @@ void set_operation_end_hook(OperationEndHook hook);
 // The phase of the operation a progress line names after it ("save: computing a lazy result",
 // "save: writing", "load: verifying"), for as long as it lives: one Python call is often several
 // engine calls or stages, each drawing its own bar, and a bar starting again under the same name
-// read as a bug. Inside an operation's work (its worker thread) it renames the running
+// read as a bug. Inside an operation's work (its threads) it renames the running
 // operation's phase; before one (the calling thread) the next operation starts with it. The
 // innermost phase shows. `phase` must outlive it.
 class OperationPhase {
@@ -77,11 +81,15 @@ private:
     bool on_operation_ = false;
 };
 
-// Runs `work` as a watched operation (above): on a thread of its own, the calling thread polling
-// for Ctrl-C and drawing the progress line. Its exception is rethrown here; after Ctrl-C,
-// pycauset::interrupted (once the work has stopped). Inside an operation already (on its worker
-// thread) it runs `work` inline.
+// Runs `work` as a watched operation (above), on this thread. After Ctrl-C it throws
+// pycauset::interrupted (the work's own throw, or here once the work has returned). Inside an
+// operation already it runs `work` as it is.
 void run_watched(const std::function<void()>& work);
+// One blocking step of the running operation on a thread of its own, this thread watching it
+// (Ctrl-C's notice, the progress line); its exception is rethrown here, and after Ctrl-C
+// pycauset::interrupted once it has ended. Outside an operation, or on a thread that does not
+// watch it, it runs `step` as it is.
+void run_step_watched(const std::function<void()>& step);
 // True on a thread doing an operation's work.
 bool in_watched_operation();
 // The running operation's stop flag (raised at Ctrl-C), or null outside one: taken on the
@@ -128,8 +136,8 @@ void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 
-// Bindings run an engine call watched only from this many operand elements on (default 2^18:
-// smaller calls take milliseconds, and a thread costs ~30 us); tests set 0.
+// Bindings release the GIL and watch an engine call only from this many operand elements on
+// (default 2^18: smaller calls take less than the release and re-acquire); tests set 0.
 void set_watch_from_elements(double elements);
 double watch_from_elements();
 
