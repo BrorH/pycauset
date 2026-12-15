@@ -53,18 +53,22 @@ drawn, the light cones' links become the drawn relations.
 ## Labels
 
 Elements are labelled upwards, in natural labelling (`i < j` whenever `i` precedes `j`; lower
-points first among those free), so moving a point past another relabels them. With *Keep labels
-when points move* each point keeps its label and a new point takes the next one. Kept labels need
+points first among those free), so moving a point past another relabels them. With *Keep when
+moved* (under *Labels*) each point keeps its label and a new point takes the next one. Kept labels need
 not be natural; the page then says so, and *Renumber naturally* starts again from the natural
 labelling. A set sent to Python carries kept labels as `c.labels` (in Python, as there,
 indices follow the natural labelling).
 
 ## View
 
-The view options under the drawing show the labels, a grid (a square grid, or the null lines
-of the diamond with light cones) and *Snap to the grid*, the longest chains (each in its own
-colour), the layers coloured by rank, every relation rather than only the links, and the light
-cones of the selected point.
+The bar under the drawing groups what it shows; a filled toggle is on.
+
+- *Labels*: show the labels, and *Keep when moved* (see above).
+- *Grid*: show a grid (a square grid, or the null lines of the diamond with light cones), and
+  *Snap* points to it.
+- *Highlight*: the longest chains (each in its own colour), the layers (coloured by rank) and
+  the light cones of the selected point (light-cone mode).
+- *Relations*: the *Links* only, or *All* relations.
 
 ## Results
 

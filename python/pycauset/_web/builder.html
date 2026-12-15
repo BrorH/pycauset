@@ -85,8 +85,25 @@
 
   #stage { grid-area: stage; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
   #draw { position: relative; flex: 1; min-height: 0; }
-  #viewbar { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 7px 12px 8px; border-top: 1px solid var(--rule); font-size: 12.5px; }
-  #viewbar label.opt.sub { padding-left: 0; margin-left: -8px; }
+  /* What the drawing shows: four groups, each a caption over a strip of toggles (on = filled, like the mode switch).
+     One row when the drawing is wide, else two columns; the columns line up, so every toggle has a fixed place. */
+  #viewbox { container-type: inline-size; border-top: 1px solid var(--rule); }
+  #viewbar { display: grid; grid-template-columns: max-content max-content; gap: 8px 28px; padding: 7px 12px 9px; font-size: 12.5px; }
+  @container (min-width: 760px) { #viewbar { grid-template-columns: repeat(4, max-content); } }
+  @container (max-width: 459px) { #viewbar { grid-template-columns: max-content; } }
+  .vgroup { display: flex; flex-direction: column; gap: 3px; }
+  .vcap { font-size: 11px; color: var(--faint); line-height: 14px; }
+  .tog { display: flex; }
+  .tog label { position: relative; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin-left: -1px; white-space: nowrap;
+               background: var(--paper); border: 1px solid var(--rule); cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .tog label:first-child { margin-left: 0; border-radius: 3px 0 0 3px; }
+  .tog label:last-child { border-radius: 0 3px 3px 0; }
+  .tog input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  .tog label:hover { background: var(--hover); }
+  .tog label:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--paper); z-index: 1; }
+  .tog label:has(input:disabled) { background: var(--paper); border-color: var(--rule); color: var(--faint); cursor: default; z-index: 0; }
+  .tog label:has(input:disabled:checked) { background: var(--grid); }
+  .tog label:has(input:focus-visible) { outline: 2px solid var(--pick); outline-offset: 1px; z-index: 2; }
   #savesec { border-bottom: 1px solid var(--rule); }
   #savesec .row { margin-top: 0; flex-wrap: wrap; }
   #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -135,7 +152,8 @@
     main { display: flex; flex-direction: column; }
     #stage { order: 1; border-bottom: 1px solid var(--rule); }
     #draw { flex: none; height: 64vh; min-height: 330px; }
-    #viewbar { gap: 0 14px; }
+    #viewbar { gap: 10px 24px; padding: 9px 10px 11px; }
+    .tog label { height: 34px; padding: 0 12px; }
     #results { order: 2; border: 0; border-bottom: 1px solid var(--rule); overflow: visible; }
     #build { order: 3; border: 0; overflow: visible; }
     #session { margin-left: 0; width: 100%; }
@@ -198,16 +216,16 @@
     <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div></div>
    </div>
     <!-- What the drawing shows: under it, in the drawing's own column. -->
-    <div id="viewbar" role="group" aria-label="View">
-      <label class="opt"><input type="checkbox" id="o-labels" checked> Labels</label>
-      <label class="opt sub"><input type="checkbox" id="o-keep"> Keep labels when points move</label>
-      <label class="opt"><input type="checkbox" id="o-grid"> Grid</label>
-      <label class="opt sub"><input type="checkbox" id="o-snap"> Snap to the grid</label>
-      <label class="opt"><input type="checkbox" id="o-chain" checked> <span id="chainlabel">Longest chain</span></label>
-      <label class="opt"><input type="checkbox" id="o-layers"> Layers</label>
-      <label class="opt"><input type="checkbox" id="o-all"> Every relation, not only links</label>
-      <label class="opt"><input type="checkbox" id="o-cones" checked> Light cones of the selected point</label>
-    </div>
+    <div id="viewbox"><div id="viewbar" role="group" aria-label="View">
+      <div class="vgroup" role="group" aria-labelledby="vc-labels"><span class="vcap" id="vc-labels">Labels</span><div class="tog">
+        <label title="Draw each point's label"><input type="checkbox" id="o-labels" checked>Show</label><label title="A point keeps its label when it moves, instead of the natural labelling"><input type="checkbox" id="o-keep">Keep when moved</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
+        <label title="Draw the grid"><input type="checkbox" id="o-grid">Show</label><label title="Points land on grid crossings (with the grid shown)"><input type="checkbox" id="o-snap">Snap</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-mark"><span class="vcap" id="vc-mark">Highlight</span><div class="tog">
+        <label title="Colour the longest chains"><input type="checkbox" id="o-chain" checked><span id="chainlabel">Longest chain</span></label><label title="Colour the points by layer"><input type="checkbox" id="o-layers">Layers</label><label title="The light cones of the selected point (in the light-cone mode)"><input type="checkbox" id="o-cones" checked>Light cones</label></div></div>
+      <div class="vgroup" role="group" aria-labelledby="vc-rel"><span class="vcap" id="vc-rel">Relations</span><div class="tog">
+        <label title="Draw the links only"><input type="radio" name="o-rel" id="o-links" checked>Links</label><label title="Draw every relation, links and those implied by transitivity"><input type="radio" name="o-rel" id="o-all">All</label></div></div>
+    </div></div>
   </div>
   <aside id="results">
     <section id="savesec">
@@ -582,7 +600,7 @@
     $("o-snap").disabled = !O.grid;
     $("o-cones").disabled = S.mode !== "cone";
     $("chainlabel").textContent = A.chainCount <= 1 ? "Longest chain"
-      : A.chainCount > A.chains.length ? `Longest chains (${A.chains.length} of ${A.chainCount} drawn)` : "Longest chains";
+      : A.chainCount > A.chains.length ? `Longest chains (${A.chains.length} of ${A.chainCount})` : "Longest chains";
     $("helptext").innerHTML = helpText();
   }
 
@@ -886,6 +904,7 @@
   function setOption(k, on) {
     O[k] = on;
     $(OPTION_IDS[k]).checked = on;
+    if (k === "all") $("o-links").checked = !on;
     try { localStorage.setItem(OPTS, JSON.stringify(O)); } catch (e) { /* storage unavailable */ }
   }
   for (const k in OPTION_IDS) $(OPTION_IDS[k]).onchange = (e) => {
@@ -893,6 +912,7 @@
     if (k === "keep" && O.keep && !O.labels) setOption("labels", true);
     changed();
   };
+  $("o-links").onchange = () => { setOption("all", false); changed(); };
 
   $("copy").onclick = async () => {
     const text = matrixText();
@@ -1528,6 +1548,7 @@
   // ---- start ---------------------------------------------------------------------------------
   try { Object.assign(O, JSON.parse(localStorage.getItem(OPTS) || "{}")); } catch (e) { /* none */ }
   for (const k in OPTION_IDS) $(OPTION_IDS[k]).checked = !!O[k];
+  $("o-links").checked = !O.all;
   let started = false;
   if (SESSION && SESSION.initial) {
     setOption("keep", false);
