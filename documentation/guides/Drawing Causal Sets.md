@@ -32,10 +32,13 @@ With a mouse:
 
 On a phone: double-tap to add, drag to move, double-tap and drag from a point to relate it,
 double-tap or hold a point or a relation to delete it, tap a point and then another for their
-interval, and pinch to zoom. The **?** on the
+interval, and pinch to zoom. The drawing fills the screen; the tab bar at its foot (a rail at
+the side when the phone is turned) opens *Create*, *View* or *Results* as a sheet under it,
+which shrinks the drawing rather than covering it, and a tap on the same tab or a swipe down
+shuts it. The counts sit in a chip on the drawing. The **?** on the
 drawing lists the gestures. The arrows at its top left undo and redo (Ctrl+Z, Ctrl+Shift+Z),
-and the bin clears the drawing (which can be undone). The tabs on the drawing's left, right and
-bottom edges fold the bars there away. Away from Python, the page keeps the last set in the
+and the bin clears the drawing (which can be undone). On a wider screen the tabs on the drawing's
+left, right and bottom edges fold the bars there away. Away from Python, the page keeps the last set in the
 browser.
 
 ## Spacetime: none, or one whose light cones give the order

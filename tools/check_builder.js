@@ -97,8 +97,27 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     const tap = async ([x, y]) => { if (phone) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); };
     // A point is added by a double-click (a double-tap) on the background.
     const add = async ([x, y]) => { if (phone) { await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); } else await page.mouse.dblclick(x, y); };
-    // A click in the panels (below the drawing on a phone), then back to the top.
-    const click = async (sel) => { await page.click(sel); await page.evaluate(() => window.scrollTo(0, 0)); };
+    // On a phone the panels live in sheets under the drawing: a step on one of their parts opens
+    // its sheet first and shuts it after (unless the step itself moved to another), so the
+    // drawing is back at its size for the next tap.
+    if (phone) {
+      const openSheet = () => page.evaluate(() => { const m = document.querySelector('main'); return m.classList.contains('sheet-open') ? m.dataset.sheet : null; });
+      const inSheet = async (sel, fn) => {
+        const s = await page.evaluate((q) => { const e = document.querySelector(q), p = e && e.closest('#sheetin > *');
+          return p ? { build: 'build', viewbox: 'view', results: 'results' }[p.id] || null : null; }, sel);
+        const was = s && await openSheet();
+        if (!s || was === s) return fn();
+        await page.evaluate((n) => window.__builder.sheet(n), s); await page.waitForTimeout(320);
+        const r = await fn();
+        if (await openSheet() === s) { await page.evaluate((n) => window.__builder.sheet(n), was); await page.waitForTimeout(320); }
+        return r;
+      };
+      for (const m of ['click', 'fill', 'isVisible', 'isChecked', 'textContent', 'getAttribute']) {
+        const f = page[m].bind(page);
+        page[m] = (sel, ...rest) => inSheet(sel, () => f(sel, ...rest));
+      }
+    }
+    const click = (sel) => page.click(sel);
     // Raw touches (Playwright's touchscreen only taps).
     const cdp = phone ? await ctx.newCDPSession(page) : null;
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
