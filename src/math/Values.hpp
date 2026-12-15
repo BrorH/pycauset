@@ -352,7 +352,7 @@ private:
         typed_ = &typed;
         fn_ = &Reader::read_typed<Src>;
         using In = std::decay_t<decltype(typed.get(0, 0))>;
-        cheap_ = std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>;
+        cheap_ = (std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, DenseVector<In>>) && !std::is_same_v<In, bool>;
         constexpr bool kStoredRows = (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
@@ -424,6 +424,9 @@ private:
                 typed.base_cols() == a_.cols())
                 flat_ = typed.data();
         }
+        if constexpr (std::is_same_v<Src, DenseVector<C>>) {  // (a row or a column: element (i, j) is i + j)
+            if (!a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_) flat_ = typed.data();
+        }
         if constexpr (std::is_same_v<Src, DenseMatrix<C>> && std::is_floating_point_v<C>) {
             if (!a_.is_transposed() && s_.imag() == 0.0 && std::isfinite(s_.real()) && s_.real() != 1.0) {
                 scaled_stride_ = typed.base_cols();
@@ -459,6 +462,9 @@ private:
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (m.is_subview() || j0 != i || j1 != i + 1) return nullptr;
             return m.data() + i;
+        } else if constexpr (std::is_same_v<Src, DenseVector<In>> && !std::is_same_v<In, bool>) {
+            if (m.is_subview()) return nullptr;
+            return m.data() + i + j0;  // (one of i, j0 is 0)
         } else {
             (void)m, (void)i, (void)j0, (void)j1;
             return nullptr;

@@ -269,6 +269,27 @@ inline void zip_span(const C* __restrict x, const C* __restrict y, Out* __restri
     }
 }
 
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(_MSC_VER)
+// zip_span over float / double spans compiled for AVX2 (no FMA: the same roundings), chosen at
+// run time (cpu_has_avx2): four doubles a step where the baseline build does two (v / w of 2^22
+// ran 5-10% behind r2's AVX2 element-wise kernels).
+template <typename C, typename F>
+__attribute__((target("avx2"))) void zip_span_avx2(const C* __restrict x, const C* __restrict y, C* __restrict o, uint64_t len,
+                                                   const F& f) {
+    const F g = f;
+    for (uint64_t k = 0; k < len; ++k) o[k] = g(x[k], y[k]);
+}
+#endif
+template <typename C, typename Out, typename F>
+void zip_span_fast(const C* x, const C* y, Out* o, uint64_t len, const F& f) {
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(_MSC_VER)
+    if constexpr (std::is_floating_point_v<C> && std::is_same_v<Out, C>) {
+        if (cpu_detail::cpu_has_avx2()) return zip_span_avx2(x, y, o, len, f);
+    }
+#endif
+    zip_span(x, y, o, len, f);
+}
+
 // An integer result's exact extremes, measured while written (one min / max per task while the
 // values are in cache) and kept with the result (derived-value cache), so the next integer
 // operation needs no scan. Only when value ranges are kept.
@@ -592,7 +613,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
 
     const C* fa = A.row_bc || A.col_bc ? nullptr : A.r.contiguous();
     const C* fb = B.row_bc || B.col_bc ? nullptr : B.r.contiguous();
-    if (!std::is_same_v<Out, bool> && st == Structure::DENSE && fa && fb) {
+    if (!std::is_same_v<Out, bool> && (st == Structure::DENSE || st == Structure::VECTOR) && fa && fb) {
         // Both stored in C as plain dense rows: one span of rows * n values.
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
@@ -601,7 +622,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         Bounds<Out> bounds(tasks);
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-            zip_span(fa + k0, fb + k0, o + k0, k1 - k0, f);
+            zip_span_fast(fa + k0, fb + k0, o + k0, k1 - k0, f);
             bounds.add(t, o + k0, k1 - k0);
         });
         bounds.record(out);
