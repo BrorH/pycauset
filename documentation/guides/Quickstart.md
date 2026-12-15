@@ -48,16 +48,18 @@ DenseVector([200,   2], dtype=int16)
 
 ## A causal set
 
-A causal set is a set of events in which some pairs are ordered, one before the other, just as
-one event in spacetime comes before another when it can influence it. Causal set theory uses them as a
-discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
-scattering ("sprinkling") events at random through a region of spacetime, here a
-four-dimensional Minkowski diamond, and ordering them by causality:
+In PyCauset there are three main ways of creating a causal set: sprinkling events at random
+into a region of spacetime, from a partially ordered set written as a string, or from a causal
+matrix. Here `c` is a sprinkling into a four-dimensional Minkowski diamond:
 
 ```pycon
->>> c = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)   # sprinkled
 >>> c
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+CausalSet(n=1000, points in MinkowskiDiamond(4), seed=1)
+>>> p = pc.causet("a<b, b<c, a<d")                                # a poset as a string
+>>> m = pc.causet([[0, 1, 1],                                     # a causal matrix
+...                [0, 0, 1],
+...                [0, 0, 0]])
 ```
 
 Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
