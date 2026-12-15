@@ -73,6 +73,15 @@ void structural_diagonal(MatrixBase& out, Structure st) {
     }
 }
 
+// The identity: a conversion is the map of x -> x into the result dtype. Where the result is
+// stored in the compute type, the reader writes a dense result's rows itself (one pass, no buffer).
+struct Identity {
+    template <typename C>
+    static constexpr bool accepts = true;
+    template <typename C>
+    PYCAUSET_SCALAR_INLINE C operator()(C x) const { return x; }
+};
+
 // f over the stored part of a result of class st and dtype out_dt (element type Out), reading a
 // in C. Rows in tiles, in parallel; a few long rows (a vector) split into column spans when the
 // reader reads spans from storage.
@@ -98,6 +107,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
     Out f01[2] = {};
     if constexpr (kSelect)
         if (reader.reads_bits()) f01[0] = static_cast<Out>(f(C(0))), f01[1] = static_cast<Out>(f(C(1)));
+    constexpr bool kDirect = std::is_same_v<F, Identity> && std::is_same_v<Out, C>;
     auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr, const bool* bits = nullptr) {
         // A local copy: an int8 / uint8 store may alias anything, so through the reference every
         // store would reload the functor's fields and the loop would not vectorize.
@@ -115,6 +125,13 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             if (j0 >= j1) return;
         }
         Out* __restrict o = out_row<Out>(*out, i) + (j0 - cols.j0);
+        if constexpr (kDirect) {
+            if (!read && !bits && st == Structure::DENSE && j0 == 0 && j1 == n) {  // the reader's values, in place
+                const C* x = reader.segment(i, 0, n, o);
+                if (x != o) std::copy(x, x + n, o);
+                return;
+            }
+        }
         if constexpr (kSelect) {
             if (bits) {
                 select_by_bytes(bits + j0, j1 - j0, f01[0], f01[1], o);
@@ -196,6 +213,12 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
                 return;
             }
             if (reader.reads_rows()) {
+                if constexpr (kDirect) {
+                    if (st == Structure::DENSE) {  // the rows straight into the result
+                        reader.rows(i0, i1, out_row<Out>(*out, i0));
+                        return;
+                    }
+                }
                 const core::PoolScratch<C> block((i1 - i0) * n);
                 reader.rows(i0, i1, block.get());
                 for (uint64_t i = i0; i < i1; ++i) row(i, 0, n, nullptr, block.get() + (i - i0) * n);
@@ -235,7 +258,7 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, DataTy
 
 template <typename C, typename F>
 std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, DataType result, const F& f) {
-    if constexpr (!values::is_compute_v<C>) {
+    if constexpr (!values::is_reader_v<C>) {
         throw std::logic_error(std::string("map: ") + dtype_name(result) + " has no compute type here");
     } else if constexpr (!F::template accepts<C>) {
         throw std::logic_error("map: the operation has no loop for this compute type");

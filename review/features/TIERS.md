@@ -9,7 +9,6 @@ Still naming a storage-tier element type in kernels:
   of `scalar_op_compute_raw` in `src/math/ScalarOps.cpp`;
 - the `float16_t` / `complex_half` branches of the sums, products and min / max in
   `src/math/Reductions.cpp`;
-- `packed_half_cast` in `src/math/Conversions.cpp`;
 - the half readers in `src/math/ViewReadKernels.hpp` (`halves_to_floats`, the F16C span reads).
 
 ## Why

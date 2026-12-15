@@ -147,6 +147,13 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
         if (compute == DataType::COMPLEX_FLOAT32) return go(DataType::FLOAT32, RealTimesComplex<float>{scalar_as<std::complex<float>>(s)});
         return go(DataType::FLOAT64, RealTimesComplex<double>{scalar_as<std::complex<double>>(s)});
     }
+    if (conversion) {
+        // Read straight into the result's type where the reader has it (the narrow unsigned ones
+        // too): one cast a value. Half precision: computed in single / double, then narrowed.
+        const map::Identity f;
+        const DataType k = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
+        return dense ? map::dense(a, k, out, f, "convert.map") : map::unary(a, alg, k, out, f, "convert.map");
+    }
     visit_dtype(compute, [&](auto kt) {
         using K = typename decltype(kt)::type;
         if constexpr (values::is_compute_v<K>) {
