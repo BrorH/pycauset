@@ -363,6 +363,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       const opened = await page.evaluate(() => window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/'));
       check(opened === saved.M && saved.M === '0100/0000/1100/0000', `${name}: open a .pycauset file ${JSON.stringify([saved.M, opened])}`);
       // The Load box takes a poset string.
+      check((await page.getAttribute('#posethelp', 'href')).endsWith('/guides/Causal%20Sets/#writing-the-relations-as-text') && await page.isVisible('#posethelp'),
+            `${name}: the link to how to write posets`);
       // It says what it reads as you type: a poset string, a matrix or pairs.
       const kinds = [];
       for (const t of ['a < b', '[[0, 1], [0, 0]]', '[(0, 1), (1, 2)]', 'ab']) { await page.fill('#importbox', t); kinds.push(await page.textContent('#importkind')); }
