@@ -157,7 +157,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
     }
     if (flat || flat_scaled) {
         const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 18) / sizeof(C), (total + 63) / 64);
+        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 63) / 64);
         std::vector<Acc> part((total + chunk - 1) / chunk, init);
         ParallelFor(0, part.size(), [&](size_t c) {
             const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
@@ -237,6 +237,86 @@ Acc run(const MatrixBase& a, const Acc& init) {
         part[t] = acc;
     });
     return merge_parts(part);
+}
+
+// acc over each row of a (NumPy's axis 1): one accumulator a row, rows in tiles in parallel.
+template <typename C, typename Acc>
+std::vector<Acc> each_row(const MatrixBase& a, const Acc& init) {
+    const uint64_t rows = a.rows(), n = a.cols();
+    std::vector<Acc> out(rows, init);
+    if (rows == 0 || n == 0) return out;
+    zip::Side<C> S(a, rows, n);
+    std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
+    const bool bulk = !S.bits && S.r.reads_rows();
+    const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
+    const uint64_t target = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), rows * row_cost / 64);
+    const uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows);
+    ParallelFor(0, (rows + tile - 1) / tile, [&](size_t t) {
+        const uint64_t i0 = t * tile, i1 = std::min(rows, i0 + tile);
+        zip::Scratch<C> sc(n, n, 1);
+        const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
+        if (bulk) S.r.rows(i0, i1, blk.get());
+        for (uint64_t i = i0; i < i1; ++i)
+            reduce_row(S, i, 0, n, out[i], sc, bulk ? blk.get() + (i - i0) * n : nullptr, Mirror::None);
+    });
+    return out;
+}
+
+// z[q] += x[q] for q < len (W from C).
+template <typename W, typename C>
+inline void add_span(W* __restrict z, const C* __restrict x, uint64_t len) {
+    for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<W>(x[q]);
+}
+
+// The sum of each column of a (NumPy's axis 0) in W (W(C) exact for integers; float / complex:
+// double / complex128, each column's values added in row order within blocks of rows fixed by
+// the shape, the blocks added in order). Empty for a two-valued operand (causal bits and the
+// views over them): their column sums are the bit kernels' products with ones.
+template <typename C, typename W>
+std::optional<std::vector<W>> column_sums(const MatrixBase& a) {
+    const uint64_t rows = a.rows(), n = a.cols();
+    std::vector<W> total(n, W{});
+    if (rows == 0 || n == 0) return total;
+    zip::Side<C> S(a, rows, n);
+    if (S.r.two_valued()) return std::nullopt;
+    const bool bulk = S.r.reads_rows();
+    const C* flat = S.r.contiguous();
+    const uint64_t per = std::max<uint64_t>((rows + 63) / 64, ((uint64_t{1} << 15) + n - 1) / n);
+    const uint64_t blocks = (rows + per - 1) / per;
+    std::vector<std::vector<W>> part(blocks);
+    ParallelFor(0, blocks, [&](size_t b) {
+        std::vector<W>& acc = part[b];
+        acc.assign(n, W{});
+        W* z = acc.data();
+        zip::Scratch<C> sc(n, n, 1);
+        const uint64_t r0 = b * per, r1 = std::min(rows, r0 + per);
+        for (uint64_t i0 = r0; i0 < r1; i0 += 16) {
+            const uint64_t i1 = std::min(r1, i0 + 16);
+            const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
+            if (bulk) S.r.rows(i0, i1, blk.get());
+            for (uint64_t i = i0; i < i1; ++i) {
+                if (flat) {  // (storage as it is: no piece to find)
+                    add_span(z, flat + i * n, n);
+                    continue;
+                }
+                const C* row = bulk ? blk.get() + (i - i0) * n : nullptr;
+                for (uint64_t j = 0; j < n;) {
+                    const zip::Piece<C> p = zip::piece_of(S, i, j, n, sc.a);
+                    const uint64_t e = std::min(p.end, n);
+                    if (p.mode == zip::Mode::Const) {
+                        const W v = static_cast<W>(p.value);
+                        for (uint64_t q = j; q < e; ++q) z[q] += v;
+                    } else {
+                        add_span(z + j, zip::values_of(S, p, i, j, e, sc.a, sc.sa, row), e - j);
+                    }
+                    j = e;
+                }
+            }
+        }
+    });
+    for (const auto& acc : part)
+        for (uint64_t j = 0; j < n; ++j) total[j] += acc[j];
+    return total;
 }
 
 }  // namespace pycauset::reduce

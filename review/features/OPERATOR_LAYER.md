@@ -171,7 +171,9 @@ reader, the declarations and the map family before any existing operation moves.
    counted twice or negated; a two-valued operand's counts from the order layer's count of its
    bits, its extremes done once each value it can take is seen; integers read as stored, the
    narrow unsigned ones too). The closure, cast-view, packed, dense and bit special paths of
-   Reductions.cpp deleted. Axis sums, vectors, prod and the norms remain.
+   Reductions.cpp deleted. Then a vector's sum and NumPy's `sum(axis)` (`each_row`, `column_sums`;
+   exact integer lines; the column sums of causal bits keep the bit kernels' product with ones);
+   the axis-sum kernels and the dense vector sums deleted. prod and the norms remain.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2; done: Elementwise.cpp, VectorProducts.cpp, MatVec.cpp, LinearAlgebra.cpp for the
    matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations.
