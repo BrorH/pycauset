@@ -158,9 +158,8 @@
       <h2>Order from</h2>
       <div class="seg wide">
         <button id="m-rel" class="on" title="The relations you draw">Relations</button>
-        <button id="m-cone">Light cones</button>
+        <button id="m-cone" title="The light cones of the 2D causal diamond: a point precedes those in its future cone">Light cones</button>
       </div>
-      <p class="note" id="modenote"></p>
     </section>
     <section>
       <h2>Start from</h2>
@@ -179,7 +178,6 @@
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
       <div class="loadline"><span class="quiet" id="importkind"></span><a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets/#writing-the-relations-as-text" target="_blank" rel="noopener">How to write posets</a></div>
       <div class="row"><button id="import">Create</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
-      <p class="note">Relations as a poset string, <code>a &lt; b &lt; c, a &lt; d</code> (as <code>pc.causet</code> reads it), or as pairs, <code>[(0, 1), (1, 2)]</code>; or a 0/1 causal matrix in any labelling.</p>
     </section>
   </aside>
   <div id="stage">
@@ -585,9 +583,6 @@
     $("o-cones").disabled = S.mode !== "cone";
     $("chainlabel").textContent = A.chainCount <= 1 ? "Longest chain"
       : A.chainCount > A.chains.length ? `Longest chains (${A.chains.length} of ${A.chainCount} drawn)` : "Longest chains";
-    $("modenote").textContent = S.mode === "cone"
-      ? "Points live in the 2D causal diamond; one precedes another when the second is in its future light cone."
-      : "The order is the transitive closure of the relations you draw, so the links are enough.";
     $("helptext").innerHTML = helpText();
   }
 
