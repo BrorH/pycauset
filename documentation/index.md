@@ -109,7 +109,7 @@ its causal matrix.
 
 Or draw one: the [causal set builder](builder/) lets you create and play with causal sets
 interactively in the browser, with nothing to install, and
-[`pc.draw()`](docs/functions/pycauset.draw.md) opens the same builder from Python and returns
+[`pc.build()`](docs/functions/pycauset.build.md) opens the same builder from Python and returns
 the set you draw.
 
 ## How it is built
