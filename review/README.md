@@ -36,7 +36,7 @@ review/
   CODE_REVIEW.md         the repo-health code review: report and decisions
   codereview/            the review's data (file inventory and its generator, findings)
   features/              specs for features accepted into the overhaul (LAZY, VALUE_BOUNDS, ATLAS,
-                         BIT_PLANES, DERIVED_CACHE, ONE_OPENBLAS, ...)
+                         BIT_PLANES, DERIVED_CACHE, ONE_OPENBLAS, INTERRUPT_RESUME, ...)
   atlas/                 the operation atlas and timing reports (written by tests/atlas)
   WINDOWS_RUN.md         the first Windows run
   LINUX_TEST_NOTES.md    test notes from a Linux machine
