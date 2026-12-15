@@ -147,6 +147,10 @@ benchmarks skip it. Reasons:
 Every other dtype has a NumPy counterpart and stays in the gate, including the unsigned
 integers and float16. To unshelve complex32, give it a rulebook test row and benchmarks.
 
+How to add an operation on this layer, and what to do when no family fits:
+`documentation/project/protocols/Adding Operations.md` §2-3 (the families are locked by
+`tools/check_dispatch.py`).
+
 ## 4. What stays, what goes
 
 | Stays | Goes (replaced by the reader, the declarations and three families) |
