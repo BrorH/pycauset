@@ -103,10 +103,10 @@ labels and, from light cones, the points). Load them with
 [`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
 the documentation site too; the test suite checks its files byte for byte against the engine's.
 
-*Share link* copies a link to the builder on the documentation site that opens the set: its
-points, relations, mode and kept labels travel in the link itself (after the `#`, so no server
-sees them). Positions are kept to a millionth when that changes neither the order nor the
-labelling, otherwise exactly, so the link always opens the same set.
+*Share URL* copies a URL of the builder on the documentation site that opens the set: its
+points, relations, mode, kept labels and names travel in the URL itself (after the `#`, so no
+server sees them). Positions are kept to a millionth when that changes neither the order nor the
+labelling, otherwise exactly, so the URL always opens the same set.
 
 The counts on the page are computed in the browser, for display; the set you get from
 `pc.build` or from the matrix is the engine's.

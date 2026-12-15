@@ -211,8 +211,8 @@
   </div>
   <aside id="results">
     <section id="savesec">
-      <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a link that opens this set in the builder">Share link</button></div>
-      <input id="sharelink" readonly hidden aria-label="The share link">
+      <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a URL that opens this set in the builder">Share URL</button></div>
+      <input id="sharelink" readonly hidden aria-label="The share URL">
       <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
     </section>
     <section>
@@ -1481,9 +1481,9 @@
   }
   $("share").onclick = async () => {
     if (!A.n) { toast("Add a point first"); return; }
-    if (typeof CompressionStream === "undefined") { toast("This browser cannot make share links"); return; }
+    if (typeof CompressionStream === "undefined") { toast("This browser cannot make share URLs"); return; }
     const url = await shareLink();
-    try { await navigator.clipboard.writeText(url); toast("Link copied"); }
+    try { await navigator.clipboard.writeText(url); toast("URL copied"); }
     catch (e) { const box = $("sharelink"); box.value = url; box.hidden = false; box.focus(); box.select(); }
   };
 
