@@ -1,6 +1,7 @@
 // Conversions between dtypes and structures (convert, write_out, pack_as, has_structure,
 // diagonal_from_vector). Declared in ScalarOps.hpp; the exact conversion is the scalar kernel's
 // multiply by one (ScalarOpsDetail.hpp).
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "ScalarOpsDetail.hpp"
@@ -573,16 +574,8 @@ static std::unique_ptr<MatrixBase> identity_as_diagonal(const MatrixBase& a, Dat
     bool done = false;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, pycauset::float16_t> ||
-                      std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
-                      std::is_same_v<T, pycauset::complex_half>) {
-            T v;
-            if constexpr (std::is_same_v<T, pycauset::complex_half>)
-                v = T(z);  // the element as it reads: already a half value
-            else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>)
-                v = T(static_cast<typename T::value_type>(z.real()), static_cast<typename T::value_type>(z.imag()));
-            else
-                v = T(z.real());
+        if constexpr (rules::Rules<T>::is_float) {
+            const T v = rules::Rules<T>::from_complex(z);
             T* d = static_cast<DiagonalMatrix<T>&>(*out).data();
             for (uint64_t i = 0; i < n; ++i) d[i] = v;
             done = true;
@@ -608,11 +601,7 @@ static bool fill_diagonal_dense(const MatrixBase& a, MatrixBase& out) {
     if (!read_diagonal(a, v.data()))
         for (uint64_t i = 0; i < k; ++i) v[i] = a.get_element_as_complex(i, i);
     for (uint64_t i = 0; i < k; ++i) {
-        const std::complex<double> z = v[i];
-        if constexpr (std::is_same_v<T, complex_half>) p[i * cols + i] = T(z);
-        else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) p[i * cols + i] = T(static_cast<typename T::value_type>(z.real()), static_cast<typename T::value_type>(z.imag()));
-        else if constexpr (std::is_same_v<T, float16_t>) p[i * cols + i] = float16_t(z.real());
-        else p[i * cols + i] = static_cast<T>(z.real());
+        p[i * cols + i] = rules::Rules<T>::from_complex(v[i]);
     }
     return true;
 }
@@ -850,16 +839,9 @@ bool for_row_and_column_blocks(const MatrixBase& a, F&& f) {
 // array_equal(a, a.T, equal_nan=True) finds them ([[nan, 2], [2, 1]] is symmetric).
 template <typename W>
 bool numpy_isclose(const W& x, const W& y, double rtol, double atol) {
-    auto finite = [](const W& v) {
-        if constexpr (std::is_same_v<W, std::complex<double>>) return std::isfinite(v.real()) && std::isfinite(v.imag());
-        else return std::isfinite(v);
-    };
-    auto nan = [](const W& v) {
-        if constexpr (std::is_same_v<W, std::complex<double>>) return std::isnan(v.real()) || std::isnan(v.imag());
-        else return std::isnan(v);
-    };
-    if (nan(x) && nan(y)) return true;
-    if (!finite(x) || !finite(y)) return x == y;
+    using R = rules::Rules<W>;
+    if (R::isnan(x) && R::isnan(y)) return true;
+    if (!R::isfinite(x) || !R::isfinite(y)) return x == y;
     return std::abs(x - y) <= atol + rtol * std::abs(y);
 }
 

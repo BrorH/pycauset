@@ -599,9 +599,7 @@ std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType 
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        constexpr bool real = std::is_floating_point_v<T> || std::is_same_v<T, float16_t>;
-        constexpr bool cplx = is_complex_storage_v<T>;
-        if constexpr ((std::is_same_v<W, double> && real) || (std::is_same_v<W, std::complex<double>> && cplx)) {
+        if constexpr (rules::Rules<T>::is_float && std::is_same_v<typename rules::Rules<T>::Wide, W>) {  // T sums in W
             auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
             for (size_t q = 0; q < v.size(); ++q) o->data()[q] = T(v[q]);  // rounded once
             out = std::move(o);

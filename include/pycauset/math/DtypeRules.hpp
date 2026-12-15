@@ -67,6 +67,12 @@ struct Rules {
         else if constexpr (is_real) return x != x;
         else return false;
     }
+    // NumPy's isfinite (true for integers and bool).
+    static constexpr PYCAUSET_SCALAR_INLINE bool isfinite(const T& x) {
+        if constexpr (is_complex) return std::isfinite(static_cast<double>(x.real())) && std::isfinite(static_cast<double>(x.imag()));
+        else if constexpr (is_real) return std::isfinite(static_cast<double>(x));
+        else return true;
+    }
     // |x|^2 in double.
     static double abs2(T x) {
         if constexpr (is_complex) {

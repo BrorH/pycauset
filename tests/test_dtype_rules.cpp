@@ -32,6 +32,7 @@ TYPED_TEST(IntRules, ArithmeticWraps) {
     EXPECT_EQ(R::add(T(3), T(4)), T(7));
     EXPECT_EQ(R::scale_int(hi, 2), R::mul(hi, T(2)));  // a view factor wraps as the product
     EXPECT_FALSE(R::isnan(T(0)));
+    EXPECT_TRUE(R::isfinite(hi));
     EXPECT_EQ(R::abs2(T(3)), 9.0);
     EXPECT_TRUE(R::less(T(1), T(2)));
     EXPECT_FALSE(R::less(T(2), T(2)));
@@ -57,6 +58,9 @@ TYPED_TEST(RealRules, IeeeAndOrder) {
     EXPECT_EQ(R::div(T(1), T(0)), inf);
     EXPECT_TRUE(std::isnan(R::mul(inf, T(0))));
     EXPECT_FALSE(R::less(nan, T(1)));  // np.float64(nan) < 1 is False
+    EXPECT_FALSE(R::isfinite(nan));
+    EXPECT_FALSE(R::isfinite(std::numeric_limits<T>::infinity()));
+    EXPECT_TRUE(R::isfinite(T(1)));
     EXPECT_FALSE(R::less(T(1), nan));
     EXPECT_EQ(R::abs2(T(-3)), 9.0);
     // The reader's rounding of a scaled view: float32(3e38) * 2 is inf, float64 stays finite.
@@ -91,6 +95,8 @@ TYPED_TEST(ComplexRules, NumpyProductsAndOrder) {
     EXPECT_TRUE(R::less(T(1, 5), T(2, 0)));
     EXPECT_TRUE(R::less(T(1, 0), T(1, 1)));
     EXPECT_FALSE(R::less(T(1, nan), T(2, 0)));  // (1 + nan j) < 2 is False
+    EXPECT_FALSE(R::isfinite(T(1, std::numeric_limits<typename T::value_type>::infinity())));  // np.isfinite(1 + inf j)
+    EXPECT_TRUE(R::isfinite(T(1, 2)));
     EXPECT_TRUE(R::less_equal(T(1, 1), T(1, 1)));
     EXPECT_TRUE(R::less_no_nan(T(1, 5), T(2, 0)));
     EXPECT_FALSE(R::less_no_nan(T(1, 1), T(1, 1)));
