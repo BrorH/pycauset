@@ -384,11 +384,13 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     await page.goto(url);
     await page.waitForTimeout(200);
     await page.evaluate(() => window.__builder.loadMatrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]]));
-    // The save buttons sit under the counts, with no note in the preview.
+    // The save buttons come first on the right, above the counts, with no note in the preview;
+    // the view options sit under the drawing.
     const shown = await page.evaluate(() => [getComputedStyle(document.getElementById('saves')).display,
                                              getComputedStyle(document.getElementById('savenote')).display,
-                                             document.getElementById('saves').parentElement.querySelector('h2').textContent]);
-    check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'This set', `viewer: save buttons ${shown}`);
+                                             document.getElementById('results').firstElementChild.id,
+                                             document.getElementById('o-layers').closest('#stage') !== null]);
+    check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'savesec' && shown[3], `viewer: layout ${shown}`);
     await page.click('#save-matrix');
     await page.click('#save-set');
     await page.waitForTimeout(100);

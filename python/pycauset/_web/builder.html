@@ -79,7 +79,12 @@
   .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
   .quiet { color: var(--faint); font-size: 12px; }
 
-  #stage { grid-area: stage; position: relative; min-height: 0; background: var(--paper); }
+  #stage { grid-area: stage; display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
+  #draw { position: relative; flex: 1; min-height: 0; }
+  #viewbar { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 7px 12px 8px; border-top: 1px solid var(--rule); font-size: 12.5px; }
+  #viewbar label.opt.sub { padding-left: 0; margin-left: -8px; }
+  #savesec { border-bottom: 1px solid var(--rule); }
+  #savesec .row { margin-top: 0; flex-wrap: wrap; }
   #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .tools { position: absolute; top: 10px; display: flex; gap: 4px; }
   #edit { left: 10px; }
@@ -124,7 +129,9 @@
     button { padding: 6px 12px; }
     button.ico { width: 40px; height: 40px; }
     main { display: flex; flex-direction: column; }
-    #stage { order: 1; height: 64vh; min-height: 330px; border-bottom: 1px solid var(--rule); }
+    #stage { order: 1; border-bottom: 1px solid var(--rule); }
+    #draw { flex: none; height: 64vh; min-height: 330px; }
+    #viewbar { gap: 0 14px; }
     #results { order: 2; border: 0; border-bottom: 1px solid var(--rule); overflow: visible; }
     #build { order: 3; border: 0; overflow: visible; }
     #session { margin-left: 0; width: 100%; }
@@ -163,17 +170,6 @@
       </select>
     </section>
     <section>
-      <h2>View</h2>
-      <label class="opt"><input type="checkbox" id="o-labels" checked> Labels</label>
-      <label class="opt sub"><input type="checkbox" id="o-keep"> Keep labels when points move</label>
-      <label class="opt"><input type="checkbox" id="o-grid"> Grid</label>
-      <label class="opt sub"><input type="checkbox" id="o-snap"> Snap to the grid</label>
-      <label class="opt"><input type="checkbox" id="o-chain" checked> <span id="chainlabel">Longest chain</span></label>
-      <label class="opt"><input type="checkbox" id="o-layers"> Layers</label>
-      <label class="opt"><input type="checkbox" id="o-all"> Every relation, not only links</label>
-      <label class="opt"><input type="checkbox" id="o-cones" checked> Light cones of the selected point</label>
-    </section>
-    <section>
       <h2>Load</h2>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d"></textarea>
       <div class="row"><button id="import">Load</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Open .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
@@ -181,6 +177,7 @@
     </section>
   </aside>
   <div id="stage">
+   <div id="draw">
     <svg id="canvas" aria-label="Hasse diagram"></svg>
     <div class="tools" id="edit">
       <button id="undo" class="ico" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 3 6.5l3 3"/><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7"/></svg></button>
@@ -195,14 +192,28 @@
     </div>
     <div id="toast"></div>
     <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div></div>
+   </div>
+    <!-- What the drawing shows: under it, in the drawing's own column. -->
+    <div id="viewbar" role="group" aria-label="View">
+      <label class="opt"><input type="checkbox" id="o-labels" checked> Labels</label>
+      <label class="opt sub"><input type="checkbox" id="o-keep"> Keep labels when points move</label>
+      <label class="opt"><input type="checkbox" id="o-grid"> Grid</label>
+      <label class="opt sub"><input type="checkbox" id="o-snap"> Snap to the grid</label>
+      <label class="opt"><input type="checkbox" id="o-chain" checked> <span id="chainlabel">Longest chain</span></label>
+      <label class="opt"><input type="checkbox" id="o-layers"> Layers</label>
+      <label class="opt"><input type="checkbox" id="o-all"> Every relation, not only links</label>
+      <label class="opt"><input type="checkbox" id="o-cones" checked> Light cones of the selected point</label>
+    </div>
   </div>
   <aside id="results">
-    <section>
-      <h2>This set</h2>
-      <table class="stats" id="stats"></table>
+    <section id="savesec">
       <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a link that opens this set in the builder">Share link</button></div>
       <input id="sharelink" readonly hidden aria-label="The share link">
       <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
+    </section>
+    <section>
+      <h2>This set</h2>
+      <table class="stats" id="stats"></table>
     </section>
     <section>
       <h2>Causal matrix</h2>

@@ -61,10 +61,10 @@ indices follow the natural labelling).
 
 ## View
 
-The *View* options show the labels, a grid (a square grid, or the null lines of the diamond
-with light cones) and *Snap to the grid*, the longest chains (each in its own colour), the
-layers coloured by rank, every relation rather than only the links, and the light cones of the
-selected point.
+The view options under the drawing show the labels, a grid (a square grid, or the null lines
+of the diamond with light cones) and *Snap to the grid*, the longest chains (each in its own
+colour), the layers coloured by rank, every relation rather than only the links, and the light
+cones of the selected point.
 
 ## Results
 
@@ -97,7 +97,7 @@ causal matrix (`pc.save(c.C, path)`) or a causal set (`c.save(path)`) in its own
 set of points in `MinkowskiDiamond(2)` with its light cones, any other from its matrix. The
 page checks the file's checksums and refuses anything else.
 
-*Save matrix* and *Save causal set* download `.pycauset` files of the set: its causal matrix,
+*Save matrix* and *Save causal set*, at the top right, download `.pycauset` files of the set: its causal matrix,
 the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
 labels and, from light cones, the points). Load them with
 [`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
