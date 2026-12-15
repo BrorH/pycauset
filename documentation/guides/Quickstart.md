@@ -6,8 +6,8 @@ and matrices far larger than memory. To install it, run `pip install pycauset`
 
 ## Matrices
 
-PyCauset's matrices and vectors behave like NumPy's arrays, with the same names for the same
-operations:
+PyCauset's matrices and vectors behave like NumPy's arrays, with the same names for most of the
+operations. PyCauset sticks to matrices and vectors: it has no n-dimensional arrays.
 
 ```pycon
 >>> import pycauset as pc
