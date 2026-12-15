@@ -176,6 +176,7 @@ PYBIND11_MODULE(_pycauset, m) {
         }
     });
 
+    pycauset::limit_blas_spin();     // NumPy's OpenBLAS, if loaded first, spins as briefly as ours
     pycauset::install_blas_guard();  // fork / exit wait for BLAS calls in flight
     pycauset::init_thread_budget();  // the OpenBLAS default (core/ParallelUtils.hpp)
 

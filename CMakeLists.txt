@@ -235,6 +235,7 @@ set(PYCAUSET_SOURCES
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
+    src/compute/cpu/BlasSpin.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp

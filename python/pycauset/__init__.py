@@ -13,17 +13,11 @@ import os as _os
 # Thread pools: PyCauset's own (core/ParallelUtils.hpp), its OpenBLAS and NumPy's own bundled
 # OpenBLAS share the cores (the engine uses no OpenMP). By default OpenBLAS spins ~2^28 cycles
 # after a call, starving whichever pool runs next: a 1M-element dot took 1-4 ms instead of 0.1,
-# NumPy's own matmul ran 1.7x slower next to us. OpenBLAS reads the timeout once
-# when it loads, so it is set before the native module is imported (NumPy's OpenBLAS may already
-# be loaded and keep its setting). A user value wins.
-import sys as _sys
-
-# NumPy imported first, with no timeout set: its OpenBLAS threads already spin after every call
-# and PyCauset's BLAS operations next to them ran up to 50x slower (norm of 1024 x 1024: 32 ms
-# instead of 0.6 ms). Nothing can be changed in NumPy's library now. The Performance
-# Guide says how to avoid it; there is no import-time warning (it broke `-W error` for the usual
-# import order). `_numpy_imported_first` records the case for diagnostics.
-_numpy_imported_first = "numpy" in _sys.modules and "OPENBLAS_THREAD_TIMEOUT" not in _os.environ
+# NumPy's own matmul ran 1.7x slower next to us. OpenBLAS reads the timeout once, when it
+# loads: set here for the libraries loaded after this line, and when the engine loads it gives
+# the same value to every OpenBLAS already loaded (NumPy's, imported first: its threads spun
+# after every NumPy call and PyCauset's calls next to them ran up to 50x slower; compute/cpu/
+# BlasSpin.cpp). So the import order does not matter. A user value wins.
 # 2^18 cycles (~0.1 ms): long enough to keep threads awake between the many small BLAS calls
 # inside one LAPACK factorization (at 2^4, qr / eigh / svd ran 2x slower), far shorter
 # than the default 2^28 (~0.1 s) whose spinning starved the other pool (8 ms -> 28 ms).
