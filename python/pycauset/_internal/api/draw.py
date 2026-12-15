@@ -41,7 +41,7 @@ def _initial(c) -> dict | None:
     points = None
     if c._embedded and c.spacetime.dimension() == 2:
         points = np.asarray(c.coordinates()).tolist()
-    labels = None if c._labels is None else [int(v) for v in c._labels]
+    labels = None if c._labels is None else c._labels.tolist()
     return {"matrix": matrix, "points": points, "labels": labels}
 
 
