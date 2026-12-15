@@ -29,7 +29,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
             return out;
         }
     }
-    const DataType c = r == DataType::FLOAT16 ? DataType::FLOAT32 : r == DataType::COMPLEX_FLOAT16 ? DataType::COMPLEX_FLOAT32 : r;
+    const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     // A bool result has bool operands: convert keeps their packed bits.
     auto row = [c](const VectorBase& v) { return convert(*as_row_matrix(v), c); };
     auto ra = row(a);
