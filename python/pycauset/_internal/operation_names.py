@@ -78,9 +78,11 @@ def named(fn: Any, name: str, operation: Any) -> Any:
     if getattr(fn, "__pycauset_named__", False):
         return fn
 
+    scope = operation(name)  # one per function: its scopes are the calling thread's
+
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        with operation(name):
+        with scope:
             return fn(*args, **kwargs)
 
     try:  # the stub generator reads `__signature__`, not `__wrapped__`

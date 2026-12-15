@@ -5,6 +5,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <vector>
 #include <cstdio>
 
 #include "pycauset/compute/cpu/Blas.hpp"
@@ -104,21 +105,23 @@ PYBIND11_MODULE(_pycauset, m) {
           py::arg("elements"),
           "Internal (tests): engine calls run watched (Ctrl-C, progress) from this many operand elements on (default 2**18).");
     // `with pycauset._native._Operation("eigenvalues"):` names the operation its engine calls'
-    // progress lines report (core::OperationName; the outermost name stays).
+    // progress lines report (core::OperationName; the outermost name stays). One object per public
+    // function, made once (operation_names.py): its scopes are this thread's, so one object serves
+    // nested and concurrent calls. (A new object per call, its name converted each time, cost every
+    // public call 1 us: pc.trace 4.6 us, now 3.5.)
     struct PyOperation {
         std::string name;
-        std::unique_ptr<pycauset::core::OperationName> scope;
     };
+    static thread_local std::vector<std::unique_ptr<pycauset::core::OperationName>> operation_scopes;
     py::class_<PyOperation>(m, "_Operation")
-        .def(py::init([](std::string name) { return PyOperation{std::move(name), nullptr}; }), py::arg("name"))
-        .def("__enter__", [](PyOperation& o) {
-            o.scope = std::make_unique<pycauset::core::OperationName>(o.name.c_str());
-            return py::none();
+        .def(py::init([](std::string name) { return PyOperation{std::move(name)}; }), py::arg("name"))
+        .def("__enter__", [](const PyOperation& o) {
+            operation_scopes.push_back(std::make_unique<pycauset::core::OperationName>(o.name.c_str()));
         })
-        .def("__exit__", [](PyOperation& o, py::args) {
-            o.scope.reset();
+        .def("__exit__", [](const PyOperation&, const py::object&, const py::object&, const py::object&) {
+            operation_scopes.pop_back();
             return false;
-        });
+        }, py::arg("exc_type"), py::arg("exc"), py::arg("traceback"));
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner).
