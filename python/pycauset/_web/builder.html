@@ -130,8 +130,10 @@
   .tog label:has(input:disabled) { background: var(--paper); border-color: var(--rule); color: var(--faint); cursor: default; z-index: 0; }
   .tog label:has(input:disabled:checked) { background: var(--grid); }
   .tog label:has(input:focus-visible) { outline: 0.1538rem solid var(--pick); outline-offset: 1px; z-index: 2; }
-  /* An empty set: the headings only. */
-  #results.empty #matrixsec > :not(h2) { display: none; }
+  /* An empty set: nothing on the right but one line. */
+  #results.empty > section { display: none; }
+  #emptyhint { display: none; color: var(--faint); margin: 1.2308rem 0 0; }
+  #results.empty #emptyhint { display: block; }
   #savesec { border-bottom: 1px solid var(--rule); }
   #savesec .row { margin-top: 0; flex-wrap: wrap; }
   #canvas { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -257,6 +259,7 @@
     </div></div>
   </div>
   <aside id="results">
+    <p id="emptyhint">Results appear once the set has a point.</p>
     <section id="savesec">
       <div class="row" id="saves"><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a URL that opens this set in the builder">Share URL</button></div>
       <input id="sharelink" readonly hidden aria-label="The share URL">

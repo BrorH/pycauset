@@ -282,6 +282,10 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
       check(await page.isDisabled('#renumber') && await page.textContent('#natstate') === 'The labelling is natural', `${name}: natural, nothing to renumber`);
+      // An empty set: the right side is one line.
+      await page.evaluate(() => { document.getElementById('clear').click(); });
+      check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
+      await page.click('#undo');
         await click('#o-keep');
       // The grid, and points snapped to it.
       await click('#o-grid');
@@ -421,7 +425,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     // the view options sit under the drawing.
     const shown = await page.evaluate(() => [getComputedStyle(document.getElementById('saves')).display,
                                              getComputedStyle(document.getElementById('savenote')).display,
-                                             document.getElementById('results').firstElementChild.id,
+                                             document.querySelector('#results > section').id,
                                              document.getElementById('o-layers').closest('#stage') !== null]);
     check(shown[0] !== 'none' && shown[1] === 'none' && shown[2] === 'savesec' && shown[3], `viewer: layout ${shown}`);
     await page.click('#save-matrix');
