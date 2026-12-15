@@ -30,15 +30,12 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
-// NumPy's a.sum(axis) of a float or complex matrix (axis 0: column sums, 1: row sums), in its
-// dtype: additions only, in double / complex128, in an order fixed by the shape (any thread
-// count, the same bits). nullptr for a real class the row reader does not read (a closure over
-// bits: its product route counts bits).
-std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis);
-// The column sums (axis 0) of a plain dense matrix of 8- to 32-bit integers: int64 (signed) or
-// uint64 (unsigned) as NumPy's, exact (no sum of fewer than 2^31 rows passes 64 bits). nullptr
-// for any other matrix (the product route reads it).
-std::unique_ptr<VectorBase> sum_axis0_small_int(const MatrixBase& m);
+// NumPy's a.sum(axis) (axis 0: column sums, 1: row sums) on the reduce family. Integers exact,
+// as int64 (bool and signed) or uint64 (unsigned), uint64 for a signed matrix whose sums pass
+// int64 but are not negative, else std::overflow_error; floats in double / complex128, rounded
+// once to the dtype, in an order fixed by the shape. nullptr for a pending product and for the
+// column sums of causal bits and the views over them (the product route reads those).
+std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis);
 // The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
 std::optional<double> closure_frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds

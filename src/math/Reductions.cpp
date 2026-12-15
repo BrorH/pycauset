@@ -263,233 +263,6 @@ static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
 
 static ReductionValue sum_compute(const MatrixBase& m);
 
-// A row's sum, pairwise (pairwise_sum: the order fixed by the length alone).
-template <typename C>
-static C row_total(const C* row, uint64_t n) {
-    return pairwise_sum<C>([row](uint64_t j) { return row[j]; }, 0, n);
-}
-
-// Not a matrix-vector product with ones: the complex products give 0 * inf = nan (a column
-// holding inf + 0i would sum to nan + nan i; NumPy inf + 0i), and the real ones through BLAS gemv
-// have last bits that depend on the thread count. Additions only, in double /
-// complex128, rounded once to the dtype. Rows come from the row reader (every view; a Hermitian
-// diagonal is real) or, for a complex class it does not read, the element accessor; column
-// sums are kept per block of rows, the blocks fixed by the shape and combined in order.
-template <typename C>
-static std::vector<C> axis_totals(const MatrixBase& m, int axis) {
-    const uint64_t rows = m.rows(), cols = m.cols();
-    const bool readable = rows_readable(m);
-    // Rows [i0, i1) into buf (row-major, cols wide).
-    auto read = [&](uint64_t i0, uint64_t i1, C* buf) {
-        if (readable && read_rows(m, i0, i1, buf)) return;
-        for (uint64_t i = i0; i < i1; ++i)
-            for (uint64_t j = 0; j < cols; ++j) {
-                if constexpr (std::is_same_v<C, double>) buf[(i - i0) * cols + j] = m.get_element_as_double(i, j);
-                else buf[(i - i0) * cols + j] = m.get_element_as_complex(i, j);
-            }
-    };
-    constexpr uint64_t kChunk = 16;  // rows read at a time
-    const uint64_t len = axis == 0 ? cols : rows;
-    std::vector<C> total(len, C{});
-    if (axis == 1) {
-        const uint64_t tiles = (rows + kChunk - 1) / kChunk;
-        ParallelFor(0, tiles, [&](size_t t) {
-            const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
-            core::PoolScratch<C> buf((i1 - i0) * cols);
-            read(i0, i1, buf.get());
-            for (uint64_t i = i0; i < i1; ++i) total[i] = row_total(buf.get() + (i - i0) * cols, cols);
-        });
-    } else if (rows > 0) {
-        // At most 64 blocks of whole chunks (the partial sums take 64 x cols values at most), of at
-        // least ~32K values each; fixed by the shape.
-        const uint64_t chunks = (rows + kChunk - 1) / kChunk;
-        const uint64_t per = std::max((chunks + 63) / 64, ((uint64_t{1} << 15) + kChunk * cols - 1) / (kChunk * std::max<uint64_t>(cols, 1)));
-        const uint64_t blocks = (chunks + per - 1) / per;
-        std::vector<std::vector<C>> part(blocks);
-        ParallelFor(0, blocks, [&](size_t b) {
-            std::vector<C>& acc = part[b];
-            acc.assign(cols, C{});
-            core::PoolScratch<C> buf(kChunk * cols);
-            const uint64_t r0 = b * per * kChunk, r1 = std::min(rows, r0 + per * kChunk);
-            for (uint64_t i0 = r0; i0 < r1; i0 += kChunk) {
-                const uint64_t i1 = std::min(r1, i0 + kChunk);
-                read(i0, i1, buf.get());
-                for (uint64_t i = i0; i < i1; ++i) {
-                    const C* row = buf.get() + (i - i0) * cols;
-                    C* a = acc.data();
-                    for (uint64_t j = 0; j < cols; ++j) a[j] += row[j];
-                }
-            }
-        });
-        for (const auto& acc : part)
-            for (uint64_t j = 0; j < cols; ++j) total[j] += acc[j];
-    }
-    return total;
-}
-
-// A plain float32 / float64 DenseMatrix (a real factor allowed) read straight from its storage:
-// the same additions as axis_totals<double>, without copying the rows (n = 512: the copy and its
-// conversion took twice the sums' time).
-template <typename T>
-static std::optional<std::vector<double>> dense_axis_totals(const MatrixBase& m, int axis) {
-    const auto* d = dynamic_cast<const DenseMatrix<T>*>(&m);
-    const std::complex<double> f = m.get_scalar();
-    if (!d || m.is_transposed() || m.is_subview() || m.cols() != m.base_cols() || f.imag() != 0.0) return std::nullopt;
-    const double k = f.real();
-    const uint64_t rows = m.rows(), cols = m.cols();
-    const T* base = d->data();
-    auto value = [k](T x) { return detail::round_to_storage<T>(static_cast<double>(x) * k); };
-    const bool few = rows * cols < (uint64_t{1} << 16);  // the pool's wake-up costs more
-    std::vector<double> total(axis == 0 ? cols : rows, 0.0);
-    if (axis == 1) {
-        auto run = [&](uint64_t i) {
-            const T* row = base + i * cols;
-            total[i] = k == 1.0 ? chunk_sum_real<T>(row, cols) : chunk_sum_real_scaled<T>(row, cols, k);
-        };
-        if (few) {
-            for (uint64_t i = 0; i < rows; ++i) run(i);
-        } else {
-            ParallelFor(0, rows, [&](size_t i) { run(static_cast<uint64_t>(i)); });
-        }
-        return total;
-    }
-    if (rows == 0) return total;
-    // Column sums per block of rows, the blocks fixed by the shape (at most 64, of at least ~32K
-    // values: 64 blocks of 8 rows at n = 512 cost more in wake-ups than they saved), added in order.
-    const uint64_t per = few ? rows : std::max((rows + 63) / 64, ((uint64_t{1} << 15) + cols - 1) / cols);
-    const uint64_t blocks = (rows + per - 1) / per;
-    std::vector<std::vector<double>> part(blocks);
-    auto block = [&](uint64_t b) {
-        std::vector<double>& acc = part[b];
-        acc.assign(cols, 0.0);
-        double* a = acc.data();
-        const uint64_t r1 = std::min(rows, (b + 1) * per);
-        for (uint64_t i = b * per; i < r1; ++i) {
-            const T* row = base + i * cols;
-            if (k == 1.0) {
-                for (uint64_t j = 0; j < cols; ++j) a[j] += static_cast<double>(row[j]);
-            } else {
-                for (uint64_t j = 0; j < cols; ++j) a[j] += value(row[j]);
-            }
-        }
-    };
-    if (blocks == 1) {
-        block(0);
-    } else {
-        ParallelFor(0, blocks, [&](size_t b) { block(static_cast<uint64_t>(b)); });
-    }
-    for (const auto& acc : part)
-        for (uint64_t j = 0; j < cols; ++j) total[j] += acc[j];
-    return total;
-}
-
-// Kernel contract: x is the row-major storage of a plain dense rows x cols matrix of T (8 to 32
-// bits), rows < 2^31; z has cols int64 values. Writes z[j] = the exact sum of column j. Column
-// blocks in parallel, each a run of int64 accumulators the rows are added into (in L1): a
-// product with ones would read the matrix as doubles (several times slower for int8 at 30,000^2).
-template <typename T>
-static void column_totals(const T* x, uint64_t rows, uint64_t cols, int64_t* z) {
-    constexpr uint64_t W = 2048;
-    ParallelFor(0, (cols + W - 1) / W, [&](size_t b) {
-        const uint64_t j0 = b * W, j1 = std::min(cols, j0 + W), w = j1 - j0;
-        int64_t acc[W] = {};
-        for (uint64_t i = 0; i < rows; ++i) {
-            const T* __restrict r = x + i * cols + j0;
-            for (uint64_t j = 0; j < w; ++j) acc[j] += static_cast<int64_t>(r[j]);
-        }
-        std::copy(acc, acc + w, z + j0);
-    });
-}
-
-std::unique_ptr<VectorBase> sum_axis0_small_int(const MatrixBase& m) {
-    const DataType dt = m.get_data_type();
-    const uint64_t rows = m.rows(), cols = m.cols();
-    if (m.get_structure() != Structure::DENSE || !is_plain(m) || m.is_subview() || m.is_transposed() ||
-        rows != m.base_rows() || cols != m.base_cols() || rows >= (uint64_t{1} << 31) || cols == 0)
-        return nullptr;
-    std::unique_ptr<VectorBase> out;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 4) {
-            const T* x = static_cast<const DenseMatrix<T>&>(m).data();
-            if constexpr (std::is_signed_v<T>) {
-                auto v = std::make_unique<DenseVector<int64_t>>(cols, std::string());
-                column_totals<T>(x, rows, cols, v->data());
-                out = std::move(v);
-            } else {
-                auto v = std::make_unique<DenseVector<uint64_t>>(cols, std::string());
-                column_totals<T>(x, rows, cols, reinterpret_cast<int64_t*>(v->data()));  // non-negative
-                out = std::move(v);
-            }
-        }
-    });
-    if (out) debug_trace::set_last("sum.axis0_small_int");
-    return out;
-}
-
-std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis) {
-    const DataType dt = m.get_data_type();
-    if (!is_complex_dtype(dt) && dt != DataType::FLOAT16 && dt != DataType::FLOAT32 && dt != DataType::FLOAT64)
-        throw std::logic_error("sum_axis_float: float and complex dtypes only");
-    // A real class the row reader does not read (a closure over bits) keeps its product route,
-    // the bit kernels; the element accessor would be one virtual call per element. A real
-    // diagonal or identity too: its product is one value per row, O(n) (its rows here: O(n^2)).
-    if (!is_complex_dtype(dt) && (!rows_readable(m) || m.get_structure() == Structure::DIAGONAL ||
-                                  m.get_structure() == Structure::IDENTITY))
-        return nullptr;
-    if (!is_complex_dtype(dt)) {
-        std::optional<std::vector<double>> direct;
-        if (dt == DataType::FLOAT64) direct = dense_axis_totals<double>(m, axis);
-        else if (dt == DataType::FLOAT32) direct = dense_axis_totals<float>(m, axis);
-        const std::vector<double> total = direct ? std::move(*direct) : axis_totals<double>(m, axis);
-        const uint64_t len = total.size();
-        if (dt == DataType::FLOAT16) {  // added in double, rounded once
-            auto out = std::make_unique<DenseVector<float16_t>>(len, std::string());
-            float16_t* p = out->data();
-            for (uint64_t q = 0; q < len; ++q) p[q] = float16_t(total[q]);
-            return out;
-        }
-        if (dt == DataType::FLOAT32) {
-            auto out = std::make_unique<DenseVector<float>>(len, std::string());
-            float* p = out->data();
-            for (uint64_t q = 0; q < len; ++q) p[q] = static_cast<float>(total[q]);
-            return out;
-        }
-        auto out = std::make_unique<DenseVector<double>>(len, std::string());
-        std::copy(total.begin(), total.end(), out->data());
-        return out;
-    }
-    // A complex diagonal or identity (not a window): each total is 0 + its diagonal element, as
-    // axis_totals adds them (the other elements are zeros, which change no total), n reads. It
-    // read all n^2 elements: complex64 identity at n = 8000 57 ms (the real ones' product 0.03).
-    const Structure st = m.get_structure();
-    const std::vector<std::complex<double>> total = [&] {
-        if ((st != Structure::DIAGONAL && st != Structure::IDENTITY) || m.is_subview())
-            return axis_totals<std::complex<double>>(m, axis);
-        std::vector<std::complex<double>> t(axis == 0 ? m.cols() : m.rows(), std::complex<double>{});
-        const uint64_t k = std::min(m.rows(), m.cols());
-        if (m.rows() > 0 && m.cols() > 0)
-            for (uint64_t q = 0; q < k; ++q) t[q] = std::complex<double>{} + m.get_element_as_complex(q, q);
-        return t;
-    }();
-    const uint64_t len = total.size();
-    if (dt == DataType::COMPLEX_FLOAT16) {  // added in double, rounded once
-        auto out = std::make_unique<DenseVector<complex_half>>(len, std::string());
-        complex_half* p = out->data();
-        for (uint64_t q = 0; q < len; ++q) p[q] = complex_half(total[q]);
-        return out;
-    }
-    if (dt == DataType::COMPLEX_FLOAT32) {
-        auto out = std::make_unique<DenseVector<std::complex<float>>>(len, std::string());
-        std::complex<float>* p = out->data();
-        for (uint64_t q = 0; q < len; ++q) p[q] = std::complex<float>(total[q]);
-        return out;
-    }
-    auto out = std::make_unique<DenseVector<std::complex<double>>>(len, std::string());
-    std::copy(total.begin(), total.end(), out->data());
-    return out;
-}
-
 ReductionValue sum(const MatrixBase& m) {
     return derived_algebra::scalar<ReductionValue>(m, derived_algebra::Rule::Linear, "sum", "", [&] { return sum_compute(m); });
 }
@@ -594,78 +367,8 @@ ReductionValue trace(const MatrixBase& m) {
     return derived_algebra::scalar<ReductionValue>(m, derived_algebra::Rule::Linear, "trace", "", [&] { return trace_compute(m); });
 }
 
-namespace {
-// Sum of a dense complex or half-precision vector (any factor, conjugation): chunks
-// of 4K elements in parallel, each through the view rule (ViewValue.hpp) in complex128 / double
-// (half storage converted a span at a time, F16C), the chunk sums added in chunk order. As a
-// 1 x n row it was one n-element complex128 buffer on one thread (complex32 sum of 2^20
-// elements 1.9 ms, NumPy's complex64 0.47).
-template <typename T>
-std::optional<ReductionValue> dense_vector_sum(const VectorBase& v) {
-    const auto* d = dynamic_cast<const DenseVector<T>*>(&v);
-    if (!d) return std::nullopt;  // (a vector window is a DenseVector over its own range: data()[i] is element i)
-    constexpr bool kC = is_complex_storage_v<T>;
-    using W = std::conditional_t<kC, std::complex<double>, double>;
-    const uint64_t n = v.size();
-    const std::complex<double> s = v.get_scalar();
-    const bool cj = v.is_conjugated();
-    if constexpr (!kC) {
-        if (s.imag() != 0.0) return std::nullopt;  // a real vector with a complex factor: the general path
-    }
-    constexpr uint64_t kChunk = 4096;
-    const uint64_t chunks = (n + kChunk - 1) / kChunk;
-    std::vector<W> part(chunks);
-    const T* x = d->data();
-    ParallelFor(0, chunks, [&](size_t c) {
-        const uint64_t k0 = c * kChunk, len = std::min(kChunk, n - k0);
-        W acc{};
-        if constexpr (std::is_same_v<T, complex_half> || std::is_same_v<T, float16_t>) {
-            constexpr uint64_t kW = kC ? 2 : 1;
-            float f[kChunk * kW];
-            cpu_detail::halves_to_floats(reinterpret_cast<const uint16_t*>(x + k0), f, len * kW);
-            // The view rule on the widened value rounds to float32: rounded again to the half
-            // storage, as the rule does for half storage itself.
-            for (uint64_t q = 0; q < len; ++q) {
-                if constexpr (kC) acc += detail::round_to_storage<T>(view_value(std::complex<float>(f[2 * q], f[2 * q + 1]), s, cj));
-                else acc += detail::round_to_storage<T>(view_value(f[q], s, false).real());
-            }
-        } else {
-            if constexpr (kC) {
-                // The span form of the view rule (the factor's case decided once; per element it
-                // kept the loop scalar: 10^5 complex128 0.8 ms, NumPy 0.04), then the same
-                // pairwise order over the chunk.
-                W buf[kChunk];
-                view_values(x + k0, 1, len, s, cj, buf);
-                acc = pairwise_sum<W>([&](uint64_t q) { return buf[q]; }, 0, len);
-            } else {
-                acc = pairwise_sum<W>([&](uint64_t q) { return view_value(x[q], s, false).real(); }, k0, len);
-            }
-        }
-        part[c] = acc;
-    });
-    const W total = tree_combine(part, 0, part.size(), [](const W& a, const W& b) { return a + b; });
-    ReductionValue out;
-    if constexpr (kC) {
-        out.kind = ReductionValue::Kind::Complex;
-        out.c = total;
-    } else {
-        out.kind = ReductionValue::Kind::Real;
-        out.r = total;
-    }
-    debug_trace::set_last("sum.vector_chunks");
-    return out;
-}
-}  // namespace
-
 ReductionValue sum(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return sum(*p);
-    switch (v.get_data_type()) {
-        case DataType::COMPLEX_FLOAT16: if (auto r = dense_vector_sum<complex_half>(v)) return *r; break;
-        case DataType::COMPLEX_FLOAT32: if (auto r = dense_vector_sum<std::complex<float>>(v)) return *r; break;
-        case DataType::COMPLEX_FLOAT64: if (auto r = dense_vector_sum<std::complex<double>>(v)) return *r; break;
-        case DataType::FLOAT16: if (auto r = dense_vector_sum<float16_t>(v)) return *r; break;
-        default: break;
-    }
     auto row = as_row_matrix(v);
     return sum(*row);
 }
@@ -993,22 +696,23 @@ struct RealSum {
 };
 
 // Pairwise sum of len complex values stored as interleaved real / imaginary parts (std::complex's
-// layout): blocks of at most 512 values in eight double lanes (four values at a time, each lane
-// at most NumPy's 128-element block). It vectorizes; a std::complex accumulator did not
-// (complex64 sum at n = 2048: 1.3 ms, NumPy 0.9).
+// layout): blocks of at most 256 values in sixteen double lanes, eight values at a time (32 to a
+// lane, NumPy's pairwise accuracy).
+// It vectorizes; a std::complex accumulator did not (complex64 sum at n = 2048: 1.3 ms, NumPy 0.9).
 template <typename R>
 static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
-    if (len <= 512) {
-        double a[8] = {};
+    if (len <= 256) {
+        double a[16] = {};
         uint64_t q = 0;
-        for (; q + 4 <= len; q += 4)
-            for (int l = 0; l < 8; ++l) a[l] += static_cast<double>(f[2 * q + l]);
-        double re = (a[0] + a[2]) + (a[4] + a[6]), im = (a[1] + a[3]) + (a[5] + a[7]);
+        for (; q + 8 <= len; q += 8)
+            for (int l = 0; l < 16; ++l) a[l] += static_cast<double>(f[2 * q + l]);
+        double re = ((a[0] + a[2]) + (a[4] + a[6])) + ((a[8] + a[10]) + (a[12] + a[14]));
+        double im = ((a[1] + a[3]) + (a[5] + a[7])) + ((a[9] + a[11]) + (a[13] + a[15]));
         for (; q < len; ++q) re += static_cast<double>(f[2 * q]), im += static_cast<double>(f[2 * q + 1]);
         return {re, im};
     }
     uint64_t h = len / 2;
-    h -= h % 4;
+    h -= h % 8;
     return complex_span_sum(f, h) + complex_span_sum(f + 2 * h, len - h);
 }
 
@@ -1167,6 +871,95 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         else out.r = reduce::run<C>(a, RealSum<C>{}).s;
     });
     debug_trace::set_last("reduce.sum");
+    return out;
+}
+
+namespace {
+// Line sums (int128 / double / complex<double>) as a vector of the sum's dtype.
+std::unique_ptr<VectorBase> int_sums_vector(const std::vector<int128>& v, bool is_signed, int axis) {
+    bool fit64 = true, fitu = true;
+    for (const int128 x : v) {
+        fit64 = fit64 && x >= std::numeric_limits<int64_t>::min() && x <= std::numeric_limits<int64_t>::max();
+        fitu = fitu && x >= 0 && x <= static_cast<int128>(std::numeric_limits<uint64_t>::max());
+    }
+    if (is_signed && fit64) {
+        auto out = std::make_unique<DenseVector<int64_t>>(v.size(), std::string());
+        for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<int64_t>(v[q]);
+        return out;
+    }
+    if (!fitu)
+        throw std::overflow_error(std::string("sum: a ") + (axis == 1 ? "row" : "column") + " sum does not fit " +
+                                  (is_signed ? "int64 / uint64" : "uint64") + " (PyCauset does not wrap; NumPy would)");
+    auto out = std::make_unique<DenseVector<uint64_t>>(v.size(), std::string());
+    for (size_t q = 0; q < v.size(); ++q) out->data()[q] = static_cast<uint64_t>(v[q]);
+    return out;
+}
+
+template <typename W>
+std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType dt) {
+    std::unique_ptr<VectorBase> out;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        constexpr bool real = std::is_floating_point_v<T> || std::is_same_v<T, float16_t>;
+        constexpr bool cplx = is_complex_storage_v<T>;
+        if constexpr ((std::is_same_v<W, double> && real) || (std::is_same_v<W, std::complex<double>> && cplx)) {
+            auto o = std::make_unique<DenseVector<T>>(v.size(), std::string());
+            for (size_t q = 0; q < v.size(); ++q) o->data()[q] = T(v[q]);  // rounded once
+            out = std::move(o);
+        }
+    });
+    if (!out) throw std::logic_error("sum_axis: no result dtype");
+    return out;
+}
+}  // namespace
+
+std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
+    if (pending_product_view(m)) return nullptr;
+    const ReductionValue::Kind k = value_kind(m);
+    const DataType dt = m.get_data_type();
+    // A symmetric matrix's columns are its rows.
+    const bool by_rows = axis == 1 || m.get_structure() == Structure::SYMMETRIC;
+    std::unique_ptr<VectorBase> out;
+    with_reduce_compute(m, k, [&](auto c) {
+        using C = decltype(c);
+        if constexpr (std::is_integral_v<C>) {
+            std::vector<int128> v;
+            if (by_rows) {
+                const auto rs = reduce::each_row<C>(m, IntSum<C>{});
+                if (!rs) return;
+                for (const auto& r : *rs) v.push_back(r.s);
+            } else {
+                using W = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;  // (fewer than 2^31 rows of 32 bits: exact)
+                if (m.rows() >= (uint64_t{1} << 31) && sizeof(C) == 4) throw std::length_error("sum_axis: too many rows");
+                const auto cs = reduce::column_sums<C, W>(m);
+                if (!cs) return;
+                v.assign(cs->begin(), cs->end());
+            }
+            out = int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), axis);
+        } else {
+            using W = std::conditional_t<values::is_complex_v<C>, std::complex<double>, double>;
+            std::vector<W> v;
+            if (by_rows) {
+                bool read = false;
+                if constexpr (values::is_complex_v<C>) {
+                    if (const auto rs = reduce::each_row<C>(m, ComplexSum<C>{}); (read = rs.has_value()))
+                        for (const auto& r : *rs) v.push_back(r.s);
+                } else {
+                    if (const auto rs = reduce::each_row<C>(m, RealSum<C>{}); (read = rs.has_value()))
+                        for (const auto& r : *rs) v.push_back(r.s);
+                }
+                if (!read) return;
+            } else {
+                auto cs = reduce::column_sums<C, W>(m);
+                if (!cs) return;
+                v = std::move(*cs);
+            }
+            const DataType rd = k == ReductionValue::Kind::Complex ? (is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64)
+                                                                    : (is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
+            out = float_sums_vector(v, rd);
+        }
+    });
+    if (out) debug_trace::set_last(by_rows ? "reduce.sum_rows" : "reduce.sum_columns");
     return out;
 }
 

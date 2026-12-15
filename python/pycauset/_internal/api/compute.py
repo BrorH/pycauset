@@ -14,7 +14,6 @@ from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
 from ..debug import enabled as _debug_enabled
 from ..debug import matrix_desc as _matrix_desc
-from ..dtypes import FLOAT_DTYPES as _FLOAT_DTYPES
 from .construct import vector
 
 # NumPy's keyword signatures (np.sum(x), np.max(x) call the methods with them): a keyword with a
@@ -660,20 +659,16 @@ def sum(x: Any, axis: int | None = None) -> Any:
             if not info.min <= total <= info.max:
                 raise OverflowError(f"sum: a row sum does not fit {dt} (PyCauset does not wrap; NumPy would)")
         return vector([total], dtype=dt)
+    if isinstance(a, _native.MatrixBase) and not a._pending:
+        # The reduce family: exact integer sums, float sums in an order fixed by the shape (any
+        # thread count, the same bits). None: a pending product ((ones @ A) @ B, two
+        # matrix-vector products), the column sums of causal bits (their bit kernels), or bits in a
+        # file read with explicit reads (the bit row pass reads those).
+        out = _native._sum_axis(a, axis % 2)
+        if out is not None:
+            return out
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    if str(a.dtype) in _FLOAT_DTYPES and isinstance(a, _native.MatrixBase) and not a._pending:
-        # Additions only, in an order fixed by the shape: a product with ones turned inf + 0i
-        # into nan + nan i (NumPy's a.sum(axis) adds), and BLAS's real products had last bits
-        # that depended on the thread count. A product not computed yet keeps the ones-vector
-        # form: (ones @ A) @ B, two matrix-vector products; a closure over bits its bit kernels.
-        out = _native._sum_axis_float(a, axis % 2)
-        if out is not None:
-            return out
-    if axis % 2 == 0 and isinstance(a, _native.MatrixBase) and not a._pending:
-        out = _native._sum_axis0_int(a)  # plain dense 8- to 32-bit integers (None otherwise)
-        if out is not None:
-            return out
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
     try:

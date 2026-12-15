@@ -3319,7 +3319,7 @@ def test_sum_along_an_axis_as_numpy():
             np.testing.assert_allclose(got, want, rtol=1e-6)
     native._debug_clear_kernel_trace()
     pc.sum(c, axis=1)
-    assert native._debug_last_kernel_trace() == "cpu.matvec.bit"
+    assert native._debug_last_kernel_trace() == "reduce.sum_rows"
     v = pc.vector([1.0, 2.0])
     assert pc.sum(v, axis=0) == 3.0
     with pytest.raises(np.exceptions.AxisError):
