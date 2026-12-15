@@ -3,10 +3,10 @@ search:
   boost: 10
 ---
 <!-- Generated from the docstring by tools/gen_api_docs.py: edit the docstring, not this page. -->
-# pycauset.draw
+# pycauset.build
 
 ```python
-pycauset.draw(c=None, *, open_browser=True)
+pycauset.build(c=None, *, open_browser=True)
 ```
 
 Draw a small causal set in the browser, and get it back as a `CausalSet`.
@@ -39,8 +39,8 @@ ties the page to the call.
 ```python
 import pycauset as pc
 
-# c = pc.draw()                       # draw from scratch
-# c = pc.draw(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))   # start from a sprinkle
+# c = pc.build()                       # draw from scratch
+# c = pc.build(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))   # start from a sprinkle
 ```
 
 ## See also

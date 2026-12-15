@@ -293,7 +293,7 @@ say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] expl
 | name | what it does |
 | :-- | :-- |
 | [[docs/functions/pycauset.causet.md|causet]] | A causal set: sprinkled into a spacetime region, or from a causal matrix. |
-| [[docs/functions/pycauset.draw.md|draw]] | Draw a small causal set in the browser and get it back (the causal set builder). |
+| [[docs/functions/pycauset.build.md|build]] | Draw a small causal set in the browser and get it back (the causal set builder). |
 | [[docs/functions/pycauset.natural_labelling.md|natural_labelling]] | Relabel an order given in any labelling to natural labelling, for `causet`. |
 | [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] | The class: the causal matrix `c.C` plus the spacetime and seed it came from. |
 | [[docs/functions/pycauset.pauli_jordan.md|pauli_jordan]] | The Pauli-Jordan matrix `iΔ` of a causal set, a lazy view over its bits. |

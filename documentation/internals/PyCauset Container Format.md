@@ -159,7 +159,7 @@ leaves room for that (an O(1) metadata update) if it is ever needed.
 One other writer exists: the causal set builder page (`python/pycauset/_web/builder.html`,
 `PycausetFile`) writes two kinds of these files in JavaScript, since on the documentation site
 it has no engine: a causal matrix (strict triangular `bool`) and a causal set (that matrix, or
-its 2D points, with a labels section). `tests/engine/test_draw.py` compares its files with
+its 2D points, with a labels section). `tests/engine/test_build.py` compares its files with
 `pc.save`'s (payload, sections, metadata) and loads them with `verify=True`, so a change to
 this format, the triangular bit layout or the checksum fails there until the page follows.
 

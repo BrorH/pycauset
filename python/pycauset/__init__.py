@@ -32,6 +32,7 @@ _os.environ.setdefault("OPENBLAS_THREAD_TIMEOUT", "18")
 from ._internal import context as _context
 from ._internal.api import methods as _methods
 from ._internal.api import settings as _settings
+from ._internal.api.build import build
 from ._internal.api.compute import (  # noqa: A004 (NumPy's names: sum, max, min)
     add,
     bitwise_and,
@@ -99,7 +100,6 @@ from ._internal.api.construct import (
     vector,
     zeros,
 )
-from ._internal.api.draw import draw
 from ._internal.api.io import (
     convert_file,
     load,
@@ -269,7 +269,7 @@ __all__ = [
     "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
     "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
-    "plot_hasse", "plot_causal_matrix", "show", "draw", "causet", "pauli_jordan", "CausalSet", "spacetime",
+    "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",
     "last_io_trace", "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool",
     "set_memory_reserve", "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve",

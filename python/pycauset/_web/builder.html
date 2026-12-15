@@ -8,7 +8,7 @@
 <meta name="claude:search" content="An interactive causal set builder: double-click to place points, drag to move them, right-drag to draw causal relations and scroll to zoom, or let the light cones of 2D Minkowski space decide the order. It shows the Hasse diagram, the longest chains, layers, pasts, futures and intervals, the counts and the causal matrix to copy. A plain technical drawing tool, like a poset or Hasse diagram editor.">
 <!--
   The causal set builder (issue #20): draw a small causal set, see its order, copy its matrix.
-  One static page, no dependencies: the same file is served by pc.draw() (with a session that
+  One static page, no dependencies: the same file is served by pc.build() (with a session that
   sends the set back to Python) and by the documentation site. The analysis here (closure,
   links, chains, layers) is for display; the numbers that count come from the engine.
 -->
@@ -104,10 +104,10 @@
   #matrixinfo { color: var(--soft); font-size: 12px; min-height: 18px; margin-top: 3px; }
   #code { margin: 4px 0 0; padding: 7px 8px; max-height: 210px; overflow: auto; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           background: var(--page); border: 1px solid var(--rule); border-radius: 3px; white-space: pre; user-select: all; -webkit-user-select: all; }
-  #savenote, #zipnote { display: none; }
+  #savenote { display: none; }
+  #sharelink { width: 100%; margin-top: 6px; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .nosave #saves { display: none; }
   .nosave #savenote { display: block; }
-  .viewer:not(.nosave) #zipnote { display: block; }
   #labelnote { display: none; margin-top: 8px; font-size: 12px; color: var(--soft); }
   #labelnote.show { display: block; }
   #labelnote code { font-size: 11.5px; }
@@ -186,6 +186,8 @@
     </div>
     <div class="tools" id="viewtools">
       <button id="fit" title="Back to the whole picture (0)" hidden>Reset zoom</button>
+      <button id="zoomout" class="ico" title="Zoom out (-)" aria-label="Zoom out"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 3.5 3.5"/><path d="M4.75 6.75h4"/></svg></button>
+      <button id="zoomin" class="ico" title="Zoom in (+)" aria-label="Zoom in"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="m10 10 3.5 3.5"/><path d="M4.75 6.75h4"/><path d="M6.75 4.75v4"/></svg></button>
       <button id="helpbtn" class="ico" title="How to draw" aria-label="How to draw" aria-expanded="false">?</button>
     </div>
     <div id="toast"></div>
@@ -195,6 +197,9 @@
     <section>
       <h2>This set</h2>
       <table class="stats" id="stats"></table>
+      <div class="row" id="saves"><button id="save-matrix" title="A .pycauset file: the causal matrix, as pc.save(c.C, path) writes it">Save matrix</button><button id="save-set" title="A .pycauset file: the causal set, as c.save(path) writes it">Save causal set</button><button id="share" title="Copy a link that opens this set in the builder">Share link</button></div>
+      <input id="sharelink" readonly hidden aria-label="The share link">
+      <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
     </section>
     <section>
       <h2>Causal matrix</h2>
@@ -202,9 +207,6 @@
       <div id="matrixinfo"></div>
       <pre id="code"></pre>
       <div class="row"><button id="copy">Copy matrix</button><span class="quiet" id="copied"></span></div>
-      <div class="row" id="saves"><button id="save-matrix" title="The causal matrix, the file pc.save(c.C, path) writes">Save matrix</button><button id="save-set" title="The causal set, the file c.save(path) writes">Save causal set</button><span class="quiet">.pycauset</span></div>
-      <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.draw()</code>.</p>
-      <p class="note" id="zipnote">In this preview each file comes in a .zip: unzip it, then <code>pc.load(path)</code>.</p>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.
         <div class="row"><button id="renumber">Renumber naturally</button></div></div>
@@ -369,10 +371,14 @@
     scale = Math.min(W / 1.15, h / 1.12) * zoom;
     ox = W / 2 + panX; oy = top + h / 2 + scale * 0.5 + panY;
     $("fit").hidden = zoom === 1 && panX === 0 && panY === 0;
+    $("zoomin").disabled = zoom >= ZOOM_MAX; $("zoomout").disabled = zoom <= ZOOM_MIN;
   }
+  const ZOOM_MIN = 0.25, ZOOM_MAX = 40, ZOOM_STEP = 1.25;
+  // The buttons and keys zoom about the middle of the drawing.
+  function zoomStep(f) { const top = fine ? 40 : 52; zoomAt(f, W / 2, top + (H - top) / 2); }
   // Zoom by `f` keeping the world point under (px, py) where it is.
   function zoomAt(f, px, py) {
-    const nz = Math.min(40, Math.max(0.25, zoom * f));
+    const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * f));
     if (nz === zoom) return;
     layout();
     const x = wx(px), t = wt(py);
@@ -571,7 +577,7 @@
     const parts = [b("Double-click", "the background to add a point"), b("Drag", "a point to move it, the background to pan")];
     if (S.mode === "rel") parts.push(b("Right-drag", "from one point to a later one to relate them"));
     parts.push(b("Double-click", S.mode === "rel" ? "a point or a relation to delete it" : "a point to delete it"));
-    parts.push(b("Shift+click", "a second point for the interval"), b("Scroll", "to zoom"));
+    parts.push(b("Shift+click", "a second point for the interval"), b("Scroll", "to zoom, or the magnifiers (+ and -)"));
     if (S.mode === "cone") parts.push(b("Light cones", "set the order: move points to change it"));
     return parts.join("");
   }
@@ -834,6 +840,8 @@
   $("m-rel").onclick = () => setMode("rel");
   $("m-cone").onclick = () => setMode("cone");
   $("fit").onclick = resetView;
+  $("zoomin").onclick = () => zoomStep(ZOOM_STEP);
+  $("zoomout").onclick = () => zoomStep(1 / ZOOM_STEP);
   function showHelp(on) {
     $("help").hidden = !on;
     $("helpbtn").setAttribute("aria-expanded", String(on));
@@ -882,6 +890,8 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k === "g") { setOption("grid", !O.grid); render(); }
     else if (k === "0") resetView();
+    else if (k === "+" || k === "=") zoomStep(ZOOM_STEP);
+    else if (k === "-" || k === "_") zoomStep(1 / ZOOM_STEP);
     else if (k === "?") showHelp($("help").hidden);
     else if (k === "escape") { selected = []; render(); }
     else if ((k === "delete" || k === "backspace") && selected.length) {
@@ -984,7 +994,7 @@
   // The page writes the files pc.save writes (documentation/internals/PyCauset Container
   // Format.md), for the two objects it makes: the causal matrix (a strictly upper triangular
   // bool matrix) and the causal set (that matrix, or from light cones its n x 2 points (t, x),
-  // with its labels when they are not 0 .. n-1). tests/engine/test_draw.py checks them byte for
+  // with its labels when they are not 0 .. n-1). tests/engine/test_build.py checks them byte for
   // byte against the engine's files and loads them with verify=True.
   const PycausetFile = (() => {
     const M64 = (1n << 64n) - 1n;
@@ -1166,7 +1176,67 @@
   $("save-matrix").onclick = () => download("matrix", "causal_matrix.pycauset");
   $("save-set").onclick = () => download("set", "causal_set.pycauset");
 
-  // ---- a session with Python (pc.draw) -------------------------------------------------------
+  // ---- share links ----------------------------------------------------------------------------
+  // The set travels in the link's fragment (#set=...), which never reaches a server: JSON
+  //   {v: 1, m: mode, q: 1e6 or 0, p: [x0, t0, x1, t1, ...], e: [i0, j0, ...] (drawn relations,
+  //    by point index), n: [names] (when they are kept), k: 1 (keep labels)}
+  // deflated (raw) and base64url. Positions are millionths when that changes neither the light
+  // cones' order nor the order of the points in time (which sets the natural labelling), else
+  // exact (q: 0): the link opens the same set.
+  const SHARE_BASE = "https://brorh.github.io/pycauset/builder/";
+  const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+                          return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64url = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  async function pipe(bytes, stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
+  function sameSet(P, Q) {
+    const n = P.length, ord = (X) => [...Array(n).keys()].sort((a, b) => X[a].t - X[b].t || X[a].x - X[b].x || a - b).join();
+    if (ord(P) !== ord(Q)) return false;
+    if (S.mode === "cone") for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (coneBefore(P[i], P[j]) !== coneBefore(Q[i], Q[j])) return false;
+    return true;
+  }
+  async function shareLink() {
+    const P = [...S.points].sort((a, b) => a.id - b.id), at = new Map(P.map((p, i) => [p.id, i]));
+    const Q = P.map((p) => ({ x: Math.round(p.x * 1e6) / 1e6, t: Math.round(p.t * 1e6) / 1e6 }));
+    const q = sameSet(P, Q) ? 1e6 : 0;
+    const d = { v: 1, m: S.mode, q, p: P.flatMap((p) => q ? [Math.round(p.x * q), Math.round(p.t * q)] : [p.x, p.t]) };
+    if (S.mode === "rel") d.e = S.edges.flatMap(([a, b]) => [at.get(a), at.get(b)]);
+    if (O.keep) { d.k = 1; d.n = P.map((p) => p.name); }
+    const z = await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw"));
+    const base = location.protocol === "https:" && !inViewer() ? location.origin + location.pathname : SHARE_BASE;
+    return base + "#set=" + b64url(z);
+  }
+  async function openShared(fragment) {
+    const d = JSON.parse(new TextDecoder().decode(await pipe(unb64url(fragment), new DecompressionStream("deflate-raw"))));
+    if (d.v !== 1 || !["rel", "cone"].includes(d.m) || !Array.isArray(d.p) || d.p.length % 2) throw new Error("not a builder link");
+    const n = d.p.length / 2, q = d.q || 1, idx = (v) => Number.isInteger(v) && v >= 0 && v < n;
+    if (n > 500 || !d.p.every(Number.isFinite) || (d.e && (!Array.isArray(d.e) || d.e.length % 2 || !d.e.every(idx))) ||
+        (d.n && (!Array.isArray(d.n) || d.n.length !== n || !d.n.every(idx)))) throw new Error("not a builder link");
+    const points = [...Array(n).keys()].map((i) => ({ id: i, x: d.p[2 * i] / q, t: d.p[2 * i + 1] / q, name: d.n ? d.n[i] : i }));
+    const edges = [];
+    for (let k = 0; k < (d.e || []).length; k += 2) edges.push([d.e[k], d.e[k + 1]]);
+    // Drawn relations must be an order: no cycle (Kahn's algorithm reaches every point).
+    const indeg = new Array(n).fill(0), succ = Array.from({ length: n }, () => []);
+    for (const [a, b] of edges) { if (a === b) throw new Error("a relation of a point with itself"); succ[a].push(b); indeg[b]++; }
+    const free = [...Array(n).keys()].filter((i) => !indeg[i]);
+    let seen = 0;
+    while (free.length) { seen++; for (const w of succ[free.pop()]) if (--indeg[w] === 0) free.push(w); }
+    if (d.m === "rel" && seen !== n) throw new Error("its relations have a cycle");
+    const before = snapshot();
+    if (d.k) setOption("keep", true);
+    S = { mode: d.m, points, edges, next: n };
+    selected = [];
+    showMode();
+    commit(before);
+  }
+  $("share").onclick = async () => {
+    if (!A.n) { toast("Add a point first"); return; }
+    if (typeof CompressionStream === "undefined") { toast("This browser cannot make share links"); return; }
+    const url = await shareLink();
+    try { await navigator.clipboard.writeText(url); toast("Link copied"); }
+    catch (e) { const box = $("sharelink"); box.value = url; box.hidden = false; box.focus(); box.select(); }
+  };
+
+  // ---- a session with Python (pc.build) ------------------------------------------------------
   async function post(body) {
     const r = await fetch(SESSION.submit, { method: "POST", headers: { "Content-Type": "application/json" },
                                              body: JSON.stringify(Object.assign({ token: SESSION.token }, body)) });
@@ -1212,9 +1282,15 @@
   if (!started) { preset("diamond"); undo.length = 0; }
   showMode();
   changed();
+  // A share link opens its set (the link is then cleared, so a reload keeps later edits).
+  const shared = !SESSION && location.hash.startsWith("#set=") ? location.hash.slice(5) : null;
+  if (shared) {
+    history.replaceState(null, "", location.pathname + location.search);
+    openShared(shared).then(() => { undo.length = 0; }, (e) => toast("Could not open the link: " + e.message));
+  }
   window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY }; },
                        loadMatrix, setMode, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,
-                       fileOf, PycausetFile };
+                       fileOf, PycausetFile, shareLink, openShared };
 })();
 </script>
 </body>

@@ -6,16 +6,16 @@ too.
 
 - **On the documentation site:** <a href="../../builder/">open the builder</a>. Nothing to
   install; copy the causal matrix it shows.
-- **From Python:** [`pc.draw()`](../docs/functions/pycauset.draw.md) opens the same page and
+- **From Python:** [`pc.build()`](../docs/functions/pycauset.build.md) opens the same page and
   returns the set you send back.
 
 ```py
 # (not run by the docs check: each call waits for the page)
 import pycauset as pc
 
-c = pc.draw()                                                     # draw from scratch
-c = pc.draw(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))  # start from a sprinkle
-c = c.draw()                                                      # edit a set you have
+c = pc.build()                                                    # draw from scratch
+c = pc.build(pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1))  # start from a sprinkle
+c = c.build()                                                     # edit a set you have
 ```
 
 ## Drawing
@@ -27,8 +27,8 @@ With a mouse:
 - **double-click** a point or a relation to delete it;
 - **click** a point for its past and future, **Shift+click** a second one for the interval
   between them; a click on the background or **Esc** clears the selection;
-- **scroll** to zoom about the pointer, **drag** the background to pan; *Reset zoom* (or **0**)
-  goes back.
+- **scroll** to zoom about the pointer, or use the magnifiers at the top right (or **+** and
+  **-**); **drag** the background to pan; *Reset zoom* (or **0**) goes back.
 
 On a phone: double-tap to add, drag to move, double-tap and drag from a point to relate it,
 double-tap or hold a point or a relation to delete it, tap a point and then another for their
@@ -93,8 +93,13 @@ labels and, from light cones, the points). Load them with
 [`pc.load`](../docs/functions/pycauset.load.md). The page writes them itself, so this works on
 the documentation site too; the test suite checks its files byte for byte against the engine's.
 
+*Share link* copies a link to the builder on the documentation site that opens the set: its
+points, relations, mode and kept labels travel in the link itself (after the `#`, so no server
+sees them). Positions are kept to a millionth when that changes neither the order nor the
+labelling, otherwise exactly, so the link always opens the same set.
+
 The counts on the page are computed in the browser, for display; the set you get from
-`pc.draw` or from the matrix is the engine's.
+`pc.build` or from the matrix is the engine's.
 
 ## See also
 

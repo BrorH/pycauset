@@ -1,4 +1,4 @@
-"""pc.draw: the builder page served from Python, and the set it sends back (the HTTP protocol;
+"""pc.build: the builder page served from Python, and the set it sends back (the HTTP protocol;
 the page itself is checked in a headless browser by tools/check_builder.js)."""
 import json
 import threading
@@ -6,14 +6,14 @@ import urllib.error
 import urllib.request
 
 import pycauset as pc
-from pycauset._internal.api import draw as draw_mod
+from pycauset._internal.api import build as build_mod
 
 import numpy as np
 import pytest
 
 
 def _start(c=None):
-    s = draw_mod._Session(c)
+    s = build_mod._Session(c)
     out = {}
     t = threading.Thread(target=lambda: out.setdefault("result", s.wait()), daemon=True)
     t.start()
@@ -135,7 +135,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
         page = tmp_path / (case["name"] + ".pycauset")
         payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
                    "labels": case["labels"]}
-        c = draw_mod._build(payload)
+        c = build_mod._set_of(payload)
         engine = tmp_path / (case["name"] + "_engine.pycauset")
         pc.save(c.C if case["what"] == "matrix" else c, engine)
         slots, metas = [], []
@@ -190,9 +190,9 @@ def test_a_set_to_start_from():
     _post(s, {"action": "cancel"})
     t.join(10)
     with pytest.raises(ValueError, match="small sets"):
-        draw_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
+        build_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
     with pytest.raises(TypeError, match="CausalSet"):
-        draw_mod._Session(np.zeros((2, 2)))
+        build_mod._Session(np.zeros((2, 2)))
 
 
 @pytest.mark.skipif(_node_with_playwright() is None, reason="needs Node and Playwright (a headless browser)")
