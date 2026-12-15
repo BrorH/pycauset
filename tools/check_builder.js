@@ -12,8 +12,8 @@ const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : nul
 // --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
 // labels}) into dir (tests/engine/test_build.py compares them with the engine's), and stop.
 const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
-const url = args.find((a) => /^(https?|file):/.test(a)) ||
-  'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
+const fileUrl = 'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
+const url = args.find((a) => /^(https?|file):/.test(a)) || fileUrl;
 
 function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); process.exitCode = 1; } }
 
@@ -53,7 +53,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       const link = await page.evaluate(() => window.__builder.shareLink());
       const fresh = await browser.newContext();  // no stored set or options
       const other = await fresh.newPage();
-      await other.goto(url + link.slice(link.indexOf('#')));
+      await other.goto(fileUrl + link.slice(link.indexOf('#')));  // the page alone (a link never opens a Python session)
       await other.waitForFunction(() => !location.hash);
       await other.waitForTimeout(100);
       const there = await other.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
