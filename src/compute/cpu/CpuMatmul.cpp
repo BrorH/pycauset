@@ -687,7 +687,7 @@ auto pick_row_axpy() -> void (*)(Acc*, Acc, const T*, uint64_t) {
 template <typename T>
 bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B, TriangularMatrix<T>& C) {
     constexpr bool kComplex = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
-    if constexpr (!std::is_same_v<T, double> && !std::is_same_v<T, float> && !kComplex) {
+    if constexpr (!rules::is_blas_v<T>) {
         return false;
     } else {
         const uint64_t n = A.rows();
