@@ -91,9 +91,13 @@ DenseVector([0.1, 0.6], dtype=float64)
 
 ## How it is built
 
-Results match NumPy's. Dense operations run at about NumPy's speed and structured ones faster,
-since they touch less data; underneath, a C++ engine calls the same BLAS and LAPACK as NumPy. [[guides/Performance Guide|The Performance Guide]] has the timings against NumPy, and
-[[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]] the million-event run.
+Underneath is a C++ engine that calls the same BLAS and LAPACK as NumPy, but is dedicated to
+causal sets. NumPy is a broad package for almost any kind of linear algebra; causal set
+mathematics has a narrower scope, so PyCauset can be optimized for it directly and is faster
+than NumPy in many places. And where NumPy fails because a matrix is too big, PyCauset spills
+to disk and the calculation carries on.
+[[guides/Performance Guide|The Performance Guide]] has the timings against NumPy, and
+[[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]] a million-event run.
 
 ## Where to go next
 
