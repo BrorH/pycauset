@@ -81,6 +81,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await other.goto(fileUrl + link.slice(link.indexOf('#')));  // the page alone (a link never opens a Python session)
       await other.waitForFunction(() => !location.hash);
       await other.waitForTimeout(100);
+      const source = await other.evaluate(() => [document.getElementById('source').hidden, document.getElementById('sourcekind').textContent,
+                                                 document.getElementById('sourcetext').textContent]);
+      check(!source[0] && source[1] === 'Loaded from URL' && source[2].endsWith(link.slice(link.indexOf('#'))), `${what}: says it came from the URL ${JSON.stringify(source)}`);
       const there = await other.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
         C: A.C.map((r) => Array.from(r).join('')).join('/'), names: A.name.join(), keep: window.__builder.options.keep }; });
       const here = await page.evaluate(() => { const A = window.__builder.analysis; return { mode: window.__builder.state.mode, n: A.n,
@@ -187,8 +190,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
     // background pans; Reset zoom goes back.
     const getView = () => page.evaluate(() => window.__builder.view);
     const p0 = await page.evaluate(() => window.__builder.state.points[0]);
-    const screenOf = () => page.evaluate(() => { const c = document.querySelector('#canvas circle[data-p="0"]'), r = document.getElementById('canvas').getBoundingClientRect();
-      return [r.left + +c.getAttribute('cx'), r.top + +c.getAttribute('cy')]; });
+    const screenOf = () => page.evaluate(() => { const r = document.querySelector('#canvas circle[data-p="0"]').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2]; });
     const before0 = await screenOf();
     if (phone) {
       const m = at(0.5, 0.5);
@@ -206,7 +209,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       const n0 = (await analysis()).n, bg = at(0.08, 0.1);
       await page.mouse.move(...bg); await page.mouse.down(); await page.mouse.move(bg[0] + 60, bg[1] + 30, { steps: 5 }); await page.mouse.up();
       const panned = await getView();
-      check((await analysis()).n === n0 && Math.abs(panned.panX - view.panX - 60) < 1 && Math.abs(panned.panY - view.panY - 30) < 1,
+      check((await analysis()).n === n0 && Math.abs((panned.panX - view.panX) * view.ui - 60) < 1 && Math.abs((panned.panY - view.panY) * view.ui - 30) < 1,
             `${name}: a background drag pans ${JSON.stringify([view, panned])}`);
     }
     await click('#fit');
@@ -362,6 +365,8 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.waitForTimeout(150);
       const opened = await page.evaluate(() => window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/'));
       check(opened === saved.M && saved.M === '0100/0000/1100/0000', `${name}: open a .pycauset file ${JSON.stringify([saved.M, opened])}`);
+      const from = await page.evaluate(() => [document.getElementById('sourcekind').textContent, document.getElementById('sourcetext').textContent]);
+      check(await page.isVisible('#sourcetext') && from[0] === 'Loaded from file' && from[1] === 'set.pycauset', `${name}: says it came from the file ${JSON.stringify(from)}`);
       // The Create box takes a poset string.
       check((await page.getAttribute('#posethelp', 'href')).endsWith('/guides/Causal%20Sets%20from%20a%20Poset/') && await page.isVisible('#posethelp'),
             `${name}: the link to how to write posets`);

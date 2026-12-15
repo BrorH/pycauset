@@ -99,7 +99,8 @@ read as `<` and `>`, with a notice that the relation is strict) and numbered as 
 numbers it. A matrix's labelling is kept when *Keep when moved* (under *Labels*) is on. *Load .pycauset file*, at the top left, opens a
 causal matrix (`pc.save(c.C, path)`) or a causal set (`c.save(path)`) in its own numbering: a
 set of points in `MinkowskiDiamond(2)` with its light cones, any other from its matrix. The
-page checks the file's checksums and refuses anything else.
+page checks the file's checksums and refuses anything else. Under the button the page shows where the drawn set came from (the file, or the
+share URL it was opened from) until another set replaces it.
 
 *Save matrix* and *Save causal set*, at the top right, download `.pycauset` files of the set: its causal matrix,
 the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
