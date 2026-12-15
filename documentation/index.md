@@ -35,8 +35,9 @@ spacetimes.
 PyCauset is built for:
 
 - **Matrices larger than memory.** A matrix too large for RAM is kept in a file and read as it
-  is needed, with the same code as for a small one. Causal sets of up to 10 million events are
-  within reach: the only limits are how much storage and time you have.
+  is needed, with the same code as for a small one, and matrices that fit in memory are still
+  blazing fast. Causal sets of up to 10 million events are within reach: the only limits are how
+  much storage and time you have.
 - **Smart, optimized storage.** A causal matrix is just bits, so a single bit on disk represents
   a causal relation, and since its lower triangle is trivial it is not stored at all: 62.5 GB for
   a million events, where NumPy would need 8 TB of floats. A transpose, negation or scaled copy
