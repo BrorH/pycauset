@@ -15667,3 +15667,26 @@ def test_a_causal_set_spacetime_must_be_a_region_from_pycauset_spacetime():
         pc.CausalSet(n=5, spacetime=Duck())
     with pytest.raises(TypeError, match="not the class"):
         pc.CausalSet(n=5, spacetime=pc.spacetime.MinkowskiDiamond)
+
+
+def test_windows_of_structured_classes_read_like_numpy():
+    """The row and diagonal readers read every class (windows of structured ones through the
+    accessor): no caller writes them out first. A window of a diagonal or triangle need not be
+    one, so det and inv do not take its diagonal."""
+    rng = np.random.default_rng(0)
+    n = 9
+    for A in [np.diag(rng.random(n) + 1), np.triu(rng.random((n, n)) + 1), (lambda a: a + a.T)(rng.random((n, n))),
+              np.triu(rng.integers(-5, 5, (n, n))).astype(np.int8)]:
+        M = pc.matrix(A)
+        for r0, r1, c0, c1 in [(0, 4, 1, 5), (2, 7, 2, 7), (1, 8, 0, 6)]:
+            W, w = M[r0:r1, c0:c1], A[r0:r1, c0:c1]
+            x = rng.random(c1 - c0)
+            assert np.array_equal(np.asarray(W), w)
+            assert np.array_equal(np.asarray(W.diagonal()), np.diagonal(w))
+            assert np.isclose(pc.trace(W), np.trace(w)) and np.isclose(pc.sum(W), w.sum())
+            assert np.allclose(np.asarray(W @ pc.vector(x)), w @ x)
+            assert np.array_equal(np.asarray(W + 1), w + 1)
+            if r1 - r0 == c1 - c0 and A.dtype != np.int8:
+                assert np.isclose(pc.det(W), np.linalg.det(w))
+                if abs(np.linalg.det(w)) > 1e-9:
+                    assert np.allclose(np.asarray(pc.inv(W)), np.linalg.inv(w))

@@ -154,7 +154,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     if (!is_int_dtype(target)) return nullptr;
     const uint64_t n = v.size();
     std::vector<int64_t> x(n);
-    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    read_rows(*as_row_matrix(v), 0, 1, x.data());
     const bool ux = vd == DataType::UINT64;
     DenseVector<int64_t> lo(n, std::string()), hi(n, std::string());
     for (uint64_t j = 0; j < n; ++j) {
@@ -166,8 +166,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
         auto y = bit_matvec_rule(m0, part, DataType::INT64);
         if (!y) throw std::logic_error("matmul: the bit kernel declined a bit matrix");
         std::vector<int64_t> out(y->size());
-        if (!out.empty() && !read_rows(*as_row_matrix(*y), 0, 1, out.data()))
-            throw std::runtime_error("matmul: an integer bit product could not be read back");
+        if (!out.empty()) read_rows(*as_row_matrix(*y), 0, 1, out.data());
         return out;
     };
     const std::vector<int64_t> ylo = pass(lo), yhi = pass(hi);
@@ -254,7 +253,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
     const uint64_t n = m.rows();
     std::vector<Z> x(n);
-    if (n && !read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    if (n) read_rows(*as_row_matrix(v), 0, 1, x.data());
     BitClosure<double> unit(n, cc->shared_mapper(), cc->sign(), 1.0, 0.0);
     auto pass = [&](auto part) {
         auto xv = std::make_unique<DenseVector<double>>(n, std::string());
@@ -419,9 +418,8 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
 // picks (OverflowError past it, as the general product). The general product would write the
 // matrix out as a dense integer matrix first (`(C + I) @ x` with int64 values near 2^40 takes
 // 200 MB at n = 5,000); this route needs O(n) memory besides a block of rows.
-// Null: not readable as int64 rows (the general product decides).
 static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r) {
-    if (m.rows() == 0 || m.cols() == 0 || !rows_readable(m) || dynamic_cast<const BitClosureMatrix*>(&m) ||
+    if (m.rows() == 0 || m.cols() == 0 || dynamic_cast<const BitClosureMatrix*>(&m) ||
         m.get_structure() == Structure::IDENTITY)
         return nullptr;
     const auto ra = int_range(m), rb = int_range(v);
@@ -430,21 +428,18 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     if (!is_int_dtype(target)) return nullptr;
     const uint64_t rows = m.rows(), cols = m.cols();
     std::vector<int64_t> x(cols);
-    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    read_rows(*as_row_matrix(v), 0, 1, x.data());
     // uint64 elements are read as their bits in int64: taken back as unsigned.
     const bool ux = v.get_data_type() == DataType::UINT64, um = m.get_data_type() == DataType::UINT64;
     std::vector<int128> y(rows);
-    std::atomic<bool> overflow{false}, unreadable{false};
+    std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / cols);
     const uint64_t blocks = (rows + block - 1) / block;
     ParallelFor(0, blocks, [&](size_t b) {
-        if (overflow.load(std::memory_order_relaxed) || unreadable.load(std::memory_order_relaxed)) return;
+        if (overflow.load(std::memory_order_relaxed)) return;
         const uint64_t i0 = b * block, i1 = std::min(rows, i0 + block);
         const core::PoolScratch<int64_t> buf((i1 - i0) * cols);
-        if (!read_rows(m, i0, i1, buf.get())) {
-            unreadable = true;
-            return;
-        }
+        read_rows(m, i0, i1, buf.get());
         for (uint64_t i = i0; i < i1; ++i) {
             const int64_t* row = buf.get() + (i - i0) * cols;
             int128 acc{0}, p;
@@ -460,7 +455,6 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
             y[i] = acc;
         }
     });
-    if (unreadable) return nullptr;
     if (overflow) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
     for (const int128& value : y)
         if (bounded_int_dtype(IntRange{value, value}, target) != target)
@@ -512,7 +506,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
           diagonal_ints<uint32_t>(m, d) || diagonal_ints<int64_t>(m, d) || diagonal_ints<uint64_t>(m, d)))
         return nullptr;
     std::vector<int64_t> x(n);
-    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    read_rows(*as_row_matrix(v), 0, 1, x.data());
     const bool ux = v.get_data_type() == DataType::UINT64;
     auto out = ObjectFactory::create_vector(n, target, Structure::VECTOR, "");
     // The products' bound from d's and x's ranges: inside the target, each product is stored
@@ -567,7 +561,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
     if (!int_like(dm) || !int_like(dv) || (dm == DataType::BIT && dv == DataType::BIT)) return nullptr;
-    if (m.rows() == 0 || m.cols() == 0 || !rows_readable(m) || dynamic_cast<const BitClosureMatrix*>(&m) ||
+    if (m.rows() == 0 || m.cols() == 0 || dynamic_cast<const BitClosureMatrix*>(&m) ||
         m.get_structure() == Structure::IDENTITY)  // (the product's identity rule: a scaling)
         return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, dm, dv).result_dtype;
@@ -608,7 +602,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
         return nullptr;  // BLAS: NumPy's values already (a factor of either is applied after it: 0 * A @ inf would be 0)
     const uint64_t n = v.size();
     std::vector<double> x(n);
-    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    read_rows(*as_row_matrix(v), 0, 1, x.data());
     std::vector<uint64_t> bad;
     for (uint64_t k = 0; k < n; ++k)
         if (!std::isfinite(x[k])) bad.push_back(k);
@@ -691,7 +685,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
         return nullptr;
     const uint64_t n = v.size();
     std::vector<std::complex<double>> x(n);
-    if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return nullptr;
+    read_rows(*as_row_matrix(v), 0, 1, x.data());
     if (std::all_of(x.begin(), x.end(), [](const std::complex<double>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }))
         return nullptr;
     // The parts in the vector's real precision (complex64: float32, exact), so each real product
@@ -707,8 +701,8 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     const auto yi = left ? vector_matrix_multiply(*xi, m) : matrix_vector_multiply(m, *xi);
     const uint64_t ny = yr->size();
     std::vector<double> pr(ny), pi(ny);
-    if (!read_rows(*as_row_matrix(*yr), 0, 1, pr.data()) || !read_rows(*as_row_matrix(*yi), 0, 1, pi.data()))
-        throw std::logic_error("real_complex_product: a float64 product the row reader does not read");
+    read_rows(*as_row_matrix(*yr), 0, 1, pr.data());
+    read_rows(*as_row_matrix(*yi), 0, 1, pi.data());
     std::unique_ptr<VectorBase> out;
     if (rd == DataType::COMPLEX_FLOAT64) {
         auto o = std::make_unique<DenseVector<std::complex<double>>>(ny, std::string());
@@ -1001,7 +995,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // in complex128 (integer values are exact there), the n results rounded once to complex64
         // (as the half-precision results below). The general product would write the matrix out
         // as a dense complex64 matrix, 8 bytes an element (320 GB at n = 200,000).
-        if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY && rows_readable(m) &&
+        if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY &&
             (m.get_data_type() == DataType::BIT || is_int_dtype(m.get_data_type())) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
@@ -1015,7 +1009,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // reader in float64 / complex128, then the n results rounded once to the half type. The
         // general product would write the matrix out widened first (n x n float32 / complex64),
         // far slower than NumPy's complex64.
-        if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 && rows_readable(m) &&
+        if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 &&
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
@@ -1107,8 +1101,7 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     for (uint64_t c = 0; c < w; ++c) {
         for (uint64_t i = 0; i < n; ++i) xv.data()[i] = x[i * w + c];
         const auto out = matrix_vector_multiply(m, xv);
-        if (!read_rows(*as_row_matrix(*out), 0, 1, col.data()))
-            for (uint64_t i = 0; i < n; ++i) col[i] = out->get_element_as_double(i);
+        read_rows(*as_row_matrix(*out), 0, 1, col.data());
         for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
     }
 }

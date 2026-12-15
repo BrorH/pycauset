@@ -389,9 +389,9 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 constexpr uint64_t kRowTile = 16;
 
 // Selected rows of `a` read whole by the row reader (view folded in), their selected columns into
-// dst (rows.size() x cols.size(), row-major). False when the reader cannot read `a`.
+// dst (rows.size() x cols.size(), row-major).
 template <typename T>
-bool rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
+void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     using W = wide_t<T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
@@ -420,18 +420,14 @@ bool rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
                 r = e;
             }
         });
-        if (ok) return true;
-        ok = true;  // the reader declined: the wide rows below
+        if (ok) return;  // else the reader declined: the wide rows below
     }
     ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
         core::PoolScratch<W> buf(kRowTile * sc);
         for (size_t r = r0; r < r1;) {
             size_t e = r + 1;
             while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-            if (!read_rows(a, rows[r], rows[r] + (e - r), buf.get())) {
-                ok = false;
-                return;
-            }
+            read_rows(a, rows[r], rows[r] + (e - r), buf.get());
             for (size_t q = r; q < e; ++q) {
                 const W* s = buf.get() + (q - r) * sc;
                 T* d = dst + q * nc;
@@ -444,22 +440,17 @@ bool rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
             r = e;
         }
     });
-    return ok;
 }
 
 // The same for bits: output (r, c) is bit c of word row r (`stride` words a row), or with stride 0
 // bit r * cols.size() + c (a vector; one thread: rows share words).
-bool rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_t* words, uint64_t stride) {
+void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_t* words, uint64_t stride) {
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
-    std::atomic<bool> ok{true};
     auto body = [&](size_t r0, size_t r1) {
         core::PoolScratch<int64_t> buf(sc);
         for (size_t r = r0; r < r1; ++r) {
-            if (!read_rows(a, rows[r], rows[r] + 1, buf.get())) {
-                ok = false;
-                return;
-            }
+            read_rows(a, rows[r], rows[r] + 1, buf.get());
             const int64_t* s = buf.get();
             uint64_t* w = stride ? words + r * stride : words;
             for (uint64_t c = 0; c < nc; ++c) {
@@ -471,7 +462,6 @@ bool rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_
     };
     if (stride) ParallelBlocks(rows.size(), sc, body);
     else body(0, rows.size());
-    return ok;
 }
 
 template <typename T>
@@ -479,7 +469,7 @@ std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Pos
     const uint64_t nr = rows.size(), nc = cols.size();
     if constexpr (std::is_same_v<T, bool>) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        if (nr && nc && !rows_into_bits(a, rows, cols, out->data(), out->stride_bytes() / 8)) return nullptr;
+        if (nr && nc) rows_into_bits(a, rows, cols, out->data(), out->stride_bytes() / 8);
         return out;
     } else {
         std::unique_ptr<DenseMatrix<T>> out;
@@ -487,7 +477,7 @@ std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Pos
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseMatrix<T>>(nr, nc, std::string());
         }
-        if (nr && nc && !rows_into<T>(a, rows, cols, out->data())) return nullptr;
+        if (nr && nc) rows_into<T>(a, rows, cols, out->data());
         return out;
     }
 }
@@ -497,7 +487,7 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
     const uint64_t n = rows.size() * cols.size();
     if constexpr (std::is_same_v<T, bool>) {
         auto out = std::make_unique<DenseVector<bool>>(n, std::string());  // zeroed
-        if (n && !rows_into_bits(a, rows, cols, out->data(), 0)) return nullptr;
+        if (n) rows_into_bits(a, rows, cols, out->data(), 0);
         return out;
     } else {
         std::unique_ptr<DenseVector<T>> out;
@@ -505,7 +495,7 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
             UninitializedStorage u;  // every element is written below
             out = std::make_unique<DenseVector<T>>(n, std::string());
         }
-        if (n && !rows_into<T>(a, rows, cols, out->data())) return nullptr;
+        if (n) rows_into<T>(a, rows, cols, out->data());
         return out;
     }
 }
@@ -860,7 +850,6 @@ static std::unique_ptr<MatrixBase> symmetric_bits(const MatrixBase& a, Positions
 }
 
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols) {
-    if (!rows_readable(a)) return nullptr;
     check_positions(rows, a.rows(), "gather_rows");
     check_positions(cols, a.cols(), "gather_rows");
     if (auto bits = symmetric_bits(a, rows, cols)) {
@@ -876,7 +865,6 @@ std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Pos
 }
 
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols) {
-    if (!rows_readable(a)) return nullptr;
     check_positions(rows, a.rows(), "gather_rows_flat");
     check_positions(cols, a.cols(), "gather_rows_flat");
     std::unique_ptr<VectorBase> out;

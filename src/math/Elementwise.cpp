@@ -244,10 +244,9 @@ static std::unique_ptr<MatrixBase> checked_int64_elementwise(Ew op, const Matrix
                                                              const std::pair<uint64_t, uint64_t>& shape, const IntRange& range) {
     const auto [rows, cols] = shape;
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
-    std::unique_ptr<MatrixBase> ha, hb;
     std::vector<int64_t> x(a.rows() * a.cols()), y(b.rows() * b.cols());
-    if (!x.empty() && !read_rows(a, 0, a.rows(), x.data())) { ha = write_out(a); read_rows(*ha, 0, a.rows(), x.data()); }
-    if (!y.empty() && !read_rows(b, 0, b.rows(), y.data())) { hb = write_out(b); read_rows(*hb, 0, b.rows(), y.data()); }
+    if (!x.empty()) read_rows(a, 0, a.rows(), x.data());
+    if (!y.empty()) read_rows(b, 0, b.rows(), y.data());
     // A range that needs a sign and reaches past int64 fits neither type, though the elements
     // themselves may (uint64 [2**63 + 1, 0] - [1, 0]: the range [-1, 2**63 + 1], the result
     // [2**63, 0]). The type is then the elements' own: int64
@@ -360,7 +359,7 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, promotion::Bi
             auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, "");
             int64_t* dst = dt == DataType::UINT64 ? reinterpret_cast<int64_t*>(static_cast<DenseMatrix<uint64_t>&>(*row).data())
                                                   : static_cast<DenseMatrix<int64_t>&>(*row).data();
-            if (!read_diagonal(m, dst)) return nullptr;
+            read_diagonal(m, dst);
             return row;
         };
         const auto ra = diag_row(a), rb = diag_row(b);
@@ -544,11 +543,9 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         const uint64_t k = std::min(result->rows(), result->cols());
         if ((ua || ub) && k > 0 && structural(0, 0)) {  // (the same rule at every diagonal position)
             std::vector<std::complex<double>> d(k);
-            const bool bulk = read_diagonal(*result, d.data());
-            for (uint64_t i = 0; i < k; ++i) {
-                const std::complex<double> z = bulk ? d[i] : result->get_element_as_complex(i, i);
-                if (std::isnan(z.real()) || std::isnan(z.imag())) result->set_element_as_double(i, i, 0.0);
-            }
+            read_diagonal(*result, d.data());
+            for (uint64_t i = 0; i < k; ++i)
+                if (std::isnan(d[i].real()) || std::isnan(d[i].imag())) result->set_element_as_double(i, i, 0.0);
         }
         // A dense result with an operand whose structural zeros are off the diagonal (upper *
         // lower, a lower triangle times a dense matrix, a rectangular identity).
@@ -559,7 +556,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             const uint64_t rows = result->rows(), cols = result->cols();
             std::vector<std::complex<double>> row(cols);
             for (uint64_t i = 0; i < rows; ++i) {
-                if (!read_rows(*result, i, i + 1, row.data())) break;
+                read_rows(*result, i, i + 1, row.data());
                 for (uint64_t j = 0; j < cols; ++j)
                     if ((std::isnan(row[j].real()) || std::isnan(row[j].imag())) && structural(i, j))
                         result->set_element_as_double(i, j, 0.0);
