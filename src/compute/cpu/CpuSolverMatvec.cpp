@@ -303,12 +303,12 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
             }
         } else {
             std::vector<int64_t> x(nx);
-            if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
+            read_rows(*as_row_matrix(v), 0, 1, x.data());
             order::product_int<R>(*b, tr, x.data(), y);
         }
     } else {
         std::vector<double> x(nx);
-        if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
+        read_rows(*as_row_matrix(v), 0, 1, x.data());
         order::product<R>(*b, tr, x.data(), 1, y);
     }
     out->set_scalar(1.0);
@@ -614,7 +614,7 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     if (!kC && sv.imag() != 0.0) return false;
     const uint64_t rows = m.rows(), cols = m.cols();
     std::vector<Wd> xw(cols);
-    if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return false;
+    read_rows(*as_row_matrix(v), 0, 1, xw.data());
     std::vector<float> xr(cols), xi(kC ? cols : 0);
     for (uint64_t k = 0; k < cols; ++k) {
         if constexpr (kC) {
@@ -694,18 +694,18 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
     const uint64_t n = m.rows();
     if (!out || m.get_structure() != Structure::DIAGONAL || n != m.cols() || out->size() != n) return false;
     const core::PoolScratch<W> xs(n);
-    if (!read_rows(*as_row_matrix(v), 0, 1, xs.get())) return false;
+    read_rows(*as_row_matrix(v), 0, 1, xs.get());
     const W* x = xs.get();
     W* y = out->data();
     const bool real_d = !is_complex_dtype(m.get_data_type()) && m.get_scalar().imag() == 0.0;
     if (real_d || !is_std_complex_v<W>) {
         const core::PoolScratch<double> ds(n);
-        if (!read_diagonal(m, ds.get())) return false;
+        read_diagonal(m, ds.get());
         const double* d = ds.get();
         for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
     } else {
         const core::PoolScratch<std::complex<double>> ds(n);
-        if (!read_diagonal(m, ds.get())) return false;
+        read_diagonal(m, ds.get());
         const std::complex<double>* d = ds.get();
         if constexpr (is_std_complex_v<W>)
             for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
@@ -730,9 +730,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const auto b = order::relation_of(cl->bits());
             const uint64_t n = rows;
             std::vector<double> x(n);
-            // The typed reader (the atlas flagged the per-element accessor as a generic path).
-            if (!read_rows(*as_row_matrix(v), 0, 1, x.data()))
-                for (uint64_t j = 0; j < n; ++j) x[j] = v.get_element_as_double(j);
+            read_rows(*as_row_matrix(v), 0, 1, x.data());
             // C x +- C^T x from one pass over the bits (two passes read a file-backed C twice),
             // summed exactly and rounded once; then the factor.
             double* y = out->data();
@@ -766,15 +764,14 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             const bool tr = m.is_transposed();
             const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
             std::vector<double> x(nx), acc(ny);
-            if (read_rows(*as_row_matrix(v), 0, 1, x.data())) {
-                debug_trace::set_last("cpu.matvec.bit_scaled");
-                order::product<double>(*b, tr, x.data(), 1, acc.data());
-                double* y = out->data();
-                if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
-                else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];
-                out->set_scalar(1.0);
-                return;
-            }
+            read_rows(*as_row_matrix(v), 0, 1, x.data());
+            debug_trace::set_last("cpu.matvec.bit_scaled");
+            order::product<double>(*b, tr, x.data(), 1, acc.data());
+            double* y = out->data();
+            if (u->D != 0.0) for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i] + u->D * x[i];
+            else for (uint64_t i = 0; i < ny; ++i) y[i] = u->L * acc[i];
+            out->set_scalar(1.0);
+            return;
         }
     }
     if (bit_matvec<double>(m, v, result) || bit_matvec<float>(m, v, result) || bit_matvec<int64_t>(m, v, result) ||
@@ -791,21 +788,18 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (!out) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
-        if (!read_rows(*as_row_matrix(v), 0, 1, x.data())) return false;
+        read_rows(*as_row_matrix(v), 0, 1, x.data());
         // Blocks of at most 8K elements: their buffers come back from the heap (a 32-row block of
         // a 1024-column float64 matrix is 256 KB, past malloc's mmap threshold: fresh pages, 8 MB
         // of page faults per product), and at least 32 of them where there are rows
         // (ParallelFor runs fewer inline).
         const uint64_t kRows = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, (uint64_t{1} << 13) / std::max<uint64_t>(cols, 1)), 1, 64);
-        std::vector<W> probe(std::min<uint64_t>(rows, 1) * cols);
-        if (rows > 0 && !read_rows(m, 0, 1, probe.data())) return false;  // readable at all?
         W* y = out->data();
         const uint64_t blocks = (rows + kRows - 1) / kRows;
-        std::atomic<bool> ok{true};
         ParallelFor(0, blocks, [&](size_t blk) {
             const uint64_t i0 = blk * kRows, i1 = std::min(rows, i0 + kRows);
             std::vector<W> buf((i1 - i0) * cols);
-            if (!read_rows(m, i0, i1, buf.data())) { ok = false; return; }
+            read_rows(m, i0, i1, buf.data());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
             if constexpr (std::is_same_v<W, double>) {
                 cblas_dgemv(CblasRowMajor, CblasNoTrans, r, c, 1.0, buf.data(), ld, x.data(), 1, 0.0, y + i0, 1);
@@ -814,7 +808,6 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 cblas_zgemv(CblasRowMajor, CblasNoTrans, r, c, &one, buf.data(), ld, x.data(), 1, &zero_c, y + i0, 1);
             }
         });
-        if (!ok) throw std::logic_error("matrix_vector_multiply: typed rows readable for the probe, not a block");
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64" : "cpu.matvec.rows_c128");
         return true;
@@ -850,7 +843,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             auto* d = dynamic_cast<const DiagonalMatrix<W>*>(&m);
             if (!d) return false;
             const core::PoolScratch<Wide> xs(n);
-            if (!read_rows(*as_row_matrix(v), 0, 1, xs.get())) return false;
+            read_rows(*as_row_matrix(v), 0, 1, xs.get());
             const Wide* xp = xs.get();
             const W* dd = d->data();
             W* y = out->data();
@@ -864,7 +857,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             return true;
         }
         std::vector<Wide> xw(n);
-        if (!read_rows(*as_row_matrix(v), 0, 1, xw.data())) return false;
+        read_rows(*as_row_matrix(v), 0, 1, xw.data());
         std::vector<W> x(n);
         for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
         if constexpr (is_std_complex_v<W>) if (cj) for (auto& e : x) e = std::conj(e);

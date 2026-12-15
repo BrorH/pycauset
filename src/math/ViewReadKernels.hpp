@@ -92,14 +92,23 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
     });
 }
 
+// Windows of structured classes (no typed reader): the virtual accessor, view applied, per element.
 template <typename W>
-bool rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
-    if (!typed_readable(a)) return false;
+void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows, uint64_t cols, bool diagonal, W* dst) {
+    for (uint64_t i = 0; i < rows; ++i)
+        for (uint64_t j = 0; j < cols; ++j) {
+            const uint64_t r = r0 + i, c = diagonal ? c0 + i : c0 + j;
+            dst[i * cols + j] = values::rule_value_as<W>(a.get_element_as_complex(r, c));
+        }
+}
+
+template <typename W>
+void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+    if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
     visit_matrix(a, [&](const auto& typed) {
         fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
         patch_structural<W>(typed, a, i0, i1, dst);
     });
-    return true;
 }
 
 // Elements (r0 + i, c0 + i), i < n: dense storage by a strided walk (windows and transposes as
@@ -340,26 +349,14 @@ void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, u
 }
 
 template <typename W>
-bool diagonal_as(const MatrixBase& a, W* dst) {
-    if (!typed_readable(a)) return false;
-    const uint64_t n = std::min(a.rows(), a.cols());
-    visit_matrix(a, [&](const auto& typed) {
-        diagonal_values<W>(typed, a, 0, 0, n, dst);
-        patch_structural_diagonal<W>(typed, a, 0, 0, n, dst);
-    });
-    return true;
-}
-
-template <typename W>
-bool diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
-    if (!typed_readable(a)) return false;
+void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
     const uint64_t n = diagonal_length(a.rows(), a.cols(), k);
     const uint64_t r0 = k < 0 ? static_cast<uint64_t>(-k) : 0, c0 = k > 0 ? static_cast<uint64_t>(k) : 0;
+    if (!typed_readable(a)) return virtual_values<W>(a, r0, c0, n, 1, true, dst);
     visit_matrix(a, [&](const auto& typed) {
         diagonal_values<W>(typed, a, r0, c0, n, dst);
         patch_structural_diagonal<W>(typed, a, r0, c0, n, dst);
     });
-    return true;
 }
 
 }  // namespace

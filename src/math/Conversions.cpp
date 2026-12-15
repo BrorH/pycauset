@@ -349,12 +349,11 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             a.get_scalar() == std::complex<double>(1.0, 0.0)) {
             const uint64_t n = std::min(rows, cols);
             std::vector<int64_t> d(n);
-            if (n == 0 || read_diagonal(a, d.data())) {
-                debug_trace::set_last("convert.bit_diagonal");
-                for (uint64_t i = 0; i < n; ++i)
-                    if (d[i] != 0) words[i * stride + i / 64] |= uint64_t{1} << (i % 64);
-                return out;
-            }
+            read_diagonal(a, d.data());
+            debug_trace::set_last("convert.bit_diagonal");
+            for (uint64_t i = 0; i < n; ++i)
+                if (d[i] != 0) words[i * stride + i / 64] |= uint64_t{1} << (i % 64);
+            return out;
         }
         // A transposed bit matrix (C.T, D.T): the stored matrix as dense bits, then 64 x 64 blocks
         // transposed in registers. (Through int64 rows: n = 4000 C.T took ~30 ms.)
@@ -415,20 +414,15 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
         }
         const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(cols, 1));
         std::vector<int64_t> buf(std::min(block, rows) * cols);
-        bool typed = true;
-        for (uint64_t i0 = 0; i0 < rows && typed; i0 += block) {
+        for (uint64_t i0 = 0; i0 < rows; i0 += block) {
             const uint64_t i1 = std::min(rows, i0 + block);
-            if (!(typed = read_rows(a, i0, i1, buf.data()))) break;
+            read_rows(a, i0, i1, buf.data());
             ParallelFor(i0, i1, [&](size_t i) {
                 const int64_t* v = buf.data() + (i - i0) * cols;
                 uint64_t* w = words + i * stride;
                 for (uint64_t j = 0; j < cols; ++j)
                     if (v[j] != 0) w[j / 64] |= uint64_t{1} << (j % 64);
             });
-        }
-        if (typed) return out;
-        for (uint64_t i = 0; i < rows; ++i) {
-            for (uint64_t j = 0; j < cols; ++j) out->set(i, j, a.get_element_as_double(i, j) != 0.0);
         }
         return out;
     }
@@ -598,8 +592,7 @@ static bool fill_diagonal_dense(const MatrixBase& a, MatrixBase& out) {
     T* p = d->data();
     const uint64_t k = std::min(a.rows(), a.cols()), cols = a.cols();
     std::vector<std::complex<double>> v(k);
-    if (!read_diagonal(a, v.data()))
-        for (uint64_t i = 0; i < k; ++i) v[i] = a.get_element_as_complex(i, i);
+    read_diagonal(a, v.data());
     for (uint64_t i = 0; i < k; ++i) {
         p[i * cols + i] = rules::Rules<T>::from_complex(v[i]);
     }
@@ -790,21 +783,15 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
 namespace {
 
 // Logical rows of a, a block at a time: f(i0, i1, const W* rows) with rows [i0, i1) row-major
-// (a.cols() wide), typed and view-applied (read_rows). Where the typed reader cannot read
-// (windows of structured classes, closures) the values are written out once into a plain
-// dense copy, which it can.
+// (a.cols() wide), typed and view-applied (read_rows).
 template <typename W, typename F>
 bool for_row_blocks(const MatrixBase& a, F&& f) {
     const uint64_t rows = a.rows(), cols = std::max<uint64_t>(a.cols(), 1);
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 17) / cols);
     std::vector<W> buf(std::min(block, std::max<uint64_t>(rows, 1)) * cols);
-    if (rows > 0 && !read_rows(a, 0, std::min(block, rows), buf.data())) {
-        auto d = write_out(a);
-        return for_row_blocks<W>(*d, std::forward<F>(f));
-    }
     for (uint64_t i0 = 0; i0 < rows; i0 += block) {
         const uint64_t i1 = std::min(rows, i0 + block);
-        if (i0 > 0 && !read_rows(a, i0, i1, buf.data())) throw std::runtime_error("row reader failed mid-matrix");
+        read_rows(a, i0, i1, buf.data());
         if (!f(i0, i1, static_cast<const W*>(buf.data()))) return false;
     }
     return true;
@@ -820,14 +807,10 @@ bool for_row_and_column_blocks(const MatrixBase& a, F&& f) {
     // theirs as a factor and a conjugation, and their readers do not read the transposed flag
     // that transposed_clone() toggles (A.T of an antisymmetric matrix read as A).
     auto t = a.transpose();
-    if (n > 0 && !(read_rows(a, 0, 1, r.data()) && read_rows(*t, 0, 1, c.data()))) {
-        auto d = write_out(a);
-        return for_row_and_column_blocks<W>(*d, std::forward<F>(f));
-    }
     for (uint64_t i0 = 0; i0 < n; i0 += block) {
         const uint64_t i1 = std::min(n, i0 + block);
-        if (!read_rows(a, i0, i1, r.data()) || !read_rows(*t, i0, i1, c.data()))
-            throw std::runtime_error("row reader failed mid-matrix");
+        read_rows(a, i0, i1, r.data());
+        read_rows(*t, i0, i1, c.data());
         if (!f(i0, i1, static_cast<const W*>(r.data()), static_cast<const W*>(c.data()))) return false;
     }
     return true;
@@ -1294,7 +1277,7 @@ std::unique_ptr<MatrixBase> diagonal_row(const MatrixBase& m) {
         return nullptr;
     const uint64_t n = m.rows();
     std::vector<int64_t> v(n);
-    if (n && !read_diagonal(m, v.data())) return nullptr;
+    read_diagonal(m, v.data());
     debug_trace::set_last("diagonal_row");
     if (dt == DataType::BIT) {
         auto row = std::make_unique<DenseMatrix<bool>>(1, n, std::string());

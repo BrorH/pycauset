@@ -175,7 +175,8 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
         // An identity stays one: the same factor on an identity of the wider dtype (exact up to
         // 2^53, the factor is a double).
         std::vector<int64_t> row(m.cols());
-        if (read_rows(m, 0, 1, row.data()) && row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
+        read_rows(m, 0, 1, row.data());
+        if (row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
             auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
             id->set_scalar(static_cast<double>(row[0]));
             return id;

@@ -259,9 +259,7 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //               diagonal_length(rows, cols, offset)
 //   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
 //               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
-//               complex128; complex64 for complex64, its own values); a class it cannot read
-//               (windows of structured matrices, of bit matrices) is written out once in its
-//               own dtype first (O(window) work)
+//               complex128; complex64 for complex64, its own values)
 //   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16 and
 //               complex_float16 round once from the double they came from)
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
@@ -269,18 +267,13 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
     debug_trace::set_last("diagonal");
     auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
-    auto read = [&](auto* buf) {
-        if (read_diagonal(a, offset, buf)) return;
-        auto h = write_out(a);
-        if (!read_diagonal(*h, offset, buf)) throw std::logic_error("diagonal: the written-out matrix is not readable");
-    };
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         using W = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
                                      std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
         // The reader's type is the dtype (the wide types, and complex64): straight into the result.
         if constexpr (std::is_same_v<T, W> || std::is_same_v<T, std::complex<float>>) {
-            if (n) read(static_cast<DenseMatrix<T>&>(*row).data());
+            if (n) read_diagonal(a, offset, static_cast<DenseMatrix<T>&>(*row).data());
             return;
         }
         // The wide values: up to 2048 on the stack (a heap block of this size and its zeroing
@@ -290,7 +283,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         alignas(W) unsigned char stack[kStack * sizeof(W)];
         std::unique_ptr<W[]> heap(n > kStack ? new W[n] : nullptr);
         W* const buf = heap ? heap.get() : reinterpret_cast<W*>(stack);
-        if (n) read(buf);
+        if (n) read_diagonal(a, offset, buf);
         if constexpr (std::is_same_v<T, bool>) {
             // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
             uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();

@@ -363,8 +363,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         std::vector<double> row(n);
         uint64_t col = n;
         for (uint64_t i = 0; i < n && col == n; ++i) {
-            if (!read_rows(a, i, i + 1, row.data()))
-                for (uint64_t j = 0; j < n; ++j) row[j] = a.get_element_as_double(i, j);
+            read_rows(a, i, i + 1, row.data());
             for (uint64_t j = 0; j < n; ++j)
                 if (row[j] != 0.0) { col = j; break; }
         }

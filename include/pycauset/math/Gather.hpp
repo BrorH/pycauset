@@ -59,11 +59,10 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
 std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixed, uint64_t fixed, int64_t start,
                                               int64_t step, uint64_t count, LoopRunner run = nullptr);
 
-// Any class the typed row reader reads (rows_readable): the logical values (view folded in) at
+// Any class: the logical values (view folded in) at
 // rows x cols, each selected row read once. As a dense matrix (rows.size() x cols.size()), or with
 // `flat` a vector of rows.size() * cols.size() values (A[i, cols]). The row reader works on the
 // engine objects, so this runs on the calling thread's terms (no LoopRunner: the GIL stays held).
-// Null when the reader cannot read `a`.
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols);
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols);
 

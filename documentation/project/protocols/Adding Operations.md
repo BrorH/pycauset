@@ -77,8 +77,7 @@ The normaliser (`include/pycauset/math/Normaliser.hpp`, design in
 `review/features/NORMALISER.md`) runs in the entry, once per operand, before any kernel:
 
 - `rows_operand(m)`: what row-reading kernels take (element-wise ops, comparisons). A view over
-  causal bits (`k * C`, `C ± C.T`) is packed (one parallel pass); an operand no row reader
-  reads (a window of a structured class) is written out; everything else stays as it is,
+  causal bits (`k * C`, `C ± C.T`) is packed (one parallel pass); everything else stays as it is,
   because the readers apply transposition, factors and conjugation themselves. Pass
   `keep_bit_views` when a kernel reads the bits directly (two closures).
 - A dtype step where the operation compares or combines in a common dtype: convert only the
@@ -171,16 +170,15 @@ never from a flag or assertion (the old `properties` store is removed, F-092).
 | Need | Tool | Where |
 |---|---|---|
 | The value of an element through its view | `view_value(raw, factor, conj)` | `include/pycauset/math/ViewValue.hpp` |
-| An operand as plain dense of dtype T (every class, every view, typed) | `convert(a, dtype)` (the one normaliser; `Keep::Dense` is the default) | `math/ScalarOps.hpp` (uses `read_wide`, `math/ViewRead.hpp`) |
+| An operand as plain dense of dtype T (every class, every view, typed) | `convert(a, dtype)` (the one normaliser; `Keep::Dense` is the default) | `math/ScalarOps.hpp` |
 | Same dtype, view folded into storage (bit stays bit) | `write_out(a)` (= `convert(a, a's dtype)`) | `math/ScalarOps.hpp` |
-| Logical rows / the diagonal, typed, O(rows) memory (reductions, element-wise, streaming) | `read_rows(a, i0, i1, out)` / `read_diagonal(a, out)` (int64, double or complex128 buffers; the diagonal at an offset into complex64 too) | `math/ViewRead.hpp` |
+| Logical rows / the diagonal of any matrix, typed, O(rows) memory (reductions, element-wise, streaming) | `read_rows(a, i0, i1, out)` / `read_diagonal(a, out)` (int64, double or complex128 buffers; the diagonal at an offset into complex64 too) | `math/ViewRead.hpp` |
 | Stored values of rows in bulk, the class's own element type (no view applied; for kernels that apply the factor themselves) | `raw_rows<T>(typed, i0, i1, out)` | `math/RawRows.hpp` |
 | A structured matrix from another matrix's stored region (same dtype, exact) | `pack_as(a, structure)` | `math/ScalarOps.hpp` |
 | NumPy's LAPACK dtype (linalg entries) | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
 | Dtype conversion keeping structure | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
 | Does the operand carry any view? | `is_plain(a)` | `math/ScalarOps.hpp` |
-| The operand as the row kernels read it (bit views packed, unreadable ones written out) | `rows_operand(a)` | `math/Normaliser.hpp` |
-| Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
+| The operand as the row kernels read it (bit views packed) | `rows_operand(a)` | `math/Normaliser.hpp` |
 | Bulk reads in the operand's own type, a tile of rows | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
 | Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
 | Positions of a dense matrix gathered (a grid, or 1-D) or written, a mask's positions, rows x columns of any row-readable class | `gather_dense`, `gather_dense_points`, `scatter_dense`, `mask_positions`, `gather_rows` | `math/Gather.hpp` |
