@@ -96,8 +96,8 @@ work: `ScalarKernels.hpp` (since replaced by the map family, `MapFamily.hpp`, in
 `ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit; since
 replaced by the zip family's comparisons, `ZipCompare.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (since replaced by the zip family, `ZipFamily.hpp`, in
-`ZipArithmetic.cpp`), `ViewReadKernels.hpp` (one wide type per
-`ViewRead*.cpp`). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
+`ZipArithmetic.cpp`), `ViewReadKernels.hpp` (one wide type per unit; since
+compiled for every compute type with the value reader, `Values*.cpp`: 1.35 GB). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
 
 | change | rebuild before | after |
 |---|---|---|

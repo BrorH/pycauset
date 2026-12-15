@@ -1,7 +1,6 @@
-// Internal to src/math: the typed readers for every matrix class with the view applied once,
-// as templates over the wide type W. Compiled once per W, in
-// ViewReadInt64.cpp / ViewReadFloat64.cpp / ViewReadComplex128.cpp (one file for all three took
-// 225 s and 5 GB to compile).
+// Internal to src/math: the typed row and diagonal readers (ViewRead.hpp) for every matrix class
+// with the view applied once, as templates over the compute type W. Instantiated with the value
+// reader, per compute type, in Values*.cpp (PYCAUSET_VIEW_READ).
 #pragma once
 #include "pycauset/math/ViewRead.hpp"
 #include "Values.hpp"
@@ -360,5 +359,10 @@ void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
 }
 
 }  // namespace
+
+template <typename C>
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { rows_as<C>(a, i0, i1, out); }
+template <typename C>
+void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }
 
 }  // namespace pycauset

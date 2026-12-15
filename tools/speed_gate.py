@@ -61,6 +61,21 @@ CASES.update({
     "sym S*2+1": ("(pc.matrix((lambda a: a + a.T)(rng.random((N, N)))),)", "o[0] * 2 + 1"),
 })
 
+IDX = "np.random.default_rng(1).integers(0, N, N // 2)"
+for dt in ("int8", "float16", "float32", "float64", "complex128"):
+    m = DENSE.format(dt=dt)
+    CASES[f"{dt} A[idx]"] = (f"({m}, {IDX})", "o[0][o[1]]")
+    CASES[f"{dt} A.T[idx]"] = (f"({m}, {IDX})", "o[0].T[o[1]]")
+    CASES[f"{dt} trace"] = (f"({m},)", "pc.trace(o[0])")
+CASES.update({
+    "float64 S[idx]": ("(pc.matrix((lambda a: a + a.T)(rng.random((N, N)))), " + IDX + ")", "o[0][o[1]]"),
+    "float64 U[a:b, c:d]": ("(pc.matrix(np.triu(rng.random((N, N)))),)", "o[0][10:500, 20:900]"),
+    "int32 2*U[idx]": ("(pc.matrix(np.triu(rng.integers(0, 9, (N, N)).astype('int32'))), " + IDX + ")",
+                       "(2 * o[0])[o[1]]"),
+    "bits C[idx]": (f"({BITS}, {IDX})", "o[0][o[1]]"),
+    "bits 2.5*C[idx]": (f"({BITS}, {IDX})", "(2.5 * o[0])[o[1]]"),
+})
+
 OBJECTS = re.compile(r"_pycauset|libm\.so|openblas|libgomp|libstdc\+\+")
 
 SCRIPT = """

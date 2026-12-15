@@ -260,8 +260,8 @@ void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, 
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
 // write has made it a packed copy (materialized), not a window, and for a closure only over a
 // strict, untransposed C. Every other class answers by its class alone. The one test of
-// raw_rows below and of tile::bulk_readable, which answered by class and so promised a written
-// view (K = 3 * C; K[0, 1] = 5) its comparisons and bitwise operations then could not read.
+// raw_rows below (answering by class promised a written view, K = 3 * C; K[0, 1] = 5, a read
+// it could not give).
 template <typename Src>
 bool bit_view_rows_readable(const Src& m) {
     if constexpr (is_bit_scaled_v<Src>) return !m.is_materialized() && !m.is_subview();
