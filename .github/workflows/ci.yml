@@ -34,7 +34,7 @@ jobs:
 
   docs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a
-    # PR here instead of the deployed site (docs.yml deploys from main only).
+    # PR here instead of the deployed site (docs.yml deploys only from release tags).
     name: docs (mkdocs --strict)
     runs-on: ubuntu-latest
     steps:

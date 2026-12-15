@@ -1,17 +1,61 @@
 name: publish-docs
+
+# The site (https://brorh.github.io/pycauset/) shows the latest release, never a branch:
+#
+#   * Publishing a GitHub Release (not marked pre-release) whose tag is vX.Y.Z
+#     -> builds the docs at that tag and deploys them to gh-pages.
+#   * Running this workflow by hand ("Run workflow", with a tag) -> redeploys that
+#     tag, for a failed deploy or a site-only fix after a release.
+#   * Pushes to main or r2, tag pushes alone, pre-releases and pull requests never
+#     deploy. ci.yml's docs job builds every PR with --strict instead.
+#
+# So merging r2 into main does not publish R2's docs to R1 users; the next release
+# does. The builder (builder/, tools/mkdocs/builder_page.py) and every other page
+# ship with the tag's tree.
+
 on:
-  push:
-    branches:
-      - main
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (vX.Y.Z)"
+        required: true
+
 permissions:
   contents: write
+
+concurrency:
+  group: publish-docs
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag (vX.Y.Z); nothing deployed"
+            exit 1
+          fi
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+      - name: Deploy only the newest release
+        # An older tag (a backport, or a by-hand run with the wrong tag) would roll the site back.
+        run: |
+          newest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          if [ "$TAG" != "$newest" ]; then
+            echo "::error::$TAG is not the newest release ($newest); nothing deployed"
+            exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: 3.x
       - run: pip install -r requirements-docs.txt
-      - run: mkdocs gh-deploy --force
+      - run: mkdocs gh-deploy --force -m "Deployed $TAG ({sha}) with MkDocs version {version}"
