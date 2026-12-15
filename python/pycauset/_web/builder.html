@@ -95,7 +95,7 @@
   #fold-results { right: -1px; border-radius: 0.3077rem 0 0 0.3077rem; }
   #fold-view { bottom: -1px; left: 50%; width: 3.0769rem; height: 1.0769rem; transform: translateX(-50%); border-radius: 0.3077rem 0.3077rem 0 0; }
   main.fold-build #fold-build svg, main.fold-results #fold-results svg, main.fold-view #fold-view svg { transform: rotate(180deg); }
-  aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
+  aside { background: var(--paper); overflow-y: auto; scrollbar-gutter: stable; padding: 0.3077rem 1.2308rem 1.5385rem; }
   #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
   /* Load is the other way to start: "or", then the button, at the foot of the left bar. */
   #loadsec { margin-top: auto; padding: 1.2308rem 0 0.9231rem; }  /* at the foot of the left bar */
@@ -115,10 +115,16 @@
              border: 1px solid var(--rule); border-radius: 0.2308rem; padding: 0.4615rem 0.5385rem; resize: vertical; }
   #importbox { height: 10.9231rem; }
   .lead { font-size: 0.9231rem; color: var(--soft); margin-bottom: 0.3846rem; }
-  #modewarn { margin-top: 0.6154rem; padding: 0.6154rem 0.7692rem; border-radius: 0.3077rem; background: var(--warnbg); color: var(--warn); font-size: 0.9231rem; }
+  /* The switch's question opens downwards from under it (the switch stays where it is), and folds away again. */
+  #modewarn { display: grid; grid-template-rows: 0fr; margin-top: 0; opacity: 0; visibility: hidden;
+              transition: grid-template-rows .25s ease, margin-top .25s ease, opacity .2s, visibility 0s .25s; }
+  #modewarn.open { grid-template-rows: 1fr; margin-top: 0.6154rem; opacity: 1; visibility: visible; transition-delay: 0s; }
+  #modewarn > div { min-height: 0; overflow: hidden; border-radius: 0.3077rem; background: var(--warnbg); color: var(--warn); font-size: 0.9231rem; }
+  #modewarn > div > div { padding: 0.6154rem 0.6154rem; }
+  @media (prefers-reduced-motion: reduce) { #modewarn, #modewarn.open { transition: none; } }
   #modewarn p { margin: 0 0 0.5385rem; }
-  #modewarn .row { margin-top: 0; }
-  #modewarn button { white-space: nowrap; }
+  #modewarn .row { margin-top: 0; flex-wrap: wrap; gap: 0.4615rem; }
+  #modewarn button { white-space: nowrap; padding-left: 0.6154rem; padding-right: 0.6154rem; }
   .seg.wide button { padding: 0.3846rem 0.3077rem; white-space: nowrap; }
   #importkind { min-height: 1.25em; margin-top: 0.3077rem; line-height: 1.35; }
   /* Create and Sprinkle end their pane: the one large button, centred under it. */
@@ -250,8 +256,8 @@
         <button id="m-rel" class="on">No spacetime</button>
         <button id="m-cone">Spacetime</button>
       </div>
-      <div id="modewarn" hidden role="alert"><p>Light cones would change this set's order. Start an empty spacetime? Undo brings the set back.</p>
-        <div class="row"><button id="modeclear">Clear and switch</button><button id="modekeep">Cancel</button></div></div>
+      <div id="modewarn" role="alert" inert><div><div><p>Light cones would change this set's order. Start an empty spacetime? Undo brings the set back.</p>
+        <div class="row"><button id="modeclear">Start empty</button><button id="modekeep">Cancel</button></div></div></div></div>
     </section>
     <section id="pane-rel">
       <div class="lead"><label for="importbox">Enter a causal matrix or a poset.</label> <a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets%20from%20a%20Poset/" target="_blank" rel="noopener">How to write posets</a></div>
@@ -377,7 +383,7 @@
     changed();
   }
   function changed() {
-    $("modewarn").hidden = true;  // its question was about the set before this change
+    modeWarn(false);  // its question was about the set before this change
     if (S.points.length) $("nudge").classList.remove("show");
     analyse();
     try { if (!SESSION) localStorage.setItem(STORE, snapshot()); } catch (e) { /* storage unavailable */ }
@@ -1047,10 +1053,11 @@
       same = i === j || coneBefore(P[i], P[j]) === !!A.C[A.nat[i]][A.nat[j]];
     return same;
   }
+  function modeWarn(on) { $("modewarn").classList.toggle("open", on); $("modewarn").inert = !on; }
   function setMode(m, clear = false) {
-    $("modewarn").hidden = true;
+    modeWarn(false);
     if (m === S.mode) return;
-    if (m === "cone" && !clear && !conesKeep()) { $("modewarn").hidden = false; return; }
+    if (m === "cone" && !clear && !conesKeep()) { modeWarn(true); return; }
     const before = snapshot();
     if (clear) { S.points = []; S.edges = []; selected = []; setSource(null); }
     // Back to no spacetime: the relations drawn before come back; with none, the light cones' links.
@@ -1062,7 +1069,7 @@
   $("m-rel").onclick = () => setMode("rel");
   $("m-cone").onclick = () => setMode("cone");
   $("modeclear").onclick = () => setMode("cone", true);
-  $("modekeep").onclick = () => { $("modewarn").hidden = true; };
+  $("modekeep").onclick = () => modeWarn(false);
   $("sprinkle").onclick = () => {
     const k = Math.round(+$("sprinklen").value);
     if (!(k >= 1 && k <= 500)) { toast("Sprinkle 1 to 500 points."); return; }

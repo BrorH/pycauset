@@ -333,8 +333,10 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       check(await page.evaluate(() => [...document.querySelectorAll('#canvas circle[stroke-dasharray]')].length) === 1, `${name}: an outside point is ringed`);
       // The switch never changes a set's order: back to Spacetime, an order its light cones do not give starts empty.
       await click('#m-rel'); await click('#m-cone');  // asks first: Cancel keeps all
+      await page.waitForTimeout(350);  // it opens
       check(await page.isVisible('#modewarn') && (await analysis()).n === 45 && await page.evaluate(() => window.__builder.state.mode) === 'rel', `${name}: the switch asks first`);
       await click('#modekeep');
+      await page.waitForTimeout(350);  // it folds away
       check(!(await page.isVisible('#modewarn')) && (await analysis()).n === 45, `${name}: Cancel keeps the set`);
       await click('#m-cone'); await click('#modeclear');
       check((await analysis()).n === 0 && await page.evaluate(() => window.__builder.state.mode) === 'cone', `${name}: the switch keeps the order`);
