@@ -877,7 +877,7 @@ template <typename F>
 void with_reduce_compute(const MatrixBase& m, ReductionValue::Kind k, F&& f) {
     visit_dtype(reduce_compute(m, k), [&](auto ct) {
         using C = typename decltype(ct)::type;
-        if constexpr (values::is_reader_v<C>) f(C{});
+        if constexpr (values::is_compute_v<C>) f(C{});
     });
 }
 

@@ -723,11 +723,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
 }
 
 // The storage types a result computed in C may have: C itself, half precision for single, and
-// the narrow integer dtypes whose compute dtype C is (Types.hpp's compute_dtype).
+// the unsigned dtypes a float operand's result is narrowed to (promotion::compute_dtype_for).
 template <typename C> struct stored_as { using types = std::tuple<C>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
-template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 

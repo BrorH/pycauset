@@ -256,7 +256,7 @@ std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, DataTy
 
 template <typename C, typename F>
 std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, DataType result, const F& f) {
-    if constexpr (!values::is_reader_v<C>) {
+    if constexpr (!values::is_compute_v<C>) {
         throw std::logic_error(std::string("map: ") + dtype_name(result) + " has no compute type here");
     } else if constexpr (!F::template accepts<C>) {
         throw std::logic_error("map: the operation has no loop for this compute type");
