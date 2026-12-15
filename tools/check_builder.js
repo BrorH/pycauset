@@ -12,7 +12,7 @@ const saves = args.includes('--saves') ? args[args.indexOf('--saves') + 1] : nul
 // --files cases.json dir: write the page's .pycauset file of each case ({name, what, C, points,
 // labels}) into dir (tests/engine/test_build.py compares them with the engine's), and stop.
 const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1, args.indexOf('--files') + 3) : null;
-// --open paths.json out.json: open each .pycauset file in the page (as Open .pycauset file does)
+// --open paths.json out.json: open each .pycauset file in the page (as Load .pycauset file does)
 // and write what the page then holds (tests/engine/test_build.py compares it with the engine's).
 const opens = args.includes('--open') ? args.slice(args.indexOf('--open') + 1, args.indexOf('--open') + 3) : null;
 const fileUrl = 'file://' + path.resolve(__dirname, '..', 'python', 'pycauset', '_web', 'builder.html');
@@ -354,7 +354,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // The writer: links as chains, = for a lone element, < only.
       const written = await page.evaluate(() => { window.__builder.loadPoset('a < b < c, a < d, e = e'); return [window.__builder.posetText(), document.getElementById('poset').textContent]; });
       check(written[0] === 'a < b < c, a < d, e = e' && written[1] === written[0], `${name}: poset string written ${JSON.stringify(written)}`);
-      // Open .pycauset file: the page's own causal set file opens as the same set and labels.
+      // Load .pycauset file: the page's own causal set file opens as the same set and labels.
       const saved = await page.evaluate(() => { window.__builder.loadPoset('2 < 0, 0 < 1, 3 = 3');
         return { bytes: Array.from(window.__builder.fileOf('set')), M: window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/') }; });
       await page.evaluate(() => window.__builder.loadPoset('a < b'));
@@ -362,7 +362,7 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await page.waitForTimeout(150);
       const opened = await page.evaluate(() => window.__builder.analysis.M.map((r) => Array.from(r).join('')).join('/'));
       check(opened === saved.M && saved.M === '0100/0000/1100/0000', `${name}: open a .pycauset file ${JSON.stringify([saved.M, opened])}`);
-      // The Load box takes a poset string.
+      // The Create box takes a poset string.
       check((await page.getAttribute('#posethelp', 'href')).endsWith('/guides/Causal%20Sets/#writing-the-relations-as-text') && await page.isVisible('#posethelp'),
             `${name}: the link to how to write posets`);
       // It says what it reads as you type: a poset string, a matrix or pairs.

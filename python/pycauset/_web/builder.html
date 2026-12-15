@@ -174,11 +174,11 @@
       </select>
     </section>
     <section>
-      <h2>Load</h2>
+      <h2>Create</h2>
       <label for="importbox" class="lead">Write the relations or a causal matrix: either works.</label>
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
       <div class="loadline"><span class="quiet" id="importkind"></span><a id="posethelp" href="https://brorh.github.io/pycauset/guides/Causal%20Sets/#writing-the-relations-as-text" target="_blank" rel="noopener">How to write posets</a></div>
-      <div class="row"><button id="import">Load</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Open .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
+      <div class="row"><button id="import">Create</button><button id="open" title="A causal set or a causal matrix saved by PyCauset">Load .pycauset file</button><input type="file" id="openfile" accept=".pycauset" hidden></div>
       <p class="note">Relations as a poset string, <code>a &lt; b &lt; c, a &lt; d</code> (as <code>pc.causet</code> reads it), or as pairs, <code>[(0, 1), (1, 2)]</code>; or a 0/1 causal matrix in any labelling.</p>
     </section>
   </aside>
@@ -218,7 +218,7 @@
       <p class="note" id="savenote">This preview cannot download files: save from the documentation site's builder, or from Python with <code>pc.build()</code>.</p>
     </section>
     <section>
-      <h2>This set</h2>
+      <h2>Causal set</h2>
       <table class="stats" id="stats"></table>
     </section>
     <section>
@@ -1103,7 +1103,7 @@
     for (const [i, j] of pairs) { if (i === j) throw new Error(`${i} cannot precede itself`); M[i][j] = 1; }
     return M;
   }
-  // The Load box: a poset string, relation pairs or a causal matrix, told apart by their form.
+  // The Create box: a poset string, relation pairs or a causal matrix, told apart by their form.
   function readLoad(text) {
     if (isPosetString(text)) return { kind: "a poset string", load: () => loadPoset(text) };
     let data;
@@ -1123,8 +1123,8 @@
   $("import").onclick = () => {
     const text = $("importbox").value.trim();
     if (!text) return;
-    try { const r = readLoad(text); try { r.load(); } catch (e) { toast(`Could not load ${r.kind}: ${e.message}`); } }
-    catch (e) { toast("Could not load: " + e.message); }
+    try { const r = readLoad(text); try { r.load(); } catch (e) { toast(`Could not create the set from ${r.kind}: ${e.message}`); } }
+    catch (e) { toast("Could not create the set: " + e.message); }
   };
 
   function preset(name) {
@@ -1429,8 +1429,8 @@
     const file = $("openfile").files[0];
     $("openfile").value = "";
     if (!file) return;
-    try { const kind = openFile(new Uint8Array(await file.arrayBuffer())); toast(`Opened ${kind === "set" ? "the causal set" : "the causal matrix"} in ${file.name}`); }
-    catch (e) { toast("Could not open " + file.name + ": " + e.message); }
+    try { const kind = openFile(new Uint8Array(await file.arrayBuffer())); toast(`Loaded ${kind === "set" ? "the causal set" : "the causal matrix"} in ${file.name}`); }
+    catch (e) { toast("Could not load " + file.name + ": " + e.message); }
   };
   $("save-matrix").onclick = () => download("matrix", "causal_matrix.pycauset");
   $("save-set").onclick = () => download("set", "causal_set.pycauset");
@@ -1550,7 +1550,7 @@
   const shared = !SESSION && location.hash.startsWith("#set=") ? location.hash.slice(5) : null;
   if (shared) {
     history.replaceState(null, "", location.pathname + location.search);
-    openShared(shared).then(() => { undo.length = 0; }, (e) => toast("Could not open the link: " + e.message));
+    openShared(shared).then(() => { undo.length = 0; }, (e) => toast("Could not open the URL: " + e.message));
   }
   window.__builder = { get state() { return S; }, get analysis() { return A; }, get options() { return O; }, get view() { return { zoom, panX, panY }; },
                        loadMatrix, setMode, setOption: (k, v) => { setOption(k, v); changed(); }, matrixText,

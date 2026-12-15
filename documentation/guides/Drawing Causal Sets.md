@@ -87,12 +87,12 @@ form `pc.causet` reads ([[guides/Causal Sets|Causal Sets]]): the links as chains
 an element with no relations, and the names from a poset string the set was loaded from (else
 the labels, which as integers are the indices).
 
-*Load* takes either relations or a matrix, and says which it reads as you type: a poset
+*Create* takes either relations or a matrix, and says which it reads as you type: a poset
 string, relation pairs such as `[(0, 1), (1, 2)]` as
 [`pc.synthetic.poset`](../docs/functions/pycauset.synthetic.md) takes them, or a 0/1 causal
 matrix in any labelling (Python's `True` / `False` too). It draws the Hasse diagram in layers. A poset string is read by the same rules as `pc.causet` (`<=` and `>=` are
 read as `<` and `>`, with a notice that the relation is strict) and numbered as `pc.causet`
-numbers it. A matrix's labelling is kept when *Keep labels* is on. *Open .pycauset file* opens a
+numbers it. A matrix's labelling is kept when *Keep labels* is on. *Load .pycauset file* opens a
 causal matrix (`pc.save(c.C, path)`) or a causal set (`c.save(path)`) in its own numbering: a
 set of points in `MinkowskiDiamond(2)` with its light cones, any other from its matrix. The
 page checks the file's checksums and refuses anything else.
