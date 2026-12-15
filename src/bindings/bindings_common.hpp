@@ -228,12 +228,18 @@ auto released_and_watched(double elements, F&& f) {
 
 // The same for element-wise operations, scalar operations and reductions, which are fast: the
 // GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
-// much as `a + b` of a small matrix). Same values either way.
+// much as `a + b` of a small matrix). Same values either way. Not watched: their loops are
+// ParallelFor's, which poll Ctrl-C and draw progress themselves (long_run_tick), and handing the
+// call to the watcher's thread doubled it (A + B at n = 1024: 470 us, 246 us on this thread).
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 template <typename F>
 auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     if (elements < kGilFreeElements) return f();
-    return without_gil_sized(static_cast<double>(elements), operands, std::forward<F>(f));
+    std::vector<std::shared_ptr<MemoryMapper>> pins;
+    pins.reserve(operands.size());
+    for (const auto* o : operands) pins.push_back(o->shared_mapper());
+    GilRelease release;
+    return f();
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's
