@@ -2,7 +2,7 @@
 
 An account of every compile-time type branch that `tools/check_dispatch.py` counts: where it is,
 what it tests and what its arms do. Line numbers are those of the tree this page was last
-updated with (2026-12-15, count 76). When a branch is added, removed or moved, update its row
+updated with (2026-12-15, count 75). When a branch is added, removed or moved, update its row
 and the summary in the same commit.
 
 ## What is counted and why these stay
@@ -11,16 +11,16 @@ and the summary in the same commit.
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
 `is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
 `include/`, outside the five home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
-`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 76 (`type_branches` in
+`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 75 (`type_branches` in
 `tools/dispatch_baseline.json`).
 
 The design (`include/pycauset/math/DtypeRules.hpp`, `design/OPERATOR_LAYER.md` section 3.6) is
 that a kernel asks `rules::Rules<T>` for anything that differs by dtype. The branches below are
 the exceptions. Most of them stay by decision: they pick a different fast kernel, BLAS or LAPACK
-routine, SIMD lane type or exact accumulator, and each was measured. 27 of the 76 do not ask a
+routine, SIMD lane type or exact accumulator, and each was measured. 27 of the 75 do not ask a
 dtype question at all (they test a matrix or vector class, or a cache value kind) and are
-counted only because the test is spelled `is_same_v`. 2 are plain element-kind tests an existing
-rulebook member answers; they are listed under "Could ask the rulebook" with the reason each is
+counted only because the test is spelled `is_same_v`. 1 is a plain element-kind test an existing
+rulebook member answers; it is listed under "Could ask the rulebook" with the reason it is
 still there.
 
 Three facts about the checker that matter when reading the tables:
@@ -44,9 +44,9 @@ Three facts about the checker that matter when reading the tables:
 | Kernel choice: precision / SIMD lanes | 12 | float32 and float64 take different lane types, BLAS routines, rounding steps or accumulator types. |
 | Half-precision storage | 5 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 9 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
-| Could ask the rulebook | 2 | A plain element-kind test with the same answer as an existing rulebook member for every instantiated type. |
+| Could ask the rulebook | 1 | A plain element-kind test with the same answer as an existing rulebook member for every instantiated type. |
 | Other | 6 | Same-type copy shortcuts, classes that exist only for real cells, compute-type filters under `visit_dtype`. |
-| Total | 76 | |
+| Total | 75 | |
 
 ## Class dispatch (27)
 
@@ -146,14 +146,13 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | `include/pycauset/core/Int128.hpp:97` | `I` is bool | `int128` to an integer type: bool is "any bit set"; other types take the low 64 bits, as the built-in conversion. |
 | `include/pycauset/core/Int128.hpp:180` | `is_signed_v<I>` | `int128` from an integer: a signed source sign-extends into the high word; an unsigned one zero-fills. |
 
-## Could ask the rulebook (2)
+## Could ask the rulebook (1)
 
 Each condition has the same value as the named member for every type the template is
-instantiated with. Both rows can be removed; the reason each is still counted is given.
+instantiated with. The row can be removed; the reason it is still counted is given.
 
 | Location | Condition | What the arms do, and the member that answers |
 | --- | --- | --- |
-| `src/math/ScalarOpsDetail.hpp:70` | `is_arithmetic_v<R>` | `convert_in`: a real `R` by cast, a complex `R` as (value, 0). `Rules<R>::kind != Kind::Complex` answers it. Left as it is because the function was being changed by other work when the other tests of this kind were moved. |
 | `include/pycauset/core/Errors.hpp:52` | `is_arithmetic_v<T>` | `require_finite`: `isfinite` of a real value, or of both parts. `Rules<T>::isfinite(p[i])` does both, but a core header does not include a math header (`DtypeRules.hpp`). |
 
 ## Other (6)

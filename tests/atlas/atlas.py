@@ -236,7 +236,7 @@ def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
     if VIEWS[view][1] is not None:
         return VIEWS[view][1](a)
     wide = np.complex128 if kind(pc_dtype) == "c" else (np.float64 if kind(pc_dtype) == "f" else object)
-    x = a.astype(wide) if wide is not object else a.astype(np.int64).astype(object)
+    x = a.astype(wide) if wide is not object else a.astype(object)  # exact Python ints (uint64 too)
     out = {"scaled_int": lambda: x * 2, "scaled_float": lambda: x * 2.5, "lazy_sum": lambda: x + x,
            "rect_T_scaled": lambda: x[0:W - 2, 1:W + 1].T * 2.5}[view]()
     return _cast(out, pc_dtype)
@@ -275,7 +275,7 @@ class Op:
     o_n2: bool = True  # O(n^2): a write-out is a cost worth flagging
     exact_dtype: bool = False  # result dtype must equal the resolver's (binary element-wise)
     resolver: str = ""
-    compare: str = "values"  # values | sorted | invariant
+    compare: str = "values"  # values | own (NumPy on the operands as they are) | sorted | invariant
     ints_ok: bool = True
     bool_ok: bool = True
     # Element access by definition (x[i, j] in a loop): one accessor call per requested element
@@ -513,7 +513,7 @@ def _pc_dtype_of(r) -> str:
     if isinstance(r, bool):
         return "bool"
     if isinstance(r, int):
-        return "int64"
+        return "int"  # exact (sums, traces, dot products of integers): compared without wraparound
     if isinstance(r, float):
         return "float64"
     if isinstance(r, complex):
@@ -526,6 +526,9 @@ def _pc_dtype_of(r) -> str:
 def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     got = np.asarray(got)
     ref = np.asarray(ref)
+    if not is_int(dtype) and dtype in DTYPES and (kind(dtype) == "c" or not np.iscomplexobj(ref)):
+        with np.errstate(over="ignore", invalid="ignore"):
+            ref = ref.astype(np_dtype(dtype))  # the result dtype's range: past it is inf, as there
     if got.shape != ref.shape and got.size == ref.size:
         got = got.reshape(ref.shape)
     if got.shape != ref.shape:
@@ -537,16 +540,19 @@ def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
             else np.array_equal(got.astype(bool), ref.astype(bool))
         )
     tol = (LINALG_TOL if linalg else TOL).get(dtype, 1e-8 if linalg else 1e-12)
-    g = got.astype(np.complex128)
-    r = ref.astype(np.complex128)
+    # Real and imaginary parts as separate values: an infinite part does not excuse the other.
+    g, r = (np.stack([x.real, x.imag]) for x in (got.astype(np.complex128), ref.astype(np.complex128)))
     if dtype in ("float16", "complex_float16"):  # the result dtype overflows at 65504 (inf), as NumPy's
         # Entries near the overflow threshold have no well-defined float16 answer (intermediate
         # rounding decides whether they overflow): skip them.
-        near = np.maximum(np.abs(r.real), np.abs(r.imag)) > 32752
+        near = (np.abs(r) > 32752).any(axis=0)  # the whole value, both parts
         g, r = np.where(near, 0, g), np.where(near, 0, r)
     special = ~np.isfinite(r) | ~np.isfinite(g)
     if special.any():
-        same = (np.isnan(g) & np.isnan(r)) | (g == r)
+        # A complex value with a nan part is nan, whatever its other part (C99 leaves the sign of
+        # inf in sin(nan + inf j) open; 2 / 0j is inf + nan j in NumPy).
+        nan_g, nan_r = np.isnan(g).any(axis=0), np.isnan(r).any(axis=0)
+        same = (nan_g & nan_r) | (g == r)
         if not np.all(same[special]):
             return False
         g, r = np.where(special, 0, g), np.where(special, 0, r)
@@ -575,7 +581,7 @@ def _arith_inputs(arrays, dtype: str, linalg: bool):
         return [np.asarray(x).astype(np.complex128 if kind(dtype) == "c" else np.float64) for x in arrays]
     if dtype == "bool":
         return [np.asarray(x).astype(bool) for x in arrays]
-    return [np.asarray(x).astype(np.int64).astype(object) for x in arrays]
+    return [np.asarray(x).astype(object) for x in arrays]  # exact Python ints (uint64 past 2^63 too)
 
 
 def _match_spectra(got, ref, dtype: str) -> bool:
@@ -743,8 +749,8 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
 def _materialize(r, op: Op):
     if isinstance(r, tuple):
         return tuple(_to_np(t) if not isinstance(t, (int, float, complex)) else t for t in r)
-    if isinstance(r, list):
-        return np.asarray(r)
+    if isinstance(r, list):  # Python ints as they are (uint64 past 2^63 would become float64)
+        return np.asarray(r, dtype=object if all(isinstance(v, int) for v in r) else None)
     return _to_np(r)
 
 
@@ -777,10 +783,19 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         )
     if op.compare == "first":
         got = got[0] if isinstance(got, tuple) else got
-    if op.group == "compare":  # on the operands' own values (the bool result is not the arithmetic dtype)
+    if op.group == "compare" or op.compare == "own":
+        # On the operands' own values, in NumPy's own dtypes: a bool result is not the arithmetic
+        # dtype, and an element-wise function promises NumPy's result dtype.
+        if op.compare == "own" and xdt in DTYPES:
+            # The operand as PyCauset holds it (C + C^T counts, a scaled view's dtype); exact
+            # integers where value bounds gave another integer result (ValueBounds.hpp).
+            exact = kind(arith) in "iu" and kind(xdt) in "iu" and arith != xdt
+            a = a.astype(object if exact else np_dtype(xdt))
         with np.errstate(all="ignore"):
             ref = np.asarray(op.ref(a, b))
-        return _close(got, ref, "bool", False)
+        if op.compare == "own" and ref.dtype == object:
+            ref = _cast(ref, arith)
+        return _close(got, ref, "bool" if op.group == "compare" else arith, False)
     inputs = _arith_inputs([a] if op.arity == 1 or b is None else [a, b], arith if not op.linalg else xdt, op.linalg)
     if op.name in ("matvec", "vecmat"):
         inputs = [inputs[0]]
@@ -788,10 +803,12 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
     if isinstance(ref, tuple):
         ref = ref[0]
-    ref = np.asarray(ref)
+    ref = _materialize(ref, op) if isinstance(ref, list) else np.asarray(ref)
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
-    if is_int(arith) and not op.linalg and op.group != "linalg":
+    if cell.result_dtype == "int":
+        pass  # an exact Python int: NumPy's wraparound is the difference documented
+    elif is_int(arith) and not op.linalg and op.group != "linalg":
         ref = _cast(ref, arith)
     elif op.group == "linalg" and is_int(arith):
         ref = _cast(ref, arith)

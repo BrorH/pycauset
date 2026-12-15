@@ -1,0 +1,87 @@
+name: Fuzz
+
+# Differential fuzzing against NumPy (tests/fuzz/fuzz.py): random cases of every public
+# operation, nightly, with fresh seeds. Findings are filed as issues labelled `fuzz`
+# (tests/fuzz/issues.py) and kept as the run's artifact. A pull request that changes the harness
+# runs it for a few minutes, without filing anything.
+# GitHub runs scheduled workflows from the default branch only: the nightly run starts once this
+# file is on it.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Minutes of fuzzing"
+        default: "60"
+      seed:
+        description: "Seed (empty: the run's id)"
+        default: ""
+  pull_request:
+    paths:
+      - "tests/fuzz/**"
+      - "tests/atlas/atlas.py"
+      - ".github/workflows/fuzz.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: fuzz · Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # setuptools_scm needs full history + tags to detect the version
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: fuzz
+          max-size: 1G
+
+      - name: Install pycauset with test dependencies (cached compiles)
+        env:
+          CMAKE_ARGS: -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          CMAKE_GENERATOR: Ninja
+          CMAKE_BUILD_PARALLEL_LEVEL: "4"
+          SKBUILD_BUILD_DIR: build/ci
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "true"
+        run: |
+          python -m pip install --upgrade pip
+          # The build requirements of pyproject.toml ([build-system] requires: keep the pins equal).
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja
+          python -m pip install --no-build-isolation ".[test]"
+
+      - name: Fuzz
+        run: >-
+          python -m tests.fuzz.fuzz --out fuzz-report
+          --minutes ${{ github.event_name == 'pull_request' && '5' || inputs.minutes || '60' }}
+          --seed ${{ inputs.seed || github.run_id }}
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-report
+          path: fuzz-report/
+
+      - name: File findings as issues
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -m tests.fuzz.issues fuzz-report/findings.json
