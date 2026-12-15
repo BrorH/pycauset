@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 #include <complex>
 #include <cstdint>
@@ -215,14 +216,14 @@ namespace pycauset::cpu_detail {
         const int64_t sj = r.sj;
         const uint64_t n = j1 - j0;
         src += static_cast<int64_t>(j0) * sj;
-        if constexpr (std::is_integral_v<U> && !std::is_same_v<U, bool>) {
+        if constexpr (rules::Rules<U>::is_int) {
             // Integer operand: the view's value is wrap(x * k) in U, then converted to T.
             if (r.scaled) {
                 const int64_t k = r.kf;
                 for (uint64_t q = 0; q < n; ++q) {
                     const U v = pycauset::scalar::wrap_scale(src[static_cast<int64_t>(q) * sj], k);
                     if constexpr (is_std_complex_v<T>) out[q] = static_cast<T>(std::complex<double>(static_cast<double>(v), 0.0));
-                    else if constexpr (std::is_integral_v<T>) out[q] = static_cast<T>(v);
+                    else if constexpr (!rules::Rules<T>::is_float) out[q] = static_cast<T>(v);
                     else out[q] = static_cast<T>(static_cast<double>(v));
                 }
                 return;
@@ -249,7 +250,7 @@ namespace pycauset::cpu_detail {
                 }
             }
             pycauset::view_values(src, sj, n, s, conj, out);
-        } else if constexpr (std::is_integral_v<T>) {
+        } else if constexpr (!rules::Rules<T>::is_float) {
             // A contiguous row (sj == 1, a window or plain storage): a copy, or a converting loop
             // that vectorizes (with a run-time stride it ran one element at a time).
             if (sj == 1) {
@@ -292,7 +293,7 @@ namespace pycauset::cpu_detail {
         } else {
             const auto* d = dynamic_cast<const DenseMatrix<U>*>(&m);
             if (d == nullptr) return false;
-            if constexpr (std::is_integral_v<U> && !std::is_same_v<U, bool>) {
+            if constexpr (rules::Rules<U>::is_int) {
                 // Integer operands carry only exact integer factors (integer views).
                 if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
                 r.kf = static_cast<int64_t>(m.get_scalar().real());

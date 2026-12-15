@@ -1,5 +1,6 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
 #include "LinearAlgebraShared.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 
@@ -136,7 +137,7 @@ static E diag_elem(std::complex<double> z) {
         return E(z);
     } else if constexpr (std::is_same_v<E, float16_t>) {
         return float16_t(z.real());
-    } else if constexpr (std::is_same_v<E, bool>) {
+    } else if constexpr (rules::Rules<E>::is_bool) {
         return z.real() != 0.0;
     } else {
         return static_cast<E>(z.real());
@@ -145,7 +146,7 @@ static E diag_elem(std::complex<double> z) {
 
 template <typename E>
 static E diag_elem_from_int(int128 v) {
-    if constexpr (std::is_integral_v<E> && !std::is_same_v<E, bool>) return static_cast<E>(v);
+    if constexpr (rules::Rules<E>::is_int) return static_cast<E>(v);
     else return diag_elem<E>(std::complex<double>(static_cast<double>(v), 0.0));
 }
 
@@ -167,7 +168,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
     const uint64_t blocks = (n + block - 1) / block;
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             T* o = static_cast<DenseMatrix<T>&>(*out).data();
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t i0 = blk * block, i1 = std::min(n, i0 + block);

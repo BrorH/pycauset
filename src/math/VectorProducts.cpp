@@ -1,5 +1,6 @@
 // Products of two vectors (dot, cross) and the norms.
 #include "LinearAlgebraShared.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 
@@ -21,7 +22,7 @@ static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
     std::optional<Acc> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
+        if constexpr (!rules::Rules<T>::is_bool) {
             const auto* va = dynamic_cast<const DenseVector<T>*>(&a);
             const auto* vb = dynamic_cast<const DenseVector<T>*>(&b);
             if (!va || !vb) return;
@@ -242,7 +243,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     if (plain) {
         visit_dtype(a.get_data_type(), [&](auto tag) {
             using T = typename decltype(tag)::type;
-            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+            if constexpr (rules::Rules<T>::is_int) {
                 const auto* da = dynamic_cast<const DenseVector<T>*>(&a);
                 const auto* db = dynamic_cast<const DenseVector<T>*>(&b);
                 if (!da || !db) return;
@@ -276,7 +277,7 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     auto out = ObjectFactory::create_matrix(1, 1, target, Structure::DENSE, std::string());
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) static_cast<DenseMatrix<T>&>(*out).data()[0] = static_cast<T>(total);
+        if constexpr (rules::Rules<T>::is_int) static_cast<DenseMatrix<T>&>(*out).data()[0] = static_cast<T>(total);
     });
     return out;
 }
@@ -517,12 +518,12 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
             const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
             T* z = static_cast<DenseMatrix<T>&>(*out).data();
             auto mul = [&](T p, T q) -> T {
-                if constexpr (std::is_integral_v<T>) return static_cast<T>(scalar::WrapMultiplies{}(p, q));
+                if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(scalar::WrapMultiplies{}(p, q));
                 else if (r == DataType::FLOAT16) return static_cast<T>(static_cast<float>(float16_t(p * q)));
                 else return p * q;
             };
             auto sub = [](T p, T q) -> T {
-                if constexpr (std::is_integral_v<T>) return static_cast<T>(scalar::WrapMinus{}(p, q));
+                if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(scalar::WrapMinus{}(p, q));
                 else return p - q;
             };
             for (int k = 0; k < 3; ++k) {

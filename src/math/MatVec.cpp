@@ -1,5 +1,6 @@
 // Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
 #include "LinearAlgebraShared.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset {
 
@@ -58,7 +59,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
         using T = typename decltype(tag)::type;
         if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::complex<float>> ||
                       std::is_same_v<T, std::complex<double>>) {
-            if constexpr (!std::is_same_v<T, bool>) {
+            if constexpr (!rules::Rules<T>::is_bool) {
                 const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
                 const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
                 T* z = static_cast<DenseMatrix<T>&>(*out).data();
@@ -174,7 +175,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
     auto out = ObjectFactory::create_vector(rows, target, Structure::VECTOR, "");
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             T* o = static_cast<DenseVector<T>&>(*out).data();
             for (uint64_t i = 0; i < rows; ++i) {
                 const int128 value = int128{yhi[i]} * (int128{1} << 32) + int128{ylo[i]};
@@ -462,7 +463,7 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     auto out = ObjectFactory::create_vector(rows, target, Structure::VECTOR, "");
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             T* o = static_cast<DenseVector<T>&>(*out).data();
             for (uint64_t i = 0; i < rows; ++i) o[i] = static_cast<T>(y[i]);
         }
@@ -478,7 +479,7 @@ static bool diagonal_ints(const MatrixBase& m, std::vector<int128>& d) {
     if (!p) return false;
     const T* s = p->data();
     for (uint64_t i = 0; i < d.size(); ++i) {
-        if constexpr (std::is_unsigned_v<T>) d[i] = int128{static_cast<uint64_t>(s[i])};
+        if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) d[i] = int128{static_cast<uint64_t>(s[i])};
         else d[i] = int128{static_cast<int64_t>(s[i])};
     }
     return true;
@@ -525,7 +526,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
             bool stored = false;
             visit_dtype(target, [&](auto tag) {
                 using T = typename decltype(tag)::type;
-                if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+                if constexpr (rules::Rules<T>::is_int) {
                     stored = store_diagonal_products(d.data(), x.data(), ux, n, static_cast<DenseVector<T>&>(*out).data());
                 }
             });
@@ -543,7 +544,7 @@ static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, cons
     }
     visit_dtype(target, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             T* o = static_cast<DenseVector<T>&>(*out).data();
             for (uint64_t i = 0; i < n; ++i) o[i] = static_cast<T>(y[i]);
         }

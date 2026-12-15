@@ -3,6 +3,7 @@
 // MatVec.cpp, LinearAlgebra.cpp): internal linkage in each unit (CLAUDE.md).
 
 #include "pycauset/math/Compare.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/ExactSum.hpp"
 #include <cstdio>
@@ -206,7 +207,7 @@ inline int128 int_at(const std::vector<int64_t>& x, bool u, uint64_t i) {
 inline void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
     visit_dtype(out.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             if (bounded_int_dtype(IntRange{v, v}, out.get_data_type()) != out.get_data_type())
                 throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
             static_cast<DenseMatrix<T>&>(out).data()[idx] = static_cast<T>(v);

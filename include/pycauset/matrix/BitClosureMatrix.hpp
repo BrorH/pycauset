@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
 // triangular) matrix C, read straight from C's bits.
@@ -179,7 +180,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
     }
     T value(uint64_t i, uint64_t j) const {
-        if constexpr (std::is_integral_v<T>) return static_cast<T>(logical(i, j).real());
+        if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(logical(i, j).real());
         else if constexpr (kComplex) return logical(i, j);
         else return logical(i, j).real();
     }
@@ -211,7 +212,7 @@ public:
         if (materialized_ || scalar_.imag() != 0.0) return std::nullopt;
         if constexpr (kComplex) {
             return std::nullopt;  // complex values: LinearAlgebra's complex closure matvec
-        } else if constexpr (std::is_integral_v<T>) {
+        } else if constexpr (!rules::Rules<T>::is_float) {
             // Integer factors only (integer closures' other scalar ops make a float64 closure).
             if (zero_ != 0) return std::nullopt;
             return static_cast<double>(one_) * scalar_.real();
@@ -274,7 +275,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const std::complex<double> z = view_value(raw, scalar_, is_conjugated());
-            if constexpr (std::is_integral_v<T>) return static_cast<T>(z.real());
+            if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(z.real());
             else if constexpr (kComplex) return z;
             else return z.real();
         };
@@ -387,7 +388,7 @@ public:
             for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
                 const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
                 const std::complex<double> v = view_value(raw, scalar_, false);
-                if constexpr (std::is_integral_v<T>) out->set(i, j, static_cast<T>(v.real()));
+                if constexpr (!rules::Rules<T>::is_float) out->set(i, j, static_cast<T>(v.real()));
                 else out->set(i, j, v.real());
             }
         }
@@ -439,7 +440,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const double v = view_value(raw, scalar_, false).real();
-            if constexpr (std::is_integral_v<T>) return static_cast<T>(v);
+            if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(v);
             else return v;
         };
         const T v1 = val(one_), v0 = val(zero_);

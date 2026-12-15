@@ -1,6 +1,7 @@
 #pragma once
 #if defined(__SSE2__) || defined(_M_X64)
 #include <emmintrin.h>
+#include "pycauset/math/DtypeRules.hpp"
 #endif
 #include <type_traits>
 
@@ -339,7 +340,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     if (bit_at(w, i - (j + 1))) dst[(i - i0) * cols + j] = lower_one;
             }
             return true;
-        } else if constexpr (std::is_same_v<T, bool>) {
+        } else if constexpr (rules::Rules<T>::is_bool) {
             // Bit storage (no windows: get() of the bit classes does not apply them).
             if (m.is_subview()) return false;
             const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data());
