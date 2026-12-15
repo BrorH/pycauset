@@ -285,6 +285,12 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       // An empty set: the right side is one line.
       await page.evaluate(() => { document.getElementById('clear').click(); });
       check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
+      // Its button opens the tour: six steps, each lighting one part of the page.
+      await click('#tourbtn');
+      const lit = [];
+      for (let k = 0; k < 6; k++) { lit.push(await page.evaluate(() => document.querySelectorAll('.tourspot').length)); await page.click('#tournext'); }
+      check(JSON.stringify(lit) === '[1,1,1,1,1,1]' && !(await page.isVisible('#tour')) && !(await page.evaluate(() => document.querySelector('.tourspot'))),
+            `${name}: the tour ${JSON.stringify(lit)}`);
       await page.click('#undo');
         await click('#o-keep');
       // The grid, and points snapped to it.

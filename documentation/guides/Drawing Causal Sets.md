@@ -109,7 +109,8 @@ set of points in `MinkowskiDiamond(2)` with its light cones, any other from its 
 page checks the file's checksums and refuses anything else. Under the button the page shows where the drawn set came from (the file, or the
 share URL it was opened from) until another set replaces it.
 
-When the set is empty the right side shows only "Results appear once the set has a point."
+When the set is empty the right side shows only "Results appear once the set has a point." and
+*How to use this page*, a six-step tour of the page (also under **?**).
 *Save causal set* (top right) and *Save matrix* (beside *Copy matrix*) download `.pycauset` files of the set: its causal matrix,
 the file `pc.save(c.C, path)` writes, and the set, the file `c.save(path)` writes (with kept
 labels or a poset string's names, and from light cones the points). Load them with
