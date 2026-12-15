@@ -281,10 +281,14 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#renumber');
       a = await analysis();
       check(a.natural && a.names[4] === 0, `${name}: renumbered ${JSON.stringify(a)}`);
-      check(await page.isDisabled('#renumber') && await page.textContent('#natstate') === 'The labelling is natural', `${name}: natural, nothing to renumber`);
+      check(!(await page.$('#renumber')) && (await page.textContent('#stats')).includes('Natural labelling✓'), `${name}: natural, nothing to force`);
       // An empty set: the right side is one line.
       await page.evaluate(() => { document.getElementById('clear').click(); });
       check(await page.isVisible('#emptyhint') && !(await page.isVisible('#stats')) && !(await page.isVisible('#save-set')), `${name}: the empty right side`);
+      // Three single clicks on the empty drawing: the hint at its foot, and the ? wiggles.
+      for (let k = 0; k < 3; k++) { await tap(at(0.5, 0.5)); await page.waitForTimeout(450); }
+      check(await page.evaluate(() => document.getElementById('nudge').classList.contains('show') && document.getElementById('helpbtn').classList.contains('wiggle'))
+            && (await analysis()).n === 0, `${name}: the empty-drawing hint`);
       // Its button opens the tour: six steps, each lighting one part of the page (folded bars come back for it).
       if (!phone) {
         for (const q of ['#fold-build', '#fold-results', '#fold-view']) await page.click(q);

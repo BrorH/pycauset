@@ -68,7 +68,7 @@ points first among those free), so moving a point past another relabels them. Wi
 moved* (under *Labels*) each point keeps its label and a new point takes the next one. Switching it on or off never
 changes a label by itself: with it off, the labels follow the natural labelling from the next
 change to the drawing. Kept labels need
-not be natural; the page then says so, and *Make labelling natural* (under the counts) starts again from the natural
+not be natural; the counts then show *Natural labelling* crossed, and *Force natural labelling* under it starts again from the natural
 labelling. A set sent to Python carries kept labels as `c.labels` (in Python, as there,
 indices follow the natural labelling).
 

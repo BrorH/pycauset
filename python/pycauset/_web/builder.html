@@ -183,11 +183,22 @@
   #toast { position: absolute; left: 50%; top: 0.7692rem; transform: translateX(-50%); max-width: 90%; background: var(--warnbg); color: var(--warn);
            border: 1px solid var(--rule); padding: 0.3846rem 0.7692rem; border-radius: 0.2308rem; font-size: 0.9231rem; opacity: 0; transition: opacity .15s; pointer-events: none; }
   #toast.show { opacity: 1; }
+  /* Clicks on an empty drawing that add nothing: a quiet hint at its foot, and the ? wiggles. */
+  #nudge { position: absolute; left: 50%; bottom: 1.8462rem; transform: translateX(-50%); background: var(--paper); color: var(--soft); border: 1px solid var(--rule);
+           padding: 0.3846rem 0.9231rem; border-radius: 1rem; font-size: 0.9231rem; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+  #nudge.show { opacity: 1; }
+  @keyframes wiggle { 0%, 100% { transform: rotate(0); } 15%, 45%, 75% { transform: rotate(-12deg); } 30%, 60%, 90% { transform: rotate(12deg); } }
+  #helpbtn.wiggle { animation: wiggle .9s ease-in-out 2; border-color: var(--pick); color: var(--pick); }
+  @media (prefers-reduced-motion: reduce) { #helpbtn.wiggle { animation: none; } }
+  .startdraw { margin-top: 1.2308rem; text-align: center; color: var(--soft); }
+  .startdraw .or { margin-bottom: 0.6154rem; }
 
   table.stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   table.stats td { padding: 0.1538rem 0; }
   table.stats td:last-child { text-align: right; }
   table.stats tr.pick td { color: var(--pick); }
+  table.stats .yes { font-weight: 600; }  table.stats .no { color: var(--out); font-weight: 600; }
+  table.stats td[colspan] { text-align: left; padding: 0.3077rem 0 0.1538rem; }
   #matrix { display: block; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rule); margin-top: 0.1538rem; }
   #matrixinfo { color: var(--soft); font-size: 0.9231rem; min-height: 1.3846rem; margin-top: 0.2308rem; }
   #results h3 { font-size: 0.9231rem; font-weight: 600; margin: 0.9231rem 0 0; color: var(--soft); }
@@ -249,6 +260,7 @@
       <textarea id="importbox" spellcheck="false" placeholder="a < b < c, a < d&#10;&#10;or&#10;&#10;[[0, 1, 1],&#10; [0, 0, 1],&#10; [0, 0, 0]]"></textarea>
       <div class="quiet" id="importkind"></div>
       <button id="import" class="submit">Create</button>
+      <div class="startdraw"><div class="or">or</div>Start drawing!</div>
     </section>
     <section id="pane-cone" hidden>
       <select id="spacetime" aria-label="Spacetime">
@@ -258,6 +270,7 @@
         <div class="row"><input type="number" id="sprinklen" min="1" max="500" value="30" aria-label="Number of points"> <span class="quiet">points</span></div>
         <button id="sprinkle" class="submit" title="Replaces the drawing">Sprinkle</button>
       </div>
+      <div class="startdraw"><div class="or">or</div>Start drawing!</div>
     </section>
     <section id="loadsec">
       <div class="or">or</div>
@@ -283,6 +296,7 @@
     <button id="fold-results" class="fold" title="Hide the right bar" aria-label="Hide the right bar" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
     <button id="fold-view" class="fold" title="Hide the view bar" aria-label="Hide the view bar" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6"/></svg></button>
     <div id="toast"></div>
+    <div id="nudge" role="status"></div>
     <div id="help" hidden><button id="helpclose" class="ico" aria-label="Close">&times;</button><div id="helptext"></div><button id="helptour">How to use this page</button></div>
    </div>
     <!-- What the drawing shows: under it, in the drawing's own column. -->
@@ -307,7 +321,6 @@
     <section>
       <h2>Causal set</h2>
       <table class="stats" id="stats"></table>
-      <div class="row" id="natrow"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Make labelling natural</button><span class="quiet" id="natstate"></span></div>
       <div id="labelnote">These labels are not a natural labelling (some element precedes a smaller label), so
         <code>pc.causet</code> needs <code>C, labels = pc.natural_labelling(M)</code> first.</div>
     </section>
@@ -367,11 +380,26 @@
   }
   function changed() {
     $("modewarn").hidden = true;  // its question was about the set before this change
+    if (S.points.length) $("nudge").classList.remove("show");
     analyse();
     try { if (!SESSION) localStorage.setItem(STORE, snapshot()); } catch (e) { /* storage unavailable */ }
     render();
   }
   let toastTimer = null;
+  // Three single clicks on an empty drawing within a few seconds: show how to add a point.
+  let lonely = [], nudgeTimer = null;
+  function lonelyTap() {
+    if (S.points.length) { lonely = []; return; }
+    const now = performance.now();
+    lonely = lonely.filter((t) => now - t < 6000).concat(now);
+    if (lonely.length < 3) return;
+    lonely = [];
+    $("nudge").textContent = fine ? "Double-click to add a point" : "Double-tap to add a point";
+    $("nudge").classList.add("show");
+    $("helpbtn").classList.remove("wiggle"); void $("helpbtn").offsetWidth; $("helpbtn").classList.add("wiggle");
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => { $("nudge").classList.remove("show"); $("helpbtn").classList.remove("wiggle"); }, 4500);
+  }
   function toast(msg) {
     const box = $("toast");
     box.textContent = msg;
@@ -680,16 +708,16 @@
       const [i, j] = A.nat[sel[0]] < A.nat[sel[1]] ? sel : [sel[1], sel[0]];
       pick.push([`Between ${esc(shown(i))} and ${esc(shown(j))}`, A.C[A.nat[i]][A.nat[j]] ? mark.filter((m) => m === "between").length : "unrelated"]);
     }
-    $("stats").innerHTML = !n ? "" : rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") +
+    // Natural labelling, yes or no; when not, the button that makes it so, in the list under it.
+    rows.push(["Natural labelling", A.natural ? '<span class="yes" aria-label="yes">&#10003;</span>' : '<span class="no" aria-label="no">&#10007;</span>']);
+    const force = A.natural ? "" : '<tr><td colspan="2"><button id="renumber" title="Relabel so that every element precedes only larger labels (the order stays the same)">Force natural labelling</button></td></tr>';
+    $("stats").innerHTML = !n ? "" : rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("") + force +
       pick.map(([k, v]) => `<tr class="pick"><td>${k}</td><td>${v}</td></tr>`).join("");
     drawMatrix(sel);
     $("code").textContent = matrixText();
     $("poset").textContent = posetText();
     $("labelnote").classList.toggle("show", !A.natural);
-    $("renumber").disabled = A.natural || !A.n;
-    $("natrow").hidden = !A.n;
     $("results").classList.toggle("empty", !A.n);  // an empty set: no counts, nothing to relabel
-    $("natstate").textContent = A.n ? (A.natural ? "The labelling is natural" : "Not natural") : "";
     $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
     $("o-snap").disabled = !O.grid;
     $("o-cones").disabled = S.mode !== "cone";
@@ -923,7 +951,7 @@
       // A double-click (double-tap) adds a point there; a single one clears the selection.
       const near = lastTap && lastTap.key === "bg" && Math.hypot(lastTap.x - d.x0, lastTap.y - d.y0) < 12;
       if (twice("bg") && near) addPoint(d.x0, d.y0);
-      else { lastTap = { key: "bg", at: performance.now(), x: d.x0, y: d.y0 }; if (selected.length) { selected = []; render(); } }
+      else { lastTap = { key: "bg", at: performance.now(), x: d.x0, y: d.y0 }; if (selected.length) { selected = []; render(); } lonelyTap(); }
       return;
     }
     if (d.kind === "link") { if (!d.moved && twice("link" + d.link)) deleteLink(d.link); return; }
@@ -1010,7 +1038,7 @@
     $("m-cone").classList.toggle("on", S.mode === "cone");
     $("pane-rel").hidden = S.mode !== "rel";
     $("pane-cone").hidden = S.mode !== "cone";
-    $("modeline").textContent = S.mode === "rel" ? "Draw or type the relations." : "Light cones give the order.";
+    $("modeline").textContent = S.mode === "rel" ? "Draw or manually enter the spacetime relations." : "Light cones give the order.";
   }
   // The switch never changes a set's order. To a spacetime, the set stays only if every point is
   // inside and the light cones of its positions give exactly its relations; otherwise the page asks
@@ -1098,7 +1126,10 @@
   $("undo").onclick = () => { if (!undo.length) return; redo.push(snapshot()); restore(undo.pop()); changed(); };
   $("redo").onclick = () => { if (!redo.length) return; undo.push(snapshot()); restore(redo.pop()); changed(); };
   $("clear").onclick = () => { setSource(null); const before = snapshot(); S = { mode: S.mode, points: [], edges: [], next: 0 }; selected = []; commit(before); };
-  $("renumber").onclick = () => { const before = snapshot(); S.points.forEach((p, v) => { p.name = A.nat[v]; }); commit(before); };
+  $("stats").addEventListener("click", (e) => {  // Force natural labelling: drawn with the list
+    if (e.target.id !== "renumber") return;
+    const before = snapshot(); S.points.forEach((p, v) => { p.name = A.nat[v]; }); commit(before);
+  });
 
   const OPTION_IDS = { labels: "o-labels", keep: "o-keep", grid: "o-grid", snap: "o-snap", chain: "o-chain", layers: "o-layers", all: "o-all", cones: "o-cones" };
   function setOption(k, on) {
