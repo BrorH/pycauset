@@ -8,35 +8,11 @@
 
 namespace pycauset::scalar {
 
-inline std::complex<double> to_complex_double(double v) { return {v, 0.0}; }
-inline std::complex<double> to_complex_double(float v) { return {static_cast<double>(v), 0.0}; }
-inline std::complex<double> to_complex_double(pycauset::float16_t v) { return {static_cast<double>(v), 0.0}; }
-inline std::complex<double> to_complex_double(int32_t v) { return {static_cast<double>(v), 0.0}; }
-inline std::complex<double> to_complex_double(int16_t v) { return {static_cast<double>(v), 0.0}; }
-inline std::complex<double> to_complex_double(bool v) { return {v ? 1.0 : 0.0, 0.0}; }
-inline std::complex<double> to_complex_double(pycauset::complex_half v) { return static_cast<std::complex<double>>(v); }
-
-template <typename T, typename = std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>>>
-inline std::complex<double> to_complex_double(T v) {
-    return {static_cast<double>(v), 0.0};
-}
-
+// v as complex128 (bool: 0 / 1; a complex value keeps both parts).
 template <typename T>
-inline std::complex<double> to_complex_double(const std::complex<T>& v) {
-    return {static_cast<double>(v.real()), static_cast<double>(v.imag())};
-}
-
-template <typename T>
-inline T from_double(double v) {
-    if constexpr (std::is_same_v<T, pycauset::float16_t>) {
-        return pycauset::float16_t(v);
-    } else if constexpr (std::is_same_v<T, std::complex<float>>) {
-        return std::complex<float>(static_cast<float>(v), 0.0f);
-    } else if constexpr (std::is_same_v<T, std::complex<double>>) {
-        return std::complex<double>(v, 0.0);
-    } else {
-        return static_cast<T>(v);
-    }
+inline std::complex<double> to_complex_double(const T& v) {
+    if constexpr (requires { v.imag(); }) return {static_cast<double>(v.real()), static_cast<double>(v.imag())};
+    else return {static_cast<double>(v), 0.0};
 }
 
 

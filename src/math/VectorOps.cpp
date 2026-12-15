@@ -1,3 +1,4 @@
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
 #include <complex>
@@ -37,23 +38,11 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         const std::complex<double> z0 = u.element_as_complex(k == 0 ? (n > 1 ? 1 : 0) : 0);
         const bool signed_zero = n > 1 && (std::signbit(z0.real()) || std::signbit(z0.imag()));
         visit_matrix(*out, [&](auto& typed) {
-            using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (std::is_floating_point_v<E> || std::is_same_v<E, float16_t> ||
-                          std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>> ||
-                          std::is_same_v<E, complex_half>) {
-                if (signed_zero) {
-                    for (uint64_t i = 0; i < n; ++i) {
-                        if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                                      std::is_same_v<E, complex_half>) typed.set(0, i, E(z0));
-                        else typed.set(0, i, static_cast<E>(z0.real()));
-                    }
-                }
-            }
-            if constexpr (std::is_same_v<E, bool>) typed.set(0, k, z.real() != 0.0);
-            else if constexpr (std::is_same_v<E, std::complex<double>>) typed.set(0, k, z);
-            else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, complex_half>) typed.set(0, k, E(z));
-            else if constexpr (std::is_integral_v<E>) typed.set(0, k, static_cast<E>(static_cast<int64_t>(z.real())));
-            else typed.set(0, k, static_cast<E>(z.real()));
+            using E = rules::Rules<std::decay_t<decltype(typed.get(0, 0))>>;
+            if constexpr (E::is_float)
+                if (signed_zero)
+                    for (uint64_t i = 0; i < n; ++i) typed.set(0, i, E::from_complex(z0));
+            typed.set(0, k, E::from_complex(z));
         });
         return out;
     }

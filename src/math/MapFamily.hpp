@@ -24,6 +24,7 @@
 
 #include "Pattern.hpp"
 #include "Values.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
@@ -66,10 +67,7 @@ void structural_diagonal(MatrixBase& out, Structure st) {
     for (uint64_t i = 0; i < out.rows(); ++i) {
         Out& d = out_row<Out>(out, i)[0];
         if (st == Structure::ANTISYMMETRIC) d = Out(0);
-        if constexpr (!std::is_arithmetic_v<Out> && !std::is_same_v<Out, float16_t>) {
-            if (st == Structure::HERMITIAN) d = Out(std::complex<double>(d.real(), 0.0));
-            if (st == Structure::SKEW_HERMITIAN) d = Out(std::complex<double>(0.0, d.imag()));
-        }
+        else d = rules::Rules<Out>::hermitian_diagonal(d, st == Structure::SKEW_HERMITIAN);
     }
 }
 
