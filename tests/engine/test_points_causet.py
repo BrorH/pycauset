@@ -123,6 +123,7 @@ def test_4d_eigenvalues_build_the_bits_as_planned_and_agree(notice_every_build):
     assert not c.C._pending  # (no chart: the bits pay within a few passes)
 
 
+@requires_lazy  # PYCAUSET_LAZY=0 writes C - C^T out first: that write-out is announced
 def test_a_dense_eigensolver_builds_the_bits_without_a_notice(notice_every_build):
     c, r = _pair(4, 400)
     with warnings.catch_warnings():
