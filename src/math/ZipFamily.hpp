@@ -145,23 +145,7 @@ inline void store_bits(uint64_t* w, uint64_t b, uint64_t m, uint64_t v) {
     w[q] = (w[q] & ~mask) | ((v << r) & mask);
 }
 
-// m <= 64 0 / 1 bytes packed into a word: eight bytes into eight bits by one multiply (byte i
-// lands in bit 56 + i of x * 0x0102040810204080; little-endian).
-inline uint64_t pack_bytes(const bool* x, uint64_t m) {
-    uint64_t v = 0, t = 0;
-    for (; t + 8 <= m; t += 8) {
-        uint64_t bytes;
-        std::memcpy(&bytes, x + t, 8);
-        v |= ((bytes * 0x0102040810204080ULL) >> 56) << t;
-    }
-    for (; t < m; ++t) v |= static_cast<uint64_t>(x[t]) << t;
-    return v;
-}
-
-// f(x[k], y[k]) for k < len into bits [b, b + len) of w, a word at a time: 64 results as bytes (a
-// loop the compiler vectorizes) packed into the word. KX / KY: that operand is the constant kx /
-// ky (no span).
-// An operand of zip_bits: values (a span), a constant, or a real dense row's storage under its
+// An operand of a span loop: values (a span), a constant, or a real dense row's storage under its
 // factor (Reader::scaled_row: the value C(double(x) * s), applied here instead of through a buffer).
 enum class Operand { Span, Const, Scaled };
 template <Operand M, typename C>
@@ -211,6 +195,22 @@ inline void whole_words(uint64_t* o, uint64_t words, const uint64_t* wa, uint64_
     }
 }
 
+// m <= 64 0 / 1 bytes packed into a word: eight bytes into eight bits by one multiply (byte i
+// lands in bit 56 + i of x * 0x0102040810204080; little-endian).
+inline uint64_t pack_bytes(const bool* x, uint64_t m) {
+    uint64_t v = 0, t = 0;
+    for (; t + 8 <= m; t += 8) {
+        uint64_t bytes;
+        std::memcpy(&bytes, x + t, 8);
+        v |= ((bytes * 0x0102040810204080ULL) >> 56) << t;
+    }
+    for (; t < m; ++t) v |= static_cast<uint64_t>(x[t]) << t;
+    return v;
+}
+
+// f(x[k], y[k]) for k < len into bits [b, b + len) of w, a word at a time: 64 results as bytes (a
+// loop the compiler vectorizes) packed into the word. KX / KY: that operand is the constant kx /
+// ky (no span).
 // f(x[q], y[q]) for q < len into bits [b, b + len) of w, a word at a time: 64 results as bytes (a
 // loop the compiler vectorizes) packed into the word.
 template <Operand MX, Operand MY, typename C, typename F>
@@ -255,9 +255,9 @@ Out narrow1(const R& v) {
     }
 }
 
-// o[k] = g(x[k], y[k]) for k < len, stored as Out.
-template <typename C, typename Out, typename F>
-inline void zip_span(const C* __restrict x, const C* __restrict y, Out* __restrict o, uint64_t len, const F& f) {
+// o[k] = g(x[k], y[k]) for k < len, stored as Out; an operand of mode Const is kx / ky (no span).
+template <Operand MX, Operand MY, typename C, typename Out, typename F>
+inline void zip_span_k(const C* __restrict x, C kx, const C* __restrict y, C ky, Out* __restrict o, uint64_t len, const F& f) {
     // A local copy: an int8 / uint8 store may alias anything, so through the reference every store
     // would reload the functor's fields and the loop would not vectorize.
     const F g = f;
@@ -266,12 +266,23 @@ inline void zip_span(const C* __restrict x, const C* __restrict y, Out* __restri
         C tmp[kChunk];
         for (uint64_t k0 = 0; k0 < len; k0 += kChunk) {
             const uint64_t m = std::min(kChunk, len - k0);
-            for (uint64_t k = 0; k < m; ++k) tmp[k] = g(x[k0 + k], y[k0 + k]);
+            for (uint64_t k = 0; k < m; ++k) tmp[k] = g(operand_at<MX>(x, kx, 1.0, k0 + k), operand_at<MY>(y, ky, 1.0, k0 + k));
             cpu_detail::floats_to_halves(reinterpret_cast<const float*>(tmp), reinterpret_cast<uint16_t*>(o + k0), per * m);
         }
     } else {
-        for (uint64_t k = 0; k < len; ++k) o[k] = static_cast<Out>(g(x[k], y[k]));
+        for (uint64_t k = 0; k < len; ++k) o[k] = static_cast<Out>(g(operand_at<MX>(x, kx, 1.0, k), operand_at<MY>(y, ky, 1.0, k)));
     }
+}
+template <typename C, typename Out, typename F>
+inline void zip_span(const C* x, const C* y, Out* o, uint64_t len, const F& f) {
+    zip_span_k<Operand::Span, Operand::Span>(x, C{}, y, C{}, o, len, f);
+}
+// x or y a constant when kx / ky is given (null span).
+template <typename C, typename Out, typename F>
+inline void zip_span_or_k(const C* x, C kx, const C* y, C ky, Out* o, uint64_t len, const F& f) {
+    if (!x) zip_span_k<Operand::Const, Operand::Span>(x, kx, y, ky, o, len, f);
+    else if (!y) zip_span_k<Operand::Span, Operand::Const>(x, kx, y, ky, o, len, f);
+    else zip_span(x, y, o, len, f);
 }
 
 #if (defined(__x86_64__) || defined(__i386__)) && !defined(_MSC_VER)
@@ -533,9 +544,9 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                     continue;
                 }
             }
-            const C* x = values_of(A, pa, i, j, e, s.a, s.sa, block_a);
-            const C* y = values_of(B, pb, i, j, e, s.b, s.sb, block_b);
-            zip_span(x, y, out, len, f);
+            const C* x = pa.mode == Mode::Const ? nullptr : values_of(A, pa, i, j, e, s.a, s.sa, block_a);
+            const C* y = pb.mode == Mode::Const ? nullptr : values_of(B, pb, i, j, e, s.b, s.sb, block_b);
+            zip_span_or_k(x, pa.value, y, pb.value, out, len, f);
         }
         j = e;
     }
@@ -618,8 +629,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
 
     const C* fa = A.row_bc || A.col_bc ? nullptr : A.r.contiguous();
     const C* fb = B.row_bc || B.col_bc ? nullptr : B.r.contiguous();
-    if (!std::is_same_v<Out, bool> && (st == Structure::DENSE || st == Structure::VECTOR) && fa && fb) {
-        // Both stored in C as plain dense rows: one span of rows * n values.
+    const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc;  // 1 x 1: a constant
+    if (!std::is_same_v<Out, bool> && (st == Structure::DENSE || st == Structure::VECTOR) && (fa || ka) && (fb || kb) && (fa || fb)) {
+        // Stored in C as plain dense rows (or a constant): one span of rows * n values.
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
         Out* o = nullptr;
@@ -627,7 +639,8 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-            zip_span_fast(fa + k0, fb + k0, o + k0, k1 - k0, f);
+            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o + k0, k1 - k0, f);
+            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o + k0, k1 - k0, f);
             bounds.add(t, o + k0, k1 - k0);
         });
         bounds.record(out);

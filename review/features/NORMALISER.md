@@ -67,8 +67,8 @@ so a kernel that reads the view natively always wins a tie.
 1. Element-wise `+ - * /` (`elementwise_entry`): rules = value bounds, transposed pair, lower
    pair, identity pair, bit closures / shift; one kernel, the zip family (`ZipFamily.hpp`, done:
    OPERATOR_LAYER.md §6 step 4).
-2. Comparisons and bitwise ops (`Compare.cpp`, `Bitwise.cpp`): kernels = bit words (dense /
-   triangle), same-dtype tiles, scalar tiles.
+2. Comparisons and bitwise ops (`Compare.cpp`, `Bitwise.cpp`): the zip family with a bool
+   result written as words (done: OPERATOR_LAYER.md §6 step 4).
 3. Scalar ops (`ScalarOps.cpp`): the view rules (O(1) factor views) stay rules; kernels as 1.
 4. Reductions (`Reductions.cpp`): extremes / sum / trace kernels = dense, packed, bits.
 5. matvec / vecmat (`LinearAlgebra.cpp`, `CpuSolver.cpp`): packed kernel templated on the
