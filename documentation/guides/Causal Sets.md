@@ -166,60 +166,11 @@ right.
 Such a set has no spacetime, seed or coordinates, so `d.coordinates()` raises `ValueError`.
 Everything that depends only on the order works the same.
 
-### Writing the relations as text
+### From a poset
 
-For a small set you have in mind, writing a matrix is a chore. Instead, give
-[`pc.causet`](../docs/functions/pycauset.causet.md) the relations as a string, a *poset
-string*:
-
-```pycon
->>> p = pc.causet("a < b, b < c, a < d")
->>> p
-<CausalSet n=4>
->>> p.labels.tolist()
-['a', 'b', 'c', 'd']
->>> p.C
-TriangularMatrix([[0, 1, 1, 1],
-                  [0, 0, 1, 0],
-                  [0, 0, 0, 0],
-                  [0, 0, 0, 0]], dtype=bool)
-```
-
-The rules:
-
-1. **Spaces** are ignored.
-2. **Commas** separate claims.
-3. A **claim** is `A x B`. `A` and `B` name elements: any text without a comma or a relation
-   symbol, and a name means the same element everywhere in the string. `x` is one of `<`,
-   `>` or `=`.
-4. A claim can be a **chain**, `A < B < C ...`: each pair of neighbours is a relation, here
-   `A < B` and `B < C`.
-5. **Elements are numbered** in the order their names first appear. If every name is an
-   integer, the integers are the indices themselves, counted from 0: `"1 < 3"` has four
-   elements, and 0 and 2 have no relations.
-6. **`A = B`** makes them one element, named by the one that appears first (or by the lower
-   number).
-7. **Checking the relations is your job**, with two exceptions: the relations that follow are
-   added for you (`a < b, b < c` gives `a < c` as well), and a cycle such as `a < b, b < a`
-   (or `a < a`) raises `ValueError`, naming it.
-8. **The relation is strict.** PyCauset uses `x < y` everywhere, so the causal matrix has
-   zeros on its diagonal. If you write `<=` or `>=` (or `≤`, `≥`), they are read as `<` and
-   `>`, and a `PyCausetWarning` reminds you that the module uses the strict relation.
-
-The set is numbered so that earlier elements come first (keeping the order the names appear in
-where the relations allow it), and `p.labels[k]` is the name of the element at index `k`:
-
-```pycon
->>> q = pc.causet("top > middle > bottom, side = middle")
->>> q.labels.tolist()
-['bottom', 'middle', 'top']
->>> r = pc.causet("2 < 0, 0 < 1")
->>> r.labels.tolist()
-[2, 0, 1]
-```
-
-An element with no relations is written `x = x`: `pc.causet("a < b, c = c")` has three
-elements. The string is read into a dense array, so keep it to a few thousand elements.
+For a small set you have in mind, write its relations as text instead of a matrix:
+`pc.causet("a < b, b < c, a < d")`. [[guides/Causal Sets from a Poset|Causal Sets from a
+Poset]] gives the rules and examples.
 
 ### Synthetic orders
 

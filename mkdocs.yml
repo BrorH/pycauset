@@ -104,6 +104,7 @@ nav:
       - Quickstart: guides/Quickstart.md
       - User Guide: guides/User Guide.md
       - Causal Sets: guides/Causal Sets.md
+      - Causal Sets from a Poset: guides/Causal Sets from a Poset.md
       - Drawing Causal Sets: guides/Drawing Causal Sets.md
       - Analyzing a Causal Set: guides/Analyzing a Causal Set.md
       - The Pauli-Jordan Matrix: guides/Pauli-Jordan.md

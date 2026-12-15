@@ -40,26 +40,23 @@ Notes).
 ## Notes
 
 A poset string writes a causal set by hand, one relation at a time, such as
-`"a < b, b < c, a < d"`. The rules:
+`"a < b, b < c, a < d"` (the guide "Causal Sets from a Poset" has examples). The rules:
 
-1. Spaces are ignored.
-2. Commas separate claims.
-3. A claim is `A x B`: `A` and `B` name elements (any text without a comma or a relation
-   symbol; a name means the same element everywhere in the string) and `x` is one of `<`,
-   `>` or `=`.
-4. A claim can be a chain, `A < B < C ...`: each pair of neighbours is a relation
-   (`A < B` and `B < C`).
-5. Elements are numbered in the order their names first appear. If every name is an
-   integer (`0`, `1`, `2`, ...), the integers are the indices themselves, counted from 0:
-   `"1 < 3"` has 4 elements, and 0 and 2 have no relations.
-6. `A = B` makes them one element, named by the one that appears first (or the lower
+1. A claim is `A < B`, `A > B` or `A = B`: `A` and `B` name elements (any text without a
+   comma or a relation symbol; a name means the same element everywhere in the string).
+2. A claim can be a chain, `A < B < C ...`: each pair of neighbours is a relation.
+3. Commas separate claims.
+4. Spaces are ignored.
+5. Elements are numbered in the order their names first appear.
+6. If every name is an integer, the integers are the indices, counted from 0: `"1 < 3"`
+   has 4 elements, and 0 and 2 have no relations.
+7. `A = B` makes them one element, named by the one that appears first (or the lower
    number).
-7. Checking that the relations make sense is the writer's job, with two exceptions: the
-   relations that follow are added (`a < b, b < c` gives `a < c` too), and a cycle
-   (`a < b, b < a`, or `a < a`) raises `ValueError`.
 8. The relation is strict: PyCauset uses `x < y` everywhere, and the causal matrix has a
-   zero diagonal. `<=`, `>=`, `≤` and `≥` are read as `<` and `>` (their reflexive part,
-   `x <= x`, is dropped), with a `PyCausetWarning` saying so.
+   zero diagonal. `<=`, `>=`, `≤` and `≥` are read as `<` and `>`, with a
+   `PyCausetWarning` saying so.
+9. The relations that follow are added (`a < b, b < c` gives `a < c` too). A cycle
+   (`a < b, b < a`, or `a < a`) raises `ValueError`.
 
 The set is relabelled naturally (earlier elements first, the order of appearance kept where
 the relations allow it), and `c.labels[k]` is the name of the element at index `k`: a string,
@@ -94,3 +91,4 @@ assert list(p.labels) == ["a", "b", "c", "d"] and pc.sum(p.C) == 4
 * [[docs/functions/pycauset.plot.md|pycauset.plot]]: a causal set's Hasse diagram
 * [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
 * [[guides/Causal Sets.md|Causal Sets]]
+* [[guides/Causal Sets from a Poset.md|Causal Sets from a Poset]]
