@@ -93,8 +93,8 @@ everything needs both time and memory. Every unit measured alone before the spli
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
 a header of templates compiled by small units, split along the dimension that multiplies the
 work: `ScalarKernels.hpp` (since replaced by the map family, `MapFamily.hpp`, in
-`ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
-`CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
+`ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit; since
+replaced by the zip family's comparisons, `ZipCompare.cpp`; "An operator in the row function" below),
 `CpuElementwiseKernels.hpp` (since replaced by the zip family, `ZipFamily.hpp`, in
 `ZipArithmetic.cpp`), `ViewReadKernels.hpp` (one wide type per
 `ViewRead*.cpp`). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
@@ -111,29 +111,23 @@ known at compile time instantiates only its kernels).
 
 New kernels later grew two of them past the rule (the integer element-wise units to
 3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
-the integer element-wise units by result width (since replaced by the zip family), and the comparisons are three kinds of
-unit, for two matrices, for a matrix against a float or complex 1 x 1 operand and against an
-integer or bool one (`kCompareUnit`; the matrix-pair unit forwards the scalar cases, and the
-kernels of the other kinds are templates on the unit compiled out by `if constexpr`). (The sixteen scalar-op kernel units of that time are gone:
+the integer element-wise units by result width and the comparisons by kind of right-hand side
+(both since replaced by the zip family). (The sixteen scalar-op kernel units of that time are gone:
 the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
 products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
 2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
 `CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.
 
-**An operator in the row function.** The comparisons were those three kinds of unit once per
+**An operator in the row function.** The comparisons were once three kinds of unit per
 operator (18 units, each compiling every reader, tile loop and structure rule for its own
-operator: 33 / 71 / 90 CPU-seconds and 1.2 / 2.2 / 3.3 GB with GCC 13, about 1,160 CPU-seconds
-and 160 MB of object files for the six). Now the operator is a template argument only of the row
-functions (`scalar_row`, `pair_row`, `view_pair_row`, `bits_row`, `sym_pair_upper_row` in
-`CompareKernels.hpp`: a few lines around one loop), a kernel picks its row function once per
-call by the runtime operator and calls it per row or tile through the pointer, and everything
-around it is compiled once per dtype: `ComparePair.cpp`, `CompareScalar.cpp`,
-`CompareScalarInt.cpp`, 38 / 55 / 60 CPU-seconds, 1.3 / 1.9 / 2.0 GB, 16.5 MB of object files;
-a change to `CompareKernels.hpp` rebuilds in 1.1 minutes on 4 cores, and the stripped core
-library (then a file of its own; see "One module" below) went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` did not move.
-Do the same where an operator or mode multiplies a whole kernel: keep it out of everything but
-the innermost loop's function.
+operator: about 1,160 CPU-seconds and 160 MB of object files for the six). Moving the operator
+into the row functions alone cut that to three units, 16.5 MB of object files. The zip family
+(`ZipFamily.hpp`) keeps the rule: an operator is a small functor, the readers and tile loop are
+compiled once per compute dtype around it, and a bool result's bits are written a word at a
+time from 64 results (`zip_bits`) or from the operands' words (`whole_words`). Do the same where
+an operator or mode multiplies a whole kernel: keep it out of everything but the innermost
+loop's function.
 
 **A parallel loop compiled once.** `ParallelFor` (core/ParallelUtils.hpp) is called from some
 4,600 template instantiations of the kernels. It was a template in whole: every call site

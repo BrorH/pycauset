@@ -93,7 +93,7 @@ Ctrl-C and progress, `OperationName`).
 
 ### 3.4 Family kernels
 One templated loop per family, the operation a functor template argument of the innermost
-loop only (CLAUDE.md, CompareKernels.hpp's row functions):
+loop only (CLAUDE.md; the zip family's functors):
 - **map** (unary element-wise: negation, the math functions, casts, `abs`, `isnan`, `M ** k`);
 - **zip** (binary element-wise: `+ - * /`, `//`, `%`, comparisons, bitwise, `minimum`,
   `maximum`, `where`);
@@ -162,7 +162,9 @@ reader, the declarations and the map family before any existing operation moves.
    packed and closure copies remain.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
-   deleted; storage-tier results written directly, no widened copy).
+   deleted; storage-tier results written directly, no widened copy). Done for the six comparisons
+   (ZipCompare.cpp: predicates with a bool result written as words; CompareKernels.hpp and its
+   three units deleted; the compute dtype is the narrowest exact one, `resolve_compare`).
 5. Reductions onto reduce.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2); rewrite Adding Operations.md around declarations.

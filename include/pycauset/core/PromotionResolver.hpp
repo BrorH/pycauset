@@ -58,4 +58,10 @@ DataType resolve_float(DataType d);
 enum class Compute { Arithmetic, Mixed, Math, Convert };
 DataType compute_dtype_for(DataType result, DataType operand, Compute kind);
 
+// The dtype a comparison of a and b computes in: the narrowest compute dtype holding every value
+// of both exactly (NumPy's comparison in the common dtype; an integer with a float in float64
+// unless both fit float32). UNKNOWN for a signed integer with uint64, which no compute dtype
+// holds: the caller decides by the operands' value ranges.
+DataType resolve_compare(DataType a, DataType b);
+
 } // namespace pycauset::promotion

@@ -31,15 +31,15 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   every route gives the same answer there (exact families: Order Layer.md).
 - One code path per operation; one templated kernel per family, not per dtype. An operator or
   mode that would multiply a whole kernel is a template argument of the innermost loop's
-  function only, picked once per call (CompareKernels.hpp's row functions; Build System.md).
+  function only, picked once per call (the zip family's functors; Build System.md).
 - Order layer: a relation has one scalar definition per representation (a space's pair test, a
   bit, an edge); every faster form equals it bit for bit. Families compute exactly (count, bits
   or fixed-point domains; never float accumulation) and never see a dtype: inputs are lifted and
   results lowered once at the edge. No kernel per representation x question: add a producer, a
   family or a capability.
-- A header compiled into several units with different settings (CompareKernels.hpp: one
-  kind of right-hand side per unit) keeps every function in it static or in an anonymous namespace: an
-  external template instantiation is shared by all the units, with one unit's settings.
+- A header compiled into several units with different settings keeps every function in it
+  static or in an anonymous namespace: an external template instantiation is shared by all the
+  units, with one unit's settings.
 
 ## Build and test
 ```
@@ -49,8 +49,8 @@ tools/build.sh                                        # all cores; copies the .s
 tools/build.sh all                                    # every target (ctest's binaries too, once
                                                       # configured with -DBUILD_TESTS=ON: off by default)
 # Editing sources during a build is fine: build.sh rebuilds anything changed after it started.
-# No translation unit should need more than ~2.5 GB to compile (split heavy template files, as
-# CompareKernels.hpp; documentation/internals/Build System.md).
+# No translation unit should need more than ~2.5 GB to compile (split heavy template files;
+# documentation/internals/Build System.md).
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
 PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # the same, as four processes
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
