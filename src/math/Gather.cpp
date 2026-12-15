@@ -10,7 +10,6 @@
 #include "pycauset/math/Gather.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <complex>
 #include <cstring>
@@ -26,7 +25,6 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/ScalarOps.hpp"
-#include "pycauset/math/TileRead.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -76,8 +74,7 @@ bool increasing(Positions p) {
 
 inline bool bit_of(const uint64_t* words, uint64_t b) { return ((words[b >> 6] >> (b & 63)) & 1u) != 0; }
 
-// The type the row reader reads T in (ViewRead.hpp: int64 / double / complex128 hold every value
-// exactly), and back.
+// A wide type that holds every value of T exactly (the bits' int64 rows; half precision), and back.
 template <typename T>
 using wide_t = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
                                   std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
@@ -388,54 +385,31 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
 
-// Selected rows of `a` read whole by the row reader (view folded in), their selected columns into
-// dst (rows.size() x cols.size(), row-major).
+// Selected rows of `a` read whole by the row reader (view folded in) in T, or in double /
+// complex128 for half precision (no compute type holds it; rounded once), their selected columns
+// into dst (rows.size() x cols.size(), row-major); consecutive rows as one tile.
 template <typename T>
 void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
-    using W = wide_t<T>;
+    using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
     const bool contiguous = is_run(cols);
-    std::atomic<bool> ok{true};
-    if (tile::bulk_readable<T>(a)) {
-        // No view to apply: the stored rows in T (tile::read_tile, as window_copy), consecutive
-        // rows as one tile. The row reader's int64 / double / complex128 rows read a tile of 16
-        // rows one row at a time: S[:, idx] of a 200 symmetric matrix 53 us, this way about half.
-        ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
-            core::PoolScratch<T> buf(kRowTile * sc);
-            for (size_t r = r0; r < r1;) {
-                size_t e = r + 1;
-                while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
-                if (!tile::read_tile<T>(a, rows[r], rows[r] + (e - r), buf.get())) {
-                    ok = false;
-                    return;
-                }
-                for (size_t q = r; q < e; ++q) {
-                    const T* s = buf.get() + (q - r) * sc;
-                    T* d = dst + q * nc;
-                    if (contiguous) std::memcpy(d, s + cp[0], nc * sizeof(T));
-                    else
-                        for (uint64_t c = 0; c < nc; ++c) d[c] = s[cp[c]];
-                }
-                r = e;
-            }
-        });
-        if (ok) return;  // else the reader declined: the wide rows below
-    }
     ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
-        core::PoolScratch<W> buf(kRowTile * sc);
+        core::PoolScratch<R> buf(kRowTile * sc);
         for (size_t r = r0; r < r1;) {
             size_t e = r + 1;
             while (e < r1 && e - r < kRowTile && rows[e] == rows[r] + (e - r)) ++e;
             read_rows(a, rows[r], rows[r] + (e - r), buf.get());
             for (size_t q = r; q < e; ++q) {
-                const W* s = buf.get() + (q - r) * sc;
+                const R* s = buf.get() + (q - r) * sc;
                 T* d = dst + q * nc;
-                if (contiguous) {
-                    for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[0] + c]);
-                } else {
-                    for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
+                if constexpr (std::is_same_v<R, T>) {
+                    if (contiguous) {
+                        std::memcpy(d, s + cp[0], nc * sizeof(T));
+                        continue;
+                    }
                 }
+                for (uint64_t c = 0; c < nc; ++c) d[c] = narrow<T>(s[cp[c]]);
             }
             r = e;
         }

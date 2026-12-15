@@ -8,7 +8,6 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/RawRows.hpp"
-#include "pycauset/math/TileRead.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
 
@@ -38,6 +37,7 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/math/Gather.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -989,39 +989,6 @@ std::pair<bool, bool> causal_input_check(const MatrixBase& a) {
     return {nonbinary.load(), lower.load()};
 }
 
-// window_copy's rows of a non-bit dtype T, into z (rows.size() x width): groups of 16 output
-// rows, the source rows read whole in T by the class's row reader (as one tile when they are
-// consecutive: a transposed matrix's rows are gathers), into one pooled buffer a block (a
-// std::vector a group: S[idx] of a 200 symmetric matrix 14-25 us, NumPy 3). ParallelBlocks' rule:
-// inline below 2^17 elements read. False when the reader declines. (A function template, not a
-// lambda in window_copy's generic one: CLAUDE.md's MSVC rule.)
-template <typename T>
-bool window_rows(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0, uint64_t width, T* z) {
-    const uint64_t nr = rows.size(), cols = a.cols();
-    std::atomic<bool> ok{true};
-    const size_t groups = static_cast<size_t>((nr + 15) / 16);
-    ParallelBlocks(groups, 16 * cols, [&](size_t g0, size_t g1) {
-        const core::PoolScratch<T> buf(16 * cols);
-        for (size_t g = g0; g < g1; ++g) {
-            const uint64_t k0 = 16 * g, k1 = std::min<uint64_t>(nr, k0 + 16);
-            bool run = true;
-            for (uint64_t k = k0 + 1; k < k1; ++k) run = run && rows[k] == rows[k0] + (k - k0);
-            if (run && !tile::read_tile<T>(a, rows[k0], rows[k0] + (k1 - k0), buf.get())) {
-                ok = false;
-                return;
-            }
-            for (uint64_t k = k0; k < k1; ++k) {
-                if (!run && !tile::read_tile<T>(a, rows[k], rows[k] + 1, buf.get())) {
-                    ok = false;
-                    return;
-                }
-                std::memcpy(z + k * width, buf.get() + (run ? (k - k0) * cols : 0) + c0, width * sizeof(T));
-            }
-        }
-    });
-    return ok;
-}
-
 // The stored region of a (view applied) copied into a new matrix of structure s in a's dtype.
 // Exact for every dtype: one typed read into a plain dense copy (none when a is plain dense
 // already), then whole stored rows copied (memcpy; bit rows shifted into place). Entries outside
@@ -1085,20 +1052,9 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
         });
         return out;
     }
-    std::unique_ptr<MatrixBase> out;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
-            if (!tile::bulk_readable<T>(a)) return;
-            std::unique_ptr<DenseMatrix<T>> res;
-            {
-                UninitializedStorage u;  // every element is written below
-                res = std::make_unique<DenseMatrix<T>>(nr, width, std::string());
-            }
-            if (window_rows<T>(a, rows, c0, width, res->data())) out = std::move(res);
-        }
-    });
-    return out;
+    std::vector<uint64_t> cols(width);
+    for (uint64_t j = 0; j < width; ++j) cols[j] = c0 + j;
+    return gather_rows(a, rows, cols);  // rows read in bulk in a's own type (Gather.cpp rows_into)
 }
 
 namespace {

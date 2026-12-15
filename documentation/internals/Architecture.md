@@ -63,14 +63,13 @@ six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, bro
 views over them read as two values picked by a bit, a comparison's bool result written as
 words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`; the reduction
 an accumulator, a symmetric operand read over its upper half) run on it, and the
-rule's span forms there are the ones `ViewRead` uses. `ViewRead` reads whole blocks of a view
-into a typed buffer. Underneath, `math/RawRows.hpp`
+rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `read_diagonal`)
+reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled
+with the reader, in the `Values*.cpp` units. Underneath, `math/RawRows.hpp`
 copies rows of stored values out of dense (windows, transposes), triangular,
 symmetric-family and diagonal storage in bulk (no per-element `get`); the view rule is then
 applied per element. Whole-matrix kernels (`convert`, element-wise row loads, sums) read
-through it; `math/TileRead.hpp` is the in-place-or-a-tile-of-rows read of an operand's stored
-values (no factor, or a factor the kernel applies by the view rule), used by the gathers and
-conversions.
+through it.
 
 ## Evaluation: eager results, lazy where it pays
 

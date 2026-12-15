@@ -193,7 +193,7 @@ a flag.
 | Need | Tool | Where |
 |---|---|---|
 | Read any operand's values in a compute type (every class, view, window, bits) | `values::Reader<C>` | `src/math/Values.hpp` |
-| Logical rows / the diagonal of any matrix into int64, double or complex128 | `read_rows`, `read_diagonal` | `math/ViewRead.hpp` |
+| Logical rows / the diagonal of any matrix into a buffer of any compute type | `read_rows`, `read_diagonal` | `math/ViewRead.hpp` |
 | The value of one element through its view | `view_value(raw, factor, conj)` | `math/ViewValue.hpp` |
 | An operand as plain dense of a dtype; the same with the view folded in | `convert(a, dtype)`, `write_out(a)` | `math/ScalarOps.hpp` |
 | Dtype conversion keeping the class | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
