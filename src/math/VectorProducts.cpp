@@ -163,42 +163,40 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
         }
         if (std::isfinite(uk.real()) && dynamic_cast<const UnitVector*>(&o) == nullptr) {
             std::vector<double> y(o.size());
-            if (read_rows(*as_row_matrix(o), 0, 1, y.data())) {
-                const uint64_t k = u->get_active_index();
-                bool finite = true;
-                for (uint64_t i = 0; i < y.size(); ++i) finite &= i == k || std::isfinite(y[i]);
-                debug_trace::set_last("cpu.dot.unit");
-                return finite ? 0.0 + uk.real() * y[k] : std::numeric_limits<double>::quiet_NaN();
-            }
+            read_rows(*as_row_matrix(o), 0, 1, y.data());
+            const uint64_t k = u->get_active_index();
+            bool finite = true;
+            for (uint64_t i = 0; i < y.size(); ++i) finite &= i == k || std::isfinite(y[i]);
+            debug_trace::set_last("cpu.dot.unit");
+            return finite ? 0.0 + uk.real() * y[k] : std::numeric_limits<double>::quiet_NaN();
         }
     }
     // Every other dtype and view: the typed row reader over the 1 x n bridge, summed in fixed
     // blocks in parallel, added in block order (one thread summed 2^20 products: a scaled
     // float64 dot 8.1 ms, NumPy 0.17).
     std::vector<double> x(a.size()), y(b.size());
-    if (read_rows(*as_row_matrix(a), 0, 1, x.data()) && read_rows(*as_row_matrix(b), 0, 1, y.data())) {
-        debug_trace::set_last("cpu.dot.typed");
-        constexpr uint64_t kBlock = uint64_t{1} << 14;
-        const uint64_t n = x.size(), blocks = (n + kBlock - 1) / kBlock;
-        std::vector<double> part(std::max<uint64_t>(blocks, 1), 0.0);
-        ParallelFor(0, blocks, [&](size_t blk) {
-            const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
-            const double* __restrict xp = x.data();
-            const double* __restrict yp = y.data();
-            double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
-            uint64_t i = i0;
-            for (; i + 4 <= i1; i += 4) {
-                s0 += xp[i] * yp[i]; s1 += xp[i + 1] * yp[i + 1];
-                s2 += xp[i + 2] * yp[i + 2]; s3 += xp[i + 3] * yp[i + 3];
-            }
-            for (; i < i1; ++i) s0 += xp[i] * yp[i];
-            part[blk] = (s0 + s1) + (s2 + s3);
-        });
-        double acc = 0.0;
-        for (const double p : part) acc += p;
-        return acc;
-    }
-    throw std::logic_error("dot: the typed reader could not read a real vector");
+    read_rows(*as_row_matrix(a), 0, 1, x.data());
+    read_rows(*as_row_matrix(b), 0, 1, y.data());
+    debug_trace::set_last("cpu.dot.typed");
+    constexpr uint64_t kBlock = uint64_t{1} << 14;
+    const uint64_t n = x.size(), blocks = (n + kBlock - 1) / kBlock;
+    std::vector<double> part(std::max<uint64_t>(blocks, 1), 0.0);
+    ParallelFor(0, blocks, [&](size_t blk) {
+        const uint64_t i0 = blk * kBlock, i1 = std::min(n, i0 + kBlock);
+        const double* __restrict xp = x.data();
+        const double* __restrict yp = y.data();
+        double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+        uint64_t i = i0;
+        for (; i + 4 <= i1; i += 4) {
+            s0 += xp[i] * yp[i]; s1 += xp[i + 1] * yp[i + 1];
+            s2 += xp[i + 2] * yp[i + 2]; s3 += xp[i + 3] * yp[i + 3];
+        }
+        for (; i < i1; ++i) s0 += xp[i] * yp[i];
+        part[blk] = (s0 + s1) + (s2 + s3);
+    });
+    double acc = 0.0;
+    for (const double p : part) acc += p;
+    return acc;
 }
 
 // Integer dot (the 1-D case of matmul, same dtype rule): the exact sum of products, blocks in
@@ -257,7 +255,8 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
     }
     if (!done) {
         std::vector<int64_t> x(n), y(n);
-        if (!read_rows(*as_row_matrix(a), 0, 1, x.data()) || !read_rows(*as_row_matrix(b), 0, 1, y.data())) return nullptr;
+        read_rows(*as_row_matrix(a), 0, 1, x.data());
+        read_rows(*as_row_matrix(b), 0, 1, y.data());
         auto rd = [](const std::vector<int64_t>& v, bool u) {
             return [&v, u](uint64_t i) { return u ? int128{static_cast<uint64_t>(v[i])} : int128{v[i]}; };
         };

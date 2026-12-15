@@ -55,13 +55,7 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
 
     const uint64_t n = rows;
     std::vector<double> mat(n * n);
-    // The typed row reader (no per-element virtual call); the accessor only where it can't read.
-    if (pycauset::read_rows(m, 0, n, mat.data())) return mat;
-    ParallelFor(0, n, [&](size_t i) {
-        for (size_t j = 0; j < n; ++j) {
-            mat[i * n + j] = m.get_element_as_double(static_cast<uint64_t>(i), static_cast<uint64_t>(j));
-        }
-    });
+    pycauset::read_rows(m, 0, n, mat.data());
     return mat;
 }
 
@@ -149,9 +143,7 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
     std::vector<double> row(n);
     uint64_t col = n;
     for (uint64_t i = 0; i < n && col == n; ++i) {
-        if (!read_rows(a, i, i + 1, row.data())) {
-            for (uint64_t j = 0; j < n; ++j) row[j] = a.get_element_as_double(i, j);
-        }
+        read_rows(a, i, i + 1, row.data());
         for (uint64_t j = 0; j < n; ++j) {
             if (row[j] != 0.0) {
                 col = j;
@@ -314,12 +306,13 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
             if (finite && st == Structure::TRIANGULAR && !is_integer_or_bit(a.get_data_type())) {
                 std::vector<double> row(static_cast<size_t>(n));
                 for (int64_t i = 0; i < n && finite; ++i) {
-                    finite = read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data()) &&
-                             std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
+                    read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data());
+                    finite = std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
                 }
             }
             std::vector<std::complex<double>> d(static_cast<size_t>(n));
-            if (finite && read_diagonal(a, d.data()) &&
+            if (finite) read_diagonal(a, d.data());
+            if (finite &&
                 std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
                     return std::isfinite(z.real()) && std::isfinite(z.imag());
                 })) {

@@ -248,7 +248,8 @@ static std::vector<std::complex<double>> lapack_diagonal(const MatrixBase& a, bo
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     single = dt == DataType::FLOAT32 || dt == DataType::COMPLEX_FLOAT32;
     std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-    if (d.empty() || !read_diagonal(a, d.data())) return {};
+    if (d.empty()) return {};
+    read_diagonal(a, d.data());
     for (auto& z : d) {
         if (single) z = std::complex<double>(std::complex<float>(z));
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return {};
@@ -532,16 +533,15 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         return out;
     }
     if (st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(a).has_diagonal()) return singular();
-    if (st == Structure::DIAGONAL) {
+    if (st == Structure::DIAGONAL && !a.is_subview()) {  // (a window of a diagonal need not be diagonal)
         std::vector<std::complex<double>> d(n);
-        if (read_diagonal(a, d.data())) {  // typed (windows of a diagonal read the general path)
-            auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
-            for (uint64_t i = 0; i < n; ++i) {
-                if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
-                set_complex(*out, i, i, scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]));
-            }
-            return out;
+        read_diagonal(a, d.data());
+        auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
+        for (uint64_t i = 0; i < n; ++i) {
+            if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
+            set_complex(*out, i, i, scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]));
         }
+        return out;
     }
 
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
@@ -661,8 +661,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         char* base = reinterpret_cast<char*>(b->data());
         std::vector<std::complex<double>> row(n);
         for (uint64_t i = 0; i < n; ++i) {
-            if (!read_rows(a, i, i + 1, row.data()))
-                for (uint64_t j = i; j < n; ++j) row[j] = a.get_element_as_complex(i, j);
+            read_rows(a, i, i + 1, row.data());
             double* dst = reinterpret_cast<double*>(base + b->get_row_offset(i));  // dst[j - i] is (i, j)
             dst[0] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
@@ -685,8 +684,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
 static std::unique_ptr<VectorBase> times_i(const VectorBase& w, const std::string& result_file) {
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
-    if (k && !read_rows(*as_row_matrix(w), 0, 1, x.data()))
-        for (uint64_t i = 0; i < k; ++i) x[i] = w.get_element_as_complex(i);
+    if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
     auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
     auto& d = dynamic_cast<DenseVector<std::complex<double>>&>(*out);
     for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
@@ -740,8 +738,7 @@ static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::com
     std::vector<std::complex<double>> row(m);
     bool real = true, imag = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
-        if (!read_rows(a, i, i + 1, row.data()))
-            for (uint64_t j = 0; j < m; ++j) row[j] = a.get_element_as_complex(i, j);
+        read_rows(a, i, i + 1, row.data());
         double* r = d.data() + i * m;
         for (uint64_t j = 0; j < m; ++j) {
             const std::complex<double> z = row[j];
@@ -912,19 +909,6 @@ static std::vector<double> singular_values(const MatrixBase& a) {
     return out;
 }
 
-// Rows [i0, i1) of a's logical values into buf (cols wide): the row reader, else the element
-// accessor (windows of structured classes, lazy closures).
-template <typename V>
-static void read_logical_rows(const MatrixBase& a, bool readable, uint64_t i0, uint64_t i1, V* buf) {
-    if (readable && read_rows(a, i0, i1, buf)) return;
-    const uint64_t n = a.cols();
-    for (uint64_t i = i0; i < i1; ++i)
-        for (uint64_t j = 0; j < n; ++j) {
-            if constexpr (std::is_same_v<V, double>) buf[(i - i0) * n + j] = a.get_element_as_double(i, j);
-            else buf[(i - i0) * n + j] = a.get_element_as_complex(i, j);
-        }
-}
-
 // The sums of |a_ij| along each row (cols false: the inf norms) or each column (the 1 norms),
 // in double precision, every sum taken in index order (row sums over j, column sums over i):
 // the values of the serial loop over a dense float64 / complex128 copy it replaces (n = 4097:
@@ -933,7 +917,6 @@ static void read_logical_rows(const MatrixBase& a, bool readable, uint64_t i0, u
 template <typename V>
 static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
     const uint64_t m = a.rows(), n = a.cols();
-    const bool readable = rows_readable(a);
     std::vector<double> sums(cols ? n : m, 0.0);
     // 2^19 values a block (8 MB complex): the rows of a block, read on the pool in tiles.
     const uint64_t block = std::clamp<uint64_t>((uint64_t{1} << 19) / n, 1, m);
@@ -947,7 +930,7 @@ static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
         ParallelFor(0, tiles, [&](size_t t) {
             const uint64_t i0 = b0 + t * tile_rows, i1 = std::min(b1, i0 + tile_rows);
             V* rows = buf.get() + (i0 - b0) * n;
-            read_logical_rows(a, readable, i0, i1, rows);
+            read_rows(a, i0, i1, rows);
             if (cols) return;
             for (uint64_t i = i0; i < i1; ++i) {
                 const V* row = rows + (i - i0) * n;
@@ -978,8 +961,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
         (ord == "fro" || ord == "nuc" || ord == "2" || ord == "-2")) {
         std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-        if (!read_diagonal(a, d.data()))
-            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        read_diagonal(a, d.data());
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
@@ -1032,8 +1014,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
         sums.assign(cols ? n : m, 0.0);
         std::vector<std::complex<double>> d(std::min(m, n));
-        if (!read_diagonal(a, d.data()))
-            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        read_diagonal(a, d.data());
         for (uint64_t i = 0; i < d.size(); ++i)
             sums[i] = is_complex_dtype(a.get_data_type()) ? std::abs(d[i]) : std::abs(d[i].real());
         debug_trace::set_last("norm.diagonal");
@@ -1188,7 +1169,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             const uint64_t rows = in.rows(), cols = in.cols();
             std::vector<std::complex<double>> buf(cols);
             for (uint64_t i = 0; i < rows; ++i) {
-                if (!read_rows(in, i, i + 1, buf.data())) return false;
+                read_rows(in, i, i + 1, buf.data());
                 for (const auto& z : buf)
                     if (!finite(z)) return false;
             }
@@ -1201,7 +1182,8 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             all_finite()) {
             const uint64_t n = in.rows();
             std::vector<std::complex<double>> d(n);
-            if (n == 0 || (read_diagonal(in, d.data()) && diagonal_finite(d))) {
+            read_diagonal(in, d.data());
+            if (diagonal_finite(d)) {
                 const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
                 auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
                 if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) {

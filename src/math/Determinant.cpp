@@ -35,9 +35,10 @@ static LuPivots pivots_of(const MatrixBase& a) {
         out.pivots.assign(n, std::complex<double>(0.0, 0.0));
         return out;
     }
-    if (st == Structure::DIAGONAL || st == Structure::TRIANGULAR) {
+    if ((st == Structure::DIAGONAL || st == Structure::TRIANGULAR) && !a.is_subview()) {  // (a window need not be)
         out.pivots.resize(n);
-        if (read_diagonal(a, out.pivots.data())) return out;
+        read_diagonal(a, out.pivots.data());
+        return out;
     }
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     const bool ready = st == Structure::DENSE && a.get_data_type() == dt && is_plain(a);

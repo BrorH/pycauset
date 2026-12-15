@@ -232,19 +232,18 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         // took 8 us at n = 1024 (NumPy 2.2). uint64 values do not fit its int64.
         if ((int_like && dt != DataType::UINT64) || dt == DataType::BIT) {  // bits: 0 / 1
             std::vector<int64_t> d(n);
-            if (read_diagonal(m, d.data())) {
-                const bool narrow = dt != DataType::INT64 && n < (uint64_t{1} << 31);  // no int64 overflow
-                if (narrow) {
-                    int64_t acc = 0;
-                    for (const int64_t x : d) acc += x;
-                    out.i = acc;
-                } else {
-                    int128 acc = 0;  // n values below 2^63 in magnitude: no int128 overflow
-                    for (const int64_t x : d) acc += x;
-                    out.i = acc;
-                }
-                return out;
+            read_diagonal(m, d.data());
+            const bool narrow = dt != DataType::INT64 && n < (uint64_t{1} << 31);  // no int64 overflow
+            if (narrow) {
+                int64_t acc = 0;
+                for (const int64_t x : d) acc += x;
+                out.i = acc;
+            } else {
+                int128 acc = 0;  // n values below 2^63 in magnitude: no int128 overflow
+                for (const int64_t x : d) acc += x;
+                out.i = acc;
             }
+            return out;
         }
         out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
             using T = std::decay_t<decltype(typed.get(0, 0))>;
@@ -261,30 +260,25 @@ static ReductionValue trace_eager(const MatrixBase& m) {
         });
         return out;
     }
-    // Real or complex: the typed diagonal reader (the virtual accessor only where it cannot read).
-    auto diag_sum = [&](auto zero, auto virt) {
+    // Real or complex: the typed diagonal reader.
+    auto diag_sum = [&](auto zero) {
         using W = decltype(zero);
         std::vector<W> d(n);
-        W acc = zero;
-        if (read_diagonal(m, d.data())) {
-            // Four accumulators (one serialised on the add's latency: ~1.5 us of a 1024 trace).
-            W a1 = zero, a2 = zero, a3 = zero;
-            uint64_t i = 0;
-            for (; i + 4 <= n; i += 4) { acc += d[i]; a1 += d[i + 1]; a2 += d[i + 2]; a3 += d[i + 3]; }
-            for (; i < n; ++i) acc += d[i];
-            acc = (acc + a1) + (a2 + a3);
-        } else {
-            for (uint64_t i = 0; i < n; ++i) acc += virt(i);
-        }
-        return acc;
+        read_diagonal(m, d.data());
+        // Four accumulators (one serialised on the add's latency: ~1.5 us of a 1024 trace).
+        W acc = zero, a1 = zero, a2 = zero, a3 = zero;
+        uint64_t i = 0;
+        for (; i + 4 <= n; i += 4) { acc += d[i]; a1 += d[i + 1]; a2 += d[i + 2]; a3 += d[i + 3]; }
+        for (; i < n; ++i) acc += d[i];
+        return (acc + a1) + (a2 + a3);
     };
     if (is_complex_dtype(dt) || f.imag() != 0.0) {
         out.kind = ReductionValue::Kind::Complex;
-        out.c = diag_sum(std::complex<double>(0.0, 0.0), [&](uint64_t i) { return m.get_element_as_complex(i, i); });
+        out.c = diag_sum(std::complex<double>(0.0, 0.0));
         return out;
     }
     out.kind = ReductionValue::Kind::Real;
-    out.r = diag_sum(0.0, [&](uint64_t i) { return m.get_element_as_double(i, i); });
+    out.r = diag_sum(0.0);
     return out;
 }
 

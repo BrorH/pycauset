@@ -17,6 +17,7 @@ import numbers
 import operator
 import os
 import random
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -147,22 +148,146 @@ def _order_matrix(data, context: str):
 
 
 def _labels_array(labels, n: int, context: str):
-    """`labels` as the read-only int64 array a set keeps (n distinct integers), or None."""
+    """`labels` as the read-only array a set keeps (n distinct integers, int64, or n distinct
+    strings, the names a poset string gives), or None."""
     if labels is None:
         return None
     try:
         a = _np.array(labels)
     except Exception as e:  # noqa: BLE001 (any object: the message names it)
-        raise TypeError(f"{context}: labels must be a sequence of integers ({e})") from None
+        raise TypeError(f"{context}: labels must be a sequence of integers or strings ({e})") from None
     if a.ndim != 1 or len(a) != n:
-        raise ValueError(f"{context}: labels must be {n} integers, one per element, got shape {a.shape}")
-    if a.dtype == bool or not _np.issubdtype(a.dtype, _np.integer):
-        raise TypeError(f"{context}: labels must be integers, not {a.dtype}")
-    a = a.astype(_np.int64)
+        raise ValueError(f"{context}: labels must be {n} integers or strings, one per element, got shape {a.shape}")
+    if n and a.dtype.kind == "U":
+        a = a.astype(str)
+    elif a.dtype == bool or not _np.issubdtype(a.dtype, _np.integer):
+        raise TypeError(f"{context}: labels must be integers or strings, not {a.dtype}")
+    else:
+        a = a.astype(_np.int64)
     if len(_np.unique(a)) != n:
         raise ValueError(f"{context}: labels must be distinct")
     a.flags.writeable = False
     return a
+
+
+def _transitive_closure(C):
+    """Transitive closure of a strictly upper-triangular boolean matrix of direct relations.
+
+    Rows from the last up: row i's closure is its direct successors and their (already closed)
+    rows, O(n * relations) where Floyd-Warshall takes O(n^3).
+    """
+    C = _np.asarray(C, dtype=bool)
+    out = C.copy()
+    for i in range(C.shape[0] - 2, -1, -1):
+        succ = _np.flatnonzero(C[i])
+        if succ.size:
+            out[i] |= out[succ].any(axis=0)
+    return out
+
+
+_POSET_SYMBOLS = re.compile(r"(<=|>=|≤|≥|<|>|=)")
+
+
+def _poset_string(text: str):
+    """The order a poset string writes, as `(C, labels)`: `C` its causal matrix (closed and
+    naturally labelled), `labels[k]` the identifier of the element at index `k` (strings, or
+    the integers themselves when every identifier is one).
+
+    The rules (the maintainer's, documentation/guides/Causal Sets.md states them for users):
+    spaces are ignored; commas separate claims; a claim is `A x B` or a chain `A x B x C ...`
+    (each adjacent pair a relation), x one of `<`, `>`, `=`; identifiers are numbered by first
+    appearance, or are the indices themselves when all are integers (0, 1, ...: the numbers
+    not named are elements with no relations); `A = B` makes the one named first (the lower
+    number) the name of both. PyCauset uses the strict relation: `<=`, `>=`, `≤`, `≥` are read
+    as `<` and `>` (their reflexive part, `x <= x`, dropped) with a warning that says so. The
+    relations that follow are added (the transitive closure); a cycle, `a < a` included, is
+    not an order and raises."""
+    import pycauset as _pc
+
+    claims = "".join(text.split()).split(",")  # rule 1: spaces are invisible; rule 2: commas
+    chains = []  # per claim, its identifiers and the symbols between them
+    for k, claim in enumerate(claims):
+        parts = _POSET_SYMBOLS.split(claim)
+        names, symbols = parts[0::2], parts[1::2]
+        if len(names) < 2 or not all(names):
+            what = f"claim {k + 1}, {claim!r}" if claim else f"claim {k + 1} is empty"
+            raise ValueError(
+                f"poset string: {what}: a claim is A < B (or a chain A < B < C ...), with a name on each "
+                f"side of every <, > or =; write A = A to name an element with no relations")
+        chains.append((names, symbols))
+
+    order = list(dict.fromkeys(name for names, _ in chains for name in names))  # first appearance
+    integers = all(name.isdecimal() and name.isascii() for name in order)
+    key = {name: int(name) if integers else i for i, name in enumerate(order)}
+
+    # Rule 6: A = B names both by the one named first (the lower number), everywhere.
+    parent = {name: name for name in order}
+
+    def find(name):
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    for names, symbols in chains:
+        for a, x, b in zip(names, symbols, names[1:]):
+            if x == "=":
+                a, b = find(a), find(b)
+                if key[b] < key[a]:
+                    a, b = b, a
+                parent[b] = a
+
+    if integers:  # rule 5's exception: the integers are the indices
+        n = max(key.values()) + 1
+        index = {name: key[find(name)] for name in order}
+        labels = None
+    else:
+        kept = [name for name in order if find(name) == name]
+        position = {name: i for i, name in enumerate(kept)}
+        n = len(kept)
+        index = {name: position[find(name)] for name in order}
+        labels = _np.array(kept, dtype=str)
+    M = _np.zeros((n, n), dtype=bool)
+    loose = []  # the non-strict symbols written
+    for names, symbols in chains:
+        for a, x, b in zip(names, symbols, names[1:]):
+            if x == "=":
+                continue
+            strict = x in ("<", ">")
+            if not strict:
+                loose.append(x)
+            if x in (">", ">=", "≥"):
+                a, b = b, a
+            if index[a] == index[b]:
+                if strict:  # x < x: a cycle of one
+                    raise ValueError(f"poset string: {a} < {b} says an element precedes itself"
+                                     + (f" ({a} and {b} are one element by =)" if a != b else "")
+                                     + ", so it is not an order")
+                continue  # x <= x: the reflexive part, not stored
+            M[index[a], index[b]] = True
+    if loose:
+        from ._internal.warnings import PyCausetWarning, warn
+
+        used = ", ".join(dict.fromkeys(loose))
+        warn(f"poset string: PyCauset uses the strict relation (x < y) everywhere, so {used} "
+             f"{'was' if len(set(loose)) == 1 else 'were'} read as < or > (x <= x is not stored); "
+             f"write < and > to silence this", PyCausetWarning)
+
+    try:
+        C, perm = _pc.natural_labelling(M)
+    except ValueError as e:  # a cycle, in indices: name it in the user's identifiers
+        if labels is None:
+            raise ValueError(f"poset string: {e}".replace("natural_labelling: ", "")) from None
+        message = re.sub(r"\(([\d <]+)\)", lambda m: "(" + " < ".join(
+            labels[int(i)] for i in m.group(1).split(" < ")) + ")", str(e), count=1)
+        raise ValueError(f"poset string: {message}".replace("natural_labelling: ", "")) from None
+    perm = _np.asarray(perm)
+    closed = _transitive_closure(_pc.to_numpy(C))
+    if labels is not None:
+        labels = labels[perm]
+    elif not _np.array_equal(perm, _np.arange(n)):
+        labels = perm
+    return _pc.causal_matrix(closed), labels
 
 
 def _check_seed(seed):
@@ -211,6 +336,8 @@ class CausalSet:
         Two ways:
         1. Sprinkling: provide 'n' (or 'density') and optionally 'spacetime' and 'seed'.
         2. From an order: a causal matrix, as the first argument or as `matrix`.
+        3. From a poset string, as the first argument (`"a < b, b < c"`; the rules are in
+           `pycauset.causet`'s Notes).
 
         Natural ordering (core invariant): elements are labelled by time (ascending
         coordinate 0), so the causal matrix is strictly upper-triangular — ``i ≺ j``
@@ -233,8 +360,8 @@ class CausalSet:
             validate (bool): When True (default), a supplied `matrix` is validated as a
                 strict partial order (reflexive-free, antisymmetric, transitive); given with a
                 `spacetime` and `seed`, it must be their sprinkle instead (one O(n^2) compare).
-            labels (sequence of int, optional): with `matrix`, the elements' labels by index
-                (n distinct integers; `c.labels`), such as the labels `pc.natural_labelling`
+            labels (sequence of int or str, optional): with `matrix`, the elements' labels by
+                index (n distinct integers or strings; `c.labels`), such as the labels `pc.natural_labelling`
                 returns. Defaults to range(n).
         """
         # An embedding (coordinates) exists for a sprinkled causet, or for an order given with
@@ -255,6 +382,14 @@ class CausalSet:
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
+        if isinstance(n, str) and _POSET_SYMBOLS.search(n):  # pc.causet("a < b, b < c"): a poset string
+            if matrix is not None or labels is not None or density is not None:
+                raise ValueError("a poset string gives the order and its labels: pass it alone "
+                                 "(no matrix, labels or density)")
+            matrix, labels = _poset_string(n)
+            n = None
+            self._embedded = self._seed_kept = spacetime is not None and seed is not None
+            validate = False  # closed and naturally labelled by construction
         if (matrix is None and n is not None and not isinstance(n, (str, bytes))
                 and (isinstance(n, _native.MatrixBase) or hasattr(n, "__len__"))):
             matrix, n = n, None  # pc.causet(C): a causal matrix as the first argument
@@ -460,9 +595,10 @@ class CausalSet:
         """The elements' labels, by index: ``labels[k]`` is the label of the element at index
         ``k`` (indices follow time order: ``i < j`` whenever ``i`` precedes ``j``). ``range(n)``
         unless labels were given (`pc.causet(C, labels=...)`, as `pc.natural_labelling` returns
-        them), or a move through `coordinates()` passed an element past another in time (the set
-        is then re-sorted by time, and each element keeps its label): then a read-only int64
-        array."""
+        them), the set was written as a poset string (`pc.causet("a < b")`: its names), or a
+        move through `coordinates()` passed an element past another in time (the set is then
+        re-sorted by time, and each element keeps its label): then a read-only array, int64, or
+        str for names."""
         if self._labels is None:
             return range(self._n)
         out = self._labels.view()
@@ -648,7 +784,7 @@ class CausalSet:
         """
         idx = _np.array(sorted({self._element(e) for e in elements}), dtype=_np.int64)
         m = len(idx)
-        labels = _np.asarray(self.labels, dtype=_np.int64)[idx]
+        labels = _np.asarray(self._labels if self._labels is not None else _np.arange(self._n))[idx]
         if self._embedded:
             coords = _np.ascontiguousarray(self._coordinate_array()[idx]) if m else _np.zeros(
                 (0, self._spacetime.dimension()))
