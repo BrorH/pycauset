@@ -37,10 +37,10 @@ PyCauset is built for:
 - **Matrices larger than memory.** A matrix too large for RAM is kept in a file and read as it
   is needed, with the same code as for a small one. Causal sets of up to 10 million events are
   within reach: the only limits are how much storage and time you have.
-- **Only what the structure needs.** A causal matrix is stored as bits in one triangle: 62.5 GB
-  for a million events, where NumPy would need 8 TB of floats. A symmetric matrix keeps one
-  triangle, a diagonal matrix its diagonal, and results keep the structure where the
-  mathematics allows.
+- **Smart, optimized storage.** A causal matrix is just bits, so a single bit on disk represents
+  a causal relation, and since its lower triangle is trivial it is not stored at all: 62.5 GB for
+  a million events, where NumPy would need 8 TB of floats. A transpose, negation or scaled copy
+  (`C.T`, `-A`, `2 * A`) shares the original's storage instead of writing a new matrix.
 - **Only what you ask for.** A product is computed when it is used, its trace reads only the
   diagonal, and the largest eigenvalues come from products with vectors, never a dense copy.
 
