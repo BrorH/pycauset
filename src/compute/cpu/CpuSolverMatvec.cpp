@@ -292,7 +292,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const bool tr = m.is_transposed();
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
     R* y = out->data();
-    if constexpr (std::is_integral_v<R>) {
+    if constexpr (!rules::Rules<R>::is_float) {
         const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
             std::vector<int64_t> acc(ny);

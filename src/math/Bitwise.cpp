@@ -7,6 +7,7 @@
 //               result's (bitwise results commute with the modular narrowing); bool as a
 //               predicate whose bits come word by word. ~a is a ^ (all ones).
 #include "pycauset/math/Bitwise.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 #include <memory>
 #include <optional>
@@ -67,8 +68,8 @@ std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
     auto ones = ObjectFactory::create_matrix(1, 1, d, Structure::DENSE, std::string());
     visit_dtype(d, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, bool>) static_cast<DenseMatrix<bool>&>(*ones).set(0, 0, true);
-        else if constexpr (std::is_integral_v<T>) static_cast<DenseMatrix<T>&>(*ones).data()[0] = static_cast<T>(~T(0));
+        if constexpr (rules::Rules<T>::is_bool) static_cast<DenseMatrix<bool>&>(*ones).set(0, 0, true);
+        else if constexpr (!rules::Rules<T>::is_float) static_cast<DenseMatrix<T>&>(*ones).data()[0] = static_cast<T>(~T(0));
     });
     return bitwise(a, *ones, BitwiseOp::Xor);
 }

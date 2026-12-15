@@ -1,5 +1,6 @@
 // CpuSolver: matmul kernels and gemm.
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -338,7 +339,7 @@ namespace {
         // --- Integer path: exact 128-bit accumulator + overflow check into T ---
         // Policy: never silently wrap, never silently widen output storage. A product of two
         // 64-bit values always fits in 128 bits; the sum is checked; the result must fit T.
-        if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_int) {
             size_t block_size = 64;
             const int128 lo = static_cast<int128>((std::numeric_limits<T>::min)());
             const int128 hi = static_cast<int128>((std::numeric_limits<T>::max)());
@@ -518,7 +519,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         for (uint64_t q = 0; q < len; ++q) {
             const R v = d[q];
             uint64_t u;
-            if constexpr (std::is_signed_v<R>) u = v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
+            if constexpr (rules::Rules<R>::kind == rules::Kind::Signed) u = v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
             else u = static_cast<uint64_t>(v);
             mx = std::max(mx, u);
         }
@@ -636,7 +637,7 @@ bool dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
     auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
     auto* C = dynamic_cast<DenseMatrix<T>*>(&result);
     if (!A || !B || !C) return false;
-    if constexpr (std::is_integral_v<T>) {
+    if constexpr (!rules::Rules<T>::is_float) {
         if (try_int_matmul_via_dgemm<T>(a, b, result)) {
             debug_trace::set_last("cpu.matmul.int_via_dgemm");
             return true;
@@ -786,7 +787,7 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
             const T* a_row = reinterpret_cast<const T*>(a_base + A->get_row_offset(i));
             for (uint64_t k = k0; k < n; ++k) {
                 const Acc va = static_cast<Acc>(a_row[k - k0]);
-                if constexpr (std::is_integral_v<T>) {
+                if constexpr (!rules::Rules<T>::is_float) {
                     if (va == 0) continue;  // exact: integer zeros contribute nothing
                 }
                 const uint64_t j0 = b_diag ? k : k + 1;
@@ -802,12 +803,12 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
             const uint64_t c0 = c_diag ? i : i + 1;
             T* c_row = reinterpret_cast<T*>(c_base + C->get_row_offset(i));
             for (uint64_t j = c0; j < n; ++j) {
-                if constexpr (std::is_integral_v<T>) check_fits<T>(static_cast<int128>(acc[j - k0]));
+                if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc[j - k0]));
                 c_row[j - c0] = static_cast<T>(acc[j - k0]);
             }
         });
     };
-    if constexpr (std::is_integral_v<T>) {
+    if constexpr (!rules::Rules<T>::is_float) {
         auto max_abs = [n](const TriangularMatrix<T>& M) {
             uint64_t mx = 0;
             const char* base = reinterpret_cast<const char*>(M.data());
@@ -817,7 +818,7 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                 for (uint64_t j = 0; j + c0 < n; ++j) {
                     const T e = row[j];
                     uint64_t m;
-                    if constexpr (std::is_signed_v<T>) m = e < 0 ? uint64_t(0) - static_cast<uint64_t>(e) : static_cast<uint64_t>(e);
+                    if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) m = e < 0 ? uint64_t(0) - static_cast<uint64_t>(e) : static_cast<uint64_t>(e);
                     else m = static_cast<uint64_t>(e);
                     mx = std::max(mx, m);
                 }
@@ -872,7 +873,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
         auto add_row = [&](uint64_t kk) {
             for (uint64_t j = 0; j < n; ++j) {
                 const Acc v = static_cast<Acc>(b_rows ? b_data[kk * ldb + j] : b_data[j * ldb + kk]);
-                if constexpr (std::is_integral_v<T>) acc[j] = checked_add_i128(acc[j], v);
+                if constexpr (!rules::Rules<T>::is_float) acc[j] = checked_add_i128(acc[j], v);
                 else acc[j] += v;
             }
         };
@@ -888,7 +889,7 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
             for (uint64_t kk = 0; kk < k; ++kk) if (A->get(i, kk)) add_row(kk);
         }
         for (uint64_t j = 0; j < n; ++j) {
-            if constexpr (std::is_integral_v<T>) check_fits<T>(acc[j]);
+            if constexpr (!rules::Rules<T>::is_float) check_fits<T>(acc[j]);
             c_data[i * ldc + j] = static_cast<T>(acc[j]);
         }
     });

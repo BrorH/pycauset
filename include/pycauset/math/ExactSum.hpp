@@ -20,6 +20,7 @@
 // Values are finite: the products' entries hand the kernels finite values and add the non-finite
 // terms by NumPy's rule themselves (LinearAlgebra.cpp, the non-finite rule).
 #include <bit>
+#include "pycauset/math/DtypeRules.hpp"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -79,7 +80,7 @@ inline uint64_t bits_of(uint64_t m, int s, int a, int n) {
 template <typename T>
 Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms, int max_parts = kMaxParts) {
     if (max_parts < 1 || max_parts > kMaxParts) throw std::invalid_argument("exact sums: max_parts out of range");
-    if constexpr (std::is_integral_v<T>) max_parts = kMaxParts;
+    if constexpr (!rules::Rules<T>::is_float) max_parts = kMaxParts;
     Grid g;
     g.bits = digit_bits(max_terms);
     int hi = std::numeric_limits<int>::min(), lo = std::numeric_limits<int>::max();
@@ -101,7 +102,7 @@ Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms, int ma
         return g;
     }
     const int need = hi - lo;
-    if constexpr (std::is_integral_v<T>) {
+    if constexpr (!rules::Rules<T>::is_float) {
         if (need > kMaxParts * g.bits) throw std::invalid_argument("exact sums: integer values too wide for the grid");
     }
     g.parts = std::min(max_parts, (need + g.bits - 1) / g.bits);

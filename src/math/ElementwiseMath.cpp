@@ -139,12 +139,12 @@ inline C complex_fn(C z) {
 template <MathFn F, typename T>
 inline T int_fn(T x) {
     if constexpr (F == MathFn::Sign) {
-        if constexpr (std::is_unsigned_v<T>) return x > 0 ? T(1) : T(0);
+        if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) return x > 0 ? T(1) : T(0);
         else return static_cast<T>((x > 0) - (x < 0));
     } else if constexpr (F == MathFn::Abs) {
         // uint64 holds |int64| (the int64 values cast modulo 2^64: a "negative" one is 0 - it).
         if constexpr (std::is_same_v<T, uint64_t>) return x >= (uint64_t{1} << 63) ? uint64_t{0} - x : x;
-        else if constexpr (std::is_unsigned_v<T>) return x;
+        else if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) return x;
         else return x < 0 ? static_cast<T>(-x) : x;
     } else static_assert(F == MathFn::Sign, "not an integer map");
 }
@@ -186,7 +186,7 @@ struct Math {
     template <typename C>
     C operator()(C x) const {
         if constexpr (values::is_complex_v<C>) return complex_fn<F>(x);
-        else if constexpr (std::is_floating_point_v<C>) return real_fn<F>(x);
+        else if constexpr (rules::Rules<C>::is_real) return real_fn<F>(x);
         else return int_fn<F>(x);
     }
 };
@@ -285,7 +285,7 @@ inline uint64_t ipow_u64(uint64_t b, uint64_t k) {
 }
 template <typename T>
 inline uint64_t bits64(T x) {
-    if constexpr (std::is_signed_v<T>) return static_cast<uint64_t>(static_cast<int64_t>(x));
+    if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) return static_cast<uint64_t>(static_cast<int64_t>(x));
     else return static_cast<uint64_t>(x);
 }
 
