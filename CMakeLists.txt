@@ -248,6 +248,7 @@ set(PYCAUSET_SOURCES
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp
+    src/math/ZipCompare.cpp
     src/math/Conversions.cpp
     src/math/Gather.cpp
     src/math/Normaliser.cpp
@@ -257,9 +258,6 @@ set(PYCAUSET_SOURCES
     src/math/ViewReadComplex128.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
-    src/math/ComparePair.cpp
-    src/math/CompareScalar.cpp
-    src/math/CompareScalarInt.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ValueBounds.cpp

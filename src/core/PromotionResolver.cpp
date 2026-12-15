@@ -356,4 +356,30 @@ DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
     return compute_dtype(result);
 }
 
+DataType resolve_compare(DataType a, DataType b) {
+    using D = DataType;
+    auto in_single = [](D d) {  // every value exactly a float32 (complex64)
+        return d == D::BIT || d == D::INT8 || d == D::INT16 || d == D::UINT8 || d == D::UINT16 || d == D::FLOAT16 ||
+               d == D::FLOAT32 || d == D::COMPLEX_FLOAT16 || d == D::COMPLEX_FLOAT32;
+    };
+    if (is_complex_dtype(a) || is_complex_dtype(b))
+        return in_single(a) && in_single(b) ? D::COMPLEX_FLOAT32 : D::COMPLEX_FLOAT64;
+    if (is_real_float_dtype(a) || is_real_float_dtype(b)) return in_single(a) && in_single(b) ? D::FLOAT32 : D::FLOAT64;
+    auto unsigned_like = [](D d) { return d == D::BIT || d == D::UINT8 || d == D::UINT16 || d == D::UINT32 || d == D::UINT64; };
+    if (a == D::UINT64 || b == D::UINT64) return unsigned_like(a) && unsigned_like(b) ? D::UINT64 : D::UNKNOWN;
+    auto bits = [](D d) {  // the signed width holding d
+        switch (d) {
+            case D::BIT:
+            case D::INT8: return 8;
+            case D::UINT8:
+            case D::INT16: return 16;
+            case D::UINT16:
+            case D::INT32: return 32;
+            default: return 64;
+        }
+    };
+    const int w = std::max(bits(a), bits(b));
+    return w == 8 ? D::INT8 : w == 16 ? D::INT16 : w == 32 ? D::INT32 : D::INT64;
+}
+
 } // namespace pycauset::promotion

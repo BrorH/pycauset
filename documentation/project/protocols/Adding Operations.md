@@ -82,8 +82,9 @@ The normaliser (`include/pycauset/math/Normaliser.hpp`, design in
   because the readers apply transposition, factors and conjugation themselves. Pass
   `keep_bit_views` when a kernel reads the bits directly (two closures).
 - A dtype step where the operation compares or combines in a common dtype: convert only the
-  operand whose every value the other dtype holds (`widens_exactly` in `CompareKernels.hpp`), keeping
-  its structure; never widen both to 64 bits.
+  operand whose every value the other dtype holds, keeping its structure; never widen both to
+  64 bits. (The zip family needs no step: it reads each operand in the compute dtype a tile at
+  a time; `resolve_compare` in PromotionResolver picks the narrowest exact one.)
 
 A kernel then states its contract and declines (returns false / falls through) outside it.
 The last kernel of a family is the bulk row kernel, which takes every normalised operand, so

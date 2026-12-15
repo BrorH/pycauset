@@ -36,16 +36,21 @@ namespace pycauset::map {
 // Row i's stored values in a result the family created (its class is known: no cast is a guess).
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
-    switch (m.get_structure()) {
-        case Structure::DENSE: return static_cast<DenseMatrix<Out>&>(m).data() + i * m.cols();
-        case Structure::DIAGONAL: return static_cast<DiagonalMatrix<Out>&>(m).data() + i;
-        case Structure::TRIANGULAR: {
-            auto& t = static_cast<TriangularMatrix<Out>&>(m);
-            return reinterpret_cast<Out*>(static_cast<char*>(t.require_mapper()->get_data()) + t.get_row_offset(i));
-        }
-        default: {
-            auto& s = static_cast<SymmetricMatrix<Out>&>(m);
-            return reinterpret_cast<Out*>(static_cast<char*>(s.require_mapper()->get_data()) + s.get_row_offset(i));
+    if constexpr (std::is_same_v<Out, bool>) {  // bit storage but for a diagonal's bytes
+        if (m.get_structure() != Structure::DIAGONAL) throw std::logic_error("out_row: a bool result is bits");
+        return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
+    } else {
+        switch (m.get_structure()) {
+            case Structure::DENSE: return static_cast<DenseMatrix<Out>&>(m).data() + i * m.cols();
+            case Structure::DIAGONAL: return static_cast<DiagonalMatrix<Out>&>(m).data() + i;
+            case Structure::TRIANGULAR: {
+                auto& t = static_cast<TriangularMatrix<Out>&>(m);
+                return reinterpret_cast<Out*>(static_cast<char*>(t.require_mapper()->get_data()) + t.get_row_offset(i));
+            }
+            default: {
+                auto& s = static_cast<SymmetricMatrix<Out>&>(m);
+                return reinterpret_cast<Out*>(static_cast<char*>(s.require_mapper()->get_data()) + s.get_row_offset(i));
+            }
         }
     }
 }

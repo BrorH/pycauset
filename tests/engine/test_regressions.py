@@ -3861,7 +3861,7 @@ def test_same_dtype_comparisons_run_in_their_own_type(dt):
     import operator
     for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
         np.testing.assert_array_equal(to_np(op(A, B)), op(a, b), err_msg=op.__name__)
-        assert pc._debug_last_kernel_trace() == ("cpu.compare.bits" if dt is np.bool_ else "cpu.compare.same")
+        assert pc._debug_last_kernel_trace().startswith("zip.")
         row = b[:1]
         np.testing.assert_array_equal(to_np(op(A, pc.matrix(row))), op(a, row), err_msg=op.__name__)
 
@@ -7630,14 +7630,7 @@ def test_every_comparison_operator_through_every_row_kernel():
             check(C, k, f"causal {n} k={k}")
             check((C + C.T) * 2.5, k, f"closure {n} k={k}")
             check(C - C.T, k, f"antisymmetric closure {n} k={k}")
-    wanted = {
-        "cpu.compare", "cpu.compare.same", "cpu.compare.tiles", "cpu.compare.views", "cpu.compare.wide_tiles",
-        "cpu.compare.scalar", "cpu.compare.scalar_symmetric", "cpu.compare.scalar_triangle",
-        "cpu.compare.scalar_diagonal", "cpu.compare.symmetric_pair", "cpu.compare.diagonal_pair",
-        "cpu.compare.bits", "cpu.compare.triangular_bits", "cpu.compare.closure_pair", "cpu.compare.closure_scalar",
-    }
-    if not native._get_lazy():  # a closure is computed when it is made: its kernels are not reached
-        wanted -= {"cpu.compare.closure_pair", "cpu.compare.closure_scalar"}
+    wanted = {"zip.eq", "zip.ne", "zip.lt", "zip.le", "zip.gt", "zip.ge"}
     assert wanted <= seen, sorted(wanted - seen)
 
 
@@ -14782,7 +14775,7 @@ def test_a_diagonal_compared_with_a_scalar_into_a_dense_result_reads_n_values():
     for D in (pc.diag(pc.vector(d)), pc.diag(pc.vector(d.real)), 2 * pc.identity(n)):
         dv = np.diag(np.asarray(D))
         for r, want in ((D != 1, dv != 1), (D < 2, dv < 2), (D >= 0, dv >= 0)):
-            assert pc._debug_last_kernel_trace() == "cpu.compare.scalar_diagonal_dense"
+            assert pc._debug_last_kernel_trace().startswith("zip.")
             got = np.asarray(r)
             assert got.dtype == bool and got[0, 1] and got[n - 1, 0]
             np.testing.assert_array_equal(np.diag(got), want)

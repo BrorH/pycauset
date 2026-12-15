@@ -499,6 +499,34 @@ static std::unique_ptr<MatrixBase> convert_body(const MatrixBase& a, DataType dt
             });
             return out;
         }
+        // A transposed plain bit triangle (C.T, a closure's lower half): 64 x 64 bit blocks of the
+        // stored rows transposed into place (element by element it was most of X < Y of two
+        // closures).
+        if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&a);
+            t && a.is_transposed() && !a.is_subview() && a.get_scalar() == std::complex<double>(1.0, 0.0)) {
+            const auto* src = reinterpret_cast<const uint8_t*>(t->data());
+            debug_trace::set_last("convert.bit_triangle_t");
+            const uint64_t n = rows;
+            ParallelFor(0, (n + 63) / 64, [&](size_t bi) {  // the output's rows [64 bi, 64 bi + 64)
+                uint64_t blk[64];
+                for (uint64_t bj = 0; bj <= bi; ++bj) {
+                    // blk[r] bit c: stored (64 bj + r, 64 bi + c), i.e. output (64 bi + c, 64 bj + r).
+                    for (uint64_t r = 0; r < 64; ++r) {
+                        const uint64_t sr = 64 * bj + r;
+                        blk[r] = 0;
+                        if (sr >= n) continue;
+                        const uint64_t nb = t->row_bits(sr), fc = t->first_col(sr);
+                        if (!nb || 64 * bi + 63 < fc) continue;
+                        const auto* w = reinterpret_cast<const uint64_t*>(src + t->get_row_offset(sr));
+                        const uint64_t nw = (nb + 63) / 64;
+                        blk[r] = 64 * bi >= fc ? bits64_at(w, nw, 64 * bi - fc) : bits64_at(w, nw, 0) << (fc - 64 * bi);
+                    }
+                    transpose_bits64(blk);
+                    for (uint64_t c = 0; c < 64 && 64 * bi + c < n; ++c) words[(64 * bi + c) * stride + bj] = blk[c];
+                }
+            });
+            return out;
+        }
         // A bool symmetric matrix (C | C.T): its stored upper rows packed into bits, then the lower
         // triangle filled with the upper's transpose, 64 x 64 bit blocks. (Through int64 rows: 3 ms
         // at n = 1024, so S == S ran at 0.01x NumPy.)

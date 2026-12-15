@@ -368,6 +368,9 @@ private:
                 zero_ = structural_of<C, In>(s_, conj_);
             }
         }
+        if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {  // its diagonal: the factor
+            if (!a_.is_subview()) has_diag_const_ = true, diag_const_ = logical_of<C>(In(1), s_, conj_);
+        }
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
             // An antisymmetric diagonal is +0 whatever is stored or the view: a kernel takes it as
             // a constant and reads the stored rows past it without a copy.
