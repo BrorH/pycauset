@@ -99,7 +99,6 @@
     #viewclip { min-height: 0; overflow: hidden; }
     main.nofx, main.nofx #build, main.nofx #results, main.nofx #viewbox { transition: none !important; }
   }
-  @media (prefers-reduced-motion: reduce) { main, #build, #results, #viewbox { transition: none !important; } }
   button.fold { position: absolute; z-index: 4; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--soft); border-color: var(--rule); }
   button.fold svg { width: 0.9231rem; height: 0.9231rem; transition: transform .15s; }
   #fold-build, #fold-results { top: 50%; width: 1.0769rem; height: 3.0769rem; transform: translateY(-50%); }
@@ -133,7 +132,6 @@
   #modewarn.open { grid-template-rows: 1fr; margin-top: 0.6154rem; opacity: 1; visibility: visible; transition-delay: 0s; }
   #modewarn > div { min-height: 0; overflow: hidden; border-radius: 0.3077rem; background: var(--warnbg); color: var(--warn); font-size: 0.9231rem; }
   #modewarn > div > div { padding: 0.6154rem 0.6154rem; }
-  @media (prefers-reduced-motion: reduce) { #modewarn, #modewarn.open { transition: none; } }
   #modewarn p { margin: 0 0 0.5385rem; }
   #modewarn .row { margin-top: 0; flex-wrap: wrap; gap: 0.4615rem; }
   #modewarn button { white-space: nowrap; padding-left: 0.6154rem; padding-right: 0.6154rem; }
