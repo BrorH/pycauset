@@ -22,16 +22,15 @@ entry function (one per operation)    src/math/*.cpp   e.g. elementwise_entry, d
    3. structure rules (declared list, see §3)
    4. normaliser: bring each operand to a kernel contract         (math/Normaliser.hpp, §4)
         │
-kernel(s) with a written contract     src/compute/cpu/ (CpuMatmul.cpp, CpuElementwiseKernels.hpp, ...)
+kernel(s) with a written contract     src/compute/cpu/ (CpuMatmul.cpp, ...), src/math/ (the map and zip families)
    accept exactly what the contract says; throw on anything else
 ```
 
 Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
 (`src/compute/cpu/CpuMatmul.cpp`), review F-080: five rules and four kernel contracts replaced
-~25 front-end branches and 9 device fallbacks. `elementwise_entry` and `binary_op_impl`
-(`src/compute/cpu/CpuElementwiseKernels.hpp`), review N.1b: the entry normalises both operands once
-(`rows_operand`), and the device lists its eight kernels with their contracts at the top of the
-function; no kernel reads element by element.
+~25 front-end branches and 9 device fallbacks. `elementwise_entry` (`src/math/LinearAlgebra.cpp`)
+and the zip family (`src/math/ZipFamily.hpp`): the entry decides the result's dtype and class,
+the family runs one loop per operator over two value readers; no kernel per class or dtype.
 
 ## 2. Step by step
 

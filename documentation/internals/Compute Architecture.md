@@ -24,7 +24,6 @@ flowchart LR
 | File | Kernels |
 |---|---|
 | `CpuMatmul.cpp` | dense GEMM (BLAS; a call of more than 2 x 10^10 flops and 512 rows runs as row panels, `gemm_watched`, for Ctrl-C and progress), structured and bit matmul (`popcount`) |
-| `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
 | `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
 | `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
 | `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits: the rules, then the order layer's products and counts families; structured: over the packed storage, see below) |

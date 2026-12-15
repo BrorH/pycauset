@@ -208,7 +208,7 @@ static structure::ResultStructure bitwise_structure(const MatrixBase& a, const M
 
 static std::unique_ptr<MatrixBase> bitwise_dense(const MatrixBase& a, const MatrixBase& b, BitwiseOp op);
 
-// The structure rule's kernel (as the packed path of + - * in CpuElementwise): when the result
+// The structure rule's kernel: when the result
 // keeps a packed structure (triangle, symmetric, diagonal) and every matrix operand is stored in
 // that class with the result's element type and layout, read as stored (no factor, window or
 // conjugation; a triangle not transposed), the op runs over the stored elements; a 1 x 1

@@ -50,6 +50,22 @@ Out* out_row(MatrixBase& m, uint64_t i) {
     }
 }
 
+// The result class's structural part of its diagonal: an antisymmetric diagonal is 0, a
+// Hermitian one real, a skew-Hermitian one imaginary, whatever the operation gives there (x / 2 of
+// -inf + 0i is -inf + nan i in complex arithmetic; x * inf of a stored 0 is nan).
+template <typename Out>
+void structural_diagonal(MatrixBase& out, Structure st) {
+    if (st != Structure::ANTISYMMETRIC && st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return;
+    for (uint64_t i = 0; i < out.rows(); ++i) {
+        Out& d = out_row<Out>(out, i)[0];
+        if (st == Structure::ANTISYMMETRIC) d = Out(0);
+        if constexpr (!std::is_arithmetic_v<Out> && !std::is_same_v<Out, float16_t>) {
+            if (st == Structure::HERMITIAN) d = Out(std::complex<double>(d.real(), 0.0));
+            if (st == Structure::SKEW_HERMITIAN) d = Out(std::complex<double>(0.0, d.imag()));
+        }
+    }
+}
+
 // f over the stored part of a result of class st and dtype out_dt (element type Out), reading a
 // in C. Rows in tiles, in parallel; a few long rows (a vector) split into column spans when the
 // reader reads spans from storage.
@@ -182,19 +198,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             for (uint64_t i = i0; i < i1; ++i) row(i, 0, n, buf.get());
         });
     }
-    // The result class's structural part of its diagonal: an antisymmetric diagonal is 0, a
-    // Hermitian one real, a skew-Hermitian one imaginary, whatever f gives there (x / 2 of
-    // -inf + 0i is -inf + nan i in complex arithmetic; x * inf of a stored 0 is nan).
-    if (st == Structure::ANTISYMMETRIC || st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) {
-        for (uint64_t i = 0; i < rows; ++i) {
-            Out& d = out_row<Out>(*out, i)[0];
-            if (st == Structure::ANTISYMMETRIC) d = Out(0);
-            if constexpr (!std::is_arithmetic_v<Out> && !std::is_same_v<Out, float16_t>) {
-                if (st == Structure::HERMITIAN) d = Out(std::complex<double>(d.real(), 0.0));
-                if (st == Structure::SKEW_HERMITIAN) d = Out(std::complex<double>(0.0, d.imag()));
-            }
-        }
-    }
+    structural_diagonal<Out>(*out, st);
     return out;
 }
 

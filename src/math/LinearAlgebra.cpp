@@ -5,6 +5,7 @@
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "ZipArithmetic.hpp"
 #include <utility>
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -664,37 +665,15 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file, bounded);
         }
     }
-    // A storage-tier result (review/features/TIERS.md): computed in its compute dtype, which holds
-    // every value of the result (the value bounds chose res_dtype to hold it), then narrowed once.
-    // float16 / complex32: the op in float32 / complex64 rounded once to half precision is the
-    // correctly rounded half result. Integer results past int64 have no exact compute dtype: uint64
-    // values from 2^63 raise.
-    if (is_storage_tier(res_dtype)) {
-        const DataType c = compute_dtype(res_dtype);
-        if (is_int_dtype(res_dtype) && op != Ew::Div) {
-            // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
-            // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
-            const auto ra = int_range(a), rb = int_range(b);
-            if (!ra || !rb) throw std::logic_error(std::string(name) + ": an integer operand without a value range");
-            const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
-            const int128 top = std::numeric_limits<int64_t>::max();
-            if (ra->hi > top || rb->hi > top || r.hi > top)
-                return checked_int64_structured(op, bop, a, b, past64_signed(r, res_dtype), name, r);
-        }
-        if (!result_file.empty()) throw std::logic_error(std::string(name) + ": no named result file for a storage-tier dtype");
-        // Storage-tier operands in their compute dtype (structure kept), so the structure rules
-        // and kernels see a fast-tier operation. A dense one is not copied: the strided reader
-        // converts it while reading (two widening copies would dominate uint8 + uint8).
-        auto needs_widening = [](const MatrixBase& m) {
-            return is_storage_tier(m.get_data_type()) && m.get_structure() != Structure::DENSE;
-        };
-        std::unique_ptr<MatrixBase> wa, wb;
-        if (needs_widening(a)) wa = convert(a, compute_dtype(type_a), Keep::Structure);
-        if (needs_widening(b)) wb = convert(b, compute_dtype(type_b), Keep::Structure);
-        auto wide = elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, "", c);
-        auto out = convert(*wide, res_dtype, Keep::Structure);
-        if (const auto e = kept_extremes(*wide)) record_extremes(*out, *e);  // the same values
-        return out;
+    // Integer results past int64 (uint64 from 2^63): the exact 64-bit loop (a plain loop, not a
+    // kernel family; dense result).
+    if (res_dtype == DataType::UINT64 && op != Ew::Div) {
+        const auto ra = int_range(a), rb = int_range(b);
+        if (!ra || !rb) throw std::logic_error(std::string(name) + ": an integer operand without a value range");
+        const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
+        const int128 top = std::numeric_limits<int64_t>::max();
+        if (ra->hi > top || rb->hi > top || r.hi > top)
+            return checked_int64_structured(op, bop, a, b, past64_signed(r, res_dtype), name, r);
     }
     Structure res_mtype = Structure::DENSE;
     bool has_diagonal = false;
@@ -727,38 +706,13 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         if (res_mtype == Structure::DENSE && res_dtype != DataType::BIT && result_file.empty()) u.emplace();
         result = ObjectFactory::create_matrix(out_rows, out_cols, res_dtype, res_mtype, result_file, MatrixOptions{has_diagonal});
     }
-    // The normaliser: each operand in a form the kernels read in bulk. A view over causal
-    // bits is packed first (read through the view, which is much slower than the packed words),
-    // except when both operands are closures (the closure-pair kernel
-    // reads both from the bits); a window of a structured class is written out.
-    // (Structure first: a view over bits is never dense, and a failing dynamic_cast compares type
-    // names across the shared libraries.)
-    auto open_closure = [](const MatrixBase& m) {
-        if (m.get_structure() == Structure::DENSE) return false;
-        const auto* c = dynamic_cast<const BitClosureMatrix*>(&m);
-        return c && !c->is_materialized();
-    };
-    // Two views over causal bits (cast views k * C, or a bit triangle with one) stay views too:
-    // the bit-pair kernel reads both from the bits ((C * 2.5) + (D * 2.5) packed both to float64
-    // triangles first: 3.8 ms at n = 1024, NumPy 0.95).
-    auto bit_side = [](const MatrixBase& m) {
-        if (m.get_structure() == Structure::DENSE) return 0;
-        if (dynamic_cast<const TriangularMatrix<bool>*>(&m)) return 1;
-        const auto* v = dynamic_cast<const BitView*>(&m);
-        return v && !v->is_materialized() && !dynamic_cast<const BitClosureMatrix*>(&m) ? 2 : 0;
-    };
-    const int sa = bit_side(a), sb = bit_side(b);
-    const bool closures = (open_closure(a) && open_closure(b)) || (sa && sb && (sa == 2 || sb == 2));
-    const Operand oa = rows_operand(a, closures), ob = rows_operand(b, closures);
-    const MatrixBase& xa = *oa;
-    const MatrixBase& xb = *ob;
-    auto* device = ComputeContext::instance().get_device();
-    switch (op) {
-        case Ew::Add: device->add(xa, xb, *result); break;
-        case Ew::Sub: device->subtract(xa, xb, *result); break;
-        case Ew::Mul: device->elementwise_multiply(xa, xb, *result); break;
-        case Ew::Div: device->elementwise_divide(xa, xb, *result); break;
-    }
+    // The normaliser: a window of a structured class written out; a view over causal bits kept
+    // (the zip family reads its bits) unless it is transposed.
+    auto keep_views = [](const MatrixBase& m) { return m.get_structure() != Structure::DENSE && !m.is_transposed(); };
+    const Operand oa = rows_operand(a, keep_views(a)), ob = rows_operand(b, keep_views(b));
+    static constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
+    detail::zip_arithmetic(ariths[static_cast<int>(op)], *oa, *ob, *result,
+                           promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic));
     // A structural zero times anything is 0 (documented rule; Differences from NumPy), but a kernel
     // reads it as a stored 0, so 0 * inf = nan where the other operand holds inf / nan: an
     // antisymmetric operand's diagonal, a strict triangle's or causal matrix's

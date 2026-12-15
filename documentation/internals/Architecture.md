@@ -58,7 +58,9 @@ transposition and conjugation combine with a stored element). Every reader uses 
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
 its compute type a row segment at a time (the storage itself where it already is that segment);
 the map family (`src/math/MapFamily.hpp`: element-wise math, powers, every `A op s` and the
-conversions a scalar op makes) runs on it, and the
+conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /` between
+two matrices, broadcasting; causal bits and the views over them read as two values picked by a
+bit) run on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` reads whole blocks of a view
 into a typed buffer. Underneath, `math/RawRows.hpp`
 copies rows of stored values out of dense (windows, transposes), triangular,

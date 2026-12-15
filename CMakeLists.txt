@@ -235,17 +235,6 @@ set(PYCAUSET_SOURCES
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
-    src/compute/cpu/CpuElementwise.cpp
-    src/compute/cpu/CpuElementwiseAddInt.cpp
-    src/compute/cpu/CpuElementwiseAddFloat.cpp
-    src/compute/cpu/CpuElementwiseSubtractInt.cpp
-    src/compute/cpu/CpuElementwiseSubtractFloat.cpp
-    src/compute/cpu/CpuElementwiseMultiplyInt.cpp
-    src/compute/cpu/CpuElementwiseMultiplyFloat.cpp
-    src/compute/cpu/CpuElementwiseAddIntWide.cpp
-    src/compute/cpu/CpuElementwiseSubtractIntWide.cpp
-    src/compute/cpu/CpuElementwiseMultiplyIntWide.cpp
-    src/compute/cpu/CpuElementwiseDivide.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
@@ -258,6 +247,7 @@ set(PYCAUSET_SOURCES
     src/math/LinearAlgebra.cpp
     src/math/Decompositions.cpp
     src/math/ScalarOps.cpp
+    src/math/ZipArithmetic.cpp
     src/math/Conversions.cpp
     src/math/Gather.cpp
     src/math/Normaliser.cpp

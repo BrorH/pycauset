@@ -95,15 +95,14 @@ a header of templates compiled by small units, split along the dimension that mu
 work: `ScalarKernels.hpp` (since replaced by the map family, `MapFamily.hpp`, in
 `ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
 `CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
-`CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
-integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
+`CpuElementwiseKernels.hpp` (since replaced by the zip family, `ZipFamily.hpp`, in
+`ZipArithmetic.cpp`), `ViewReadKernels.hpp` (one wide type per
 `ViewRead*.cpp`). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
 
 | change | rebuild before | after |
 |---|---|---|
 | clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
 | `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
-| `compute/cpu/CpuElementwiseKernels.hpp` | ~6 min | 2.0 min |
 | `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
 
 A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: keep every unit
@@ -112,12 +111,10 @@ known at compile time instantiates only its kernels).
 
 New kernels later grew two of them past the rule (the integer element-wise units to
 3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
-`CpuElementwise{Add,Subtract,Multiply}IntWide.cpp` take the 32 / 64-bit integer results
-(`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and the comparisons are three kinds of
+the integer element-wise units by result width (since replaced by the zip family), and the comparisons are three kinds of
 unit, for two matrices, for a matrix against a float or complex 1 x 1 operand and against an
 integer or bool one (`kCompareUnit`; the matrix-pair unit forwards the scalar cases, and the
-kernels of the other kinds are templates on the unit compiled out by `if constexpr`). Measured:
-integer element-wise 1.9 / 2.1 GB. (The sixteen scalar-op kernel units of that time are gone:
+kernels of the other kinds are templates on the unit compiled out by `if constexpr`). (The sixteen scalar-op kernel units of that time are gone:
 the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
 products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,

@@ -297,6 +297,49 @@ public:
     bool reads_diagonal() const { return diag_fn_ != nullptr; }
     const C* diagonal(uint64_t i0, uint64_t i1, C* buf) const { return diag_fn_(*this, i0, i1, buf); }
     void bit_rows(uint64_t i0, uint64_t i1, bool* buf) const { bits_fn_(*this, i0, i1, buf); }
+
+    // Values each one of two, picked by a bit: causal bits (a bool dense or triangular matrix) and
+    // the views over them (k * C, C +- C^T, not written to), no window, not transposed. A kernel
+    // computes its op on the two values (or four pairs) once and picks per element by the bits.
+    // bit_run: the run of bit-valued columns of row i from column j (a pattern's stored columns;
+    // a closure's upper half, and its lower half from C^T's bits once given: with_lower_bits).
+    struct BitRun {
+        const uint64_t* words;  // the row's bits: column j' is bit bit0 + (j' - j)
+        uint64_t bit0, end;     // columns [j, end)
+        C v0, v1;               // the values of a clear and of a set bit
+    };
+    bool two_valued() const { return bit_words_ != nullptr; }
+    bool bit_run(uint64_t i, uint64_t j, BitRun& run) const {
+        if (!bit_words_) return false;
+        if (!bit_tri_) {  // dense bits
+            run = {reinterpret_cast<const uint64_t*>(bit_words_ + i * bit_stride_), j, a_.cols(), two_[0], two_[1]};
+            return true;
+        }
+        const uint64_t f = bit_tri_->first_col(i), e = f + bit_tri_->row_bits(i);
+        if (j >= f && j < e) {
+            run = {reinterpret_cast<const uint64_t*>(bit_words_ + bit_tri_->get_row_offset(i)), j - f, e, two_[0], two_[1]};
+            return true;
+        }
+        if (lower_ && j < i) {
+            run = {lower_->data() + i * (lower_->stride_bytes() / 8), j, i, lower_two_[0], lower_two_[1]};
+            return true;
+        }
+        return false;
+    }
+    // A closure's lower half as bits: C^T as dense bits (the caller's, alive while it reads).
+    bool closure_bits() const { return closure_; }
+    const TriangularMatrix<bool>& closure_upper() const { return *bit_tri_; }
+    void with_lower_bits(const DenseMatrix<bool>* ct) { lower_ = ct; }
+    // A value every diagonal element has (a closure's, a shifted k * C's), or none.
+    bool diagonal_constant(C& v) const {
+        if (has_diag_const_) v = diag_const_;
+        return has_diag_const_;
+    }
+
+    // Row-major storage of the logical values in C, rows cols() wide and contiguous (a dense
+    // operand stored in C, no window, transpose, factor or conjugation): a kernel may treat the
+    // whole matrix as one span. Null otherwise.
+    const C* contiguous() const { return flat_; }
     pattern::Columns columns(uint64_t i) const { return pattern::stored_columns(pattern_, has_diagonal_, i, a_.cols()); }
     C zero() const { return zero_; }
 
@@ -317,11 +360,18 @@ private:
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
-            if (!a_.is_transposed() && !a_.is_subview() && a_.rows() == a_.cols()) {
+            bool shifted = false;  // k * C + d I: its diagonal is d, not the structural zero
+            if constexpr (is_bit_scaled_v<Src>) shifted = typed.diag().has_value();
+            if (!a_.is_transposed() && !a_.is_subview() && a_.rows() == a_.cols() && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = structural_of<C, In>(s_, conj_);
             }
+        }
+        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
+            // An antisymmetric diagonal is +0 whatever is stored or the view: a kernel takes it as
+            // a constant and reads the stored rows past it without a copy.
+            if (!a_.is_subview() && a_.get_structure() == Structure::ANTISYMMETRIC) has_diag_const_ = true, diag_const_ = C(0);
         }
         if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
             if (!a_.is_subview() && a_.get_structure() == Structure::DIAGONAL)
@@ -338,6 +388,38 @@ private:
                 bits_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, bool* buf) {
                     raw_rows<bool>(*static_cast<const Src*>(r.typed_), i0, i1, buf);
                 };
+        }
+        if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
+            if (!a_.is_transposed() && !a_.is_subview()) {
+                bit_words_ = static_cast<const uint8_t*>(typed.require_mapper()->get_data());
+                if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) bit_stride_ = typed.stride_bytes();
+                else bit_tri_ = &typed;
+                two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
+            }
+        }
+        if constexpr (is_bit_scaled_v<Src> || is_bit_closure_v<Src>) {
+            bool ok = !a_.is_transposed() && bit_view_rows_readable(typed);
+            if constexpr (is_bit_scaled_v<Src>) ok = ok && !(typed.diag() && typed.bits().has_diagonal());
+            if (ok) {
+                bit_tri_ = &typed.bits();
+                bit_words_ = static_cast<const uint8_t*>(bit_tri_->require_mapper()->get_data());
+                two_[0] = logical_of<C>(typed.zero(), s_, conj_), two_[1] = logical_of<C>(typed.one(), s_, conj_);
+                if constexpr (is_bit_closure_v<Src>) {
+                    closure_ = true;
+                    lower_two_[0] = logical_of<C>(typed.mirrored(typed.zero()), s_, conj_);
+                    lower_two_[1] = logical_of<C>(typed.mirrored(typed.one()), s_, conj_);
+                    has_diag_const_ = true;  // (the antisymmetric diagonal is +0 whatever the factor)
+                    diag_const_ = typed.sign() < 0 ? C(0) : logical_of<C>(typed.zero(), s_, conj_);
+                } else if (const auto d = typed.diag(); d && !typed.bits().has_diagonal()) {
+                    has_diag_const_ = true;
+                    diag_const_ = logical_of<C>(*d, s_, conj_);
+                }
+            }
+        }
+        if constexpr (std::is_same_v<Src, DenseMatrix<C>>) {
+            if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_ &&
+                typed.base_cols() == a_.cols())
+                flat_ = typed.data();
         }
         if constexpr (std::is_same_v<Src, DenseMatrix<C>> && std::is_floating_point_v<C>) {
             if (!a_.is_transposed() && s_.imag() == 0.0 && std::isfinite(s_.real()) && s_.real() != 1.0) {
@@ -421,6 +503,13 @@ private:
     uint64_t scaled_stride_ = 0;
     void (*bits_fn_)(const Reader&, uint64_t, uint64_t, bool*) = nullptr;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
+    const uint8_t* bit_words_ = nullptr;
+    const TriangularMatrix<bool>* bit_tri_ = nullptr;
+    uint64_t bit_stride_ = 0;
+    C two_[2] = {}, lower_two_[2] = {}, diag_const_{};
+    const DenseMatrix<bool>* lower_ = nullptr;
+    bool closure_ = false, has_diag_const_ = false;
+    const C* flat_ = nullptr;
     Structure pattern_ = Structure::DENSE;
     bool has_diagonal_ = false;
     C zero_{};

@@ -6329,7 +6329,7 @@ def test_closure_pair_into_a_dense_result():
                 for f in (operator.add, operator.sub, operator.mul, operator.truediv):
                     got = f(X, Y)
                     if lazy:  # (PYCAUSET_LAZY=0: closures are materialized storage)
-                        assert pc._debug_last_kernel_trace().startswith("cpu.elementwise.closure_pair"), (f, n)
+                        assert pc._debug_last_kernel_trace().startswith("zip."), (f, n)
                     got = np.asarray(got)
                     # (pc's dtype rule: 8 / 16-bit integer division is float32; DType System.md.)
                     assert got.dtype == np.asarray(f(pc.matrix(xn), pc.matrix(yn))).dtype, (f, n)

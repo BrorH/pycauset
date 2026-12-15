@@ -161,7 +161,8 @@ reader, the declarations and the map family before any existing operation moves.
    negation and the casts that went through them (ScalarKernels* deleted); Conversions' own
    packed and closure copies remain.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
-   comparisons and bitwise.
+   comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
+   deleted; storage-tier results written directly, no widened copy).
 5. Reductions onto reduce.
 6. Delete what §4 lists; split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2); rewrite Adding Operations.md around declarations.

@@ -1,5 +1,5 @@
-// CpuSolver: vector ops, norms, compute_k, svd and solve (matrix-vector products: CpuSolverMatvec.cpp). Matmul, element-wise and the
-// iterative eigen solvers live in CpuMatmul.cpp, CpuElementwise*.cpp (kernels in CpuElementwiseKernels.hpp) and CpuIterative.cpp.
+// CpuSolver: vector ops, norms, compute_k, svd and solve (matrix-vector products: CpuSolverMatvec.cpp). Matmul and the
+// iterative eigen solvers live in CpuMatmul.cpp and CpuIterative.cpp; element-wise + - * / in the zip family (math/ZipFamily.hpp).
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
