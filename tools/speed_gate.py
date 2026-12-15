@@ -27,7 +27,8 @@ REPS = 6
 # name -> (setup building one fresh operand set `o` from rng, the operation on `o`)
 DENSE = "pc.matrix(rng.integers(0, 100, (N, N)).astype('{dt}'))"
 CASES: dict[str, tuple[str, str]] = {}
-DTYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "float32", "float64", "complex64", "complex128")
+DTYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "float32", "float64",
+          "complex64", "complex128")
 for dt in DTYPES:
     m = DENSE.format(dt=dt)
     CASES[f"{dt} A+B"] = (f"({m}, {m})", "o[0] + o[1]")
