@@ -80,6 +80,12 @@ public:
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
     bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    // Counts a read answered from the recipe instead of the storage (an element of a lazy
+    // product: a row times a column); false from read number `limit` + 1 on, when computing the
+    // storage once is the cheaper answer. The count belongs to this storage. (It was kept per
+    // thread by the storage's address: a new pending storage at a freed one's address inherited
+    // its count, and its first element read computed the whole product.)
+    bool count_recipe_read(int limit) const { return pending_reads_.fetch_add(1, std::memory_order_relaxed) < limit; }
     std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
     void ensure() const {
         if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
@@ -204,6 +210,7 @@ private:
     void realize_now() const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
     mutable std::atomic<bool> pending_{false};
+    mutable std::atomic<int> pending_reads_{0};
     mutable std::once_flag realize_once_;
     mutable std::mutex pending_mutex_;  // producer_ and recipe_
     mutable Producer producer_;

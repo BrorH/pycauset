@@ -54,18 +54,6 @@ using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
 using pycauset_bindings::SizeArg;
 
-namespace pycauset_bindings::indexing {
-bool pending_product_read_allowed(const void* storage) {
-    thread_local const void* last = nullptr;
-    thread_local int reads = 0;
-    if (last != storage) {
-        last = storage;
-        reads = 0;
-    }
-    return ++reads <= 64;
-}
-}  // namespace pycauset_bindings::indexing
-
 namespace {
 
 using namespace pycauset_bindings::indexing;  // matrix_indexing.hpp

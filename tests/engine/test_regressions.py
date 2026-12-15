@@ -14159,6 +14159,35 @@ def test_reads_of_a_lazy_integer_product_through_views_and_principal_windows_sta
     assert isinstance(p[10:13, 10:13], pc.TriangularMatrix)
 
 
+def test_a_lazy_product_counts_its_own_element_reads():
+    """The 64 element reads a lazy integer product answers before it is computed were counted per
+    thread by the storage's address: a new product whose storage landed on a freed one's address
+    inherited its count, and its first element read computed all of it (67 of 500 fresh products
+    here on Windows; the flaky failure of the test above on CI). The storage counts its own reads."""
+    c = pc.causal_matrix(300, seed=5)
+    q = np.asarray(c @ c)
+
+    def use_the_64_reads():
+        a = c @ c
+        for k in range(64):
+            assert a[k, 299] == q[k, 299] and a.is_lazy
+        assert a[70, 299] == q[70, 299] and not a.is_lazy  # then it is computed: the same values
+
+    def first_read_keeps_it_lazy():
+        p = c @ c
+        assert p.is_lazy and p[3, 250] == q[3, 250]
+        return p.is_lazy
+
+    for _ in range(300):
+        use_the_64_reads()
+        assert first_read_keeps_it_lazy()
+    # Two products read in turn each count their own reads.
+    a, b = c @ c, c @ c
+    for k in range(40):
+        assert a[k, 299] == q[k, 299] and b[k, 298] == q[k, 298]
+    assert a.is_lazy and b.is_lazy
+
+
 @pytest.mark.timed
 def test_a_transposed_matrix_against_a_broadcast_line_reads_in_storage_order():
     """VERIFY 385: A.T + col and A.T < col of int8 at n = 1500 read A down its columns: 8.4 and

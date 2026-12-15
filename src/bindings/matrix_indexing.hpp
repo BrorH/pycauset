@@ -3,8 +3,7 @@
 // arrays), dense slicing and assignment, element get / set through every view, and the
 // MatrixBase __getitem__ / __setitem__ dispatch. Everything is inline, so each includer
 // (bind_matrix.cpp and bind_vector.cpp) compiles its own copy; the scalar element paths stay
-// inline for speed. `pending_product_read_allowed` is declared here and defined in
-// bind_matrix.cpp.
+// inline for speed.
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -1275,15 +1274,13 @@ inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat,
 
 // M[i, j] of a pending integer product: the row times the column (pending_product_window), for
 // the first 64 reads of the same pending product; after that the product is computed, as before
-// (a loop over every element at O(n) each would cost more than computing it once).
-// The count of those reads (per thread, of the last pending storage read): bind_matrix.cpp, as
-// state is not kept in an inline header function (Windows rules).
-bool pending_product_read_allowed(const void* storage);
+// (a loop over every element at O(n) each would cost more than computing it once). The storage
+// counts its own reads (MemoryMapper::count_recipe_read).
 
 inline std::optional<py::object> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j) {
     const auto mp = mat.shared_mapper();
     if (!mp || !mp->is_pending() || !is_int_dtype(mat.get_data_type())) return std::nullopt;
-    if (!pending_product_read_allowed(mp.get())) return std::nullopt;
+    if (!mp->count_recipe_read(64)) return std::nullopt;
     if (auto p = pending_product_window(mat, {i}, j, 1)) return element_get(*p, 0, 0);
     return std::nullopt;
 }
