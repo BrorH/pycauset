@@ -27,7 +27,8 @@ REPS = 6
 # name -> (setup building one fresh operand set `o` from rng, the operation on `o`)
 DENSE = "pc.matrix(rng.integers(0, 100, (N, N)).astype('{dt}'))"
 CASES: dict[str, tuple[str, str]] = {}
-for dt in ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "float32", "float64", "complex64", "complex128"):
+DTYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "float32", "float64", "complex64", "complex128")
+for dt in DTYPES:
     m = DENSE.format(dt=dt)
     CASES[f"{dt} A+B"] = (f"({m}, {m})", "o[0] + o[1]")
     CASES[f"{dt} A*B"] = (f"({m}, {m})", "o[0] * o[1]")
@@ -113,7 +114,7 @@ def main() -> int:
         base = dict(zip(names, pool.map(lambda c: per_call(args.base, c), names)))
         new = dict(zip(names, pool.map(lambda c: per_call(args.new, c), names)))
     bad = []
-    print(f"| case | base | new | new / base |\n|---|---|---|---|")
+    print("| case | base | new | new / base |\n|---|---|---|---|")
     for c in names:
         ratio = new[c] / base[c] if base[c] > 0 else float("inf")
         flag = " **slower**" if ratio > args.limit else ""
