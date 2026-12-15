@@ -1,7 +1,8 @@
 """The names progress lines give operations (core/LongRun.hpp: the bar of a long call).
 
 Every public function of the package, every public method of a causal set and the heavy matrix
-methods run between `_native._operation_enter(name)` and `_operation_exit()`, so the engine's progress line says what is running
+methods run between `_native._operation_enter(name)` and `_operation_exit()`, so the engine's
+progress line says what is running
 ("pycauset eigenvalues [#####-----] ..."). The outermost name stays: `pc.eigvalsh` calling
 `pc.matrix` inside is "eigenvalues". Operators (`@`, `+`, comparisons, exports to NumPy) are
 named in the bindings.
