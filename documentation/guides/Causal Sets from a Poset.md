@@ -19,6 +19,24 @@ TriangularMatrix([[0, 1, 1, 1],
 
 `a < c` was not written, but it follows from `a < b` and `b < c`, so it is in the set.
 
+A set from a poset is a causal set like any other: every method and plot works on it. Its
+Hasse diagram draws each element at the height of the longest chain below it, with a line for
+each link (a relation with nothing in between), here with the names written beside the points:
+
+```python
+import pycauset as pc
+
+p = pc.causet("a < b < d < f, a < c < d, c < e < f")
+fig = pc.plot_hasse(p, marker_size=16, line_width=2)
+fig.update_traces(selector=dict(mode="markers"), mode="markers+text", text=p.labels.tolist(),
+                  textposition="middle right")
+fig.show()
+```
+
+![The Hasse diagram of a < b < d < f, a < c < d, c < e < f](../docs/assets/gallery/poset_hasse.png)
+
+[[guides/Visualization|Visualization]] has the other plots.
+
 ## The rules
 
 1. **A claim is `A < B`, `A > B` or `A = B`.** `A` and `B` name elements. A name is any text

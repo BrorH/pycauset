@@ -3,7 +3,8 @@
     python tools/make_gallery.py        # needs plotly and kaleido (kaleido needs a Chrome)
 
 Public API only: when this script stops running, the images in the guides are out of date.
-Analyzing a Causal Set.md, Visualization.md and Causal Sets.md use the images written here.
+Analyzing a Causal Set.md, Visualization.md, Causal Sets.md and Causal Sets from a Poset.md use
+the images written here.
 """
 
 from __future__ import annotations
@@ -49,6 +50,14 @@ def main() -> None:
                       textposition="middle right", textfont=dict(size=16))
     fig.update_layout(width=640, height=640)
     fig.write_image(OUT / "causet12_hasse.png", scale=2)
+
+    # Causal Sets from a Poset.md: a poset string's Hasse diagram, elements named.
+    p = pc.causet("a < b < d < f, a < c < d, c < e < f")
+    fig = pc.plot_hasse(p, title="Hasse diagram of a poset string", marker_size=16, line_width=2)
+    fig.update_traces(selector=dict(mode="markers"), mode="markers+text", text=p.labels.tolist(),
+                      textposition="middle right", textfont=dict(size=18))
+    fig.update_layout(width=640, height=560)
+    fig.write_image(OUT / "poset_hasse.png", scale=2)
 
     print("wrote:", sorted(p.name for p in OUT.glob("*.png")))
 
