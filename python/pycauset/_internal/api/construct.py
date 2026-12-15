@@ -735,16 +735,20 @@ def causet(
     validate: bool = True,
     labels=None,
 ) -> CausalSet:
-    """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
+    """A causal set: sprinkled into a spacetime region, or built from a causal matrix or a poset string.
 
     The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisson number at
     `density`) uniformly in the region and relates them by the causal order. `pc.causet(C)` builds
-    the set from a causal matrix `C` instead (the same as `matrix=C`).
+    the set from a causal matrix `C` instead (the same as `matrix=C`), and
+    `pc.causet("a < b, b < c")` from relations written by hand (a poset string; the rules are in
+    Notes).
 
     Parameters
     ----------
-    n : int, causal matrix or None
-        The number of elements (exactly n), or a causal matrix (see `matrix`).
+    n : int, causal matrix, str or None
+        The number of elements (exactly n), a causal matrix (see `matrix`), or a poset string
+        (Notes: a string with at least one relation symbol), given alone: it sets the order and
+        the labels.
     density : float or None
         The mean number of elements per unit volume (a Poisson number), instead of `n`.
     spacetime : MinkowskiDiamond or None
@@ -768,9 +772,10 @@ def causet(
         matrix that is not an order the results are not defined (`longest_chain` and `layers`
         assume transitivity and can return a chain `is_chain` rejects; `links` raises
         ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
-    labels : sequence of int or None
-        With `matrix`: the elements' labels by index (n distinct integers), kept as `c.labels`;
-        for example the labels `natural_labelling` returns. `range(n)` by default.
+    labels : sequence of int or str, or None
+        With `matrix`: the elements' labels by index (n distinct integers or n distinct
+        strings), kept as `c.labels`; for example the labels `natural_labelling` returns.
+        `range(n)` by default.
 
     Returns
     -------
@@ -787,9 +792,40 @@ def causet(
         `n` other than the matrix's size, a `matrix` that is not square or has values other
         than 0 / 1, relations below the diagonal, or one that is not a partial order
         (transitive: every relation of a relation's relation), or one given with a `spacetime`
-        and `seed` it is not the sprinkle of.
+        and `seed` it is not the sprinkle of. A poset string with a claim that is not
+        `A < B` (an empty claim, a missing name), with a cycle (`a < b, b < a`: the message
+        names it), or given with `matrix`, `labels` or `density`.
     MemoryError
         A sprinkle too large for the machine (the message gives the bytes it needs).
+
+    Notes
+    -----
+    A poset string writes a causal set by hand, one relation at a time, such as
+    `"a < b, b < c, a < d"`. The rules:
+
+    1. Spaces are ignored.
+    2. Commas separate claims.
+    3. A claim is `A x B`: `A` and `B` name elements (any text without a comma or a relation
+       symbol; a name means the same element everywhere in the string) and `x` is one of `<`,
+       `>`, `=`, `<=`, `>=` (or `≤`, `≥`).
+    4. A claim can be a chain, `A < B < C ...`: each pair of neighbours is a relation
+       (`A < B` and `B < C`).
+    5. Elements are numbered in the order their names first appear. If every name is an
+       integer (`0`, `1`, `2`, ...), the integers are the indices themselves, counted from 0:
+       `"1 < 3"` has 4 elements, and 0 and 2 have no relations.
+    6. `A = B` makes them one element, named by the one that appears first (or the lower
+       number).
+    7. Checking that the relations make sense is the writer's job, with two exceptions: the
+       relations that follow are added (`a < b, b < c` gives `a < c` too), and a cycle
+       (`a < b, b < a`) raises `ValueError`.
+    8. `x <= x` holds for every element, so `<=` means the same as `<` (and `>=` as `>`). PyCauset
+       stores the strict relation: the causal matrix has a zero diagonal.
+
+    The set is relabelled naturally (earlier elements first, the order of appearance kept where
+    the relations allow it), and `c.labels[k]` is the name of the element at index `k`: a string,
+    or, for integer names, the integer (`range(n)` when the integers are already a natural
+    labelling). To name an element with no relations, write `x <= x`. The string is read into an
+    n x n array first, so it is meant for sets of up to some thousands of elements.
 
     Examples
     --------
@@ -804,6 +840,10 @@ def causet(
                     [0, 0, 0, 0],
                     [0, 0, 0, 0] ])
     assert pc.sum(d.C) == 4
+
+    # From a poset string: the relations that follow (a < c) are added
+    p = pc.causet("a < b, b < c, a < d")
+    assert list(p.labels) == ["a", "b", "c", "d"] and pc.sum(p.C) == 4
 
     See Also
     --------

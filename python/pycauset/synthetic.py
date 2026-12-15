@@ -18,7 +18,7 @@ import operator
 
 import numpy as np
 
-from .causet import CausalSet, _check_seed, _resolve_seed
+from .causet import CausalSet, _check_seed, _resolve_seed, _transitive_closure
 
 
 def _size(n, what: str = "n") -> int:
@@ -40,21 +40,6 @@ def _probability(p) -> float:
     if not 0.0 <= p <= 1.0:  # nan fails both comparisons
         raise ValueError(f"p must be a probability between 0 and 1, got {p!r}")
     return float(p)
-
-
-def _transitive_closure(C: np.ndarray) -> np.ndarray:
-    """Transitive closure of a strictly upper-triangular boolean matrix of direct relations.
-
-    Rows from the last up: row i's closure is its direct successors and their (already closed)
-    rows, O(n * relations) where Floyd-Warshall takes O(n^3).
-    """
-    C = np.asarray(C, dtype=bool)
-    out = C.copy()
-    for i in range(C.shape[0] - 2, -1, -1):
-        succ = np.flatnonzero(C[i])
-        if succ.size:
-            out[i] |= out[succ].any(axis=0)
-    return out
 
 
 def _causet(C: np.ndarray, seed: int | None = None) -> CausalSet:

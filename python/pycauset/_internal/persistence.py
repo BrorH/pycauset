@@ -680,7 +680,9 @@ def save(obj: Any, path: str | Path, *, deps: PersistenceDeps, keep_matrix: bool
                         checksum=format(int(deps.native._payload_checksum(points_obj)), "016x"))
             meta["points"] = desc
         labels = causet_obj._labels if causet_obj is not None else None
-        if labels is not None:  # a relabelled set's labels, by index: an int64 section
+        if labels is not None and labels.dtype.kind == "U":  # names (a poset string's): in the metadata
+            meta["label_names"] = labels.tolist()
+        elif labels is not None:  # a relabelled set's labels, by index: an int64 section
             import pycauset as _pc
 
             import numpy as np
@@ -996,13 +998,18 @@ def _load_causet(obj: Any, metadata: dict, path: Path, *, deps: PersistenceDeps)
 
 
 def _load_labels(c: Any, metadata: dict, path: Path, *, deps: PersistenceDeps) -> None:
-    """A set's labels (`c.labels`), when saved: the int64 section described by meta["labels"]
+    """A set's labels (`c.labels`), when saved: the int64 section described by meta["labels"],
+    or the names in meta["label_names"]
     (and a restricted set's density, meta["density"])."""
     import numpy as np
 
     if "density" in metadata:
         c._density = float(metadata["density"])
 
+    if "label_names" in metadata:  # a poset string's names
+        c._labels = np.array(metadata["label_names"], dtype=str)
+        c._labels.flags.writeable = False
+        return
     if "labels" not in metadata:
         return
     labels = _open_section(metadata["labels"], path, deps=deps)
