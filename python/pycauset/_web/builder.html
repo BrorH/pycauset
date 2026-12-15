@@ -76,8 +76,8 @@
   main { display: grid; grid-template-columns: 18.1538rem minmax(0, 1fr) 24.3077rem; grid-template-areas: "build stage results"; min-height: 0; }
   aside { background: var(--paper); overflow-y: auto; padding: 0.3077rem 1.2308rem 1.5385rem; }
   #build { grid-area: build; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
-  /* Load is the other way to start: "or", then the button, under the creating pane. */
-  #loadsec { padding-top: 1.2308rem; }
+  /* Load is the other way to start: "or", then the button, at the foot of the left bar. */
+  #loadsec { margin-top: auto; padding: 1.2308rem 0 0.9231rem; }  /* at the foot of the left bar */
   #pane-rel, #pane-cone { border-bottom: 0; }
   .or { display: flex; align-items: center; gap: 0.6154rem; color: var(--faint); font-size: 0.9231rem; margin-bottom: 0.9231rem; }
   .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
