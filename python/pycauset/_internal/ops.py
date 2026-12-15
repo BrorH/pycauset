@@ -472,6 +472,8 @@ def trace(a: Any, *, deps: OpsDeps) -> Any:
     """Sum of the diagonal: exact int for integer matrices, float, or complex. A vector (or a
     1-D array) raises NumPy's ValueError, not matrix()'s "expects 2-D input ... use
     vector()", a hint about another function. A transposed vector is NumPy's 1 x n matrix."""
+    if isinstance(a, deps.native.MatrixBase):  # the usual call, first
+        return a.trace()
     if isinstance(a, deps.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         return deps.native._row_matrix(a).trace()
     if isinstance(a, deps.native.VectorBase) or (

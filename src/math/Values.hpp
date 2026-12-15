@@ -328,6 +328,23 @@ public:
         }
         return false;
     }
+    // The whole bit storage of a two-valued operand whose every stored bit is a value (causal or
+    // dense bits and k * C: no closure, no diagonal constant), as words, with its layout: a
+    // triangle (its diagonal stored or not) or dense rows of `stride` words. A kernel whose
+    // result has the same layout runs over the storage as one span of words (rows are padded with
+    // zero bits). Null otherwise.
+    struct BitStorage {
+        const uint64_t* words = nullptr;
+        bool triangle = false, has_diagonal = false;
+        uint64_t stride = 0;
+        C v0{}, v1{};
+    };
+    BitStorage bit_storage() const {
+        if (!bit_words_ || closure_ || has_diag_const_ || lower_) return {};
+        if (bit_tri_ && pattern_ != Structure::TRIANGULAR) return {};
+        return {reinterpret_cast<const uint64_t*>(bit_words_), bit_tri_ != nullptr, bit_tri_ && bit_tri_->has_diagonal(),
+                bit_stride_ / 8, two_[0], two_[1]};
+    }
     // A closure's lower half as bits: C^T as dense bits (the caller's, alive while it reads).
     bool closure_bits() const { return closure_; }
     const TriangularMatrix<bool>& closure_upper() const { return *bit_tri_; }
