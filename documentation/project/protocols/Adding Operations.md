@@ -131,9 +131,12 @@ The entry, binding and dtype rule are shared.
 ### Zip and reduce operations
 
 - **Zip:** a functor `f(x, y)` with `accepts` (ZipFamily.hpp's header), and `kPredicate` for a
-  bool result (comparisons: ZipCompare.cpp). The entry resolves the result dtype and class with
-  `promotion::resolve` and the structure rules, creates the result and calls `zip::binary`.
-  `ZipArithmetic.cpp` is the pattern.
+  bool result (comparisons: ZipCompare.cpp), and its algebra (`structure::BinaryAlgebra`,
+  StructureResolver.hpp): is f(0, 0) = 0, does a zero operand give 0, does f commute or
+  anticommute, what does it do to signs and conjugates. The entry resolves the result dtype with
+  `promotion::resolve`, then takes ZipEntry.hpp's steps: `runs_transposed` (the orientation
+  rule), `result_class` (the class from the algebra) and `run` (the result created, the family
+  run). `Bitwise.cpp` is the shortest pattern.
 - **Reduce:** an accumulator (the contract is in ReduceFamily.hpp's header: `values`,
   `repeat`, `merge`, ...). The family hands it spans of values, counts of a repeated value
   (bits, structural zeros: an O(n²/64) sum of a causal matrix) and mirrored halves.
@@ -154,7 +157,8 @@ an order for complex numbers? a wider accumulator?) is asked of `rules::Rules<C>
 
 ## 5. Structure rules
 
-The family gives the class from the algebra (map) or from the caller (zip, reduce). A structure
+The class comes from the operation's algebra (map: `pattern::Algebra`; zip:
+`structure::BinaryAlgebra`), never from a rule written for one operation. A structure
 rule beyond that exists only when the *result* has a structure the algebra does not give
 (triangular @ triangular is triangular), or when the structure changes the cost (diagonal @
 diagonal is O(n)). Each rule covers every dtype, states when it applies (no window, square) and

@@ -224,9 +224,9 @@ TriangularMatrix([[0, 0, 1],
                   [0, 0, 0],
                   [0, 0, 0]], dtype=bool)
 >>> C1 | C1.T
-SymmetricMatrix([[0, 1, 1],
-                 [1, 0, 1],
-                 [1, 1, 0]], dtype=bool)
+DenseMatrix([[0, 1, 1],
+             [1, 0, 1],
+             [1, 1, 0]], dtype=bool)
 >>> ~C2
 DenseMatrix([[1, 1, 0],
              [1, 1, 1],

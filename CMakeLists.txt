@@ -256,7 +256,6 @@ set(PYCAUSET_SOURCES
     src/math/ZipBitwise.cpp
     src/math/Conversions.cpp
     src/math/Gather.cpp
-    src/math/Normaliser.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
     src/math/VectorOps.cpp

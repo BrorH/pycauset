@@ -8,10 +8,10 @@
 #include "pycauset/math/Compare.hpp"
 
 #include "ZipArithmetic.hpp"
+#include "ZipEntry.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/math/Normaliser.hpp"
 
 #include <cmath>
 #include <limits>
@@ -73,38 +73,12 @@ static DataType value_dtype(const MatrixBase& k) {
 // Two matrices (or a matrix and a 1 x 1 operand on the right), broadcast: the result's class,
 // the compute dtype, the zip family.
 static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
-    const uint64_t rows = a.rows() == 1 ? b.rows() : a.rows(), cols = a.cols() == 1 ? b.cols() : a.cols();
-    auto fits = [](uint64_t x, uint64_t n) { return x == n || x == 1; };
-    if (!fits(a.rows(), rows) || !fits(b.rows(), rows) || !fits(a.cols(), cols) || !fits(b.cols(), cols))
-        throw std::invalid_argument("operands could not be broadcast together with shapes (" + std::to_string(a.rows()) +
-                                    "," + std::to_string(a.cols()) + ") and (" + std::to_string(b.rows()) + "," +
-                                    std::to_string(b.cols()) + ")");
+    // False on two zeros (!=, <, >): the operands' zero patterns stay; == and != commute.
+    const structure::BinaryAlgebra f{.zero = op == CompareOp::Ne || op == CompareOp::Lt || op == CompareOp::Gt,
+                                     .swap = op == CompareOp::Eq || op == CompareOp::Ne ? 1 : 0};
+    const auto rs = zip::result_class(f, a, b, DataType::BIT,
+                                      [op](const MatrixBase& x, const MatrixBase& y) { return compare(x, y, op); });
     const bool sb = b.rows() == 1 && b.cols() == 1 && !(a.rows() == 1 && a.cols() == 1);
-    // The result's class: kept where the comparison is False on the operands' structural zeros.
-    using S = Structure;
-    auto upper = [](const MatrixBase& m) { return m.get_structure() == S::TRIANGULAR && !m.is_transposed() && !m.is_subview(); };
-    auto diag_like = [](const MatrixBase& m) {
-        return (m.get_structure() == S::DIAGONAL || m.get_structure() == S::IDENTITY) && !m.is_subview();
-    };
-    auto stores_diag = [&](const MatrixBase& m) {
-        return diag_like(m) || (upper(m) && static_cast<const TriangularMatrixBase&>(m).has_diagonal());
-    };
-    S st = S::DENSE;
-    bool diag = false;
-    if (sb) {
-        if (a.rows() == a.cols() && (upper(a) || diag_like(a))) {
-            const auto zero = ObjectFactory::create_matrix(1, 1, a.get_data_type(), S::DENSE, std::string());
-            if (compare_pair(*zero, b, op)->get_element_as_double(0, 0) == 0.0) {  // f(0, k) False
-                st = diag_like(a) ? S::DIAGONAL : S::TRIANGULAR;
-                diag = stores_diag(a);
-            }
-        }
-    } else if (a.rows() == a.cols() && a.rows() == b.rows() && a.cols() == b.cols() &&
-               (op == CompareOp::Ne || op == CompareOp::Lt || op == CompareOp::Gt)) {
-        if (diag_like(a) && diag_like(b)) st = S::DIAGONAL;
-        else if ((upper(a) || diag_like(a)) && (upper(b) || diag_like(b))) st = S::TRIANGULAR;
-        diag = st != S::DENSE && (stores_diag(a) || stores_diag(b));
-    }
 
     // The compute dtype. A signed integer with uint64 values from 2^63 and negative ones of its
     // own: no compute dtype holds both, so the uint64 comparison (right where s >= 0) is
@@ -114,40 +88,29 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
     if (compute == DataType::UNKNOWN) {
         const bool a_unsigned = da == DataType::UINT64;
         const MatrixBase& s = a_unsigned ? b : a;
-        const auto ru = int_range(a_unsigned ? a : b), rs = int_range(s);
-        if (!ru || !rs) throw std::logic_error("compare: an integer operand without a value range");
+        const auto ru = int_range(a_unsigned ? a : b), rg = int_range(s);
+        if (!ru || !rg) throw std::logic_error("compare: an integer operand without a value range");
         if (ru->hi <= std::numeric_limits<int64_t>::max()) {
             compute = DataType::INT64;
-        } else if (rs->lo >= 0) {
+        } else if (rg->lo >= 0) {
             compute = DataType::UINT64;
         } else {
-            const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT64, S::DENSE, std::string());
+            const auto zero = ObjectFactory::create_matrix(1, 1, DataType::INT64, Structure::DENSE, std::string());
             // With s on the left: s < u, s <= u and s != u hold where s < 0; s > u, s >= u, s == u fail.
             const CompareOp sop = a_unsigned ? mirrored(op) : op;
             const bool holds = sop == CompareOp::Lt || sop == CompareOp::Le || sop == CompareOp::Ne;
-            auto as_u = ObjectFactory::create_matrix(rows, cols, DataType::BIT, S::DENSE, std::string());
-            {
-                const Operand oa = rows_operand(a), ob = rows_operand(b);
-                detail::zip_compare(op, *oa, *ob, *as_u, DataType::UINT64);
-            }
+            const auto as_u = zip::run("compare", a, b, DataType::BIT, {}, std::string(),
+                                       [op](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+                                           detail::zip_compare(op, x, y, out, DataType::UINT64);
+                                       });
             const auto sign = compare(s, *zero, holds ? CompareOp::Lt : CompareOp::Ge);
             return bitwise(*as_u, *sign, holds ? BitwiseOp::Or : BitwiseOp::And);
         }
     }
-    std::unique_ptr<MatrixBase> out;
-    {
-        // A dense or triangular result's bits are written completely by the zip family (its rows'
-        // padding too): no zeroing.
-        std::optional<UninitializedStorage> u;
-        if (st == S::DENSE || st == S::TRIANGULAR) u.emplace();
-        out = ObjectFactory::create_matrix(rows, cols, DataType::BIT, st, std::string(), MatrixOptions{diag});
-    }
-    // The normaliser: a window of a structured class written out; a view over causal bits kept
-    // (read from its bits) unless transposed.
-    auto keep_views = [](const MatrixBase& m) { return m.get_structure() != S::DENSE && !m.is_transposed(); };
-    const Operand oa = rows_operand(a, keep_views(a)), ob = rows_operand(b, keep_views(b));
-    detail::zip_compare(op, *oa, *ob, *out, compute);
-    return out;
+    return zip::run("compare", a, b, DataType::BIT, rs, std::string(),
+                    [op, compute](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+                        detail::zip_compare(op, x, y, out, compute);
+                    });
 }
 
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
@@ -155,10 +118,11 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
     // operand on the left is swapped to the right, so the scalar kernels have it on one side only.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;
     if (sa && !sb) return compare(b, a, mirrored(op));
-    // The orientation rule (Normaliser.hpp), before the storage tier's conversion, which would
+    (void)zip::broadcast_shape(a, b, "compare");
+    // The orientation rule (ZipEntry.hpp), before the storage tier's conversion, which would
     // write a transposed operand out in its read order (uint8 M.T != 0 13.7 ms at n = 2000, M != 0 1.1).
-    if (runs_transposed(a, b, false)) return compare(*a.transpose(), *b.transpose(), op)->transpose();
-    // Normaliser rule: -x op -y is x mirror(op) y (negation is exact and reverses the order; a
+    if (zip::runs_transposed(a, b, false)) return compare(*a.transpose(), *b.transpose(), op)->transpose();
+    // -x op -y is x mirror(op) y (negation is exact and reverses the order; a
     // NaN compares the same either way). Two negated real operands (an antisymmetric A^T is the
     // view -A, as is -X) compare their stored values, which the bulk kernels read without a
     // view: A.T < B.T int8 at n = 1024 went the general way, 5 ms, NumPy 0.11.
@@ -167,7 +131,7 @@ std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, Co
         return m.get_scalar() == std::complex<double>(-1.0, 0.0) && !m.is_conjugated() && !is_complex_dtype(d) &&
                d != DataType::BIT;
     };
-    // Normaliser rule: two cast views over causal bits with the same three values (finite, a set
+    // Two cast views over causal bits with the same three values (finite, a set
     // bit's differing from a clear bit's), in one orientation: their values order as their bits
     // do (the same operator when a set bit's value is the larger, the mirrored one otherwise),
     // so the bit matrices themselves compare (the causal kernels). (2.5 C) < (2.5 D) went through
