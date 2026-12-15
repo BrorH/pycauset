@@ -241,7 +241,7 @@
     <!-- What the drawing shows: under it, in the drawing's own column. -->
     <div id="viewbox"><div id="viewbar" role="group" aria-label="View">
       <div class="vgroup" role="group" aria-labelledby="vc-labels"><span class="vcap" id="vc-labels">Labels</span><div class="tog">
-        <label title="Draw each point's label"><input type="checkbox" id="o-labels" checked>Show</label><label title="A point keeps its label when it moves, instead of the natural labelling"><input type="checkbox" id="o-keep">Keep when moved</label></div></div>
+        <label title="Draw each point's label"><input type="checkbox" id="o-labels" checked>Show</label><label title="On: a point keeps its label when it moves. Off: the labels follow the natural labelling when the drawing changes. Switching it never changes a label."><input type="checkbox" id="o-keep">Keep when moved</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-grid"><span class="vcap" id="vc-grid">Grid</span><div class="tog">
         <label title="Draw the grid"><input type="checkbox" id="o-grid">Show</label><label title="Points land on grid crossings (with the grid shown)"><input type="checkbox" id="o-snap">Snap</label></div></div>
       <div class="vgroup" role="group" aria-labelledby="vc-mark"><span class="vcap" id="vc-mark">Highlight</span><div class="tog">
@@ -301,7 +301,10 @@
   // What a point is called on the page: its name from a poset string (p.tag), or its label.
   const shown = (v) => (S.points[v].tag != null ? S.points[v].tag : String(A.name[v]));
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  function commit(before) {
+  // Turning Keep off never relabels by itself: the labels stay until the drawing next changes.
+  let holdLabels = false;
+  function commit(before, hold = false) {
+    holdLabels = hold;
     undo.push(before);
     if (undo.length > 200) undo.shift();
     redo.length = 0;
@@ -360,7 +363,7 @@
     order.forEach((v, k) => { nat[v] = k; });
     // Names: natural, or kept (repaired to 0 .. n-1 if they are not that).
     const seen = new Array(n).fill(false);
-    let valid = O.keep;
+    let valid = O.keep || holdLabels;
     for (const p of P) { if (!(Number.isInteger(p.name) && p.name >= 0 && p.name < n) || seen[p.name]) { valid = false; break; } seen[p.name] = true; }
     if (!valid) P.forEach((p, v) => { p.name = nat[v]; });
     const name = P.map((p) => p.name), byName = new Array(n);
@@ -996,6 +999,7 @@
   for (const k in OPTION_IDS) $(OPTION_IDS[k]).onchange = (e) => {
     setOption(k, e.target.checked);
     if (k === "keep" && O.keep && !O.labels) setOption("labels", true);
+    if (k === "keep") holdLabels = !O.keep;  // the toggle itself changes no label
     changed();
   };
   $("o-links").onchange = () => { setOption("all", false); changed(); };
@@ -1569,7 +1573,7 @@
     const q = sameSet(P, Q) ? 1e6 : 0;
     const d = { v: 1, m: S.mode, q, p: P.flatMap((p) => q ? [Math.round(p.x * q), Math.round(p.t * q)] : [p.x, p.t]) };
     if (S.mode === "rel") d.e = S.edges.flatMap(([a, b]) => [at.get(a), at.get(b)]);
-    if (O.keep) { d.k = 1; d.n = P.map((p) => p.name); }
+    if (O.keep || holdLabels) { d.k = O.keep ? 1 : 0; d.n = P.map((p) => p.name); }
     if (P.some((p) => p.tag != null)) d.g = P.map((p) => (p.tag != null ? p.tag : null));
     const z = await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw"));
     const base = location.protocol === "https:" && !inViewer() ? location.origin + location.pathname : SHARE_BASE;
@@ -1598,7 +1602,7 @@
     S = { mode: d.m, points, edges, next: n };
     selected = [];
     showMode();
-    commit(before);
+    commit(before, !!d.n && !d.k);  // labels sent with Keep off: shown as sent, until the drawing changes
   }
   $("share").onclick = async () => {
     if (!A.n) { toast("Add a point first"); return; }

@@ -58,7 +58,9 @@ the light cones' links become the drawn relations.
 
 Elements are labelled upwards, in natural labelling (`i < j` whenever `i` precedes `j`; lower
 points first among those free), so moving a point past another relabels them. With *Keep when
-moved* (under *Labels*) each point keeps its label and a new point takes the next one. Kept labels need
+moved* (under *Labels*) each point keeps its label and a new point takes the next one. Switching it on or off never
+changes a label by itself: with it off, the labels follow the natural labelling from the next
+change to the drawing. Kept labels need
 not be natural; the page then says so, and *Renumber naturally* starts again from the natural
 labelling. A set sent to Python carries kept labels as `c.labels` (in Python, as there,
 indices follow the natural labelling).

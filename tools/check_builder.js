@@ -266,6 +266,9 @@ function check(cond, what) { if (!cond) { console.error('FAIL: ' + what); proces
       await click('#o-keep');
       await move(pts[3], at(0.75, 0.15));
       check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: moved, labels kept`);
+      await click('#o-keep');  // off: the switch itself changes no label (the next change does)
+      check(JSON.stringify((await analysis()).names) === '[0,1,3,2]', `${name}: switching Keep off changes no label`);
+      await click('#o-keep');
       // A kept labelling that is not natural: a new point (label 4) below 0, related to it.
       const low = at(0.3, 0.88);
       await add(low);
