@@ -487,6 +487,14 @@ decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
     return f(dynamic_cast<const V<int32_t>*>(&m));
 }
 
+// The cell types of the views over causal bits: a cast view k * C (BitScaledMatrix) holds int8,
+// int16, int32 or float64 cells; a closure C +- C^T (BitClosure) those and complex128.
+template <typename T>
+inline constexpr bool is_bit_scaled_cell_v =
+    std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> || std::is_same_v<T, double>;
+template <typename T>
+inline constexpr bool is_bit_closure_cell_v = is_bit_scaled_cell_v<T> || std::is_same_v<T, std::complex<double>>;
+
 // The element type of a closure class (void for any other class).
 template <typename M>
 struct bit_closure_element { using type = void; };

@@ -176,3 +176,15 @@ def test_abs_of_the_most_negative_integer_widens():
     M = pc.matrix(np.array([[-128, 3], [1, 2]], dtype=np.int8))
     r = abs(M)
     assert r.dtype == "int16" and np.array_equal(np.asarray(r), [[128, 3], [1, 2]])
+
+
+def test_isinf_of_a_complex_value_with_a_nan_part():
+    # NumPy: a complex value is infinite when either part is (nan + inf j too); a finite value
+    # whose modulus overflows is not (found by the nightly fuzz run).
+    inf, nan = np.inf, np.nan
+    a = np.array([[complex(nan, inf), complex(inf, nan), complex(nan, 1)],
+                  [complex(1e308, 1e308), complex(nan, nan), complex(-inf, 0)],
+                  [0, complex(1, -inf), 1]])
+    for x, ref in ((pc.matrix(a), a), (pc.matrix(a).T, a.T), (pc.vector(a[0]), a[0])):
+        got = np.asarray(pc.isinf(x))
+        assert got.dtype == bool and np.array_equal(got, np.isinf(ref))
