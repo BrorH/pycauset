@@ -15750,3 +15750,18 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
                 for k in ks:
                     want = np.where(structural, 0, (x * dt(f0)) * dt(k))
                     np.testing.assert_array_equal(to_np((M * f0) * k), want, err_msg=f"({structure} * {f0}) * {k}")
+
+
+def test_a_transposed_window_of_bits_materializes_and_copies():
+    """materialize / copy of a window or transpose of bits stays bool. (convert sent a structured
+    bool window kept in its class to the scalar kernel, which has no bool result and raised; bool
+    windows are copies today, so that branch is gone and such a window is written out as bits.)"""
+    c = pc.causal_matrix(12, populate=True, seed=5)
+    C = to_np(c).astype(bool)
+    d = pc.matrix(np.diag(np.arange(6) % 2).astype(bool))
+    D = to_np(d).astype(bool)
+    for m, ref in [(c[0:3, 0:3].T, C[0:3, 0:3].T), (c[2:9, 1:5], C[2:9, 1:5]), (c[1:6, 1:6].T, C[1:6, 1:6].T),
+                   (c.T, C.T), (d[1:4, 0:5].T, D[1:4, 0:5].T)]:
+        for got in (pc.materialize(m), m.copy()):
+            assert str(got.dtype) == "bool"
+            assert np.array_equal(to_np(got).astype(bool), ref)

@@ -202,6 +202,11 @@ reader, the declarations and the map family before any existing operation moves.
    of the compute type is written by the reader itself). Conversions.cpp's cast loops, packed half
    casts, float-to-uint64 rule and the unsigned / half detours deleted; its bit packing (a bool
    result) and the packed and closure write-outs (faster than the map's mirrored reads) remain.
+   Then the class rules: a class the target dtype does not offer is dense (`unary_result`), a
+   Hermitian diagonal read as a real type is the real part of its rule value (`patch_hermitian`),
+   and a diagonal result is the diagonal's span or the identity's one value, halves included (the
+   map's diagonal path), so the diagonal / identity cast helpers, the half and Hermitian
+   detours and the dense-then-repack cast are deleted.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons
