@@ -67,6 +67,11 @@ inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint6
     }
 }
 
+// Whether m is a triangle that stores its diagonal (false for every other class).
+inline bool has_diagonal(const MatrixBase& m) {
+    return m.get_structure() == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(m).has_diagonal();
+}
+
 // Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
 // triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
 // Decided once per operand; at(i, j) is the per-element test.
@@ -83,11 +88,9 @@ struct StructuralRule {
             kind = Diagonal;
             break;
         case Structure::TRIANGULAR:
-            if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(&m)) {
-                kind = Triangle;
-                transposed = m.is_transposed();
-                with_diagonal = t->has_diagonal();
-            }
+            kind = Triangle;
+            transposed = m.is_transposed();
+            with_diagonal = has_diagonal(m);
             break;
         default:
             break;
