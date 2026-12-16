@@ -56,11 +56,7 @@ inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
 // integers and bits exactly; writes fold a scale/conjugation view first.
 // ---------------------------------------------------------------------------------------
 template <typename V>
-struct vec_element { using type = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>; };
-template <>
-struct vec_element<UnitVector> { using type = double; };  // read via get_element_as_double
-template <typename V>
-using vec_element_t = typename vec_element<V>::type;
+using vec_element_t = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>;
 
 inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     v.require_open();  // a unit vector's zeros read no storage
@@ -74,31 +70,26 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     // Integers of up to 32 bits and bool without a factor: the virtual read is exact (a double
     // holds them) and skips the class dispatch's dynamic_cast, which crosses the DLL boundary on
     // Windows (list() of an int32 vector: 0.09 us an element there, NumPy 0.024).
-    if (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
-        (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
-         dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32) &&
-        v.get_structure() != pycauset::Structure::UNIT_VECTOR) {
+    // A unit vector of an integer or bit dtype reads small exact values the same way.
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR ||
+        (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+         (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
+          dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32))) {
         const double x = v.get_element_as_double(i);
         if (dt == DataType::BIT) return py::bool_(x != 0.0);
         return py::int_(static_cast<int64_t>(x));
     }
     const int64_t k = static_cast<int64_t>(v.get_scalar().real());  // integer views: exact factors
-    return pycauset::visit_vector(v, [&](const auto& typed) -> py::object {
-        using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            const double x = typed.get_element_as_double(i);  // integer / bit dtypes: exact small values
-            if (dt == DataType::BIT) return py::bool_(x != 0.0);
-            return py::int_(static_cast<int64_t>(x));
-        } else {
-        using E = vec_element_t<V>;
+    return pycauset::visit_dense_vector(v, [&](const auto& typed) -> py::object {
+        using E = vec_element_t<std::decay_t<decltype(typed)>>;
         const E x = typed.get(i);
         if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
         else return pycauset_bindings::element_to_py(pycauset::rules::Rules<E>::scale_int(x, k));  // NumPy's wrap (bool: no factor)
-        }
     });
 }
 
 inline void vector_fold_value_view(VectorBase& v) {
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) throw py::type_error("UnitVector is read-only");
     const std::complex<double> s = v.get_scalar();
     const DataType dt = v.get_data_type();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
@@ -106,12 +97,9 @@ inline void vector_fold_value_view(VectorBase& v) {
         v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
-    pycauset::visit_vector(v, [&](auto& typed) {
-        using V = std::decay_t<decltype(typed)>;
-        using E = vec_element_t<V>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            throw py::type_error("UnitVector is read-only");
-        } else if constexpr (pycauset::rules::Rules<E>::is_bool) {
+    pycauset::visit_dense_vector(v, [&](auto& typed) {
+        using E = vec_element_t<std::decay_t<decltype(typed)>>;
+        if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
         } else if constexpr (pycauset::rules::Rules<E>::is_int) {
             // The integer factor folded in with NumPy's wrapping (the one view rule's integer case).
@@ -129,14 +117,9 @@ inline void vector_fold_value_view(VectorBase& v) {
 }
 
 inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& value) {
-    vector_fold_value_view(v);
-    pycauset::visit_vector(v, [&](auto& typed) {
-        using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            throw py::type_error("UnitVector is read-only");
-        } else {
-            typed.set(i, pycauset_bindings::py_to_element<vec_element_t<V>>(value));
-        }
+    vector_fold_value_view(v);  // a unit vector: read-only
+    pycauset::visit_dense_vector(v, [&](auto& typed) {
+        typed.set(i, pycauset_bindings::py_to_element<vec_element_t<std::decay_t<decltype(typed)>>>(value));
     });
 }
 
@@ -200,19 +183,19 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     std::shared_ptr<VectorBase> out = pycauset::ObjectFactory::create_vector(pos.size(), dt, pycauset::Structure::VECTOR);
     const std::complex<double> f = v.get_scalar();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
-    pycauset::visit_vector(v, [&](const auto& typed) {
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
+        for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
+        return py::cast(out);
+    }
+    pycauset::visit_dense_vector(v, [&](const auto& typed) {
         using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
-        } else {
-            using E = vec_element_t<V>;
-            auto& o = pycauset::cls::expect<V>(*out);
-            for (size_t k = 0; k < pos.size(); ++k) {
-                if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
-                    o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));
-                else  // integers wrap (NumPy's); bool vectors carry no factor
-                    o.set(k, pycauset::rules::Rules<E>::scale_int(typed.get(pos[k]), static_cast<int64_t>(f.real())));
-            }
+        using E = vec_element_t<V>;
+        auto& o = pycauset::cls::expect<V>(*out);
+        for (size_t k = 0; k < pos.size(); ++k) {
+            if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
+                o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));
+            else  // integers wrap (NumPy's); bool vectors carry no factor
+                o.set(k, pycauset::rules::Rules<E>::scale_int(typed.get(pos[k]), static_cast<int64_t>(f.real())));
         }
     });
     return py::cast(out);
