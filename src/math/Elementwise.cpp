@@ -1,4 +1,5 @@
 // The element-wise entry of LinearAlgebra.hpp (add, subtract, multiply, divide of two matrices): rules, then the zip family.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "ZipEntry.hpp"
 
@@ -70,8 +71,8 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
 // eager path (its diagonal, 0 + 0 through the factor, can be a signed zero no closure holds).
 template <typename T>
 static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const MatrixBase& b) {
-    const auto* ka = dynamic_cast<const BitScaledMatrix<T>*>(&a);
-    const auto* kb = dynamic_cast<const BitScaledMatrix<T>*>(&b);
+    const auto* ka = cls::as<BitScaledMatrix<T>>(a);
+    const auto* kb = cls::as<BitScaledMatrix<T>>(b);
     if (!ka || !kb || ka->is_materialized() || kb->is_materialized() || ka->has_diagonal() || kb->has_diagonal()) return nullptr;
     if (a.shared_mapper() != b.shared_mapper() || a.is_transposed() == b.is_transposed()) return nullptr;
     if (a.view_origin() != b.view_origin()) return nullptr;  // one evaluation: K and K.T (PersistentObject)
@@ -129,7 +130,7 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     const bool c_first = a.get_data_type() == DataType::BIT;
     const MatrixBase& c = c_first ? a : b;
     const MatrixBase& id = c_first ? b : a;
-    const auto* bits = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+    const auto* bits = cls::as<TriangularMatrix<bool>>(c);
     if (!bits || c.is_subview() || c.is_transposed() || bits->has_diagonal() ||
         c.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     if (id.get_structure() != Structure::IDENTITY || id.is_subview() || c.rows() != c.cols() || id.rows() != c.rows() ||
@@ -152,7 +153,7 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     probing = false;
     if (!p || p->get_structure() != Structure::TRIANGULAR || p->get_data_type() != r || p->is_transposed() ||
         p->get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
-    if (const auto* t = dynamic_cast<const TriangularMatrixBase*>(p.get()); !t || !t->has_diagonal()) return nullptr;
+    if (const auto* t = cls::as<TriangularMatrixBase>(*p); !t || !t->has_diagonal()) return nullptr;
     auto at = [&](uint64_t i, uint64_t j) { return p->get_element_as_complex(i, j).real(); };
     if (std::signbit(at(0, 0)) != std::signbit(at(2, 2)) || !(at(0, 0) == at(2, 2) || std::isnan(at(0, 0)))) return nullptr;
     auto int_view = [&](auto tag) -> std::unique_ptr<MatrixBase> {
@@ -364,7 +365,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     // read the operands in the result's dtype.)
     auto plain_kind = [](const MatrixBase& m) {
         return m.get_structure() != Structure::IDENTITY && m.get_data_type() != DataType::BIT &&
-               dynamic_cast<const BitView*>(&m) == nullptr;
+               cls::bit_view(m) == nullptr;
     };
     if (dt && plain_kind(a) && plain_kind(b)) return elementwise_entry(op, a, b, result_file, *dt);
     if (dt) {

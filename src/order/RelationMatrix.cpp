@@ -1,4 +1,5 @@
 // The causal matrix of a relation without stored bits: RelationMatrix.hpp.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 
 #include <atomic>
@@ -81,7 +82,7 @@ std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Re
 }
 
 std::shared_ptr<const Relation> pending_relation(const MatrixBase& m) {
-    if (!dynamic_cast<const TriangularMatrix<bool>*>(&m)) return nullptr;
+    if (!cls::as<TriangularMatrix<bool>>(m)) return nullptr;
     const auto mp = m.shared_mapper();
     if (!mp || !mp->is_pending()) return nullptr;
     const auto r = std::dynamic_pointer_cast<const RelationRecipe>(mp->recipe());
@@ -186,7 +187,7 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
 std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, std::shared_ptr<const Relation> moved,
                                                      const std::vector<uint64_t>& changed) {
     if (!moved) throw std::invalid_argument("moved_matrix: no relation");
-    const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&before);
+    const auto* t = cls::as<TriangularMatrix<bool>>(before);
     if (!t || t->has_diagonal() || before.is_transposed() || before.is_subview() ||
         before.get_scalar() != std::complex<double>(1.0, 0.0))
         throw std::invalid_argument("moved_matrix: a causal matrix (strict upper bool triangle, no view)");

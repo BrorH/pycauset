@@ -1,5 +1,6 @@
 // The class of an element-wise result of two operands, from the operation's algebra. See
 // StructureResolver.hpp.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/StructureResolver.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -21,7 +22,7 @@ bool is_diagonal_like(const MatrixBase& m) {
 // An upper triangle as stored (not viewed transposed).
 bool is_upper(const MatrixBase& m) {
     return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed() &&
-           dynamic_cast<const TriangularMatrixBase*>(&m) != nullptr;
+           cls::as<TriangularMatrixBase>(m) != nullptr;
 }
 bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); }
 
@@ -33,7 +34,7 @@ bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIA
 bool stores_diagonal(const MatrixBase& m) {
     if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
     if (m.get_structure() != Structure::TRIANGULAR) return true;
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
+    const auto* tri = cls::as<TriangularMatrixBase>(m);
     return tri == nullptr || tri->has_diagonal();
 }
 

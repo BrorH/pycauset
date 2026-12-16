@@ -2,6 +2,7 @@
 // on a chosen representation, so the route-equality tests compare representations directly
 // (tests/engine/test_order_points.py). Private names; the public calls reach the families
 // through the matrix engine and, from M4 (#11), the causal set.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "bindings_common.hpp"
 
 #include <algorithm>
@@ -225,7 +226,7 @@ void bind_order(py::module_& m) {
     m.def(
         "_order_line",
         [](const std::shared_ptr<MatrixBase>& c, uint64_t i, bool column) {
-            const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(c.get());
+            const auto* t = cls::as<TriangularMatrix<bool>>(*c);
             if (!t || t->has_diagonal() || c->is_transposed() || c->is_subview() ||
                 c->get_scalar() != std::complex<double>(1.0, 0.0))
                 throw std::invalid_argument("_order_line: a causal matrix (strict upper bool triangle, no view)");
@@ -278,7 +279,7 @@ void bind_order(py::module_& m) {
     m.def(
         "_is_order_matrix",
         [](const MatrixBase& c) {
-            const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+            const auto* t = cls::as<TriangularMatrix<bool>>(c);
             return t && !t->has_diagonal() && !c.is_transposed() && !c.is_subview() &&
                    c.get_scalar() == std::complex<double>(1.0, 0.0);
         },

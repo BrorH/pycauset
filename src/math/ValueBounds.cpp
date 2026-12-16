@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 
 #include <algorithm>
@@ -157,7 +158,7 @@ std::unique_ptr<MatrixBase> widen_bit_view_to(const MatrixBase& m) {
 
 std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {
     const std::complex<double> f = m.get_scalar();
-    if (m.is_subview() || f.imag() != 0.0 || !scalar::is_exact_int_factor(f) || dynamic_cast<const BitView*>(&m) == nullptr)
+    if (m.is_subview() || f.imag() != 0.0 || !scalar::is_exact_int_factor(f) || cls::bit_view(m) == nullptr)
         return nullptr;
     if (dt == DataType::INT16) return widen_bit_view_to<int16_t>(m);
     if (dt == DataType::INT32) return widen_bit_view_to<int32_t>(m);

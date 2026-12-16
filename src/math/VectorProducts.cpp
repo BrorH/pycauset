@@ -1,4 +1,5 @@
 // Products of two vectors (dot, cross) and the norms.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -23,11 +24,8 @@ static std::optional<Acc> dot_views(const VectorBase& a, const VectorBase& b) {
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (!rules::Rules<T>::is_bool) {
-            const auto* va = dynamic_cast<const DenseVector<T>*>(&a);
-            const auto* vb = dynamic_cast<const DenseVector<T>*>(&b);
-            if (!va || !vb) return;
-            const T* x = va->data();
-            const T* y = vb->data();
+            const T* x = cls::expect<DenseVector<T>>(a).data();  // (vectors of dtype T: checked above)
+            const T* y = cls::expect<DenseVector<T>>(b).data();
             const std::complex<double> sa = a.get_scalar(), sb = b.get_scalar();
             const bool ca = a.is_conjugated(), cb = b.is_conjugated();
             const uint64_t n = a.size();
@@ -96,8 +94,8 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     // unless y_i is inf or NaN (then NaN, as NumPy computes them). Same value as the full loop
     // below (it accumulates from +0.0, so a -0.0 product gives +0.0 there too); O(n) reads of y
     // instead of per-element virtual reads of both.
-    const auto* ua = dynamic_cast<const UnitVector*>(&a);
-    const auto* ub = dynamic_cast<const UnitVector*>(&b);
+    const auto* ua = cls::as<UnitVector>(a);
+    const auto* ub = cls::as<UnitVector>(b);
     if (ua && ub) {  // two unit vectors: one product or none (exact)
         const std::complex<double> x = ua->active_value(), y = ub->active_value();
         if (std::isfinite(x.real()) && std::isfinite(y.real())) {
@@ -111,9 +109,8 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
         const std::complex<double> so = o.get_scalar();
         auto in_place = [&](auto tag) -> std::optional<double> {
             using T = typename decltype(tag)::type;
-            const auto* v = dynamic_cast<const DenseVector<T>*>(&o);
-            if (!v || so.imag() != 0.0 || o.is_conjugated()) return std::nullopt;
-            const T* __restrict p = v->data();
+            const T* __restrict p = cls::data<T>(o);
+            if (!p || so.imag() != 0.0 || o.is_conjugated()) return std::nullopt;
             const double f = so.real();
             const uint64_t k = u->get_active_index(), n = o.size();
             const double yk = static_cast<double>(p[k]) * f;
@@ -162,7 +159,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
             if (o.get_data_type() == DataType::FLOAT32)
                 if (auto r = in_place(type_tag<float>{})) return *r;
         }
-        if (std::isfinite(uk.real()) && dynamic_cast<const UnitVector*>(&o) == nullptr) {
+        if (std::isfinite(uk.real()) && o.get_structure() != Structure::UNIT_VECTOR) {
             std::vector<double> y(o.size());
             read_rows(*as_row_matrix(o), 0, 1, y.data());
             const uint64_t k = u->get_active_index();
@@ -244,11 +241,9 @@ static std::unique_ptr<MatrixBase> int_dot(const VectorBase& a, const VectorBase
         visit_dtype(a.get_data_type(), [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::Rules<T>::is_int) {
-                const auto* da = dynamic_cast<const DenseVector<T>*>(&a);
-                const auto* db = dynamic_cast<const DenseVector<T>*>(&b);
-                if (!da || !db) return;
-                const T* x = da->data();
-                const T* y = db->data();
+                const T* x = cls::data<T>(a);
+                const T* y = cls::data<T>(b);
+                if (!x || !y) return;
                 run([x](uint64_t i) { return int128{x[i]}; }, [y](uint64_t i) { return int128{y[i]}; });
                 done = true;
             }
@@ -292,14 +287,14 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
     // and rounded once to the half type (as the half matvec), not the general 1 x n @ n x 1
     // product.
     if (r == DataType::COMPLEX_FLOAT16) {
-        const auto* da = dynamic_cast<const DenseVector<complex_half>*>(&a);
-        const auto* db = dynamic_cast<const DenseVector<complex_half>*>(&b);
+        const complex_half* pa = cls::data<complex_half>(a);
+        const complex_half* pb = cls::data<complex_half>(b);
         const auto one = std::complex<double>(1.0, 0.0);
-        if (!da || !db || a.get_scalar() != one || b.get_scalar() != one) return nullptr;
+        if (!pa || !pb || a.get_scalar() != one || b.get_scalar() != one) return nullptr;
         const bool ca = a.is_conjugated(), cb = b.is_conjugated();
         const bool one_conj = ca != cb, both_conj = ca && cb;
-        const auto* x = reinterpret_cast<const uint16_t*>((cb && !ca) ? db->data() : da->data());
-        const auto* y = reinterpret_cast<const uint16_t*>((cb && !ca) ? da->data() : db->data());
+        const auto* x = reinterpret_cast<const uint16_t*>((cb && !ca) ? pb : pa);
+        const auto* y = reinterpret_cast<const uint16_t*>((cb && !ca) ? pa : pb);
         const uint64_t n = a.size();
         constexpr uint64_t kBlock = 4096;
         const uint64_t blocks = (n + kBlock - 1) / kBlock;
@@ -356,12 +351,12 @@ static std::unique_ptr<MatrixBase> complex_dot(const VectorBase& a, const Vector
     std::unique_ptr<MatrixBase> out;
     auto run = [&](auto tag) {
         using C = typename decltype(tag)::type;
-        const auto* da = dynamic_cast<const DenseVector<C>*>(&a);
-        const auto* db = dynamic_cast<const DenseVector<C>*>(&b);
-        if (!da || !db) return;
+        const C* pa = cls::data<C>(a);
+        const C* pb = cls::data<C>(b);
+        if (!pa || !pb) return;
         // x . y with x the conjugated one when exactly one is (dotc conjugates its first operand).
-        const C* x = (cb && !ca) ? db->data() : da->data();
-        const C* y = (cb && !ca) ? da->data() : db->data();
+        const C* x = (cb && !ca) ? pb : pa;
+        const C* y = (cb && !ca) ? pa : pb;
         const bool one_conj = ca != cb, both_conj = ca && cb;
         const uint64_t n = a.size();
         constexpr uint64_t kBlock = 8192;
@@ -443,13 +438,11 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
     // over the words in parallel blocks; matmul's int32 (the general 1 x n @ n x 1 bit product
     // transposed the column first: 11.7 ms at n = 2^20).
     if (da == DataType::BIT && db == DataType::BIT && r == DataType::INT32) {
-        const auto* va = dynamic_cast<const DenseVector<bool>*>(&a);
-        const auto* vb = dynamic_cast<const DenseVector<bool>*>(&b);
+        const uint64_t* wa = cls::data<bool>(a);
+        const uint64_t* wb = cls::data<bool>(b);
         const auto one = std::complex<double>(1.0, 0.0);
-        if (va && vb && a.get_scalar() == one && b.get_scalar() == one && a.size() <= uint64_t{INT32_MAX}) {
+        if (wa && wb && a.get_scalar() == one && b.get_scalar() == one && a.size() <= uint64_t{INT32_MAX}) {
             const uint64_t n = a.size(), words = n / 64, tail = n % 64;
-            const uint64_t* wa = va->data();
-            const uint64_t* wb = vb->data();
             constexpr uint64_t kBlock = uint64_t{1} << 12;  // words
             const uint64_t blocks = (words + kBlock - 1) / kBlock;
             std::vector<uint64_t> part(std::max<uint64_t>(blocks, 1), 0);

@@ -173,7 +173,7 @@ a flag.
 | Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `documentation/dev/atlas/atlas.json.gz` |
 | Speed | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list |
 | Suites | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
-| Dispatch | `python tools/check_dispatch.py` (CI) | no new dtype switch, dynamic_cast, type branch or family |
+| Dispatch | `python tools/check_dispatch.py` (CI) | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family |
 | Regressions | `tests/engine/test_regressions.py` | a test per bug fixed |
 
 ## 7. Forbidden
@@ -182,6 +182,8 @@ a flag.
 - Silent fallbacks (`try { fast } catch { slow }`). Errors surface.
 - A loop per dtype or per class where a functor in a family works; a new family for one operation.
 - `if constexpr` on a type outside the rulebook, the reader and dtype dispatch (CI counts them).
+- `dynamic_cast`: a class question is asked through `core/ClassQuestions.hpp`, by the class's
+  tag (structure, dtype, bit view), and a question a ladder of casts keeps asking gets a name there.
 - A private copy of the view rule (`include/pycauset/math/ViewValue.hpp` is the one).
 - `get_element_as_*` loops in kernels: read through the value reader or `read_rows`.
 - Caching results outside the derived-value cache (`math/DerivedCache.hpp`); guesses
@@ -204,6 +206,7 @@ a flag.
 | Value bounds of an integer operand; the dtype a range needs | `int_range`, `bounded_int_dtype` | `math/ValueBounds.hpp` |
 | NumPy's LAPACK dtype | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
 | Typed traversal of any class | `visit_matrix(m, f)` / `visit_dtype` | `core/DTypeDispatch.hpp` |
+| Which class an operand is (never `dynamic_cast`): `cls::as<C>(m)` (a question, counted), `cls::expect<C>(m)` (the class the caller made or dispatched on; throws otherwise), and the named questions `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits` | `cls::` | `core/ClassQuestions.hpp` |
 | A vector as a 1 × n matrix | `as_row_matrix(v)` | `math/VectorOps.hpp` |
 | Gathers, scatters, masks | `gather_rows`, `gather_dense`, `scatter_dense`, `mask_positions` | `math/Gather.hpp` |
 | Bit helpers (64 bits at an offset, bytes from bits, 64 × 64 transposes) | `bits64_at`, `unpack_bits`, `transpose_bits64`, ... | `math/RawRows.hpp` |

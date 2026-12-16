@@ -5,6 +5,7 @@
 //               operand by its value)
 //   kernel:     the zip family (ZipFamily.hpp, ZipCompare.cpp): causal bits and the views over
 //               them compared a word at a time, everything else a span at a time into bits
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Compare.hpp"
 
 #include "ZipArithmetic.hpp"
@@ -49,7 +50,7 @@ static std::optional<CastCells> cast_cells(const MatrixBase& m) {
         const double diag = c->diag() ? value(*c->diag()) : 0.0;  // (strict triangles only: compared alike)
         return CastCells{one, zero, diag, &c->bits()};
     };
-    if (auto r = from(dynamic_cast<const BitScaledMatrix<double>*>(&m))) return r;
+    if (auto r = from(cls::as<BitScaledMatrix<double>>(m))) return r;
     return with_int_cells<BitScaledMatrix>(m, from);
 }
 

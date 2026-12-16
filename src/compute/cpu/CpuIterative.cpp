@@ -1,6 +1,7 @@
 // CpuSolver::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
 // call, Spectra Arnoldi for general input), eigvals_arnoldi (a forwarder to it), and the dense
 // skew solvers.
+#include "pycauset/core/ClassQuestions.hpp"
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
@@ -76,7 +77,7 @@ public:
         core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
         std::memcpy(x_.data(), x_in, n_ * sizeof(double));
         auto y = pycauset::matrix_vector_multiply(a_, x_);
-        if (auto* d = dynamic_cast<const DenseVector<double>*>(y.get()); d && d->get_scalar() == 1.0) {
+        if (auto* d = cls::as<DenseVector<double>>(*y); d && d->get_scalar() == 1.0) {
             std::memcpy(y_out, d->data(), n_ * sizeof(double));
         } else {
             for (uint64_t i = 0; i < n_; ++i) y_out[i] = y->get_element_as_double(i);
@@ -266,14 +267,14 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     TopkOut out;
     out.n = static_cast<uint64_t>(n);
     out.k = static_cast<uint64_t>(k);
-    out.wr = dynamic_cast<DenseVector<double>*>(&values);
-    out.wc = dynamic_cast<DenseVector<std::complex<double>>*>(&values);
+    out.wr = cls::as<DenseVector<double>>(values);
+    out.wc = cls::as<DenseVector<std::complex<double>>>(values);
     if (!out.wr && !out.wc) {
         throw std::runtime_error("CpuSolver::eig_topk output must be a float64 or complex128 vector");
     }
     if (vectors) {
-        out.vr = dynamic_cast<DenseMatrix<double>*>(vectors);
-        out.vc = dynamic_cast<DenseMatrix<std::complex<double>>*>(vectors);
+        out.vr = cls::as<DenseMatrix<double>>(*vectors);
+        out.vc = cls::as<DenseMatrix<std::complex<double>>>(*vectors);
         if ((!out.vr && !out.vc) || vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() ||
             vectors->is_transposed())
             throw std::runtime_error("CpuSolver::eig_topk eigenvectors must be a new n x k float64 or complex128 matrix");
@@ -353,7 +354,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     // far smaller k (measured, eigvalsh: a closure from about n / 35 (2D n / 27, 4D n / 45), a
     // stored matrix from n / 115; the vectors' threshold would make k = 300 at n = 5000 run 4-8x
     // the dense solve).
-    const bool closure = dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
+    const bool closure = cls::as<BitClosureMatrix>(a) != nullptr;
     const double nd = static_cast<double>(n);
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
@@ -498,7 +499,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
 
 void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
     // Symmetric input has a float64 output (real values), everything else complex128.
-    const bool symmetric = dynamic_cast<DenseVector<double>*>(&out) != nullptr;
+    const bool symmetric = cls::as<DenseVector<double>>(out) != nullptr;
     eig_topk(a, out, nullptr, k, m, tol,
              symmetric ? TopkKind::Symmetric : skew ? TopkKind::Antisymmetric : TopkKind::General,
              std::complex<double>(1.0, 0.0), "eigvals_arnoldi");
@@ -561,7 +562,7 @@ void CpuSolver::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
         throw std::invalid_argument("CpuSolver::eigvals_skew requires a square matrix");
     }
 
-    auto* out_c = dynamic_cast<DenseVector<std::complex<double>>*>(&out);
+    auto* out_c = cls::as<DenseVector<std::complex<double>>>(out);
     if (!out_c) {
         throw std::runtime_error("CpuSolver::eigvals_skew output must be DenseVector<complex<double>>");
     }
@@ -582,8 +583,8 @@ void CpuSolver::eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBas
         throw std::invalid_argument("CpuSolver::eig_skew requires a square matrix");
     }
 
-    auto* out_w = dynamic_cast<DenseVector<std::complex<double>>*>(&eigenvalues);
-    auto* out_v = dynamic_cast<DenseMatrix<std::complex<double>>*>(&eigenvectors);
+    auto* out_w = cls::as<DenseVector<std::complex<double>>>(eigenvalues);
+    auto* out_v = cls::as<DenseMatrix<std::complex<double>>>(eigenvectors);
     if (!out_w || !out_v) {
         throw std::runtime_error("CpuSolver::eig_skew output must be complex<double> vector + matrix");
     }
