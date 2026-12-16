@@ -109,7 +109,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
     import subprocess
     from pathlib import Path
 
-    from pycauset._internal import persistence
+    from pycauset._internal import container
 
     rng = np.random.default_rng(7)
     sprinkled = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=5)
@@ -143,7 +143,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
         pc.save(c.C if case["what"] == "matrix" else c, engine)
         slots, metas = [], []
         for f in (page, engine):
-            slot, _, meta = persistence._read_active_slot_and_typed_metadata(f)
+            slot, _, meta = container._read_active_slot_and_typed_metadata(f)
             slots.append(slot)
             metas.append(meta)
         assert {k: v for k, v in metas[0].items() if k not in ignored} == \

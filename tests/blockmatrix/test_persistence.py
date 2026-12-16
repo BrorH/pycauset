@@ -9,10 +9,10 @@ from pycauset._internal.thunks import StaleThunkError
 
 def _tree(path: Path) -> Path:
     """The child tree a saved block matrix's manifest names (`<name>.blocks.<token>`)."""
-    from pycauset._internal import persistence
+    from pycauset._internal import block_persistence, container
 
-    meta, _ = persistence._read_new_container_metadata_and_offset(path)
-    return persistence._blocks_dir_of(path, meta["block_manifest"])
+    meta, _ = container._read_new_container_metadata_and_offset(path)
+    return block_persistence._blocks_dir_of(path, meta["block_manifest"])
 
 
 def test_blockmatrix_save_load_roundtrip(tmp_path: Path):

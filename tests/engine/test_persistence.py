@@ -10,6 +10,7 @@ import os
 import struct
 
 import pycauset as pc
+from pycauset._internal import container as C
 from pycauset._internal import persistence as P
 
 import numpy as np
@@ -19,7 +20,7 @@ from tests.conftest import to_np
 
 
 def _active(path) -> str:
-    return P._read_active_slot_and_typed_metadata(path)[1]
+    return C._read_active_slot_and_typed_metadata(path)[1]
 
 
 def _flip_byte(path, offset: int) -> None:
@@ -41,15 +42,15 @@ def saved(tmp_path):
 def test_corrupt_slot_a_falls_back_to_b(saved):
     path, data = saved
     assert _active(path) == "A"
-    _flip_byte(path, P._SLOT_A_OFFSET)
+    _flip_byte(path, C._SLOT_A_OFFSET)
     assert _active(path) == "B"
     np.testing.assert_array_equal(to_np(pc.load(str(path))), data)
 
 
 def test_both_slots_corrupt_fails(saved):
     path, _ = saved
-    _flip_byte(path, P._SLOT_A_OFFSET)
-    _flip_byte(path, P._SLOT_B_OFFSET)
+    _flip_byte(path, C._SLOT_A_OFFSET)
+    _flip_byte(path, C._SLOT_B_OFFSET)
     with pytest.raises(ValueError, match="no valid header slot"):
         pc.load(str(path))
 
@@ -65,18 +66,18 @@ def test_newer_slot_over_a_corrupt_metadata_block_fails_loudly(saved):
     """The writer writes metadata before the header (Container Format), so a valid newer
     header over a bad metadata block is corruption, not a crash: load raises."""
     path, _ = saved
-    active, name, _ = P._read_active_slot_and_typed_metadata(path)
+    active, name, _ = C._read_active_slot_and_typed_metadata(path)
     with open(path, "rb+") as f:
         f.seek(active["metadata_offset"])
         block = f.read(active["metadata_length"])
         payload = block[32:]
-        bad = P._METADATA_BLOCK_MAGIC + struct.pack("<III", P._METADATA_BLOCK_VERSION, P._METADATA_ENCODING_VERSION, 0)
+        bad = C._METADATA_BLOCK_MAGIC + struct.pack("<III", C._METADATA_BLOCK_VERSION, C._METADATA_ENCODING_VERSION, 0)
         bad += struct.pack("<QII", len(payload), 0x12345678, 0) + payload  # wrong CRC
         f.seek(0, os.SEEK_END)
-        offset = P._align_up(f.tell(), 16)
+        offset = C._align_up(f.tell(), 16)
         f.write(b"\0" * (offset - f.tell()) + bad)
-        f.seek(P._SLOT_B_OFFSET if name == "A" else P._SLOT_A_OFFSET)
-        f.write(P._pack_slot(generation=active["generation"] + 1, payload_offset=active["payload_offset"],
+        f.seek(C._SLOT_B_OFFSET if name == "A" else C._SLOT_A_OFFSET)
+        f.write(C._pack_slot(generation=active["generation"] + 1, payload_offset=active["payload_offset"],
                              payload_length=active["payload_length"], metadata_offset=offset,
                              metadata_length=len(bad), hot_offset=active.get("hot_offset", 0),
                              hot_length=active.get("hot_length", 0)))
@@ -113,7 +114,7 @@ def test_convert_file_between_formats(tmp_path):
 
 def test_corrupt_metadata_magic_fails(saved):
     path, _ = saved
-    active, _, _ = P._read_active_slot_and_typed_metadata(path)
+    active, _, _ = C._read_active_slot_and_typed_metadata(path)
     _flip_byte(path, active["metadata_offset"])  # first byte of the block magic
     with pytest.raises(ValueError, match="metadata block magic mismatch|no valid header slot"):
         pc.load(str(path))
@@ -191,18 +192,18 @@ def test_F129_payload_shorter_than_the_shape_raises(tmp_path):
 
     src = tmp_path / "s.pycauset"
     pc.save(pc.matrix(np.arange(64.0).reshape(8, 8)), src)
-    active, _, meta = P._read_active_slot_and_typed_metadata(Path(src))
+    active, _, meta = C._read_active_slot_and_typed_metadata(Path(src))
     m = dict(meta)
     m.update(rows=9, cols=9)
-    payload = P._encode_metadata_top_map(m)
-    block = (P._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
-             + struct.pack("<QII", len(payload), P._crc32(payload), 0) + payload)
+    payload = C._encode_metadata_top_map(m)
+    block = (C._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
+             + struct.pack("<QII", len(payload), C._crc32(payload), 0) + payload)
     with open(src, "r+b") as f:  # a newer slot pointing at the rewritten metadata
         f.seek(0, 2)
-        off = P._align_up(f.tell(), 16)
+        off = C._align_up(f.tell(), 16)
         f.write(b"\0" * (off - f.tell()) + block)
-        f.seek(P._SLOT_B_OFFSET)
-        f.write(P._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
+        f.seek(C._SLOT_B_OFFSET)
+        f.write(C._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
                              metadata_offset=off, metadata_length=len(block), hot_offset=0, hot_length=0))
     with pytest.raises(ValueError, match="payload is 512 bytes"):
         pc.load(src)
@@ -230,12 +231,12 @@ def _rewrite_metadata(src, in_place=False, **changes):
     `in_place`: over the old block, the file cut after it (as small as such a file can be)."""
     from pathlib import Path
 
-    active, _, meta = P._read_active_slot_and_typed_metadata(Path(src))
+    active, _, meta = C._read_active_slot_and_typed_metadata(Path(src))
     m = dict(meta)
     m.update(changes)
-    payload = P._encode_metadata_top_map(m)
-    block = (P._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
-             + struct.pack("<QII", len(payload), P._crc32(payload), 0) + payload)
+    payload = C._encode_metadata_top_map(m)
+    block = (C._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
+             + struct.pack("<QII", len(payload), C._crc32(payload), 0) + payload)
     with open(src, "r+b") as f:
         if in_place:
             off = active["metadata_offset"]
@@ -244,10 +245,10 @@ def _rewrite_metadata(src, in_place=False, **changes):
             f.truncate(off + len(block))
         else:
             f.seek(0, 2)
-            off = P._align_up(f.tell(), 16)
+            off = C._align_up(f.tell(), 16)
             f.write(b"\0" * (off - f.tell()) + block)
-        f.seek(P._SLOT_B_OFFSET)
-        f.write(P._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
+        f.seek(C._SLOT_B_OFFSET)
+        f.write(C._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
                              metadata_offset=off, metadata_length=len(block), hot_offset=0, hot_length=0))
 
 

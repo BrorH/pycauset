@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 
 import numpy as _np
@@ -123,9 +122,6 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
                         "(pc.to_numpy(c.C), pc.save_npy(c.C, path), np.asarray(c.C))")
     return _export_guard.export_to_numpy(obj, allow_huge=allow_huge, dtype=dtype, copy=copy)
 
-_PERSISTENCE_DEPS = _SimpleNamespace(CausalSet=CausalSet, native=_native)
-
-
 def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     """Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
@@ -182,7 +178,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
     with _debug_time(f"save -> {path}"):
-        return _persistence.save(obj, path, deps=_PERSISTENCE_DEPS, keep_matrix=bool(keep_matrix))
+        return _persistence.save(obj, path, keep_matrix=bool(keep_matrix))
 
 
 def load(path: str | Path, *, verify: bool = False) -> Any:
@@ -261,7 +257,7 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
         raise IsADirectoryError(21, "Is a directory", os.fspath(path))
     _debug(f"load {path}")
     with _debug_time(f"load <- {path}"):
-        return _persistence.load(path, deps=_PERSISTENCE_DEPS, verify=bool(verify))
+        return _persistence.load(path, verify=bool(verify))
 
 
 def _array_to_pycauset(arr: Any) -> Any:

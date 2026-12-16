@@ -29,7 +29,9 @@ Nothing in `_internal/` should be treated as a public API.
 | `matrix_api.py`, `factories.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data, dtype tokens |
 | `formatting.py` | `repr` / `str` added to the native classes |
 | `export_guard.py`, `native_threshold.py` | export to NumPy and its size guard; scoped memory-threshold changes |
-| `persistence.py` | the `.pycauset` container: save, load, metadata |
+| `persistence.py` | save and load: the payload, derived values, points and labels |
+| `container.py` | the `.pycauset` format: header slots, the metadata block and its encoding |
+| `block_persistence.py` | a `BlockMatrix` on disk: one container per block, the manifest |
 | `io_observability.py` | IO traces (`last_io_trace`) |
 | `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
 | `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |

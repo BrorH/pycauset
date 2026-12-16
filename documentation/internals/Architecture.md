@@ -182,8 +182,8 @@ ndarray-style methods. `_internal/context.py` loads the native module and builds
 objects (the `OpsDeps` bundle, the IO observer); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning
 categories and `warn`, which attributes a warning to the user's line. `_internal/ops.py` holds the
-linear-algebra glue, `persistence.py` the
-container, `blockmatrix.py` / `thunks.py` the Python-level block matrices
+linear-algebra glue, `persistence.py` save and load, `container.py` the
+`.pycauset` format, `block_persistence.py` block matrices on disk, `blockmatrix.py` / `thunks.py` the Python-level block matrices
 ([[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the
 Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet` is a bit
 `TriangularMatrix` plus its spacetime and seed (the order layer replaces this; see above).

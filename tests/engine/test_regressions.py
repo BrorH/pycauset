@@ -9006,13 +9006,13 @@ def test_load_checks_the_payload_against_its_checksum(tmp_path):
     # One flipped bit of a .pycauset payload loaded without error as another matrix (a causal
     # set: another, usually not transitive, order); only the header and metadata had CRCs.
     # save writes a checksum of the payload, load checks it; verify=False opens it unchecked.
-    from pycauset._internal import persistence
+    from pycauset._internal import container
 
     c = pc.causet(n=200, seed=4)
     p = tmp_path / "c.pycauset"
     c.save(p)
     ref = to_np(c.C)
-    offset = persistence._read_active_slot_and_typed_metadata(p)[0]["payload_offset"]
+    offset = container._read_active_slot_and_typed_metadata(p)[0]["payload_offset"]
     raw = bytearray(p.read_bytes())
     raw[offset + 5] ^= 0x10  # row 0's sixth byte: one relation of element 0
     p.write_bytes(bytes(raw))
@@ -12315,12 +12315,12 @@ def test_the_payload_checksum_covers_every_byte(tmp_path):
     # R1 9(c): a checksum ignoring the fourth 8-byte lane of each 32-byte block passed the suite
     # (its test flipped one byte). A flipped bit anywhere in a payload fails the load: blocks of
     # 32, the 8-byte tail and the single bytes after it.
-    from pycauset._internal import persistence
+    from pycauset._internal import container
 
     for obj in (pc.matrix(np.arange(16.0).reshape(4, 4)), pc.vector(np.arange(45, dtype=np.int8))):
         p = tmp_path / "m.pycauset"
         pc.save(obj, p)
-        slot = persistence._read_active_slot_and_typed_metadata(p)[0]
+        slot = container._read_active_slot_and_typed_metadata(p)[0]
         good = p.read_bytes()
         for k in range(slot["payload_length"]):
             raw = bytearray(good)

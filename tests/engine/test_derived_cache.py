@@ -328,8 +328,8 @@ def test_D4_saved_sections_are_never_served_stale(tmp_path):
     a2[0, 0] = 1.0
     np.testing.assert_allclose(_to_np(pc.inv(loaded)), np.linalg.inv(a2), rtol=1e-12)
 
-    from pycauset._internal import persistence
-    meta = persistence._read_active_slot_and_typed_metadata(p)[2]
+    from pycauset._internal import container
+    meta = container._read_active_slot_and_typed_metadata(p)[2]
     inv_part = next(e for e in meta["derived_objects"] if e["key"].startswith("inv|"))["parts"][0]
     # Flip the first byte of the saved inverse in place: `loaded` maps the file, and Windows
     # refuses to truncate a mapped file (write_bytes: OSError EINVAL).
