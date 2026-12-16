@@ -16,7 +16,7 @@ runs' time by this much.
 
 ## 2. Today's path (the map)
 
-- Python `pc.eigvals_arnoldi(a, k, m=None, tol=1e-6)` (`_internal/api/compute.py`, docstring) ->
+- Python `pc.eigvals_arnoldi(a, k, m=None, tol=1e-6)` (`_internal/api/eigen.py`, docstring) ->
   `_ops.eigvals_arnoldi` (`_internal/ops.py`: k / m integer checks, k <= n, m default
   max(2k + 1, 30)) -> binding `eigvals_arnoldi` (`bindings/bind_math.cpp`, GIL released) ->
   entry `pycauset::eigvals_arnoldi` (`math/Decompositions.cpp`: k, m, tol checks, real input

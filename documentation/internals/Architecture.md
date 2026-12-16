@@ -175,8 +175,9 @@ native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches 
 its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
 engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
-(constructors), `compute.py` (operations), `io.py` (files and NumPy), `plots.py`, and
-`methods.py`, whose `install()` patches the native classes at import: `__array__` through the
+(constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
+`reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
+`io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
 objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
