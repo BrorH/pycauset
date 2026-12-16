@@ -899,11 +899,9 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             const auto ia = int_range(a), ib = int_range(b);
             if (ia && ib) {
                 const IntRange bound = range_scale(range_mul(*ia, *ib), a.cols());
-                auto fits_in = [](const IntRange& v, DataType t) { return bounded_int_dtype(v, t).has_value(); };
-                const bool in64 = fits_in(bound, DataType::INT64) && fits_in(*ia, DataType::INT64) && fits_in(*ib, DataType::INT64);
-                const DataType t = in64 ? DataType::INT64 : bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+                const DataType t = uint64_with_signed_dtype(*ia, *ib, bound);
                 const auto rr = int_range(*r);
-                if (t != DataType::UNKNOWN && t != r->get_data_type() && rr && fits_in(*rr, t)) return widen(*r, t);
+                if (t != DataType::UNKNOWN && t != r->get_data_type() && rr && bounded_int_dtype(*rr, t)) return widen(*r, t);
             }
             return r;
         }
@@ -912,13 +910,12 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             // An empty inner dimension sums no terms: the bound is [0, 0] (an empty operand
             // must not raise the dtype rule's ValueError, where the same dtypes with values work).
             const IntRange sum = a.cols() > 0 ? range_scale(range_mul(*ra, *rb), a.cols()) : IntRange{0, 0};
-            // int64 when it holds both operands and the bound; else uint64 when the bound is
-            // non-negative (a uint64 operand from 2**63 times a signed operand of zeros has the
-            // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63).
-            auto fits_in = [](const IntRange& x, DataType t) { return bounded_int_dtype(x, t).has_value(); };
-            const bool in64 = fits_in(sum, DataType::INT64) && fits_in(*ra, DataType::INT64) && fits_in(*rb, DataType::INT64);
-            const DataType t = in64 ? DataType::INT64 : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
-            auto fits = [&](const IntRange& x) { return fits_in(x, t); };
+            // The uint64 rule (a uint64 operand from 2**63 times a signed operand of zeros has the
+            // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63); where
+            // no 64-bit type holds it all, int64, whose exact accumulation raises past 64 bits.
+            const DataType u = uint64_with_signed_dtype(*ra, *rb, sum);
+            const DataType t = u == DataType::UNKNOWN ? DataType::INT64 : u;
+            auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
             if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t));
             // uint64 values of 2^63 or more with a signed operand: the uint64 rule (R1.md §8: uint64
             // computes in int64; such values raise OverflowError, not the dtype rule's ValueError

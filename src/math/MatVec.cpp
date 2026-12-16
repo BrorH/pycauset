@@ -790,9 +790,7 @@ std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const Vec
         DataType t = DataType::UNKNOWN;
         if (uint64_with_signed(dm, dv)) {
             const IntRange bound = range_scale(range_mul(*ra, *rb), m.cols());
-            auto fits_in = [](const IntRange& x, DataType d) { return bounded_int_dtype(x, d).has_value(); };
-            const bool in64 = fits_in(bound, DataType::INT64) && fits_in(*ra, DataType::INT64) && fits_in(*rb, DataType::INT64);
-            t = in64 ? DataType::INT64 : bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+            t = uint64_with_signed_dtype(*ra, *rb, bound);
         } else {
             const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
             if (is_int_dtype(r)) t = product_int_dtype(*ra, *rb, m.cols(), r);
