@@ -1,0 +1,22 @@
+name: board status
+
+# A PR whose description says "Part of #74" (or closes / fixes / resolves #74) moves issue #74's
+# card on the project board to "In progress" (tools/board_status.py). "Done" is the board's own
+# built-in workflow. Needs the PROJECT_TOKEN secret (a classic token with the `project` scope);
+# without it this only warns.
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python tools/board_status.py
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
