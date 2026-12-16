@@ -259,7 +259,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
-    if (py::isinstance<MatrixBase>(other)) {
+    if (is_matrix_object(other)) {
         b = other.cast<std::shared_ptr<MatrixBase>>();
     } else if (pycauset::ScalarArg s; to_scalar_arg(other, s)) {
         // A NumPy scalar of another float width (float64 M * np.float32(0.5) is float32): the same
@@ -271,7 +271,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     } else if (py::isinstance<py::array>(other)) {
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
-    } else if (py::isinstance<VectorBase>(other)) {
+    } else if (is_vector_object(other)) {
         // A 1-D operand broadcasts as a row, as in NumPy: the vector's 1 x n view.
         const auto& v = other.cast<const VectorBase&>();
         if (const uint64_t n = v.size(), c = a.cols(); n != c && n != 1 && c != 1) {
@@ -881,8 +881,8 @@ void bind_matrix_classes(py::module_& m) {
         return std::shared_ptr<MatrixBase>(pycauset::diagonal_from_vector(v).release());
     }, py::arg("vector"), "Internal: a DiagonalMatrix with `vector` on its diagonal (same dtype).");
     m.def("_structure_of", [](const py::object& obj) -> std::string {
-        if (py::isinstance<MatrixBase>(obj)) return pycauset::structure_name(obj.cast<const MatrixBase&>().get_structure());
-        if (py::isinstance<VectorBase>(obj)) return pycauset::structure_name(obj.cast<const VectorBase&>().get_structure());
+        if (is_matrix_object(obj)) return pycauset::structure_name(obj.cast<const MatrixBase&>().get_structure());
+        if (is_vector_object(obj)) return pycauset::structure_name(obj.cast<const VectorBase&>().get_structure());
         throw py::type_error("not a pycauset matrix or vector");
     }, py::arg("obj"), "Internal: the storage structure name ('dense', 'triangular', ...).");
 

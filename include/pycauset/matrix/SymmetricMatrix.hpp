@@ -81,7 +81,7 @@ public:
     SymmetricMatrix(uint64_t n, const std::string& backing_file = "", Structure kind = Structure::SYMMETRIC)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;  // the packed upper triangle includes the diagonal
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, prefix(kind) + MatrixTraits<T>::name, 8, kind,
                            MatrixTraits<T>::data_type, n, n);
     }
@@ -91,7 +91,7 @@ public:
                     std::complex<double> scalar, bool is_transposed, Structure kind)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, "", 8, kind, MatrixTraits<T>::data_type, n, n, offset,
                            false);
         set_seed(seed);
@@ -99,10 +99,12 @@ public:
         set_transposed(is_transposed);
     }
 
-    SymmetricMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, Structure kind = Structure::SYMMETRIC)
+    // Over existing storage; `layout`: the storage's layout, when an object over it has one.
+    SymmetricMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, Structure kind = Structure::SYMMETRIC,
+                    std::shared_ptr<const TriangularLayout> layout = nullptr)
         : SkewHermitianMatrixBase(n, std::move(mapper), checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        calculate_triangular_offsets(sizeof(T) * 8, 64);
+        init_layout(sizeof(T) * 8, 64, std::move(layout));
     }
 
     Structure kind() const { return kind_; }
@@ -235,7 +237,7 @@ public:
 
     std::unique_ptr<PersistentObject> clone() const override {
         // Keep the view metadata: transpose/negation and scaling are stored in it.
-        auto out = std::make_unique<SymmetricMatrix<T>>(base_rows(), mapper_, kind_);
+        auto out = std::make_unique<SymmetricMatrix<T>>(base_rows(), mapper_, kind_, layout_);
         out->set_scalar(this->get_scalar());
         out->set_conjugated(this->is_conjugated());
         out->set_transposed(this->is_transposed());

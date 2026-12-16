@@ -327,7 +327,7 @@ std::unique_ptr<MatrixBase> two_valued_as(const MatrixBase& a, const pattern::Al
                 const auto mirror = [](Out v) { return SymmetricMatrix<Out>::template mirror_as<Structure::ANTISYMMETRIC>(v); };
                 if (!(g(tv->l1) == mirror(one)) || !(g(tv->l0) == mirror(zero)) || !(g(C(0)) == Out(0))) return nullptr;
             }
-            return std::make_unique<BitClosure<Out>>(a.rows(), a.shared_mapper(), tv->closure_sign, one, zero);
+            return std::make_unique<BitClosure<Out>>(*tv->bits, tv->closure_sign, one, zero);
         }
         if constexpr (!is_bit_scaled_cell_v<Out>) {
             return nullptr;
@@ -335,7 +335,7 @@ std::unique_ptr<MatrixBase> two_valued_as(const MatrixBase& a, const pattern::Al
             if (!alg.zero) return nullptr;
             std::optional<Out> shift;
             if (tv->diag) shift = g(*tv->diag);
-            auto view = std::make_unique<BitScaledMatrix<Out>>(a.rows(), a.shared_mapper(), tv->bits_diagonal, one, zero, shift);
+            auto view = std::make_unique<BitScaledMatrix<Out>>(*tv->bits, one, zero, shift);
             view->set_transposed(a.is_transposed());  // f(A^T) = f(A)^T
             return view;
         }
