@@ -145,7 +145,8 @@ jobs:
 
       - name: Install toolchain and BLAS
         run: |
-          sudo apt-get update
+          # A third-party source on the runner image can fail; the Ubuntu archive is what we need.
+          sudo apt-get update || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others"
           sudo apt-get install -y ninja-build
           # The engine links scipy-openblas64 (pinned as in pyproject.toml; ONE_OPENBLAS.md).
           python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3"
