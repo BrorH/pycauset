@@ -676,7 +676,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
     if (one.real() != 0.0 || zero != std::complex<double>(0.0, 0.0) || !std::isfinite(one.imag())) return nullptr;
     // A transposed antisymmetric closure is its negative (C - C^T)^T = -(C - C^T).
     const double unit = (a.is_transposed() && c->sign() < 0) ? -one.imag() : one.imag();
-    return std::make_unique<BitClosure<double>>(a.rows(), c->bits().shared_mapper(), c->sign(), unit, 0.0);
+    return std::make_unique<BitClosure<double>>(c->bits(), c->sign(), unit, 0.0);
 }
 
 // i w as a complex128 vector (the eigenvalues of iD = i B from B's).

@@ -1,7 +1,6 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
-#include "pycauset/matrix/TriangularMatrix.hpp"
 #include <memory>
 #include <cstring>
 
@@ -52,12 +51,10 @@ MatrixBase::MatrixBase(uint64_t rows,
 }
 
 std::unique_ptr<PersistentObject> MatrixBase::clone() const {
-    // The triangular layout (row lengths) depends on has_diagonal: a clone without it read
-    // shifted values (the bit triangle with a diagonal).
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(this);
-    const bool has_diagonal = tri != nullptr && structure_ == Structure::TRIANGULAR && tri->has_diagonal();
+    // The triangular classes clone themselves (their layout depends on has_diagonal, and the
+    // clone shares the source's: TriangularMatrix.hpp).
     auto out = ObjectFactory::clone_matrix(mapper_, base_rows(), base_cols(), data_type_, structure_, seed_, scalar_,
-                                           is_transposed_, has_diagonal);
+                                           is_transposed_);
     out->set_conjugated(is_conjugated());
     out->set_view_origin(view_origin());
     if (auto* m = dynamic_cast<MatrixBase*>(out.get())) {

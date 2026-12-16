@@ -275,6 +275,9 @@ every kind's base so that each Python class accepts it. `DenseMatrix<bool>` and
 `TriangularMatrix<bool>` are bit-packed specialisations. Elements are read with `get(i, j)`
 (stored values) and `get_element_as_complex` / `element_as_double` (through the view,
 `math/ViewValue.hpp`); `set(i, j, v)` writes stored values after `ensure_unique()`.
+A packed triangle's row offsets (`TriangularLayout`) are computed once, with its storage, and
+shared by every object made over that storage (a clone, view, transpose, or a closure or cast
+view of the bits): an O(1) view never recomputes the n offsets.
 
 ### Lazy metadata
 
