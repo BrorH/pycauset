@@ -9,7 +9,10 @@ a NumPy array).
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
+
+import numpy as np
 
 from . import dtypes as _dtypes
 from . import export_guard
@@ -32,10 +35,10 @@ def configure(*, native: Any) -> None:
 def dtype_or_raise(dtype: Any) -> str | None:
     """The internal dtype name; None only for `dtype=None`. Anything unparsable raises (a typo
     became float64 in `vector` / `zeros`)."""
-    import numpy as np
-
+    if dtype is None:
+        return None
     target = _normalize_dtype(dtype, np_module=np)
-    if dtype is not None and target is None:
+    if target is None:
         raise TypeError(f"unsupported dtype: {dtype!r}")
     return target
 
@@ -51,13 +54,14 @@ def check_storage(storage: Any) -> None:
 def _placement(storage: Any, max_in_ram_bytes: int | None, nbytes: int | None) -> Any:
     """Where a new object goes: `storage="disk"` forces a file; `max_in_ram_bytes` sends an
     object larger than it to a file. Otherwise the global threshold decides."""
-    from contextlib import nullcontext
-
     if storage == "disk":
         return temporary_native_memory_threshold(_native, 0)
     if max_in_ram_bytes is not None and nbytes is not None and nbytes > max_in_ram_bytes:
         return temporary_native_memory_threshold(_native, int(max_in_ram_bytes))
-    return nullcontext()
+    return _GLOBAL_THRESHOLD
+
+
+_GLOBAL_THRESHOLD = nullcontext()  # (reusable: one object for every call that keeps the threshold)
 
 
 def allocate(shape: tuple[int, ...], dtype: Any, *, storage: Any = None,
@@ -78,8 +82,6 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
                max_in_ram_bytes: int | None = None) -> Any:
     """A 1-D or 2-D ndarray as a native vector / matrix of dtype `target` (None: the array's).
     The one import path of `matrix` and `vector`."""
-    import numpy as np
-
     if target == "complex_float16":
         # No NumPy dtype: import as complex64, then the engine's one conversion (setting
         # element by element from Python takes 0.8 s for 10^6 elements). Double-precision input as
@@ -102,8 +104,6 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
     """Build a dense matrix from a size, a NumPy array or nested sequences."""
     if _native is None:
         raise RuntimeError("pycauset matrix construction is not configured")
-    import numpy as np
-
     target = dtype_or_raise(dtype)
     max_in_ram_bytes = kwargs.pop("max_in_ram_bytes", None)
     storage = kwargs.pop("storage", None)

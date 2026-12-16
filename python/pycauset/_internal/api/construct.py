@@ -32,6 +32,8 @@ def _is_sequence_like(value: Any) -> bool:
     return _coercion.is_sequence_like(value)
 
 
+_SCALAR_INPUT = ("array(...) / matrix(...) construct from data; shape allocation uses zeros/ones/empty. "
+                 "Scalars/0D are not supported.")
 _PY_NUMBERS = frozenset((bool, int, float, complex))
 
 
@@ -264,15 +266,14 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
     kwargs = _placement(storage, max_in_ram_bytes)
-    if _is_scalar_0d(source):
-        raise TypeError(
-            "array(...) / matrix(...) construct from data; shape allocation uses zeros/ones/empty. "
-            "Scalars/0D are not supported."
-        )
-
-    source = _typed_buffer(source)
     # NumPy arrays first: the common case (2.9 us per call when checked last).
+    if not isinstance(source, _np.ndarray):
+        if _is_scalar_0d(source):
+            raise TypeError(_SCALAR_INPUT)
+        source = _typed_buffer(source)
     if isinstance(source, _np.ndarray):
+        if source.ndim == 0:
+            raise TypeError(_SCALAR_INPUT)
         if source.ndim == 2:
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)

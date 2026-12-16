@@ -55,18 +55,18 @@ using namespace pycauset;
 // otherwise read the wrong memory). Arrays already in that form are returned as they are (no
 // copy).
 inline py::array normalize_numpy(const py::array& a) {
-    const py::object dt = a.attr("dtype");
-    const std::string bo = dt.attr("byteorder").cast<std::string>();
-    const bool swapped = (std::endian::native == std::endian::little) ? bo == ">" : bo == "<";
+    // (The array's own fields, not Python attribute reads: those were half of a small import.)
+    const char bo = a.dtype().byteorder();
+    const bool swapped = (std::endian::native == std::endian::little) ? bo == '>' : bo == '<';
     bool odd = false;
     const py::ssize_t item = a.itemsize();
     for (py::ssize_t d = 0; d < a.ndim(); ++d) {
         if (item > 0 && a.strides(d) % item != 0) odd = true;
     }
-    const bool aligned = a.attr("flags").attr("aligned").cast<bool>();
+    const bool aligned = (a.flags() & py::detail::npy_api::NPY_ARRAY_ALIGNED_) != 0;
     if (!swapped && !odd && aligned) return a;
     py::module_ np = py::module_::import("numpy");
-    return np.attr("ascontiguousarray")(a, dt.attr("newbyteorder")("=")).cast<py::array>();
+    return np.attr("ascontiguousarray")(a, a.dtype().attr("newbyteorder")("=")).cast<py::array>();
 }
 
 // Bits of float precision of a float / complex dtype (0 for the others).
@@ -206,7 +206,7 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
 
 // Copies a normalised array's elements into `out` (a dense matrix or vector of the array's dtype).
 template <typename Obj>
-void fill_from_numpy(const py::buffer_info& buf, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
+void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
     pycauset::visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
@@ -214,14 +214,14 @@ void fill_from_numpy(const py::buffer_info& buf, ptrdiff_t s0, ptrdiff_t s1, uin
         if constexpr (!NumpyWire<T>::exists) {
             throw std::logic_error("NumPy has no complex_float16");
         } else {
-            auto& o = dynamic_cast<Target&>(out);
+            auto& o = pycauset::cls::expect<Target>(out);
             if constexpr (pycauset::rules::Rules<T>::is_bool) {
                 uint64_t stride_words = (cols + 63) / 64;
                 if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
-                pack_bools(static_cast<const bool*>(buf.ptr), s0, s1, rows, cols, o.data(), stride_words);
+                pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
             } else {  // (NumPy float16: the bits)
                 using Wire = typename NumpyWire<T>::type;
-                copy_strided(static_cast<const Wire*>(buf.ptr), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
+                copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
             }
         }
     });
@@ -233,29 +233,29 @@ enum class ImportAs { Vector, Matrix, Row };  // Row: a 1-D array as a 1 x n mat
 // hidden-visibility members).
 struct PYCAUSET_BINDINGS_HIDDEN NumpyLayout {
     py::array array;  // normalised (kept alive while the copy reads it)
-    py::buffer_info buf;
+    const void* data;
     DataType dt;
     uint64_t rows, cols;
     ptrdiff_t s0, s1;
 };
 
 inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
-    NumpyLayout l{normalize_numpy(array_in), {}, DataType::UNKNOWN, 0, 0, 0, 0};
+    NumpyLayout l{normalize_numpy(array_in), nullptr, DataType::UNKNOWN, 0, 0, 0, 0};
     // The dtype first: a datetime64 array has no buffer, so the dtype check gives the TypeError.
     l.dt = pycauset_bindings::dtype_from_numpy(l.array.dtype());
     if (l.dt == DataType::UNKNOWN) {
         throw py::type_error("Unsupported NumPy dtype " + py::str(l.array.dtype()).cast<std::string>() + " for a pycauset object");
     }
-    l.buf = l.array.request();
+    l.data = l.array.data();
     const int want = as == ImportAs::Matrix ? 2 : 1;
-    if (l.buf.ndim != want) {
+    if (l.array.ndim() != want) {
         throw py::value_error(want == 2 ? "Number of dimensions must be 2" : "Expected a 1D array");
     }
-    const auto item = static_cast<py::ssize_t>(l.buf.itemsize);
-    l.rows = want == 2 ? static_cast<uint64_t>(l.buf.shape[0]) : 1;
-    l.cols = static_cast<uint64_t>(l.buf.shape[want - 1]);
-    l.s0 = want == 2 ? static_cast<ptrdiff_t>(l.buf.strides[0] / item) : static_cast<ptrdiff_t>(l.cols);
-    l.s1 = static_cast<ptrdiff_t>(l.buf.strides[want - 1] / item);
+    const py::ssize_t item = l.array.itemsize();
+    l.rows = want == 2 ? static_cast<uint64_t>(l.array.shape(0)) : 1;
+    l.cols = static_cast<uint64_t>(l.array.shape(want - 1));
+    l.s0 = want == 2 ? static_cast<ptrdiff_t>(l.array.strides(0) / item) : static_cast<ptrdiff_t>(l.cols);
+    l.s1 = static_cast<ptrdiff_t>(l.array.strides(want - 1) / item);
     return l;
 }
 
@@ -272,7 +272,7 @@ inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, I
         if (l.dt != DataType::BIT) u.emplace();
         out = pycauset::ObjectFactory::create_matrix(l.rows, l.cols, l.dt, pycauset::Structure::DENSE);
     }
-    fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
 
@@ -284,7 +284,7 @@ inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
         if (l.dt != DataType::BIT) u.emplace();
         out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
     }
-    fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
 
