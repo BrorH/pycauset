@@ -6238,8 +6238,8 @@ def test_copy_of_a_packed_class_copies_its_storage():
 
 def test_closure_written_out_dense_from_the_bits():
     # Session 12: a closure C +- C^T converted to a dense float result reads C's and C^T's bits
-    # (closure_dense; the generic element reader before). Integer and float cells, factors,
-    # both signs, sizes off the 64-bit grid.
+    # (the map family along its bit runs; the generic element reader before). Integer and float
+    # cells, factors, both signs, sizes off the 64-bit grid.
     rng = np.random.default_rng(70)
     for n in (1, 2, 63, 65, 130):
         up = np.triu(rng.random((n, n)) < 0.4, 1)
@@ -13868,7 +13868,7 @@ def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather
                 ([7, 7, 250], slice(299, 0, -2))):
         pc._native._debug_clear_kernel_trace()
         got = np.asarray(sym[key])
-        assert pc._native._debug_last_kernel_trace() == "gather_rows.symmetric_bits"
+        assert pc._native._debug_last_kernel_trace() == "bit_words.symmetric_elements"
         np.testing.assert_array_equal(got, s[key])
     bv = rng.random(1000) < 0.5
     v = pc.vector(bv)

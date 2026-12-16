@@ -53,9 +53,9 @@ bool view_rounds_values(const MatrixBase& a);
 
 
 // Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
-// new dense matrix of a's dtype: bit rows shifted a word at a time, other dtypes read a row at
-// a time in their own type; rows in parallel. Null where a factor or conjugation must apply, or
-// for a small window of a bit matrix that is not plain bits (the caller's gather then).
+// new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
+// a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
+// apply (the caller's gather then).
 std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
                                         uint64_t width);
 
