@@ -633,24 +633,25 @@ namespace {
 
 // Dense: DenseMatrix<T> x DenseMatrix<T> -> DenseMatrix<T>, T a float, complex or integer type.
 template <typename T>
-bool dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, const char* tag) {
-    auto* A = cls::as<DenseMatrix<T>>(a);
-    auto* B = cls::as<DenseMatrix<T>>(b);
-    auto* C = cls::as<DenseMatrix<T>>(result);
-    if (!A || !B || !C) return false;
+void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* C = &cls::expect<DenseMatrix<T>>(result);
     if constexpr (!rules::Rules<T>::is_float) {
         if (try_int_matmul_via_dgemm<T>(a, b, result)) {
             debug_trace::set_last("cpu.matmul.int_via_dgemm");
-            return true;
+            return;
         }
         if (int_matmul_via_split_dgemm<T>(*A, *B, *C)) {
             debug_trace::set_last("cpu.matmul.int_split_dgemm");
-            return true;
+            return;
         }
     }
-    debug_trace::set_last(tag);
+    // cpu.matmul.f64, .c64 (complex128: its parts' width), .i8, .u32, ...
+    using Rl = rules::Rules<T>;
+    const char kind = Rl::is_complex ? 'c' : Rl::is_real ? 'f' : Rl::kind == rules::Kind::Signed ? 'i' : 'u';
+    debug_trace::set_last((std::string("cpu.matmul.") + kind + std::to_string(8 * sizeof(typename Rl::Real))).c_str());
     matmul_impl(A, B, C);
-    return true;
 }
 
 // dst[j] += va * src[j]: the row update of the triangular kernel. The AVX2 copy is the same
@@ -760,11 +761,10 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
 // k >= i of B; only the stored triangles are read. Integers accumulate in int64 and raise on
 // overflow of T. Float and complex triangles go through ?gemm (triangular_gemm).
 template <typename T>
-bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = cls::as<TriangularMatrix<T>>(a);
-    auto* B = cls::as<TriangularMatrix<T>>(b);
-    auto* C = cls::as<TriangularMatrix<T>>(result);
-    if (!A || !B || !C) return false;
+void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    auto* A = &cls::expect<TriangularMatrix<T>>(a);
+    auto* B = &cls::expect<TriangularMatrix<T>>(b);
+    auto* C = &cls::expect<TriangularMatrix<T>>(result);
     if (A->is_transposed() || B->is_transposed() || C->is_transposed()) {
         throw std::invalid_argument("CpuSolver::matmul: triangular kernel takes upper (untransposed) operands");
     }
@@ -841,12 +841,11 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         triangular_gemm<T>(*A, *B, *C);
         auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
         C->set_scalar(compose_factors(factor(*A), factor(*B)));
-        return true;
+        return;
     } else {
         if (!triangular_gemm<T>(*A, *B, *C)) run.template operator()<double, false>();
     }
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
-    return true;
 }
 
 // Bit x dense: DenseMatrix<bool> x DenseMatrix<T> -> DenseMatrix<T>. Keeps A bit-packed and
@@ -1087,27 +1086,23 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                                     "dispatch_matmul, not passed to the kernels");
     }
 
-    if (dense_kernel<double>(a, b, result, "cpu.matmul.f64") ||
-        dense_kernel<float>(a, b, result, "cpu.matmul.f32") ||
-        dense_kernel<std::complex<double>>(a, b, result, "cpu.matmul.c64") ||
-        dense_kernel<std::complex<float>>(a, b, result, "cpu.matmul.c32") ||
-        dense_kernel<int8_t>(a, b, result, "cpu.matmul.i8") ||
-        dense_kernel<int16_t>(a, b, result, "cpu.matmul.i16") ||
-        dense_kernel<int32_t>(a, b, result, "cpu.matmul.i32") ||
-        dense_kernel<int64_t>(a, b, result, "cpu.matmul.i64") ||
-        dense_kernel<uint8_t>(a, b, result, "cpu.matmul.u8") ||
-        dense_kernel<uint16_t>(a, b, result, "cpu.matmul.u16") ||
-        dense_kernel<uint32_t>(a, b, result, "cpu.matmul.u32") ||
-        dense_kernel<uint64_t>(a, b, result, "cpu.matmul.u64")) {
-        return;
-    }
-    if (triangular_kernel<double>(a, b, result) || triangular_kernel<float>(a, b, result) ||
-        triangular_kernel<std::complex<double>>(a, b, result) || triangular_kernel<std::complex<float>>(a, b, result) ||
-        triangular_kernel<int8_t>(a, b, result) || triangular_kernel<int16_t>(a, b, result) ||
-        triangular_kernel<int32_t>(a, b, result) || triangular_kernel<int64_t>(a, b, result) ||
-        triangular_kernel<uint8_t>(a, b, result) || triangular_kernel<uint16_t>(a, b, result) ||
-        triangular_kernel<uint32_t>(a, b, result) || triangular_kernel<uint64_t>(a, b, result)) {
-        return;
+    // Three dense, or three triangular, operands of one float, complex or integer dtype (not
+    // half precision, not bits): that dtype's kernel.
+    const DataType d = result.get_data_type();
+    const Structure s = result.get_structure();
+    if ((s == Structure::DENSE || s == Structure::TRIANGULAR) && a.get_structure() == s && b.get_structure() == s &&
+        a.get_data_type() == d && b.get_data_type() == d && !cls::bit_view(a) && !cls::bit_view(b) &&
+        !cls::bit_view(result)) {
+        bool done = false;
+        visit_dtype(d, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            if constexpr (rules::is_blas_v<T> || rules::Rules<T>::is_int) {
+                if (s == Structure::DENSE) dense_kernel<T>(a, b, result);
+                else triangular_kernel<T>(a, b, result);
+                done = true;
+            }
+        });
+        if (done) return;
     }
     if (bit_triangular_kernel(a, b, result) || bit_x_bit_kernel(a, b, result) || bit_x_dense_kernel<double>(a, b, result) ||
         bit_x_dense_kernel<float>(a, b, result) || bit_x_dense_kernel<int32_t>(a, b, result) ||

@@ -378,6 +378,24 @@ decltype(auto) visit_vector(V& v, F&& f) {
     });
 }
 
+// f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK
+// type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
+// called, for another dtype or class.
+template <typename B, typename F>
+bool with_blas_data(B& o, F&& f) {
+    if (o.get_structure() != Structure::DENSE && o.get_structure() != Structure::VECTOR) return false;
+    bool done = false;
+    visit_dtype(o.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>) {
+            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data());
+            else f(cls::expect<DenseMatrix<T>>(o).data());
+            done = true;
+        }
+    });
+    return done;
+}
+
 // Whether every class question (core/ClassQuestions.hpp) about `m` / `v` gets RTTI's answer, for
 // every class the catalogue offers, the bit views and the bases asked about. Tests only
 // (`_class_tags_agree`): the questions themselves never use RTTI.
