@@ -34,7 +34,7 @@ public:
         const uint64_t size_in_bytes = rows * cols * sizeof(T);
         initialize_storage(size_in_bytes,
                            backing_file,
-                           std::string("dense_") + MatrixTraits<T>::name,
+                           std::string("dense_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
                            sizeof(T),
                            pycauset::Structure::DENSE,
                            MatrixTraits<T>::data_type,

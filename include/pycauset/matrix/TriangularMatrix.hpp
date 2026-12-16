@@ -64,7 +64,7 @@ public:
         // Calculate offsets for T (sizeof(T)*8 bits per element), aligned to 64 bits
         uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, 
-                         std::string("triangular_") + MatrixTraits<T>::name, 
+                         std::string("triangular_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          8,
                          pycauset::Structure::TRIANGULAR, 
                          MatrixTraits<T>::data_type,

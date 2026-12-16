@@ -24,7 +24,7 @@ public:
         : DenseVectorBase(n) {
         uint64_t size_in_bytes = n * sizeof(T);
         initialize_storage(size_in_bytes, backing_file, 
-                         std::string("vector_") + MatrixTraits<T>::name, 
+                         std::string("vector_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
                          pycauset::Structure::VECTOR,
                          MatrixTraits<T>::data_type,
