@@ -656,7 +656,9 @@ def cross(a: Any, b: Any, *, deps: OpsDeps) -> Any:
 @_traced("vecdot", 2)
 def vecdot(a: Any, b: Any, *, deps: OpsDeps) -> Any:
     """Conjugate dot product sum(conj(a) * b), as NumPy's vdot; for real input this is dot."""
-    return _engine_vector(a, deps=deps).conj().dot(_engine_vector(b, deps=deps))
+    # NumPy's vectors have no orientation: a transposed (row) vector is the same vector.
+    a, b = (v.T if v.is_transposed() else v for v in (_engine_vector(x, deps=deps) for x in (a, b)))
+    return a.conj().dot(b)
 
 
 @_traced("cholesky")

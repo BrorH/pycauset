@@ -702,6 +702,19 @@ def _pc_dtype_of(r) -> str:
     return type(r).__name__
 
 
+def _scalar_precision(r, got_dtype: str, *operand_dtypes: str) -> str:
+    """The dtype a Python float or complex result is compared in: its operands' precision.
+
+    A scalar comes back as a Python number whatever it was computed in (a float16 dot product is
+    a float16 value), so float64's tolerance would ask more than the operands hold."""
+    dts = [d for d in operand_dtypes if d]
+    if not isinstance(r, (float, complex)) or isinstance(r, np.generic) or not dts or any(
+            d not in DTYPES or is_int(d) for d in dts):  # an integer operand widens (NumPy: to 64 bits)
+        return got_dtype
+    bits = max(16 if d.endswith("16") else 32 if d.endswith("32") else 64 for d in dts)
+    return f"complex_float{bits}" if isinstance(r, complex) else f"float{bits}"
+
+
 def _close(got: np.ndarray, ref: np.ndarray, dtype: str, linalg: bool) -> bool:
     got = np.asarray(got)
     ref = np.asarray(ref)
@@ -882,7 +895,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         cell.path = "-"
         return cell
     cell.result_dtype = got_dtype
-    arith = got_dtype if got_dtype in DTYPES else xdt
+    arith = _scalar_precision(r, got_dtype, xdt, ydt) if got_dtype in DTYPES else xdt
     try:
         ok = _check(op, cell, got, a, b, arith, xdt, ydt)
     except Exception as e:

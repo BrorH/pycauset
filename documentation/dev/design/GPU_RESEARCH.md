@@ -500,6 +500,94 @@ This measures the engine's block Krylov-Schur solver (`CpuBlockKrylov.cpp`) on 4
 
 So on a data-centre card the whole Krylov loop should move. On a gaming card, the product alone is enough.
 
+### The float32 filter, proven
+
+The filter's margin is now derived from rounding-error bounds, not tuned. When it decides, it gives the engine's float64 answer (`dt > 0 && dt*dt > dx2`, without fused multiply-add) bit for bit; it does not merely approximate the real-number predicate.
+
+Notation: u = 2^-24. dt and dx\_k are the float32 differences, A = fl(dt²), B = fl(Σ dx\_k²) and s = A - B.
+
+M = (1 + 2^-16) · u · \[ 2ρ\_t|dt| + 2ρ\_x Σ|dx\_k| + b0·A + b1·B + u(ρ\_t² + (d-1)ρ\_x²) \]
+
+- **The rule:** "related" if dt32 > 0 and s > M; "not related" if dt32 < 0 or s < -M; otherwise recheck in float64.
+- **The coordinate range:** the diamond sprinkler gives t in \[0, 1) and |x| ≤ 1/2, so ρ\_t = 1 and ρ\_x = 1/2. Each spacetime sets its own ρ from its declared range; coordinates outside that range void the proof.
+- **Without FMA, summing left to right:** b0 = 4 and b1 = d + 2 (4, 5 and 6 for d = 2, 3 and 4).
+- **With FMA or any summation order:** b0 = b1 = d + 2.
+
+The derivation, step by step:
+
+1. **The sign of dt.** Rounding to nearest is monotone, so dt32 > 0 implies the engine's dt > 0, and dt32 < 0 rules out a relation. This holds even when denormals are flushed to zero.
+2. **Coordinates rounded to float32** carry an absolute error of at most uρ/2.
+3. **Subtraction** then has an absolute error of about uρ, not one relative to dt. This is why a margin made only of u·dt² terms cannot be proven, and why the linear terms appear.
+4. **Squaring and summing in float32** follow the textbook γ\_n bounds.
+5. **The engine's own float64 rounding** adds about 2^-29 relative to the float32 terms.
+6. **The factor 1 + 2^-16** covers the higher-order terms, the float64 term and the rounding in computing M itself in float32.
+
+The absolute term u²(...) makes flushing denormals to zero provably harmless, since flushing adds at most about 2d · 2^-126. The earlier constants (C1 = 4, C2 = 8) cover the leading terms but lack this absolute term, so they are not proven safe near zero. The derivation was done by hand; an exact rational-arithmetic check tested each step numerically.
+
+Tests:
+
+- **Adversarial pairs:** 10^8 per dimension (2D, 3D, 4D), each run in plain IEEE float32, with every operation flushing denormals, and with FMA. The pairs were:
+  - within a relative 1e-17 to 1e-5 of the light cone;
+  - exactly null in float64, including 2.2 x 10^7 exact ties in 2D;
+  - nudged by ±3 ulps;
+  - with dt from 5e-15 to 0.5;
+  - scaled into the denormals. No pair was misclassified.
+- **Tightness:** the worst observed error was 0.92 to 0.95 of M, so the bound is within about 5% of reality.
+- **Exact check:** 10^5 pairs per dimension in rational arithmetic found no step exceeding its bound.
+- **Recheck rate on sprinkled sets** (n = 2 x 10^4, 2 x 10^8 pairs, no errors):
+
+| d | old (4, 8) margin | proven margin | proven, with FMA |
+| --- | --- | --- | --- |
+| 4D | 6.0e-7 | 2.85e-7 | 3.1e-7 |
+| 3D | 1.06e-6 | 4.6e-7 | 4.7e-7 |
+| 2D | 1.27e-6 | 4.85e-7 | 4.85e-7 |
+
+The proven margin is tighter as well as safe: it sends about half as many pairs to float64.
+
+A GPU build must keep five rules for the proof to hold:
+
+- Round to nearest everywhere, including the float64 to float32 conversion (`cvt.rn.f32.f64`).
+- No fast-math, TF32 or half precision.
+- Either `-fmad=false`, or the FMA constants.
+- The recheck must be the engine's exact float64 expression, in the same order and without FMA.
+- Coordinates must stay within the spacetime's declared range.
+
+### Links from points: a row-by-row algorithm, exact, with about n² work
+
+The engine computes links (`order::links`, `Reduction.cpp`) by walking each row's future in label order and ORing each new link's future into a cover. Its work is the sum over links of (n - j)/64 word ORs: 1.08 x 10^10 at n = 10^5, growing about as n³. That is why it was extrapolated to about an hour at n = 10^6.
+
+Two GPU-shaped routes were prototyped. Both give exactly the engine's links (the same CSR pointers and columns).
+
+**Dense tiles, `C AND NOT (C·C > 0)`, with early exit:**
+
+- Exiting per tile saves nothing: almost every tile holds a link, and a link must scan its whole interval. Links reach far, with a mean j - i of about 0.46n.
+- Exiting per pair, with the middle of the interval searched first, does 2.8% to 3.8% of the n³/6 work.
+- It needs C and C^T on the card: 125 GB at n = 10^6, and impossible at 10^7.
+
+**From points, row by row (the better route):**
+
+- For row i, the later points are taken in time order, in chunks of 64.
+- A related j is a link exactly when no link of i found so far, and no uncovered j' earlier in the same chunk, precedes j.
+- Rows are independent, and every decision is the engine's scalar pair test.
+- It was checked against the engine on all 10,000 rows at n = 10^4, and on 300 sampled rows each at n = 2 x 10^4, 5 x 10^4 and 10^5.
+- **Why it is exact:** if some k lies between i and j, then some link l of i lies at or below k, so l ≺ j, and l comes earlier in time than j. Testing in time order against the links found so far therefore yields exactly `C AND NOT (C·C > 0)`. Heuristics choose only the order in which candidate witnesses are tried, never a value.
+- **Witness tests per row:** 5.1 x 10^3, 1.28 x 10^4, 3.3 x 10^4 and 6.7 x 10^4 for n = 10^4 to 10^5, growing about as n^1.05. That is 10 to 14 tests per related j when the link whose spatial direction is closest to j - i is tried first. Trying the most recent link first instead costs 58 to 160.
+- Generating a row costs n/2 pair tests. Pruning grid cells that are provably outside the cone or provably covered saves about 1.5x at 10^5, rising to an estimated 2 to 3x at 10^7.
+- Only about 10^-4 of witness tests fall near the light cone, so the proven float32 filter almost never falls back.
+
+Estimates in 4D (not measurements):
+
+- **Total pair tests:** about 1.3 x 10^12 at n = 10^6, and about 1.4 x 10^14 at 10^7.
+- **On an RTX 4090:** 1 to 5 s at n = 10^6, and 1 to 3 minutes at 10^7, allowing for divergent early exits.
+- **Memory:** the points take only 32 MB and 320 MB, and each row's link list fits in shared memory.
+- **At 10^7 the output becomes the limit:** 3 x 10^10 links make 120 GB, streamed to the host in row blocks (about 5 s over PCIe 4, but it needs that much host RAM).
+- **On the CPU:** a C++ version on 10 cores would do the same 1.3 x 10^12 tests in an estimated 2 to 4 minutes at n = 10^6, against the current hour.
+
+Two things follow:
+
+- **Phase 4 is less risky than the plan first said.** The algorithm is simple and exact, and light on memory.
+- **The same algorithm should first land on the CPU** in R2's phase 0 ("tiled 4D links"), where it could make links about 15 to 30 times faster at n = 10^6 with no GPU at all.
+
 ## Exactness gates, dtype by dtype
 
 The engine has 15 dtypes (`core/Types.hpp`); int128 is only an internal accumulator. Storage-tier dtypes compute in their compute dtype, and a GPU route must do the same.
@@ -630,10 +718,10 @@ One PR is roughly one agent session of 300 to 800 changed lines. Agent container
 | 1. Go / no-go benchmarks (3 throwaway kernels) | 3 to 5 | 3 to 5, plus 1 to 2 days at a card | no GPU in agent sessions |
 | 2. The plugin and the counting family (build, CI, wheels, cancellation, C table) | 8 to 12 | 15 to 25 | nvcc with MSVC on CI; GPU CI cost; the boundary between two libraries |
 | 3. Products (resident bits, points, links; the planner route) | 6 to 9 | 10 to 15 | residency in the derived-value cache; matching the digit lanes bit for bit |
-| 4. Links and ranks from points | 8 to 15 or more | 15 to 30 | open research; exactness near the light cone |
+| 4. Links and ranks from points | 8 to 15 or more | 15 to 30 | lower since the row-by-row prototype and the proven filter (see Measurements); divergent early exits on the GPU; output size at 10^7 |
 | 5. Dense spectra (cuSOLVER, opt-in, with tolerances) | 4 to 6 | 8 to 12 | tolerance policy; eigenvector subspace tests; little gain on gaming cards |
 
-**Phases 0 to 5 total about 35 to 57 agent sessions and 60 to 100 hours of your review.** Phase 4 is the least certain.
+**Phases 0 to 5 total about 35 to 57 agent sessions and 60 to 100 hours of your review.** Phase 4 was the least certain. The exact row-by-row links prototype and the proven float32 filter have since lowered its risk, so it may land near the low end.
 
 ## Your card: a GTX 1060
 
