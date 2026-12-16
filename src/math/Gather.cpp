@@ -25,6 +25,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -32,6 +33,7 @@
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset {
@@ -156,14 +158,15 @@ std::unique_ptr<MatrixBase> grid_dense(const DenseMatrix<T>& a, Positions rows, 
 }
 
 // Bits: (i, j) is bit j of storage row i, bit i of storage row j when transposed (a bit matrix has
-// no windows). The factor and conjugation are kept on the copy, as for every dense dtype; the
-// word-shifting window_copy only for a plain one (it declines a factor).
+// no windows). The factor and conjugation are kept on the copy, as for every dense dtype; a plain
+// one's contiguous columns as whole words shifted into place (values::bit_words).
 std::unique_ptr<MatrixBase> grid_bits(const DenseMatrix<bool>& a, Positions rows, Positions cols, LoopRunner run) {
     const uint64_t nr = rows.size(), nc = cols.size();
     if (a.is_subview()) throw std::logic_error("gather_dense: a bit matrix window");
     if (is_plain(a) && nr > 0 && is_run(cols)) {
-        const std::vector<uint64_t> rv(rows.begin(), rows.end());
-        if (auto w = window_copy(a, rv, cols[0], nc)) return w;  // whole words shifted into place
+        auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
+        values::bit_words(a, rows, cols[0], nc, *out);  // whole words shifted into place
+        return out;
     }
     auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
     out->set_scalar(a.get_scalar());
@@ -440,12 +443,208 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_
     else body(0, rows.size());
 }
 
+// ---------------------------------------------------------------- bool values as words
+
+// Bit storage a stored row at a time: its words, the column its bit 0 holds, its word count.
+struct DenseBitRows {
+    const uint64_t* w;
+    uint64_t stride, nw;
+    const uint64_t* row(uint64_t r) const { return w + r * stride; }
+    uint64_t first(uint64_t) const { return 0; }
+    uint64_t words(uint64_t) const { return nw; }
+};
+struct TriangleBitRows {
+    const TriangularMatrix<bool>& t;
+    const char* base;
+    const uint64_t* row(uint64_t r) const { return reinterpret_cast<const uint64_t*>(base + t.get_row_offset(r)); }
+    uint64_t first(uint64_t r) const { return t.first_col(r); }
+    uint64_t words(uint64_t r) const { return (t.row_bits(r) + 63) / 64; }
+};
+
+// Rows `rows`, columns [c0, c0 + width) of bit storage (`transposed`: its stored rows are the
+// columns) into `words` (`stride` words a row, zeroed). Row by row, each stored row's words
+// shifted into place (row_window). Transposed, for a run of rows only (false otherwise): 64 x 64
+// bit blocks of the stored rows transposed in registers, a block row per task, the blocks before
+// the stored rows' first columns (a triangle's empty half) skipped. (Through int64 rows: ~C at
+// n = 4000 took 0.05 s, C.T ~30 ms; element by element a closure's lower half was most of
+// X < Y of two closures.)
+template <typename Src>
+bool stored_bit_words(const Src& src, bool transposed, Positions rows, uint64_t c0, uint64_t width, uint64_t* words,
+                      uint64_t stride) {
+    const uint64_t nr = rows.size(), nw = (width + 63) / 64;
+    if (!transposed) {
+        debug_trace::set_last("bit_words.rows");
+        // A word shifted into place counts 8 steps of ParallelBlocks' rule (2^14 words inline): a
+        // row a task handed every copy of 32 rows or more to the pool (C[idx] of a 200 causal
+        // matrix 62 us, NumPy 3), blocks of 8K words left 2,500-4,096 row copies on one thread.
+        ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
+            for (size_t k = k0; k < k1; ++k) {
+                const uint64_t r = rows[k];
+                row_window(src.row(r), src.words(r), src.first(r), c0, width, words + k * stride);
+            }
+        });
+        return true;
+    }
+    if (!is_run(rows)) return false;
+    debug_trace::set_last("bit_words.transposed");
+    const uint64_t r0 = rows[0];
+    ParallelFor(0, (nr + 63) / 64, [&](size_t kb) {
+        uint64_t blk[64];
+        const uint64_t col = r0 + 64 * kb;  // the stored column of output row 64 kb
+        for (uint64_t q = 0; q < nw; ++q) {
+            const uint64_t s0 = c0 + 64 * q;  // the stored row of output column 64 q
+            if (src.first(s0) >= col + 64) break;  // (first columns never decrease: zero from here)
+            const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
+            // blk[r] bit c: stored (s0 + r, col + c), output (64 kb + c, 64 q + r).
+            for (uint64_t r = 0; r < 64; ++r)
+                blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
+            transpose_bits64(blk);
+            for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) words[(64 * kb + c) * stride + q] = blk[c];
+        }
+    });
+    return true;
+}
+
+// A bool symmetric matrix (a byte an element, its upper triangle stored). Whole: its stored rows
+// packed into bits, 8 bytes to 8 bits by one multiply (byte q of v lands in bit 56 + q of
+// v * 0x0102040810204080; a bit at a time: 0.6 ms of S @ x's 1.5 at n = 1024), the lower half
+// mirrored by 64 x 64 bit block transposes. Any other selection element by element from the
+// stored bytes, (i, j) byte |j - i| of stored row min(i, j) (through the row reader, a bit at a
+// time from int64 rows: S[10:800, 10:1200] at n = 4000 10 ms, NumPy's copy 0.08).
+bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, bool elements, uint64_t* words,
+                         uint64_t stride) {
+    const uint64_t n = m.rows(), nr = rows.size(), nc = cols.size();
+    const auto* base = static_cast<const uint8_t*>(m.require_mapper()->get_data());
+    if (nr == n && nc == n && rows[0] == 0 && cols[0] == 0 && is_run(rows) && is_run(cols)) {
+        debug_trace::set_last("bit_words.symmetric");
+        ParallelFor(0, n, [&](size_t i) {
+            const auto* r = base + m.get_row_offset(i);  // columns i .., one 0 / 1 byte each
+            uint64_t* w = words + i * stride;
+            const uint64_t len = n - i;
+            uint64_t k = 0;
+            for (; k + 64 <= len; k += 64) {
+                uint64_t word = 0;
+                for (uint64_t q = 0; q < 8; ++q) {
+                    uint64_t v;
+                    std::memcpy(&v, r + k + 8 * q, 8);
+                    word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * q);
+                }
+                const uint64_t pos = i + k, sh = pos % 64;
+                w[pos / 64] |= word << sh;
+                if (sh) w[pos / 64 + 1] |= word >> (64 - sh);
+            }
+            for (; k < len; ++k)
+                if (r[k]) w[(i + k) / 64] |= uint64_t{1} << ((i + k) % 64);
+        });
+        mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
+        return true;
+    }
+    if (!elements) return false;
+    debug_trace::set_last("bit_words.symmetric_elements");
+    const uint64_t* cp = cols.data();
+    ParallelBlocks(nr, nc, [&](size_t r0, size_t r1) {
+        for (size_t r = r0; r < r1; ++r) {
+            const uint64_t i = rows[r];
+            const uint8_t* own = base + m.get_row_offset(i);  // columns j >= i
+            uint64_t* w = words + r * stride;
+            for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
+                const uint64_t c1 = std::min(nc, c0 + 64);
+                uint64_t v = 0;
+                for (uint64_t c = c0; c < c1; ++c) {
+                    const uint64_t j = cp[c];
+                    const uint8_t x = j >= i ? own[j - i] : base[m.get_row_offset(j) + (i - j)];
+                    v |= static_cast<uint64_t>(x != 0) << (c - c0);
+                }
+                w[c0 >> 6] = v;
+            }
+        }
+    });
+    return true;
+}
+
+// The classes read from their storage (no factor, no window): bit storage under a column run,
+// bool symmetric bytes (a part of one element by element only with `elements`). False: not read so.
+template <typename M>
+bool typed_bit_words(const M&, Positions, Positions, bool, uint64_t*, uint64_t) {
+    return false;
+}
+bool typed_bit_words(const DenseMatrix<bool>& m, Positions rows, Positions cols, bool, uint64_t* words, uint64_t stride) {
+    return is_run(cols) && stored_bit_words(DenseBitRows{m.data(), m.stride_bytes() / 8, (m.base_cols() + 63) / 64},
+                                            m.is_transposed(), rows, cols[0], cols.size(), words, stride);
+}
+bool typed_bit_words(const TriangularMatrix<bool>& m, Positions rows, Positions cols, bool, uint64_t* words,
+                     uint64_t stride) {
+    return is_run(cols) && stored_bit_words(TriangleBitRows{m, reinterpret_cast<const char*>(m.data())}, m.is_transposed(),
+                                            rows, cols[0], cols.size(), words, stride);
+}
+bool typed_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positions cols, bool elements, uint64_t* words,
+                     uint64_t stride) {
+    return symmetric_bit_words(m, rows, cols, elements, words, stride);
+}
+
+// A bool matrix's logical values at rows x cols into `out` (rows.size() x cols.size(), zeroed):
+// values::bit_words, and any column selection (bit storage then reads its values).
+void bits_into(const MatrixBase& a, Positions rows, Positions cols, DenseMatrix<bool>& out) {
+    const uint64_t nr = rows.size(), nc = cols.size();
+    if (nr == 0 || nc == 0) return;
+    const auto pin = a.shared_mapper();
+    uint64_t* words = out.data();
+    const uint64_t stride = out.stride_bytes() / 8;
+    if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_subview()) {  // (bits: no conjugation)
+        const Structure st = a.get_structure();
+        if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && is_run(cols)) {
+            // Its n diagonal bits where a selected row meets the columns, O(n) (through int64 rows
+            // it read n^2 elements: D == D at n = 1024 took 3.2 ms, NumPy 0.11).
+            debug_trace::set_last("bit_words.diagonal");
+            const uint64_t n = std::min(a.rows(), a.cols()), c0 = cols[0];
+            core::PoolScratch<int64_t> d(n);
+            read_diagonal(a, d.get());
+            for (uint64_t k = 0; k < nr; ++k) {
+                const uint64_t i = rows[k];
+                if (i < n && i >= c0 && i - c0 < nc && d.get()[i] != 0)
+                    words[k * stride + (i - c0) / 64] |= uint64_t{1} << ((i - c0) % 64);
+            }
+            return;
+        }
+        auto stored = [&](Positions rs, Positions cs, bool elements, uint64_t* w, uint64_t s) {
+            return visit_matrix(a, [&](const auto& typed) { return typed_bit_words(typed, rs, cs, elements, w, s); });
+        };
+        if (stored(rows, cols, false, words, stride)) return;
+        // What the word paths take whole (a transpose: a run of rows; a symmetric matrix: all of
+        // it), written once when the selection covers a sixteenth of it, then the selection's
+        // words copied from it (C.T[idx], S[idx, a:b]; element by element they were 5x slower).
+        const bool sym = st == Structure::SYMMETRIC;
+        if ((a.is_transposed() || sym) && is_run(cols)) {
+            const auto [lo, hi] = std::minmax_element(rows.begin(), rows.end());
+            const uint64_t r0 = sym ? 0 : *lo, nr0 = sym ? a.rows() : *hi + 1 - *lo;
+            const uint64_t b0 = sym ? 0 : cols[0], nb = sym ? a.cols() : nc;
+            if (nr * nc * 16 >= nr0 * nb) {
+                DenseMatrix<bool> part(nr0, nb, std::string());  // zeroed
+                core::PoolScratch<uint64_t> ix(nr0 + nb);
+                for (uint64_t k = 0; k < nr0; ++k) ix.get()[k] = r0 + k;
+                for (uint64_t k = 0; k < nb; ++k) ix.get()[nr0 + k] = b0 + k;
+                const uint64_t ps = part.stride_bytes() / 8, pw = (nb + 63) / 64, nw = (nc + 63) / 64;
+                if (stored(Positions(ix.get(), nr0), Positions(ix.get() + nr0, nb), false, part.data(), ps)) {
+                    const uint64_t* p = part.data();
+                    ParallelBlocks(nr, 8 * nw, [&](size_t k0, size_t k1) {
+                        for (size_t k = k0; k < k1; ++k) row_window(p + (rows[k] - r0) * ps, pw, 0, cols[0] - b0, nc, words + k * stride);
+                    });
+                    return;
+                }
+            }
+        }
+        if (stored(rows, cols, true, words, stride)) return;
+    }
+    debug_trace::set_last("bit_words.values");
+    rows_into_bits(a, rows, cols, words, stride);
+}
+
 template <typename T>
 std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Positions cols) {
     const uint64_t nr = rows.size(), nc = cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-        if (nr && nc) rows_into_bits(a, rows, cols, out->data(), out->stride_bytes() / 8);
+        bits_into(a, rows, cols, *out);
         return out;
     } else {
         std::unique_ptr<DenseMatrix<T>> out;
@@ -789,49 +988,26 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
     return out;
 }
 
-// A bool symmetric matrix (C | C.T, a byte per stored element of its upper rows) at selected rows
-// and columns into packed bits: element (i, j) is byte |j - i| of stored row min(i, j), each output
-// word built from 64 of them. Through the row reader each selected row was read whole as int64 and
-// packed a bit at a time: S[10:800, 10:1200] of a 4000 x 4000 matrix 10 ms, NumPy's copy 0.08.
-static std::unique_ptr<MatrixBase> symmetric_bits(const MatrixBase& a, Positions rows, Positions cols) {
-    const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&a);
-    if (!sb || sb->kind() != Structure::SYMMETRIC || a.is_subview() || a.get_scalar() != std::complex<double>(1.0, 0.0))
-        return nullptr;
-    const uint64_t nr = rows.size(), nc = cols.size();
-    auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
-    if (nr == 0 || nc == 0) return out;
-    const auto pin = a.shared_mapper();
-    const auto* base = static_cast<const uint8_t*>(sb->require_mapper()->get_data());
-    uint64_t* words = out->data();
-    const uint64_t stride = out->stride_bytes() / 8;
-    const uint64_t* cp = cols.data();
-    ParallelBlocks(nr, nc, [&](size_t r0, size_t r1) {
-        for (size_t r = r0; r < r1; ++r) {
-            const uint64_t i = rows[r];
-            const uint8_t* own = base + sb->get_row_offset(i);  // columns j >= i
-            uint64_t* w = words + r * stride;
-            for (uint64_t c0 = 0; c0 < nc; c0 += 64) {
-                const uint64_t c1 = std::min(nc, c0 + 64);
-                uint64_t v = 0;
-                for (uint64_t c = c0; c < c1; ++c) {
-                    const uint64_t j = cp[c];
-                    const uint8_t x = j >= i ? own[j - i] : base[sb->get_row_offset(j) + (i - j)];
-                    v |= static_cast<uint64_t>(x != 0) << (c - c0);
-                }
-                w[c0 >> 6] = v;
-            }
-        }
-    });
-    return out;
+namespace values {
+
+void bit_words(const MatrixBase& a, Positions rows, uint64_t c0, uint64_t width, DenseMatrix<bool>& out) {
+    core::PoolScratch<uint64_t> cols(width);
+    for (uint64_t j = 0; j < width; ++j) cols.get()[j] = c0 + j;
+    bits_into(a, rows, Positions(cols.get(), width), out);
 }
+
+void bit_words(const MatrixBase& a, DenseMatrix<bool>& out) {
+    const uint64_t n = a.rows();
+    core::PoolScratch<uint64_t> rows(n);
+    for (uint64_t i = 0; i < n; ++i) rows.get()[i] = i;
+    bit_words(a, Positions(rows.get(), n), 0, a.cols(), out);
+}
+
+}  // namespace values
 
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols) {
     check_positions(rows, a.rows(), "gather_rows");
     check_positions(cols, a.cols(), "gather_rows");
-    if (auto bits = symmetric_bits(a, rows, cols)) {
-        debug_trace::set_last("gather_rows.symmetric_bits");
-        return bits;
-    }
     std::unique_ptr<MatrixBase> out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         debug_trace::set_last("gather_rows");

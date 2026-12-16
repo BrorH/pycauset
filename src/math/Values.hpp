@@ -579,13 +579,16 @@ private:
 };
 
 // A closure's lower half for a reader whose kernel reads it in full rows: C^T written out as
-// dense bits (one bit transpose; read a bit per element down a column it was 20x slower), handed
-// to the reader (with_lower_bits). Null for other operands. The caller keeps it while it reads.
+// dense bits (bit_words: 64 x 64 bit block transposes; read a bit per element down a column it
+// was 20x slower), handed to the reader (with_lower_bits). Null for other operands. The caller
+// keeps it while it reads.
 template <typename C>
 std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
     if (!r.closure_bits()) return nullptr;
-    auto t = convert(*r.closure_upper().transposed_clone(), DataType::BIT, Keep::Dense);
-    r.with_lower_bits(static_cast<const DenseMatrix<bool>*>(t.get()));
+    const auto& c = r.closure_upper();
+    auto t = std::make_unique<DenseMatrix<bool>>(c.cols(), c.rows(), std::string());  // zeroed
+    bit_words(*c.transposed_clone(), *t);
+    r.with_lower_bits(t.get());
     return t;
 }
 

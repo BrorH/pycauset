@@ -22,6 +22,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <type_traits>
 
 #include "pycauset/core/Float16.hpp"
@@ -172,6 +173,20 @@ inline uint64_t bits64_at(const uint64_t* words, uint64_t nw, uint64_t o) {
     uint64_t v = q < nw ? words[q] >> s : 0;
     if (s && q + 1 < nw) v |= words[q + 1] << (64 - s);
     return v;
+}
+// 64 bits of a bit row from column c on, its nw words holding the columns from `first` on (a
+// triangle's row: its first stored column; dense rows: 0), zero before them and past them.
+inline uint64_t bits_from(const uint64_t* words, uint64_t nw, uint64_t first, uint64_t c) {
+    if (c >= first) return bits64_at(words, nw, c - first);
+    return first - c < 64 ? bits64_at(words, nw, 0) << (first - c) : 0;
+}
+// Columns [c0, c0 + width) of such a row into `out`, ceil(width / 64) words, every one written
+// (the bits past width zero): the one copy between bit rows of different first columns (a
+// triangle's rows into dense words and back, a window of either).
+inline void row_window(const uint64_t* words, uint64_t nw, uint64_t first, uint64_t c0, uint64_t width, uint64_t* out) {
+    const uint64_t n = (width + 63) / 64;
+    for (uint64_t q = 0; q < n; ++q) out[q] = bits_from(words, nw, first, c0 + 64 * q);
+    if (width % 64) out[n - 1] &= (uint64_t{1} << (width % 64)) - 1;
 }
 
 // dst[(i - i0) * cols + j] = f(col(j)[i - first(j)]) for j in [0, jn) and i in
@@ -522,5 +537,19 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
         }
     }
 }
+
+namespace values {
+
+// A bool matrix's logical values (view applied) as dense bit words: rows `rows` (any order,
+// repeats allowed) and columns [c0, c0 + width) into `out` (rows.size() x width, new: zeroed).
+// Bit storage is copied a word at a time (row_window; a transpose in 64 x 64 bit blocks, over
+// the run of rows the selection spans when it covers enough of it); a bool symmetric matrix's
+// bytes packed and mirrored, a diagonal's bits set; values read a row at a time otherwise (a
+// factor, a small selection of a transposed or symmetric one). The definition: Gather.cpp.
+void bit_words(const MatrixBase& a, std::span<const uint64_t> rows, uint64_t c0, uint64_t width, DenseMatrix<bool>& out);
+// The whole matrix (out: rows() x cols()).
+void bit_words(const MatrixBase& a, DenseMatrix<bool>& out);
+
+}  // namespace values
 
 }  // namespace pycauset

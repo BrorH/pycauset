@@ -209,7 +209,13 @@ reader, the declarations and the map family before any existing operation moves.
    C^T's bits, `values::lower_bits`) with f of its two values picked per bit, a dense result of
    a diagonal or an identity is zeroed storage and its diagonal, and a copy under 2 MiB runs on
    one thread; so the packed and closure write-outs, the bit-view repack and the diagonal
-   write-out are deleted. Conversions.cpp's bit packing (a bool result) remains.
+   write-out are deleted. Then the bool write-out: a bool matrix's values as dense bit words
+   are the reader's `values::bit_words` (RawRows.hpp; Gather.cpp), for any rows and a column run:
+   bit storage a stored row at a time through one row copy (`row_window`, which pack_as's dense
+   bits into a bit triangle uses too), a transpose by 64 x 64 bit block transposes, a bool
+   symmetric matrix's bytes packed and mirrored, a diagonal's bits, the values otherwise. `convert`
+   to bool, `window_copy` and `gather_rows` of bools and a closure's lower half
+   (`values::lower_bits`) read through it; Conversions.cpp's bit code is deleted.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons
