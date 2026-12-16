@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import platform
 import tempfile
 import time
 import warnings
@@ -282,10 +283,180 @@ class Op:
     # is the operation itself, O(1) each, not a generic path. Up to `per_element` accesses per
     # row of the operand classify as fast.
     per_element: int = 0
+    # Optional exact expectations (the casts use both). `dtype`: (operand dtype) -> the result's
+    # dtype. `cls`: (operand, its NumPy values) -> the result's class name, or a tuple of names
+    # where the documentation leaves the class open.
+    dtype: Callable | None = None
+    cls: Callable | None = None
 
 
 def _svals(x):
     return np.linalg.svd(np.asarray(x, dtype=np.complex128), compute_uv=False)
+
+
+# --------------------------------------------------------------------------- casts
+#
+# `astype` is one operation per target dtype (astype_<target>), so every source dtype x target
+# dtype x structure x view is a cell: the conversion paths differ by target (bit packing, integer
+# truncation, the real part of a complex value, the half-precision formats) and by the operand's
+# class, and one grid per target shows which pair fails. `copy` and `materialize` are the
+# same-dtype conversions. The atlas operands hold small values, so two more operations cast 64
+# times the operand into int8 and uint8: integer wraparound, and for an antisymmetric operand the
+# value -128, which that class refuses.
+#
+# The reference is NumPy's `astype` of the view's own values (compare="cast": exact equality, the
+# atlas values survive every cast without rounding), the result dtype is the target, and the
+# result class is `_cast_class` below.
+#
+# `pack_as_<structure>` is the engine's structure conversion (`pc._native._pack_as`, internal:
+# the constructors, `copy` and the structure-keeping casts go through it), one operation per
+# target structure; its reference is `_pack_ref`.
+
+_X86 = platform.machine().lower() in ("amd64", "x86_64", "x86", "i386", "i686")
+SCALE = 64
+SCALED_DT: list = [""]  # the dtype PyCauset gives `x * SCALE` (set by _astype_scaled, read by the reference)
+
+
+def _np_astype(a, target: str) -> np.ndarray:
+    """NumPy's a.astype(target): unsafe casting, as PyCauset's astype (complex to real keeps the
+    real part, float to integer truncates toward zero, to bool is `a != 0`)."""
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # NumPy's ComplexWarning
+        out = np.asarray(a).astype(np_dtype(target))
+        if target == "complex_float16":  # no NumPy dtype: complex64 holding half-precision parts
+            half = np.empty(out.shape, np.complex64)
+            half.real, half.imag = out.real.astype(np.float16), out.imag.astype(np.float16)
+            out = half
+    return out
+
+
+def _astype_scaled(x, target: str):
+    y = x * SCALE
+    SCALED_DT[0] = _pc_dtype_of(y)
+    return y.astype(target)
+
+
+def _scaled_values(a) -> np.ndarray:
+    """NumPy values of `x * SCALE`, in the dtype PyCauset gave it."""
+    ydt = SCALED_DT[0]
+    wide = np.complex128 if kind(ydt) == "c" else (np.float64 if kind(ydt) == "f" else None)
+    x = a.astype(wide) if wide is not None else a.astype(np.int64).astype(object)
+    return _cast(x * SCALE, ydt)
+
+
+def _cast_class(x, ref: np.ndarray, target: str):
+    """The class `x.astype(target)` has: the operand's, where that class holds the result.
+
+    documentation/docs/classes: matrix/pycauset.MatrixBase.md (astype), AntiSymmetricMatrix.md,
+    HermitianMatrix.md, IdentityMatrix.md, vector/pycauset.UnitVector.md. Not written there and
+    taken from the engine (the reasoning of the documented cases): `A != 0` of an antisymmetric or
+    skew-Hermitian matrix is a SymmetricMatrix, and the real part of a skew-Hermitian matrix
+    follows the antisymmetric rules."""
+    name = type(x).__name__
+    k = kind(target)
+    if name == "UnitVector":
+        return "DenseVector"
+    if name == "IdentityMatrix":  # "depending on the dtypes and the shape": either, never dense here
+        return ("IdentityMatrix", "DiagonalMatrix")
+    if name == "HermitianMatrix":
+        return name if k == "c" else "SymmetricMatrix"
+    if name == "SkewHermitianMatrix" and k == "c":
+        return name
+    if name in ("AntiSymmetricMatrix", "SkewHermitianMatrix"):
+        if k == "b":
+            return "SymmetricMatrix"
+        if k == "u":  # no unsigned antisymmetric class
+            return "DenseMatrix"
+        if k == "i" and ref.size and int(ref.min()) == int(np.iinfo(ref.dtype).min):
+            return "DenseMatrix"  # the most negative value has no negative in the dtype
+        return "AntiSymmetricMatrix"
+    return name
+
+
+def _copy_class(x, a):
+    name = type(x).__name__
+    return "DenseVector" if name == "UnitVector" else name
+
+
+def _materialize_class(x, a):
+    """The same class; a lazy identity (`I.T`, `2 * I`) may be stored as a DiagonalMatrix."""
+    name = type(x).__name__
+    return ("IdentityMatrix", "DiagonalMatrix") if name == "IdentityMatrix" else name
+
+
+# target name -> (structure, has_diagonal, class) of `_pack_as`
+PACK_TARGETS = {
+    "dense": ("dense", False, "DenseMatrix"),
+    "triangular": ("triangular", True, "TriangularMatrix"),
+    "strict_triangular": ("triangular", False, "TriangularMatrix"),
+    "diagonal": ("diagonal", False, "DiagonalMatrix"),
+    "symmetric": ("symmetric", False, "SymmetricMatrix"),
+    "antisymmetric": ("antisymmetric", False, "AntiSymmetricMatrix"),
+    "hermitian": ("hermitian", False, "HermitianMatrix"),
+    "skew_hermitian": ("skew_hermitian", False, "SkewHermitianMatrix"),
+}
+
+
+def _pack_ref(a: np.ndarray, target: str) -> np.ndarray:
+    """The matrix of `target` structure whose stored region is `a`'s: the upper triangle (the
+    diagonal for a diagonal matrix), the rest implied by the structure. Raises where the engine
+    must: a non-square operand, a dtype the structure is not offered for, a diagonal an
+    antisymmetric matrix cannot have, and of a Hermitian (skew-Hermitian) diagonal only the real
+    (imaginary) part is kept."""
+    if target == "dense":
+        return a
+    if a.shape[0] != a.shape[1]:
+        raise ValueError("the structure needs a square matrix")
+    if DT[0] in DTYPES:  # the operand's own dtype (C + C^T holds int8 counts; its reference is bool)
+        a = a.astype(np_dtype(DT[0]))
+    k = a.dtype.kind
+    if target == "triangular":
+        return np.triu(a)
+    if target == "strict_triangular":
+        return np.triu(a, 1)
+    if target == "diagonal":
+        return np.diag(np.diag(a))
+    upper, strict = np.triu(a), np.triu(a, 1)
+    if target == "symmetric":
+        return upper | strict.T if k == "b" else upper + strict.T
+    if target == "antisymmetric":
+        if k in "bu":
+            raise ValueError("no antisymmetric matrix of an unsigned or bool dtype")
+        if np.diag(a).any():
+            raise ValueError("the diagonal of an antisymmetric matrix is zero")
+        if k == "i" and (strict == np.iinfo(a.dtype).min).any():
+            raise OverflowError("the negative of this value does not fit the dtype")
+        return strict - strict.T
+    if k != "c":
+        raise ValueError("Hermitian and skew-Hermitian matrices need a complex dtype")
+    d = np.diag(a)
+    if target == "hermitian":
+        return strict + np.conj(strict).T + np.diag(d.real).astype(a.dtype)
+    return strict - np.conj(strict).T + np.diag(1j * d.imag).astype(a.dtype)
+
+
+def _pack_ops() -> list[Op]:
+    ops = []
+    for name, (structure, has_diagonal, cls) in PACK_TARGETS.items():
+        ops.append(Op(f"pack_as_{name}", "cast",
+                      lambda x, y, s=structure, hd=has_diagonal: pc._native._pack_as(x, s, hd),
+                      lambda a, b, name=name: _pack_ref(a, name), compare="cast",
+                      dtype=lambda xdt: xdt, cls=lambda x, a, cls=cls: cls))
+    return ops
+
+
+def _astype_ops() -> list[Op]:
+    ops = []
+    for t in DTYPES:
+        ops.append(Op(f"astype_{t}", "cast", lambda x, y, t=t: x.astype(t), lambda a, b, t=t: _np_astype(a, t),
+                      vector=True, compare="cast", dtype=lambda xdt, t=t: t,
+                      cls=lambda x, a, t=t: _cast_class(x, _np_astype(a, t), t)))
+    for t in ("int8", "uint8"):
+        ops.append(Op(f"astype_wrap_{t}", "cast", lambda x, y, t=t: _astype_scaled(x, t),
+                      lambda a, b, t=t: _np_astype(_scaled_values(a), t), vector=True, compare="cast",
+                      dtype=lambda xdt, t=t: t,
+                      cls=lambda x, a, t=t: _cast_class(x, _np_astype(_scaled_values(a), t), t)))
+    return ops
 
 
 OPS: list[Op] = [
@@ -448,6 +619,13 @@ OPS: list[Op] = [
         per_element=1,
     ),
     Op("save_load", "io", lambda x, y: _save_load(x), lambda a, b: a, vector=True),
+    # casts (the comment above _np_astype)
+    *_astype_ops(),
+    Op("copy", "cast", lambda x, y: x.copy(), lambda a, b: a, vector=True, compare="cast",
+       dtype=lambda xdt: xdt, cls=_copy_class),
+    Op("materialize", "cast", lambda x, y: pc.materialize(x), lambda a, b: a, vector=True, compare="cast",
+       dtype=lambda xdt: xdt, cls=_materialize_class),
+    *_pack_ops(),
 ]
 OP_BY_NAME = {o.name: o for o in OPS}
 
@@ -487,6 +665,7 @@ class Cell:
     accesses: int = 0
     exports: int = 0
     result_dtype: str = ""
+    result_class: str = ""
     numpy_dtype: str = ""
     error: str = ""
     seconds: float = 0.0
@@ -679,6 +858,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     err = None
     try:
         r = op.run(x, y)
+        cell.result_class = type(r).__name__
         # A lazy closure's work happens when it is evaluated: evaluate it inside the window.
         # Exporting the result to NumPy is the `export` operation's cost, not this one's.
         if isinstance(r, pc._native.MatrixBase) and pc._native._debug_is_closure(r):
@@ -731,6 +911,12 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
                 ok, cell.error = False, f"dtype {got_dtype}, resolver promised {promised}"
         except Exception:
             pass
+    if ok and op.dtype is not None and got_dtype != op.dtype(xdt):
+        ok, cell.error = False, f"dtype {got_dtype}, expected {op.dtype(xdt)}"
+    if ok and op.cls is not None:
+        expected = op.cls(x, a)
+        if cell.result_class not in ((expected,) if isinstance(expected, str) else expected):
+            ok, cell.error = False, f"class {cell.result_class}, expected {expected}"
     if ok and cell.numpy_dtype and got_dtype in DTYPES:
         nk = np.dtype(cell.numpy_dtype).kind
         if KIND_ORDER.get(kind(got_dtype), 0) < KIND_ORDER.get(nk, 0) and not (
@@ -796,6 +982,23 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         )
     if op.compare == "first":
         got = got[0] if isinstance(got, tuple) else got
+    if op.compare == "cast":  # NumPy's cast of the view's own values, exactly
+        ref = np.asarray(op.ref(a, None))
+        got = np.asarray(got)
+        if got.shape != ref.shape and got.size == ref.size:  # a transposed vector is 1 x n
+            got = got.reshape(ref.shape)
+        if got.shape != ref.shape:
+            return False
+        if not _X86 and is_int(arith) and arith != "bool":
+            # A float outside the integer dtype's range: platform dependent in NumPy; PyCauset
+            # matches it on x86 (Differences from NumPy.md). Elsewhere those elements are skipped.
+            src = _scaled_values(a) if op.name.startswith("astype_wrap") else a
+            if src.dtype.kind in "fc":
+                whole = np.trunc(src.real.astype(np.float64)).reshape(ref.shape)
+                info = np.iinfo(ref.dtype)
+                keep = (whole >= float(info.min)) & (whole <= float(info.max))
+                got, ref = got[keep], ref[keep]
+        return bool(np.array_equal(got, ref, equal_nan=True))
     if op.group == "compare" or op.compare == "own":
         # On the operands' own values, in NumPy's own dtypes: a bool result is not the arithmetic
         # dtype, and an element-wise function promises NumPy's result dtype.
