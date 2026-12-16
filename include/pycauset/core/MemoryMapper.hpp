@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -129,15 +130,15 @@ public:
         version_.store(next_version(), std::memory_order_release);
         if (has_cache_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(cache_mutex_);
-            cache_.clear();
+            cache_->clear();
             has_cache_.store(false, std::memory_order_release);
         }
     }
     bool cache_get(const std::string& key, std::any& out) const {
         if (!has_cache_.load(std::memory_order_acquire)) return false;
         std::lock_guard<std::mutex> lock(cache_mutex_);
-        const auto it = cache_.find(key);
-        if (it == cache_.end() || it->second.computed_at != version()) return false;
+        const auto it = cache_->find(key);
+        if (it == cache_->end() || it->second.computed_at != version()) return false;
         out = it->second.value;
         return true;
     }
@@ -145,8 +146,9 @@ public:
     std::map<std::string, std::any> cache_snapshot() const {
         std::lock_guard<std::mutex> lock(cache_mutex_);
         std::map<std::string, std::any> out;
+        if (!cache_) return out;
         const uint64_t now = version();
-        for (const auto& [key, entry] : cache_) {
+        for (const auto& [key, entry] : *cache_) {
             if (entry.computed_at == now) out.emplace(key, entry.value);
         }
         return out;
@@ -154,7 +156,8 @@ public:
     void cache_put(const std::string& key, uint64_t computed_at, std::any value) {
         if (version() != computed_at) return;  // changed meanwhile
         std::lock_guard<std::mutex> lock(cache_mutex_);
-        cache_[key] = CacheEntry{computed_at, std::move(value)};
+        if (!cache_) cache_.emplace();
+        (*cache_)[key] = CacheEntry{computed_at, std::move(value)};
         has_cache_.store(true, std::memory_order_release);
     }
 
@@ -169,7 +172,10 @@ private:
         uint64_t computed_at;
         std::any value;
     };
-    std::map<std::string, CacheEntry> cache_;
+    // Made by the first cache_put (has_cache_ is set only after it, so a reader that saw
+    // has_cache_ finds a map): most storages never hold a derived value, and an empty std::map
+    // allocates in its constructor with MSVC's library.
+    std::optional<std::map<std::string, CacheEntry>> cache_;
 
     struct FileHeader {
         char magic[8];      // "PYCAUSET"

@@ -595,7 +595,7 @@ std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
 // What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
 // read, so the bits of a causal matrix held as points are not built): the logical values of a
 // clear and of a set bit, a closure's sign (0: no closure) and its mirrored values, a shifted
-// k * C + d I's diagonal value, and whether the bits store their diagonal. A kernel that maps the
+// k * C + d I's diagonal value, and the bits themselves. A kernel that maps the
 // values (map::two_valued) makes the result a view over the same bits (transposed as the operand
 // is: a triangle's two values do not depend on its orientation). None for dense bits, a window, a
 // transposed closure, a view whose values were written out.
@@ -604,7 +604,7 @@ struct TwoValues {
     C v0{}, v1{}, l0{}, l1{};
     int closure_sign = 0;
     std::optional<C> diag;
-    bool bits_diagonal = false;
+    const TriangularMatrix<bool>* bits = nullptr;  // the stored bits (their storage and layout)
 };
 template <typename C>
 std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
@@ -616,19 +616,19 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
         TwoValues<C> tv;
         if constexpr (std::is_same_v<Src, TriangularMatrix<bool>>) {
             tv.v0 = logical_of<C>(false, s, conj), tv.v1 = logical_of<C>(true, s, conj);
-            tv.bits_diagonal = typed.has_diagonal();
+            tv.bits = &typed;
             return tv;
         } else if constexpr (is_bit_scaled_v<Src> || is_bit_closure_v<Src>) {
             if (!bit_view_rows_readable(typed)) return std::nullopt;
             tv.v0 = logical_of<C>(typed.zero(), s, conj), tv.v1 = logical_of<C>(typed.one(), s, conj);
-            tv.bits_diagonal = typed.bits().has_diagonal();
+            tv.bits = &typed.bits();
             if constexpr (is_bit_closure_v<Src>) {
                 if (a.is_transposed()) return std::nullopt;
                 tv.closure_sign = typed.sign();
                 tv.l0 = logical_of<C>(typed.mirrored(typed.zero()), s, conj);
                 tv.l1 = logical_of<C>(typed.mirrored(typed.one()), s, conj);
             } else if (const auto d = typed.diag()) {
-                if (tv.bits_diagonal) return std::nullopt;  // (a shift over stored diagonal bits: three values there)
+                if (tv.bits->has_diagonal()) return std::nullopt;  // (a shift over stored diagonal bits: three values there)
                 tv.diag = logical_of<C>(*d, s, conj);
             }
             return tv;

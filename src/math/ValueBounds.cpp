@@ -130,12 +130,11 @@ std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {
     const int64_t k = static_cast<int64_t>(f.real());
     auto cell = [&](T x) { return static_cast<U>(scalar::wrap_scale<T>(x, k)); };  // the logical value (fits T)
     if constexpr (std::is_same_v<V, BitClosure<T>>) {
-        return std::make_unique<BitClosure<U>>(v->rows(), v->shared_mapper(), v->sign(), cell(v->one()), cell(v->zero()));
+        return std::make_unique<BitClosure<U>>(v->bits(), v->sign(), cell(v->one()), cell(v->zero()));
     } else {
         std::optional<U> d;
         if (v->diag()) d = cell(*v->diag());
-        auto out = std::make_unique<BitScaledMatrix<U>>(v->rows(), v->shared_mapper(), v->bits().has_diagonal(), cell(v->one()),
-                                                        cell(v->zero()), d);
+        auto out = std::make_unique<BitScaledMatrix<U>>(v->bits(), cell(v->one()), cell(v->zero()), d);
         out->set_transposed(v->is_transposed());
         return out;
     }
