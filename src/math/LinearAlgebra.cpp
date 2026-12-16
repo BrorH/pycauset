@@ -1,4 +1,5 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -72,7 +73,7 @@ bool mm_triangular_ready(const MatrixBase& m, DataType r) {
     // A cast view k * C is triangular but not the kernels' TriangularMatrix<r>: converted first.
     const bool conj_ok = (r == DataType::COMPLEX_FLOAT64 || r == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
     return m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == r && !m.is_subview() &&
-           !m.is_transposed() && (mm_factor_ok(m) || conj_ok) && dynamic_cast<const BitView*>(&m) == nullptr;
+           !m.is_transposed() && (mm_factor_ok(m) || conj_ok) && cls::bit_view(m) == nullptr;
 }
 
 bool mm_has_triangular_kernel(DataType r) {
@@ -124,7 +125,7 @@ DataType path_count_dtype(uint64_t n) {
 }
 
 bool mm_has_diagonal(const MatrixBase& m) {
-    auto* t = dynamic_cast<const TriangularMatrixBase*>(&m);
+    auto* t = cls::as<TriangularMatrixBase>(m);
     return t != nullptr && t->has_diagonal();
 }
 }  // namespace
@@ -379,7 +380,7 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
         // pending storage holds the logical values (written out once: the same values).
         if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
             res = convert(*res, res->get_data_type(), Keep::Structure);
-        const auto* tri = dynamic_cast<const TriangularMatrixBase*>(res.get());
+        const auto* tri = cls::as<TriangularMatrixBase>(*res);
         if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
             res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
             res->get_scalar() != std::complex<double>(1.0, 0.0) || (tri && tri->has_diagonal())) {
@@ -1131,7 +1132,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         if ((d_tri || tri_d) && m == n && a.rows() == a.cols() && r != DataType::BIT && !a.is_subview() && !b.is_subview()) {
             const MatrixBase& D = d_tri ? a : b;
             const MatrixBase& T = d_tri ? b : a;
-            const auto* tb = dynamic_cast<const TriangularMatrixBase*>(&T);
+            const auto* tb = cls::as<TriangularMatrixBase>(T);
             const bool hd = tb && tb->has_diagonal();
             const bool lower = T.is_transposed();
             MatrixOptions opts;

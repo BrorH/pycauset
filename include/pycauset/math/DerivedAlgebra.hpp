@@ -26,6 +26,7 @@
 // r^n out of range, falls back to computing. Records are not saved with files (only the
 // views' own entries).
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <algorithm>
 #include <any>
 #include <cmath>
@@ -98,13 +99,13 @@ inline std::string norm_of_transpose(const std::string& ord) {
 // (no diagonal value): such a view is that value times a fixed 0 / +-1 pattern.
 template <typename T>
 bool pattern_unit_as(const MatrixBase& m, bool& found, std::complex<double>& one) {
-    if (const auto* c = dynamic_cast<const BitClosure<T>*>(&m)) {
+    if (const auto* c = cls::as<BitClosure<T>>(m)) {
         found = c->zero() == T(0) && c->one() != T(0);
         one = scalar::to_complex_double(c->one());
         return true;
     }
     if constexpr (!std::is_same_v<T, std::complex<double>>) {  // (cast views are real)
-        if (const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m)) {
+        if (const auto* b = cls::as<BitScaledMatrix<T>>(m)) {
             found = !b->diag() && b->zero() == T(0) && b->one() != T(0);
             one = scalar::to_complex_double(b->one());
             return true;
@@ -133,7 +134,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     b.c = flag && is_complex_dtype(b.dt);
     b.t = m.is_transposed();
     std::string pattern;
-    if (const auto* v = dynamic_cast<const BitView*>(&m)) {
+    if (const auto* v = cls::bit_view(m)) {
         if (v->is_materialized()) return std::nullopt;
         std::complex<double> one;
         if (pattern_unit(m, one)) {
@@ -163,7 +164,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     std::string p = params;
     if (rule == Rule::Norm && b.t) p = norm_of_transpose(params);
     if (rule == Rule::Rank && (params.empty() || params[0] != '-')) return std::nullopt;  // an explicit tolerance
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
+    const auto* tri = cls::as<TriangularMatrixBase>(m);
     const DataType cls = b.exact ? b.dt
                                  : (b.dt == DataType::COMPLEX_FLOAT64 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
@@ -362,13 +363,13 @@ std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, cons
 // outside the LAPACK results' (float32 / float64 / complex64 / complex128).
 inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<std::complex<double>>& z) {
     auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
-    if (auto* d = dynamic_cast<DenseVector<double>*>(out.get())) {
+    if (auto* d = cls::as<DenseVector<double>>(*out)) {
         for (size_t i = 0; i < z.size(); ++i) d->set(i, z[i].real());
-    } else if (auto* f = dynamic_cast<DenseVector<float>*>(out.get())) {
+    } else if (auto* f = cls::as<DenseVector<float>>(*out)) {
         for (size_t i = 0; i < z.size(); ++i) f->set(i, static_cast<float>(z[i].real()));
-    } else if (auto* cd = dynamic_cast<DenseVector<std::complex<double>>*>(out.get())) {
+    } else if (auto* cd = cls::as<DenseVector<std::complex<double>>>(*out)) {
         for (size_t i = 0; i < z.size(); ++i) cd->set(i, z[i]);
-    } else if (auto* cf = dynamic_cast<DenseVector<std::complex<float>>*>(out.get())) {
+    } else if (auto* cf = cls::as<DenseVector<std::complex<float>>>(*out)) {
         for (size_t i = 0; i < z.size(); ++i) cf->set(i, std::complex<float>(z[i]));
     } else {
         return nullptr;

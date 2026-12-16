@@ -1,4 +1,5 @@
 // CpuSolver: matmul kernels and gemm.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -616,7 +617,7 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 
 template <typename R>
 bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* c = dynamic_cast<DenseMatrix<R>*>(&result);
+    auto* c = cls::as<DenseMatrix<R>>(result);
     if (c == nullptr || c->is_transposed() || c->is_subview() || c->rows() != c->base_rows() ||
         c->cols() != c->base_cols()) return false;
     return int_matmul_via_dgemm<R>(a, b, *c);
@@ -633,9 +634,9 @@ namespace {
 // Dense: DenseMatrix<T> x DenseMatrix<T> -> DenseMatrix<T>, T a float, complex or integer type.
 template <typename T>
 bool dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, const char* tag) {
-    auto* A = dynamic_cast<const DenseMatrix<T>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
-    auto* C = dynamic_cast<DenseMatrix<T>*>(&result);
+    auto* A = cls::as<DenseMatrix<T>>(a);
+    auto* B = cls::as<DenseMatrix<T>>(b);
+    auto* C = cls::as<DenseMatrix<T>>(result);
     if (!A || !B || !C) return false;
     if constexpr (!rules::Rules<T>::is_float) {
         if (try_int_matmul_via_dgemm<T>(a, b, result)) {
@@ -760,9 +761,9 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
 // overflow of T. Float and complex triangles go through ?gemm (triangular_gemm).
 template <typename T>
 bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = dynamic_cast<const TriangularMatrix<T>*>(&a);
-    auto* B = dynamic_cast<const TriangularMatrix<T>*>(&b);
-    auto* C = dynamic_cast<TriangularMatrix<T>*>(&result);
+    auto* A = cls::as<TriangularMatrix<T>>(a);
+    auto* B = cls::as<TriangularMatrix<T>>(b);
+    auto* C = cls::as<TriangularMatrix<T>>(result);
     if (!A || !B || !C) return false;
     if (A->is_transposed() || B->is_transposed() || C->is_transposed()) {
         throw std::invalid_argument("CpuSolver::matmul: triangular kernel takes upper (untransposed) operands");
@@ -852,9 +853,9 @@ bool triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
 // adds the rows of B selected by its set bits (scale-first: A is never widened).
 template <typename T>
 bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = dynamic_cast<const DenseMatrix<bool>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
-    auto* C = dynamic_cast<DenseMatrix<T>*>(&result);
+    auto* A = cls::as<DenseMatrix<bool>>(a);
+    auto* B = cls::as<DenseMatrix<T>>(b);
+    auto* C = cls::as<DenseMatrix<T>>(result);
     if (!A || !B || !C) return false;
     if (C->is_transposed()) throw std::invalid_argument("CpuSolver::matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
@@ -974,9 +975,9 @@ void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
 // (in place in C's row for int32, in a row buffer narrowed on the way out otherwise).
 template <typename O>
 bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = dynamic_cast<const TriangularMatrix<bool>*>(&a);
-    auto* B = dynamic_cast<const TriangularMatrix<bool>*>(&b);
-    auto* C = dynamic_cast<TriangularMatrix<O>*>(&result);
+    auto* A = cls::as<TriangularMatrix<bool>>(a);
+    auto* B = cls::as<TriangularMatrix<bool>>(b);
+    auto* C = cls::as<TriangularMatrix<O>>(result);
     if (!A || !B || !C) return false;
     if (A->is_transposed() || B->is_transposed() || C->is_transposed() || A->has_diagonal() ||
         B->has_diagonal() || C->has_diagonal()) {
@@ -1034,9 +1035,9 @@ bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
 }
 
 bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = dynamic_cast<const DenseMatrix<bool>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<bool>*>(&b);
-    auto* C = dynamic_cast<DenseMatrix<int32_t>*>(&result);
+    auto* A = cls::as<DenseMatrix<bool>>(a);
+    auto* B = cls::as<DenseMatrix<bool>>(b);
+    auto* C = cls::as<DenseMatrix<int32_t>>(result);
     if (!A || !B || !C) return false;
     debug_trace::set_last("cpu.matmul.bitbit_popcount");
     // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal

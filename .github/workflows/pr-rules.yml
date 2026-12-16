@@ -1,7 +1,7 @@
 name: PR rules
 
 # The R2 rules a reviewer would otherwise check by hand, on every PR: no new hand-written dtype
-# switch, dynamic_cast or type branch outside the shared operator layer (tools/check_dispatch.py;
+# switch, class question (dynamic_cast, cls::as) or type branch outside the shared operator layer (tools/check_dispatch.py;
 # the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), and no
 # net-positive engine delta in a migration PR without the `net-positive-ok` label
 # (tools/check_pr_rules.py). It diagnoses and alerts, never fixes: a failure fails this check and

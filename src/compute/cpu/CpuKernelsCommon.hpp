@@ -2,6 +2,7 @@
 // Internal to src/compute/cpu: include after the solver headers, not part of the public API.
 #pragma once
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <algorithm>
 #include "pycauset/math/DtypeRules.hpp"
 #include <bit>
@@ -252,7 +253,7 @@ namespace pycauset::cpu_detail {
         if constexpr (!strided_supported_v<T, U>) {
             return false;
         } else {
-            const auto* d = dynamic_cast<const DenseMatrix<U>*>(&m);
+            const auto* d = cls::as<DenseMatrix<U>>(m);
             if (d == nullptr) return false;
             if constexpr (rules::Rules<U>::is_int) {
                 // Integer operands carry only exact integer factors (integer views).

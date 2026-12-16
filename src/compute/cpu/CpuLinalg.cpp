@@ -5,6 +5,7 @@
 // math/LinearAlgebra.cpp normalise every dtype, structure and view with convert in NumPy's
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
+#include "pycauset/core/ClassQuestions.hpp"
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
@@ -56,7 +57,7 @@ template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v
 // A plain dense input of element type T copied into a row-major buffer (LAPACK overwrites it).
 template <typename T>
 bool copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
-    auto* m = dynamic_cast<const DenseMatrix<T>*>(&in);
+    auto* m = cls::as<DenseMatrix<T>>(in);
     if (m == nullptr) return false;
     if (!is_plain(in)) return false;  // the one definition (conj of real storage is plain)
     // `factor` copies of the operand: the copy itself and the routine's workspace in RAM.
@@ -67,7 +68,7 @@ bool copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, doubl
 
 template <typename T>
 DenseMatrix<T>& out_matrix(MatrixBase& m, const char* op) {
-    auto* d = dynamic_cast<DenseMatrix<T>*>(&m);
+    auto* d = cls::as<DenseMatrix<T>>(m);
     if (d == nullptr) contract(op);
     d->set_scalar(1.0);
     return *d;
@@ -75,7 +76,7 @@ DenseMatrix<T>& out_matrix(MatrixBase& m, const char* op) {
 
 template <typename T>
 DenseVector<T>& out_vector(VectorBase& v, const char* op) {
-    auto* d = dynamic_cast<DenseVector<T>*>(&v);
+    auto* d = cls::as<DenseVector<T>>(v);
     if (d == nullptr) contract(op);
     d->set_scalar(1.0);
     return *d;

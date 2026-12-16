@@ -4,6 +4,7 @@
 // MatrixBase __getitem__ / __setitem__ dispatch. Everything is inline, so each includer
 // (bind_matrix.cpp and bind_vector.cpp) compiles its own copy; the scalar element paths stay
 // inline for speed.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -725,7 +726,7 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
     bool lower = false, diag_too = false;
     if (st == S::TRIANGULAR) {
         lower = mat.is_transposed();
-        diag_too = dynamic_cast<const TriangularMatrixBase&>(mat).has_diagonal();
+        diag_too = cls::expect<TriangularMatrixBase>(mat).has_diagonal();
     }
     auto stored = [&](uint64_t i, uint64_t j) {
         switch (st) {
@@ -999,10 +1000,10 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
         const auto& km = key.cast<const MatrixBase&>();
         if (km.get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
         if (km.rows() != rows || km.cols() != cols) throw shape_error(km.rows(), km.cols());
-        const auto* d = dynamic_cast<const DenseMatrix<bool>*>(&km);
+        const auto* d = cls::as<DenseMatrix<bool>>(km);
         if (!d || !pycauset::is_plain(km) || (target && km.shared_mapper() == target->shared_mapper())) {
             std::shared_ptr<const MatrixBase> w(pycauset::write_out(km).release());
-            d = dynamic_cast<const DenseMatrix<bool>*>(w.get());
+            d = cls::as<DenseMatrix<bool>>(*w);
             if (!d || !pycauset::is_plain(*d)) throw std::logic_error("a bit matrix written out is not a plain bit matrix");
             m.written = std::move(w);
         }
@@ -1115,11 +1116,11 @@ template <typename T>
 inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, const ValueChunk& chunk, uint64_t k0, uint64_t k1) {
     if constexpr (pycauset::rules::Rules<T>::is_bool) {
         if (out_v) {
-            uint64_t* w = dynamic_cast<pycauset::DenseVector<bool>&>(*out_v).data();
+            uint64_t* w = cls::expect<pycauset::DenseVector<bool>>(*out_v).data();
             for (uint64_t k = k0; k < k1; ++k)
                 if (chunk_value<bool>(chunk, k - k0)) w[k >> 6] |= uint64_t{1} << (k & 63);
         } else {
-            auto& o = dynamic_cast<DenseMatrix<bool>&>(*out_m);
+            auto& o = cls::expect<DenseMatrix<bool>>(*out_m);
             uint64_t* w = o.data();
             const uint64_t os = o.stride_bytes() / 8;
             for (uint64_t k = k0; k < k1; ++k) {
@@ -1128,7 +1129,7 @@ inline void write_chunk(MatrixBase* out_m, VectorBase* out_v, uint64_t cols, con
             }
         }
     } else {
-        T* d = out_v ? dynamic_cast<pycauset::DenseVector<T>&>(*out_v).data() : dynamic_cast<DenseMatrix<T>&>(*out_m).data();
+        T* d = out_v ? cls::expect<pycauset::DenseVector<T>>(*out_v).data() : cls::expect<DenseMatrix<T>>(*out_m).data();
         for (uint64_t k = k0; k < k1; ++k) d[k] = chunk_value<T>(chunk, k - k0);
     }
 }
@@ -1189,7 +1190,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     switch (st) {
         case S::TRIANGULAR:
             if (mat.is_transposed()) return std::nullopt;
-            has_diagonal = dynamic_cast<const pycauset::TriangularMatrixBase&>(mat).has_diagonal();
+            has_diagonal = cls::expect<pycauset::TriangularMatrixBase>(mat).has_diagonal();
             break;
         case S::SYMMETRIC: case S::ANTISYMMETRIC: case S::HERMITIAN: case S::SKEW_HERMITIAN: case S::DIAGONAL:
             break;

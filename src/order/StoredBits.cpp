@@ -1,4 +1,5 @@
 // Stored bits: StoredBits.hpp.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/order/StoredBits.hpp"
 
 #include "pycauset/core/MemoryMapper.hpp"
@@ -14,11 +15,11 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
     BitRows& b = s.all_;
     b.rows = m.base_rows();
     b.cols = m.base_cols();
-    if (auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m)) {
+    if (auto* t = cls::as<TriangularMatrix<bool>>(m)) {
         static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
         b.offsets = t->base_rows() ? t->row_offsets_data() : &kNoRows;
         b.diag = t->has_diagonal();
-    } else if (auto* d = dynamic_cast<const DenseMatrix<bool>*>(&m)) {
+    } else if (auto* d = cls::as<DenseMatrix<bool>>(m)) {
         b.stride = d->stride_bytes();
     } else {
         return std::nullopt;

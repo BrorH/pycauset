@@ -42,7 +42,10 @@ diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`, `UnitVector`. One Python
 class per structure, each for all 15 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
-what the class guarantees.
+what the class guarantees. A class is named by its tag, (structure, dtype) and whether it is a
+view over a causal matrix's bits (`MatrixBase::as_bit_view`): one class per tag, so code asks
+which class it holds through `core/ClassQuestions.hpp` (`cls::as`, `cls::expect` and the named
+questions), never by RTTI; `visit_matrix` (`core/DTypeDispatch.hpp`) dispatches on the tag too.
 
 **Views are values.** Storage is shared copy-on-write: the first write to an object whose
 storage another object (or a loaded snapshot file) shares gives the writer its own copy

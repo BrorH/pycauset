@@ -4,6 +4,7 @@
 // operands as the family reads them. An entry adds only its dtype and its O(1) rules.
 #pragma once
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <complex>
 #include <memory>
 #include <optional>
@@ -114,7 +115,7 @@ private:
 inline Operand operand(const MatrixBase& m) {
     std::unique_ptr<MatrixBase> held;
     if (m.is_transposed() && m.get_structure() != Structure::DENSE)  // (a view over bits is never dense)
-        if (const auto* v = dynamic_cast<const BitView*>(&m); v && !v->is_materialized()) held = v->materialized_copy();
+        if (const auto* v = cls::bit_view(m); v && !v->is_materialized()) held = v->materialized_copy();
     return Operand(m, std::move(held));
 }
 

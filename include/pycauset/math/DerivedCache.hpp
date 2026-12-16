@@ -11,6 +11,7 @@
 // round differently from recomputation.) Windows (`m[1:4, 2:6]`) and objects without storage
 // are not cached.
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <any>
 #include <atomic>
 #include <cstdio>
@@ -46,7 +47,7 @@ inline bool ranges_on() {
 // diagonal, and the view. Portable (no compiler type names): keys are saved with the file.
 inline std::string view_key(const MatrixBase& m, const char* quantity, const std::string& params) {
     const std::complex<double> s = m.get_scalar();
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
+    const auto* tri = cls::as<TriangularMatrixBase>(m);
     char buf[160];
     // %a: the factor exactly (hex float), so 0.1 and 0.1000000000001 are different keys.
     std::snprintf(buf, sizeof buf, "|%s|%d|%d|%a|%a|%d|%d", dtype_name(m.get_data_type()),
@@ -55,7 +56,7 @@ inline std::string view_key(const MatrixBase& m, const char* quantity, const std
     std::string key = std::string(quantity) + "|" + params + buf;
     // A bit view's cell values are part of its value (0.5 * (C - C.T) and 0.25 * (C - C.T),
     // 2 * C and 3 * C, share C's storage with the factor 1).
-    if (const auto* v = dynamic_cast<const BitView*>(&m)) key += v->cell_key();
+    if (const auto* v = cls::bit_view(m)) key += v->cell_key();
     return key;
 }
 }  // namespace derived_cache
@@ -67,7 +68,7 @@ V cached_when(bool on, const MatrixBase& m, const char* quantity, const std::str
     // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
     // its mapper, shared with C's other closures: no entry, or a write to one closure would
     // answer for every other.
-    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
+    if (const auto* cl = cls::bit_view(m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
     const std::string key = derived_cache::view_key(m, quantity, params);
@@ -130,7 +131,7 @@ template <typename Held, typename F, typename ToHeld, typename FromHeld, typenam
 auto cached_if(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
                FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
     if (!enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
-    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
+    if (const auto* cl = cls::bit_view(m); cl && cl->is_materialized()) return compute();
     const auto mapper = m.shared_mapper();
     if (!mapper) return compute();
     const std::string key = view_key(m, quantity, params);

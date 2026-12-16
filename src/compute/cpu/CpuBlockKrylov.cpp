@@ -1,6 +1,7 @@
 // CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
 // CpuSolver::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
 // Arnoldi, to keep the compile time of each down.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -345,7 +346,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // stored bits (n = 40,000, 2D-4D) and building them about one, so from four passes the
     // bits pay (the first basis alone takes mcap / w passes); they are built now when they take
     // at most half the free memory. With a chart the points are faster than bits (2D: ~8x).
-    if (const auto* cl = dynamic_cast<const BitClosureMatrix*>(&a); cl && !cl->is_materialized())
+    if (const auto* cl = cls::as<BitClosureMatrix>(a); cl && !cl->is_materialized())
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1),
                                 core::MemoryGovernor::instance().get_available_system_ram() / 2);
     BlockKrylov bk(a, skew, w, mcap, op);

@@ -1,5 +1,6 @@
 // CpuSolver: vector ops, norms, compute_k, svd and solve (matrix-vector products: CpuSolverMatvec.cpp). Matmul and the
 // iterative eigen solvers live in CpuMatmul.cpp and CpuIterative.cpp; element-wise + - * / in the zip family (math/ZipFamily.hpp).
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -8,6 +9,7 @@
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/compute/cpu/WorkEstimate.hpp"
+#include <initializer_list>
 #include <complex>
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -53,6 +55,21 @@
 namespace pycauset {
 using namespace cpu_detail;
 
+namespace {
+// f(type_tag<T>) for dense operands of one BLAS / LAPACK dtype T (float32, float64, complex64,
+// complex128), as the entries write them out; std::runtime_error(what) for anything else.
+template <typename F>
+void with_lapack_dtype(const char* what, std::initializer_list<const MatrixBase*> ms, F&& f) {
+    const DataType dt = (*ms.begin())->get_data_type();
+    for (const MatrixBase* m : ms)
+        if (m->get_structure() != Structure::DENSE || m->get_data_type() != dt) throw std::runtime_error(what);
+    visit_dtype(dt, [&](auto tag) {
+        if constexpr (rules::is_blas_v<typename decltype(tag)::type>) f(tag);
+        else throw std::runtime_error(what);
+    });
+}
+}  // namespace
+
 // Contract: two plain dense float64 or float32 vectors, factor 1 (math's `dot`: views go through
 // dot_views, every other dtype through its own kernels).
 double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
@@ -60,8 +77,6 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
     if (b.size() != n) throw std::invalid_argument("Vector dimensions mismatch");
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0))
         throw std::logic_error("CpuSolver::dot: vectors with a view factor go through dot_views");
-    auto* a_dbl = dynamic_cast<const DenseVector<double>*>(&a);
-    auto* b_dbl = dynamic_cast<const DenseVector<double>*>(&b);
     // Fixed blocks of one BLAS ?dot each, combined in block order, so the result does not depend
     // on the thread count (BLAS ddot splits across its own threads) and no length goes through an
     // int (BLAS lengths: a dot of 2^31 elements gave 0). OpenBLAS runs a ?dot of at most 10,000
@@ -80,15 +95,13 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
         for (double q : part) sum += q;
         return sum;
     };
-    if (a_dbl && b_dbl) {
+    if (const double *x = cls::data<double>(a), *y = cls::data<double>(b); x && y) {
         debug_trace::set_last("cpu.dot.f64");
-        return dense_dot(a_dbl->data(), b_dbl->data());
+        return dense_dot(x, y);
     }
-    auto* a_f = dynamic_cast<const DenseVector<float>*>(&a);
-    auto* b_f = dynamic_cast<const DenseVector<float>*>(&b);
-    if (a_f && b_f) {
+    if (const float *x = cls::data<float>(a), *y = cls::data<float>(b); x && y) {
         debug_trace::set_last("cpu.dot.f32");
-        return dense_dot(a_f->data(), b_f->data());
+        return dense_dot(x, y);
     }
     throw std::logic_error("CpuSolver::dot: plain dense float64 / float32 vectors only");
 }
@@ -217,11 +230,10 @@ lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     using R = real_of_t<T>;
-    auto* A = dynamic_cast<const DenseMatrix<T>*>(&in);
-    auto* u = dynamic_cast<DenseMatrix<T>*>(&U);
-    auto* vt = dynamic_cast<DenseMatrix<T>*>(&VT);
-    auto* s = dynamic_cast<DenseVector<R>*>(&S);
-    if (!A || !u || !vt || !s) return false;
+    auto* A = &cls::expect<DenseMatrix<T>>(in);
+    auto* u = &cls::expect<DenseMatrix<T>>(U);
+    auto* vt = &cls::expect<DenseMatrix<T>>(VT);
+    auto* s = &cls::expect<DenseVector<R>>(S);
     if (!is_plain(in)) throw std::logic_error("svd kernel called with a view operand");
     debug_trace::set_last("cpu.svd.gesdd");
     const uint64_t m = in.rows(), n = in.cols();
@@ -255,11 +267,8 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
 
 // Input is dense, plain, float32/float64/complex64/complex128 (LinearAlgebra::svd writes it out).
 void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
-    if (svd_dense<double>(in, U, S, VT) || svd_dense<float>(in, U, S, VT) ||
-        svd_dense<std::complex<double>>(in, U, S, VT) || svd_dense<std::complex<float>>(in, U, S, VT)) {
-        return;
-    }
-    throw std::runtime_error("svd: operand must be dense float32/float64/complex64/complex128");
+    with_lapack_dtype("svd: operand must be dense float32/float64/complex64/complex128", {&in, &U, &VT},
+                      [&](auto tag) { svd_dense<typename decltype(tag)::type>(in, U, S, VT); });
 }
 
 namespace {
@@ -329,10 +338,9 @@ void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrh
 
 template <typename T>
 bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    auto* A = dynamic_cast<const DenseMatrix<T>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
-    auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
-    if (!A || !B || !X) return false;
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
     // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
@@ -371,10 +379,9 @@ namespace {
 template <typename T>
 bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     using R = real_of_t<T>;
-    auto* A = dynamic_cast<const DenseMatrix<T>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
-    auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
-    if (!A || !B || !X) return false;
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
     // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
@@ -413,11 +420,8 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
 }  // namespace
 
 void CpuSolver::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    if (lstsq_dense<double>(a, b, x) || lstsq_dense<float>(a, b, x) ||
-        lstsq_dense<std::complex<double>>(a, b, x) || lstsq_dense<std::complex<float>>(a, b, x)) {
-        return;
-    }
-    throw std::runtime_error("lstsq: operands must be dense float32/float64/complex64/complex128");
+    with_lapack_dtype("lstsq: operands must be dense float32/float64/complex64/complex128", {&a, &b, &x},
+                      [&](auto tag) { lstsq_dense<typename decltype(tag)::type>(a, b, x); });
 }
 
 namespace {
@@ -426,10 +430,9 @@ namespace {
 // on the diagonal is NumPy's singular-matrix error.
 template <typename T>
 bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
-    auto* A = dynamic_cast<const DenseMatrix<T>*>(&a);
-    auto* B = dynamic_cast<const DenseMatrix<T>*>(&b);
-    auto* X = dynamic_cast<DenseMatrix<T>*>(&x);
-    if (!A || !B || !X) return false;
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
     // The contract: plain operands (no factor, transpose, window or conjugation), as the entry
     // writes them out; data() would silently misread anything else.
     if (!is_plain(a) || !is_plain(b)) throw std::logic_error("dense LAPACK kernel called with a view operand");
@@ -448,12 +451,8 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
 }  // namespace
 
 void CpuSolver::solve_triangular(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
-    if (solve_triangular_dense<double>(a, b, x, upper) || solve_triangular_dense<float>(a, b, x, upper) ||
-        solve_triangular_dense<std::complex<double>>(a, b, x, upper) ||
-        solve_triangular_dense<std::complex<float>>(a, b, x, upper)) {
-        return;
-    }
-    throw std::runtime_error("solve_triangular: operands must be dense float32/float64/complex64/complex128");
+    with_lapack_dtype("solve_triangular: operands must be dense float32/float64/complex64/complex128", {&a, &b, &x},
+                      [&](auto tag) { solve_triangular_dense<typename decltype(tag)::type>(a, b, x, upper); });
 }
 
 // x + 0 for every real number of the upper triangle of a row-major n x n matrix of `parts` reals
@@ -524,31 +523,28 @@ void CpuSolver::triangular_inverse(MatrixBase& a) {
     const bool cplx = is_complex_dtype(a.get_data_type());
     // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
     core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), true);
-    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) info = trtri_blocked<double>(ln, d->data(), ln);
-    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) info = trtri_blocked<float>(ln, f->data(), ln);
-    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a)) info = trtri_blocked<std::complex<double>>(ln, z->data(), ln);
-    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a)) info = trtri_blocked<std::complex<float>>(ln, c->data(), ln);
-    else throw std::logic_error("triangular_inverse: float32/float64/complex64/complex128 only");
+    with_lapack_dtype("triangular_inverse: float32/float64/complex64/complex128 only", {&a}, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        info = trtri_blocked<T>(ln, cls::expect<DenseMatrix<T>>(a).data(), ln);
+    });
     if (info > 0) throw pycauset::linalg_error("Singular matrix");
     if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
     // ?trtri negates exact zeros (-0.0 where NumPy's inverse has 0.0), and its threaded blocking
     // negates other ones than its serial code (inv(I - C) differs between 1 and 2 threads).
     // Adding +0.0 to each real part makes every zero +0.0 and changes nothing else.
-    if (auto* d = dynamic_cast<DenseMatrix<double>*>(&a)) plus_zero_upper(d->data(), n, 1);
-    else if (auto* f = dynamic_cast<DenseMatrix<float>*>(&a)) plus_zero_upper(f->data(), n, 1);
-    else if (auto* z = dynamic_cast<DenseMatrix<std::complex<double>>*>(&a)) plus_zero_upper(reinterpret_cast<double*>(z->data()), n, 2);
-    else if (auto* c = dynamic_cast<DenseMatrix<std::complex<float>>*>(&a)) plus_zero_upper(reinterpret_cast<float*>(c->data()), n, 2);
+    with_lapack_dtype("triangular_inverse", {&a}, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using R = typename rules::Rules<T>::Real;
+        plus_zero_upper(reinterpret_cast<R*>(cls::expect<DenseMatrix<T>>(a).data()), n, rules::Rules<T>::parts);
+    });
 }
 
 // Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
 void CpuSolver::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
     if (a.rows() != b.rows()) throw std::invalid_argument("solve: A and B must have same row count");
-    if (solve_dense<double>(a, b, x) || solve_dense<float>(a, b, x) ||
-        solve_dense<std::complex<double>>(a, b, x) || solve_dense<std::complex<float>>(a, b, x)) {
-        return;
-    }
-    throw std::runtime_error("solve: operands must be dense float32/float64/complex64/complex128");
+    with_lapack_dtype("solve: operands must be dense float32/float64/complex64/complex128", {&a, &b, &x},
+                      [&](auto tag) { solve_dense<typename decltype(tag)::type>(a, b, x); });
 }
 
 } // namespace pycauset

@@ -110,6 +110,15 @@ public:
     // The values that are part of the view's value besides the storage and the view state (the
     // derived-value cache key: 2 * C and 3 * C share C's storage with the factor 1).
     virtual std::string cell_key() const = 0;
+    // The causal matrix C whose bits the view reads (a strict C for the closures).
+    virtual const TriangularMatrix<bool>& bits() const = 0;
+    // The stored values, without the view's factor, in complex128 (exact for every view dtype):
+    // `one` where C's bit is set, `zero` where it is clear, and a cast view's diagonal shift.
+    struct Cells {
+        std::complex<double> one, zero;
+        std::optional<std::complex<double>> diag;
+    };
+    virtual Cells cells() const = 0;
 };
 
 // What every closure has, whatever its element type (the bits, the sign, materialization).
@@ -124,7 +133,8 @@ public:
           sign_(sign > 0 ? 1 : -1) {}
 
     int sign() const { return sign_; }
-    const TriangularMatrix<bool>& bits() const { return *bits_; }
+    const TriangularMatrix<bool>& bits() const override { return *bits_; }
+    const BitView* as_bit_view() const override { return this; }
 
     // L when every logical element is exactly L * (C(i,j) + sign * C(j,i)) with zeros where
     // both bits are clear, for the bit kernels (matrix-vector products); empty otherwise.
@@ -150,6 +160,7 @@ public:
 
     T one() const { return one_; }
     T zero() const { return zero_; }
+    Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
 
     // Element without the view factor (the eager packed result's stored value or its mirror).
@@ -336,7 +347,12 @@ public:
     T one() const { return one_; }
     T zero() const { return zero_; }
     std::optional<T> diag() const { return diag_; }
-    const TriangularMatrix<bool>& bits() const { return *bits_; }
+    Cells cells() const override {
+        return {std::complex<double>(one_), std::complex<double>(zero_),
+                diag_ ? std::optional<std::complex<double>>(std::complex<double>(*diag_)) : std::nullopt};
+    }
+    const TriangularMatrix<bool>& bits() const override { return *bits_; }
+    const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
     std::string cell_key() const override {
         return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
@@ -480,16 +496,6 @@ template <typename M>
 inline constexpr bool is_bit_closure_v = false;
 template <typename T>
 inline constexpr bool is_bit_closure_v<BitClosure<T>> = true;
-// f(p) with p the matrix as V<T> for its integer cell type T (int8 / int16 / int32), or f of a
-// null V<int32_t> pointer when it is no such view (f handles null). V is BitClosure or
-// BitScaledMatrix. The int32-only casts missed the narrower types the value bounds pick.
-template <template <typename> class V, typename F>
-decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
-    if (auto* p = dynamic_cast<const V<int8_t>*>(&m)) return f(p);
-    if (auto* p = dynamic_cast<const V<int16_t>*>(&m)) return f(p);
-    return f(dynamic_cast<const V<int32_t>*>(&m));
-}
-
 // The cell types of the views over causal bits: a cast view k * C (BitScaledMatrix) holds int8,
 // int16, int32 or float64 cells; a closure C +- C^T (BitClosure) those and complex128.
 template <typename T>

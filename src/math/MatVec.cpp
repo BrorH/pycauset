@@ -1,4 +1,5 @@
 // Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
+#include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -89,7 +90,7 @@ namespace {
 // transposes cost more).
 static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
                                                          DataType rd) {
-    const auto* xb = dynamic_cast<const DenseVector<bool>*>(&v);
+    const auto* xb = cls::as<DenseVector<bool>>(v);
     if (!xb || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const uint64_t n = sb.rows();
     auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
@@ -147,8 +148,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
         return nullptr;
     // Bit storage only (the passes are the bit kernel's): a bool identity or diagonal has no bit
     // kernel, and its null pass would be read (a segfault at |x| >= 2^62).
-    const bool bit_m = dynamic_cast<const TriangularMatrix<bool>*>(&m0) || dynamic_cast<const DenseMatrix<bool>*>(&m0);
-    if (!bit_m || m0.is_subview() || m0.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    if (!cls::plain_bits(m0) || m0.is_subview() || m0.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const auto ra = int_range(m0), rb = int_range(v);
     if (!ra || !rb || ra->lo < 0 || ra->hi > 1) return nullptr;
     const DataType target = product_int_dtype(*ra, *rb, m0.cols(), rd);
@@ -216,7 +216,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
             }
         }
     }
-    if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m0);
+    if (const auto* sb = cls::as<SymmetricMatrix<bool>>(m0);
         sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
         m0.rows() > 0) {
         if (auto out = bool_symmetric_counts(*sb, v, rd)) return out;
@@ -228,15 +228,14 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     const bool rd_ok = rd == DataType::INT8 || rd == DataType::INT16 || rd == DataType::INT32 || rd == DataType::INT64 ||
                        rd == DataType::UINT8 || rd == DataType::UINT16 || rd == DataType::UINT32 ||
                        rd == DataType::FLOAT32 || rd == DataType::FLOAT64;
-    if (const auto* sb = dynamic_cast<const SymmetricMatrix<bool>*>(&m0); rd_ok &&
+    if (const auto* sb = cls::as<SymmetricMatrix<bool>>(m0); rd_ok &&
         sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
         m0.rows() > 0) {
         packed = convert(m0, DataType::BIT, Keep::Dense);
         mp = packed.get();
     }
     const MatrixBase& m = *mp;
-    const bool bit_m = dynamic_cast<const TriangularMatrix<bool>*>(&m) || dynamic_cast<const DenseMatrix<bool>*>(&m);
-    if (!bit_m || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
+    if (!cls::plain_bits(m) || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
     auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR, "");
     ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
     return out;
@@ -248,7 +247,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
 // The closure is never materialized (16 n^2 / 2 bytes). Null: not this case.
 static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, const VectorBase& v) {
     using Z = std::complex<double>;
-    const auto* cc = dynamic_cast<const BitClosure<Z>*>(&m);
+    const auto* cc = cls::as<BitClosure<Z>>(m);
     if (!cc || cc->is_materialized() || cc->zero() != Z(0.0, 0.0) || m.is_subview()) return nullptr;
     const Z L = view_value(cc->one(), cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
     if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
@@ -280,10 +279,10 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
 static bool bit_view_single_exact(const MatrixBase& m) {
     const double f = m.get_scalar().real();
     auto exact = [f](double x) { return static_cast<double>(static_cast<float>(x * f)) == x * f; };
-    if (const auto* b = dynamic_cast<const BitScaledMatrix<double>*>(&m))
-        return exact(b->one()) && exact(b->zero()) && (!b->diag() || exact(*b->diag()));
-    if (const auto* c = dynamic_cast<const BitClosure<double>*>(&m)) return exact(c->one()) && exact(c->zero());
-    return false;
+    const BitView* b = cls::bit_view(m);
+    if (b == nullptr || m.get_data_type() != DataType::FLOAT64) return false;
+    const BitView::Cells c = b->cells();
+    return exact(c.one.real()) && exact(c.zero.real()) && (!c.diag || exact(c.diag->real()));
 }
 
 // A causal matrix or a real view of its bits (k C, C +- C^T, transposed or not) times a
@@ -297,15 +296,16 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
     const DataType md = m.get_data_type(), vd = v.get_data_type();
     if (md == DataType::FLOAT64 && vd != DataType::COMPLEX_FLOAT64 && !bit_view_single_exact(m)) return nullptr;
     if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0 || view_leaves_range(m)) return nullptr;
-    const auto* bv = dynamic_cast<const BitView*>(&m);
-    if (!(dynamic_cast<const TriangularMatrix<bool>*>(&m) || (bv && !bv->is_materialized()))) return nullptr;
+    const BitView* bv = cls::bit_view(m);
+    const bool causal = m.get_data_type() == DataType::BIT && m.get_structure() == Structure::TRIANGULAR;
+    if (!(causal || (bv && !bv->is_materialized()))) return nullptr;
     const std::complex<double> f = m.get_scalar();
     if (f.imag() != 0.0 || !std::isfinite(f.real())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     if (rd != DataType::FLOAT32 && rd != DataType::COMPLEX_FLOAT32 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
     if (vd != DataType::FLOAT32 && vd != DataType::COMPLEX_FLOAT32 && vd != DataType::COMPLEX_FLOAT64) return nullptr;
     const bool cplx = is_complex_dtype(vd);
-    if (!cplx && dynamic_cast<const TriangularMatrix<bool>*>(&m)) return nullptr;  // the bit kernel takes float32
+    if (!cplx && causal) return nullptr;  // the bit kernel takes float32
     const uint64_t n = v.size();
     DenseVector<double> re(n, std::string()), im(cplx ? n : 0, std::string());
     bool imag = false;
@@ -344,8 +344,8 @@ static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const 
 // then the product rule's dtype (not the general integer product, which writes the closure out as
 // an n x n float64 matrix for a dgemm). v @ (C +- C^T) comes here too (vecmat).
 static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const VectorBase& v) {
-    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
-    if (!cl || cl->is_materialized() || m.is_subview() || m.rows() == 0) return nullptr;
+    const BitClosureMatrix* cl = cls::lazy_closure(m);
+    if (!cl || m.is_subview() || m.rows() == 0) return nullptr;
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     if (!is_int_dtype(dm) || !(is_int_dtype(dv) || dv == DataType::BIT)) return nullptr;
     const std::optional<double> unit = cl->bit_unit();  // the set cells' value (cells 0 elsewhere)
@@ -419,7 +419,7 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
 // matrix out as a dense integer matrix first (`(C + I) @ x` with int64 values near 2^40 takes
 // 200 MB at n = 5,000); this route needs O(n) memory besides a block of rows.
 static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const VectorBase& v, DataType r) {
-    if (m.rows() == 0 || m.cols() == 0 || dynamic_cast<const BitClosureMatrix*>(&m) ||
+    if (m.rows() == 0 || m.cols() == 0 || cls::closure(m) ||
         m.get_structure() == Structure::IDENTITY)
         return nullptr;
     const auto ra = int_range(m), rb = int_range(v);
@@ -474,7 +474,7 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
 // The stored diagonal of an integer or bool DiagonalMatrix<T> as exact integers (false: not T).
 template <typename T>
 static bool diagonal_ints(const MatrixBase& m, std::vector<int128>& d) {
-    const auto* p = dynamic_cast<const DiagonalMatrix<T>*>(&m);
+    const auto* p = cls::as<DiagonalMatrix<T>>(m);
     if (!p) return false;
     const T* s = p->data();
     for (uint64_t i = 0; i < d.size(); ++i) {
@@ -561,7 +561,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
     if (!int_like(dm) || !int_like(dv) || (dm == DataType::BIT && dv == DataType::BIT)) return nullptr;
-    if (m.rows() == 0 || m.cols() == 0 || dynamic_cast<const BitClosureMatrix*>(&m) ||
+    if (m.rows() == 0 || m.cols() == 0 || cls::closure(m) ||
         m.get_structure() == Structure::IDENTITY)  // (the product's identity rule: a scaling)
         return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, dm, dv).result_dtype;
@@ -597,7 +597,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     if (!is_real_float_dtype(vd) || is_complex_dtype(md) || m.is_subview() || v.size() == 0 ||
         m.rows() == 0 || m.cols() == 0)
         return nullptr;
-    if (m.get_structure() == Structure::DENSE && is_real_float_dtype(md) && dynamic_cast<const BitView*>(&m) == nullptr &&
+    if (m.get_structure() == Structure::DENSE && is_real_float_dtype(md) &&
         m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0))
         return nullptr;  // BLAS: NumPy's values already (a factor of either is applied after it: 0 * A @ inf would be 0)
     const uint64_t n = v.size();
@@ -635,8 +635,7 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
     const DataType rd = out->get_data_type();
     if (!is_real_float_dtype(rd)) return out;
     // Plain storage to patch (a result can be a view: v @ (-2 I) is -2 times the stored values).
-    if ((!dynamic_cast<const DenseVector<double>*>(out.get()) && !dynamic_cast<const DenseVector<float>*>(out.get()) &&
-         !dynamic_cast<const DenseVector<float16_t>*>(out.get())) ||
+    if (out->get_structure() != Structure::VECTOR ||  // (a real float dtype: DenseVector<double / float / half>)
         out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated()) {
         const bool t = out->is_transposed();
         out = as_vector(write_out(*as_row_matrix(*out)), t);
@@ -680,7 +679,7 @@ static std::unique_ptr<VectorBase> real_complex_product(const MatrixBase& m, con
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
     if ((vd != DataType::COMPLEX_FLOAT64 && vd != DataType::COMPLEX_FLOAT32) || is_complex_dtype(md) ||
         m.get_scalar().imag() != 0.0 || st == Structure::DENSE || st == Structure::IDENTITY ||
-        dynamic_cast<const BitClosureMatrix*>(&m) != nullptr || v.size() == 0 || m.rows() == 0 || m.cols() == 0 ||
+        cls::closure(m) != nullptr || v.size() == 0 || m.rows() == 0 || m.cols() == 0 ||
         (rd != DataType::COMPLEX_FLOAT64 && rd != DataType::COMPLEX_FLOAT32))
         return nullptr;
     const uint64_t n = v.size();
@@ -762,26 +761,28 @@ uint64_t matvec_temp_budget(const MatrixBase& m, const VectorBase& v) {
 // integer product would write k C out as a dense integer matrix: (2 C) @ x with int64 values
 // near 2^40 takes 818 MB at n = 5,000 for a 40 KB result, and at n = 200,000 it exhausts the
 // machine's memory and disk.
-template <typename T>
-std::optional<int64_t> scaled_bit_unit(const MatrixBase& m) {
-    const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m);
-    if (!b || b->is_materialized() || b->zero() != T(0) || b->diag()) return std::nullopt;
+// An integer cast view k * C (int8 / int16 / int32), or nullptr.
+static const BitView* int_cast_view(const MatrixBase& m) {
+    const BitView* b = cls::bit_view(m);
+    return b && m.get_structure() == Structure::TRIANGULAR && is_int_dtype(m.get_data_type()) ? b : nullptr;
+}
+static std::optional<int64_t> scaled_bit_unit(const MatrixBase& m) {
+    const BitView* b = int_cast_view(m);
+    if (!b || b->is_materialized()) return std::nullopt;
+    const BitView::Cells c = b->cells();
+    if (c.zero != 0.0 || c.diag) return std::nullopt;
     const std::complex<double> f = m.get_scalar();
     if (!scalar::is_exact_int_factor(f)) return std::nullopt;
-    const double k = static_cast<double>(b->one()) * f.real();
+    const double k = c.one.real() * f.real();
     if (std::abs(k) > 9.0e15) return std::nullopt;
     return static_cast<int64_t>(k);
 }
 std::unique_ptr<VectorBase> scaled_bit_int_matvec(const MatrixBase& m, const VectorBase& v) {
     const DataType dv = v.get_data_type();
     if (!(is_int_dtype(dv) || dv == DataType::BIT) || m.is_conjugated() || m.is_subview()) return nullptr;
-    std::optional<int64_t> k = scaled_bit_unit<int8_t>(m);
-    if (!k) k = scaled_bit_unit<int16_t>(m);
-    if (!k) k = scaled_bit_unit<int32_t>(m);
+    const std::optional<int64_t> k = scaled_bit_unit(m);
     if (!k) return nullptr;
-    const auto& bits = m.get_data_type() == DataType::INT8 ? dynamic_cast<const BitScaledMatrix<int8_t>&>(m).bits()
-                     : m.get_data_type() == DataType::INT16 ? dynamic_cast<const BitScaledMatrix<int16_t>&>(m).bits()
-                                                            : dynamic_cast<const BitScaledMatrix<int32_t>&>(m).bits();
+    const TriangularMatrix<bool>& bits = *cls::view_bits(m);
     const auto bt = m.is_transposed() ? bits.transpose() : nullptr;
     const auto y = matrix_vector_multiply(bt ? *bt : static_cast<const MatrixBase&>(bits), v);
     if (!is_int_dtype(y->get_data_type())) return nullptr;
@@ -847,9 +848,8 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
                               std::is_same_v<T, complex_half>;
         constexpr bool real = std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, float16_t>;
         if constexpr (cplx || real) {
-            const auto* typed = dynamic_cast<const DenseVector<T>*>(&y);
-            if (!typed) return false;
-            const T* p = typed->data();
+            if (y.get_structure() != Structure::VECTOR) return false;
+            const T* p = cls::expect<DenseVector<T>>(y).data();
             for (uint64_t i = 0; i < y.size(); ++i) {
                 if constexpr (cplx) {
                     if (bad(static_cast<double>(p[i].real())) || bad(static_cast<double>(p[i].imag()))) return true;
@@ -948,7 +948,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto out = dense_gemv_rule(m, v)) return out;
     if (auto out = complex_closure_matvec(m, v)) return out;
     if (auto out = closure_int_matvec(m, v)) return out;
-    if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
+    if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
         const DataType vt = v.get_data_type();
         const std::optional<double> k = cl->bit_unit();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
@@ -970,18 +970,14 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // float32 / complex64 results: the packed kernel in that type, for the storage it reads (a
         // triangle, the symmetric family, a diagonal of the result dtype; not a window, not a
         // transposed Hermitian kind). Not written out to an n x n dense matrix first.
-        auto packed32 = [&](auto tag) {
-            using W = decltype(tag);
-            if (m.is_subview() || m.get_data_type() != rd) return false;
-            if (dynamic_cast<const TriangularMatrix<W>*>(&m) || dynamic_cast<const DiagonalMatrix<W>*>(&m)) return true;
-            if (dynamic_cast<const SymmetricMatrix<W>*>(&m) == nullptr) return false;
-            return !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed());
-        };
-        const bool single = (rd == DataType::FLOAT32 && packed32(float{})) ||
-                           (rd == DataType::COMPLEX_FLOAT32 && packed32(std::complex<float>{}));
+        const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) && !m.is_subview() &&
+                            m.get_data_type() == rd && !cls::bit_view(m) &&
+                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL ||
+                             (is_symmetric_family(st) &&
+                              !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed())));
         if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
             (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single) &&
-            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            cls::closure(m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
@@ -998,7 +994,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         if (rd == DataType::COMPLEX_FLOAT32 && m.rows() > 0 && st != Structure::IDENTITY &&
             (m.get_data_type() == DataType::BIT || is_int_dtype(m.get_data_type())) && st != Structure::DENSE &&
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
-            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            cls::closure(m) == nullptr) {
             auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
             ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
@@ -1011,7 +1007,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // far slower than NumPy's complex64.
         if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 &&
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
-            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            cls::closure(m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
             // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives.
             // (A diagonal is rounded in its own class: written out, 2 * D of float16 at n = 10^5
@@ -1057,8 +1053,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 // PR 15's measurements: eigenvalues unchanged to ~14 digits). Every other matrix, and the closure
 // outside that contract, column by column.
 static bool closure_product_rule(const MatrixBase& m) {
-    const auto* cl = dynamic_cast<const BitClosureMatrix*>(&m);
-    return cl && !cl->is_materialized() && !m.is_subview() &&
+    return cls::lazy_closure(m) && !m.is_subview() &&
            promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
                DataType::FLOAT64 &&
            !view_leaves_range(m) && !factor_not_finite(m) && ComputeContext::instance().get_device()->closure_product_ok(m);
@@ -1111,8 +1106,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     const core::TempBudget budget(matvec_temp_budget(m, v), "vector @ matrix");
     // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (the general
     // integer product would write k C out dense).
-    if (dynamic_cast<const BitScaledMatrix<int8_t>*>(&m) || dynamic_cast<const BitScaledMatrix<int16_t>*>(&m) ||
-        dynamic_cast<const BitScaledMatrix<int32_t>*>(&m)) {
+    if (int_cast_view(m)) {
         if (auto r = scaled_bit_int_matvec(*m.transpose(), v)) {
             r->set_transposed(v.is_transposed());
             return r;
@@ -1163,7 +1157,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     // A closure C +- C^T is its own transpose up to sign (M^T = M, or -M for C - C^T, whatever
     // its view flags): v @ M = +-(M v), the closure's bit kernel (not written out as an
     // n x n float64 matrix).
-    if (auto* cl = dynamic_cast<const BitClosureMatrix*>(&m); cl && !cl->is_materialized()) {
+    if (cls::lazy_closure(m)) {
         std::unique_ptr<VectorBase> out = matrix_vector_multiply(m, v);
         if (m.get_structure() == Structure::ANTISYMMETRIC) out = negate(*out);
         out->set_transposed(v.is_transposed());
@@ -1186,7 +1180,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             m.rows() > 0 &&
             (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || rd == DataType::FLOAT32 ||
              rd == DataType::COMPLEX_FLOAT32 || half) &&
-            dynamic_cast<const BitClosureMatrix*>(&m) == nullptr) {
+            cls::closure(m) == nullptr) {
             auto out = matrix_vector_multiply(*m.transpose(), v);
             out->set_transposed(v.is_transposed());
             return out;

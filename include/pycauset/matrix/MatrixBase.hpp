@@ -16,6 +16,8 @@
 
 namespace pycauset {
 
+class BitView;
+
 class MatrixBase : public PersistentObject {
 public:
     // Constructor for creating new matrix (square)
@@ -131,6 +133,10 @@ public:
     }
 
     virtual std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const = 0;
+
+    // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or
+    // nullptr: with (structure, dtype) it names the class (core/ClassQuestions.hpp).
+    virtual const BitView* as_bit_view() const { return nullptr; }
 
 protected:
     // No in-object result caches; the derived-value cache (math/DerivedCache.hpp) lives on

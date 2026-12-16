@@ -1,8 +1,10 @@
-"""Fails when src/ gains a hand-written dtype switch, a dynamic_cast or a compile-time type branch
+"""Fails when src/ gains a hand-written dtype switch, a class question or a compile-time type branch
 (the operator rework: documentation/dev/design/OPERATOR_LAYER.md). Dispatch on a dtype belongs to
 visit_dtype / visit_matrix (core/DTypeDispatch.hpp) and the value reader (src/math/Values.hpp); a
-kernel reads values, it does not ask what class it was given. Those shared files (SHARED_LAYER) are
-not counted: everywhere else is. What differs by dtype is asked of
+kernel reads values, it does not ask what class it was given. A class question is a dynamic_cast or
+`cls::as<C>` (core/ClassQuestions.hpp: the tag-checked form); `cls::expect<C>`, which asserts a class
+the caller made or dispatched on and throws otherwise, is not a branch and is not counted. Those
+shared files (SHARED_LAYER) are not counted: everywhere else is. What differs by dtype is asked of
 the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type trait
 (is_same_v, is_integral_v, is_floating_point_v, is_complex_v, ...) is counted everywhere else.
 The branches that stay are listed, each with its reason, in documentation/dev/Dtype Exceptions.md.
@@ -24,7 +26,7 @@ BASELINE = ROOT / "tools" / "dispatch_baseline.json"
 SOURCES = ("src", "include")
 # A switch whose first case label is a DataType: the hand-written dtype ladder.
 SWITCH = re.compile(r"switch\s*\([^)]*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:pycauset::)?DataType::")
-CAST = re.compile(r"\bdynamic_cast\s*<")
+CAST = re.compile(r"\bdynamic_cast\s*<|\bcls::as\s*<")
 # An `if constexpr` whose condition names a type trait or a storage type.
 BRANCH = re.compile(r"\bif\s+constexpr\s*\(")
 TRAIT = re.compile(
@@ -39,6 +41,7 @@ SHARED_LAYER = {
     "src/math/Values.hpp",
     "include/pycauset/math/ViewValue.hpp",
     "include/pycauset/core/DTypeDispatch.hpp",
+    "include/pycauset/core/ClassQuestions.hpp",
 }
 
 
@@ -82,7 +85,7 @@ def counts() -> dict[str, int]:
             switches += len(SWITCH.findall(text))
             casts += len(CAST.findall(text))
             branches += type_branches(text)
-    return {"dtype_switches": switches, "dynamic_casts": casts, "type_branches": branches}
+    return {"dtype_switches": switches, "class_questions": casts, "type_branches": branches}
 
 
 def main() -> int:

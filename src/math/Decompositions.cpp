@@ -1,6 +1,7 @@
 // Factorisations, solvers, eigen problems, matrix norms and rank, pinv and compute_k: the LAPACK
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -231,8 +232,8 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
 // A float32 / float64 vector of the given values (the real results of the diagonal rules).
 static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, bool single) {
     auto out = ObjectFactory::create_vector(v.size(), single ? DataType::FLOAT32 : DataType::FLOAT64, Structure::VECTOR, "");
-    if (auto* od = dynamic_cast<DenseVector<double>*>(out.get())) std::copy(v.begin(), v.end(), od->data());
-    else if (auto* of = dynamic_cast<DenseVector<float>*>(out.get())) std::transform(v.begin(), v.end(), of->data(), [](double x) { return static_cast<float>(x); });
+    if (auto* od = cls::as<DenseVector<double>>(*out)) std::copy(v.begin(), v.end(), od->data());
+    else if (auto* of = cls::as<DenseVector<float>>(*out)) std::transform(v.begin(), v.end(), of->data(), [](double x) { return static_cast<float>(x); });
     else throw std::logic_error("real_vector: unexpected vector class");
     return out;
 }
@@ -338,10 +339,10 @@ static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const M
             }
         }
     };
-    if (auto* m = dynamic_cast<DenseMatrix<double>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<float>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<std::complex<double>>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<std::complex<float>>*>(x.get())) run(m->data());
+    if (auto* m = cls::as<DenseMatrix<double>>(*x)) run(m->data());
+    else if (auto* m = cls::as<DenseMatrix<float>>(*x)) run(m->data());
+    else if (auto* m = cls::as<DenseMatrix<std::complex<double>>>(*x)) run(m->data());
+    else if (auto* m = cls::as<DenseMatrix<std::complex<float>>>(*x)) run(m->data());
     else return nullptr;
     if (!finite) return nullptr;
     debug_trace::set_last(least_squares ? "lstsq.diagonal" : "solve.diagonal");
@@ -460,7 +461,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
     // LU. A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
     if (sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL) {
-        if (sa == Structure::TRIANGULAR && !dynamic_cast<const TriangularMatrixBase&>(a).has_diagonal() && a.rows() > 0) {
+        if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
             throw pycauset::linalg_error("Singular matrix");
         }
         const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
@@ -647,7 +648,7 @@ static void require_skew(const MatrixBase& a, const char* op) {
 // are B's with the eigenvalues times i (so top-k works on iD).
 static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a) {
     if (a.is_subview() || a.rows() != a.cols()) return nullptr;
-    const auto* c = dynamic_cast<const BitClosure<std::complex<double>>*>(&a);
+    const auto* c = cls::as<BitClosure<std::complex<double>>>(a);
     if (!c || c->is_materialized()) {
         // A stored complex antisymmetric matrix (iD computed, or built from values) whose every
         // real part is exactly 0: its imaginary parts as a real antisymmetric matrix (read once).
@@ -685,7 +686,7 @@ static std::unique_ptr<VectorBase> times_i(const VectorBase& w, const std::strin
     std::vector<std::complex<double>> x(k);
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
     auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
-    auto& d = dynamic_cast<DenseVector<std::complex<double>>&>(*out);
+    auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
     for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
     return out;
 }
@@ -733,7 +734,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
     const uint64_t n = a.rows(), m = a.cols();
     auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
-    auto& d = dynamic_cast<DenseMatrix<double>&>(*out);
+    auto& d = cls::expect<DenseMatrix<double>>(*out);
     std::vector<std::complex<double>> row(m);
     bool real = true, imag = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
@@ -1129,8 +1130,8 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
         const uint64_t n = in.rows();
         const DataType cdt = complex_dtype(r->dt);
         auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-        if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) std::copy(r->d.begin(), r->d.end(), wd->data());
-        else if (auto* wf = dynamic_cast<DenseVector<std::complex<float>>*>(w.get()))
+        if (auto* wd = cls::as<DenseVector<std::complex<double>>>(*w)) std::copy(r->d.begin(), r->d.end(), wd->data());
+        else if (auto* wf = cls::as<DenseVector<std::complex<float>>>(*w))
             for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(r->d[i]);
         else throw std::logic_error("eig: unexpected eigenvalue vector");
         debug_trace::set_last("eig.diagonal");
@@ -1185,12 +1186,12 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             if (diagonal_finite(d)) {
                 const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
                 auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-                if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) {
+                if (auto* wd = cls::as<DenseVector<std::complex<double>>>(*w)) {
                     std::copy(d.begin(), d.end(), wd->data());
                     debug_trace::set_last("eigvals.diagonal");
                     return w;
                 }
-                if (auto* wf = dynamic_cast<DenseVector<std::complex<float>>*>(w.get())) {
+                if (auto* wf = cls::as<DenseVector<std::complex<float>>>(*w)) {
                     for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(d[i]);
                     debug_trace::set_last("eigvals.diagonal");
                     return w;
@@ -1345,7 +1346,7 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
 std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBase& c, double a) {
     // The kernel reads the stored bits by rows, so a transposed C is passed as its base and the
     // result transposed (K of C.T is K of C, transposed); a = 0 makes aI + C singular.
-    const auto* C = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&c);
+    const auto* C = pycauset::cls::as<pycauset::TriangularMatrix<bool>>(c);
     if (C == nullptr) {
         // The class is named when the dtype is right: "expects ... dtype bool, got bool" for a
         // dense bool matrix or a window of C.

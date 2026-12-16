@@ -2,6 +2,7 @@
 // Helpers shared by the units of LinearAlgebra.hpp's operations (Elementwise.cpp, VectorProducts.cpp,
 // MatVec.cpp, LinearAlgebra.cpp): internal linkage in each unit (CLAUDE.md).
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -215,7 +216,7 @@ inline bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, s
 
 template <typename T>
 inline bool add_nonfinite_terms(VectorBase& out, const std::vector<double>& extra, const std::vector<char>& hit) {
-    auto* d = dynamic_cast<DenseVector<T>*>(&out);
+    auto* d = cls::as<DenseVector<T>>(out);
     if (!d) return false;
     for (uint64_t i = 0; i < extra.size(); ++i)
         if (hit[i]) d->set(i, static_cast<T>(static_cast<double>(d->get(i)) + extra[i]));

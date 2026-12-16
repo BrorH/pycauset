@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 
 #include <algorithm>
@@ -58,7 +59,7 @@ namespace {
 
 // A plain causal matrix (strictly upper bit triangle, no view), or null.
 const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
-    const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&c);
+    const auto* t = cls::as<TriangularMatrix<bool>>(c);
     if (!t || t->has_diagonal() || c.is_transposed() || c.is_subview() || c.get_scalar() != std::complex<double>(1.0, 0.0))
         return nullptr;
     return t;
@@ -140,7 +141,7 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
     std::unique_ptr<MatrixBase> owned;
     if (!is_plain(input)) owned = write_out(input);
     const MatrixBase& b = owned ? *owned : input;
-    const bool bits = dynamic_cast<const DenseMatrix<bool>*>(&b) || dynamic_cast<const TriangularMatrix<bool>*>(&b);
+    const bool bits = cls::as<DenseMatrix<bool>>(b) || cls::as<TriangularMatrix<bool>>(b);
     if (!bits || !is_plain(b) || b.rows() != b.cols())
         throw std::invalid_argument("natural_labelling: a square bool matrix");
     const auto r = order::relation_of(b);
