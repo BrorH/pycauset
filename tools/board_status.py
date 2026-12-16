@@ -82,12 +82,17 @@ def main() -> int:
     for number in issues:
         issue = _graphql(token, _ITEMS, owner=owner, name=name, number=number)["repository"]["issue"]
         if issue is None:  # a pull request number, or no such issue
+            print(f"#{number}: not an issue")
             continue
+        if not issue["projectItems"]["nodes"]:
+            print(f"#{number}: on no board the token can see")
         for item in issue["projectItems"]["nodes"]:
             current = (item["fieldValueByName"] or {}).get("name")
             field = item["project"]["field"]
+            options = [o["name"] for o in (field or {}).get("options", [])]
             option = next((o["id"] for o in (field or {}).get("options", []) if o["name"] == _STATUS), None)
             if current in (_STATUS, "Done") or option is None:
+                print(f"#{number}: left at '{current}' on {item['project']['title']} (options {options})")
                 continue
             _graphql(token, _SET, project=item["project"]["id"], item=item["id"], field=field["id"], option=option)
             print(f"#{number}: '{current}' -> '{_STATUS}' on {item['project']['title']}")
