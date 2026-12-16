@@ -234,16 +234,6 @@ inline bool composed_factor_leaves_range(std::complex<double> s, std::complex<do
     return !finite(k) || std::abs(k) < std::numeric_limits<double>::min();
 }
 
-// The precision of a float / complex dtype (0 for integers and bits).
-inline int float_rank(DataType d) {
-    switch (d) {
-        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 1;
-        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 2;
-        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 3;
-        default: return 0;
-    }
-}
-
 // An identity's factor moved onto the other operand of its product ((s I) @ X = s X), in the
 // product's result dtype r. An operand of a narrower float type is widened first: the factor
 // applied in its own precision rounds where the product's does not ((3 I) @ x of float16
@@ -252,7 +242,7 @@ inline int float_rank(DataType d) {
 inline std::unique_ptr<MatrixBase> identity_scaled_operand(const MatrixBase& other, const ScalarArg& arg, DataType r) {
     const DataType d = other.get_data_type();
     std::unique_ptr<MatrixBase> out;
-    if (float_rank(d) > 0 && float_rank(d) < float_rank(r)) out = scalar_op(*convert(other, r, Keep::Structure), ScalarOpKind::Mul, arg);
+    if (rules::float_part_bits(d) > 0 && rules::float_part_bits(d) < rules::float_part_bits(r)) out = scalar_op(*convert(other, r, Keep::Structure), ScalarOpKind::Mul, arg);
     else out = scalar_op(other, ScalarOpKind::Mul, arg);
     // An integer the factor widened by its value bounds keeps its width: converted back to the
     // pair's dtype it would wrap (int8 [[100, 1]] @ (3 * identity((2, 3), int8)) would give 44).

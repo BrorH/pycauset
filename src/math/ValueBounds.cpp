@@ -109,6 +109,11 @@ IntRange range_scale(IntRange a, uint64_t k) {
     return range_mul(a, IntRange{kk, kk});  // k terms each in [lo, hi]: [k lo, k hi]
 }
 
+IntRange dtype_range(DataType dt) {
+    const IntType* t = type_of(dt);
+    return t ? IntRange{t->lo, t->hi} : IntRange{};
+}
+
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     const IntType* f = type_of(floor);
     if (!f) return std::nullopt;

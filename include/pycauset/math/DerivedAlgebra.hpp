@@ -42,6 +42,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset::derived_algebra {
@@ -74,19 +75,6 @@ struct Relation {
 };
 
 inline bool exact_only(DataType dt) { return !is_real_float_dtype(dt) && !is_complex_dtype(dt); }
-
-// The largest value of an integer dtype (0 for the others).
-inline double int_max(DataType dt) {
-    switch (dt) {
-        case DataType::INT8: return 127.0;
-        case DataType::UINT8: return 255.0;
-        case DataType::INT16: return 32767.0;
-        case DataType::UINT16: return 65535.0;
-        case DataType::INT32: return 2147483647.0;
-        case DataType::UINT32: return 4294967295.0;
-        default: return 0.0;
-    }
-}
 
 inline std::string norm_of_transpose(const std::string& ord) {
     if (ord == "1") return "inf";
@@ -143,7 +131,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
         const bool fits = pattern.empty()
                               ? b.k == std::complex<double>(1.0, 0.0)
                               : pattern == "|P" && b.k.imag() == 0.0 && std::trunc(b.k.real()) == b.k.real() &&
-                                    std::abs(b.k.real()) <= int_max(b.dt);
+                                    std::abs(b.k.real()) <= static_cast<double>(dtype_range(b.dt).hi);
         if (fits) b.exact = false;
     }
     std::string p = params;

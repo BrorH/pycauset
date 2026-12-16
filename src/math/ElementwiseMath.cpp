@@ -444,16 +444,6 @@ struct IntRPow {
     C operator()(C x) const { return static_cast<C>(ipow_u64(b, bits64(x))); }
 };
 
-// The scalar as the result's precision holds it (NumPy converts a Python scalar to the array's
-// dtype first: float16 M ** 0.1 raises to float16(0.1)).
-double held_as(double x, DataType result) {
-    switch (result) {
-        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return static_cast<float>(float16_t(x));
-        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return static_cast<double>(static_cast<float>(x));
-        default: return x;
-    }
-}
-
 int128 ipow_sat(int128 b, uint64_t k) {
     int128 r = 1;
     while (k) {
@@ -525,7 +515,7 @@ std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s,
     const DataType c = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
     const bool cplx = is_complex_dtype(result);
     const std::complex<double> v0 = s.as_complex();
-    const std::complex<double> v(held_as(v0.real(), result), held_as(v0.imag(), result));
+    const std::complex<double> v(rules::held_as(v0.real(), result), rules::held_as(v0.imag(), result));
     pattern::Algebra alg{false, 0, false, cplx};
     if (!reflected) {
         const double e = v.real();

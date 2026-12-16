@@ -81,20 +81,6 @@ bool mm_has_triangular_kernel(DataType r) {
            r == DataType::COMPLEX_FLOAT32 || mm_int(r);
 }
 
-std::pair<double, double> mm_int_range(DataType r) {
-    switch (r) {
-        case DataType::INT8: return {-128.0, 127.0};
-        case DataType::INT16: return {-32768.0, 32767.0};
-        case DataType::INT32: return {-2147483648.0, 2147483647.0};
-        case DataType::INT64: return {-9223372036854775808.0, 9223372036854775807.0};
-        case DataType::UINT8: return {0.0, 255.0};
-        case DataType::UINT16: return {0.0, 65535.0};
-        case DataType::UINT32: return {0.0, 4294967295.0};
-        case DataType::UINT64: return {0.0, 18446744073709551615.0};
-        default: throw std::logic_error("mm_int_range: not an integer dtype");
-    }
-}
-
 // The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
 // per-dtype switch repeated it).
 std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std::string& saveas, bool diag) {
@@ -842,12 +828,9 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     std::vector<W> d(nd);
     read_diagonal(D, d.data());
     for (auto& v : d) v = diag_round_to<W>(v, c);
-    const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
     const bool u64 = r == DataType::UINT64;
-    const int128 lo = static_cast<int128>(lo_d);
-    const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                      : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                            : static_cast<int128>(hi_d);
+    const IntRange lim = dtype_range(r);
+    const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(xc, 1));
     std::vector<W> rows(std::min(block, rows_out) * xc);
     const W* x = rows.data();
@@ -1073,14 +1056,10 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             read_diagonal(a, x.data());
             read_diagonal(b, y.data());
             const bool u64 = r == DataType::UINT64;
-            const auto [lo_d, hi_d] = mm_int_range(r);
-            // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
-            // wrapped. The range ends are exact integers in double, except
-            // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
-            const int128 lo = static_cast<int128>(lo_d);
-            const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                              : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                                    : static_cast<int128>(hi_d);
+            // Compared exactly, in 128 bits (as doubles, 2**63, one past INT64_MAX, passed the
+            // check and wrapped).
+            const IntRange lim = dtype_range(r);
+            const int128 lo = lim.lo, hi = lim.hi;
             std::vector<int128> p(m);
             for (uint64_t i = 0; i < m; ++i) {
                 // (uint64 products reach 2^128: checked, as in int_dot.)
@@ -1134,12 +1113,9 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 read_diagonal(D, d.data());
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
                 std::vector<W> rows(std::min(block, m) * n);
-                const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
                 const bool u64 = r == DataType::UINT64;
-                const int128 lo = static_cast<int128>(lo_d);
-                const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                  : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                                        : static_cast<int128>(hi_d);
+                const IntRange lim = dtype_range(r);
+                const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
                 bool ok = true;
                 visit_matrix(*res, [&](auto& typed) {
                     using E = std::decay_t<decltype(typed.get(0, 0))>;
