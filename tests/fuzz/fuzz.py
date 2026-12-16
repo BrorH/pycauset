@@ -152,9 +152,8 @@ def _side(r: random.Random, op: A.Op, structure: str) -> int:
     n = r.randint(6, 40) if u < 0.7 else r.randint(41, 129) if u < 0.95 else r.randint(130, 260)
     if op.linalg or op.group == "linalg":
         # Up to 20: past it a single-precision determinant overflows and 0 / 1 matrices grow too
-        # ill-conditioned for the oracle's tolerance. A singular class (a pseudo-inverse's cutoff
-        # decides its answer) stays at the atlas's side.
-        n = A.N if structure in ("strict_triangular", "causal") else min(n, 20)
+        # ill-conditioned for the oracle's tolerance.
+        n = min(n, 20)
     if op.linalg and n % 2 and structure in ("antisymmetric", "skew_hermitian"):
         n += 1  # odd antisymmetric matrices are singular
     return n
@@ -170,6 +169,8 @@ def draw(seed: int, index: int) -> Case:
             dtype = "bool"  # bit-packed causal matrices (and C + C^T from one) hold bits only
         if not A.applicable(op, dtype, structure, view):
             continue
+        if (op.linalg or op.group == "linalg") and structure in ("strict_triangular", "causal"):
+            continue  # singular: a pseudo-inverse's cutoff decides the answer (the atlas has these)
         # nan and inf only where every element is computed: a product or a reduction skips a
         # structural zero (0 * inf is nan in NumPy's dense product, documented as a difference).
         # Wide floats only element-wise too: a sum of values over six decades cancels below the
