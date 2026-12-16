@@ -1,10 +1,16 @@
 """Block-matrix regressions."""
+from __future__ import annotations
+
+import warnings
+
 import pycauset as pc
 from pycauset._internal.blockmatrix import BlockMatrix
 from pycauset._internal.thunks import StaleThunkError
 
 import numpy as np
 import pytest
+
+from tests.conftest import to_np
 
 
 def _grid(a):
@@ -233,3 +239,140 @@ def test_3_10_C8_comparisons_are_element_wise():
         hash(left)
     with pytest.raises(ValueError, match="ambiguous"):
         bool(left)
+
+
+@pytest.mark.parametrize("dt", ["bool", "int8", "uint64", "float16", "float64", "complex_float16", "complex128"])
+def test_grid_selections_read_rows_in_bulk(dt):
+    # A grid selection (slices with steps, or a slice with an index array) was read
+    # element by element through the accessor (C[::2, ::2] of a 4000 causal matrix: 60 ms); now
+    # each selected row once through the typed reader (views applied), its columns written
+    # straight into the result. Against NumPy, every class the atlas builds, views included.
+    from tests.atlas import atlas as A
+
+    old = A.N
+    try:
+        A.N = 70
+        for st in ("dense", "triangular", "causal", "symmetric", "antisymmetric", "diagonal", "identity"):
+            try:
+                X = A.build(st, dt, A.reference(st, dt, 5), 5)
+            except A.Unavailable:  # (not every class has every dtype)
+                continue
+            for V in (X, X.T) + ((X * 2,) if dt != "bool" else ()):
+                v = np.asarray(V)
+                for key in ((slice(None, None, 2), slice(1, None, 3)), (slice(3, 68), slice(None, None, -2)),
+                            (slice(0, 70, 5), [3, 1, 4, 1, 59])):
+                    got = np.asarray(V[key])
+                    want = v[key]
+                    assert got.shape == want.shape and np.array_equal(got, want, equal_nan=True), (st, key)
+    finally:
+        A.N = old
+
+
+def test_a_grid_of_numpy_arrays_is_refused_in_words():
+    # pc.matrix of a grid of 2-D NumPy arrays raised NumPy's "cannot reshape array of size 8
+    # into shape (1,2)" (blocks of different sizes: "inhomogeneous shape"; beside a PyCauset
+    # matrix: "mixes matrices and scalars"); a grid of 1 x 1 arrays was squeezed into a matrix.
+    a = np.ones((2, 2))
+    for grid in ([[a, a]], [[a, np.ones((2, 3))]], [[a, pc.matrix(a)]], [[np.ones((1, 1)), np.ones((1, 1))]]):
+        with pytest.raises(TypeError, match="grid of NumPy arrays"):
+            pc.matrix(grid)
+    with pytest.raises(TypeError, match="1-D or 2-D"):
+        pc.matrix([[np.ones(2), np.ones(2)]])
+    assert np.array_equal(to_np(pc.matrix([[np.float64(1), np.int8(2)]])), [[1.0, 2.0]])  # NumPy scalars stay
+
+
+def test_block_indices_out_of_range_name_the_grid():
+    # get_block / set_block out of range raised Python's "list index out of range".
+    a = pc.matrix(np.eye(2))
+    B = pc.matrix(((a, a), (a, a)))
+    for r, c in ((5, 5), (2, 0), (0, -3)):
+        with pytest.raises(IndexError, match="2 x 2 block grid"):
+            B.get_block(r, c)
+        with pytest.raises(IndexError, match="2 x 2 block grid"):
+            B.set_block(r, c, a)
+    assert B.get_block(-1, -1) is a
+
+
+def test_block_grids_with_empty_blocks():
+    # A block column's width 0 meant "not yet seen": a 2 x 0 block above a 2 x 3 one passed as
+    # a column of width 3 (element reads then raised); a grid with an empty block row was
+    # accepted and its transpose refused ("block widths must be positive"); a refinement
+    # looked up an empty last block past the end of the grid (IndexError in G @ G.T).
+    a = np.arange(6.0).reshape(2, 3)
+    z, t = pc.matrix(np.zeros((2, 0))), pc.matrix(a)
+    with pytest.raises(ValueError, match="inconsistent widths"):
+        pc.matrix(((z, t), (t, t)))
+    G = pc.matrix(((z, t),))
+    assert G.shape == (2, 3) and G[1, 0] == 3.0
+    np.testing.assert_array_equal(to_np(G.T @ G), a.T @ a)
+    e = pc.matrix(np.zeros((0, 2)))
+    Y = pc.matrix(((e,), (pc.matrix(np.ones((2, 2))),)))
+    np.testing.assert_array_equal(to_np(Y @ Y.T), np.full((2, 2), 2.0))
+    W = pc.matrix(((t, z), (pc.matrix(np.zeros((0, 3))), pc.matrix(np.zeros((0, 0))))))  # empty last row and column
+    assert W.shape == (2, 3)
+    np.testing.assert_array_equal(to_np(W @ W.T), a @ a.T)
+    np.testing.assert_array_equal(to_np(pc.matrix(a) @ W.T), a @ a.T)
+    np.testing.assert_array_equal(to_np(W + W), 2 * a)
+    with pytest.raises(ValueError, match="at least one row and one column"):
+        pc.matrix(((e,),))
+
+
+def test_every_function_refuses_a_block_matrix_alike():
+    # svd, svdvals, solve and lstsq densified a BlockMatrix through np.asarray while the other
+    # functions refuse it (it may be larger than RAM); outer, cross and vecdot flattened it.
+    a, o = pc.matrix(np.eye(2) * 2), pc.matrix(np.zeros((2, 2)))
+    B = pc.matrix(((a, o), (o, a)))
+    I4, b = pc.matrix(np.eye(4)), pc.matrix(np.ones((4, 1)))
+    for call in (lambda: pc.svd(B), lambda: pc.svdvals(B), lambda: pc.solve(B, b), lambda: pc.solve(I4, B),
+                 lambda: pc.lstsq(B, b), lambda: pc.lstsq(I4, B)):
+        with pytest.raises(TypeError, match="does not take a BlockMatrix"):
+            call()
+    for f in (pc.outer, pc.cross, pc.vecdot):
+        with pytest.raises(TypeError, match="expected a vector"):
+            f(B, B)
+
+
+def test_block_matrix_results_pickle_and_deep_copy():
+    # A result grid's blocks are thunks (a closure and a lock): pickle and deepcopy raised.
+    import copy
+    import pickle
+
+    A = pc.matrix([[1.0, 2.0], [3.0, 4.0]])
+    BM = pc.matrix(((A, A), (A, A)))
+    for P in (BM @ BM, BM + BM, 2 * BM, BM.T, -BM):
+        for R in (pickle.loads(pickle.dumps(P)), copy.deepcopy(P)):
+            assert type(R) is type(P)
+            np.testing.assert_array_equal(np.asarray(R), np.asarray(P))
+
+
+def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
+    # A grid of float64 and float32 leaves is float32 (the engine's promotion) and
+    # exported so, but element reads, comparisons and a slice of float64 leaves used each leaf's
+    # own values (BM[0, 0] 0.1 where the grid has 0.10000000149). The leaves are cast on
+    # construction.
+
+    from pycauset._internal.blockmatrix import BlockMatrix
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        a, b = np.full((2, 2), 0.1), np.full((2, 2), 0.1, np.float32)
+        BM = BlockMatrix([[pc.matrix(a), pc.matrix(b)], [pc.matrix(b), pc.matrix(a)]])
+        X = np.asarray(BM)
+        assert BM.dtype == "float32" and X.dtype == np.float32
+        assert BM[0, 0] == float(np.float32(0.1))
+        assert np.asarray(BM == pc.matrix(X)).all()
+        assert BM[0:2, 0:2].dtype == "float32"
+        C = BlockMatrix([[pc.matrix(a.astype(np.complex128)), pc.matrix(b.astype(np.complex64))]])
+        assert C.dtype == "complex_float32" and C[0, 0] == complex(np.complex64(0.1))
+
+
+def test_a_causal_set_and_a_block_matrix_print_their_values():
+    """print(c) of a causal set printed only its summary line, print(B) of a
+    block matrix only its block layout; now the values as NumPy prints them (repr unchanged)."""
+    from pycauset._internal.blockmatrix import BlockMatrix
+
+    c = pc.causet(n=100, seed=1)
+    assert str(c) == repr(c) + "\n" + str(np.asarray(c.C).astype(np.uint8))  # 1 / 0
+    B = BlockMatrix([[pc.matrix(np.eye(2)), pc.matrix(np.ones((2, 2)))],
+                     [pc.matrix(np.zeros((2, 2))), pc.matrix(np.eye(2))]])
+    assert str(B) == str(np.asarray(B)) and repr(B).startswith("BlockMatrix(shape=(4, 4)")
