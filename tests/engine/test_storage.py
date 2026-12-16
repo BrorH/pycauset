@@ -97,10 +97,9 @@ class _Closable:
 
 def test_runtime_cleanup_sweeps_tmp_files_only(tmp_path):
     """A private Runtime (the global one would sweep the test run's own files)."""
-    from pycauset import _storage
-    from pycauset._internal.runtime import Runtime
+    from pycauset._internal.storage import Runtime
 
-    rt = Runtime(cleanup_storage=_storage.cleanup_storage)
+    rt = Runtime()
     rt.set_storage_root(tmp_path)
     (tmp_path / "keep.pycauset").write_bytes(b"x")
     tmp = tmp_path / "dense_float_999999999_0.pycauset-tmp"  # a dead process's file
@@ -146,7 +145,7 @@ def test_export_size_estimate_for_objects_without_a_native_exporter():
 
 
 def test_storage_sweep_helpers(tmp_path):
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     _storage.cleanup_storage(tmp_path / "missing")  # a missing root is a no-op
     ours = tmp_path / "dense_float_999999999_3.pycauset-tmp"
@@ -161,7 +160,7 @@ def test_3_8_C1_the_sweep_leaves_other_files_alone(tmp_path):
     import subprocess
     import sys
 
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     (tmp_path / "sub").mkdir()
     keep = [tmp_path / "notes.tmp", tmp_path / "obj_1234_5.tmp", tmp_path / "a.raw_tmp",
@@ -225,7 +224,7 @@ def test_F121_two_processes_one_directory(backing_dir):
     """Two processes used to name their first file dense_float_0.tmp alike: the second
     truncated the first's data. And one process's sweep deleted the other's live files (on
     Windows too, until it checked the pid there: the engine's files share delete)."""
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     a, path_a = _child(backing_dir, 7.0)
     b, path_b = _child(backing_dir, 3.0)

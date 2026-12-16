@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pycauset import _storage
+from . import storage as _storage
 
 
 def _facts(obj: Any) -> tuple[Any, Any, Any]:

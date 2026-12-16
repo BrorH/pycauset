@@ -11,10 +11,11 @@ import numpy as _np
 from ...causet import CausalSet
 from .. import coercion as _coercion
 from .. import dtypes as _dtypes
-from .. import factories as _factories
 from .. import matrix_api as _matrix_api
 from .. import ops as _ops
 from ..context import native as _native
+from ..warnings import PyCausetDTypeWarning, PyCausetWarning
+from ..warnings import warn as _warn
 
 TriangularMatrix = _native.TriangularMatrix
 IdentityMatrix = _native.IdentityMatrix
@@ -136,13 +137,17 @@ def vector(
 
     if _is_sequence_like(source) and len(source) > 0 and _is_sequence_like(source[0]):
         raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
-    return _factories.vector_factory(
-        source,
-        dtype=dtype,
-        np_module=_np,
-        storage=storage,
-        max_in_ram_bytes=max_in_ram_bytes,
-    )
+    target = _matrix_api.dtype_or_raise(dtype)
+    _matrix_api.check_storage(storage)
+    if not isinstance(source, _np.ndarray):
+        values = list(source)
+        target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
+        # (complex_float16 through complex128: rounded once to half by from_array.)
+        wire = "complex128" if target == "complex_float16" else _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        source = _np.array(values, dtype=wire)
+        if source.ndim != 1:
+            raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
+    return _matrix_api.from_array(source, target, storage=storage, max_in_ram_bytes=max_in_ram_bytes)
 
 
 def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
@@ -622,15 +627,31 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
         from ...causet import _check_seed, _resolve_seed
 
         seed = _resolve_seed(_check_seed(seed))
-    return _factories.causal_matrix_factory(
-        source,
-        populate=populate,
-        np_module=_np,
-        TriangularMatrix=TriangularMatrix,
-        native=_native,
-        square_source=_square_source,
-        kwargs={} if seed is None else {"seed": seed},
-    )
+    kwargs = {} if seed is None else {"seed": seed}
+    # A size: an integer (Python or NumPy) or a float holding one (1e3; 4.5 raises).
+    if not isinstance(source, (bool, _np.bool_)) and isinstance(source, (int, float, _np.integer, _np.floating)):
+        n = _coercion.dimension(_coercion.as_count(source, "causal_matrix(n): the size"))
+        if populate:
+            return TriangularMatrix.random(n, p=0.5, **kwargs)
+        return TriangularMatrix(n, dtype="bool", **kwargs)
+
+    # 2-D data (NumPy arrays, nested lists, PyCauset matrices): its strict upper triangle,
+    # checked and packed in the engine (no NumPy export of PyCauset input).
+    if kwargs:
+        raise TypeError(f"causal_matrix(data): unexpected keyword arguments {sorted(kwargs)} (they apply to a size)")
+    try:
+        m = _square_source(source, name="causal_matrix")
+    except ValueError:
+        raise ValueError("causal_matrix: data must be a square 2-D array") from None
+    nonbinary, lower = _native._causal_input_check(m)
+    if nonbinary and m.dtype != "bool":
+        _warn("Input data contains non-binary values. They will be converted to boolean (True/False).",
+              PyCausetDTypeWarning)
+    if lower:
+        _warn("Input data contains non-zero values in the lower triangle or diagonal. "
+              "A causal matrix is strictly upper triangular; these values will be ignored.", PyCausetWarning)
+    bits = m if m.dtype == "bool" else (m != 0)
+    return _native._pack_as(bits, "triangular", False)
 
 
 causal_matrix.random = TriangularMatrix.random

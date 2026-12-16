@@ -47,7 +47,7 @@ Status: implemented and tested on Linux (session 10); Windows and macOS to verif
      library) and `lib/<name>.dll`; check the real file names and fix `PyCausetBLAS` in
      CMakeLists.txt if needed.
    - A development build must find the DLL at import: add the package's DLL directory in
-     `configure_windows_dll_search_paths` (`scipy_openblas64.get_lib_dir()`, or its `dll` helper).
+     `_windows_dll_search_paths` (context.py) (`scipy_openblas64.get_lib_dir()`, or its `dll` helper).
    - Wheels: `cibuildwheel` on Windows needs `delvewheel repair` (CIBW_REPAIR_WHEEL_COMMAND_WINDOWS)
      to copy the DLL into the wheel; the old step copied `libopenblas.dll` from the removed
      download into `pycauset/libs`.
