@@ -345,6 +345,10 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
+- A scalar product of a scaled complex view folds the new factor into the view's only where that
+  is exact (#100): `(M * 2) * 0.5` of a complex `M` holding `-inf + 0j` is `nan + nan j` as in
+  NumPy (it read `-inf + 0j`), and `(M * 1j) * inf` of finite values is no longer `nan + nan j`
+  everywhere.
 - `pc.det` of a matrix with an infinite and a zero pivot is 0 (as NumPy), not nan.
 - Ctrl-C stops a sprinkle while it draws and sorts the points.
 - `pc.set_backing_dir` onto a file leaves the previous directory in use, in the engine and in
