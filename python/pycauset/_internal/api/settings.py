@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from ..._storage import cleanup_storage
+from .. import context as _context
 from .. import runtime as _runtime_mod
-from ..context import IO_OBS, OPS_DEPS, native
+from ..context import IO_OBS, native
 from ..debug import debug
 from ..warnings import PyCausetStorageWarning
 from ..warnings import warn as _warn
@@ -598,8 +599,8 @@ def set_io_trace(enabled: bool) -> bool:
     """
     if not isinstance(enabled, bool):  # as set_progress (any object was taken as its truth value)
         raise TypeError(f"set_io_trace: expected a bool, got {type(enabled).__name__}")
-    was = OPS_DEPS.io_observer is not None
-    OPS_DEPS.io_observer = IO_OBS if enabled else None
+    was = _context.io_observer is not None
+    _context.io_observer = IO_OBS if enabled else None
     return was
 
 

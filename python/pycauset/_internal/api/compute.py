@@ -8,7 +8,6 @@ from typing import Any
 import numpy as _np
 
 from .. import ops as _ops
-from ..context import OPS_DEPS as _OPS_DEPS
 from ..context import native as _native
 from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
@@ -30,7 +29,7 @@ def _unsupported(name: str, **given: Any) -> None:
 
 def _extreme(x: Any, which: int, name: str, axis: Any, out: Any, keepdims: Any, initial: Any, where: Any) -> Any:
     _unsupported(name, axis=axis, out=out, keepdims=keepdims, initial=initial, where=where)
-    a = _ops._import_operand(x, deps=_OPS_DEPS)
+    a = _ops._import_operand(x)
     v = _native._extremes(a)[which]
     return bool(v) if str(a.dtype) == "bool" else v
 
@@ -229,8 +228,8 @@ def matmul(a: Any, b: Any) -> Any:
     if _debug_enabled():
         _debug(f"matmul {_matrix_desc(a)} @ {_matrix_desc(b)}")
         with _debug_time("matmul"):
-            return _ops.matmul(a, b, deps=_OPS_DEPS)
-    return _ops.matmul(a, b, deps=_OPS_DEPS)
+            return _ops.matmul(a, b)
+    return _ops.matmul(a, b)
 
 
 def dot(a: Any, b: Any) -> Any:
@@ -286,14 +285,14 @@ def dot(a: Any, b: Any) -> Any:
         return a * b
     # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product.
     if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
-        return _ops.matmul(a, b, deps=_OPS_DEPS)
+        return _ops.matmul(a, b)
     if a_is_vector and b_is_vector:
         fn = getattr(a, "dot", None)
         if fn is None:
             raise TypeError("pycauset.dot: expected a vector-like object with a .dot(other) method")
         return fn(b)
 
-    return _ops.matmul(a, b, deps=_OPS_DEPS)  # vector @ matrix is 1-D, as np.dot
+    return _ops.matmul(a, b)  # vector @ matrix is 1-D, as np.dot
 
 
 
@@ -351,7 +350,7 @@ def add(a: Any, b: Any) -> Any:
     matmul : the matrix product, not element-wise
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x + y, a, b, "add", deps=_OPS_DEPS)
+    return _ops.elementwise(lambda x, y: x + y, a, b, "add")
 
 
 def subtract(a: Any, b: Any) -> Any:
@@ -404,7 +403,7 @@ def subtract(a: Any, b: Any) -> Any:
     divide : element-wise quotient
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x - y, a, b, "subtract", deps=_OPS_DEPS)
+    return _ops.elementwise(lambda x, y: x - y, a, b, "subtract")
 
 
 def multiply(a: Any, b: Any) -> Any:
@@ -460,7 +459,7 @@ def multiply(a: Any, b: Any) -> Any:
     matmul : the matrix product, not element-wise
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x * y, a, b, "multiply", deps=_OPS_DEPS)
+    return _ops.elementwise(lambda x, y: x * y, a, b, "multiply")
 
 
 def divide(a: Any, b: Any) -> Any:
@@ -510,7 +509,7 @@ def divide(a: Any, b: Any) -> Any:
     multiply : element-wise product
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x / y, a, b, "divide", deps=_OPS_DEPS)
+    return _ops.elementwise(lambda x, y: x / y, a, b, "divide")
 
 
 def norm(x: Any, ord: Any = None) -> float:
@@ -565,7 +564,7 @@ def norm(x: Any, ord: Any = None) -> float:
     sum : the sum of all elements, or along an axis
     """
 
-    return _ops.norm(x, ord=ord, deps=_OPS_DEPS)  # traced (last_io_trace), every ord
+    return _ops.norm(x, ord=ord)  # traced (last_io_trace), every ord
 
 
 # NumPy's dtype of a sum along an axis: integers and bool accumulate in the 64-bit integer of
@@ -640,7 +639,7 @@ def sum(x: Any, axis: int | None = None) -> Any:
     trace : the sum of the diagonal
     norm : vector and matrix norms
     """
-    a = _ops._import_operand(x, deps=_OPS_DEPS)
+    a = _ops._import_operand(x)
     if axis is None:
         return _native.sum(a)
     axis = _axis_of(a, axis, "sum")
@@ -742,7 +741,7 @@ def materialize(a: Any) -> Any:
     save : write a .pycauset file
     [[guides/Lazy Evaluation.md|Lazy Evaluation]]
     """
-    return _native.materialize(_ops._import_operand(a, deps=_OPS_DEPS))
+    return _native.materialize(_ops._import_operand(a))
 
 def compute_k(matrix: Any, a: float):
     """K = C (aI + C)^-1 for a causal matrix C and a scalar a, without forming the inverse.
@@ -790,7 +789,7 @@ def compute_k(matrix: Any, a: float):
     causal_matrix : a bit-packed strictly upper triangular matrix
     [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
-    return _ops.compute_k(matrix, a, deps=_OPS_DEPS)
+    return _ops.compute_k(matrix, a)
 
 
 def bitwise_not(a: Any) -> Any:
@@ -834,7 +833,7 @@ def bitwise_not(a: Any) -> Any:
     bitwise_or : element-wise OR
     bitwise_xor : element-wise XOR
     """
-    return _ops.bitwise_not(a, deps=_OPS_DEPS)
+    return _ops.bitwise_not(a)
 
 
 def bitwise_and(a: Any, b: Any) -> Any:
@@ -884,7 +883,7 @@ def bitwise_and(a: Any, b: Any) -> Any:
     bitwise_nand : element-wise NAND
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_and(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_and(a, b)
 
 
 def bitwise_or(a: Any, b: Any) -> Any:
@@ -933,7 +932,7 @@ def bitwise_or(a: Any, b: Any) -> Any:
     bitwise_nor : element-wise NOR
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_or(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_or(a, b)
 
 
 def bitwise_xor(a: Any, b: Any) -> Any:
@@ -980,7 +979,7 @@ def bitwise_xor(a: Any, b: Any) -> Any:
     bitwise_xnor : element-wise XNOR
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_xor(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_xor(a, b)
 
 
 def bitwise_nand(a: Any, b: Any) -> Any:
@@ -1028,7 +1027,7 @@ def bitwise_nand(a: Any, b: Any) -> Any:
     bitwise_xnor : element-wise XNOR
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_nand(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_nand(a, b)
 
 
 def bitwise_nor(a: Any, b: Any) -> Any:
@@ -1075,7 +1074,7 @@ def bitwise_nor(a: Any, b: Any) -> Any:
     bitwise_xnor : element-wise XNOR
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_nor(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_nor(a, b)
 
 
 def bitwise_xnor(a: Any, b: Any) -> Any:
@@ -1122,7 +1121,7 @@ def bitwise_xnor(a: Any, b: Any) -> Any:
     bitwise_nor : element-wise NOR
     bitwise_not : element-wise NOT
     """
-    return _ops.bitwise_xnor(a, b, deps=_OPS_DEPS)
+    return _ops.bitwise_xnor(a, b)
 
 
 def inv(a: Any) -> Any:
@@ -1182,7 +1181,7 @@ def inv(a: Any) -> Any:
     if _debug_enabled():
         _debug(f"inv {_matrix_desc(a)}")
     with _debug_time("inv"):
-        return _ops.inv(a, deps=_OPS_DEPS)
+        return _ops.inv(a)
 
 
 def invert(a: Any) -> Any:
@@ -1220,7 +1219,7 @@ def invert(a: Any) -> Any:
     bitwise_and : element-wise AND
     inv : the matrix inverse (not element-wise)
     """
-    return _ops.bitwise_not(a, deps=_OPS_DEPS)
+    return _ops.bitwise_not(a)
 
 
 def lstsq(a: Any, b: Any) -> Any:
@@ -1262,7 +1261,7 @@ def lstsq(a: Any, b: Any) -> Any:
     svd : the singular value decomposition
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.lstsq(a, b, deps=_OPS_DEPS)
+    return _ops.lstsq(a, b)
 
 
 def slogdet(a: Any) -> tuple[float, float]:
@@ -1304,7 +1303,7 @@ def slogdet(a: Any) -> tuple[float, float]:
     det : the determinant
     lu : the LU decomposition with pivoting
     """
-    return _ops.slogdet(a, deps=_OPS_DEPS)
+    return _ops.slogdet(a)
 
 
 def cond(a: Any, p: Any = None) -> float:
@@ -1347,7 +1346,7 @@ def cond(a: Any, p: Any = None) -> float:
     matrix_rank : the numerical rank
     inv : the matrix inverse
     """
-    return _ops.cond(a, deps=_OPS_DEPS, p=p)
+    return _ops.cond(a, p=p)
 
 
 def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
@@ -1455,7 +1454,7 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     pauli_jordan : the Pauli-Jordan matrix of a causal set
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigh(a, k, m, tol, deps=_OPS_DEPS)
+    return _ops.eigh(a, k, m, tol)
 
 
 def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
@@ -1522,7 +1521,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     svdvals : the singular values only
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigvalsh(a, k, m, tol, deps=_OPS_DEPS)
+    return _ops.eigvalsh(a, k, m, tol)
 
 
 def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:
@@ -1647,7 +1646,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
 
-    return _ops.eigvals_arnoldi(a, k, m, tol, deps=_OPS_DEPS)
+    return _ops.eigvals_arnoldi(a, k, m, tol)
 
 
 def solve_triangular(a: Any, b: Any) -> Any:
@@ -1692,7 +1691,7 @@ def solve_triangular(a: Any, b: Any) -> Any:
     lu : the LU decomposition with pivoting
     cholesky : the Cholesky factor
     """
-    return _ops.solve_triangular(a, b, deps=_OPS_DEPS)
+    return _ops.solve_triangular(a, b)
 
 
 def pinv(a: Any) -> Any:
@@ -1740,7 +1739,7 @@ def pinv(a: Any) -> Any:
     svd : the singular value decomposition
     matrix_rank : the numerical rank
     """
-    return _ops.pinv(a, deps=_OPS_DEPS)
+    return _ops.pinv(a)
 
 
 def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
@@ -1840,7 +1839,7 @@ def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None
     eig_skew : the k largest eigenpairs of a skew-symmetric matrix
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eig(a, k, m, tol, deps=_OPS_DEPS)
+    return _ops.eig(a, k, m, tol)
 
 
 def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
@@ -1910,7 +1909,7 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
     eigvals_arnoldi : the k largest eigenvalues by a Krylov method
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigvals(a, k, m, tol, deps=_OPS_DEPS)
+    return _ops.eigvals(a, k, m, tol)
 
 
 def eigvals_skew(a: Any, k: int) -> Any:
@@ -1968,7 +1967,7 @@ def eigvals_skew(a: Any, k: int) -> Any:
     [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
 
-    return _ops.eigvals_skew(a, k, deps=_OPS_DEPS)
+    return _ops.eigvals_skew(a, k)
 
 
 def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
@@ -2030,7 +2029,7 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     [[guides/Pauli-Jordan.md|Pauli-Jordan]]
     """
 
-    return _ops.eig_skew(a, k, deps=_OPS_DEPS)
+    return _ops.eig_skew(a, k)
 
 
 def trace(a: Any) -> Any:
@@ -2065,7 +2064,7 @@ def trace(a: Any) -> Any:
     sum : the sum of all elements, or along an axis
     det : the determinant
     """
-    return _ops.trace(a, deps=_OPS_DEPS)
+    return _ops.trace(a)
 
 
 def cholesky(a: Any) -> Any:
@@ -2111,7 +2110,7 @@ def cholesky(a: Any) -> Any:
     solve : the solution of a @ x = b
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.cholesky(a, deps=_OPS_DEPS)
+    return _ops.cholesky(a)
 
 
 def qr(a: Any, mode: str = 'reduced') -> Any:
@@ -2164,7 +2163,7 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     svd : the singular value decomposition
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.qr(a, mode=mode, deps=_OPS_DEPS)
+    return _ops.qr(a, mode=mode)
 
 
 def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
@@ -2214,7 +2213,7 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
     eigh : eigenpairs of a symmetric or Hermitian matrix
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv, deps=_OPS_DEPS)
+    return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv)
 
 
 def lu(a: Any) -> Any:
@@ -2265,7 +2264,7 @@ def lu(a: Any) -> Any:
     cholesky : the Cholesky factor
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.lu(a, deps=_OPS_DEPS)
+    return _ops.lu(a)
 
 
 def solve(a: Any, b: Any) -> Any:
@@ -2326,7 +2325,7 @@ def solve(a: Any, b: Any) -> Any:
     if _debug_enabled():
         _debug(f"solve {_matrix_desc(a)} with RHS {_matrix_desc(b)}")
     with _debug_time("solve"):
-        return _ops.solve(a, b, deps=_OPS_DEPS)
+        return _ops.solve(a, b)
 
 
 def determinant(a: Any) -> Any:
@@ -2372,7 +2371,7 @@ def determinant(a: Any) -> Any:
     trace : the sum of the diagonal
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.determinant(a, deps=_OPS_DEPS)
+    return _ops.determinant(a)
 
 
 def svdvals(a: Any) -> Any:
@@ -2406,7 +2405,7 @@ def svdvals(a: Any) -> Any:
     cond : the condition number
     matrix_rank : the numerical rank
     """
-    return _ops.svdvals(a, deps=_OPS_DEPS)
+    return _ops.svdvals(a)
 
 
 def matrix_rank(a: Any, tol: Any = None) -> int:
@@ -2447,7 +2446,7 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
     cond : the condition number
     svd : the singular value decomposition
     """
-    return _ops.matrix_rank(a, tol=tol, deps=_OPS_DEPS)
+    return _ops.matrix_rank(a, tol=tol)
 
 
 def matrix_power(a: Any, n: int) -> Any:
@@ -2510,7 +2509,7 @@ def matrix_power(a: Any, n: int) -> Any:
     inv : the matrix inverse
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.matrix_power(a, n, deps=_OPS_DEPS)
+    return _ops.matrix_power(a, n)
 
 
 def outer(a: Any, b: Any) -> Any:
@@ -2550,7 +2549,7 @@ def outer(a: Any, b: Any) -> Any:
     matmul : the matrix product
     cross : the cross product of two 3-vectors
     """
-    return _ops.outer(a, b, deps=_OPS_DEPS)
+    return _ops.outer(a, b)
 
 
 def cross(a: Any, b: Any) -> Any:
@@ -2590,7 +2589,7 @@ def cross(a: Any, b: Any) -> Any:
     outer : the outer product of two vectors
     dot : NumPy's dot
     """
-    return _ops.cross(a, b, deps=_OPS_DEPS)
+    return _ops.cross(a, b)
 
 
 def vecdot(a: Any, b: Any) -> Any:
@@ -2625,5 +2624,5 @@ def vecdot(a: Any, b: Any) -> Any:
     outer : the outer product of two vectors
     cross : the cross product of two 3-vectors
     """
-    return _ops.vecdot(a, b, deps=_OPS_DEPS)
+    return _ops.vecdot(a, b)
 
