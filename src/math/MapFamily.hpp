@@ -95,7 +95,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
     constexpr bool kHalf = rules::Rules<Out>::is_half;
     constexpr bool kCopy = std::is_same_v<F, Identity>;
     constexpr bool kDirect = kCopy && std::is_same_v<Out, C>;
-    const bool same_dtype = kCopy && a.get_data_type() == out_dt;  // (a copy: storage bytes where they are the values)
+    [[maybe_unused]] const bool same_dtype = kCopy && a.get_data_type() == out_dt;  // (a copy: storage bytes where they are the values)
     // o[k] = f(x[k]) for k < len, as Out.
     auto store = [](const F g, const C* __restrict x, uint64_t len, Out* __restrict o) {
         if constexpr (kHalf) {
