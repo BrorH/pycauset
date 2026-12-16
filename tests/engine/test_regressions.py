@@ -15738,8 +15738,9 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
              "antisymmetric": lambda x: np.triu(x, 1) - np.triu(x, 1).T}[structure]
     with np.errstate(all="ignore"):
         # (Not the factors 1 and -1: x * 1 is x and x * -1 is -x here, documented.)
+        nonfinite = (np.inf, -np.inf, complex(np.inf, 1), complex(1, np.inf), np.nan)
         for values, f0s, ks in ((a, (2, -2, 2.5, 1j), (0.5, 2, -0.5, 0.4, 1j)),
-                                (finite, (2, -2, 1j), (np.inf, -np.inf, complex(np.inf, 1), complex(1, np.inf), np.nan))):
+                                (finite, (2, -2, 1j), nonfinite)):
             x = shape(values)
             M = pc.matrix(x) if structure == "dense" else pc._native._pack_as(pc.matrix(x), structure, True)
             # (A structural zero times anything is 0: ViewValue.hpp's structural_zero.)
