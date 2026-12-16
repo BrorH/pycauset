@@ -40,6 +40,17 @@ enum class DataType : uint32_t {
     UINT64 = 15
 };
 
+// Canonical dtype names (match python/pycauset/_internal/dtypes.py), indexed by DataType's value:
+// the one name table (file prefixes, messages, parse_dtype_name).
+constexpr const char* dtype_name(DataType dt) {
+    constexpr const char* names[] = {"unknown",         "bool",            "int32",           "float64",
+                                     "float16",         "float32",         "int16",           "complex_float16",
+                                     "complex_float32", "complex_float64", "int8",            "int64",
+                                     "uint8",           "uint16",          "uint32",          "uint64"};
+    const auto i = static_cast<uint32_t>(dt);
+    return i < sizeof(names) / sizeof(names[0]) ? names[i] : "unknown";
+}
+
 // Kind predicates: the one definition (six files had their own copies).
 constexpr bool is_complex_dtype(DataType d) {
     return d == DataType::COMPLEX_FLOAT16 || d == DataType::COMPLEX_FLOAT32 || d == DataType::COMPLEX_FLOAT64;

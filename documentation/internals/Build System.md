@@ -114,7 +114,7 @@ New kernels later grew two of them past the rule (the integer element-wise units
 the integer element-wise units by result width and the comparisons by kind of right-hand side
 (both since replaced by the zip family). (The sixteen scalar-op kernel units of that time are gone:
 the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
-products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
+products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB (since split by family: the packed and half-precision kernels in units of their own, the dense LAPACK solvers all in `CpuLinalg.cpp`). That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
 2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
 `CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.

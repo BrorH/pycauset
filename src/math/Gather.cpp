@@ -1114,4 +1114,17 @@ bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64
     return done;
 }
 
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
+                                        uint64_t width) {
+    const DataType dt = a.get_data_type();
+    if (a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt))) return nullptr;
+    if (c0 + width > a.cols()) throw std::out_of_range("window_copy: columns out of range");
+    for (const uint64_t i : rows)
+        if (i >= a.rows()) throw std::out_of_range("window_copy: row out of range");
+    debug_trace::set_last("window_copy");
+    std::vector<uint64_t> cols(width);
+    for (uint64_t j = 0; j < width; ++j) cols[j] = c0 + j;
+    return gather_rows(a, rows, cols);  // rows read in bulk in a's own type (bits: values::bit_words)
+}
+
 }  // namespace pycauset

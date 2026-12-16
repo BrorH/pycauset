@@ -19,17 +19,18 @@ Nothing in `_internal/` should be treated as a public API.
 
 | Module | Owns |
 |---|---|
-| `api/` | the public functions, by area (`settings`, `construct`, `compute`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
-| `context.py` | loading the extension once and the shared objects (the IO observer, `io_observer`) |
+| `api/` | the public functions, by area (`settings`, `construct`, `arithmetic`, `reductions` (with the reduction methods), `linalg`, `eigen`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
+| `context.py` | loading the extension once (Windows DLL paths) and the shared objects (the IO observer, `io_observer`); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `debug.py` | `pc.debug_mode` lines (read at each call) |
-| `native.py` | importing the extension (Windows DLL paths); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `fs.py` | replacing a file that is memory-mapped (Windows: a rename with POSIX semantics) |
-| `runtime.py` | backing-directory roots and temporary-file cleanup at exit |
+| `storage.py` | backing files: the engine's temporary-file names, the sweep of a root, the process's storage roots and their cleanup at exit (`Runtime`) |
 | `ops.py` | the glue of the linear algebra entry points (`solve`, `lstsq`, `pinv`, `norm`, ...), each traced for `last_io_trace` (`solve_triangular` as the `solve` it calls) |
-| `matrix_api.py`, `factories.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data, dtype tokens |
+| `matrix_api.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data and placing them (RAM or file, per thread), argument coercion (sizes, byte counts), dtype tokens |
 | `formatting.py` | `repr` / `str` added to the native classes |
-| `export_guard.py`, `native_threshold.py` | export to NumPy and its size guard; scoped memory-threshold changes |
-| `persistence.py` | the `.pycauset` container: save, load, metadata |
+| `export_guard.py` | export to NumPy and its size guard |
+| `persistence.py` | save and load: the payload, derived values, points and labels |
+| `container.py` | the `.pycauset` format: header slots, the metadata block and its encoding |
+| `block_persistence.py` | a `BlockMatrix` on disk: one container per block, the manifest |
 | `io_observability.py` | IO traces (`last_io_trace`) |
 | `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
 | `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |

@@ -43,7 +43,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include <stdexcept>
 #include <bit>
@@ -177,41 +177,57 @@ inline void store_checked(MatrixBase& out, uint64_t idx, int128 v) {
     });
 }
 
-// A non-finite value of an operand outside its structural zeros (logical coordinates, value).
-struct NonfiniteEntry {
+// A non-finite value of an operand outside its structural zeros (logical coordinates, value: W
+// double for a real operand, std::complex<double> for a complex one, non-finite where either part
+// is).
+template <typename W>
+struct NonfiniteEntryT {
     uint64_t i, j;
-    double v;
+    W v;
 };
+using NonfiniteEntry = NonfiniteEntryT<double>;
 
 // x's non-finite values outside its structural zeros, appended to `out`; false where the row
-// reader cannot read x. A real float x only (the others hold none). float64: the kept stored
-// magnitudes answer "none" without a scan after the first (stored_magnitudes); a diagonal or
-// identity by its diagonal.
-inline bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vector<NonfiniteEntry>& out) {
-    if (!is_real_float_dtype(x.get_data_type())) return true;
+// reader cannot read x. A real float x, or a complex one when W is complex (the others hold
+// none). float64: the kept stored magnitudes answer "none" without a scan after the first
+// (stored_magnitudes); a diagonal or identity by its diagonal.
+template <typename W>
+bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, std::vector<NonfiniteEntryT<W>>& out) {
+    const DataType dt = x.get_data_type();
+    if (!is_real_float_dtype(dt) && !(rules::Rules<W>::is_complex && is_complex_dtype(dt))) return true;
     // (Not when the factor takes a stored value out of range: 2 * [[1e308]] holds inf.)
     if (const auto mags = stored_magnitudes(x, true); mags && !mags->nonfinite && !view_leaves_range(x)) return true;
     const uint64_t rows = x.rows(), cols = x.cols();
     if (rows == 0 || cols == 0) return true;
     if (rule.kind == StructuralRule::OffDiagonal) {
-        std::vector<double> d(std::min(rows, cols));
+        std::vector<W> d(std::min(rows, cols));
         read_diagonal(x, d.data());
         for (uint64_t i = 0; i < d.size(); ++i)
-            if (!std::isfinite(d[i])) out.push_back({i, i, d[i]});
+            if (!rules::Rules<W>::isfinite(d[i])) out.push_back({i, i, d[i]});
         return true;
     }
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / cols);
-    std::vector<double> buf(std::min(block, rows) * cols);
+    std::vector<W> buf(std::min(block, rows) * cols);
     for (uint64_t i0 = 0; i0 < rows; i0 += block) {
         const uint64_t i1 = std::min(rows, i0 + block);
         read_rows(x, i0, i1, buf.data());
         for (uint64_t i = i0; i < i1; ++i) {
-            const double* p = buf.data() + (i - i0) * cols;
+            const W* p = buf.data() + (i - i0) * cols;
             for (uint64_t j = 0; j < cols; ++j)
-                if (!std::isfinite(p[j]) && !rule.at(i, j)) out.push_back({i, j, p[j]});
+                if (!rules::Rules<W>::isfinite(p[j]) && !rule.at(i, j)) out.push_back({i, j, p[j]});
         }
     }
     return true;
+}
+
+// Entry (i, j) of m set to z through its class's own element write, rounded to its dtype as
+// NumPy casts a complex128 (rules::Rules<E>::from_complex: a real dtype takes the real part).
+inline void set_value(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
+    visit_matrix(m, [&](auto& typed) {
+        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        if constexpr (requires { typed.set(i, j, E{}); }) typed.set(i, j, rules::Rules<E>::from_complex(z));
+        else throw std::logic_error("set_value: a class without element writes");
+    });
 }
 
 template <typename T>

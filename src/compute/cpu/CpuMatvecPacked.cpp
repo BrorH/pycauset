@@ -1,0 +1,436 @@
+// The packed matrix-vector kernel (cpu::matrix_vector_multiply's square triangular,
+// diagonal and mirrored classes in their stored dtype): one pass over the stored rows, gathering
+// and scattering, four rows at a time.
+#include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
+#include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Float16.hpp"
+#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/VectorOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
+#include "pycauset/matrix/DenseMatrix.hpp"
+#include "pycauset/matrix/DiagonalMatrix.hpp"
+#include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/TriangularMatrix.hpp"
+#include "pycauset/vector/DenseVector.hpp"
+
+#include <algorithm>
+#include <complex>
+#include <cstring>
+#include <type_traits>
+#include <vector>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
+
+#include "CpuKernelsCommon.hpp"
+
+namespace pycauset::cpu_detail {
+namespace {
+// The packed matrix-vector kernel's inner loop (matrix_vector_multiply's `packed`): four stored
+// rows at once, each element read once for the gather (a[q] += row_q . x) and the scatter
+// (ds += sum_q m(row_q) x_q). Complex: on the interleaved parts, m conjugates when cs = -1. The
+// baseline build is SSE2; the AVX2 copy is the same body compiled for AVX2 (GCC / Clang
+// `target`, chosen at run time): the SSE2 loop read the packed storage at half NumPy's gemv rate.
+#define PYCAUSET_FUSED4_REAL_BODY                                                                              \
+    W a0 = 0, a1 = 0, a2 = 0, a3 = 0;                                                                          \
+    const W x0 = xq[0], x1 = xq[1], x2 = xq[2], x3 = xq[3];                                                    \
+    _Pragma("omp simd reduction(+ : a0, a1, a2, a3)")                                                         \
+    for (uint64_t k = 0; k < len; ++k) {                                                                       \
+        const W v0 = p0[k], v1 = p1[k], v2 = p2[k], v3 = p3[k];                                                \
+        if constexpr (G) {                                                                                     \
+            const W xk = xs[k];                                                                                \
+            a0 += v0 * xk;                                                                                     \
+            a1 += v1 * xk;                                                                                     \
+            a2 += v2 * xk;                                                                                     \
+            a3 += v3 * xk;                                                                                     \
+        }                                                                                                      \
+        if constexpr (S) ds[k] += v0 * x0 + v1 * x1 + v2 * x2 + v3 * x3;                                       \
+    }                                                                                                          \
+    a[0] += a0; a[1] += a1; a[2] += a2; a[3] += a3;
+#define PYCAUSET_FUSED4_COMPLEX_BODY                                                                           \
+    const R x0r = xr4[0], x0i = xi4[0], x1r = xr4[1], x1i = xi4[1];                                            \
+    const R x2r = xr4[2], x2i = xi4[2], x3r = xr4[3], x3i = xi4[3];                                            \
+    R a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, a3r = 0, a3i = 0;                                  \
+    _Pragma("omp simd reduction(+ : a0r, a0i, a1r, a1i, a2r, a2i, a3r, a3i)")                                 \
+    for (uint64_t k2 = 0; k2 < len; ++k2) {                                                                    \
+        const R v0r = p0[2 * k2], v0i = p0[2 * k2 + 1], v1r = p1[2 * k2], v1i = p1[2 * k2 + 1];                \
+        const R v2r = p2[2 * k2], v2i = p2[2 * k2 + 1], v3r = p3[2 * k2], v3i = p3[2 * k2 + 1];                \
+        if constexpr (G) {                                                                                     \
+            const R xr = xs[2 * k2], xi = xs[2 * k2 + 1];                                                      \
+            a0r += v0r * xr - v0i * xi;                                                                        \
+            a0i += v0r * xi + v0i * xr;                                                                        \
+            a1r += v1r * xr - v1i * xi;                                                                        \
+            a1i += v1r * xi + v1i * xr;                                                                        \
+            a2r += v2r * xr - v2i * xi;                                                                        \
+            a2i += v2r * xi + v2i * xr;                                                                        \
+            a3r += v3r * xr - v3i * xi;                                                                        \
+            a3i += v3r * xi + v3i * xr;                                                                        \
+        }                                                                                                      \
+        if constexpr (S) {                                                                                     \
+            const R w0i = cs * v0i, w1i = cs * v1i, w2i = cs * v2i, w3i = cs * v3i;                            \
+            ds[2 * k2] += ((v0r * x0r - w0i * x0i) + (v1r * x1r - w1i * x1i)) +                                \
+                          ((v2r * x2r - w2i * x2i) + (v3r * x3r - w3i * x3i));                                 \
+            ds[2 * k2 + 1] += ((v0r * x0i + w0i * x0r) + (v1r * x1i + w1i * x1r)) +                            \
+                              ((v2r * x2i + w2i * x2r) + (v3r * x3i + w3i * x3r));                             \
+        }                                                                                                      \
+    }                                                                                                          \
+    ar[0] += a0r; ai[0] += a0i; ar[1] += a1r; ai[1] += a1i;                                                    \
+    ar[2] += a2r; ai[2] += a2i; ar[3] += a3r; ai[3] += a3i;
+
+template <typename W> struct real_part_of { using type = W; };
+template <typename V> struct real_part_of<std::complex<V>> { using type = V; };
+
+// G: the gather (a[q] += row_q . x); S: the scatter (ds += sum_q m(row_q) x_q).
+template <typename W, bool G, bool S>
+void fused4_real(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2, const W* __restrict p3,
+                 const W* __restrict xs, W* __restrict ds, uint64_t len, const W* xq, W* a) {
+    PYCAUSET_FUSED4_REAL_BODY
+}
+template <typename R, bool G, bool S>
+void fused4_complex(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2, const R* __restrict p3,
+                    const R* __restrict xs, R* __restrict ds, uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
+    PYCAUSET_FUSED4_COMPLEX_BODY
+}
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
+#define PYCAUSET_HAS_AVX2_FUSED4 1
+template <typename W, bool G, bool S>
+__attribute__((target("avx2"))) void fused4_real_avx2(const W* __restrict p0, const W* __restrict p1, const W* __restrict p2,
+                                                      const W* __restrict p3, const W* __restrict xs, W* __restrict ds,
+                                                      uint64_t len, const W* xq, W* a) {
+    PYCAUSET_FUSED4_REAL_BODY
+}
+template <typename R, bool G, bool S>
+__attribute__((target("avx2"))) void fused4_complex_avx2(const R* __restrict p0, const R* __restrict p1, const R* __restrict p2,
+                                                         const R* __restrict p3, const R* __restrict xs, R* __restrict ds,
+                                                         uint64_t len, const R* xr4, const R* xi4, R cs, R* ar, R* ai) {
+    PYCAUSET_FUSED4_COMPLEX_BODY
+}
+#endif
+#undef PYCAUSET_FUSED4_REAL_BODY
+#undef PYCAUSET_FUSED4_COMPLEX_BODY
+#if defined(_MSC_VER) && !defined(__clang__) && defined(_M_X64)
+#define PYCAUSET_HAS_LANE_FUSED4 1
+// MSVC leaves the complex loop scalar (it neither reassociates the sums nor vectorizes the
+// interleaved parts: a complex64 Hermitian matrix times a vector at n = 1024 took 0.20 ms,
+// NumPy's gemv 0.10, the real kernel 0.07), so there the same sums are written over SSE2 or AVX
+// lanes with the parts left interleaved (MSVC compiles AVX intrinsics without an /arch switch;
+// chosen at run time). With V = (vr, vi, ...) a row's values and V' = (vi, vr, ...) its pairs
+// swapped:
+//   gather:  P += V * X and Q += V * X', X = (xr, xi, ...) of x: row . x is
+//            (sum of P's even lanes - sum of its odd ones, sum of Q's even lanes + its odd ones);
+//   scatter: ds += V * (xq_r, cs xq_r, ...) + V' * (-cs xq_i, xq_i, ...) per row, the four rows
+//            added in the scalar loop's order: the scalar loop's values, bit for bit.
+// Multiplications and additions only (no fused multiply-add). The tail is the scalar loop.
+namespace fused_lanes {
+struct Sse2F {
+    using T = float; using V = __m128; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm_loadu_ps(p); }
+    static void store(T* p, V a) { _mm_storeu_ps(p, a); }
+    static V zero() { return _mm_setzero_ps(); }
+    static V pairs(T even, T odd) { return _mm_setr_ps(even, odd, even, odd); }
+    static V swap(V a) { return _mm_shuffle_ps(a, a, 0xB1); }
+    static V add(V a, V b) { return _mm_add_ps(a, b); }
+    static V mul(V a, V b) { return _mm_mul_ps(a, b); }
+};
+struct Sse2D {
+    using T = double; using V = __m128d; static constexpr uint64_t n = 2;
+    static V load(const T* p) { return _mm_loadu_pd(p); }
+    static void store(T* p, V a) { _mm_storeu_pd(p, a); }
+    static V zero() { return _mm_setzero_pd(); }
+    static V pairs(T even, T odd) { return _mm_setr_pd(even, odd); }
+    static V swap(V a) { return _mm_shuffle_pd(a, a, 1); }
+    static V add(V a, V b) { return _mm_add_pd(a, b); }
+    static V mul(V a, V b) { return _mm_mul_pd(a, b); }
+};
+struct AvxF {
+    using T = float; using V = __m256; static constexpr uint64_t n = 8;
+    static V load(const T* p) { return _mm256_loadu_ps(p); }
+    static void store(T* p, V a) { _mm256_storeu_ps(p, a); }
+    static V zero() { return _mm256_setzero_ps(); }
+    static V pairs(T even, T odd) { return _mm256_setr_ps(even, odd, even, odd, even, odd, even, odd); }
+    static V swap(V a) { return _mm256_permute_ps(a, 0xB1); }
+    static V add(V a, V b) { return _mm256_add_ps(a, b); }
+    static V mul(V a, V b) { return _mm256_mul_ps(a, b); }
+};
+struct AvxD {
+    using T = double; using V = __m256d; static constexpr uint64_t n = 4;
+    static V load(const T* p) { return _mm256_loadu_pd(p); }
+    static void store(T* p, V a) { _mm256_storeu_pd(p, a); }
+    static V zero() { return _mm256_setzero_pd(); }
+    static V pairs(T even, T odd) { return _mm256_setr_pd(even, odd, even, odd); }
+    static V swap(V a) { return _mm256_permute_pd(a, 0x5); }
+    static V add(V a, V b) { return _mm256_add_pd(a, b); }
+    static V mul(V a, V b) { return _mm256_mul_pd(a, b); }
+};
+}  // namespace fused_lanes
+
+// fused4_complex over the lanes of L (L::n reals, L::n / 2 complex values a step).
+template <typename L, bool G, bool S>
+void fused4_complex_lanes(const typename L::T* __restrict p0, const typename L::T* __restrict p1,
+                          const typename L::T* __restrict p2, const typename L::T* __restrict p3,
+                          const typename L::T* __restrict xs, typename L::T* __restrict ds, uint64_t len,
+                          const typename L::T* xr4, const typename L::T* xi4, typename L::T cs, typename L::T* ar,
+                          typename L::T* ai) {
+    using R = typename L::T;
+    using V = typename L::V;
+    const uint64_t reals = 2 * len;
+    uint64_t k = 0;
+    if (reals >= L::n) {
+        V gp0 = L::zero(), gp1 = gp0, gp2 = gp0, gp3 = gp0, gq0 = gp0, gq1 = gp0, gq2 = gp0, gq3 = gp0;
+        const V c0 = L::pairs(xr4[0], cs * xr4[0]), d0 = L::pairs(-(cs * xi4[0]), xi4[0]);
+        const V c1 = L::pairs(xr4[1], cs * xr4[1]), d1 = L::pairs(-(cs * xi4[1]), xi4[1]);
+        const V c2 = L::pairs(xr4[2], cs * xr4[2]), d2 = L::pairs(-(cs * xi4[2]), xi4[2]);
+        const V c3 = L::pairs(xr4[3], cs * xr4[3]), d3 = L::pairs(-(cs * xi4[3]), xi4[3]);
+        for (; k + L::n <= reals; k += L::n) {
+            const V v0 = L::load(p0 + k), v1 = L::load(p1 + k), v2 = L::load(p2 + k), v3 = L::load(p3 + k);
+            if constexpr (G) {
+                const V x = L::load(xs + k), xw = L::swap(x);
+                gp0 = L::add(gp0, L::mul(v0, x));
+                gq0 = L::add(gq0, L::mul(v0, xw));
+                gp1 = L::add(gp1, L::mul(v1, x));
+                gq1 = L::add(gq1, L::mul(v1, xw));
+                gp2 = L::add(gp2, L::mul(v2, x));
+                gq2 = L::add(gq2, L::mul(v2, xw));
+                gp3 = L::add(gp3, L::mul(v3, x));
+                gq3 = L::add(gq3, L::mul(v3, xw));
+            }
+            if constexpr (S) {
+                const V t0 = L::add(L::mul(v0, c0), L::mul(L::swap(v0), d0));
+                const V t1 = L::add(L::mul(v1, c1), L::mul(L::swap(v1), d1));
+                const V t2 = L::add(L::mul(v2, c2), L::mul(L::swap(v2), d2));
+                const V t3 = L::add(L::mul(v3, c3), L::mul(L::swap(v3), d3));
+                L::store(ds + k, L::add(L::load(ds + k), L::add(L::add(t0, t1), L::add(t2, t3))));
+            }
+        }
+        if constexpr (G) {
+            R tp[8], tq[8];
+            const V gp[4] = {gp0, gp1, gp2, gp3}, gq[4] = {gq0, gq1, gq2, gq3};
+            for (int q = 0; q < 4; ++q) {
+                L::store(tp, gp[q]);
+                L::store(tq, gq[q]);
+                for (uint64_t j = 0; j < L::n; j += 2) {
+                    ar[q] += tp[j] - tp[j + 1];
+                    ai[q] += tq[j] + tq[j + 1];
+                }
+            }
+        }
+    }
+    if (k < reals)
+        fused4_complex<R, G, S>(p0 + k, p1 + k, p2 + k, p3 + k, xs + k, S ? ds + k : nullptr, len - k / 2, xr4, xi4, cs, ar, ai);
+}
+#endif
+template <typename W, bool G, bool S>
+auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
+#ifdef PYCAUSET_HAS_AVX2_FUSED4
+    if (cpu_has_avx2()) return fused4_real_avx2<W, G, S>;
+#endif
+    return fused4_real<W, G, S>;
+}
+template <typename R, bool G, bool S>
+auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
+#ifdef PYCAUSET_HAS_AVX2_FUSED4
+    if (cpu_has_avx2()) return fused4_complex_avx2<R, G, S>;
+#endif
+#ifdef PYCAUSET_HAS_LANE_FUSED4
+    if constexpr (std::is_same_v<R, float>) {
+        return cpu_has_avx2() ? fused4_complex_lanes<fused_lanes::AvxF, G, S> : fused4_complex_lanes<fused_lanes::Sse2F, G, S>;
+    } else if constexpr (std::is_same_v<R, double>) {
+        return cpu_has_avx2() ? fused4_complex_lanes<fused_lanes::AvxD, G, S> : fused4_complex_lanes<fused_lanes::Sse2D, G, S>;
+    }
+#endif
+    return fused4_complex<R, G, S>;
+}
+
+// Packed storage directly (float64 / complex128 elements, no scale, no conjugation, not a
+// window): a gather over each stored row (the upper triangle) and, for the mirrored
+// classes, a scatter of the same rows (the lower one, A_ji = mirror(A_ij)). Reads the n^2/2
+// stored elements once each; a transposed triangle is the scatter alone.
+template <typename W>
+bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+    const uint64_t rows = m.rows();
+    auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
+    // The view: element = conj(raw * s) when conjugated, else raw * s (ViewValue.hpp), so
+    // y = s * (A_raw x), or conj(s) * conj(A_raw conj(x)). Transposed mirrored classes are
+    // often such views (A^T = -A, A^H = A), so they take this path too.
+    const std::complex<double> sv = m.get_scalar();
+    const bool cj = m.is_conjugated() && is_std_complex_v<W>;
+    if (!out || m.is_subview() || (!is_std_complex_v<W> && sv.imag() != 0.0)) return false;
+    const Structure st = m.get_structure();
+    // Square packed classes only (x is read n long below; dense operands come here for the
+    // blocked reader: a 4 x 6 one overran it).
+    if (st == Structure::DENSE || rows != m.cols()) return false;
+    // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
+    if (m.get_data_type() != MatrixTraits<W>::data_type || cls::bit_view(m)) return false;
+    const uint64_t n = rows;
+    // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
+    // from operands float32 holds exactly: promotion widens anything else to 64 bits).
+    using Wide = std::conditional_t<is_std_complex_v<W>, std::complex<double>, double>;
+    auto finish = [&](W raw) -> W {  // the view applied to (A_raw x)_i
+        if constexpr (is_std_complex_v<W>) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
+        else return static_cast<W>(sv.real() * raw);
+    };
+    if (st == Structure::DIAGONAL) {
+        // x read once into pooled scratch and the stored diagonal by pointer (two vector
+        // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
+        const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
+        const core::PoolScratch<Wide> xs(n);
+        read_rows(*as_row_matrix(v), 0, 1, xs.get());
+        const Wide* xp = xs.get();
+        const W* dd = d->data();
+        W* y = out->data();
+        for (uint64_t i = 0; i < n; ++i) {
+            W xi = static_cast<W>(xp[i]);
+            if (cj) xi = rules::Rules<W>::conj(xi);
+            y[i] = finish(dd[i] * xi);
+        }
+        out->set_scalar(1.0);
+        debug_trace::set_last("cpu.matvec.diagonal");
+        return true;
+    }
+    std::vector<Wide> xw(n);
+    read_rows(*as_row_matrix(v), 0, 1, xw.data());
+    std::vector<W> x(n);
+    for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
+    if (cj) for (auto& e : x) e = rules::Rules<W>::conj(e);
+    W* y = out->data();
+    if (st != Structure::TRIANGULAR && !is_symmetric_family(st)) return false;
+    const TriangularMatrixBase* tri = &cls::expect<TriangularMatrixBase>(m);
+    const bool diag = st != Structure::TRIANGULAR || cls::stored_diagonal(m);
+    const bool transposed = m.is_transposed();
+    // Which parts: gather (A's upper rows times x), scatter (rows scattered into y), and the
+    // mirror applied to the scattered values.
+    bool gather = true, scatter = false, scatter_diag = false;
+    int sign = 1;
+    bool conj_scatter = false;
+    if (st == Structure::TRIANGULAR) {
+        if (transposed) { gather = false; scatter = true; scatter_diag = true; }
+    } else if (st == Structure::SYMMETRIC) {
+        scatter = true;
+    } else if (st == Structure::ANTISYMMETRIC) {
+        scatter = true; sign = -1;
+    } else if constexpr (is_std_complex_v<W>) {
+        if (transposed) return false;  // A^T is conj(A): the typed path
+        if (st == Structure::HERMITIAN) { scatter = true; conj_scatter = true; }
+        else if (st == Structure::SKEW_HERMITIAN) { scatter = true; conj_scatter = true; sign = -1; }
+        else return false;
+    } else {
+        return false;
+    }
+    const char* base = static_cast<const char*>(m.require_mapper()->get_data());
+    auto row = [&](uint64_t i) { return reinterpret_cast<const W*>(base + tri->get_row_offset(i)); };
+    auto first = [&](uint64_t i) { return diag ? i : i + 1; };  // first stored column of row i
+    // One pass over the stored rows: each chunk takes rows c, c + chunks, ... (rows shrink
+    // with i, so interleaving balances the work), gathers row . x into acc[i] and scatters
+    // the row into its own buffer; the buffers are summed at the end (no shared writes).
+    std::vector<W> acc(n, W(0));
+    std::vector<std::vector<W>> part;
+    // One pass over the stored rows, four at a time (every packed layout: the symmetric family
+    // gathers and scatters, an upper triangle gathers, a transposed one scatters with its
+    // diagonal): each stored element read once for both halves, the reductions vectorized
+    // with reassociation (omp simd), the inner loop's AVX2 copy chosen at run time; complex
+    // in real arithmetic on the interleaved parts (std::complex's * is slow), the scatter
+    // conjugated for the Hermitian kinds. Before: a BLAS dot per row and a separate scatter
+    // (0.3x NumPy's gemv for real symmetric; complex Hermitian 0.62-0.73x at n = 4000).
+    // Each chunk scatters into its own n-wide buffer, and the buffers are added in chunk
+    // order, so the sums do not depend on which thread ran which chunk (tasks claiming any
+    // free one of as many buffers as threads gave repeated products that differed in their
+    // last bits, and eigvals_arnoldi results that differed from call to call). The chunk
+    // count depends on n only: 32, the fewest ParallelFor runs in parallel (64 buffers cost
+    // cache: n = 1024 float64 1.6x the time), the buffers at most 256 MB together; below
+    // 4 MB of storage one chunk, as one thread is faster than waking the pool.
+    auto fused_pass = [&](auto g_c, auto s_c) {
+        constexpr bool G = decltype(g_c)::value, S = decltype(s_c)::value;
+        const uint64_t quads = (n + 3) / 4;
+        uint64_t qchunks = 1;
+        if (double(n) * double(n) * sizeof(W) >= double(uint64_t{1} << 22)) {
+            qchunks = std::min<uint64_t>(quads, 32);
+            while (S && qchunks > 1 && double(qchunks) * double(n) * sizeof(W) > double(uint64_t{1} << 28)) qchunks /= 2;
+        }
+        part.assign(S ? qchunks : 0, {});
+        using R = typename real_part_of<W>::type;
+        const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
+        // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
+        // nested ones.)
+        auto cmul = [](auto a, auto b) { return scalar::multiply(a, b); };  // NumPy's plain product
+        auto mconj = [&](auto v) {
+            using V = decltype(v);
+            if constexpr (is_std_complex_v<V>) return V(v.real(), cs * v.imag());
+            else return v;
+        };
+        ParallelFor(0, qchunks, [&](size_t c) {
+            W* dq = nullptr;
+            if constexpr (S) {
+                part[c].assign(n, W(0));
+                dq = part[c].data();
+            }
+            for (uint64_t q = c; q < quads; q += qchunks) {
+                const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
+                // The corner among the group's own columns [i0, i1).
+                for (uint64_t r = i0; r < i1; ++r) {
+                    const uint64_t c0 = first(r);
+                    const W* rr = row(r);
+                    for (uint64_t j = c0; j < i1; ++j) {
+                        const W v = rr[j - c0];
+                        if constexpr (G) acc[r] += cmul(v, x[j]);
+                        if constexpr (S) if (j > r || (scatter_diag && j == r)) dq[j] += cmul(mconj(v), x[r]);
+                    }
+                }
+                if (i1 >= n) continue;  // (only the last group can be short)
+                const uint64_t len = n - i1;
+                const W* pr[4];
+                W xq[4];
+                for (uint64_t q4 = 0; q4 < 4; ++q4) {
+                    const uint64_t r = i0 + q4;
+                    pr[q4] = row(r) + (i1 - first(r));  // its stored columns from i1 on
+                    xq[q4] = x[r];
+                }
+                W a[4] = {W(0), W(0), W(0), W(0)};
+                if constexpr (is_std_complex_v<W>) {
+                    static const auto f4 = pick_fused4_complex<R, G, S>();
+                    const R xr4[4] = {xq[0].real(), xq[1].real(), xq[2].real(), xq[3].real()};
+                    const R xi4[4] = {xq[0].imag(), xq[1].imag(), xq[2].imag(), xq[3].imag()};
+                    R ar[4] = {0, 0, 0, 0}, ai[4] = {0, 0, 0, 0};
+                    f4(reinterpret_cast<const R*>(pr[0]), reinterpret_cast<const R*>(pr[1]), reinterpret_cast<const R*>(pr[2]),
+                       reinterpret_cast<const R*>(pr[3]), reinterpret_cast<const R*>(x.data() + i1),
+                       S ? reinterpret_cast<R*>(dq + i1) : nullptr, len, xr4, xi4, cs, ar, ai);
+                    for (int q4 = 0; q4 < 4; ++q4) a[q4] = W(ar[q4], ai[q4]);
+                } else {
+                    static const auto f4 = pick_fused4_real<W, G, S>();
+                    f4(pr[0], pr[1], pr[2], pr[3], x.data() + i1, S ? dq + i1 : nullptr, len, xq, a);
+                }
+                if constexpr (G) for (uint64_t q4 = 0; q4 < 4; ++q4) acc[i0 + q4] += a[q4];
+            }
+        });
+    };
+    if (gather && scatter) fused_pass(std::true_type{}, std::true_type{});
+    else if (gather) fused_pass(std::true_type{}, std::false_type{});
+    else fused_pass(std::false_type{}, std::true_type{});
+    if (scatter) {  // each y_j adds the chunks' buffers in chunk order
+        const W sg = static_cast<W>(sign);
+        ParallelForRange(0, n, [&](size_t j0, size_t j1) {
+            for (const auto& d : part)
+                for (size_t j = j0; j < j1; ++j) acc[j] += sg * d[j];
+        }, 4096);
+    }
+    const W t_sign = (st == Structure::ANTISYMMETRIC && transposed) ? W(-1) : W(1);  // A^T = -A
+    for (uint64_t i = 0; i < n; ++i) y[i] = finish(t_sign * acc[i]);
+    out->set_scalar(1.0);
+    debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
+                          : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
+                          : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
+    return true;
+}
+}  // namespace
+
+bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+    return packed_t<float>(m, v, result) || packed_t<std::complex<float>>(m, v, result) ||
+           packed_t<double>(m, v, result) || packed_t<std::complex<double>>(m, v, result);
+}
+
+}  // namespace pycauset::cpu_detail

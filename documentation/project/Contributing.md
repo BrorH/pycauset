@@ -112,7 +112,7 @@ C++ tests; the sanitizers run for every change that is not prose only. Without p
 send a pull request from a fork:
 
 1.  Fork the repository and create a branch.
-2.  Make the change with its regression test (`tests/engine/test_regressions.py` for a fix)
+2.  Make the change with its regression test (`tests/engine/test_regress_<subject>.py` for a fix)
     and its documentation in the same commit.
 3.  Run the gates: the three test commands above, `ruff check python tests benchmarks tools`,
     `python tools/check_dead_code.py` (needs `skylos==5.8.0`),

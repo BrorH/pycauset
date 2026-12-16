@@ -32,7 +32,7 @@ namespace pycauset::cpu_detail {
 
     // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
     // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
-    // CpuSolver::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
+    // cpu::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
     // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
     // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
     // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are
@@ -56,6 +56,14 @@ namespace pycauset::cpu_detail {
     // half-way; `eigen` adds the pointer to the top-k solvers, which work out of core
     // (CpuLinalg.cpp).
     void require_ram(const char* op, double bytes, bool eigen);
+
+    // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
+    // contract does not hold (the caller goes on to the next route): a square triangular,
+    // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
+    // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
+    // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
+    bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries
@@ -143,7 +151,7 @@ namespace pycauset::cpu_detail {
         return c;
     }
 
-    // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own).
+    // The element traits of the kernels (one definition: CpuLinalg.cpp and CpuSolver.cpp had their own).
     template <typename T> struct real_of { using type = T; };
     template <typename T> struct real_of<std::complex<T>> { using type = T; };
     template <typename T> using real_of_t = typename real_of<T>::type;

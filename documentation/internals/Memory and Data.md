@@ -171,8 +171,8 @@ There are two on-disk formats.
 
 ### `.pycauset` (snapshot container)
 
-Portable, persistent storage for matrices and causal sets. Managed by
-`python/pycauset/_internal/persistence.py`.
+Portable, persistent storage for matrices and causal sets. The format is
+`python/pycauset/_internal/container.py`; saving and loading, `persistence.py`.
 
 - A fixed header (magic `PYCAUSET`, version, and A/B slot pointers).
 - Two header slots, each with a CRC: the valid one with the highest generation is active. Every

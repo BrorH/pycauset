@@ -767,6 +767,20 @@ class VectorBase:
         complex dtypes (no order that bounds a magnitude) and when an element is nan; ``None`` for
         an empty object.
 """
+class MemoryGovernor:
+
+    @staticmethod
+    def instance() -> MemoryGovernor:
+        ...
+
+    def get_available_system_ram(self) -> int:
+        ...
+
+    def get_safety_margin(self) -> int:
+        ...
+
+    def get_total_system_ram(self) -> int:
+        ...
 class DenseMatrix(MatrixBase):
     """
     Dense matrix of any dtype. Prefer pycauset.matrix / zeros / empty to construct.
@@ -1003,20 +1017,6 @@ class UnitVector(VectorBase):
 
     @property
     def active_index(self) -> int:
-        ...
-class MemoryGovernor:
-
-    @staticmethod
-    def instance() -> MemoryGovernor:
-        ...
-
-    def get_available_system_ram(self) -> int:
-        ...
-
-    def get_safety_margin(self) -> int:
-        ...
-
-    def get_total_system_ram(self) -> int:
         ...
 # --- END GENERATED ---
 

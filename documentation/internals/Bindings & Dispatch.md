@@ -14,12 +14,14 @@ kernel) is [[internals/Compute Architecture]].
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, memory threshold, `sum` and the extremes, the lazy switch, kernel / IO / access traces, the derived-value cache's export and import, `_payload_checksum`, the explicit-read, write-behind and memory-pool switches |
-| `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant, the inverse, `cholesky`, the `eig` family, `compute_k` |
-| `matrix_indexing.hpp` | matrix indexing: subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
+| `bind_core.cpp` | threads, the memory pool and thresholds, `sum` and the extremes, casts, the promotion resolver, the lazy switch, the `MemoryGovernor` class |
+| `bind_persistence.cpp` | save and load's helpers: the derived-value cache's export and import, storage versions, `_payload_checksum`, `_write_payload` |
+| `bind_diagnostics.cpp` | test and measurement switches: the RAM margin and memory pressure, write-behind, explicit reads, IO hints, kernel / IO / access traces |
+| `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant |
+| `matrix_indexing.hpp` / `.cpp` | matrix indexing (the header declares the entry points bind_matrix.cpp and bind_vector.cpp share; the bodies are one unit): subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
 | `bind_vector.cpp` | the vector classes |
-| `bind_math.cpp` | `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
+| `bind_math.cpp` | the linear algebra: `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `cholesky`, the inverse, the `eig` family and the top-k / skew solvers, `compute_k`; `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
 | `bind_causet.cpp` | the Minkowski diamond and the sprinkler |
 | `numpy_import.hpp` | NumPy arrays as operands (one importer for every binding), the dtype warnings and the vector @ matrix helper shared by the matrix and vector classes |
 | `numpy_export_guard.hpp` | the size guard on export to NumPy |

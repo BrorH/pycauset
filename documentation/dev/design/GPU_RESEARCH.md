@@ -793,7 +793,7 @@ What this means for the plan:
 - The block product: `include/pycauset/math/LinearAlgebra.hpp:104-116`; the solver in `src/compute/cpu/CpuBlockKrylov.cpp`.
 - Exact sums: `include/pycauset/math/ExactSum.hpp` (`kOneDigit` for the eigensolvers).
 - The pair test: `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp`; the AVX2 body in `src/causet/Spacetime.cpp`; the whole project (CMakeLists.txt:61, so every float kernel, which means a GPU port needs -fmad=false throughout) is built with `-ffp-contract=off`.
-- `ComputeContext` holds a `CpuSolver` directly (`include/pycauset/compute/ComputeContext.hpp`); there is no device interface.
+- The entry functions call the CPU kernels directly (`pycauset::cpu`, `include/pycauset/compute/cpu/CpuSolver.hpp`); there is no device interface or dispatcher (a GPU return adds one).
 - The parked code and why: `experimental/cuda/README.md`.
 
 ## Sources

@@ -118,9 +118,8 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     }
     auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());
     auto down = std::make_unique<DenseVector<int64_t>>(n, std::string());
-    auto* dev = ComputeContext::instance().get_device();
-    dev->matrix_vector_multiply(*U, v, *up);
-    dev->matrix_vector_multiply(*U->transposed_clone(), v, *down);
+    cpu::matrix_vector_multiply(*U, v, *up);
+    cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = up->data();
     const int64_t* z = down->data();
     const auto* ub = reinterpret_cast<const char*>(U->data());
@@ -188,7 +187,7 @@ static std::unique_ptr<VectorBase> bit_int_halves_matvec(const MatrixBase& m0, c
 
 // Structure rule for matrix-vector products: a bit matrix (dense or causal triangular, not a
 // window, no scale) times a real vector whose result is int8..int64, uint8..uint32, float32 or
-// float64 is summed over the packed bits (CpuSolver's bit kernel), not after converting the
+// float64 is summed over the packed bits (the CPU bit kernel), not after converting the
 // n x n bits to the result dtype. nullptr when the rule does not apply.
 std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBase& v, DataType rd) {
     // Bits times an integer vector whose sums may leave the vector's dtype (three ones times
@@ -232,7 +231,7 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     const MatrixBase& m = *mp;
     if (!cls::plain_bits(m) || !rd_ok || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() == 0) return nullptr;
     auto out = ObjectFactory::create_vector(m.rows(), rd, Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
+    cpu::matrix_vector_multiply(m, v, *out);
     return out;
 }
 }  // namespace
@@ -356,9 +355,8 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     const uint64_t n = m.rows();
     auto up = std::make_unique<DenseVector<int64_t>>(n, std::string());
     auto down = std::make_unique<DenseVector<int64_t>>(n, std::string());
-    auto* dev = ComputeContext::instance().get_device();
-    dev->matrix_vector_multiply(cl->bits(), v, *up);
-    dev->matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
+    cpu::matrix_vector_multiply(cl->bits(), v, *up);
+    cpu::matrix_vector_multiply(*cl->bits().transposed_clone(), v, *down);
     const int64_t k = static_cast<int64_t>(*unit), sg = cl->sign();
     int64_t* y = up->data();
     const int64_t* z = down->data();
@@ -404,7 +402,7 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
             out = std::make_unique<DenseVector<T>>(m.rows(), std::string());
         }
     });
-    if (!out || !ComputeContext::instance().get_device()->dense_gemv(m, v, *out)) return nullptr;
+    if (!out || !cpu::dense_gemv(m, v, *out)) return nullptr;
     return out;
 }
 
@@ -568,7 +566,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     if (bound.lo < -lim || bound.hi > lim) return int_matvec_exact(m, v, r);
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
     auto wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-    ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+    cpu::matrix_vector_multiply(m, v, *wide);
     auto out = as_vector(convert(*as_row_matrix(*wide), target), false);  // exact: integers below 2^53
     debug_trace::set_last("cpu.matvec.int_via_f64");
     return out;
@@ -947,13 +945,13 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         if (real_v && k && std::abs(*k) < 1073741824.0 &&
             promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), vt).result_dtype == DataType::FLOAT64) {
             auto out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
+            cpu::matrix_vector_multiply(m, v, *out);
             return out;
         }
     }
     // Structure rule: a structured matrix (not dense, not identity: that is a scaling) with a
     // float64 / complex128 result is read a block of rows at a time and multiplied by the
-    // vector there (CpuSolver), without writing the n x n matrix out.
+    // vector there (the CPU kernels), without writing the n x n matrix out.
     {
         const Structure st = m.get_structure();
         const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
@@ -975,7 +973,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
             else if (rd == DataType::COMPLEX_FLOAT32) out = std::make_unique<DenseVector<std::complex<float>>>(m.rows(), std::string());
             else out = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
-            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *out);
+            cpu::matrix_vector_multiply(m, v, *out);
             return out;
         }
         // Causal bits or a structured integer matrix (C + I) times a complex64 vector (not dense
@@ -988,7 +986,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             m.get_scalar().imag() == 0.0 && std::isfinite(m.get_scalar().real()) && !view_leaves_range(m) &&
             cls::closure(m) == nullptr) {
             auto wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
-            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+            cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
             debug_trace::set_last("cpu.matvec.bit_complex64");
             return out;
@@ -1021,7 +1019,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             std::unique_ptr<VectorBase> wide;
             if (rd == DataType::FLOAT16) wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else wide = std::make_unique<DenseVector<std::complex<double>>>(m.rows(), std::string());
-            ComputeContext::instance().get_device()->matrix_vector_multiply(m, v, *wide);
+            cpu::matrix_vector_multiply(m, v, *wide);
             auto out = as_vector(convert(*as_row_matrix(*wide), rd), false);
             debug_trace::set_last("cpu.matvec.rows_half");
             return out;
@@ -1039,7 +1037,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
 // float64. Rule: a lazy closure k (C +- C^T) whose single products take the closure's bit kernel
 // (the conditions of that path in matrix_vector_multiply: real k below 2^30 and a float64
 // product, no window, no view rule above it applying) is multiplied in one pass over its bits for
-// all w vectors (CpuSolver::closure_block_multiply), at any size and width, with the sums asked
+// all w vectors (cpu::closure_block_multiply), at any size and width, with the sums asked
 // for: BlockSums::Exact gives each column bit for bit; OneDigit rounds each value to one digit of
 // its column first (the Krylov products: normalized vectors, as fast as double sums; issue #8,
 // PR 15's measurements: eigenvalues unchanged to ~14 digits). Every other matrix, and the closure
@@ -1048,11 +1046,11 @@ static bool closure_product_rule(const MatrixBase& m) {
     return cls::lazy_closure(m) && !m.is_subview() &&
            promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
                DataType::FLOAT64 &&
-           !view_leaves_range(m) && !factor_not_finite(m) && ComputeContext::instance().get_device()->closure_product_ok(m);
+           !view_leaves_range(m) && !factor_not_finite(m) && cpu::closure_product_ok(m);
 }
 // Where the eigensolver takes blocks of several vectors: the closure from 32,768 columns.
 static bool closure_block_rule(const MatrixBase& m) {
-    return closure_product_rule(m) && ComputeContext::instance().get_device()->closure_block_ok(m);
+    return closure_product_rule(m) && cpu::closure_block_ok(m);
 }
 
 static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 1, 4, 8 or 16
@@ -1082,7 +1080,7 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     const uint64_t n = m.rows();
     if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
-    if (closure_product_rule(m) && ComputeContext::instance().get_device()->closure_block_multiply(m, x, w, y, parts)) return;
+    if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {

@@ -2,6 +2,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Gather.hpp"
 
 namespace pycauset {
 
@@ -19,7 +20,7 @@ bool mm_factor_ok(const MatrixBase& m) {
     return s.imag() == 0.0;
 }
 
-// Dense kernel contract (CpuSolver::matmul): DenseMatrix<c>, no window, factor as above.
+// Dense kernel contract (cpu::matmul): DenseMatrix<c>, no window, factor as above.
 bool mm_dense_ready(const MatrixBase& m, DataType c) {
     // (A conjugated complex operand too: the dense kernel passes BLAS's conj op.)
     const bool conj_ok = (c == DataType::COMPLEX_FLOAT64 || c == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
@@ -452,18 +453,99 @@ std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex
 }
 
 namespace {
-// A @ B with a real float result, an operand with structural zeros, and an inf or nan among
-// either operand's values: R1.md §8's rule (a structural zero times anything is 0, a stored
+// A @ B with a float or complex result, an operand with structural zeros, and an inf or nan
+// among either operand's values: R1.md §8's rule (a structural zero times anything is 0, a stored
 // value follows NumPy) for matrix products, as nonfinite_product for matrix-vector ones. The
 // product of the operands with their non-finite entries 0 (every kernel agrees on finite
-// input), then each output a non-finite term reaches is the sum of those terms a(i, k) b(k, j)
-// over the k where neither (i, k) of A nor (k, j) of B is structural (a sum of non-finite terms
-// does not depend on the finite rest). The kernels differ: D @ v keeps the rule, while D @ X and
-// X @ D (dense X), the bit kernels against a dense float operand, triangular and antisymmetric
-// @ dense and the BLAS route of T @ T from n = 128 read structural zeros as stored 0
-// (0 * inf = nan). The cost when it applies: one pass over each float operand
-// (float64 kept with the storage, stored_magnitudes) and, per non-finite entry, one row or
-// column of the other operand. Null: not this case.
+// input), then each output a non-finite term reaches gets those terms a(i, k) b(k, j) added,
+// over the k where neither (i, k) of A nor (k, j) of B is structural (NumPy's product of the
+// two values, complex ones by the plain formula). The finite rest is already in the output: a
+// real non-finite sum absorbs it, and a complex one keeps it in a finite part (inf + 2j). The
+// kernels differ: D @ v keeps the rule, while D @ X and X @ D (dense X), the bit kernels against
+// a dense float operand, triangular and antisymmetric @ dense, the BLAS route of T @ T from
+// n = 128 and every complex route read structural zeros as stored 0 (0 * inf = nan). The cost
+// when it applies: one pass over each float operand (float64 kept with the storage,
+// stored_magnitudes) and, per non-finite entry, one row or column of the other operand.
+// W: double for a real result, std::complex<double> for a complex one. Null: not this case.
+template <typename W>
+std::unique_ptr<MatrixBase> nonfinite_matmul_t(const MatrixBase& a, const MatrixBase& b, const StructuralRule& ra,
+                                               const StructuralRule& rb) {
+    const uint64_t m = a.rows(), n = b.cols();
+    using Entry = NonfiniteEntryT<W>;
+    std::vector<Entry> bad_a, bad_b;
+    if (!nonfinite_entries(a, ra, bad_a) || !nonfinite_entries(b, rb, bad_b)) return nullptr;
+    if (bad_a.empty() && bad_b.empty()) return nullptr;
+
+    // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries
+    // by row k (j, value); the columns of A they meet (k ascending).
+    std::vector<std::vector<std::pair<uint64_t, W>>> a_by_row(m);
+    std::unordered_map<uint64_t, std::vector<W>> b_rows;
+    for (const Entry& e : bad_a) {
+        a_by_row[e.i].push_back({e.j, e.v});
+        if (b_rows.count(e.j)) continue;
+        std::vector<W> row(n);
+        read_rows(b, e.j, e.j + 1, row.data());
+        b_rows.emplace(e.j, std::move(row));
+    }
+    std::map<uint64_t, std::vector<std::pair<uint64_t, W>>> b_by_row;
+    for (const Entry& e : bad_b) b_by_row[e.i].push_back({e.j, e.v});
+    std::vector<uint64_t> b_keys;
+    std::vector<std::vector<W>> a_cols;
+    if (!b_by_row.empty()) {
+        const auto at = a.transpose();
+        for (const auto& kv : b_by_row) {
+            std::vector<W> col(m);
+            read_rows(*at, kv.first, kv.first + 1, col.data());
+            b_keys.push_back(kv.first);
+            a_cols.push_back(std::move(col));
+        }
+    }
+
+    auto zeroed = [](const MatrixBase& x, const std::vector<Entry>& bad) -> std::unique_ptr<MatrixBase> {
+        if (bad.empty()) return nullptr;
+        auto c = convert(x, x.get_data_type(), Keep::Structure);  // its values, factor 1
+        for (const Entry& e : bad) set_value(*c, e.i, e.j, 0.0);
+        return c;
+    };
+    const auto za = zeroed(a, bad_a), zb = zeroed(b, bad_b);
+    auto out = matmul_now(za ? *za : a, zb ? *zb : b);
+    if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
+        out = convert(*out, out->get_data_type(), Keep::Structure);
+
+    // Each output row's non-finite terms: A's entries (i, k) against B's row k; B's entries
+    // (k, j) against a finite a(i, k) (a non-finite one is counted with A's).
+    std::vector<std::vector<std::pair<uint64_t, W>>> patch(m);
+    ParallelFor(0, m, [&](size_t i) {
+        std::vector<W> acc;
+        std::vector<char> hit;
+        auto touch = [&](uint64_t j, W t) {
+            if (acc.empty()) {
+                acc.assign(n, W(0));
+                hit.assign(n, 0);
+            }
+            acc[j] += t;
+            hit[j] = 1;
+        };
+        for (const auto& [k, v] : a_by_row[i]) {
+            const std::vector<W>& row = b_rows.at(k);
+            for (uint64_t j = 0; j < n; ++j)
+                if (!rb.at(k, j)) touch(j, scalar::multiply(v, row[j]));
+        }
+        for (size_t q = 0; q < b_keys.size(); ++q) {
+            const uint64_t k = b_keys[q];
+            const W av = a_cols[q][i];
+            if (ra.at(i, k) || !rules::Rules<W>::isfinite(av)) continue;
+            for (const auto& [j, v] : b_by_row.at(k)) touch(j, scalar::multiply(av, v));
+        }
+        for (uint64_t j = 0; j < hit.size(); ++j)
+            if (hit[j]) patch[i].push_back({j, acc[j]});
+    });
+    for (uint64_t i = 0; i < m; ++i)
+        for (const auto& [j, v] : patch[i]) set_value(*out, i, j, out->get_element_as_complex(i, j) + std::complex<double>(v));
+    debug_trace::set_last("matmul.nonfinite");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBase& b) {
     const StructuralRule ra(a), rb(b);
     if (ra.kind == StructuralRule::None && rb.kind == StructuralRule::None) return nullptr;
@@ -474,9 +556,9 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
         return m.get_structure() == Structure::IDENTITY && m.rows() == m.cols();
     };
     if (square_identity(a) || square_identity(b)) return nullptr;
+    auto holds_nonfinite = [](DataType d) { return is_real_float_dtype(d) || is_complex_dtype(d); };
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    if (is_complex_dtype(da) || is_complex_dtype(db) || (!is_real_float_dtype(da) && !is_real_float_dtype(db)))
-        return nullptr;
+    if (!holds_nonfinite(da) && !holds_nonfinite(db)) return nullptr;
     // (A window of a structured class: its structural positions are not its source's,
     // matrix_vector_multiply's limit too. A window of a dense matrix has none, and the other
     // operand's are still skipped: M[1:2, :] @ T would have nan where T's zeros met M's nan, as
@@ -485,83 +567,11 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
     if ((a.is_subview() && ra.kind != StructuralRule::None) || (b.is_subview() && rb.kind != StructuralRule::None) ||
         pending_product_view(a) || pending_product_view(b))
         return nullptr;
-    const uint64_t m = a.rows(), inner = a.cols(), n = b.cols();
-    if (m == 0 || inner == 0 || n == 0) return nullptr;
-    if (!is_real_float_dtype(promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype)) return nullptr;
-
-    using Entry = NonfiniteEntry;
-    std::vector<Entry> bad_a, bad_b;
-    if (!nonfinite_entries(a, ra, bad_a) || !nonfinite_entries(b, rb, bad_b)) return nullptr;
-    if (bad_a.empty() && bad_b.empty()) return nullptr;
-
-    // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries
-    // by row k (j, value); the columns of A they meet (k ascending).
-    std::vector<std::vector<std::pair<uint64_t, double>>> a_by_row(m);
-    std::unordered_map<uint64_t, std::vector<double>> b_rows;
-    for (const Entry& e : bad_a) {
-        a_by_row[e.i].push_back({e.j, e.v});
-        if (b_rows.count(e.j)) continue;
-        std::vector<double> row(n);
-        read_rows(b, e.j, e.j + 1, row.data());
-        b_rows.emplace(e.j, std::move(row));
-    }
-    std::map<uint64_t, std::vector<std::pair<uint64_t, double>>> b_by_row;
-    for (const Entry& e : bad_b) b_by_row[e.i].push_back({e.j, e.v});
-    std::vector<uint64_t> b_keys;
-    std::vector<std::vector<double>> a_cols;
-    if (!b_by_row.empty()) {
-        const auto at = a.transpose();
-        for (const auto& kv : b_by_row) {
-            std::vector<double> col(m);
-            read_rows(*at, kv.first, kv.first + 1, col.data());
-            b_keys.push_back(kv.first);
-            a_cols.push_back(std::move(col));
-        }
-    }
-
-    auto zeroed = [](const MatrixBase& x, const std::vector<Entry>& bad) -> std::unique_ptr<MatrixBase> {
-        if (bad.empty()) return nullptr;
-        auto c = convert(x, x.get_data_type(), Keep::Structure);  // its values, factor 1
-        for (const Entry& e : bad) c->set_element_as_double(e.i, e.j, 0.0);
-        return c;
-    };
-    const auto za = zeroed(a, bad_a), zb = zeroed(b, bad_b);
-    auto out = matmul_now(za ? *za : a, zb ? *zb : b);
-    if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
-        out = convert(*out, out->get_data_type(), Keep::Structure);
-
-    // Each output row's non-finite sums: A's entries (i, k) against B's row k; B's entries (k, j)
-    // against a finite a(i, k) (a non-finite one is counted with A's).
-    std::vector<std::vector<std::pair<uint64_t, double>>> patch(m);
-    ParallelFor(0, m, [&](size_t i) {
-        std::vector<double> acc;
-        std::vector<char> hit;
-        auto touch = [&](uint64_t j, double t) {
-            if (acc.empty()) {
-                acc.assign(n, 0.0);
-                hit.assign(n, 0);
-            }
-            acc[j] += t;
-            hit[j] = 1;
-        };
-        for (const auto& [k, v] : a_by_row[i]) {
-            const std::vector<double>& row = b_rows.at(k);
-            for (uint64_t j = 0; j < n; ++j)
-                if (!rb.at(k, j)) touch(j, v * row[j]);
-        }
-        for (size_t q = 0; q < b_keys.size(); ++q) {
-            const uint64_t k = b_keys[q];
-            const double av = a_cols[q][i];
-            if (ra.at(i, k) || !std::isfinite(av)) continue;
-            for (const auto& [j, v] : b_by_row.at(k)) touch(j, av * v);
-        }
-        for (uint64_t j = 0; j < hit.size(); ++j)
-            if (hit[j]) patch[i].push_back({j, acc[j]});
-    });
-    for (uint64_t i = 0; i < m; ++i)
-        for (const auto& [j, v] : patch[i]) out->set_element_as_double(i, j, v);
-    debug_trace::set_last("matmul.nonfinite");
-    return out;
+    if (a.rows() == 0 || a.cols() == 0 || b.cols() == 0) return nullptr;
+    const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
+    if (is_complex_dtype(r)) return nonfinite_matmul_t<std::complex<double>>(a, b, ra, rb);
+    if (is_real_float_dtype(r)) return nonfinite_matmul_t<double>(a, b, ra, rb);
+    return nullptr;
 }
 }  // namespace
 
@@ -868,7 +878,7 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
 }
 
 // Matrix product. One normaliser in front of a few kernels with declared contracts
-// (CpuSolver::matmul). The result dtype is the resolver's. Rules:
+// (cpu::matmul). The result dtype is the resolver's. Rules:
 //   R1 identity:   I @ X and X @ I are scalar operations on X.
 //   R2 bit-packed: bit @ bit counts paths (int32; strictly upper x strictly upper stays
 //                  triangular); bit @ dense float64/float32/int32/int16 keeps the bit operand packed.
@@ -937,7 +947,6 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
     if (auto w = bounded_matmul(a, b, r)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();
-    CpuSolver* device = ComputeContext::instance().get_device();
     const uint64_t m = a.rows(), n = b.cols();
 
     // R1 identity.
@@ -991,7 +1000,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
             auto res = mm_make_triangular(path_count_dtype(m), m, false);
-            device->matmul(a, b, *res);
+            cpu::matmul(a, b, *res);
             return res;
         }
         auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
@@ -1003,18 +1012,18 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             const MatrixBase& stored = a.is_transposed() ? b : a;  // the untransposed one
             const auto d = write_out(stored);
             const auto dt = d->transpose();
-            device->matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
+            cpu::matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
             return res;
         }
         std::unique_ptr<MatrixBase> ha = sa == Structure::DENSE ? nullptr : write_out(a);
         std::unique_ptr<MatrixBase> hb = sb == Structure::DENSE ? nullptr : write_out(b);
-        device->matmul(ha ? *ha : a, hb ? *hb : b, *res);
+        cpu::matmul(ha ? *ha : a, hb ? *hb : b, *res);
         return res;
     }
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
-        device->matmul(a, b, *res);
+        cpu::matmul(a, b, *res);
         return res;
     }
 
@@ -1032,7 +1041,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
             auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
-            device->matmul(A, B, *res);
+            cpu::matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
         }
@@ -1191,7 +1200,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const MatrixBase& A = ha ? *ha : a;
     const MatrixBase& B = same ? A : (hb ? *hb : b);
     auto res = mm_dense_result(m, n, a.cols(), c);
-    device->matmul(A, B, *res);
+    cpu::matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }

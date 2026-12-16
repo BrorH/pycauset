@@ -16,9 +16,10 @@ from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from . import ufuncs as _ufuncs
-from .compute import _NO_VALUE, _axis_of, _extreme, _unsupported, dot, materialize, sum  # noqa: A004
+from .arithmetic import dot, materialize
 from .construct import asarray, diagonal
 from .io import save, to_numpy
+from .reductions import _method_all, _method_any, _method_max, _method_mean, _method_min, _method_sum
 
 UnitVector = _native.UnitVector
 IdentityMatrix = _native.IdentityMatrix
@@ -99,70 +100,12 @@ def _reduce(self: Any) -> Any:
     return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
 
 
-def _method_sum(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
-                initial: Any = _NO_VALUE, where: Any = _NO_VALUE) -> Any:
-    """The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum)."""
-    _unsupported("sum", dtype=dtype, out=out, keepdims=keepdims, initial=initial, where=where)
-    return sum(self, axis=axis)
-
-
-def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
-                 where: Any = _NO_VALUE) -> Any:
-    """The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count."""
-    _unsupported("mean", dtype=dtype, out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
-        if n == 0:
-            return float("nan")  # NumPy's mean of nothing (not a ZeroDivisionError)
-        return sum(self) / n
-    axis = _axis_of(self, axis, "mean")
-    half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(self.dtype))
-    if half and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
-        # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean, 60000,
-        # is not); complex_float16 likewise in complex64 (a row of 66 x 1000 is
-        # inf + nan j in complex_float16). The sums of the cast (additions only: a product with ones made 0 * inf
-        # parts nan, and BLAS's last bits followed the thread count), the means rounded once.
-        s = sum(_native._cast(self, half), axis=axis)
-        return _native._cast(s / self.shape[axis], str(self.dtype))
-    try:
-        s = sum(self, axis=axis)
-    except OverflowError:
-        # Integer column sums past 64 bits have no integer dtype; the mean is a float anyway
-        # (NumPy's is float64 too).
-        s = sum(_native._cast(self, "float64"), axis=axis)
-    n = self.shape[axis]
-    if n == 0 and not isinstance(s, (_native.MatrixBase, _native.VectorBase)):
-        return float("nan")  # NumPy's mean of nothing (an empty vector's raised ZeroDivisionError)
-    return s / n
-
-
 def _method_contains(self: Any, x: Any) -> bool:
     """`x in M`: NumPy's `(M == x).any()`, in the comparison's dtype (a vector's elements are not
     compared as Python numbers, so 2.0**53 is not in an int64 [2**53 + 1], and a matrix's rows are
     not tested for truth)."""
     r = self == x
     return r if isinstance(r, bool) else bool(r.any())
-
-
-def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
-                where: Any = _NO_VALUE) -> Any:
-    """Whether any element is non-zero, or each column / row's (NumPy's ndarray.any)."""
-    _unsupported("any", out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        return sum(self != 0) > 0
-    return sum(self != 0, axis=_axis_of(self, axis, "any")) > 0
-
-
-def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
-                where: Any = _NO_VALUE) -> Any:
-    """Whether every element is non-zero, or each column / row's (NumPy's ndarray.all)."""
-    _unsupported("all", out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
-        return sum(self != 0) == n
-    axis = _axis_of(self, axis, "all")
-    nz = sum(self != 0, axis=axis)
-    return nz == self.shape[axis]
 
 
 def _method_astype(self: Any, dtype: Any) -> Any:
@@ -213,19 +156,6 @@ def _method_tolist(self: Any) -> Any:
     return to_numpy(self).tolist()
 
 
-
-def _method_max(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,
-                where: Any = True) -> Any:
-    """The largest element, or along an axis: `pycauset.max(self, axis)` (NumPy's ndarray.max)."""
-    return _extreme(self, 1, "max", axis, out, keepdims, initial, where)
-
-
-def _method_min(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,
-                where: Any = True) -> Any:
-    """The smallest element, or along an axis: `pycauset.min(self, axis)` (NumPy's ndarray.min)."""
-    return _extreme(self, 0, "min", axis, out, keepdims, initial, where)
-
-
 def _value_bounds(self: Any) -> Any:
     """``(lo, hi)``: the exact smallest and largest element. Kept with the
     object until it changes (and saved with it); computed once by a scan otherwise. ``None`` for
@@ -249,7 +179,6 @@ def _wrap_dtype(cls: Any) -> None:
 def _method_diagonal(self: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     """The diagonal as a vector: `pycauset.diagonal(self, offset, axis1, axis2)` (NumPy's ndarray.diagonal)."""
     return diagonal(self, offset, axis1, axis2)
-
 
 
 def _name_read_only_properties() -> None:

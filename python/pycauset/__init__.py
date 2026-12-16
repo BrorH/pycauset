@@ -26,8 +26,7 @@ _os.environ.setdefault("OPENBLAS_THREAD_TIMEOUT", "18")
 from ._internal import context as _context
 from ._internal.api import methods as _methods
 from ._internal.api import settings as _settings
-from ._internal.api.build import build
-from ._internal.api.compute import (  # noqa: A004 (NumPy's names: sum, max, min)
+from ._internal.api.arithmetic import (
     add,
     bitwise_and,
     bitwise_nand,
@@ -36,45 +35,19 @@ from ._internal.api.compute import (  # noqa: A004 (NumPy's names: sum, max, min
     bitwise_or,
     bitwise_xnor,
     bitwise_xor,
-    cholesky,
     compute_k,
-    cond,
     cross,
-    determinant,
     divide,
     dot,
-    eig,
-    eig_skew,
-    eigh,
-    eigvals,
-    eigvals_arnoldi,
-    eigvals_skew,
-    eigvalsh,
-    inv,
     invert,
-    lstsq,
-    lu,
     materialize,
     matmul,
-    matrix_power,
-    matrix_rank,
-    max,
-    min,
     multiply,
-    norm,
     outer,
-    pinv,
-    qr,
-    slogdet,
-    solve,
-    solve_triangular,
     subtract,
-    sum,
-    svd,
-    svdvals,
-    trace,
     vecdot,
 )
+from ._internal.api.build import build
 from ._internal.api.construct import (
     antisymmetric,
     array,
@@ -94,6 +67,15 @@ from ._internal.api.construct import (
     vector,
     zeros,
 )
+from ._internal.api.eigen import (
+    eig,
+    eig_skew,
+    eigh,
+    eigvals,
+    eigvals_arnoldi,
+    eigvals_skew,
+    eigvalsh,
+)
 from ._internal.api.io import (
     convert_file,
     load,
@@ -105,7 +87,31 @@ from ._internal.api.io import (
     set_export_max_bytes,
     to_numpy,
 )
+from ._internal.api.linalg import (
+    cholesky,
+    cond,
+    determinant,
+    inv,
+    lstsq,
+    lu,
+    matrix_power,
+    matrix_rank,
+    pinv,
+    qr,
+    slogdet,
+    solve,
+    solve_triangular,
+    svd,
+    svdvals,
+)
 from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
+from ._internal.api.reductions import (  # noqa: A004 (NumPy's names: sum, max, min)
+    max,
+    min,
+    norm,
+    sum,
+    trace,
+)
 from ._internal.api.settings import (
     clear_io_traces,
     get_bool_print,

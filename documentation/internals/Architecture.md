@@ -18,7 +18,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  ──────────────────────────────────────────────────────────────────────────────────
  C++ engine    structure classes        include/pycauset/{matrix,vector}
  (linked into  operation entries        src/math (dtype and class rules)
-  _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
+  _pycauset)   dispatch and kernels     src/compute/cpu: the kernels (cpu::)
                order layer              src/order: relations (stored bits, points) -> families
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
@@ -116,8 +116,8 @@ switch; the engine itself does not read it.
    operand takes part as an operand of one dtype, DType System §9) and structure
    (`StructureResolver`), normalises the operands (views read in place), and allocates the
    result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`).
-3. **Device:** `ComputeContext` holds the `CpuSolver`, which runs the kernel on the
-   operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
+3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
+   runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount
    for bits, structure-specific loops; the questions about a relation's bits (products with
    vectors, counts, chain ranks, links) are the order layer's families (`src/order`: a
@@ -175,15 +175,16 @@ native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches 
 its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
 engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
-(constructors), `compute.py` (operations), `io.py` (files and NumPy), `plots.py`, and
-`methods.py`, whose `install()` patches the native classes at import: `__array__` through the
+(constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
+`reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
+`io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
 objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning
 categories and `warn`, which attributes a warning to the user's line. `_internal/ops.py` holds the
-linear-algebra glue, `persistence.py` the
-container, `blockmatrix.py` / `thunks.py` the Python-level block matrices
+linear-algebra glue, `persistence.py` save and load, `container.py` the
+`.pycauset` format, `block_persistence.py` block matrices on disk, `blockmatrix.py` / `thunks.py` the Python-level block matrices
 ([[internals/Block Matrices|Block Matrices]]). The causal-set layer (`CausalSet`, the
 Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet` is a bit
 `TriangularMatrix` plus its spacetime and seed (the order layer replaces this; see above).

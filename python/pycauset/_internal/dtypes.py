@@ -128,15 +128,17 @@ def normalize_dtype(dtype: Any, *, np_module: Any | None) -> str | None:
 def infer_sequence_dtype(values: list[Any], *, np_module: Any) -> str:
     """The dtype of a matrix or vector built from Python values (every element, flattened).
 
-    NumPy decides when any element is a NumPy scalar (`np.array(values).dtype`: NumPy is the
-    oracle; `np.complex64(1j)` lost its imaginary part and `np.int64` values were rounded
-    through float64). Plain Python values follow the documented rules: bool,
+    NumPy decides when any element is not a plain Python number (`np.array(values).dtype`:
+    NumPy is the oracle): a NumPy scalar (`np.complex64(1j)` lost its imaginary part and
+    `np.int64` values were rounded through float64), and None or any other object, which NumPy
+    holds in an object array and PyCauset refuses (TypeError; None was read as nan). Plain
+    Python values follow the documented rules: bool,
     then Python ints -> int32, any complex -> complex_float64, else float64. Empty
     input is float64, as in NumPy.
     """
     if not values:
         return "float64"
-    if any(isinstance(v, np_module.generic) for v in values):
+    if any(type(v) not in (bool, int, float, complex) for v in values):
         inferred = normalize_dtype(np_module.array(values).dtype, np_module=np_module)
         if inferred is None:
             raise TypeError("matrix/vector elements must be numbers")

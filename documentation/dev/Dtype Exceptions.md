@@ -35,7 +35,7 @@ Three facts about the checker that matter when reading the tables:
   the types are floats only, or replaced by a rulebook function (`conj`, `isfinite`).
 - It sees only trait names inside the condition. A branch on a named constant is not counted
   (`kComplex` in `BitClosureMatrix.hpp` lines 184, 213, 236, 279; `kDirect` in
-  `MapFamily.hpp`; `kC` in `CpuSolverMatvec.cpp`), nor is a `std::conditional_t` on a trait.
+  `MapFamily.hpp`; `kC` in `CpuMatvecHalf.cpp`), nor is a `std::conditional_t` on a trait.
 - A condition that mixes a rulebook member with a trait is counted for the trait
   (`Reductions.cpp:597`, `ZipFamily.hpp:280`).
 
@@ -61,7 +61,7 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | Location | Condition | What the arms do |
 | --- | --- | --- |
 | `src/bindings/bind_matrix.cpp:100` | `M` is `TriangularMatrix<E>`, `E` not bool | Builds a `SymmetricMatrix<E>` from the triangle; every other class (the bit triangle included) raises `TypeError`. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:545` | `M` is `DenseMatrix<In>` | Half-precision matvec dots a plain dense matrix in place (and takes the F16C column kernel when transposed); other classes copy a tile of rows first. |
+| `src/compute/cpu/CpuMatvecHalf.cpp:203` | `M` is `DenseMatrix<In>` | Half-precision matvec dots a plain dense matrix in place (and takes the F16C column kernel when transposed); other classes copy a tile of rows first. |
 | `src/math/ViewReadKernels.hpp:59` | `Src` is `DenseMatrix<In>`, `In` not bool | A few long dense rows are read straight from storage in parallel spans (no operand-sized copy: 8 MB cost about 3 ms); other classes read tiles through `raw_rows`. |
 | `src/math/ViewReadKernels.hpp:153` | `Src` is `DenseMatrix<In>`, `In` not bool | Diagonal read: a dense matrix is indexed by stride from its base pointer. |
 | `src/math/ViewReadKernels.hpp:162` | `Src` is `TriangularMatrix<In>` (not bool) or `SymmetricMatrix<In>` | Diagonal read from packed rows by offset (trace of a 1024 triangle took 9.6 us through `get()`, NumPy 1.4). |
@@ -83,23 +83,23 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 
 | Location | Condition | What the arms do |
 | --- | --- | --- |
-| `src/compute/cpu/CpuLinalg.cpp:205` | `is_complex_v<T>` | LAPACK `?geev`: the complex routine returns complex eigenvalues directly; the real one returns `wr` / `wi` and packs conjugate eigenvector pairs in adjacent real columns, which are unpacked. |
+| `src/compute/cpu/CpuLinalg.cpp:209` | `is_complex_v<T>` | LAPACK `?geev`: the complex routine returns complex eigenvalues directly; the real one returns `wr` / `wi` and packs conjugate eigenvector pairs in adjacent real columns, which are unpacked. |
 | `src/compute/cpu/CpuMatmul.cpp:388` | `T` is complex64 or complex128 | Dense complex product: a conjugated operand becomes BLAS's `ConjNoTrans` / `ConjTrans` op in `?gemm` and contributes conj(its factor); no operand is written out. |
 | `src/compute/cpu/CpuMatmul.cpp:740` | `T` is float32 or float64 | `triangular_gemm`: real blocks call `?gemm` plainly; complex blocks pass the operands' conjugation as BLAS conj ops. |
 | `src/compute/cpu/CpuMatmul.cpp:837` | `T` is complex64 or complex128 | Complex triangles always take `triangular_gemm` (the row kernel without SIMD ran at 0.6x NumPy) and conjugate factors; real triangles fall back to the row-axpy kernel below n = 128 or above 2 GiB of scratch. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:710` | `is_std_complex_v<W>` | Diagonal matvec: a complex diagonal times a complex x is compiled only for the complex128 result; a real diagonal scales x's parts (the complex product added 0 * inf). |
-| `src/compute/cpu/CpuSolverMatvec.cpp:839` | `is_std_complex_v<W>` | The view applied to (A_raw x): complex results multiply by the factor or its conjugate; real results by the factor's real part. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:881` | `is_std_complex_v<W>` | Packed matvec: only complex element types have Hermitian and skew-Hermitian classes (scatter with conjugation); real types return false for them. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:927` | `is_std_complex_v<V>` | The mirror of a scattered value: a complex value's imaginary part times `cs` (-1 for a Hermitian mirror); a real value unchanged. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:958` | `is_std_complex_v<W>` | Four-row fused gather / scatter: complex takes `fused4_complex` on split real and imaginary parts; real takes `fused4_real`. |
+| `src/compute/cpu/CpuSolverMatvec.cpp:203` | `is_std_complex_v<W>` | Diagonal matvec: a complex diagonal times a complex x is compiled only for the complex128 result; a real diagonal scales x's parts (the complex product added 0 * inf). |
+| `src/compute/cpu/CpuMatvecPacked.cpp:275` | `is_std_complex_v<W>` | The view applied to (A_raw x): complex results multiply by the factor or its conjugate; real results by the factor's real part. |
+| `src/compute/cpu/CpuMatvecPacked.cpp:317` | `is_std_complex_v<W>` | Packed matvec: only complex element types have Hermitian and skew-Hermitian classes (scatter with conjugation); real types return false for them. |
+| `src/compute/cpu/CpuMatvecPacked.cpp:363` | `is_std_complex_v<V>` | The mirror of a scattered value: a complex value's imaginary part times `cs` (-1 for a Hermitian mirror); a real value unchanged. |
+| `src/compute/cpu/CpuMatvecPacked.cpp:394` | `is_std_complex_v<W>` | Four-row fused gather / scatter: complex takes `fused4_complex` on split real and imaginary parts; real takes `fused4_real`. |
 | `src/math/ElementwiseMath.cpp:198` | `Rules<C>::is_complex` | The math functor calls `complex_fn<F>` (branch cuts, NumPy's complex definitions) for complex, `real_fn<F>` for real floats, `int_fn<F>` for integers (a rulebook question, counted for the spelling `is_complex`). |
 
 ## Kernel choice: precision / SIMD lanes (7)
 
 | Location | Condition | What the arms do |
 | --- | --- | --- |
-| `src/compute/cpu/CpuSolverMatvec.cpp:270` | `R` is float | MSVC lane build of `fused4_complex`: float parts take `AvxF` / `Sse2F` lanes (chosen at run time). |
-| `src/compute/cpu/CpuSolverMatvec.cpp:272` | `R` is double | The same kernel on `AvxD` / `Sse2D` lanes; any other type falls to the scalar `fused4_complex`. |
+| `src/compute/cpu/CpuMatvecPacked.cpp:241` | `R` is float | MSVC lane build of `fused4_complex`: float parts take `AvxF` / `Sse2F` lanes (chosen at run time). |
+| `src/compute/cpu/CpuMatvecPacked.cpp:243` | `R` is double | The same kernel on `AvxD` / `Sse2D` lanes; any other type falls to the scalar `fused4_complex`. |
 | `src/math/Reductions.cpp:472` | `T` is float | MSVC lane build of the min / max span: float takes `minmax_lanes::AvxF` / `Sse2F` (MSVC leaves float min / max reductions scalar). |
 | `src/math/Reductions.cpp:474` | `T` is double | The same scan on `AvxD` / `Sse2D` lanes; integers fall to the `omp simd` span. |
 | `src/math/Reductions.cpp:597` | `Rules<T>::is_float` and `Rules<T>::Wide` is `W` | Picks the result vector dtype whose accumulation type is `W` (double or complex128 sums), rounding each sum once into `T`. |

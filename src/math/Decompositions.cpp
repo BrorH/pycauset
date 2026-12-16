@@ -38,7 +38,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <stdexcept>
 #include <bit>
 #include <vector>
@@ -168,7 +168,7 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         DataType dt;
         auto h = lapack_input(a, dt);
         auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE);
-        ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
+        cpu::cholesky(h ? *h : a, *out);
         return out;
     };
     return cached_matrix(a, "cholesky", compute);
@@ -193,7 +193,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique
     auto p = ObjectFactory::create_matrix(m, m, real_dtype(dt), Structure::DENSE, "");
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->lu(h ? *h : a, *p, *l, *u);
+    cpu::lu(h ? *h : a, *p, *l, *u);
     return std::make_tuple(std::move(p), std::move(l), std::move(u));
     });
 }
@@ -233,7 +233,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
     auto q = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->qr(h ? *h : a, *q, *r);
+    cpu::qr(h ? *h : a, *q, *r);
     return std::make_tuple(std::move(q), std::move(r));
     });
 }
@@ -427,7 +427,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     auto u = ObjectFactory::create_matrix(m, !compute_uv ? 0 : full_matrices ? m : k, dtype, Structure::DENSE, "");
     auto s = ObjectFactory::create_vector(k, s_dtype, Structure::VECTOR, "");
     auto vt = ObjectFactory::create_matrix(!compute_uv ? 0 : full_matrices ? n : k, n, dtype, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->svd(a, *u, *s, *vt);
+    cpu::svd(a, *u, *s, *vt);
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
@@ -461,10 +461,10 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
             throw pycauset::linalg_error("Singular matrix");
         }
         const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
-        ComputeContext::instance().get_device()->solve_triangular(A, B, *x, upper);
+        cpu::solve_triangular(A, B, *x, upper);
         return x;
     }
-    ComputeContext::instance().get_device()->solve(A, B, *x);
+    cpu::solve(A, B, *x);
     return x;
 }
 
@@ -485,7 +485,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
     const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
     auto x = ObjectFactory::create_matrix(A.cols(), B.cols(), dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->lstsq(A, B, *x);
+    cpu::lstsq(A, B, *x);
     return x;
 }
 
@@ -544,7 +544,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     // the LAPACK dtype), the upper part packed. Singular when a diagonal entry is zero.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
         auto d = convert(a, dt);
-        ComputeContext::instance().get_device()->triangular_inverse(*d);
+        cpu::triangular_inverse(*d);
         return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
     }
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
@@ -687,7 +687,7 @@ static std::unique_ptr<VectorBase> times_i(const VectorBase& w) {
     return out;
 }
 
-// The k eigenvalues of largest magnitude, through matrix-vector products only (CpuSolver::
+// The k eigenvalues of largest magnitude, through matrix-vector products only (cpu::
 // eigvals_arnoldi). Structure rule there, next to the result order it shares: a triangular,
 // diagonal or identity matrix (no window, every element finite) gives its diagonal entries,
 // exactly, with no iteration. The zero matrix gives zeros (its Krylov start is 0 / 0).
@@ -718,7 +718,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
                                             symmetric ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64,
                                             Structure::VECTOR);
-    ComputeContext::instance().get_device()->eigvals_arnoldi(a, *out, k, m, tol, skew);
+    cpu::eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
 
@@ -756,7 +756,7 @@ static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::com
 }
 
 // The k eigenpairs of largest magnitude through matrix-vector products only: eigh / eigvalsh
-// (`hermitian`) and eig / eigvals with k. The same solvers as eigvals_arnoldi (CpuSolver::
+// (`hermitian`) and eig / eigvals with k. The same solvers as eigvals_arnoldi (cpu::
 // eig_topk): the matrix is never copied, so it can be file-backed or a lazy closure over the
 // causal bits; the memory is the solver's basis (about 2k vectors of length n) and the n x k
 // result. Hermitian: a real matrix that is exactly symmetric, or iD = i B with B real
@@ -808,16 +808,16 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
             (times_i ? "Hermitian (it is i times a real matrix that is not antisymmetric)"
                      : b ? "Hermitian (its values are real, and it is not exactly symmetric)" : "exactly symmetric") +
             "; the top-k solver reads the whole matrix, not one triangle (eig / eigvals with k for a general one)");
-    const auto kind = symmetric ? CpuSolver::TopkKind::Symmetric
-                      : skew    ? CpuSolver::TopkKind::Antisymmetric
-                                : CpuSolver::TopkKind::General;
+    const auto kind = symmetric ? cpu::TopkKind::Symmetric
+                      : skew    ? cpu::TopkKind::Antisymmetric
+                                : cpu::TopkKind::General;
     const DataType vdt = hermitian ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
     const DataType edt = hermitian && !times_i ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
     auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR);
     std::unique_ptr<MatrixBase> v;
     if (vectors)
         v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE);
-    ComputeContext::instance().get_device()->eig_topk(src, *w, v.get(), k, m, tol, kind, factor, op);
+    cpu::eig_topk(src, *w, v.get(), k, m, tol, kind, factor, op);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -839,7 +839,7 @@ std::unique_ptr<VectorBase> eigvals_skew(
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
-    if (kk > 0) ComputeContext::instance().get_device()->eigvals_skew(a, *out, kk);  // 0 x 0: empty
+    if (kk > 0) cpu::eigvals_skew(a, *out, kk);  // 0 x 0: empty
     return out;
 }
 
@@ -865,7 +865,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
     auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);
 
-    if (kk > 0) ComputeContext::instance().get_device()->eig_skew(a, *w, *v, kk);  // 0 x 0: empty
+    if (kk > 0) cpu::eig_skew(a, *w, *v, kk);  // 0 x 0: empty
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1129,7 +1129,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, complex_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, complex_dtype(dt), Structure::DENSE, "");
-    ComputeContext::instance().get_device()->eig(h ? *h : in, *w, *v);
+    cpu::eig(h ? *h : in, *w, *v);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1182,7 +1182,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
     DataType dt;
     auto h = lapack_input(in, dt);
     auto w = ObjectFactory::create_vector(in.rows(), complex_dtype(dt), Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->eigvals(h ? *h : in, *w);
+    cpu::eigvals(h ? *h : in, *w);
     return w;
 }
 
@@ -1227,7 +1227,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, real_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->eigh(h ? *h : in, *w, *v);
+    cpu::eigh(h ? *h : in, *w, *v);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1250,7 +1250,7 @@ static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
     DataType dt;
     auto h = lapack_input(in, dt);
     auto w = ObjectFactory::create_vector(in.rows(), real_dtype(dt), Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->eigvalsh(h ? *h : in, *w);
+    cpu::eigvalsh(h ? *h : in, *w);
     return w;
 }
 
@@ -1344,10 +1344,9 @@ std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBas
         throw std::invalid_argument("compute_k: expects a whole causal matrix (not a window or scaled view)");
     }
     if (a == 0.0) throw pycauset::linalg_error("compute_k: aI + C is singular for a = 0");
-    auto& device = *pycauset::ComputeContext::instance().get_device();
     if (c.is_transposed()) {
         const auto base = c.transpose();
-        return device.compute_k_matrix(static_cast<const pycauset::TriangularMatrix<bool>&>(*base), a, "")->transpose();
+        return pycauset::cpu::compute_k_matrix(static_cast<const pycauset::TriangularMatrix<bool>&>(*base), a, "")->transpose();
     }
-    return device.compute_k_matrix(*C, a, "");
+    return pycauset::cpu::compute_k_matrix(*C, a, "");
 }

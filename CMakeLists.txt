@@ -219,9 +219,10 @@ set(PYCAUSET_SOURCES
     src/vector/VectorBase.cpp
     src/vector/DenseVector.cpp
     src/vector/UnitVector.cpp
-    src/compute/ComputeContext.cpp
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
+    src/compute/cpu/CpuMatvecPacked.cpp
+    src/compute/cpu/CpuMatvecHalf.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
     src/order/Edges.cpp
@@ -257,6 +258,7 @@ set(PYCAUSET_SOURCES
     src/math/ZipCompare.cpp
     src/math/ZipBitwise.cpp
     src/math/Conversions.cpp
+    src/math/StructureChecks.cpp
     src/math/Gather.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
@@ -309,8 +311,11 @@ endif()
 python_add_library(_pycauset MODULE
     src/bindings.cpp
     src/bindings/bind_core.cpp
+    src/bindings/bind_persistence.cpp
+    src/bindings/bind_diagnostics.cpp
     src/bindings/bind_matrix.cpp
     src/bindings/bind_vector.cpp
+    src/bindings/matrix_indexing.cpp
     src/bindings/bind_math.cpp
     src/bindings/bind_causet.cpp
     src/bindings/bind_order.cpp
@@ -362,7 +367,7 @@ install(TARGETS _pycauset DESTINATION pycauset)
 # Windows: scipy-openblas64 is a build requirement only, so a source install (pip install .,
 # the CI test job) had no OpenBLAS DLL at run time ("DLL load failed while importing
 # _pycauset"). It ships in pycauset/libs, a directory the package adds to the DLL search path
-# (_internal/native.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
+# (_internal/context.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
 if(WIN32)
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
 elseif(APPLE)

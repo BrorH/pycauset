@@ -1,5 +1,6 @@
-// LAPACK kernels for eigen decompositions, Cholesky and QR, one template per
-// family for float, double, complex<float>, complex<double>.
+// The dense LAPACK kernels: eigen decompositions, Cholesky, LU, QR, SVD, solve, lstsq, the
+// triangular solve and the blocked triangular inverse, one template per family for float,
+// double, complex<float>, complex<double>.
 //
 // Kernel contract: the input is a plain DenseMatrix<T> (the entry functions in
 // math/LinearAlgebra.cpp normalise every dtype, structure and view with convert in NumPy's
@@ -48,10 +49,12 @@ namespace {
 }();
 
 using cpu_detail::real_of_t;  // the kernels' element traits (CpuKernelsCommon.hpp)
+using cpu_detail::require_blas_dims;
+using cpu_detail::require_ram;
 template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v<T>;
 
 [[noreturn]] void contract(const char* op) {
-    throw std::invalid_argument(std::string("CpuSolver::") + op +
+    throw std::invalid_argument(std::string(op) +
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
@@ -80,14 +83,15 @@ DenseVector<T>& out_vector(VectorBase& v) {
     return d;
 }
 
-// f(type_tag<T>{}) for the input's LAPACK type T. The kernels' contract is a plain dense
-// float32 / float64 / complex64 / complex128 matrix (the conjugation of real storage is plain);
-// anything else is the entry's bug (contract).
+// f(type_tag<T>{}) for the inputs' LAPACK type T. The kernels' contract is plain dense inputs of
+// one dtype, float32 / float64 / complex64 / complex128 (the conjugation of real storage is
+// plain); anything else is the entry's bug (contract). Outputs are checked by cls::expect.
 template <typename F>
-void with_lapack_input(const MatrixBase& in, const char* op, F&& f) {
-    if (in.get_structure() != Structure::DENSE || !is_plain(in) ||
-        !visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(in.get_data_type(), f))
-        contract(op);
+void with_lapack_input(const char* op, std::initializer_list<const MatrixBase*> ins, F&& f) {
+    const DataType dt = (*ins.begin())->get_data_type();
+    for (const MatrixBase* m : ins)
+        if (m->get_structure() != Structure::DENSE || !is_plain(*m) || m->get_data_type() != dt) contract(op);
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, f)) contract(op);
 }
 
 }  // namespace
@@ -373,45 +377,365 @@ void pivots_t(const MatrixBase& in, LuPivots& out) {
 }  // namespace
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
-void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
+void cpu::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input(in, "eigh", [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, &v); });
+    with_lapack_input("eigh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, &v); });
 }
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
-void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w) {
+void cpu::eigvalsh(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input(in, "eigvalsh", [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, nullptr); });
+    with_lapack_input("eigvalsh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
-void CpuSolver::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
+void cpu::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input(in, "eig", [&](auto t) { eig_t<typename decltype(t)::type>(in, w, &v); });
+    with_lapack_input("eig", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, &v); });
 }
 
-void CpuSolver::eigvals(const MatrixBase& in, VectorBase& w) {
+void cpu::eigvals(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input(in, "eigvals", [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
+    with_lapack_input("eigvals", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
-void CpuSolver::cholesky(const MatrixBase& in, MatrixBase& out) {
+void cpu::cholesky(const MatrixBase& in, MatrixBase& out) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input(in, "cholesky", [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
+    with_lapack_input("cholesky", {&in}, [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
 }
 
-LuPivots CpuSolver::lu_pivots(const MatrixBase& in) {
+LuPivots cpu::lu_pivots(const MatrixBase& in) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     LuPivots out;
-    with_lapack_input(in, "lu_pivots", [&](auto t) { pivots_t<typename decltype(t)::type>(in, out); });
+    with_lapack_input("lu_pivots", {&in}, [&](auto t) { pivots_t<typename decltype(t)::type>(in, out); });
     return out;
 }
 
-void CpuSolver::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
-    with_lapack_input(in, "lu", [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
+void cpu::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
+    with_lapack_input("lu", {&in}, [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
 }
 
-void CpuSolver::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
-    with_lapack_input(in, "qr", [&](auto t) { qr_t<typename decltype(t)::type>(in, q, r); });
+void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
+    with_lapack_input("qr", {&in}, [&](auto t) { qr_t<typename decltype(t)::type>(in, q, r); });
+}
+
+namespace {
+
+// SVD of dense row-major storage with LAPACK ?gesdd (divide and conquer, NumPy's routine),
+// without LAPACKE's row-major transposes: a row-major m x n buffer is the
+// column-major n x m matrix A^T. Factoring A^T = U' S V'^H gives A = conj(V') S U'^T, and the
+// column-major outputs read row-major are exactly that: VT' (= V'^H) is U_A and U' is Vh_A.
+// So the column-major call writes A's U into `u` and A's Vh into `vt`, no copies.
+template <typename T>
+lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_t<T>* s, T* u, lapack_int ldu, T* vt) {
+    // Column-major problem: n x m matrix (lda n); its U' (n x .) goes to vt (ld n), its
+    // VT' (. x m) to u (ld = A's U columns).
+    // One LAPACK call: a blocking step of the operation (svd, svdvals, pinv, matrix_rank, norm 2).
+    const double work = double(m) * n * std::min(m, n) * (is_complex_v<T> ? 4.0 : 1.0);
+    return cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
+        return blas::gesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
+    });
+}
+
+template <typename T>
+bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
+    using R = real_of_t<T>;
+    auto* A = &cls::expect<DenseMatrix<T>>(in);
+    auto* u = &cls::expect<DenseMatrix<T>>(U);
+    auto* vt = &cls::expect<DenseMatrix<T>>(VT);
+    auto* s = &cls::expect<DenseVector<R>>(S);
+    debug_trace::set_last("cpu.svd.gesdd");
+    const uint64_t m = in.rows(), n = in.cols();
+    if (m == 0 || n == 0) {
+        // No singular values; the square factors of full_matrices=True are identities, as in
+        // NumPy (job 'N' left them zero).
+        if (U.cols() == m) for (uint64_t i = 0; i < m; ++i) u->data()[i * m + i] = T(1);
+        if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
+        return true;
+    }
+    // gesdd with vectors: about 4 n^2 of workspace and the factors besides the copy.
+    require_ram(U.cols() == 0 ? "svdvals" : "svd",
+                (U.cols() == 0 ? 1.1 : 4.0) * static_cast<double>(m) * static_cast<double>(n) * sizeof(T), false);
+    std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
+    // A non-finite element: refused with NumPy's error. gesdd
+    // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
+    // with an infinity the result depends on the LAPACK build (NumPy 2.5 raises on Windows and
+    // returns nan values on Linux). Some LAPACK versions loop on a NaN.
+    require_finite(a.data(), a.size(), "SVD did not converge");
+    // U's shape says which: (m, m) is NumPy's full_matrices=True (job 'A'), (m, k) reduced
+    // ('S'), (m, 0) singular values only ('N').
+    const char job = U.cols() == 0 ? 'N'
+                   : (U.cols() == m && m != std::min(m, n)) || (VT.rows() == n && n != std::min(m, n)) ? 'A' : 'S';
+    const lapack_int info = gesdd_transposed<T>(job, (lapack_int)m, (lapack_int)n, a.data(), s->data(), u->data(),
+                                                std::max<lapack_int>(1, (lapack_int)U.cols()), vt->data());
+    if (info > 0) throw pycauset::linalg_error("SVD did not converge");
+    if (info < 0) throw std::runtime_error("SVD: illegal argument to gesdd");
+    return true;
+}
+}  // namespace
+
+// Input is dense, plain, float32/float64/complex64/complex128 (LinearAlgebra::svd writes it out).
+void cpu::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
+    with_lapack_input("svd", {&in}, [&](auto tag) { svd_dense<typename decltype(tag)::type>(in, U, S, VT); });
+}
+
+namespace {
+// A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
+// pivoting, NumPy's solve). A is transposed into column-major and factored, A = P L U, as
+// NumPy's (the LU of the row-major buffer, A^T, has other roundings: an exactly singular
+// integer matrix gets no zero pivot and a huge "inverse" where NumPy raises). The
+// row-major B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
+// X^T = B^T P L^-T U^-T: the row interchanges as column swaps of B^T in order, then two
+// right-sided triangular solves with the transposed factors. No copies besides A's and B's.
+template <typename T>
+lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
+    return lu_factor<T>(n, n, a, n, ipiv);  // LuFactor.hpp: ?getrf's result
+}
+
+// One ?trsm, B := B inv(op(F)), on m rows of B (leading dimension ldb) and the k x k triangle at
+// f (leading dimension ldf).
+template <typename T>
+void trsm_call(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int m, int k, const T* f, int ldf, T* b, int ldb) {
+    blas::trsm(CblasColMajor, CblasRight, uplo, trans, diag, m, k, T(1), f, ldf, b, ldb);
+}
+
+// C := C - A op(B) (C m x n, A m x k, op(B) k x n; column-major).
+template <typename T>
+void gemm_subtract(CBLAS_TRANSPOSE tb, int m, int n, int k, const T* a, int lda, const T* b, int ldb, T* c, int ldc) {
+    blas::gemm(CblasColMajor, CblasNoTrans, tb, m, n, k, T(-1), a, lda, b, ldb, T(1), c, ldc);
+}
+
+// B := B * inv(op(F)) for the column-major nrhs x n matrix B and the triangle of F (n x n), with
+// Ctrl-C between blocks (one ?trsm of inv at n = 11,000 ran 11 s past Ctrl-C). A large solve runs
+// as block substitution along the triangle: per block of 512 columns of B, a ?trsm on the
+// diagonal block (all of B's rows) and a ?gemm that takes it out of the columns still to solve.
+// Panels of B's rows (they were: 256 at n = 9,000) starve OpenBLAS, whose right-sided ?trsm
+// divides its work over the rows: 27 GFLOP/s against 200 on all of them, and solve / inv ran
+// 3.2x NumPy at n = 9,000. The ?gemm updates run at the machine's full rate.
+template <typename T>
+void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
+    constexpr bool cplx = !std::is_floating_point_v<T>;
+    const double flops = double(nrhs) * double(n) * double(n) * (cplx ? 4.0 : 1.0);
+    constexpr int nb = 512;
+    if (flops < 2e10 || n <= 2 * nb) {
+        trsm_call<T>(uplo, trans, diag, nrhs, n, f, n, b, nrhs);
+        return;
+    }
+    // op(F) upper: X T = B solves block by block forwards; lower: backwards.
+    const bool upper = (uplo == CblasUpper) == (trans == CblasNoTrans);
+    // The update's columns in chunks of about 10^11 flops (a quarter of a second here).
+    const int chunk = std::max(1024, static_cast<int>(1e11 / (2.0 * nrhs * nb * (cplx ? 4.0 : 1.0))));
+    const int blocks = (n + nb - 1) / nb;
+    for (int s = 0; s < blocks; ++s) {
+        const int j = upper ? s : blocks - 1 - s;
+        const int j0 = j * nb, w = std::min(nb, n - j0);
+        if (s) core::long_run_check_interrupt();
+        T* xj = b + static_cast<size_t>(j0) * nrhs;
+        trsm_call<T>(uplo, trans, diag, nrhs, w, f + static_cast<size_t>(j0) * n + j0, n, xj, nrhs);
+        // The columns still to solve: after the block (upper) or before it (lower).
+        const int k0 = upper ? j0 + w : 0, k1 = upper ? n : j0;
+        for (int c0 = k0; c0 < k1; c0 += chunk) {
+            if (c0 != k0) core::long_run_check_interrupt();
+            const int cw = std::min(chunk, k1 - c0);
+            // T's block (rows j0.., columns c0..): F's at (j0, c0), or the transpose of F's at (c0, j0).
+            const T* tb = trans == CblasNoTrans ? f + static_cast<size_t>(c0) * n + j0 : f + static_cast<size_t>(j0) * n + c0;
+            gemm_subtract<T>(trans, nrhs, cw, w, xj, nrhs, tb, n, b + static_cast<size_t>(c0) * nrhs, nrhs);
+        }
+    }
+}
+
+template <typename T>
+bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
+    debug_trace::set_last("cpu.solve.lu_trsm");
+    const uint64_t n = a.rows(), nrhs = b.cols();
+    // A in column-major (the LU overwrites it with its factors).
+    require_ram("solve", 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs) * sizeof(T), false);
+    std::vector<T> wa(n * n);
+    {
+        const T* ap = A->data();
+        for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t j = 0; j < n; ++j) wa[j * n + i] = ap[i * n + j];
+    }
+    std::vector<lapack_int> ipiv(std::max<uint64_t>(n, 1));
+    T* xp = X->data();
+    std::copy(B->data(), B->data() + n * nrhs, xp);
+    if (n == 0) return true;
+    const lapack_int info = lu_columns<T>((lapack_int)n, wa.data(), ipiv.data());
+    if (info > 0) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(info) + ")");
+    if (nrhs == 0) return true;
+    for (uint64_t j = 0; j < n; ++j) {  // B^T P: the interchanges in order, as columns of B^T (rows of X)
+        const uint64_t p = static_cast<uint64_t>(ipiv[j] - 1);
+        if (p != j) std::swap_ranges(xp + j * nrhs, xp + (j + 1) * nrhs, xp + p * nrhs);
+    }
+    trsm_right<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, wa.data(), xp);
+    trsm_right<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, wa.data(), xp);
+    return true;
+}
+}  // namespace
+
+namespace {
+// min ||A X - B|| with LAPACK ?gelsd (SVD, divide and conquer): NumPy's lstsq, with NumPy's
+// cutoff rcond = eps * max(m, n). gelsd is column-major only in effect (its B must have
+// max(m, n) rows), so A and B are copied column-major (gelsd destroys both anyway) and X is
+// copied back: O(mn) next to the O(mn min(m, n)) solve.
+template <typename T>
+bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+    using R = real_of_t<T>;
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
+    debug_trace::set_last("cpu.lstsq.gelsd");
+    const uint64_t m = a.rows(), n = a.cols(), k = b.cols();
+    T* xp = X->data();
+    std::fill(xp, xp + n * k, T(0));
+    if (m == 0 || n == 0 || k == 0) return true;
+    const uint64_t ldb = std::max(m, n);
+    require_ram("lstsq", 2.0 * (static_cast<double>(m) * n + static_cast<double>(ldb) * k) * sizeof(T), false);
+    std::vector<T> ac(m * n), bc(ldb * k, T(0));
+    const T* ap = A->data();
+    const T* bp = B->data();
+    for (uint64_t i = 0; i < m; ++i)
+        for (uint64_t j = 0; j < n; ++j) ac[j * m + i] = ap[i * n + j];
+    for (uint64_t i = 0; i < m; ++i)
+        for (uint64_t c = 0; c < k; ++c) bc[c * ldb + i] = bp[i * k + c];
+    // A non-finite A: ?lascl rejects it through xerbla (stderr) and NumPy raises; refused first
+    // with NumPy's message. A non-finite b NumPy solves (nan results): passed on (it raised).
+    require_finite(ac.data(), ac.size(), "SVD did not converge in Linear Least Squares");
+    std::vector<R> s(std::min(m, n));
+    const R rcond = std::numeric_limits<R>::epsilon() * static_cast<R>(std::max(m, n));
+    lapack_int rank = 0, info = 0;
+    const auto M = static_cast<lapack_int>(m), N = static_cast<lapack_int>(n), K = static_cast<lapack_int>(k);
+    const auto LDB = static_cast<lapack_int>(ldb);
+    const double lwork = double(M) * N * std::min(M, N) * (is_complex_v<T> ? 4.0 : 1.0);
+    info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
+        return blas::gelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
+    });
+    if (info > 0) throw pycauset::linalg_error("SVD did not converge in Linear Least Squares");
+    if (info < 0) throw std::runtime_error("lstsq: illegal argument to gelsd");
+    for (uint64_t i = 0; i < n; ++i)
+        for (uint64_t c = 0; c < k; ++c) xp[i * k + c] = bc[c * ldb + i];
+    return true;
+}
+}  // namespace
+
+void cpu::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+    with_lapack_input("lstsq", {&a, &b}, [&](auto tag) { lstsq_dense<typename decltype(tag)::type>(a, b, x); });
+}
+
+namespace {
+// A X = B for a triangular A: X^T A^T = B^T on the row-major buffers read column-major, one
+// right-sided ?trsm (O(n^2) per right-hand side, not a full LU). A zero
+// on the diagonal is NumPy's singular-matrix error.
+template <typename T>
+bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
+    auto* A = &cls::expect<DenseMatrix<T>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* X = &cls::expect<DenseMatrix<T>>(x);
+    debug_trace::set_last("cpu.solve.trsm");
+    const uint64_t n = a.rows(), nrhs = b.cols();
+    const T* ap = A->data();
+    for (uint64_t i = 0; i < n; ++i)
+        if (ap[i * n + i] == T(0)) throw pycauset::linalg_error("Singular matrix");
+    T* xp = X->data();
+    std::copy(B->data(), B->data() + n * nrhs, xp);
+    if (n == 0 || nrhs == 0) return true;
+    // The buffer read column-major is A^T: lower for an upper A.
+    trsm_right<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
+    return true;
+}
+}  // namespace
+
+void cpu::solve_triangular(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
+    with_lapack_input("solve_triangular", {&a, &b}, [&](auto tag) { solve_triangular_dense<typename decltype(tag)::type>(a, b, x, upper); });
+}
+
+// x + 0 for every real number of the upper triangle of a row-major n x n matrix of `parts` reals
+// per element (1 real, 2 complex): -0.0 becomes +0.0, every other value (nan too) stays.
+template <typename R>
+static void plus_zero_upper(R* p, uint64_t n, uint64_t parts) {
+    for (uint64_t i = 0; i < n; ++i) {
+        R* row = p + i * n * parts;
+        for (uint64_t k = i * parts; k < n * parts; ++k) row[k] += R(0);
+    }
+}
+
+// ?trtri of the upper triangle of the row-major n x n block at `a` (leading dimension ld).
+template <typename T>
+lapack_int trtri_call(lapack_int n, T* a, lapack_int ld) {
+    return blas::trtri(LAPACK_ROW_MAJOR, 'U', 'N', n, a, ld);
+}
+
+// B := alpha op(T) B (left) or alpha B op(T) (right) for the upper triangle T, row-major ?trmm.
+template <typename T>
+void trmm_call(bool left, lapack_int m, lapack_int n, double alpha, const T* t, lapack_int ldt, T* b, lapack_int ldb) {
+    blas::trmm(CblasRowMajor, left ? CblasLeft : CblasRight, CblasUpper, CblasNoTrans, CblasNonUnit, m, n, T(alpha), t, ldt, b, ldb);
+}
+
+// The upper triangle's inverse in place, by blocks: inv [[A, B], [0, D]] is
+// [[inv A, -inv A B inv D], [0, inv D]]: ?trtri below 1024, the corner's two ?trmm in panels with
+// Ctrl-C between them (one ?trtri of an n = 11,000 matrix ran 12 s past Ctrl-C). The same n^3 / 3
+// work as ?trtri. Returns ?trtri's info: the 1-based index of a zero on the diagonal, or 0.
+template <typename T>
+lapack_int trtri_blocked(lapack_int n, T* a, lapack_int ld) {
+    if (n <= 1024) return trtri_call<T>(n, a, ld);
+    const lapack_int n1 = n / 2, n2 = n - n1;
+    T* A = a;
+    T* B = a + n1;
+    T* D = a + static_cast<size_t>(n1) * ld + n1;
+    lapack_int info = trtri_blocked<T>(n1, A, ld);
+    if (info) return info;
+    core::long_run_check_interrupt();
+    info = trtri_blocked<T>(n2, D, ld);
+    if (info) return info + n1;
+    // Panels of about 2 x 10^10 flops (a tenth of a second here), 256 wide or more.
+    auto panel = [](double per_unit, lapack_int count) {
+        return std::clamp<lapack_int>(static_cast<lapack_int>(2e10 / std::max(per_unit, 1.0)), 256, std::max<lapack_int>(count, 256));
+    };
+    const lapack_int cw = panel(double(n1) * n1, n2);  // B := inv(A) B, B's columns independent
+    for (lapack_int c0 = 0; c0 < n2; c0 += cw) {
+        core::long_run_check_interrupt();
+        trmm_call<T>(true, n1, std::min(cw, n2 - c0), 1.0, A, ld, B + c0, ld);
+    }
+    const lapack_int rh = panel(double(n2) * n2, n1);  // B := -B inv(D), B's rows independent
+    for (lapack_int r0 = 0; r0 < n1; r0 += rh) {
+        core::long_run_check_interrupt();
+        trmm_call<T>(false, std::min(rh, n1 - r0), n2, -1.0, D, ld, B + static_cast<size_t>(r0) * ld, ld);
+    }
+    return 0;
+}
+
+// The upper triangle of a dense, plain n x n matrix replaced by its inverse (?trtri; the part
+// below the diagonal is not read or written). A zero on the diagonal raises (singular).
+void cpu::triangular_inverse(MatrixBase& a) {
+    if (a.rows() != a.cols()) throw std::logic_error("triangular_inverse: a square dense matrix");
+    const uint64_t n = a.rows();
+    require_blas_dims({n}, "inv");
+    if (n == 0) return;
+    debug_trace::set_last("cpu.inverse.trtri");
+    const lapack_int ln = static_cast<lapack_int>(n);
+    with_lapack_input("triangular_inverse", {&a}, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        using R = typename rules::Rules<T>::Real;
+        // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
+        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (is_complex_v<T> ? 4.0 : 1.0)), true);
+        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        const lapack_int info = trtri_blocked<T>(ln, p, ln);
+        if (info > 0) throw pycauset::linalg_error("Singular matrix");
+        if (info < 0) throw std::logic_error("triangular_inverse: LAPACK rejected argument " + std::to_string(-info));
+        // ?trtri negates exact zeros (-0.0 where NumPy's inverse has 0.0), and its threaded blocking
+        // negates other ones than its serial code (inv(I - C) differs between 1 and 2 threads).
+        // Adding +0.0 to each real part makes every zero +0.0 and changes nothing else.
+        plus_zero_upper(reinterpret_cast<R*>(p), n, rules::Rules<T>::parts);
+    });
+}
+
+// Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
+void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+    if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
+    if (a.rows() != b.rows()) throw std::invalid_argument("solve: A and B must have same row count");
+    with_lapack_input("solve", {&a, &b}, [&](auto tag) { solve_dense<typename decltype(tag)::type>(a, b, x); });
 }
 
 }  // namespace pycauset

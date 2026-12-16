@@ -39,28 +39,6 @@ struct type_tag {
     using type = T;
 };
 
-// Canonical dtype names (match python/pycauset/_internal/dtypes.py).
-inline const char* dtype_name(DataType dt) {
-    switch (dt) {
-        case DataType::BIT: return "bool";
-        case DataType::INT8: return "int8";
-        case DataType::INT16: return "int16";
-        case DataType::INT32: return "int32";
-        case DataType::INT64: return "int64";
-        case DataType::UINT8: return "uint8";
-        case DataType::UINT16: return "uint16";
-        case DataType::UINT32: return "uint32";
-        case DataType::UINT64: return "uint64";
-        case DataType::FLOAT16: return "float16";
-        case DataType::FLOAT32: return "float32";
-        case DataType::FLOAT64: return "float64";
-        case DataType::COMPLEX_FLOAT16: return "complex_float16";
-        case DataType::COMPLEX_FLOAT32: return "complex_float32";
-        case DataType::COMPLEX_FLOAT64: return "complex_float64";
-        default: return "unknown";
-    }
-}
-
 inline const char* structure_name(Structure s) {
     switch (s) {
         case Structure::DENSE: return "dense";

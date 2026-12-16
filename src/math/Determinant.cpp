@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -44,7 +44,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     const bool ready = st == Structure::DENSE && a.get_data_type() == dt && is_plain(a);
     std::unique_ptr<MatrixBase> h = ready ? nullptr : convert(a, dt);
-    return ComputeContext::instance().get_device()->lu_pivots(h ? *h : a);
+    return cpu::lu_pivots(h ? *h : a);
 }
 
 static std::complex<double> determinant_compute(const MatrixBase& matrix) {

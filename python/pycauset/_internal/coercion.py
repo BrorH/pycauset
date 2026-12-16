@@ -46,3 +46,17 @@ def safe_rows_cols(obj: Any) -> tuple[int, int] | None:
     if isinstance(shape, tuple) and len(shape) == 2:
         return int(shape[0]), int(shape[1])
     return None
+
+
+def byte_count(limit: Any, what: str) -> int:
+    """A non-negative integer number of bytes; anything else raises before a setting changes
+    (a float is not truncated, a string and a bool are refused)."""
+    try:
+        n = as_count(limit, what)  # 4e9 is 4,000,000,000 bytes
+    except TypeError:
+        raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}") from None
+    if n < 0:
+        raise ValueError(f"{what}: must be >= 0, got {n}")
+    if n >= 2**64:
+        raise ValueError(f"{what}: must be below 2**64, got {n}")
+    return n

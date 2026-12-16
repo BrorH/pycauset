@@ -157,8 +157,9 @@ DenseMatrix([[ 1., inf],
 ```
 
 In NumPy `np.diag([1.0, 2.0]) * np.inf` has `nan` off the diagonal, and the product has `nan`
-at the bottom right (`2 * 4 + 0 * inf`). A zero that is stored, such as a `False` in a causal
-matrix, follows NumPy.
+at the bottom right (`2 * 4 + 0 * inf`). The same holds for complex products: a structural
+zero is `0 + 0j` against `inf + 0j`, where NumPy's `(0 + 0j) * (inf + 0j)` is `nan + nanj`. A
+zero that is stored, such as a `False` in a causal matrix, follows NumPy.
 
 ## Linear algebra
 

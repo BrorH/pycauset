@@ -38,7 +38,7 @@ Where things live and how a call flows through them.
 | `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`, the RAM `BufferPool`, `IOAccelerator`, `WriteBehind`, the explicit reads of `RangeReader`, the `TempBudget` bound), `ObjectFactory`, `StructureResolver`, `PromotionResolver` and dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils`, Ctrl-C and progress (`LongRun`), process-wide switches (`ProcessState.cpp`) |
 | `matrix/`, `vector/` | the structure classes: dense, triangular (bit-packed for `bool`), symmetric / antisymmetric, Hermitian / skew-Hermitian, diagonal, identity; dense and unit vectors |
 | `math/` | entry functions of the operations (`LinearAlgebra.hpp`'s operations by family: `LinearAlgebra.cpp` the matrix products and deferred products, `MatVec` the matrix-vector, outer and block products, `VectorProducts` dot, cross and the norms, `Elementwise` the element-wise entry, their shared helpers in `LinearAlgebraShared.hpp`; `Decompositions`: solve, inverse, the factorizations; `Determinant`: determinant and log-determinant, `Reductions`, `Bitwise`, `Compare`, `ScalarOps`, `VectorOps`, `Conversions`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain; `Gather`: the gathers and scatters of indexing, `A[idx]`, `A[mask]` and their assignments); `Normaliser` (operands brought to the form a kernel reads), `ValueBounds` (result dtypes from the operands' value ranges), `DerivedCache`; the value reader `Values.hpp`, the map family `MapFamily.hpp` and the zip family `ZipFamily.hpp` (`ZipArithmetic.cpp`: `+ - * /`), the reduce family `ReduceFamily.hpp` ([[internals/Architecture]]); the per-dtype units `Values*.cpp` ([[internals/Build System]]); `ViewRead` (typed reads of rows and diagonals), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
-| `compute/` | `ComputeContext`; `cpu/` holds the kernels ([[internals/Compute Architecture]]) |
+| `compute/` | `cpu/` holds the kernels, free functions in `pycauset::cpu` ([[internals/Compute Architecture]]) |
 | `causet/` | the sprinkler and the native Minkowski diamond |
 
 ## How a call flows: `C = A @ B`
@@ -52,7 +52,7 @@ Where things live and how a call flows through them.
    the operands ([[internals/Architecture]], "Evaluation").
 3. Otherwise it normalises views (they are read in place, not copied) and allocates the
    result through `ObjectFactory` (RAM or file-backed by the memory threshold).
-4. `ComputeContext` hands the call to the `CpuSolver`, which runs the kernel on the operands'
+4. It calls the kernel (`pycauset::cpu`, src/compute/cpu), which runs on the operands'
    storage (RAM or mapped file).
 5. The result returns as the Python object of its structure class.
 

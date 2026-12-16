@@ -58,11 +58,11 @@ class SymmetricMatrix : public SkewHermitianMatrixBase {
         if ((kind == Structure::ANTISYMMETRIC || kind == Structure::SKEW_HERMITIAN) &&
             (std::is_unsigned_v<T> || std::is_same_v<T, bool>)) {
             throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") +
-                                        MatrixTraits<T>::name + ")");
+                                        pycauset::dtype_name(MatrixTraits<T>::data_type) + ")");
         }
         if ((kind == Structure::HERMITIAN || kind == Structure::SKEW_HERMITIAN) && !kComplex) {
             throw std::invalid_argument(std::string("Hermitian matrices need a complex dtype (got ") +
-                                        MatrixTraits<T>::name + "); for real dtypes use SymmetricMatrix / "
+                                        pycauset::dtype_name(MatrixTraits<T>::data_type) + "); for real dtypes use SymmetricMatrix / "
                                         "AntiSymmetricMatrix");
         }
         return kind;
@@ -82,7 +82,7 @@ public:
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;  // the packed upper triangle includes the diagonal
         uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
-        initialize_storage(size_in_bytes, backing_file, prefix(kind) + MatrixTraits<T>::name, 8, kind,
+        initialize_storage(size_in_bytes, backing_file, prefix(kind) + pycauset::dtype_name(MatrixTraits<T>::data_type), 8, kind,
                            MatrixTraits<T>::data_type, n, n);
     }
 

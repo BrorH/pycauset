@@ -58,7 +58,7 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
   diagonal or identity matrix is its diagonal.
 - **Top-k: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, and `eigvals_arnoldi(a, k, m, tol)`:**
-  one engine path, `CpuSolver::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
+  one engine path, `cpu::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
   and with them the unit eigenvectors, from products with vectors only, so `a` may be
   file-backed: the number of passes over it is the cost (one read of the file each). The Pauli-Jordan
   iD = i B (a closure, or a complex matrix whose values are all imaginary) is solved as B, the
@@ -102,13 +102,13 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 `inv` is NumPy's algorithm: `solve(A, I)` by LU with partial pivoting (the recursive LU of `LuFactor.hpp`, `?getrf`'s result, and two
 triangular solves, column-major on the row-major buffers; a large triangular solve is block
 substitution along the triangle, a `?trsm` on each 512-wide diagonal block and `?gemm` updates
-with Ctrl-C between them, `trsm_right` in CpuSolver.cpp: panels of right-hand sides starved
+with Ctrl-C between them, `trsm_right` in CpuLinalg.cpp: panels of right-hand sides starved
 OpenBLAS's right-sided `?trsm`, 3.2x NumPy at n = 9,000; see
 [[internals/Compute Architecture|Compute Architecture]]). An
 upper triangular matrix's inverse is upper triangular (the class is kept), a diagonal's is
 elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is
 inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
-(`triangular_inverse` in CpuSolver.cpp). `solve` with a triangular or diagonal `A` is one
+(`triangular_inverse` in CpuLinalg.cpp). `solve` with a triangular or diagonal `A` is one
 triangular solve, no LU. `solve_triangular` checks that `A` is triangular, diagonal or identity
 by class and then runs `solve`.
 
@@ -192,7 +192,7 @@ The term in the brackets, $X = C(\alpha_{eff}I + C)^{-1}$, is exactly the form s
 $C$ commutes with $\alpha I + C$, so $X = C(\alpha I + C)^{-1} = I - \alpha(\alpha I + C)^{-1}$:
 the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k` writes
 $\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
-times its strict upper triangle in a `TriangularMatrix` (`CpuSolver::compute_k_matrix`; n = 2000
+times its strict upper triangle in a `TriangularMatrix` (`cpu::compute_k_matrix`; n = 2000
 in ~35 ms). The `?trtri` is one unblocked call (n <= 16,384, the 2 GiB scratch bound), which runs
 to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB, it solves
 $X(\alpha I + C) = C$ column by column instead: back

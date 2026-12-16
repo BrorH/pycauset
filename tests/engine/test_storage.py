@@ -97,13 +97,12 @@ class _Closable:
 
 def test_runtime_cleanup_sweeps_tmp_files_only(tmp_path):
     """A private Runtime (the global one would sweep the test run's own files)."""
-    from pycauset import _storage
-    from pycauset._internal.runtime import Runtime
+    from pycauset._internal.storage import Runtime
 
-    rt = Runtime(cleanup_storage=_storage.cleanup_storage)
+    rt = Runtime()
     rt.set_storage_root(tmp_path)
     (tmp_path / "keep.pycauset").write_bytes(b"x")
-    tmp = tmp_path / "dense_float_999999999_0.pycauset-tmp"  # a dead process's file
+    tmp = tmp_path / "dense_float64_999999999_0.pycauset-tmp"  # a dead process's file
     tmp.write_bytes(b"x")
     rt.cleanup_all_roots()
     assert not tmp.exists() and (tmp_path / "keep.pycauset").exists()
@@ -146,10 +145,10 @@ def test_export_size_estimate_for_objects_without_a_native_exporter():
 
 
 def test_storage_sweep_helpers(tmp_path):
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     _storage.cleanup_storage(tmp_path / "missing")  # a missing root is a no-op
-    ours = tmp_path / "dense_float_999999999_3.pycauset-tmp"
+    ours = tmp_path / "dense_float64_999999999_3.pycauset-tmp"
     ours.write_bytes(b"x")
     _storage.cleanup_storage(tmp_path)
     assert not ours.exists()
@@ -161,14 +160,14 @@ def test_3_8_C1_the_sweep_leaves_other_files_alone(tmp_path):
     import subprocess
     import sys
 
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     (tmp_path / "sub").mkdir()
     keep = [tmp_path / "notes.tmp", tmp_path / "obj_1234_5.tmp", tmp_path / "a.raw_tmp",
-            tmp_path / "sub" / "dense_float_999999999_0.pycauset-tmp", tmp_path / "x_1_2.pycauset-tmp.bak"]
+            tmp_path / "sub" / "dense_float64_999999999_0.pycauset-tmp", tmp_path / "x_1_2.pycauset-tmp.bak"]
     for p in keep:
         p.write_bytes(b"x")
-    stale = tmp_path / "dense_float_999999999_0.pycauset-tmp"
+    stale = tmp_path / "dense_float64_999999999_0.pycauset-tmp"
     stale.write_bytes(b"x")
     old = pc._storage_root()
     import warnings as w
@@ -225,7 +224,7 @@ def test_F121_two_processes_one_directory(backing_dir):
     """Two processes used to name their first file dense_float_0.tmp alike: the second
     truncated the first's data. And one process's sweep deleted the other's live files (on
     Windows too, until it checked the pid there: the engine's files share delete)."""
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     a, path_a = _child(backing_dir, 7.0)
     b, path_b = _child(backing_dir, 3.0)
@@ -233,7 +232,7 @@ def test_F121_two_processes_one_directory(backing_dir):
         assert path_a != path_b
         # Our sweep spares their live files (on POSIX their names are gone once mapped, VERIFY
         # 247: the sweep cannot reach them; their data must still read back below).
-        live = Path(backing_dir) / f"dense_float_{a.pid}_99.pycauset-tmp"  # a file named by a live process
+        live = Path(backing_dir) / f"dense_float64_{a.pid}_99.pycauset-tmp"  # a file named by a live process
         live.write_bytes(b"x")
         _storage.cleanup_storage(backing_dir)
         assert live.exists()
@@ -246,7 +245,7 @@ def test_F121_two_processes_one_directory(backing_dir):
             if p.poll() is None:
                 p.kill()
     # A dead process's leftovers are swept.
-    stale = backing_dir / "dense_float_999999999_0.pycauset-tmp"
+    stale = backing_dir / "dense_float64_999999999_0.pycauset-tmp"
     stale.write_bytes(b"x")
     _storage.cleanup_storage(backing_dir)
     assert not stale.exists()

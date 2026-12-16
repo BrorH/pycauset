@@ -9,7 +9,8 @@ a NumPy array).
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 import numpy as np
@@ -19,7 +20,6 @@ from . import export_guard
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype
 from .dtypes import normalize_dtype as _normalize_dtype
 from .formatting import MatrixMixin
-from .native_threshold import temporary_native_memory_threshold
 
 _native: Any | None = None
 
@@ -51,13 +51,25 @@ def check_storage(storage: Any) -> None:
         )
 
 
+@contextmanager
+def _thread_threshold(limit_bytes: int) -> Iterator[None]:
+    """Objects created on this thread inside the block are placed by `limit_bytes` (0: in a
+    file). Other threads and the global threshold are not affected: the override is the
+    engine's per-thread one."""
+    previous = _native._set_thread_memory_threshold(int(limit_bytes))
+    try:
+        yield
+    finally:
+        _native._set_thread_memory_threshold(int(previous))
+
+
 def _placement(storage: Any, max_in_ram_bytes: int | None, nbytes: int | None) -> Any:
     """Where a new object goes: `storage="disk"` forces a file; `max_in_ram_bytes` sends an
     object larger than it to a file. Otherwise the global threshold decides."""
     if storage == "disk":
-        return temporary_native_memory_threshold(_native, 0)
+        return _thread_threshold(0)
     if max_in_ram_bytes is not None and nbytes is not None and nbytes > max_in_ram_bytes:
-        return temporary_native_memory_threshold(_native, int(max_in_ram_bytes))
+        return _thread_threshold(int(max_in_ram_bytes))
     return _GLOBAL_THRESHOLD
 
 

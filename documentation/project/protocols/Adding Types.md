@@ -63,7 +63,7 @@ classes elsewhere.**
    (a dropped `has_diagonal` read shifted values twice: F-064, F-076).
 5. Python: a `py::class_` for the structure's base (`bind_matrix.cpp`), its case in
    `structure_class_of` (`bindings_common.hpp`), the export in `pycauset/__init__.py`.
-6. Persistence: the payload layout name in `persistence.py` (`_PAYLOAD_LAYOUT`).
+6. Persistence: the payload layout name in `container.py` (`_PAYLOAD_LAYOUT`).
 7. Atlas: the structure in `STRUCTURES`, its NumPy reference in `reference()` and its
    construction in `build()` (`tests/atlas/atlas.py`); the timing harness's `_build_fast`.
 8. Structure rules in operations (e.g. Hermitian + Hermitian stays Hermitian) are optional,

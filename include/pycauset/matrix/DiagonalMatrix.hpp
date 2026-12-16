@@ -22,7 +22,7 @@ public:
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
         uint64_t size_in_bytes = n * sizeof(T);
         initialize_storage(size_in_bytes, backing_file, 
-                         std::string("diagonal_") + MatrixTraits<T>::name, 
+                         std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
                          pycauset::Structure::DIAGONAL, 
                          MatrixTraits<T>::data_type,

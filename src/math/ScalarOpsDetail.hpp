@@ -74,4 +74,9 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
 // stores are read. A dense result is stored in its logical orientation.
 std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out);
 
+// Whether m, an antisymmetric matrix of a signed integer dtype, stores that dtype's most negative
+// value, which has no negative (-(-128) is not an int8): the class cannot hold it (convert,
+// pack_as; StructureChecks.cpp). False for every other class and dtype.
+bool antisymmetric_stores_lowest(const MatrixBase& m);
+
 }  // namespace pycauset::detail

@@ -63,7 +63,7 @@ namespace pycauset {
     // counter alone), and across fork (the child has its own pid). The startup / exit sweep
     // deletes only names of this form (a suffix no other program uses: it deleted every *.tmp
     // file) and reads the pid to leave live processes' files alone
-    // (python/pycauset/_storage.py, TEMP_SUFFIX).
+    // (python/pycauset/_internal/storage.py, TEMP_SUFFIX).
     std::string make_unique_storage_file(const std::string& prefix) {
         const uint64_t id = g_storage_counter.fetch_add(1);
 #ifdef _WIN32

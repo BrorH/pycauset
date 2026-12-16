@@ -4,15 +4,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..._storage import cleanup_storage
+from .. import coercion as _coercion
 from .. import context as _context
-from .. import runtime as _runtime_mod
+from .. import storage as _storage
 from ..context import IO_OBS, native
 from ..debug import debug
 from ..warnings import PyCausetStorageWarning
 from ..warnings import warn as _warn
 
-_runtime = _runtime_mod.Runtime(cleanup_storage=cleanup_storage)
+_runtime = _storage.Runtime()
 
 _DEFAULT_MEMORY_THRESHOLD = native.get_memory_threshold()
 _DEFAULT_MEMORY_RESERVE = native._get_ram_safety_margin()
@@ -121,22 +121,6 @@ def get_memory_threshold() -> int:
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     return int(native.get_memory_threshold())
-
-
-def byte_count(limit: Any, what: str) -> int:
-    """A non-negative integer number of bytes; anything else raises before a setting changes
-    (a float is not truncated, a string and a bool are refused)."""
-    from ..coercion import as_count
-
-    try:
-        n = as_count(limit, what)  # 4e9 is 4,000,000,000 bytes
-    except TypeError:
-        raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}") from None
-    if n < 0:
-        raise ValueError(f"{what}: must be >= 0, got {n}")
-    if n >= 2**64:
-        raise ValueError(f"{what}: must be below 2**64, got {n}")
-    return n
 
 
 def set_num_threads(n: int) -> None:
@@ -267,7 +251,7 @@ def set_memory_pool(limit: int | None) -> int:
     set_memory_threshold : the size from which objects live in files
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_POOL if limit is None else byte_count(limit, "set_memory_pool")
+    target = _DEFAULT_MEMORY_POOL if limit is None else _coercion.byte_count(limit, "set_memory_pool")
     before = int(native._set_memory_pool(target))
     debug(f"set_memory_pool -> {target} bytes")
     return before
@@ -489,7 +473,7 @@ def set_memory_reserve(limit: int | None) -> int:
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_RESERVE if limit is None else byte_count(limit, "set_memory_reserve")
+    target = _DEFAULT_MEMORY_RESERVE if limit is None else _coercion.byte_count(limit, "set_memory_reserve")
     native._set_ram_safety_margin(target)
     debug(f"set_memory_reserve -> {target} bytes")
     return int(native._get_ram_safety_margin())
@@ -558,7 +542,7 @@ def set_memory_threshold(limit: int | None) -> int:
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_THRESHOLD if limit is None else byte_count(limit, "set_memory_threshold")
+    target = _DEFAULT_MEMORY_THRESHOLD if limit is None else _coercion.byte_count(limit, "set_memory_threshold")
     native.set_memory_threshold(target)
     debug(f"set_memory_threshold -> {target} bytes")
     return int(native.get_memory_threshold())

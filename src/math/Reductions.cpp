@@ -336,7 +336,7 @@ PYCAUSET_SCALAR_INLINE void minmax_body(const T* __restrict p, uint64_t n, T& ol
     if constexpr (rules::Rules<T>::is_real) {
         // A sum of v - v is nan iff an element is nan or infinite: it vectorizes, a per-element
         // nan test did not (float64 max ran at 0.5x NumPy). Only then is the span searched for a nan.
-        // The reductions are reordered (omp simd, as CpuSolver's dot): exact for min / max, and
+        // The reductions are reordered (omp simd, as the CPU dot): exact for min / max, and
         // `bad` only says whether a nan or an infinity was seen.
         T bad = 0;
 #pragma omp simd reduction(min : lo) reduction(max : hi) reduction(+ : bad)

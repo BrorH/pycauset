@@ -11,7 +11,7 @@ import os
 import threading
 
 import pycauset as pc
-from pycauset._internal import persistence as P
+from pycauset._internal import container
 
 import numpy as np
 import psutil
@@ -38,7 +38,7 @@ def test_save_writes_the_payload_to_disk(tmp_path):
     m = pc.ones((100, 100), dtype="float64")
     m[0, 0], m[99, 99] = 123.456, 789.012
     pc.save(m, str(path))
-    active, _, _ = P._read_active_slot_and_typed_metadata(path)
+    active, _, _ = container._read_active_slot_and_typed_metadata(path)
     with open(path, "rb") as f:
         f.seek(active["payload_offset"])
         raw = np.frombuffer(f.read(100 * 100 * 8), dtype=np.float64).reshape(100, 100)

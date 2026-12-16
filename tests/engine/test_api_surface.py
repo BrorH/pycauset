@@ -357,11 +357,11 @@ def test_type_stub_signatures_match_the_functions():
 
 
 def test_the_dtype_tables_agree():
-    """One definition of the dtype names (dtypes.py); persistence's element sizes cover the same set."""
-    from pycauset._internal import dtypes, persistence
+    """One definition of the dtype names (dtypes.py); the container's element sizes cover the same set."""
+    from pycauset._internal import container, dtypes
 
     names = set(dtypes.NUMPY_EXPORT)
-    assert set(persistence._ELEMENT_BITS) == names
+    assert set(container._ELEMENT_BITS) == names
     assert set(dtypes.ALL_DTYPES) == names
     assert set(dtypes.FLOAT_DTYPES) | set(dtypes.INTEGER_DTYPES) == names
     assert not set(dtypes.FLOAT_DTYPES) & set(dtypes.INTEGER_DTYPES)

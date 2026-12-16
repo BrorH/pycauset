@@ -186,17 +186,12 @@ PYBIND11_MODULE(_pycauset, m) {
     py::class_<pycauset::MatrixBase, std::shared_ptr<pycauset::MatrixBase>>(m, "MatrixBase");
     py::class_<pycauset::VectorBase, std::shared_ptr<pycauset::VectorBase>>(m, "VectorBase");
 
-    bind_core_classes(m);
+    bind_core(m);
+    bind_persistence(m);
+    bind_diagnostics(m);
     bind_matrix_classes(m);
     bind_vector_classes(m);
     bind_math_ops(m);
     bind_causet_classes(m);
     bind_order(m);
-
-    // --- Memory Governor ---
-    py::class_<pycauset::core::MemoryGovernor>(m, "MemoryGovernor")
-        .def_static("instance", &pycauset::core::MemoryGovernor::instance, py::return_value_policy::reference)
-        .def("get_total_system_ram", &pycauset::core::MemoryGovernor::get_total_system_ram)
-        .def("get_available_system_ram", &pycauset::core::MemoryGovernor::get_available_system_ram)
-        .def("get_safety_margin", &pycauset::core::MemoryGovernor::get_safety_margin);
 }

@@ -39,18 +39,18 @@ def _container_layout(path):
     """The bytes the save wrote, checked against the container format: preamble, slot A
     (generation 1) and B (0) agreeing, zeros to the payload, the payload, zeros to the 16-byte
     aligned metadata block, nothing after it."""
-    from pycauset._internal import persistence as P
+    from pycauset._internal import container
 
     raw = path.read_bytes()
     assert raw[:8] == b"PYCAUSET"
-    a = P._unpack_slot(raw[P._SLOT_A_OFFSET:P._SLOT_A_OFFSET + P._SLOT_SIZE])
-    b = P._unpack_slot(raw[P._SLOT_B_OFFSET:P._SLOT_B_OFFSET + P._SLOT_SIZE])
+    a = container._unpack_slot(raw[container._SLOT_A_OFFSET:container._SLOT_A_OFFSET + container._SLOT_SIZE])
+    b = container._unpack_slot(raw[container._SLOT_B_OFFSET:container._SLOT_B_OFFSET + container._SLOT_SIZE])
     assert a["crc_ok"] and b["crc_ok"] and (a["generation"], b["generation"]) == (1, 0)
     for k in ("payload_offset", "payload_length", "metadata_offset", "metadata_length"):
         assert a[k] == b[k]
-    assert a["payload_offset"] == P._HEADER_BYTES
-    gap = P._HEADER_BYTES - P._SLOT_B_OFFSET - P._SLOT_SIZE
-    assert raw[P._SLOT_B_OFFSET + P._SLOT_SIZE:P._HEADER_BYTES] == bytes(gap)
+    assert a["payload_offset"] == container._HEADER_BYTES
+    gap = container._HEADER_BYTES - container._SLOT_B_OFFSET - container._SLOT_SIZE
+    assert raw[container._SLOT_B_OFFSET + container._SLOT_SIZE:container._HEADER_BYTES] == bytes(gap)
     assert a["metadata_offset"] % 16 == 0 and a["metadata_offset"] + a["metadata_length"] == len(raw)
     return raw, a
 
@@ -84,9 +84,9 @@ def test_save_derived_sections_and_gaps(tmp_path):
     p = tmp_path / "d.pycauset"
     pc.save(m, p)
     raw, slot = _container_layout(p)
-    from pycauset._internal import persistence as P
+    from pycauset._internal import container
 
-    meta = P._read_active_slot_and_typed_metadata(p)[2]
+    meta = container._read_active_slot_and_typed_metadata(p)[2]
     end = slot["payload_offset"] + slot["payload_length"]
     for entry in meta.get("derived_objects", []):
         for part in entry["parts"]:

@@ -71,7 +71,7 @@ Windows rules (the first Windows run: `git show cdc4319:review/WINDOWS_RUN.md`):
 no identifiers `small`, `near`, `far` (Windows SDK macros); no process-wide state in inline
 header functions (define it in a .cpp); `target("avx2")` loops are compiled out under MSVC (a loop it
 leaves scalar and that matters is written over SSE2 / AVX lanes, chosen at run time, without
-fused multiply-add: `minmax_lanes` in Reductions.cpp, `fused_lanes` in CpuSolverMatvec.cpp). A lambda
+fused multiply-add: `minmax_lanes` in Reductions.cpp, `fused_lanes` in CpuMatvecPacked.cpp). A lambda
 nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
 or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
 session 11; an internal compiler error, C1001, in the VS 18 compilers). Take `auto` parameters, or
