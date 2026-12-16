@@ -20,7 +20,7 @@ Nothing in `_internal/` should be treated as a public API.
 | Module | Owns |
 |---|---|
 | `api/` | the public functions, by area (`settings`, `construct`, `compute`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
-| `context.py` | loading the extension once and the shared objects (`OpsDeps`, the IO observer) |
+| `context.py` | loading the extension once and the shared objects (the IO observer, `io_observer`) |
 | `debug.py` | `pc.debug_mode` lines (read at each call) |
 | `native.py` | importing the extension (Windows DLL paths); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `fs.py` | replacing a file that is memory-mapped (Windows: a rename with POSIX semantics) |

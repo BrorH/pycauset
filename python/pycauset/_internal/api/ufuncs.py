@@ -12,7 +12,7 @@ import operator
 from typing import Any
 
 from .. import ops as _ops
-from ..context import OPS_DEPS as _OPS_DEPS
+from ..context import native as _ctx_native
 
 # name -> (what it computes, whether f(0) = 0: the class of a triangle or a diagonal is kept)
 FUNCTIONS: dict[str, tuple[str, bool]] = {
@@ -79,7 +79,7 @@ _UNARY_OPERATORS = {"negative": operator.neg, "positive": operator.pos, "invert"
 
 def apply(name: str, x: Any) -> Any:
     """f(x) for the function `name` of FUNCTIONS, x a matrix, vector or array-like."""
-    return _OPS_DEPS.native._unary_math(_ops._import_operand(x, deps=_OPS_DEPS), name)
+    return _ctx_native._unary_math(_ops._import_operand(x), name)
 
 
 def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
@@ -87,7 +87,7 @@ def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, **kwargs: Any)
     if method != "__call__" or kwargs:
         return NotImplemented
     name = ALIASES.get(ufunc.__name__, ufunc.__name__)
-    native = (_OPS_DEPS.native.MatrixBase, _OPS_DEPS.native.VectorBase)
+    native = (_ctx_native.MatrixBase, _ctx_native.VectorBase)
     if len(inputs) == 1:
         if name in FUNCTIONS:
             return apply(name, inputs[0])
