@@ -722,3 +722,18 @@ def test_a_real_structured_matrix_times_a_complex_vector_keeps_its_structural_ze
             D = pc.diag(pc.vector(np.array([1, 2, 3]).astype(dt if dt != "float16" else np.float16)))
             for g in (np.asarray(D @ x), np.asarray(x @ D)):
                 assert g[0] == 1 + 1j and g[2] == (6 if dt != "bool" else 2), (dt, g)
+
+
+def test_an_antisymmetric_matrix_times_inf_casts_to_complex32_with_its_class():
+    # (A * inf).astype("complex_float16") raised "Diagonal of an antisymmetric matrix must be zero"
+    # (the structural diagonal read as 0 * inf); the other casts worked.
+    A = pc.antisymmetric(np.array([[0, 2.0, 1], [-2, 0, 3], [-1, -3, 0]]))
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        B = A * np.inf
+        for dt in ("complex_float16", "complex64", "float16"):
+            r = B.astype(dt)
+            assert isinstance(r, pc.AntiSymmetricMatrix), dt
+            got = np.asarray(r).astype(complex)
+            want = np.asarray(B).astype(complex)
+            assert np.array_equal(got, want), dt
