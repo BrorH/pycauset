@@ -61,6 +61,12 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
       *Releases → Draft a new release*, pick the tag, and click **Publish release**.
 5. Watch the "Publish to PyPI." run in the Actions tab, then check
    `pip install --upgrade pycauset` in a fresh virtual environment.
+6. The documentation site deploys from the same Release: "publish-docs"
+   (`.github/workflows/docs.yml`) builds the docs at the tag and pushes them to GitHub Pages, so
+   the site always matches the newest release on PyPI. Pushes to `main` or `r2` never deploy.
+   To redeploy (a failed run, or a site-only fix after tagging a patch release), click
+   **Run workflow** on "publish-docs" with the newest tag; an older tag is refused, so the site
+   never rolls back.
 
 Versions come from the latest git tag (`vX.Y.Z`) through `setuptools_scm` in
 scikit-build-core, so there is no version number to edit in the source; untagged commits build
