@@ -21,6 +21,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   a representation or a faster route. Any causal-set code follows it; the work is GitHub issues
   labelled `order layer`.
 - `documentation/project/protocols/Pre-alpha Policy.md`.
+- The R2 board: one issue per group of R2.md §0 (#74-#83). A PR's description names its group
+  with `Part of #N` (e.g. `Part of #74` for the layers); that moves the card to In progress
+  (`.github/workflows/board-status.yml`), and closing the issue moves it to Done.
 
 ## Rules that are easy to break
 - One definition of view semantics: `include/pycauset/math/ViewValue.hpp`. Never re-derive it.

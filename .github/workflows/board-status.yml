@@ -7,7 +7,7 @@ name: board status
 
 on:
   pull_request:
-    types: [opened, reopened, edited, ready_for_review]
+    types: [opened, reopened, edited, synchronize, ready_for_review]
 
 permissions:
   contents: read
