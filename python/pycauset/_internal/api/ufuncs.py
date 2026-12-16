@@ -97,6 +97,8 @@ def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, **kwargs: Any)
     if len(inputs) == 2 and name in _OPERATORS:
         op, reflected = _OPERATORS[name]
         a, b = inputs
+        if name == "power":  # the ufunc's pow / cpow for every exponent (no sqrt loop for 0.5, as `**` has)
+            return a._power(b, False) if isinstance(a, native) else b._power(a, True)
         # The PyCauset operand's own method: the left one's operator, or the right one's
         # reflection (an ndarray on the left would call this ufunc again).
         if isinstance(a, native):

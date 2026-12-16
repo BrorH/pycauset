@@ -219,6 +219,9 @@ These matter only when the last digit, the sign of a zero or an `inf` does.
 * **Single-precision products past the float32 range** can give `-inf` where NumPy gives `nan`.
   [`pc.norm`](../docs/functions/pycauset.norm.md) of single-precision input sums in double, so
   `norm([3e19, 4e19])` is 5e19 where NumPy gives `inf`.
+* **A Hermitian matrix's diagonal stays real** through element-wise math as through a real
+  factor: with `H[0, 0] = inf`, `pc.expm1(H)[0, 0]` is `inf + 0j` where NumPy's complex `expm1`
+  gives `inf + nan j`.
 * **[`pc.qr`](../docs/functions/pycauset.qr.md) of a complex matrix** can give a row of R (and
   the matching column of Q) of the opposite sign to NumPy's; `Q.dot(R)` is the same.
 * **Casting `nan`, `inf` or an out-of-range float to an integer dtype** is platform dependent

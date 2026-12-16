@@ -438,7 +438,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 
 
 // v ** s and s ** v (element-wise, NumPy's power): the matrix route on the vector's 1 x n row.
-inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bool reflected) {
+inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bool reflected, bool operator_form = true) {
     pycauset::core::OperationName name("power");
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
@@ -448,7 +448,7 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bo
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
     auto out = maybe_without_gil(a.size(), {&a}, [&] {
-        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected), a.is_transposed());
+        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form), a.is_transposed());
     });
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
@@ -715,6 +715,8 @@ void bind_vector_classes(py::module_& m) {
              "v ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
         .def("__rpow__", [](const VectorBase& a, const py::object& b) { return vector_pow(a, b, true); }, py::arg("other"), py::is_operator(),
              "s ** v: s to the power of every element (np.power).")
+        .def("_power", [](const VectorBase& a, const py::object& b, bool reflected) { return vector_pow(a, b, reflected, false); },
+             py::arg("other"), py::arg("reflected"), "The ufunc np.power(v, s) / np.power(s, v): `**` without its sqrt loop for 0.5.")
         .def("__rtruediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def("__neg__", [](const VectorBase& a) { return std::shared_ptr<VectorBase>(pycauset::negate(a).release()); })
         .def(

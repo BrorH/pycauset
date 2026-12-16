@@ -387,7 +387,8 @@ template <typename P>
 inline std::complex<P> pow_value(std::complex<P> x, std::complex<P> e) { return npy_cpow(x, e); }
 
 
-// x ** e, and the exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt.
+// x ** e, and the exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt (the
+// ufunc np.power takes pow / cpow for 0.5 too; x * x equals them for 2).
 struct FloatPow {
     std::complex<double> e;
     template <typename C>
@@ -506,7 +507,8 @@ std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, b
 }
 
 // A float or complex result, in its compute dtype (float16 in float32, as NumPy).
-std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType result) {
+std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType result,
+                                        bool operator_form) {
     const DataType c = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
     const bool cplx = is_complex_dtype(result);
     const std::complex<double> v0 = s.as_complex();
@@ -526,7 +528,7 @@ std::unique_ptr<MatrixBase> float_power(const MatrixBase& a, const ScalarArg& s,
     }
     if (reflected) return map::unary(a, alg, c, result, FloatRPow{v}, "map.power");
     if (v == std::complex<double>(2.0, 0.0)) return map::unary(a, alg, c, result, FloatSquare{}, "map.power");
-    if (v == std::complex<double>(0.5, 0.0)) return map::unary(a, alg, c, result, FloatSqrt{}, "map.power");
+    if (operator_form && v == std::complex<double>(0.5, 0.0)) return map::unary(a, alg, c, result, FloatSqrt{}, "map.power");
     return map::unary(a, alg, c, result, FloatPow{v}, "map.power");
 }
 
@@ -541,13 +543,13 @@ std::optional<MathFn> math_fn_by_name(std::string_view name) {
 
 const char* math_fn_name(MathFn f) { return info(f).name; }
 
-std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected) {
+std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected, bool operator_form) {
     const DataType d = a.get_data_type();
     if (s.beyond_64_bits && (d == DataType::BIT || is_int_dtype(d)))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
     const DataType result = promotion::resolve_power(d, s);
     if (result == DataType::BIT || is_int_dtype(result)) return int_power(a, s, reflected, result);
-    return float_power(a, s, reflected, result);
+    return float_power(a, s, reflected, result, operator_form);
 }
 
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
