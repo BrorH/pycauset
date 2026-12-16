@@ -69,4 +69,9 @@ PYCAUSET_SCALAR_INLINE R apply(ScalarOpKind op, R x, R s) {
 std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
                                       bool keep_structure = true, bool view_only = false);
 
+// a's values in dtype out (the map of the identity: exact where out holds them) as a new matrix of
+// class st (a triangle with its diagonal or without), whatever a's class: only the elements st
+// stores are read. A dense result is stored in its logical orientation.
+std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out);
+
 }  // namespace pycauset::detail
