@@ -36,10 +36,9 @@ struct is_complex<std::complex<R>> : std::true_type {};
 
 // The pivot measure of i?amax.
 template <typename T>
-static inline auto magnitude(const T& v) {
-    if constexpr (is_complex<T>::value) return std::abs(v.real()) + std::abs(v.imag());
-    else return std::abs(v);
-}
+static inline T magnitude(T v) { return std::abs(v); }
+template <typename R>
+static inline R magnitude(const std::complex<R>& v) { return std::abs(v.real()) + std::abs(v.imag()); }
 
 // x * y: the rulebook's plain product (std::complex's operator may call a library routine per element).
 template <typename T>

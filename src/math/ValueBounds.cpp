@@ -135,21 +135,22 @@ DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound) {
 }
 
 namespace {
-template <typename U, typename V>
-std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {
-    using T = std::decay_t<decltype(v->one())>;
-    const std::complex<double> f = v->get_scalar();
-    const int64_t k = static_cast<int64_t>(f.real());
-    auto cell = [&](T x) { return static_cast<U>(scalar::wrap_scale<T>(x, k)); };  // the logical value (fits T)
-    if constexpr (std::is_same_v<V, BitClosure<T>>) {
-        return std::make_unique<BitClosure<U>>(v->bits(), v->sign(), cell(v->one()), cell(v->zero()));
-    } else {
-        std::optional<U> d;
-        if (v->diag()) d = cell(*v->diag());
-        auto out = std::make_unique<BitScaledMatrix<U>>(v->bits(), cell(v->one()), cell(v->zero()), d);
-        out->set_transposed(v->is_transposed());
-        return out;
-    }
+// A bit view's value read as U (the logical value: fits T).
+template <typename U, typename T>
+U widened_cell(const MatrixBase& v, T x) {
+    return static_cast<U>(scalar::wrap_scale<T>(x, static_cast<int64_t>(v.get_scalar().real())));
+}
+template <typename U, typename T>
+std::unique_ptr<MatrixBase> widened_bit_view(const BitClosure<T>& v) {
+    return std::make_unique<BitClosure<U>>(v.bits(), v.sign(), widened_cell<U>(v, v.one()), widened_cell<U>(v, v.zero()));
+}
+template <typename U, typename T>
+std::unique_ptr<MatrixBase> widened_bit_view(const BitScaledMatrix<T>& v) {
+    std::optional<U> d;
+    if (v.diag()) d = widened_cell<U>(v, *v.diag());
+    auto out = std::make_unique<BitScaledMatrix<U>>(v.bits(), widened_cell<U>(v, v.one()), widened_cell<U>(v, v.zero()), d);
+    out->set_transposed(v.is_transposed());
+    return out;
 }
 
 template <typename U>
@@ -158,7 +159,7 @@ std::unique_ptr<MatrixBase> widen_bit_view_to(const MatrixBase& m) {
     auto go = [&](const auto& v) {
         using T = std::decay_t<decltype(v.one())>;
         if constexpr (sizeof(T) < sizeof(U)) {
-            if (!v.is_materialized()) r = widened_bit_view<U>(&v);
+            if (!v.is_materialized()) r = widened_bit_view<U>(v);
         }
     };
     if (!cls::with_view<BitClosure>(m, go)) cls::with_view<BitScaledMatrix>(m, go);

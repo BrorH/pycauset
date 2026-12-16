@@ -650,8 +650,10 @@ std::unique_ptr<VectorBase> nonfinite_product(const MatrixBase& m, const VectorB
         extra[r] += e.v * x[k];
         hit[r] = 1;
     }
-    add_nonfinite_terms<double>(*out, extra, hit) || add_nonfinite_terms<float>(*out, extra, hit) ||
-        add_nonfinite_terms<float16_t>(*out, extra, hit);
+    visit_dtype(out->get_data_type(), [&](auto tag) {  // (plain storage of a real float dtype, above)
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::Rules<T>::is_real) add_nonfinite_terms(cls::expect<DenseVector<T>>(*out), extra, hit);
+    });
     if (want == DataType::FLOAT16 && out->get_data_type() != want) {
         const bool t = out->is_transposed();
         out = as_vector(convert(*as_row_matrix(*out), want), t);

@@ -78,18 +78,22 @@ template <typename C> Span<C> values(const MatrixBase& m, Tile t, core::PoolScra
   is `f(k) * C` as an O(1) view when `f(0) = 0` (`sqrt(2 * C)` costs nothing), and a Dense
   fill otherwise. This is one rule, not a kernel per function.
 
-### 3.3 Operation declarations and the one entry (`src/math/Operations.cpp`, new)
-```cpp
-struct UnaryOp  { const char* name; DtypeRule dtype; Algebra algebra; KernelSet kernels; };
-struct BinaryOp { const char* name; DtypeRule dtype; PatternTable patterns; Rules rules; KernelSet kernels; };
-std::unique_ptr<MatrixBase> run(const UnaryOp&, const MatrixBase&, const Options&);
-std::unique_ptr<MatrixBase> run(const BinaryOp&, const MatrixBase&, const MatrixBase&, const Options&);
-```
-`run` does, once for every operation: result dtype (promotion::resolve, then value bounds:
-ValueBounds.hpp as today); result pattern (3.2); O(1) rules (identity operands, two-valued
-operands, the factor views `A * s`); memory check for the result (spill / refuse as every
-temporary); then the family kernel over tiles in parallel (`ParallelFor`, `run_watched` for
-Ctrl-C and progress, `OperationName`).
+### 3.3 Operation declarations and the entry (as built)
+The `Operations.cpp` table of `UnaryOp` / `BinaryOp` structs first proposed here was not built:
+a declaration is the operation's functor and its algebra, and its entry function runs the shared
+steps. What an operation declares:
+- a functor in its family (MapFamily.hpp, ZipFamily.hpp, ReduceFamily.hpp: `accepts<C>` for the
+  compute types it has a loop for, `operator()` on one value);
+- its structure algebra: `pattern::Algebra` for a map (Pattern.hpp: the value at zero, parity,
+  conjugation, branch cuts), a `BinaryAlgebra` for a zip (core/StructureResolver.hpp: which
+  result class each pair of operand classes gives);
+- its dtype rule: a `promotion::resolve*` call (widened by value bounds for integers).
+
+The entry function then runs, once for every operation of its family, the shared steps: result
+dtype, result class from the algebra, the O(1) rules (identity operands, two-valued operands, the
+factor views), memory for the result, then the family loop over tiles in parallel
+(`ParallelFor`, Ctrl-C and progress, `OperationName`). For the zip operations these steps are one
+file, ZipEntry.hpp. Adding Operations.md is the procedure.
 
 ### 3.4 Family kernels
 One templated loop per family, the operation a functor template argument of the innermost
@@ -254,7 +258,8 @@ reader, the declarations and the map family before any existing operation moves.
    + - * /, comparisons and & | ^ take their class from a declared `BinaryAlgebra`,
    StructureResolver.hpp, and share one set of entry steps, ZipEntry.hpp); split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,
    mathA-2; done: Elementwise.cpp, VectorProducts.cpp, MatVec.cpp, LinearAlgebra.cpp for the
-   matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations.
+   matrix products, LinearAlgebraShared.hpp); rewrite Adding Operations.md around declarations (done: it describes the functor, the algebra, the
+   entry and the family, the design as built; §3.3 amended to match).
 7. Then the §1b family (`//`, `%`, `<<`, `>>`, `clip`, `round`, `cumsum`, `argmax`, `pc.where`
    with out-of-core index results), each a declaration on a family that exists.
 

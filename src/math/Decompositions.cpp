@@ -107,6 +107,35 @@ static R lapy3(R x, R y) {
     const R a = x / w, b = y / w;
     return w * std::sqrt(a * a + b * b);
 }
+
+// A row of b divided by a real pivot (NumPy's values exactly), or by a complex one as the complex
+// triangular solve does: times the pivot's reciprocal, formed by the ratio method (NumPy's values
+// exactly; a complex division differed in the last bit in 2 of 3 cases).
+template <typename E>
+static void divide_by_pivot(E* row, uint64_t k, std::complex<double> d) {
+    const E di = static_cast<E>(d.real());
+    for (uint64_t j = 0; j < k; ++j) row[j] = row[j] / di;
+}
+template <typename V>
+static void divide_by_pivot(std::complex<V>* row, uint64_t k, std::complex<double> d) {
+    const std::complex<V> di(d);
+    const V ar = di.real(), ai = di.imag();
+    V ir, ii;
+    if (std::abs(ai) <= std::abs(ar)) {
+        const V ratio = ai / ar, den = V(1) / (ar * (V(1) + ratio * ratio));
+        ir = den;
+        ii = -ratio * den;
+    } else {
+        const V ratio = ar / ai, den = V(1) / (ai * (V(1) + ratio * ratio));
+        ir = ratio * den;
+        ii = -den;
+    }
+    for (uint64_t j = 0; j < k; ++j) {
+        const V br = row[j].real(), bi = row[j].imag();
+        row[j] = std::complex<V>(br * ir - bi * ii, br * ii + bi * ir);
+    }
+}
+
 static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const MatrixBase& b, bool least_squares);
 static std::unique_ptr<MatrixBase> diagonal_matrix_of(DataType dt, const std::vector<std::complex<double>>& d);
 static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z);
@@ -308,31 +337,7 @@ static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const M
                 std::fill(row, row + k, E(0));
                 continue;
             }
-            if constexpr (std::is_floating_point_v<E>) {
-                const E di = static_cast<E>(r.d[i].real());
-                for (uint64_t j = 0; j < k; ++j) row[j] = row[j] / di;  // NumPy's values exactly
-            } else {
-                // The complex triangular solve multiplies by the pivot's reciprocal, formed by
-                // the ratio method (NumPy's values exactly; a complex division differed in the
-                // last bit in 2 of 3 cases).
-                using V = typename E::value_type;
-                const E di(r.d[i]);
-                const V ar = di.real(), ai = di.imag();
-                V ir, ii;
-                if (std::abs(ai) <= std::abs(ar)) {
-                    const V ratio = ai / ar, den = V(1) / (ar * (V(1) + ratio * ratio));
-                    ir = den;
-                    ii = -ratio * den;
-                } else {
-                    const V ratio = ar / ai, den = V(1) / (ai * (V(1) + ratio * ratio));
-                    ir = ratio * den;
-                    ii = -den;
-                }
-                for (uint64_t j = 0; j < k; ++j) {
-                    const V br = row[j].real(), bi = row[j].imag();
-                    row[j] = E(br * ir - bi * ii, br * ii + bi * ir);
-                }
-            }
+            divide_by_pivot(row, k, r.d[i]);
         }
     };
     if (!with_blas_data(*x, run)) return nullptr;
