@@ -23,7 +23,9 @@ namespace py = pybind11;
 #define PYCAUSET_BINDINGS_HIDDEN
 #endif
 
-void bind_core_classes(py::module_& m);
+void bind_core(py::module_& m);
+void bind_persistence(py::module_& m);
+void bind_diagnostics(py::module_& m);
 void bind_matrix_classes(py::module_& m);
 void bind_vector_classes(py::module_& m);
 void bind_math_ops(py::module_& m);

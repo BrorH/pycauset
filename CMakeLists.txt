@@ -312,6 +312,8 @@ endif()
 python_add_library(_pycauset MODULE
     src/bindings.cpp
     src/bindings/bind_core.cpp
+    src/bindings/bind_persistence.cpp
+    src/bindings/bind_diagnostics.cpp
     src/bindings/bind_matrix.cpp
     src/bindings/bind_vector.cpp
     src/bindings/bind_math.cpp

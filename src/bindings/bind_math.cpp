@@ -154,4 +154,135 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(
             pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, *col); }), /*transposed=*/false).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b for a vector b");
+
+    // Eigen decompositions, the top-k and skew solvers, inv and compute_k.
+    using pycauset::MatrixBase;
+    using pycauset::VectorBase;
+    m.def(
+        "cholesky",
+        [](std::shared_ptr<MatrixBase> a) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::cholesky(*a); });
+            return std::shared_ptr<MatrixBase>(out.release());
+        },
+        py::arg("a").none(false));
+
+    m.def(
+        "eig",
+        [](std::shared_ptr<MatrixBase> a) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eig(*a); });
+            return std::make_pair(
+                std::shared_ptr<VectorBase>(out.first.release()),
+                std::shared_ptr<MatrixBase>(out.second.release())
+            );
+        },
+        py::arg("a").none(false));
+
+    m.def(
+        "eigvals",
+        [](std::shared_ptr<MatrixBase> a) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals(*a); });
+            return std::shared_ptr<VectorBase>(out.release());
+        },
+        py::arg("a").none(false));
+
+    m.def(
+        "eigh",
+        [](std::shared_ptr<MatrixBase> a) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eigh(*a); });
+            return std::make_pair(
+                std::shared_ptr<VectorBase>(out.first.release()),
+                std::shared_ptr<MatrixBase>(out.second.release())
+            );
+        },
+        py::arg("a").none(false));
+
+    m.def(
+        "eigvalsh",
+        [](std::shared_ptr<MatrixBase> a) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eigvalsh(*a); });
+            return std::shared_ptr<VectorBase>(out.release());
+        },
+        py::arg("a").none(false));
+
+    // Internal (tests, benchmarks): the eigensolver's block product a @ x for an n x w float64
+    // array x (math/MatVec.cpp): exact=True, each column bit for bit a @ x[:, c]; False,
+    // a lazy closure's values rounded to one digit first (the Krylov products).
+    m.def(
+        "_matrix_block_multiply",
+        [](std::shared_ptr<MatrixBase> a, py::array_t<double, py::array::c_style | py::array::forcecast> x, bool exact) {
+            if (x.ndim() != 2 || static_cast<uint64_t>(x.shape(0)) != a->rows())
+                throw std::invalid_argument("_matrix_block_multiply: x must be n x w");
+            const uint64_t n = a->rows(), w = static_cast<uint64_t>(x.shape(1));
+            py::array_t<double> y(std::vector<py::ssize_t>{static_cast<py::ssize_t>(n), static_cast<py::ssize_t>(w)});
+            const double* xp = x.data();
+            double* yp = y.mutable_data();
+            const auto sums = exact ? pycauset::BlockSums::Exact : pycauset::BlockSums::OneDigit;
+            without_gil({a.get()}, [&] { pycauset::matrix_block_multiply(*a, xp, w, yp, sums); return 0; });
+            return y;
+        },
+        py::arg("a").none(false), py::arg("x"), py::arg("exact") = false);
+    // Internal (A/B measurements): the eigensolver's block width where a one-pass block product
+    // applies; 0 restores the default. Returns the previous setting.
+    m.def("_set_eigen_block_width", [](uint64_t w) { return pycauset::set_block_width(w); }, py::arg("w"));
+    // Tests only: the eigensolver's fresh residual check multiplies by A + offset I (it must then
+    // raise). Returns the previous setting.
+    m.def("_set_eigen_check_offset", [](double offset) { return pycauset::set_eigen_check_offset(offset); },
+          py::arg("offset"));
+
+    m.def(
+        "eigvals_arnoldi",
+        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_arnoldi(*a, k, m, tol); });
+            return std::shared_ptr<VectorBase>(out.release());
+        },
+        py::arg("a").none(false),
+        py::arg("k"),
+        py::arg("m"),
+        py::arg("tol") = 1e-6);
+
+    // eigh / eigvalsh / eig / eigvals with k (the Python layer): (values, vectors or None).
+    m.def(
+        "_eig_topk",
+        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol, bool vectors, bool hermitian) {
+            auto wv = without_gil({a.get()}, [&] { return pycauset::eig_topk(*a, k, m, tol, vectors, hermitian); });
+            py::object v = py::none();
+            if (wv.second) v = py::cast(std::shared_ptr<MatrixBase>(wv.second.release()));
+            return py::make_tuple(std::shared_ptr<VectorBase>(wv.first.release()), v);
+        },
+        py::arg("a").none(false), py::arg("k"), py::arg("m"), py::arg("tol"), py::arg("vectors"), py::arg("hermitian"),
+        "Internal: the k eigenpairs of largest magnitude (eigh / eig with k).");
+
+    m.def(
+        "eigvals_skew",
+        [](std::shared_ptr<MatrixBase> a, int k) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_skew(*a, k); });
+            return std::shared_ptr<VectorBase>(out.release());
+        },
+        py::arg("a").none(false),
+        py::arg("k"));
+
+    m.def(
+        "eig_skew",
+        [](std::shared_ptr<MatrixBase> a, int k) {
+            auto out = without_gil({a.get()}, [&] { return pycauset::eig_skew(*a, k); });
+            return std::make_pair(
+                std::shared_ptr<VectorBase>(out.first.release()),
+                std::shared_ptr<MatrixBase>(out.second.release())
+            );
+        },
+        py::arg("a").none(false),
+        py::arg("k"));
+
+    // The matrix inverse (pycauset.inv). NumPy's `invert` is bitwise NOT, so there is no
+    // .invert() / .inverse() method.
+    m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
+          py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
+
+    m.def(
+        "_compute_k_matrix",
+        [](std::shared_ptr<MatrixBase> C, double a) {
+            return std::shared_ptr<MatrixBase>(::compute_k_matrix(*C, a).release());
+        },
+        py::arg("C").none(false),
+        py::arg("a").none(false));
 }

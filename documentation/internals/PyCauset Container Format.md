@@ -114,7 +114,7 @@ Reserved namespaces:
   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
   on load)
 - `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
-  lanes; `_payload_checksum` in `bind_core.cpp`), written by every save. Not a CRC of the
+  lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
 - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
