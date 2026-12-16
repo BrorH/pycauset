@@ -144,3 +144,14 @@ def test_export_to_a_numpy_only_dtype_is_numpys_astype():
     assert pc.to_numpy(M, dtype=object).dtype == object
     with pytest.raises(TypeError):
         np.asarray(M, dtype="nonsense")
+
+
+def test_none_or_a_string_among_list_elements_is_refused_as_an_object_array():
+    # NumPy holds [[None]] and [["a"]] in an object / str array, which PyCauset does not store:
+    # TypeError, as for an object ndarray. None was read as nan.
+    for bad in ([[None]], [[1, None]], [[1.5, "a"]]):
+        with pytest.raises(TypeError, match="must be numbers"):
+            pc.matrix(bad)
+    with pytest.raises(TypeError, match="must be numbers"):
+        pc.vector([None, 1])
+    assert pc.matrix([[True, 2.5]]).dtype == "float64" and pc.matrix([[1, 2]]).dtype == "int32"
