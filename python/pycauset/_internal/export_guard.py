@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import numpy as np
+
 from . import dtypes as _dtypes
 from .coercion import safe_rows_cols
 
@@ -39,7 +41,6 @@ def estimate_materialized_bytes(obj: Any) -> int | None:
     if shape is None:
         return None
 
-    import numpy as np
 
     try:
         dtype = _dtypes.normalize_dtype(getattr(obj, "dtype", None), np_module=np)  # (the one parser)
@@ -94,7 +95,6 @@ def export_part(obj: Any) -> Any:
         return fast_export(allow_huge=True)
     if callable(getattr(obj, "_export_numpy", None)):
         return obj._export_numpy()
-    import numpy as np  # type: ignore
 
     return np.asarray(obj)
 
@@ -108,7 +108,6 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
     object."""
     global export_count
     export_count += 1
-    import numpy as np  # type: ignore
 
     if copy is False:
         # As np.asarray(..., copy=False): every export is a new array (it
