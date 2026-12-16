@@ -3,7 +3,7 @@
 #define PYCAUSET_SPRINKLER_HPP
 
 #include "pycauset/causet/Spacetime.hpp"
-#include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,7 +16,7 @@ public:
     // and between rounds of rows, and throw pycauset::interrupted (the bindings translate it
     // into KeyboardInterrupt). Called inside a watched operation the poll reads its stop flag.
 
-    static std::unique_ptr<MatrixBase> sprinkle(
+    static std::unique_ptr<TriangularBitMatrix> sprinkle(
         const CausalSpacetime& spacetime,
         uint64_t n,
         uint64_t seed

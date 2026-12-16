@@ -75,7 +75,7 @@ std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime,
     return pts;
 }
 
-std::unique_ptr<MatrixBase> Sprinkler::sprinkle(
+std::unique_ptr<TriangularBitMatrix> Sprinkler::sprinkle(
     const CausalSpacetime& spacetime,
     uint64_t n,
     uint64_t seed
