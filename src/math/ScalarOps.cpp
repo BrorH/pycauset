@@ -115,6 +115,18 @@ struct RealTimesComplex {
 
 }  // namespace
 
+// A conversion is read straight into the result's type where the reader has it (the narrow
+// unsigned ones too): one cast a value. Half precision: computed in single / double (`compute`),
+// then narrowed.
+static DataType conversion_compute(DataType out, DataType compute) {
+    return out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
+}
+
+std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out) {
+    const DataType compute = promotion::compute_dtype_for(out, a.get_data_type(), promotion::Compute::Convert);
+    return map::into(a, st, has_diagonal, conversion_compute(out, compute), out, map::Identity{}, "convert.map");
+}
+
 std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
                                       bool keep_structure, bool view_only) {
     if (out == DataType::BIT) throw std::invalid_argument("scalar operation: unsupported result dtype bool");
@@ -150,11 +162,8 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
     }
     if (conversion && view_only) return nullptr;  // (a cast is written out)
     if (conversion) {
-        // Read straight into the result's type where the reader has it (the narrow unsigned ones
-        // too): one cast a value. Half precision: computed in single / double, then narrowed.
-        const map::Identity f;
-        const DataType k = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
-        return dense ? map::dense(a, k, out, f, "convert.map") : map::unary(a, alg, k, out, f, "convert.map");
+        if (dense) return convert_into(a, Structure::DENSE, false, out);
+        return map::unary(a, alg, conversion_compute(out, compute), out, map::Identity{}, "convert.map");
     }
     visit_dtype(compute, [&](auto kt) {
         using K = typename decltype(kt)::type;

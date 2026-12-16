@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -32,6 +33,7 @@
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/ViewRead.hpp"
 
 namespace pycauset::map {
 
@@ -81,17 +83,19 @@ struct Identity {
     PYCAUSET_SCALAR_INLINE C operator()(C x) const { return x; }
 };
 
-// f over the stored part of a result of class st and dtype out_dt (element type Out), reading a
-// in C. Rows in tiles, in parallel; a few long rows (a vector) split into column spans when the
-// reader reads spans from storage.
+// f over the stored part of a result of class st (a triangle with its diagonal or without) and
+// dtype out_dt (element type Out), reading a in C, whatever a's class. Rows in tiles, in parallel;
+// a few long rows (a vector) split into column spans when the reader reads spans from storage.
 template <typename C, typename Out, typename F>
-std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_dt, const F& f) {
+std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diagonal, DataType out_dt, const F& f) {
     const uint64_t rows = a.rows(), n = a.cols();
     MatrixOptions opts;
-    if (st == Structure::TRIANGULAR) opts.has_diagonal = static_cast<const TriangularMatrixBase&>(a).has_diagonal();
+    opts.has_diagonal = st == Structure::TRIANGULAR && has_diagonal;
     values::Reader<C> reader(a);
     constexpr bool kHalf = rules::Rules<Out>::is_half;
-    constexpr bool kDirect = std::is_same_v<F, Identity> && std::is_same_v<Out, C>;
+    constexpr bool kCopy = std::is_same_v<F, Identity>;
+    constexpr bool kDirect = kCopy && std::is_same_v<Out, C>;
+    const bool same_dtype = kCopy && a.get_data_type() == out_dt;  // (a copy: storage bytes where they are the values)
     // o[k] = f(x[k]) for k < len, as Out.
     auto store = [](const F g, const C* __restrict x, uint64_t len, Out* __restrict o) {
         if constexpr (kHalf) {
@@ -202,6 +206,12 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             if (j0 >= j1) return;
         }
         Out* __restrict o = out_row<Out>(*out, i) + (j0 - cols.j0);
+        if constexpr (kCopy) {  // (half precision too: no round trip through single precision)
+            if (const void* p = same_dtype && !read ? reader.stored_bytes(i, j0, j1) : nullptr) {
+                std::memcpy(o, p, (j1 - j0) * sizeof(Out));
+                return;
+            }
+        }
         if constexpr (kDirect) {
             if (!read && st == Structure::DENSE && j0 == 0 && j1 == n) {  // the reader's values, in place
                 const C* x = reader.segment(i, 0, n, o);
@@ -243,6 +253,11 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, DataType out_
             store(f, reader.diagonal(i0, i1, buf.get()), i1 - i0, vals.get());
             for (uint64_t i = i0; i < i1; ++i) o[i * step] = vals.get()[i - i0];
         });
+    } else if (st == Structure::DIAGONAL) {  // (of another class: pack_as) its diagonal read in bulk
+        const uint64_t k = std::min(rows, n);
+        const core::PoolScratch<C> buf(k);
+        read_diagonal(a, buf.get());
+        store(f, buf.get(), k, out_row<Out>(*out, 0));
     } else if (rows < 32 && reader.segments_cheap() && rows * n >= (uint64_t{1} << 15)) {
         const uint64_t spans = std::clamp<uint64_t>(n >> 14, 1, 64), span = (n + spans - 1) / spans;
         ParallelFor(0, rows * spans, [&](size_t t) {
@@ -311,42 +326,49 @@ struct stored_as<R> {
 };
 
 template <typename C, typename F, typename... Outs>
-std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, DataType result, const F& f, std::tuple<Outs...>*) {
+std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f,
+                                       std::tuple<Outs...>*) {
     std::unique_ptr<MatrixBase> out;
-    ((result == MatrixTraits<Outs>::data_type ? (out = run<C, Outs>(a, st, result, f), true) : false) || ...);
+    ((result == MatrixTraits<Outs>::data_type ? (out = run<C, Outs>(a, st, has_diagonal, result, f), true) : false) || ...);
     if (!out) throw std::logic_error(std::string("map: no result type ") + dtype_name(result));
     return out;
 }
 
 template <typename C, typename F>
-std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, DataType result, const F& f) {
+std::unique_ptr<MatrixBase> run_in(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f) {
     if constexpr (!values::is_compute_v<C>) {
         throw std::logic_error(std::string("map: ") + dtype_name(result) + " has no compute type here");
     } else if constexpr (!F::template accepts<C>) {
         throw std::logic_error("map: the operation has no loop for this compute type");
     } else {
         using R = decltype(f(C{}));
-        return run_stored<C>(a, st, result, f, static_cast<typename stored_as<R>::types*>(nullptr));
+        return run_stored<C>(a, st, has_diagonal, result, f, static_cast<typename stored_as<R>::types*>(nullptr));
     }
 }
 
-// f(a) as a dense matrix stored in its logical orientation (a conversion's result, which a
-// LAPACK call reads as stored).
+// f(a) as a new matrix of class st (a triangle with its diagonal or without), whatever a's class:
+// only the elements st stores are read (pack_as: its caller vouches for the others). A dense
+// result is stored in its logical orientation (a conversion's result, which a LAPACK call reads
+// as stored).
 template <typename F>
-std::unique_ptr<MatrixBase> dense(const MatrixBase& a, DataType compute, DataType result, const F& f, const char* trace) {
-    auto out = visit_dtype(compute, [&](auto ct) { return run_in<typename decltype(ct)::type>(a, Structure::DENSE, result, f); });
+std::unique_ptr<MatrixBase> into(const MatrixBase& a, Structure st, bool has_diagonal, DataType compute, DataType result,
+                                 const F& f, const char* trace) {
+    auto out = visit_dtype(compute, [&](auto ct) { return run_in<typename decltype(ct)::type>(a, st, has_diagonal, result, f); });
     debug_trace::set_last(trace);
     return out;
+}
+
+template <typename F>
+std::unique_ptr<MatrixBase> dense(const MatrixBase& a, DataType compute, DataType result, const F& f, const char* trace) {
+    return into(a, Structure::DENSE, false, compute, result, f, trace);
 }
 
 // f(a) in the class the algebra keeps, a read in its own orientation.
 template <typename F>
 std::unique_ptr<MatrixBase> unary_as_read(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                           const F& f, const char* trace) {
-    const Structure st = pattern::unary_result(a, alg, result);
-    auto out = visit_dtype(compute, [&](auto ct) { return run_in<typename decltype(ct)::type>(a, st, result, f); });
-    debug_trace::set_last(trace);
-    return out;
+    const Structure st = pattern::unary_result(a, alg, result);  // (a triangle only from a triangle)
+    return into(a, st, pattern::has_diagonal(a), compute, result, f, trace);
 }
 
 // The family's one entry: f(a) computed in `compute`, stored as `result`, in the class the
