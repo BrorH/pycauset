@@ -86,7 +86,7 @@ Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms, int ma
     int hi = std::numeric_limits<int>::min(), lo = std::numeric_limits<int>::max();
     for (uint64_t k = 0; k < n; ++k) {
         const T v = x[k * stride];
-        if constexpr (std::is_floating_point_v<T>) {
+        if constexpr (rules::Rules<T>::is_float) {
             if (!std::isfinite(v)) throw std::invalid_argument("exact sums: a value is not finite");
         }
         if (v == T(0)) continue;
@@ -116,7 +116,7 @@ Grid grid_of(const T* x, uint64_t n, uint64_t stride, uint64_t max_terms, int ma
 template <typename T>
 inline void lift(T v, const Grid& g, int64_t* out) {
     for (int p = 0; p < g.parts; ++p) out[p] = 0;
-    if constexpr (std::is_floating_point_v<T>) {
+    if constexpr (rules::Rules<T>::is_float) {
         // A cut grid: the nearest multiple of 2^low (ties to even; exact double arithmetic, as
         // |v| 2^-low < 2^183 and low lies above the lowest subnormal bit of the column).
         if (g.cut) v = static_cast<T>(std::ldexp(std::nearbyint(std::ldexp(static_cast<double>(v), -g.low)), g.low));

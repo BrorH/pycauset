@@ -749,8 +749,7 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
                         good = numpy_isclose(x[j], W(-y[j]), rtol, atol) &&
                                (j != i || numpy_isclose(x[j], W(0), rtol, atol));
                     } else {
-                        if constexpr (std::is_same_v<W, std::complex<double>>) good = numpy_isclose(x[j], std::conj(y[j]), rtol, atol);
-                        else good = numpy_isclose(x[j], y[j], rtol, atol);
+                        good = numpy_isclose(x[j], rules::Rules<std::remove_cvref_t<decltype(y[j])>>::conj(y[j]), rtol, atol);
                     }
                     if (!good) ok.store(false, std::memory_order_relaxed);
                 }

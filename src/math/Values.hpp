@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <cstdint>
 #include <type_traits>
 
@@ -574,6 +575,52 @@ private:
     bool has_diagonal_ = false;
     C zero_{};
 };
+
+// What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
+// read, so the bits of a causal matrix held as points are not built): the logical values of a
+// clear and of a set bit, a closure's sign (0: no closure) and its mirrored values, a shifted
+// k * C + d I's diagonal value, and whether the bits store their diagonal. A kernel that maps the
+// values (map::two_valued) makes the result a view over the same bits (transposed as the operand
+// is: a triangle's two values do not depend on its orientation). None for dense bits, a window, a
+// transposed closure, a view whose values were written out.
+template <typename C>
+struct TwoValues {
+    C v0{}, v1{}, l0{}, l1{};
+    int closure_sign = 0;
+    std::optional<C> diag;
+    bool bits_diagonal = false;
+};
+template <typename C>
+std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
+    if (a.is_subview() || a.rows() != a.cols()) return std::nullopt;
+    const std::complex<double> s = a.get_scalar();
+    const bool conj = a.is_conjugated();
+    return visit_matrix(a, [&](const auto& typed) -> std::optional<TwoValues<C>> {
+        using Src = std::decay_t<decltype(typed)>;
+        TwoValues<C> tv;
+        if constexpr (std::is_same_v<Src, TriangularMatrix<bool>>) {
+            tv.v0 = logical_of<C>(false, s, conj), tv.v1 = logical_of<C>(true, s, conj);
+            tv.bits_diagonal = typed.has_diagonal();
+            return tv;
+        } else if constexpr (is_bit_scaled_v<Src> || is_bit_closure_v<Src>) {
+            if (!bit_view_rows_readable(typed)) return std::nullopt;
+            tv.v0 = logical_of<C>(typed.zero(), s, conj), tv.v1 = logical_of<C>(typed.one(), s, conj);
+            tv.bits_diagonal = typed.bits().has_diagonal();
+            if constexpr (is_bit_closure_v<Src>) {
+                if (a.is_transposed()) return std::nullopt;
+                tv.closure_sign = typed.sign();
+                tv.l0 = logical_of<C>(typed.mirrored(typed.zero()), s, conj);
+                tv.l1 = logical_of<C>(typed.mirrored(typed.one()), s, conj);
+            } else if (const auto d = typed.diag()) {
+                if (tv.bits_diagonal) return std::nullopt;  // (a shift over stored diagonal bits: three values there)
+                tv.diag = logical_of<C>(*d, s, conj);
+            }
+            return tv;
+        } else {
+            return std::nullopt;
+        }
+    });
+}
 
 // Instantiated once per compute type (Values*.cpp): every class's reader is compiled there.
 extern template class Reader<int8_t>;

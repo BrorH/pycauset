@@ -265,6 +265,13 @@ std::unique_ptr<MatrixBase> predicate(const MatrixBase& a, MathFn f) {
     const auto diff = subtract(a, a);
     auto finite = compare(*diff, *diff, CompareOp::Eq);
     if (f == MathFn::Isfinite) return finite;
+    if (is_complex_dtype(d)) {
+        // NumPy: a part is infinite, nan + inf j too. |z| (hypot's rule) is inf then, and for
+        // finite parts only past the range, which "not finite" rules out.
+        const auto mag = unary_math(a, MathFn::Abs);
+        const auto mag_inf = predicate(*mag, MathFn::Isinf);
+        return bitwise(*mag_inf, *bitwise_not(*finite), BitwiseOp::And);
+    }
     const auto not_nan = compare(a, a, CompareOp::Eq);
     const auto not_finite = bitwise_not(*finite);
     return bitwise(*not_nan, *not_finite, BitwiseOp::And);
