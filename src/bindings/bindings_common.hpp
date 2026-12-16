@@ -133,6 +133,13 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 // PYCAUSET_PY_ONCE gives a reference to a never-destroyed object; hold it as a py::handle (a
 // `const py::object&` bound to it reads to GCC 13 as a dangling temporary).
 
+// Whether a Python object is a pycauset matrix / vector: its type is the registered class or a
+// subclass of it (PyObject_TypeCheck; an object that only claims the class through __class__ is
+// not one). py::isinstance<T> found the class by its C++ type on every call (0.3 us of A[idx]);
+// here it is looked up once (bind_core.cpp).
+bool is_matrix_object(py::handle obj);
+bool is_vector_object(py::handle obj);
+
 // The main thread's id (set when the module loads): the thread that finalizes the interpreter.
 inline std::atomic<unsigned long> g_main_thread_ident{0};
 

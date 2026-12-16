@@ -6,6 +6,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include <memory>
 #include <utility>
 #include <vector>
 #include <stdexcept>
@@ -15,25 +16,43 @@
 
 namespace pycauset {
 
+// The packed layout of a triangle: every row's byte offset and the size of the whole, for
+// (rows, row 0's elements, element bits, row alignment). Immutable: an object made over another's
+// storage (a clone, view or transpose) shares its table instead of computing it (C.T was O(n)).
+struct TriangularLayout {
+    uint64_t first = 0;  // row 0's elements: rows, or rows - 1 without the diagonal
+    uint64_t element_bits = 0;
+    uint64_t alignment_bits = 0;
+    std::vector<uint64_t> row_offsets;
+    uint64_t size_in_bytes = 0;
+};
+
 // Non-template base class for shared logic (offsets)
 class TriangularMatrixBase : public MatrixBase {
 public:
     using MatrixBase::MatrixBase;
 
-    uint64_t get_row_offset(uint64_t i) const { 
-        if (i >= row_offsets_.size()) return 0;
-        return row_offsets_[i]; 
+    // 0 for a class without packed rows of its own (the bit views of BitClosureMatrix.hpp).
+    uint64_t get_row_offset(uint64_t i) const {
+        if (!layout_ || i >= layout_->row_offsets.size()) return 0;
+        return layout_->row_offsets[i];
     }
 
     bool has_diagonal() const { return has_diagonal_; }
     // Every row's byte offset (rows() entries): the layout as a table (order/Relation.hpp's tiles).
-    const uint64_t* row_offsets_data() const { return row_offsets_.data(); }
+    const uint64_t* row_offsets_data() const { return layout_ ? layout_->row_offsets.data() : nullptr; }
+    // The layout, for an object made over this one's storage (null for the bit views).
+    const std::shared_ptr<const TriangularLayout>& layout() const { return layout_; }
 
 protected:
-    std::vector<uint64_t> row_offsets_;
+    std::shared_ptr<const TriangularLayout> layout_;
     bool has_diagonal_ = false;
 
-    uint64_t calculate_triangular_offsets(uint64_t element_bits, uint64_t alignment_bits);
+    // Sets layout_ for base_rows() rows and has_diagonal_; returns the storage size in bytes.
+    // `shared`: the layout of an object over the same storage, taken instead of computed; it
+    // must be the one computed here (std::logic_error otherwise).
+    uint64_t init_layout(uint64_t element_bits, uint64_t alignment_bits,
+                         std::shared_ptr<const TriangularLayout> shared = nullptr);
 };
 
 template <typename T>
@@ -43,7 +62,7 @@ public:
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
         // Calculate offsets for T (sizeof(T)*8 bits per element), aligned to 64 bits
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, 
                          std::string("triangular_") + MatrixTraits<T>::name, 
                          8,
@@ -62,7 +81,7 @@ public:
                      bool has_diagonal = false)
         : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, 
                          "", 
                          8,
@@ -81,7 +100,7 @@ public:
     // has_diagonal (and the packed row offsets depend on it): conj() of a triangular matrix
     // with a diagonal used to read shifted values.
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<TriangularMatrix<T>>(base_rows(), mapper_, has_diagonal_);
+        auto out = std::make_unique<TriangularMatrix<T>>(base_rows(), mapper_, has_diagonal_, layout_);
         out->set_scalar(this->get_scalar());
         out->set_conjugated(this->is_conjugated());
         out->set_transposed(this->is_transposed());
@@ -91,10 +110,12 @@ public:
         return out;
     }
 
-    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false)
+    // Over existing storage; `layout`: the storage's layout, when an object over it has one.
+    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false,
+                     std::shared_ptr<const TriangularLayout> layout = nullptr)
         : TriangularMatrixBase(n, std::move(mapper), pycauset::Structure::TRIANGULAR, MatrixTraits<T>::data_type) {
         has_diagonal_ = has_diagonal;
-        calculate_triangular_offsets(sizeof(T) * 8, 64);
+        init_layout(sizeof(T) * 8, 64, std::move(layout));
     }
 
     void set(uint64_t i, uint64_t j, T value) {
