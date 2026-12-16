@@ -7,6 +7,7 @@ where NumPy has them. Dtypes: NumPy's (complex_float16, which NumPy lacks, keeps
 abs and square of integers widen past their dtype instead of wrapping). Classes: kept by the
 function's algebra (math/ElementwiseMath.cpp)."""
 
+import sys
 import warnings
 
 import pycauset as pc
@@ -213,5 +214,8 @@ def test_complex_sign_and_scalar_power_at_infinities():
         assert _same_complex(pc.sign(M), np.sign(a))
         big = np.array([[1e308 + 1e308j, 3 + 4j]])
         assert _same_complex(pc.sign(pc.matrix(big)), np.sign(big))
-        for s in (2, -3, 0.5, 1j):
-            assert _same_complex(s ** M, s ** a), s
+        # NumPy's own s ** z differs by platform there: glibc's cpow on Linux (C99's product,
+        # which PyCauset follows everywhere); on Windows NumPy's own fallback answers otherwise.
+        if sys.platform.startswith("linux"):
+            for s in (2, -3, 0.5, 1j):
+                assert _same_complex(s ** M, s ** a), s
