@@ -52,13 +52,6 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
 bool view_rounds_values(const MatrixBase& a);
 
 
-// Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
-// new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
-// a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
-// apply (the caller's gather then).
-std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
-                                        uint64_t width);
-
 // a's stored region (view applied) as a new matrix of structure s in a's dtype; entries
 // outside the region are not read. Exact for every dtype. Raises for pairs not offered.
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal = false);

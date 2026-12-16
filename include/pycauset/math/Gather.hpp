@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
 
@@ -65,6 +66,13 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
 // engine objects, so this runs on the calling thread's terms (no LoopRunner: the GIL stays held).
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols);
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols);
+
+// Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
+// new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
+// a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
+// apply (the caller's gather then).
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
+                                        uint64_t width);
 
 // A 2-D boolean mask, rows x cols, row-major: bit-packed rows (`words`, `word_stride` words a
 // row: a plain DenseMatrix<bool>'s storage) or one byte per element (`bytes`, `byte_stride`

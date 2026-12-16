@@ -2,6 +2,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Gather.hpp"
 
 namespace pycauset {
 

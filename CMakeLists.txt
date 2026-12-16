@@ -259,6 +259,7 @@ set(PYCAUSET_SOURCES
     src/math/ZipCompare.cpp
     src/math/ZipBitwise.cpp
     src/math/Conversions.cpp
+    src/math/StructureChecks.cpp
     src/math/Gather.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
