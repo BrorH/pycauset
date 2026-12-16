@@ -115,10 +115,12 @@ public:
 // What every closure has, whatever its element type (the bits, the sign, materialization).
 class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
-    // sign = +1: C + C^T; sign = -1: C - C^T. `mapper` is C's storage (shared, CoW).
-    BitClosureMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, DataType dt)
-        : AntiSymmetricMatrixBase(n, mapper, sign > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt),
-          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper)),
+    // sign = +1: C + C^T; sign = -1: C - C^T, over the storage (shared, CoW) and layout of `bits`,
+    // a strict C (its view state is not read).
+    BitClosureMatrix(const TriangularMatrix<bool>& bits, int sign, DataType dt)
+        : AntiSymmetricMatrixBase(bits.base_rows(), bits.shared_mapper(),
+                                  sign > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt),
+          bits_(std::make_shared<TriangularMatrix<bool>>(bits.base_rows(), bits.shared_mapper(), false, bits.layout())),
           sign_(sign > 0 ? 1 : -1) {}
 
     int sign() const { return sign_; }
@@ -143,8 +145,8 @@ class BitClosure final : public BitClosureMatrix {
     static constexpr bool kComplex = std::is_same_v<T, std::complex<double>>;
 
 public:
-    BitClosure(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, T one = T(1), T zero = T(0))
-        : BitClosureMatrix(n, std::move(mapper), sign, MatrixTraits<T>::data_type), one_(one), zero_(zero) {}
+    BitClosure(const TriangularMatrix<bool>& bits, int sign, T one = T(1), T zero = T(0))
+        : BitClosureMatrix(bits, sign, MatrixTraits<T>::data_type), one_(one), zero_(zero) {}
 
     T one() const { return one_; }
     T zero() const { return zero_; }
@@ -246,7 +248,7 @@ public:
     }
 
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<BitClosure<T>>(rows(), mapper_, sign_, one_, zero_);
+        auto out = std::make_unique<BitClosure<T>>(*bits_, sign_, one_, zero_);
         if (materialized_) {
             auto m = materialized_->clone();  // shares packed storage (CoW)
             out->materialized_.reset(static_cast<SymmetricMatrix<T>*>(m.release()));
@@ -320,13 +322,14 @@ class BitScaledMatrix final : public TriangularMatrixBase, public BitView {
                   "cast views are int8 / int16 / int32 or float64");
 
 public:
-    // `bits_diagonal`: whether C stores its diagonal. `diag`: the shift's diagonal value (C strict).
-    BitScaledMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool bits_diagonal, T one, T zero,
-                    std::optional<T> diag = std::nullopt)
-        : TriangularMatrixBase(n, mapper, Structure::TRIANGULAR, MatrixTraits<T>::data_type),
-          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, bits_diagonal)), one_(one), zero_(zero),
-          diag_(bits_diagonal ? std::nullopt : diag) {
-        has_diagonal_ = bits_diagonal || diag_.has_value();
+    // Over the storage (shared, CoW) and layout of C = `bits` (its view state is not read).
+    // `diag`: the shift's diagonal value (C strict).
+    BitScaledMatrix(const TriangularMatrix<bool>& bits, T one, T zero, std::optional<T> diag = std::nullopt)
+        : TriangularMatrixBase(bits.base_rows(), bits.shared_mapper(), Structure::TRIANGULAR, MatrixTraits<T>::data_type),
+          bits_(std::make_shared<TriangularMatrix<bool>>(bits.base_rows(), bits.shared_mapper(), bits.has_diagonal(),
+                                                         bits.layout())),
+          one_(one), zero_(zero), diag_(bits.has_diagonal() ? std::nullopt : diag) {
+        has_diagonal_ = bits.has_diagonal() || diag_.has_value();
         set_view_origin(next_view_origin());  // a new evaluation (clone() keeps the source's)
     }
 
@@ -413,7 +416,7 @@ public:
     std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override { return transposed_clone(); }
 
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<BitScaledMatrix<T>>(rows(), mapper_, bits_->has_diagonal(), one_, zero_, diag_);
+        auto out = std::make_unique<BitScaledMatrix<T>>(*bits_, one_, zero_, diag_);
         if (materialized_) {
             auto m = materialized_->clone();  // shares the packed storage (CoW)
             out->materialized_.reset(static_cast<TriangularMatrix<T>*>(m.release()));

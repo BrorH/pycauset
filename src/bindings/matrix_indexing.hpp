@@ -228,7 +228,7 @@ inline SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // (int64 also for an empty range, which numpy.asarray makes float64.)
     if (PyRange_Check(obj.ptr()))
         return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj, "int64")), dim);
-    if (sequence || py::isinstance<VectorBase>(obj)) {
+    if (sequence || is_vector_object(obj)) {
         if (sequence && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
         if (sequence)
             if (auto s = int_list_slice(obj, dim)) return std::move(*s);
@@ -429,7 +429,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
     // A matrix of the target's dtype: the engine's typed copy (its view applied), not an export to
     // NumPy (an extra n^2 copy, refused by the export guard for a large right-hand side).
     // Other dtypes go through NumPy below: its casting rules and warning are NumPy's.
-    if (py::isinstance<pycauset::MatrixBase>(value)) {
+    if (is_matrix_object(value)) {
         const auto& src = value.cast<const pycauset::MatrixBase&>();
         if (src.get_data_type() == MatrixTraits<T>::data_type) {
             auto dense = std::shared_ptr<MatrixBase>(pycauset::convert(src, src.get_data_type()).release());
@@ -445,7 +445,7 @@ inline AssignmentValue<T> normalize_assignment_value(const py::object& value_in)
             }
         }
     }
-    if (python_seq || py::isinstance<pycauset::MatrixBase>(value) || py::isinstance<pycauset::VectorBase>(value)) {
+    if (python_seq || is_matrix_object(value) || is_vector_object(value)) {
         py::module_ np = py::module_::import("numpy");
         py::array arr = np.attr("asarray")(value);
         if (python_seq) {
@@ -981,7 +981,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     PyObject* k = key.ptr();
     if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return std::nullopt;
     // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0].
-    if (py::isinstance<VectorBase>(key)) {
+    if (is_vector_object(key)) {
         const auto& kv = key.cast<const VectorBase&>();
         if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
             std::shared_ptr<MatrixBase> row(pycauset::as_row_matrix(kv).release());
@@ -995,7 +995,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     MaskKey m;
     m.rows.rows = rows;
     m.rows.cols = cols;
-    if (py::isinstance<MatrixBase>(key)) {
+    if (is_matrix_object(key)) {
         const auto& km = key.cast<const MatrixBase&>();
         if (km.get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
         if (km.rows() != rows || km.cols() != cols) throw shape_error(km.rows(), km.cols());

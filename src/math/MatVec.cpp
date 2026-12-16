@@ -255,7 +255,7 @@ static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, c
     const uint64_t n = m.rows();
     std::vector<Z> x(n);
     if (n) read_rows(*as_row_matrix(v), 0, 1, x.data());
-    BitClosure<double> unit(n, cc->shared_mapper(), cc->sign(), 1.0, 0.0);
+    BitClosure<double> unit(cc->bits(), cc->sign(), 1.0, 0.0);
     auto pass = [&](auto part) {
         auto xv = std::make_unique<DenseVector<double>>(n, std::string());
         double* p = xv->data();

@@ -28,8 +28,13 @@ public:
                      bool is_transposed,
                      bool has_diagonal = false);
 
-    // Constructor for loading from existing mapper
-    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false);
+    // Over existing storage; `layout`: the storage's layout, when an object over it has one.
+    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false,
+                     std::shared_ptr<const TriangularLayout> layout = nullptr);
+
+    // The same view over the same storage and layout (has_diagonal kept: the factory's generic
+    // clone does not know it).
+    std::unique_ptr<PersistentObject> clone() const override;
 
     // First stored column of row i, and the number of stored bits in it.
     uint64_t first_col(uint64_t i) const { return has_diagonal_ ? i : i + 1; }

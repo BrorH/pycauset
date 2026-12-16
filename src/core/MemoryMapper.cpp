@@ -196,7 +196,11 @@ MemoryMapper::MemoryMapper(PendingTag)
 
 std::shared_ptr<MemoryMapper> MemoryMapper::pending(Producer producer,
                                                     std::shared_ptr<const pycauset::LazyRecipe> recipe) {
-    std::shared_ptr<MemoryMapper> out(new MemoryMapper(PendingTag{}));
+    // One allocation (make_shared cannot call the private constructor itself).
+    struct Pending : MemoryMapper {
+        Pending() : MemoryMapper(PendingTag{}) {}
+    };
+    std::shared_ptr<MemoryMapper> out = std::make_shared<Pending>();
     out->producer_ = std::move(producer);
     out->recipe_ = std::move(recipe);
     out->pending_.store(true, std::memory_order_release);
