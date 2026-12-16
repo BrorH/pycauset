@@ -237,7 +237,7 @@ py::object export_numpy(const MatrixBase& mat) {
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     pycauset::core::OperationName name("matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b, ""); }).release());
+    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
@@ -289,10 +289,10 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const uint64_t elements = std::max(x.rows() * x.cols(), y.rows() * y.cols());
     std::unique_ptr<MatrixBase> out = maybe_without_gil(elements, {&x, &y}, [&]() -> std::unique_ptr<MatrixBase> {
         switch (op) {
-            case Arith::Add: return pycauset::add(x, y, "");
-            case Arith::Sub: return pycauset::subtract(x, y, "");
-            case Arith::Mul: return pycauset::elementwise_multiply(x, y, "");
-            case Arith::Div: return pycauset::elementwise_divide(x, y, "");
+            case Arith::Add: return pycauset::add(x, y);
+            case Arith::Sub: return pycauset::subtract(x, y);
+            case Arith::Mul: return pycauset::elementwise_multiply(x, y);
+            case Arith::Div: return pycauset::elementwise_divide(x, y);
         }
         throw std::logic_error("unknown element-wise operation");
     });
@@ -408,7 +408,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly(
             "T",
             [](const MatrixBase& mat) {
-                auto out = mat.transpose("");
+                auto out = mat.transpose();
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def_property_readonly(
@@ -416,7 +416,7 @@ void bind_matrix_classes(py::module_& m) {
             [](const MatrixBase& mat) {
                 // A^H = conj(A^T): toggle the transposed result's flag (the transpose may
                 // already carry one), not `mat`'s.
-                auto out = mat.transpose("");
+                auto out = mat.transpose();
                 // (Conjugating real values changes nothing: no flag, so kernels read them plain.)
                 out->set_conjugated(is_complex_dtype(mat.get_data_type()) && !out->is_conjugated());
                 return std::shared_ptr<MatrixBase>(out.release());
@@ -456,7 +456,7 @@ void bind_matrix_classes(py::module_& m) {
                     out.release();
                     return std::shared_ptr<MatrixBase>(m);
                 }
-                auto out = mat.transpose("");
+                auto out = mat.transpose();
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def(

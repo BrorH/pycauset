@@ -128,6 +128,12 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     return std::nullopt;
 }
 
+DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound) {
+    const auto in64 = [](IntRange x) { return bounded_int_dtype(x, DataType::INT64).has_value(); };
+    if (in64(a) && in64(b) && in64(bound)) return DataType::INT64;
+    return bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+}
+
 namespace {
 template <typename U, typename V>
 std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {

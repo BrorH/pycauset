@@ -128,8 +128,7 @@ std::unique_ptr<TriangularMatrix<bool>> TriangularMatrix<bool>::random(uint64_t 
     return mat;
 }
 
-std::unique_ptr<MatrixBase> TriangularMatrix<bool>::transpose(const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> TriangularMatrix<bool>::transpose() const {
     return transposed_clone();
 }
 
@@ -169,8 +168,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
     }
 }
 
-std::unique_ptr<MatrixBase> TriangularMatrix<bool>::multiply_scalar(double factor, const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> TriangularMatrix<bool>::multiply_scalar(double factor) const {
     auto out = std::make_unique<TriangularMatrix<bool>>(base_rows(), mapper_, has_diagonal_, layout_);
     out->set_scalar(compose_factors(scalar_, factor));
     out->set_seed(seed_);

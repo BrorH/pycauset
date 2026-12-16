@@ -41,11 +41,11 @@ DataType lapack_dtype(DataType a, DataType b);
 
 // --- Matrix Operations ---
 
-std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
-std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
-std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
-std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
-std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas = "");
+std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b);
+std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b);
+std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b);
+std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b);
+std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b);
 // matrix_power a^e (e >= 2) of a non-negative integer or bool square matrix whose value bound
 // n^(e-1) max^e passes int64 (uint64 for unsigned dtypes): exact, with every intermediate power
 // capped at 64 bits, OverflowError where an entry of the result does not fit. nullptr when the
@@ -55,7 +55,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
 // Matrix inverse (NumPy inv): solve(A, I) in the LAPACK dtype; structure rules for identity,
 // diagonal and triangular input. Raises std::runtime_error when singular.
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a);
-std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& result_file = "");
+std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a);
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a);
 // NumPy's qr: reduced (Q m x k, R k x n) or complete (Q m x m, R m x n).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete = false);
@@ -63,19 +63,19 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
 // compute_uv only S is computed (U is m x 0 and VT 0 x n).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd(
     const MatrixBase& a, bool full_matrices = false, bool compute_uv = true);
-std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, const std::string& result_file = "");
+std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // NumPy's lstsq solution: x minimizing ||a x - b||, minimum norm when rank-deficient (?gelsd,
 // rcond = eps * max(m, n)). Any dtype/structure/view; x is n x b.cols().
 std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);
 // NumPy's pinv with rtol=None (cutoff max(m, n) * eps * max(s)): through svd, any dtype/structure/view.
 std::unique_ptr<MatrixBase> pinv(const MatrixBase& a);
 
-std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol, const std::string& result_file = "");
+std::unique_ptr<VectorBase> eigvals_arnoldi(const MatrixBase& a, int k, int m, double tol);
 // The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k; Decompositions.cpp).
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
-    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian, const std::string& result_file = "");
-std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k, const std::string& result_file = "");
-std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k, const std::string& result_file = "");
+    const MatrixBase& a, int k, int m, double tol, bool vectors, bool hermitian);
+std::unique_ptr<VectorBase> eigvals_skew(const MatrixBase& a, int k);
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(const MatrixBase& a, int k);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const MatrixBase& in);
 std::unique_ptr<VectorBase> eigvals(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& in);
@@ -98,7 +98,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
 
 // --- Matrix-Vector Operations ---
 
-std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file = "");
+std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b);
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v);
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m);
 // How matrix_block_multiply sums a lazy closure's bit products (order/Families.hpp): Exact, each

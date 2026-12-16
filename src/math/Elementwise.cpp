@@ -9,14 +9,14 @@ namespace pycauset {
 // dtype whose result dtype is the operands' (bool + bool counts in int32: the general path).
 // The factor is the combined value of the two views: conj?(s_a) op conj?(s_b).
 static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const MatrixBase& b, promotion::BinaryOp op,
-                                          const char* name, const std::string& result_file) {
+                                          const char* name) {
     if (!is_identity(a) || !is_identity(b)) return nullptr;
     // Unequal shapes broadcast (a 1 x 1 identity) or raise: the general path decides (it threw
     // where NumPy broadcasts).
     if (a.rows() != b.rows() || a.cols() != b.cols()) return nullptr;
     (void)name;
     const DataType dt = a.get_data_type();
-    if (!result_file.empty() || b.get_data_type() != dt || a.is_subview() || b.is_subview()) return nullptr;
+    if (b.get_data_type() != dt || a.is_subview() || b.is_subview()) return nullptr;
     if (promotion::resolve(op, dt, dt).result_dtype != dt) return nullptr;
     const auto value = [](const MatrixBase& m) {
         return m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
@@ -40,9 +40,8 @@ static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const Matr
 
 // C + C^T / C - C^T for a causal (bit, strictly upper triangular) C: a closure view over C's
 // bits (LAZY.md L2b). sign_op = +1 for add, -1 for subtract.
-static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const MatrixBase& b, int sign_op,
-                                                   const std::string& result_file) {
-    if (!lazy_enabled().load() || !result_file.empty()) return nullptr;
+static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const MatrixBase& b, int sign_op) {
+    if (!lazy_enabled().load()) return nullptr;
     if (a.get_data_type() != DataType::BIT || b.get_data_type() != DataType::BIT) return nullptr;
     if (a.get_structure() != Structure::TRIANGULAR || b.get_structure() != Structure::TRIANGULAR) return nullptr;
     if (!a.shared_mapper() || a.shared_mapper() != b.shared_mapper()) return nullptr;
@@ -107,8 +106,8 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
     }
 }
 
-static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
-    if (!lazy_enabled().load() || !result_file.empty() || a.get_data_type() != b.get_data_type()) return nullptr;
+static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const MatrixBase& b) {
+    if (!lazy_enabled().load() || a.get_data_type() != b.get_data_type()) return nullptr;
     // Two cast views k * C (triangular views over bits) of one of their dtypes.
     auto cast_view = [](const MatrixBase& x) { return x.get_structure() == Structure::TRIANGULAR && cls::bit_view(x); };
     if (!cast_view(a) || !cast_view(b)) return nullptr;
@@ -127,9 +126,9 @@ static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const M
 // included). No packed copy of the result is made.
 template <typename Op>
 static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBase& b, promotion::BinaryOp bop,
-                                             const std::string& result_file, Op op) {
+                                             Op op) {
     static thread_local bool probing = false;
-    if (probing || !lazy_enabled().load() || !result_file.empty()) return nullptr;
+    if (probing || !lazy_enabled().load()) return nullptr;
     const bool c_first = a.get_data_type() == DataType::BIT;
     const MatrixBase& c = c_first ? a : b;
     const MatrixBase& id = c_first ? b : a;
@@ -185,8 +184,7 @@ constexpr structure::BinaryAlgebra algebra[] = {
 };
 
 // The one entry of the four element-wise operations (defined below).
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file,
-                                              DataType bounded = DataType::UNKNOWN);
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded = DataType::UNKNOWN);
 
 // `range` is the result's exact range (the operands' extremes): when the target holds all of it,
 // no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
@@ -329,7 +327,7 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
 // carry over). Past 64 bits: computed exactly per element in int64 / uint64, OverflowError on an
 // actual overflow. bool + bool counting keeps its int32.
 static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryOp bop, const MatrixBase& a, const MatrixBase& b,
-                                                       const char* name, const std::string& result_file) {
+                                                       const char* name) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const bool ia = is_int_dtype(da), ib = is_int_dtype(db);
     if (!(ia || ib) || !(ia || da == DataType::BIT) || !(ib || db == DataType::BIT)) return nullptr;
@@ -351,7 +349,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         if (structured && in64(*ra) && in64(*rb) && in64(r)) {
             const auto wa = da == DataType::INT64 ? nullptr : widen(a, DataType::INT64);
             const auto wb = db == DataType::INT64 ? nullptr : widen(b, DataType::INT64);
-            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file);
+            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b);
         }
         return checked_int64_structured(op, a, b, to_signed, name, r);
     }
@@ -371,10 +369,10 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
         return m.get_structure() != Structure::IDENTITY && m.get_data_type() != DataType::BIT &&
                cls::bit_view(m) == nullptr;
     };
-    if (dt && plain_kind(a) && plain_kind(b)) return elementwise_entry(op, a, b, result_file, *dt);
+    if (dt && plain_kind(a) && plain_kind(b)) return elementwise_entry(op, a, b, *dt);
     if (dt) {
         const auto wa = widen(a, *dt), wb = widen(b, *dt);
-        return elementwise_entry(op, *wa, *wb, result_file);
+        return elementwise_entry(op, *wa, *wb);
     }
     return checked_int64_structured(op, a, b, past64_signed(r, floor), name, r);
 }
@@ -385,8 +383,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
 // the resolvers, and the kernel. Division is not structure-preserving (0 / 0 off a triangle):
 // its result is dense. `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN:
 // decide here).
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, const std::string& result_file,
-                                              DataType bounded) {
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded) {
     static constexpr const char* names[] = {"add", "subtract", "elementwise_multiply", "elementwise_divide"};
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};
@@ -395,30 +392,29 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     // Two bool (or bool and signed integer) diagonals or identities whose result is diagonal: the
     // op on their n diagonal values (1 x n rows), stored as a diagonal (not n x n bits packed
     // again: quadratic).
-    if (op != Ew::Div && result_file.empty() &&
-        (a.get_data_type() == DataType::BIT || b.get_data_type() == DataType::BIT) &&
+    if (op != Ew::Div && (a.get_data_type() == DataType::BIT || b.get_data_type() == DataType::BIT) &&
         a.rows() == b.rows() && a.cols() == b.cols())
         if (const auto ra = diagonal_row(a))
             if (const auto rb = diagonal_row(b)) {
-                auto r = elementwise_entry(op, *ra, *rb, "", bounded);
+                auto r = elementwise_entry(op, *ra, *rb, bounded);
                 if (r && r->rows() == 1 &&
                     structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type()).structure ==
                         Structure::DIAGONAL)
                     return diagonal_from_vector(*as_vector(std::move(r), false));
             }
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
-        if (auto r = bounded_elementwise(op, bop, a, b, name, result_file)) return r;
+        if (auto r = bounded_elementwise(op, bop, a, b, name)) return r;
 
-    if (result_file.empty() && zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs))
-        return elementwise_entry(op, *a.transpose(), *b.transpose(), "")->transpose();
+    if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs))
+        return elementwise_entry(op, *a.transpose(), *b.transpose())->transpose();
     if (op != Ew::Div)
-        if (auto r = identity_pair(a, b, bop, name, result_file)) return r;
+        if (auto r = identity_pair(a, b, bop, name)) return r;
     if (op == Ew::Add || op == Ew::Sub) {
-        if (auto closure = try_bit_closure(a, b, op == Ew::Add ? +1 : -1, result_file)) return closure;
+        if (auto closure = try_bit_closure(a, b, op == Ew::Add ? +1 : -1)) return closure;
         if (op == Ew::Sub)
-            if (auto closure = try_view_closure(a, b, result_file)) return closure;
-        if (auto shift = bit_shift(a, b, bop, result_file, [op](const MatrixBase& x, const MatrixBase& y) {
-                return elementwise_entry(op, x, y, "");
+            if (auto closure = try_view_closure(a, b)) return closure;
+        if (auto shift = bit_shift(a, b, bop, [op](const MatrixBase& x, const MatrixBase& y) {
+                return elementwise_entry(op, x, y);
             })) return shift;
     }
     (void)zip::broadcast_shape(a, b, name);
@@ -433,7 +429,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         if (ra || rb) {
             const std::unique_ptr<MatrixBase> wa = ra ? convert(a, type_a, Keep::Structure) : nullptr;
             const std::unique_ptr<MatrixBase> wb = rb ? convert(b, type_b, Keep::Structure) : nullptr;
-            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, result_file, bounded);
+            return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, bounded);
         }
     }
     // Integer results past int64 (uint64 from 2^63): the exact 64-bit loop (a plain loop, not a
@@ -447,14 +443,14 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
             return checked_int64_structured(op, a, b, past64_signed(r, res_dtype), name, r);
     }
     // A bool product is an AND (the zip family writes its words; any structure, broadcasting).
-    if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN && result_file.empty())
+    if (op == Ew::Mul && res_dtype == DataType::BIT && bounded == DataType::UNKNOWN)
         return bitwise(a, b, BitwiseOp::And);
     const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, res_dtype,
-                                      [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y, ""); });
+                                      [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
 
     static constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
     const DataType compute = promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic);
-    auto result = zip::run(name, a, b, res_dtype, rs, result_file, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+    auto result = zip::run(name, a, b, res_dtype, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         detail::zip_arithmetic(ariths[static_cast<int>(op)], x, y, out, compute);
     });
     // A structural zero times anything is 0 (documented rule; Differences from NumPy), but a kernel
@@ -499,20 +495,20 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 }
 }  // namespace
 
-std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
-    return elementwise_entry(Ew::Add, a, b, result_file);
+std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {
+    return elementwise_entry(Ew::Add, a, b);
 }
 
-std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
-    return elementwise_entry(Ew::Sub, a, b, result_file);
+std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b) {
+    return elementwise_entry(Ew::Sub, a, b);
 }
 
-std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
-    return elementwise_entry(Ew::Mul, a, b, result_file);
+std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b) {
+    return elementwise_entry(Ew::Mul, a, b);
 }
 
-std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
-    return elementwise_entry(Ew::Div, a, b, result_file);
+std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b) {
+    return elementwise_entry(Ew::Div, a, b);
 }
 
 }  // namespace pycauset

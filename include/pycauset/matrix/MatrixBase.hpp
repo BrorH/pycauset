@@ -103,9 +103,9 @@ protected:
 
 public:
 
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(double scalar, const std::string& result_file = "") const = 0;
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(int64_t scalar, const std::string& result_file = "") const = 0;
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar, const std::string& result_file = "") const {
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(double scalar) const = 0;
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(int64_t scalar) const = 0;
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar) const {
         throw std::runtime_error("Complex scalar multiplication not implemented for this matrix type");
     }
 
@@ -132,7 +132,7 @@ public:
         return out;
     }
 
-    virtual std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const = 0;
+    virtual std::unique_ptr<MatrixBase> transpose() const = 0;
 
     // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or
     // nullptr: with (structure, dtype) it names the class (core/ClassQuestions.hpp).

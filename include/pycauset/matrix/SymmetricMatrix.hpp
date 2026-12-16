@@ -208,22 +208,22 @@ public:
         else set(i, j, static_cast<T>(value));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
         return scaled_clone(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 
     // O(1): A^T = A (symmetric), -A (antisymmetric), conj(A) (Hermitian), -conj(A) (skew). A
     // conjugation is applied as a toggled flag with the factor conjugated, so that
     // conj'(raw * s') equals the transposed value under the view rule.
-    std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> transpose() const override {
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(this->clone().release()));
         std::complex<double> s = out->get_scalar();
         if (kind_ == Structure::HERMITIAN || kind_ == Structure::SKEW_HERMITIAN) {

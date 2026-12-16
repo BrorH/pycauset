@@ -101,7 +101,7 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
             // With s on the left: s < u, s <= u and s != u hold where s < 0; s > u, s >= u, s == u fail.
             const CompareOp sop = a_unsigned ? mirrored(op) : op;
             const bool holds = sop == CompareOp::Lt || sop == CompareOp::Le || sop == CompareOp::Ne;
-            const auto as_u = zip::run("compare", a, b, DataType::BIT, {}, std::string(),
+            const auto as_u = zip::run("compare", a, b, DataType::BIT, {},
                                        [op](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
                                            detail::zip_compare(op, x, y, out, DataType::UINT64);
                                        });
@@ -109,7 +109,7 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
             return bitwise(*as_u, *sign, holds ? BitwiseOp::Or : BitwiseOp::And);
         }
     }
-    return zip::run("compare", a, b, DataType::BIT, rs, std::string(),
+    return zip::run("compare", a, b, DataType::BIT, rs,
                     [op, compute](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
                         detail::zip_compare(op, x, y, out, compute);
                     });

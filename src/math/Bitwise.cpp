@@ -55,7 +55,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
     const DataType r = bits ? DataType::BIT : promotion::resolve(promotion::BinaryOp::Add, da, db).result_dtype;
     const auto rs = zip::result_class(f, a, b, r, [op](const MatrixBase& x, const MatrixBase& y) { return bitwise(x, y, op); });
     const DataType compute = bits ? DataType::INT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
-    return zip::run("bitwise ops", a, b, r, rs, std::string(), [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
+    return zip::run("bitwise ops", a, b, r, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
         detail::zip_bitwise(op, x, y, out, compute);
     });
 }

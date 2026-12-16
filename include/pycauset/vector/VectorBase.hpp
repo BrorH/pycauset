@@ -62,7 +62,7 @@ protected:
 
 public:
 
-    virtual std::unique_ptr<VectorBase> transpose(const std::string& saveas = "") const = 0;
+    virtual std::unique_ptr<VectorBase> transpose() const = 0;
 
 
 protected:

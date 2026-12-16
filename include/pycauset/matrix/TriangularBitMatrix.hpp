@@ -58,14 +58,14 @@ public:
     }
 
     // Scalar multiplication
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& result_file = "") const override;
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override;
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const override {
-        return multiply_scalar(static_cast<double>(factor), result_file);
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
+        return multiply_scalar(static_cast<double>(factor));
     }
 
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override;
+    std::unique_ptr<MatrixBase> transpose() const override;
 
     // Get the raw data pointer (useful for bulk operations)
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }

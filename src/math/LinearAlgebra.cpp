@@ -59,12 +59,12 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
 // The dense kernel's result, m x n of dtype c. A BLAS product (float and complex, m, n > 1,
 // k > 0: ?gemm with beta = 0) writes every element: RAM storage is not zeroed first (42 us of a
 // 400 us float32 product at n = 384; NumPy's result is not zeroed either).
-static std::unique_ptr<MatrixBase> mm_dense_result(uint64_t m, uint64_t n, uint64_t k, DataType c, const std::string& saveas) {
+static std::unique_ptr<MatrixBase> mm_dense_result(uint64_t m, uint64_t n, uint64_t k, DataType c) {
     const bool blas = (is_real_float_dtype(c) && c != DataType::FLOAT16) ||
                       c == DataType::COMPLEX_FLOAT32 || c == DataType::COMPLEX_FLOAT64;
     std::optional<UninitializedStorage> u;
     if (blas && m > 1 && n > 1 && k > 0) u.emplace();
-    return ObjectFactory::create_matrix(m, n, c, Structure::DENSE, saveas);
+    return ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
 }
 
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above (a
@@ -83,8 +83,8 @@ bool mm_has_triangular_kernel(DataType r) {
 
 // The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
 // per-dtype switch repeated it).
-std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std::string& saveas, bool diag) {
-    return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, saveas, MatrixOptions{diag});
+std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, bool diag) {
+    return ObjectFactory::create_matrix(n, n, r, Structure::TRIANGULAR, "", MatrixOptions{diag});
 }
 
 // R2's operands: bit-packed, plain or transposed, dense or triangular, a factor the kernels take.
@@ -118,19 +118,18 @@ static E diag_elem_from_int(int128 v) {
     else return rules::Rules<E>::from_complex(std::complex<double>(static_cast<double>(v), 0.0));
 }
 
-std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas);
+std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b);
 
 // An integer matrix product computed exactly: each element's sum in 128 bits, every product and
 // partial sum checked, stored in `target` (OverflowError past it). b is read whole as int64 (its
 // own size), a a block of rows at a time. O(n k m) 128-bit steps: for the corners the fast
 // kernels cannot take (a uint64 result from negative operands), not for speed.
-static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const MatrixBase& b, DataType target,
-                                                    const std::string& saveas) {
+static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const MatrixBase& b, DataType target) {
     const uint64_t n = a.rows(), k = a.cols(), m = b.cols();
     std::vector<int64_t> bv(k * m);
     if (k * m != 0) read_rows(b, 0, k, bv.data());
     const bool ua = a.get_data_type() == DataType::UINT64, ub = b.get_data_type() == DataType::UINT64;
-    auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE, saveas);
+    auto out = ObjectFactory::create_matrix(n, m, target, Structure::DENSE);
     std::atomic<bool> overflow{false};
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(k, 1));
     const uint64_t blocks = (n + block - 1) / block;
@@ -182,7 +181,7 @@ static std::unique_ptr<MatrixBase> int_matmul_exact(const MatrixBase& a, const M
 // exact accumulation raises OverflowError on an actual overflow (not for any result
 // outside NumPy's dtype: int8 @ int8 with entries past 127 is widened). bool @ bool keeps its
 // int32 count.
-static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const MatrixBase& b, DataType r, const std::string& saveas) {
+static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const MatrixBase& b, DataType r) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if (!is_int_dtype(r) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
     if (!(is_int_dtype(da) || da == DataType::BIT) || !(is_int_dtype(db) || db == DataType::BIT)) return nullptr;
@@ -193,7 +192,7 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     // uint64 (a non-negative product past int64) from a negative operand: the operands cannot be
     // widened to uint64 (a negative one would wrap), and int64 does not hold the result. Exact in
     // 128 bits per element ([[-2^33]] @ [[-2^30]] = 2^63 is exact, not a "does not fit" error).
-    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) return int_matmul_exact(a, b, target, saveas);
+    if (target == DataType::UINT64 && (ra->lo < 0 || rb->lo < 0)) return int_matmul_exact(a, b, target);
     if (target == r) return nullptr;  // NumPy's dtype holds it, or already 64-bit: the kernels' check decides
     auto keep = [](const MatrixBase& m) {
         auto c = m.clone();
@@ -201,7 +200,7 @@ static std::unique_ptr<MatrixBase> bounded_matmul(const MatrixBase& a, const Mat
     };
     const auto wa = da == DataType::BIT ? keep(a) : widen(a, target);
     const auto wb = db == DataType::BIT ? keep(b) : widen(b, target);
-    return dispatch_matmul(*wa, *wb, saveas);
+    return dispatch_matmul(*wa, *wb);
 }
 
 // The cap of nonnegative_int_power's intermediate powers: a stored cap means "at least the cap".
@@ -298,7 +297,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
 // A product the planner takes is returned at once as the eager result's class with pending
 // storage: the first read of its elements computes them by matmul_now (the eager path), once.
 // Matrix-vector products, sum, trace and diagonal read the recipe instead (A (B x), ...).
-static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b, std::string saveas);
+static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b);
 
 namespace {
 
@@ -321,8 +320,8 @@ struct ProductPlan {
     DataType dtype;
 };
 
-std::optional<ProductPlan> plan_lazy_product(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
-    if (!lazy_enabled().load() || !saveas.empty()) return std::nullopt;
+std::optional<ProductPlan> plan_lazy_product(const MatrixBase& a, const MatrixBase& b) {
+    if (!lazy_enabled().load()) return std::nullopt;
     const uint64_t m = a.rows(), n = b.cols();
     // Small products: the bookkeeping costs more than it saves (LAZY.md §6); a matrix-vector
     // shaped product (n = 1) is consumed at once.
@@ -340,8 +339,8 @@ std::optional<ProductPlan> plan_lazy_product(const MatrixBase& a, const MatrixBa
     return std::nullopt;
 }
 
-std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
-    const auto plan = plan_lazy_product(a, b, saveas);
+std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& b) {
+    const auto plan = plan_lazy_product(a, b);
     if (!plan) return nullptr;
     const int depth = 1 + std::max(recipe_depth(a), recipe_depth(b));
     if (depth > 8) return nullptr;  // deep trees are computed now (LAZY.md §7)
@@ -355,7 +354,7 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
     auto producer = [weak, pl, m, n]() -> std::shared_ptr<MemoryMapper> {
         const auto r = weak.lock();
         if (!r) throw std::logic_error("lazy matmul: the recipe is gone before the product was computed");
-        auto res = matmul_now(*r->a, *r->b, std::string());
+        auto res = matmul_now(*r->a, *r->b);
         // The eager product of scaled operands carries their factors as a view factor; the
         // pending storage holds the logical values (written out once: the same values).
         if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
@@ -465,7 +464,7 @@ namespace {
 // (0 * inf = nan). The cost when it applies: one pass over each float operand
 // (float64 kept with the storage, stored_magnitudes) and, per non-finite entry, one row or
 // column of the other operand. Null: not this case.
-std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBase& b, const std::string& saveas) {
+std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBase& b) {
     const StructuralRule ra(a), rb(b);
     if (ra.kind == StructuralRule::None && rb.kind == StructuralRule::None) return nullptr;
     // A square identity is the scaling of the other operand (matmul_now's identity rule): exact
@@ -527,7 +526,7 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
         return c;
     };
     const auto za = zeroed(a, bad_a), zb = zeroed(b, bad_b);
-    auto out = matmul_now(za ? *za : a, zb ? *zb : b, saveas);
+    auto out = matmul_now(za ? *za : a, zb ? *zb : b);
     if (out->get_scalar() != std::complex<double>(1.0, 0.0) || out->is_conjugated())
         out = convert(*out, out->get_data_type(), Keep::Structure);
 
@@ -567,7 +566,7 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
 }  // namespace
 
 
-std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
+std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -600,26 +599,26 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                                                            Structure::IDENTITY, "");
                     sq->set_scalar(id.get_scalar());
                     sq->set_conjugated(id.is_conjugated());
-                    return left ? dispatch_matmul(*sq, *part, std::move(saveas)) : dispatch_matmul(*part, *sq, std::move(saveas));
+                    return left ? dispatch_matmul(*sq, *part) : dispatch_matmul(*part, *sq);
                 }
             }
         }
         // uint64 with a signed integer has no matmul dtype: the product widens both operands from
         // their value bounds first (matmul_now), and the widened identity comes back here
         // ((2 * identity((2, 3), int16)) @ uint64 would raise the dtype rule's ValueError).
-        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) return matmul_now(a, b, std::move(saveas));
+        if (uint64_with_signed(a.get_data_type(), b.get_data_type())) return matmul_now(a, b);
         // Two identities: s t (I @ J), the plain product (an identity, or the diagonal of k ones)
         // scaled once. Moving the factor to the other identity would make it a scaled rectangular
         // identity in turn, and the product would call itself until the stack ran out ((2 *
         // identity((3, 2))) @ identity((2, 4)) would crash the process).
         if (a.get_structure() == Structure::IDENTITY && b.get_structure() == Structure::IDENTITY) {
             // k >= min(m, n): an identity of the composed factor (matmul_now's identity rule).
-            if (a.cols() >= std::min(a.rows(), b.cols())) return matmul_now(a, b, std::move(saveas));
+            if (a.cols() >= std::min(a.rows(), b.cols())) return matmul_now(a, b);
             // Narrower: the first k diagonal places hold the composed factor, every other place is
             // a structural zero on both sides, so 0 whatever the factor (inf too).
             const auto pa = ObjectFactory::create_matrix(a.rows(), a.cols(), a.get_data_type(), Structure::IDENTITY, "");
             const auto pb = ObjectFactory::create_matrix(b.rows(), b.cols(), b.get_data_type(), Structure::IDENTITY, "");
-            const auto prod = dispatch_matmul(*pa, *pb, "");
+            const auto prod = dispatch_matmul(*pa, *pb);
             if (is_integer_or_bit(prod->get_data_type()) && int_factors_compose_inexact(identity_factor(a), identity_factor(b)))
                 return scalar_op(*scalar_op(*prod, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(identity_factor(a).real()))),
                                  ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(identity_factor(b).real())));
@@ -657,8 +656,8 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
                                   ? ScalarArg::from_int64(static_cast<int64_t>(f.real()))
                               : f.imag() == 0.0 ? ScalarArg::from_double(f.real()) : ScalarArg::from_complex(f);
         const auto scaled = identity_scaled_operand(other, arg, pr == DataType::BIT ? DataType::UNKNOWN : pr);
-        return rect_identity(a) ? dispatch_matmul(*plain, *scaled, std::move(saveas))
-                                : dispatch_matmul(*scaled, *plain, std::move(saveas));
+        return rect_identity(a) ? dispatch_matmul(*plain, *scaled)
+                                : dispatch_matmul(*scaled, *plain);
     }
     {
         const DataType da = a.get_data_type(), db = b.get_data_type();
@@ -667,7 +666,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
         if ((single(da) && dbl(db)) || (dbl(da) && single(db))) {
             const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
             const auto wa = single_operand(a, r), wb = single_operand(b, r);
-            if (wa || wb) return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+            if (wa || wb) return dispatch_matmul(wa ? *wa : a, wb ? *wb : b);
         }
     }
     // A non-finite factor (M * inf, M * nan) is not carried through the product: s (A @ B) is
@@ -708,10 +707,10 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             };
             const std::unique_ptr<MatrixBase> wa = fa ? nullptr : written(a);
             const std::unique_ptr<MatrixBase> wb = fb ? nullptr : written(b);
-            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b);
         }
         if (!identity_rule && composed_factor_leaves_range(a.get_scalar(), b.get_scalar()))
-            return dispatch_matmul(*write_out(a), *write_out(b), std::move(saveas));
+            return dispatch_matmul(*write_out(a), *write_out(b));
         // A view whose factor takes its stored values out of range (0 * M of 1e300: (0 * M) @
         // (0 * M) would be nan, the values' product 0): its values, class kept.
         // (Not for a pending product: its factor goes to the reordered product's vector side.
@@ -753,7 +752,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             if (la || lb) {
                 const std::unique_ptr<MatrixBase> wa = la ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
                 const std::unique_ptr<MatrixBase> wb = lb ? convert(b, b.get_data_type(), Keep::Structure) : nullptr;
-                return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+                return dispatch_matmul(wa ? *wa : a, wb ? *wb : b);
             }
         }
         // A half / single view's values are rounded products: its own values, not the factor
@@ -768,15 +767,13 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             // Its class kept (a scaled triangle's product stays triangular).
             const std::unique_ptr<MatrixBase> wa = ra ? convert(a, a.get_data_type(), Keep::Structure) : nullptr;
             const std::unique_ptr<MatrixBase> wb = rb ? convert(b, b.get_data_type(), Keep::Structure) : nullptr;
-            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b, std::move(saveas));
+            return dispatch_matmul(wa ? *wa : a, wb ? *wb : b);
         }
     }
-    if (auto out = nonfinite_matmul(a, b, saveas)) return out;
-    if (saveas.empty()) {
-        if (auto out = reordered_product(a, b)) return out;
-    }
-    if (auto out = lazy_product(a, b, saveas)) return out;
-    return matmul_now(a, b, std::move(saveas));
+    if (auto out = nonfinite_matmul(a, b)) return out;
+    if (auto out = reordered_product(a, b)) return out;
+    if (auto out = lazy_product(a, b)) return out;
+    return matmul_now(a, b);
 }
 
 // R4c's loop: rows [i0, i1) of the dense result `out` (n columns) from rows of X read as W
@@ -875,7 +872,7 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
 //                  is cast to r.
 // Structured rules skip structural zeros, so they differ from NumPy only where a skipped
 // 0 * inf or 0 * nan would have produced nan.
-static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b, std::string saveas) {
+static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -888,42 +885,38 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         // A square identity with an exact integer factor first: f X element by element, each
         // element one term, exact as `*` is (DType System §7; (-1 * identity(2, int8)) @ uint64
         // [2**63, 1] must not raise though [-2**63, -1] fits int64).
-        if (saveas.empty())
-            for (const bool left : {true, false}) {
-                const MatrixBase& id = left ? a : b;
-                const MatrixBase& x = left ? b : a;
-                if (id.get_structure() != Structure::IDENTITY || id.rows() != id.cols() || id.is_subview()) continue;
-                const std::complex<double> f = identity_factor(id);
-                if (!scalar::is_exact_int_factor(f)) continue;
-                auto r = scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
-                // The dtype the rule below gives a dense operand (int64 when it holds both operands
-                // and the bound, else uint64 when the bound is non-negative), where it holds the
-                // result: f X alone keeps X's dtype, so identity(uint64) @ int8 X would be int8 (narrower
-                // than NumPy's float64) and identity(int8) @ uint64 X uint64 (a dense eye is int64).
-                const auto ia = int_range(a), ib = int_range(b);
-                if (ia && ib) {
-                    const IntRange bound = range_scale(range_mul(*ia, *ib), a.cols());
-                    auto fits_in = [](const IntRange& v, DataType t) { return bounded_int_dtype(v, t).has_value(); };
-                    const bool in64 = fits_in(bound, DataType::INT64) && fits_in(*ia, DataType::INT64) && fits_in(*ib, DataType::INT64);
-                    const DataType t = in64 ? DataType::INT64 : bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
-                    const auto rr = int_range(*r);
-                    if (t != DataType::UNKNOWN && t != r->get_data_type() && rr && fits_in(*rr, t)) return widen(*r, t);
-                }
-                return r;
+        for (const bool left : {true, false}) {
+            const MatrixBase& id = left ? a : b;
+            const MatrixBase& x = left ? b : a;
+            if (id.get_structure() != Structure::IDENTITY || id.rows() != id.cols() || id.is_subview()) continue;
+            const std::complex<double> f = identity_factor(id);
+            if (!scalar::is_exact_int_factor(f)) continue;
+            auto r = scalar_op(x, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(f.real())));
+            // The dtype the rule below gives a dense operand (int64 when it holds both operands
+            // and the bound, else uint64 when the bound is non-negative), where it holds the
+            // result: f X alone keeps X's dtype, so identity(uint64) @ int8 X would be int8 (narrower
+            // than NumPy's float64) and identity(int8) @ uint64 X uint64 (a dense eye is int64).
+            const auto ia = int_range(a), ib = int_range(b);
+            if (ia && ib) {
+                const IntRange bound = range_scale(range_mul(*ia, *ib), a.cols());
+                const DataType t = uint64_with_signed_dtype(*ia, *ib, bound);
+                const auto rr = int_range(*r);
+                if (t != DataType::UNKNOWN && t != r->get_data_type() && rr && bounded_int_dtype(*rr, t)) return widen(*r, t);
             }
+            return r;
+        }
         const auto ra = int_range(a), rb = int_range(b);
         if (ra && rb) {
             // An empty inner dimension sums no terms: the bound is [0, 0] (an empty operand
             // must not raise the dtype rule's ValueError, where the same dtypes with values work).
             const IntRange sum = a.cols() > 0 ? range_scale(range_mul(*ra, *rb), a.cols()) : IntRange{0, 0};
-            // int64 when it holds both operands and the bound; else uint64 when the bound is
-            // non-negative (a uint64 operand from 2**63 times a signed operand of zeros has the
-            // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63).
-            auto fits_in = [](const IntRange& x, DataType t) { return bounded_int_dtype(x, t).has_value(); };
-            const bool in64 = fits_in(sum, DataType::INT64) && fits_in(*ra, DataType::INT64) && fits_in(*rb, DataType::INT64);
-            const DataType t = in64 ? DataType::INT64 : sum.lo >= 0 ? DataType::UINT64 : DataType::INT64;
-            auto fits = [&](const IntRange& x) { return fits_in(x, t); };
-            if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t), saveas);
+            // The uint64 rule (a uint64 operand from 2**63 times a signed operand of zeros has the
+            // bound [0, 0], which alone would choose int64, and int64 does not hold 2**63); where
+            // no 64-bit type holds it all, int64, whose exact accumulation raises past 64 bits.
+            const DataType u = uint64_with_signed_dtype(*ra, *rb, sum);
+            const DataType t = u == DataType::UNKNOWN ? DataType::INT64 : u;
+            auto fits = [&](const IntRange& x) { return bounded_int_dtype(x, t).has_value(); };
+            if (fits(*ra) && fits(*rb)) return dispatch_matmul(*widen(a, t), *widen(b, t));
             // uint64 values of 2^63 or more with a signed operand: the uint64 rule (R1.md §8: uint64
             // computes in int64; such values raise OverflowError, not the dtype rule's ValueError
             // "no integer dtype holds both").
@@ -933,7 +926,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         }
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
-    if (auto w = bounded_matmul(a, b, r, saveas)) return w;
+    if (auto w = bounded_matmul(a, b, r)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();
     CpuSolver* device = ComputeContext::instance().get_device();
     const uint64_t m = a.rows(), n = b.cols();
@@ -959,12 +952,12 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         // it to its dtype): identity(int32) @ (0.1 * identity(float16)) must not read 0.1
         // where the operand holds 0.0999755859375.
         const std::complex<double> fa = identity_factor(a), fb = identity_factor(b);
-        if (is_integer_or_bit(r) && saveas.empty() && int_factors_compose_inexact(fa, fb)) {
+        if (is_integer_or_bit(r) && int_factors_compose_inexact(fa, fb)) {
             const auto plain = ObjectFactory::create_matrix(m, n, r, Structure::IDENTITY, "");
             return scalar_op(*scalar_op(*plain, ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fa.real()))),
                              ScalarOpKind::Mul, ScalarArg::from_int64(static_cast<int64_t>(fb.real())));
         }
-        auto res = ObjectFactory::create_matrix(m, n, rt, Structure::IDENTITY, saveas);
+        auto res = ObjectFactory::create_matrix(m, n, rt, Structure::IDENTITY);
         res->set_scalar(compose_factors(fa, fb));
         return res;
     }
@@ -988,11 +981,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
-            auto res = mm_make_triangular(path_count_dtype(m), m, saveas, false);
+            auto res = mm_make_triangular(path_count_dtype(m), m, false);
             device->matmul(a, b, *res);
             return res;
         }
-        auto res = std::make_unique<DenseMatrix<int32_t>>(m, n, saveas);
+        auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
         // M M^T / M^T M of one stored bit matrix (C @ C.T, C.T @ C): written out once, the other
         // operand its transposed view, so the kernel sees one storage (a symmetric product over
         // one set of packed rows).
@@ -1011,7 +1004,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     }
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
-        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE, saveas);
+        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
         device->matmul(a, b, *res);
         return res;
     }
@@ -1029,7 +1022,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         const MatrixBase& B = hb ? *hb : b;
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
-            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), cls::stored_diagonal(A) && cls::stored_diagonal(B));
+            auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
             device->matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
@@ -1040,7 +1033,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // and raise when they leave the result dtype.
     if (sa == Structure::DIAGONAL && sb == Structure::DIAGONAL && m == n && r != DataType::BIT &&
         !a.is_subview() && !b.is_subview()) {
-        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DIAGONAL, saveas);
+        auto res = ObjectFactory::create_matrix(m, n, r, Structure::DIAGONAL);
         auto write = [&](auto&& value_at) {
             visit_matrix(*res, [&](auto& typed) {
                 using E = std::decay_t<decltype(typed.get(0, 0))>;
@@ -1104,7 +1097,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             const bool lower = T.is_transposed();
             MatrixOptions opts;
             opts.has_diagonal = hd;
-            auto res = make_matrix(Structure::TRIANGULAR, r, m, n, saveas, opts);
+            auto res = make_matrix(Structure::TRIANGULAR, r, m, n, "", opts);
             res->set_transposed(lower);
             auto stored = [&](uint64_t i, uint64_t j) { return lower ? (hd ? j <= i : j < i) : (hd ? j >= i : j > i); };
             auto run = [&](auto wtag) -> bool {
@@ -1175,7 +1168,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             {
                 std::optional<UninitializedStorage> u;
                 if (nd >= (left ? m : n) && r != DataType::BIT) u.emplace();
-                res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE, saveas);
+                res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
             }
             const bool done = mm_int(r) ? diag_dense_product<int64_t>(left ? a : b, left ? b : a, left, r, *res)
                             : is_complex_dtype(r)
@@ -1197,7 +1190,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     std::unique_ptr<MatrixBase> hb = same ? nullptr : mm_dense_operand(b, c);
     const MatrixBase& A = ha ? *ha : a;
     const MatrixBase& B = same ? A : (hb ? *hb : b);
-    auto res = mm_dense_result(m, n, a.cols(), c, c == r ? saveas : std::string());
+    auto res = mm_dense_result(m, n, a.cols(), c);
     device->matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;

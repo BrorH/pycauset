@@ -49,6 +49,11 @@ IntRange dtype_range(DataType dt);
 // The bounds-chosen dtype (see above), or none past 64 bits.
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
 
+// A product of a uint64 operand with a signed one (ranges a, b; the result's bound): int64 when
+// it holds both operands and the bound, else uint64 when the bound is non-negative, else UNKNOWN
+// (no 64-bit type holds both operands and the result). NumPy computes these in float64.
+DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound);
+
 // Past 64 bits a result is computed exactly in int64 or uint64 (guides/Value Bounds.md): int64
 // when its range needs a sign, uint64 when it is non-negative past int64 (int64 [5, 7] + 2^63;
 // it raised though every element fits uint64), otherwise NumPy's dtype's family.
