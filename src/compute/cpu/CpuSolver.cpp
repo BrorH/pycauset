@@ -1,4 +1,4 @@
-// CpuSolver: dot and compute_k. Matrix-vector products: CpuSolverMatvec.cpp; the dense LAPACK
+// CPU kernels: dot and compute_k. Matrix-vector products: CpuSolverMatvec.cpp; the dense LAPACK
 // solvers (svd, solve, lstsq, triangular solve and inverse, factorizations, eigen): CpuLinalg.cpp;
 // matmul and the iterative eigen solvers: CpuMatmul.cpp and CpuIterative.cpp; element-wise
 // + - * / in the zip family (math/ZipFamily.hpp).
@@ -28,11 +28,11 @@ using namespace cpu_detail;
 
 // Contract: two plain dense float64 or float32 vectors, factor 1 (math's `dot`: views go through
 // dot_views, every other dtype through its own kernels).
-double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
+double cpu::dot(const VectorBase& a, const VectorBase& b) {
     const uint64_t n = a.size();
     if (b.size() != n) throw std::invalid_argument("Vector dimensions mismatch");
     if (a.get_scalar() != std::complex<double>(1.0, 0.0) || b.get_scalar() != std::complex<double>(1.0, 0.0))
-        throw std::logic_error("CpuSolver::dot: vectors with a view factor go through dot_views");
+        throw std::logic_error("dot: vectors with a view factor go through dot_views");
     // Fixed blocks of one BLAS ?dot each, combined in block order, so the result does not depend
     // on the thread count (BLAS ddot splits across its own threads) and no length goes through an
     // int (BLAS lengths: a dot of 2^31 elements gave 0). OpenBLAS runs a ?dot of at most 10,000
@@ -59,10 +59,10 @@ double CpuSolver::dot(const VectorBase& a, const VectorBase& b) {
         debug_trace::set_last("cpu.dot.f32");
         return dense_dot(x, y);
     }
-    throw std::logic_error("CpuSolver::dot: plain dense float64 / float32 vectors only");
+    throw std::logic_error("dot: plain dense float64 / float32 vectors only");
 }
 
-std::unique_ptr<TriangularMatrix<double>> CpuSolver::compute_k_matrix(
+std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
     const TriangularMatrix<bool>& C,
     double a,
     const std::string& output_path

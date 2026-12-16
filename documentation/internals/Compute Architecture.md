@@ -10,17 +10,16 @@ cost model, a plugin loader, a hardware profile). The core has none of it.
 flowchart LR
     Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
     Bind --> Entry["engine entry function<br/>(result dtype and class)"]
-    Entry --> Ctx["ComputeContext::get_device()"]
-    Ctx --> Solver["CpuSolver kernels<br/>(on RAM or mapped storage)"]
+    Entry --> Solver["cpu:: kernels<br/>(on RAM or mapped storage)"]
 ```
 
 - **Entry function.** Each operation has one: it resolves the result's dtype and class (the
   class from the operation's algebra) and allocates the result; the family reads views in
   place. The
   procedure is [[project/protocols/Adding Operations|Adding Operations]].
-- **`ComputeContext`** (`src/compute/ComputeContext.cpp`): a singleton holding the device, a
-  `CpuSolver`.
-- **`CpuSolver`**: the kernels, on RAM or mapped storage alike, split by family:
+- **The kernels** (`pycauset::cpu`, declared in `include/pycauset/compute/cpu/CpuSolver.hpp`):
+  free functions the entry function calls directly (there is one device, the CPU), on RAM or
+  mapped storage alike, split by family:
 
 | File | Kernels |
 |---|---|
@@ -30,7 +29,7 @@ flowchart LR
 | `CpuSolverMatvec.cpp` | matrix-vector products: the dispatch, dense BLAS gemv, bits (the rules, then the order layer's products and counts families), lazy closures, diagonals, the blocked row reader |
 | `CpuMatvecPacked.cpp` | the packed matrix-vector kernel: triangular, diagonal and mirrored storage, gather and scatter in one pass (see below) |
 | `CpuMatvecHalf.cpp` | float16 / complex32 storage times a narrow vector, rows converted to float in L1-sized pieces |
-| `CpuIterative.cpp` | `CpuSolver::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
+| `CpuIterative.cpp` | `cpu::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
 | `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |

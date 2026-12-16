@@ -1,4 +1,4 @@
-// Half-precision matrix-vector products (CpuSolver::matrix_vector_multiply's float16 and
+// Half-precision matrix-vector products (cpu::matrix_vector_multiply's float16 and
 // complex32 storage): stored rows converted to float in L1-sized pieces and dotted at once.
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"

@@ -1,4 +1,4 @@
-// CpuSolver: matmul kernels and gemm.
+// CPU kernels: matmul kernels and gemm.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -764,7 +764,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     auto* B = &cls::expect<TriangularMatrix<T>>(b);
     auto* C = &cls::expect<TriangularMatrix<T>>(result);
     if (A->is_transposed() || B->is_transposed() || C->is_transposed()) {
-        throw std::invalid_argument("CpuSolver::matmul: triangular kernel takes upper (untransposed) operands");
+        throw std::invalid_argument("matmul: triangular kernel takes upper (untransposed) operands");
     }
     debug_trace::set_last("cpu.matmul.triangular");
     const uint64_t n = A->rows();
@@ -853,7 +853,7 @@ void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
     auto* A = &cls::expect<DenseMatrix<bool>>(a);
     auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* C = &cls::expect<DenseMatrix<T>>(result);
-    if (C->is_transposed()) throw std::invalid_argument("CpuSolver::matmul: result must not be transposed");
+    if (C->is_transposed()) throw std::invalid_argument("matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
     using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact
     const uint64_t m = A->rows(), k = A->cols(), n = B->cols();
@@ -975,7 +975,7 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
     auto* C = &cls::expect<TriangularMatrix<O>>(result);
     if (A->is_transposed() || B->is_transposed() || C->is_transposed() || A->has_diagonal() ||
         B->has_diagonal() || C->has_diagonal()) {
-        throw std::invalid_argument("CpuSolver::matmul: the path-count kernel takes strictly upper operands");
+        throw std::invalid_argument("matmul: the path-count kernel takes strictly upper operands");
     }
     debug_trace::set_last("cpu.matmul.bit_triangular");
 #ifdef PYCAUSET_HAS_AVX2_BIT_ADD
@@ -1056,7 +1056,7 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
 }
 }  // namespace
 
-void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
     if (a.cols() != b.rows() || result.rows() != a.rows() || result.cols() != b.cols()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -1069,7 +1069,7 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         return m.is_subview() || (m.is_conjugated() && cplx && s != Structure::DENSE && s != Structure::TRIANGULAR);
     };
     if (viewed(a) || viewed(b) || result.is_subview()) {
-        throw std::invalid_argument("CpuSolver::matmul: windows and conjugated operands are written out by "
+        throw std::invalid_argument("matmul: windows and conjugated operands are written out by "
                                     "dispatch_matmul, not passed to the kernels");
     }
 
@@ -1111,7 +1111,7 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
             return;
         }
     }
-    throw std::invalid_argument(std::string("CpuSolver::matmul: no kernel for ") + dtype_name(a.get_data_type()) +
+    throw std::invalid_argument(std::string("matmul: no kernel for ") + dtype_name(a.get_data_type()) +
                                 " x " + dtype_name(b.get_data_type()) + " -> " +
                                 dtype_name(result.get_data_type()) +
                                 " (dispatch_matmul normalises operands to a kernel contract)");

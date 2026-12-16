@@ -43,7 +43,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include <stdexcept>
 #include <bit>

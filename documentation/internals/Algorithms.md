@@ -58,7 +58,7 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
   diagonal or identity matrix is its diagonal.
 - **Top-k: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, and `eigvals_arnoldi(a, k, m, tol)`:**
-  one engine path, `CpuSolver::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
+  one engine path, `cpu::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
   and with them the unit eigenvectors, from products with vectors only, so `a` may be
   file-backed: the number of passes over it is the cost (one read of the file each). The Pauli-Jordan
   iD = i B (a closure, or a complex matrix whose values are all imaginary) is solved as B, the
@@ -192,7 +192,7 @@ The term in the brackets, $X = C(\alpha_{eff}I + C)^{-1}$, is exactly the form s
 $C$ commutes with $\alpha I + C$, so $X = C(\alpha I + C)^{-1} = I - \alpha(\alpha I + C)^{-1}$:
 the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k` writes
 $\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
-times its strict upper triangle in a `TriangularMatrix` (`CpuSolver::compute_k_matrix`; n = 2000
+times its strict upper triangle in a `TriangularMatrix` (`cpu::compute_k_matrix`; n = 2000
 in ~35 ms). The `?trtri` is one unblocked call (n <= 16,384, the 2 GiB scratch bound), which runs
 to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB, it solves
 $X(\alpha I + C) = C$ column by column instead: back

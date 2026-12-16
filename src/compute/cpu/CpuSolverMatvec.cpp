@@ -1,4 +1,4 @@
-// CpuSolver: matrix-vector products (dense_gemv, matrix_vector_multiply) and the bit, closure,
+// CPU kernels: matrix-vector products (dense_gemv, matrix_vector_multiply) and the bit, closure,
 // diagonal and blocked-row kernels. The packed kernel is in CpuMatvecPacked.cpp, the
 // half-precision one in CpuMatvecHalf.cpp (units of their own to keep each one's compile
 // memory down).
@@ -84,7 +84,7 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // structured float64 / complex128 product (below). Every other matrix-vector product is matmul
 // (the matvec entry, math/MatVec.cpp).
 namespace {
-// One ?gemv for a dense float / complex matrix view (CpuSolver::dense_gemv). The storage S is
+// One ?gemv for a dense float / complex matrix view (cpu::dense_gemv). The storage S is
 // row-major base_rows x base_cols; the logical matrix is factor * op(S) with op one of S, S^T,
 // conj(S) (the column-major reading of S is S^T, whose conjugate transpose is conj(S)), S^H.
 template <typename T>
@@ -119,7 +119,7 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
 }
 }  // namespace
 
-bool CpuSolver::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
+bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
     const DataType d = m.get_data_type();
     if (m.get_structure() != Structure::DENSE || v.get_structure() != Structure::VECTOR || v.get_data_type() != d ||
@@ -139,7 +139,7 @@ bool CpuSolver::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase&
 // over the bits, each value of x lifted onto max_parts digits (order::closure_product): with
 // exact::kMaxParts column c of y is the closure's matrix_vector_multiply of x's column c, bit for
 // bit (both sum exactly). False outside the contract (the caller multiplies column by column).
-bool CpuSolver::closure_product_ok(const MatrixBase& m) {
+bool cpu::closure_product_ok(const MatrixBase& m) {
     const BitClosureMatrix* cl = cls::lazy_closure(m);
     if (!cl || m.is_subview() || m.rows() != m.cols()) return false;
     const std::optional<double> unit = cl->bit_unit();
@@ -148,13 +148,13 @@ bool CpuSolver::closure_product_ok(const MatrixBase& m) {
     return b && b->rows() == m.rows();
 }
 
-bool CpuSolver::closure_block_ok(const MatrixBase& m) {
+bool cpu::closure_block_ok(const MatrixBase& m) {
     if (!closure_product_ok(m)) return false;
     const auto b = order::relation_of(cls::expect<BitClosureMatrix>(m).bits());
     return order::parallel_size(*b) && b->cols() >= kRowPassCols;
 }
 
-bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts) {
+bool cpu::closure_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, int max_parts) {
     if (w < 1 || max_parts < 1 || max_parts > exact::kMaxParts || w * static_cast<uint64_t>(max_parts) > 64 ||
         !closure_product_ok(m))
         return false;
@@ -209,7 +209,7 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
 }
 }  // namespace
 
-void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
     if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
@@ -319,7 +319,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (packed_matvec(m, v, result)) return;
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0))) return;
     }
-    throw std::invalid_argument("CpuSolver::matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "
+    throw std::invalid_argument("matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "
                                 "structured matrix or half-precision storage");
 }
 

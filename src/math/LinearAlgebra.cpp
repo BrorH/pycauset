@@ -20,7 +20,7 @@ bool mm_factor_ok(const MatrixBase& m) {
     return s.imag() == 0.0;
 }
 
-// Dense kernel contract (CpuSolver::matmul): DenseMatrix<c>, no window, factor as above.
+// Dense kernel contract (cpu::matmul): DenseMatrix<c>, no window, factor as above.
 bool mm_dense_ready(const MatrixBase& m, DataType c) {
     // (A conjugated complex operand too: the dense kernel passes BLAS's conj op.)
     const bool conj_ok = (c == DataType::COMPLEX_FLOAT64 || c == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
@@ -878,7 +878,7 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
 }
 
 // Matrix product. One normaliser in front of a few kernels with declared contracts
-// (CpuSolver::matmul). The result dtype is the resolver's. Rules:
+// (cpu::matmul). The result dtype is the resolver's. Rules:
 //   R1 identity:   I @ X and X @ I are scalar operations on X.
 //   R2 bit-packed: bit @ bit counts paths (int32; strictly upper x strictly upper stays
 //                  triangular); bit @ dense float64/float32/int32/int16 keeps the bit operand packed.
@@ -947,7 +947,6 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
     if (auto w = bounded_matmul(a, b, r)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();
-    CpuSolver* device = ComputeContext::instance().get_device();
     const uint64_t m = a.rows(), n = b.cols();
 
     // R1 identity.
@@ -1001,7 +1000,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
             auto res = mm_make_triangular(path_count_dtype(m), m, false);
-            device->matmul(a, b, *res);
+            cpu::matmul(a, b, *res);
             return res;
         }
         auto res = std::make_unique<DenseMatrix<int32_t>>(m, n);
@@ -1013,18 +1012,18 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             const MatrixBase& stored = a.is_transposed() ? b : a;  // the untransposed one
             const auto d = write_out(stored);
             const auto dt = d->transpose();
-            device->matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
+            cpu::matmul(a.is_transposed() ? *dt : *d, a.is_transposed() ? *d : *dt, *res);
             return res;
         }
         std::unique_ptr<MatrixBase> ha = sa == Structure::DENSE ? nullptr : write_out(a);
         std::unique_ptr<MatrixBase> hb = sb == Structure::DENSE ? nullptr : write_out(b);
-        device->matmul(ha ? *ha : a, hb ? *hb : b, *res);
+        cpu::matmul(ha ? *ha : a, hb ? *hb : b, *res);
         return res;
     }
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
-        device->matmul(a, b, *res);
+        cpu::matmul(a, b, *res);
         return res;
     }
 
@@ -1042,7 +1041,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
             auto res = mm_make_triangular(tc, m, cls::stored_diagonal(A) && cls::stored_diagonal(B));
-            device->matmul(A, B, *res);
+            cpu::matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
         }
@@ -1201,7 +1200,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const MatrixBase& A = ha ? *ha : a;
     const MatrixBase& B = same ? A : (hb ? *hb : b);
     auto res = mm_dense_result(m, n, a.cols(), c);
-    device->matmul(A, B, *res);
+    cpu::matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }

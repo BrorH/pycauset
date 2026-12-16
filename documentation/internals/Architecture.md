@@ -18,7 +18,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  ──────────────────────────────────────────────────────────────────────────────────
  C++ engine    structure classes        include/pycauset/{matrix,vector}
  (linked into  operation entries        src/math (dtype and class rules)
-  _pycauset)   dispatch and kernels     src/compute: ComputeContext -> CpuSolver
+  _pycauset)   dispatch and kernels     src/compute/cpu: the kernels (cpu::)
                order layer              src/order: relations (stored bits, points) -> families
                storage                  PersistentObject, MemoryMapper, MemoryGovernor
                causal sets              src/causet: sprinkler, Minkowski diamond
@@ -116,8 +116,8 @@ switch; the engine itself does not read it.
    operand takes part as an operand of one dtype, DType System §9) and structure
    (`StructureResolver`), normalises the operands (views read in place), and allocates the
    result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`).
-3. **Device:** `ComputeContext` holds the `CpuSolver`, which runs the kernel on the
-   operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
+3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
+   runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount
    for bits, structure-specific loops; the questions about a relation's bits (products with
    vectors, counts, chain ranks, links) are the order layer's families (`src/order`: a

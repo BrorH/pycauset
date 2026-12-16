@@ -20,7 +20,7 @@ runs' time by this much.
   `_ops.eigvals_arnoldi` (`_internal/ops.py`: k / m integer checks, k <= n, m default
   max(2k + 1, 30)) -> binding `eigvals_arnoldi` (`bindings/bind_math.cpp`, GIL released) ->
   entry `pycauset::eigvals_arnoldi` (`math/Decompositions.cpp`: k, m, tol checks, real input
-  only, `is_exactly_symmetric`: the class, else every element) -> `CpuSolver::eigvals_arnoldi`
+  only, `is_exactly_symmetric`: the class, else every element) -> `cpu::eigvals_arnoldi`
   (`compute/cpu/CpuIterative.cpp`).
 - The device: the structure rule (triangular, diagonal, identity: the diagonal, exactly); a
   dense solver below Krylov sizes; else Spectra: `SymEigsSolver` (implicitly restarted Lanczos)

@@ -1,4 +1,4 @@
-// The packed matrix-vector kernel (CpuSolver::matrix_vector_multiply's square triangular,
+// The packed matrix-vector kernel (cpu::matrix_vector_multiply's square triangular,
 // diagonal and mirrored classes in their stored dtype): one pass over the stored rows, gathering
 // and scattering, four rows at a time.
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>

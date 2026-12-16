@@ -88,7 +88,7 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
         return v.get_structure() == Structure::VECTOR && v.get_scalar() == std::complex<double>(1.0, 0.0);
     };
     if (plain(a) && plain(b) && dt_a == dt_b && (dt_a == DataType::FLOAT64 || dt_a == DataType::FLOAT32)) {
-        return ComputeContext::instance().get_device()->dot(a, b);
+        return cpu::dot(a, b);
     }
     if (const auto r = dot_views<double>(a, b)) return *r;
     // A unit vector (finite factor): sum_i u_i y_i is u_k y_k plus terms 0 * y_i, which are 0

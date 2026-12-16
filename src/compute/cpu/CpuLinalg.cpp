@@ -54,7 +54,7 @@ using cpu_detail::require_ram;
 template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v<T>;
 
 [[noreturn]] void contract(const char* op) {
-    throw std::invalid_argument(std::string("CpuSolver::") + op +
+    throw std::invalid_argument(std::string(op) +
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
@@ -377,44 +377,44 @@ void pivots_t(const MatrixBase& in, LuPivots& out) {
 }  // namespace
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
-void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
+void cpu::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("eigh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, &v); });
 }
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
-void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w) {
+void cpu::eigvalsh(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("eigvalsh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
-void CpuSolver::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
+void cpu::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("eig", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, &v); });
 }
 
-void CpuSolver::eigvals(const MatrixBase& in, VectorBase& w) {
+void cpu::eigvals(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("eigvals", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
-void CpuSolver::cholesky(const MatrixBase& in, MatrixBase& out) {
+void cpu::cholesky(const MatrixBase& in, MatrixBase& out) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("cholesky", {&in}, [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
 }
 
-LuPivots CpuSolver::lu_pivots(const MatrixBase& in) {
+LuPivots cpu::lu_pivots(const MatrixBase& in) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     LuPivots out;
     with_lapack_input("lu_pivots", {&in}, [&](auto t) { pivots_t<typename decltype(t)::type>(in, out); });
     return out;
 }
 
-void CpuSolver::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
+void cpu::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
     with_lapack_input("lu", {&in}, [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
 }
 
-void CpuSolver::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
+void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
     with_lapack_input("qr", {&in}, [&](auto t) { qr_t<typename decltype(t)::type>(in, q, r); });
 }
 
@@ -474,7 +474,7 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
 }  // namespace
 
 // Input is dense, plain, float32/float64/complex64/complex128 (LinearAlgebra::svd writes it out).
-void CpuSolver::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
+void cpu::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     with_lapack_input("svd", {&in}, [&](auto tag) { svd_dense<typename decltype(tag)::type>(in, U, S, VT); });
 }
 
@@ -620,7 +620,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
 }
 }  // namespace
 
-void CpuSolver::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+void cpu::lstsq(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     with_lapack_input("lstsq", {&a, &b}, [&](auto tag) { lstsq_dense<typename decltype(tag)::type>(a, b, x); });
 }
 
@@ -647,7 +647,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
 }
 }  // namespace
 
-void CpuSolver::solve_triangular(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
+void cpu::solve_triangular(const MatrixBase& a, const MatrixBase& b, MatrixBase& x, bool upper) {
     with_lapack_input("solve_triangular", {&a, &b}, [&](auto tag) { solve_triangular_dense<typename decltype(tag)::type>(a, b, x, upper); });
 }
 
@@ -708,7 +708,7 @@ lapack_int trtri_blocked(lapack_int n, T* a, lapack_int ld) {
 
 // The upper triangle of a dense, plain n x n matrix replaced by its inverse (?trtri; the part
 // below the diagonal is not read or written). A zero on the diagonal raises (singular).
-void CpuSolver::triangular_inverse(MatrixBase& a) {
+void cpu::triangular_inverse(MatrixBase& a) {
     if (a.rows() != a.cols()) throw std::logic_error("triangular_inverse: a square dense matrix");
     const uint64_t n = a.rows();
     require_blas_dims({n}, "inv");
@@ -732,7 +732,7 @@ void CpuSolver::triangular_inverse(MatrixBase& a) {
 }
 
 // Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
-void CpuSolver::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
     if (a.rows() != b.rows()) throw std::invalid_argument("solve: A and B must have same row count");
     with_lapack_input("solve", {&a, &b}, [&](auto tag) { solve_dense<typename decltype(tag)::type>(a, b, x); });

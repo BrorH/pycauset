@@ -1,5 +1,5 @@
-// CpuSolver: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
-// CpuSolver::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
+// CPU kernels: block Krylov-Schur for symmetric and antisymmetric real operators, the solver
+// cpu::eig_topk (CpuIterative.cpp) calls for them. Its own unit, apart from Spectra's
 // Arnoldi, to keep the compile time of each down.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -330,7 +330,7 @@ uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
 }
 
 // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
-// |value| descending, each checked by a fresh product (see CpuSolver::eig_topk); k + 1 when a
+// |value| descending, each checked by a fresh product (see cpu::eig_topk); k + 1 when a
 // pair +-i mu is cut by k.
 std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
                                                      BlockVectors* vectors, const char* op_name) {
