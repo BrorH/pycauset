@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
@@ -138,7 +139,7 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
         using T = typename decltype(tag)::type;
         if constexpr (!rules::Rules<T>::is_bool) {
             using V = typename DenseVectorOf<T>::type;
-            const auto* src = dynamic_cast<const V*>(&rp);
+            const auto* src = cls::as<V>(rp);
             if (!src) return;
             std::unique_ptr<V> o;
             {

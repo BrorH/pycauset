@@ -1,4 +1,5 @@
-﻿#include "pycauset/math/ElementwiseMath.hpp"
+﻿#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/Compare.hpp"
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
@@ -205,7 +206,7 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
             for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
         } else {
             using E = vec_element_t<V>;
-            auto& o = dynamic_cast<V&>(*out);
+            auto& o = pycauset::cls::expect<V>(*out);
             for (size_t k = 0; k < pos.size(); ++k) {
                 if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
                     o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));

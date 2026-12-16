@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "bindings_common.hpp"
 
 #include "pycauset/causet/Spacetime.hpp"
@@ -26,7 +27,7 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
         return Sprinkler::sprinkle(spacetime, n, seed);
     });
 
-    auto* tbm = dynamic_cast<TriangularBitMatrix*>(base.get());
+    auto* tbm = base ? pycauset::cls::as<TriangularBitMatrix>(*base) : nullptr;
     if (tbm == nullptr) {
         throw std::runtime_error("Sprinkler::sprinkle did not return a causal (bit triangular) matrix");
     }

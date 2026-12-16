@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -900,7 +901,7 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     out.kind = value_kind(m);
     if (m.rows() == 0 || m.cols() == 0) return out;
     // Causal bits: the order layer's count (a relation held as lists answers without its bits).
-    if (const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&m);
+    if (const auto* t = cls::as<TriangularMatrix<bool>>(m);
         t && out.kind == ReductionValue::Kind::Int && !m.is_subview()) {
         out.i = count_ones(*t);
         return out;
@@ -1098,13 +1099,13 @@ inline void add_magnitude(StoredMagnitudes& acc, const V& v) {
 // shift diagonal and structural zero): no storage scan.
 template <typename T>
 bool bit_view_magnitudes(const MatrixBase& m, StoredMagnitudes& out) {
-    if (const auto* c = dynamic_cast<const BitClosure<T>*>(&m)) {
+    if (const auto* c = cls::as<BitClosure<T>>(m)) {
         add_magnitude(out, c->one());
         add_magnitude(out, c->zero());
         return true;
     }
     if constexpr (!std::is_same_v<T, std::complex<double>>) {
-        if (const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m)) {
+        if (const auto* b = cls::as<BitScaledMatrix<T>>(m)) {
             add_magnitude(out, b->one());
             add_magnitude(out, b->zero());
             if (b->diag()) add_magnitude(out, *b->diag());

@@ -7,6 +7,7 @@
 // pointers only, goes through the caller's LoopRunner (the bindings release the GIL around a
 // large one; a scatter keeps it: Gather.hpp). Loops are scheduled by ParallelBlocks (on the
 // calling thread below 2^17 elements).
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -719,7 +720,7 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
 template <typename T>
 bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values,
                uint64_t run_start = 0, uint64_t run_len = 0) {
-    auto* d = dynamic_cast<DenseMatrix<T>*>(&a);
+    auto* d = cls::as<DenseMatrix<T>>(a);
     if (!d) return false;
     // Columns given as a run (start, length) and no list: the list is built only where the loops
     // below read one (bits, a transposed target).
@@ -735,7 +736,7 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         throw std::logic_error("scatter_dense: the target's view is not folded");
     const DenseMatrix<T>* v = nullptr;
     if (values.matrix) {
-        v = dynamic_cast<const DenseMatrix<T>*>(values.matrix);
+        v = cls::as<DenseMatrix<T>>(*values.matrix);
         if (!v || !is_plain(*v)) throw std::logic_error("scatter_dense: values must be a plain dense matrix of the target's dtype");
     } else if (!values.scalar) {
         throw std::logic_error("scatter_dense: no values");
@@ -942,7 +943,7 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
     std::unique_ptr<MatrixBase> out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
+        const auto* d = cls::as<DenseMatrix<T>>(a);
         if (!d) return;
         debug_trace::set_last("gather_dense");
         if constexpr (rules::Rules<T>::is_bool) out = grid_bits(*d, rows, cols, run);
@@ -960,7 +961,7 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
     std::unique_ptr<VectorBase> out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
+        const auto* d = cls::as<DenseMatrix<T>>(a);
         if (!d) return;
         debug_trace::set_last("gather_dense_points");
         out = points_dense<T>(*d, rows, cols, count, run);
@@ -979,7 +980,7 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
     std::unique_ptr<VectorBase> out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = dynamic_cast<const DenseMatrix<T>*>(&a);
+        const auto* d = cls::as<DenseMatrix<T>>(a);
         if (!d) return;
         debug_trace::set_last("gather_dense_line");
         if constexpr (rules::Rules<T>::is_bool) out = line_bits(*d, row_fixed, fixed, start, step, count, run);
