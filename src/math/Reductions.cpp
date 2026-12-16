@@ -703,34 +703,40 @@ struct ComplexSum {
 // any thread count. Single precision is widened to double first (OpenBLAS's dsdot adds in single
 // precision: (3e19, 4e19, 0...) gave inf), in SSE2 lanes. Complex: the interleaved parts, re . re + im . im (zdotc
 // mixes inf - inf into an infinite element's square). Bytes exactly in 32-bit blocks.
-template <typename R>
-static double real_squares(const R* x, uint64_t len) {
-    constexpr uint64_t kBlock = 8192;
+static constexpr uint64_t kSquaresBlock = 8192;
+static double real_squares(const double* x, uint64_t len) {
     double s = 0.0;
-    if constexpr (std::is_same_v<R, double>) {
-        for (uint64_t o = 0; o < len; o += kBlock) {
-            const int c = static_cast<int>(std::min(kBlock, len - o));
-            s += cblas_ddot(c, x + o, 1, x + o, 1);
-        }
-    } else if constexpr (std::is_same_v<R, float>) {
-        uint64_t q = 0;
+    for (uint64_t o = 0; o < len; o += kSquaresBlock) {
+        const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
+        s += cblas_ddot(c, x + o, 1, x + o, 1);
+    }
+    return s;
+}
+static double real_squares(const float* x, uint64_t len) {
+    double s = 0.0;
+    uint64_t q = 0;
 #if defined(__SSE2__) || defined(_M_X64)
-        // Widened four at a time into eight double lanes (a widening copy and BLAS cost three
-        // instructions a value).
-        __m128d a0 = _mm_setzero_pd(), a1 = a0, a2 = a0, a3 = a0;
-        for (; q + 8 <= len; q += 8) {
-            const __m128 v0 = _mm_loadu_ps(x + q), v1 = _mm_loadu_ps(x + q + 4);
-            const __m128d d0 = _mm_cvtps_pd(v0), d1 = _mm_cvtps_pd(_mm_movehl_ps(v0, v0));
-            const __m128d d2 = _mm_cvtps_pd(v1), d3 = _mm_cvtps_pd(_mm_movehl_ps(v1, v1));
-            a0 = _mm_add_pd(a0, _mm_mul_pd(d0, d0)), a1 = _mm_add_pd(a1, _mm_mul_pd(d1, d1));
-            a2 = _mm_add_pd(a2, _mm_mul_pd(d2, d2)), a3 = _mm_add_pd(a3, _mm_mul_pd(d3, d3));
-        }
-        alignas(16) double lane[2];
-        _mm_store_pd(lane, _mm_add_pd(_mm_add_pd(a0, a1), _mm_add_pd(a2, a3)));
-        s = lane[0] + lane[1];
+    // Widened four at a time into eight double lanes (a widening copy and BLAS cost three
+    // instructions a value).
+    __m128d a0 = _mm_setzero_pd(), a1 = a0, a2 = a0, a3 = a0;
+    for (; q + 8 <= len; q += 8) {
+        const __m128 v0 = _mm_loadu_ps(x + q), v1 = _mm_loadu_ps(x + q + 4);
+        const __m128d d0 = _mm_cvtps_pd(v0), d1 = _mm_cvtps_pd(_mm_movehl_ps(v0, v0));
+        const __m128d d2 = _mm_cvtps_pd(v1), d3 = _mm_cvtps_pd(_mm_movehl_ps(v1, v1));
+        a0 = _mm_add_pd(a0, _mm_mul_pd(d0, d0)), a1 = _mm_add_pd(a1, _mm_mul_pd(d1, d1));
+        a2 = _mm_add_pd(a2, _mm_mul_pd(d2, d2)), a3 = _mm_add_pd(a3, _mm_mul_pd(d3, d3));
+    }
+    alignas(16) double lane[2];
+    _mm_store_pd(lane, _mm_add_pd(_mm_add_pd(a0, a1), _mm_add_pd(a2, a3)));
+    s = lane[0] + lane[1];
 #endif
-        for (; q < len; ++q) s += static_cast<double>(x[q]) * static_cast<double>(x[q]);
-    } else if constexpr (sizeof(R) == 1) {
+    for (; q < len; ++q) s += static_cast<double>(x[q]) * static_cast<double>(x[q]);
+    return s;
+}
+template <typename R>
+static double real_squares(const R* x, uint64_t len) {  // integers
+    double s = 0.0;
+    if constexpr (sizeof(R) == 1) {
         for (uint64_t o = 0; o < len; o += 32768) {  // 32768 * 255^2 < 2^32
             const uint64_t e = std::min(len, o + 32768);
             uint32_t a = 0;

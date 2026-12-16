@@ -195,7 +195,7 @@ struct Math {
                                                                   : (F == MathFn::Abs || F == MathFn::Sign);
     template <typename C>
     C operator()(C x) const {
-        if constexpr (values::is_complex_v<C>) return complex_fn<F>(x);
+        if constexpr (rules::Rules<C>::is_complex) return complex_fn<F>(x);
         else if constexpr (rules::Rules<C>::is_real) return real_fn<F>(x);
         else return int_fn<F>(x);
     }
@@ -350,9 +350,9 @@ inline C cmul_c99(C x, C y) {
     return C(kInf * (a * c - b * d), kInf * (a * d + b * c));
 }
 
-template <typename C>
-inline C npy_cpow(C a, C b) {
-    using P = typename C::value_type;
+template <typename P>
+inline std::complex<P> npy_cpow(std::complex<P> a, std::complex<P> b) {
+    using C = std::complex<P>;
     const P br = b.real(), bi = b.imag();
     if (br == P(0) && bi == P(0)) return C(1, 0);
     if (a.real() == P(0) && a.imag() == P(0))
@@ -377,19 +377,14 @@ inline C npy_cpow(C a, C b) {
     // b log a; the result is rounded once).
     // The product is C99's (Annex G, glibc's __muldc3: an infinite factor stays infinite where the
     // plain formula gives nan), as in glibc's cpow.
-    if constexpr (std::is_same_v<P, float>) {
-        const std::complex<double> ad(a), bd(b);
-        return C(std::exp(cmul_c99(bd, std::log(ad))));
-    } else {
-        return std::exp(cmul_c99(b, std::log(a)));
-    }
+    const std::complex<double> ad(a), bd(b);
+    return C(std::exp(cmul_c99(bd, std::log(ad))));
 }
 
 template <typename T>
-inline T pow_value(T x, T e) {
-    if constexpr (values::is_complex_v<T>) return npy_cpow(x, e);
-    else return std::pow(x, e);
-}
+inline T pow_value(T x, T e) { return std::pow(x, e); }
+template <typename P>
+inline std::complex<P> pow_value(std::complex<P> x, std::complex<P> e) { return npy_cpow(x, e); }
 
 
 // x ** e, and the exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt.

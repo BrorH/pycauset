@@ -277,59 +277,68 @@ inline std::complex<double> times(std::complex<double> r, std::complex<double> z
     return r * z;
 }
 
-// The scalar answers.
-template <typename V>
-std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, const MatrixBase& m) {
-    auto cj = [&](std::complex<double> z) { return rel.g ? std::conj(z) : z; };
-    if constexpr (std::is_same_v<V, ReductionValue>) {
-        if (v0.kind == ReductionValue::Kind::Int) {
-            if (rel.r != std::complex<double>(1.0, 0.0)) return std::nullopt;
-            return v0;
-        }
-        const std::complex<double> z0 = v0.kind == ReductionValue::Kind::Real ? std::complex<double>(v0.r, 0.0) : v0.c;
-        if (!finite(z0)) return std::nullopt;
-        const std::complex<double> z = times(rel.r, cj(z0));
-        ReductionValue out;
-        if (is_complex_dtype(m.get_data_type())) {
-            out.kind = ReductionValue::Kind::Complex;
-            out.c = z;
-        } else {
-            out.kind = ReductionValue::Kind::Real;
-            out.r = z.real();
-        }
-        return out;
-    } else if constexpr (std::is_same_v<V, std::complex<double>>) {  // det
-        if (!finite(v0)) return std::nullopt;
-        if (rel.r == std::complex<double>(1.0, 0.0)) return cj(v0);
-        // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
-        // 2^-2000), without the digits r^n would bring back (det(2.5 A) would be -0.0 where it
-        // is -6.6e193). Computed afresh then, unless
-        // |r| = 1 (a sign or a phase: exact).
-        if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
-            return std::nullopt;
-        if (const auto p = power(rel.r, m.rows())) {
-            const std::complex<double> d = times(*p, cj(v0));
-            if (finite(d) && d != std::complex<double>(0.0, 0.0)) return d;
-        }
-        // r^n or the product out of range: mantissa and exponent apart (the answer may be inf or
-        // 0, as the pivots' product would be).
-        const Scaled p = scaled_power(rel.r, m.rows());
-        return times_power_of_two(times(p.m, cj(v0)), p.e);
-    } else if constexpr (std::is_same_v<V, std::pair<std::complex<double>, double>>) {  // slogdet
-        if (!finite(v0.first) || std::isnan(v0.second) || v0.second == HUGE_VAL) return std::nullopt;
-        if (rel.r == std::complex<double>(1.0, 0.0)) return V(cj(v0.first), v0.second);
-        const double a = std::abs(rel.r);
-        const auto ph = power(rel.r / a, m.rows());
-        if (!ph) return std::nullopt;
-        return V(times(*ph, cj(v0.first)), static_cast<double>(m.rows()) * std::log(a) + v0.second);
-    } else if constexpr (std::is_same_v<V, double>) {  // norm
-        if (!std::isfinite(v0)) return std::nullopt;
-        return rel.r == std::complex<double>(1.0, 0.0) ? v0 : std::abs(rel.r) * v0;
-    } else {  // rank
-        (void)rule;
+// The scalar answers: one overload per cached value kind (sum / trace, det, slogdet, norm, rank).
+inline std::complex<double> conj_if(const Relation& rel, std::complex<double> z) { return rel.g ? std::conj(z) : z; }
+
+inline std::optional<ReductionValue> derive_scalar(const ReductionValue& v0, const Relation& rel, Rule, const MatrixBase& m) {
+    if (v0.kind == ReductionValue::Kind::Int) {
+        if (rel.r != std::complex<double>(1.0, 0.0)) return std::nullopt;
         return v0;
     }
+    const std::complex<double> z0 = v0.kind == ReductionValue::Kind::Real ? std::complex<double>(v0.r, 0.0) : v0.c;
+    if (!finite(z0)) return std::nullopt;
+    const std::complex<double> z = times(rel.r, conj_if(rel, z0));
+    ReductionValue out;
+    if (is_complex_dtype(m.get_data_type())) {
+        out.kind = ReductionValue::Kind::Complex;
+        out.c = z;
+    } else {
+        out.kind = ReductionValue::Kind::Real;
+        out.r = z.real();
+    }
+    return out;
 }
+
+// det
+inline std::optional<std::complex<double>> derive_scalar(std::complex<double> v0, const Relation& rel, Rule, const MatrixBase& m) {
+    if (!finite(v0)) return std::nullopt;
+    if (rel.r == std::complex<double>(1.0, 0.0)) return conj_if(rel, v0);
+    // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
+    // 2^-2000), without the digits r^n would bring back (det(2.5 A) would be -0.0 where it
+    // is -6.6e193). Computed afresh then, unless
+    // |r| = 1 (a sign or a phase: exact).
+    if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
+        return std::nullopt;
+    if (const auto p = power(rel.r, m.rows())) {
+        const std::complex<double> d = times(*p, conj_if(rel, v0));
+        if (finite(d) && d != std::complex<double>(0.0, 0.0)) return d;
+    }
+    // r^n or the product out of range: mantissa and exponent apart (the answer may be inf or
+    // 0, as the pivots' product would be).
+    const Scaled p = scaled_power(rel.r, m.rows());
+    return times_power_of_two(times(p.m, conj_if(rel, v0)), p.e);
+}
+
+// slogdet
+inline std::optional<std::pair<std::complex<double>, double>> derive_scalar(const std::pair<std::complex<double>, double>& v0,
+                                                                            const Relation& rel, Rule, const MatrixBase& m) {
+    using V = std::pair<std::complex<double>, double>;
+    if (!finite(v0.first) || std::isnan(v0.second) || v0.second == HUGE_VAL) return std::nullopt;
+    if (rel.r == std::complex<double>(1.0, 0.0)) return V(conj_if(rel, v0.first), v0.second);
+    const double a = std::abs(rel.r);
+    const auto ph = power(rel.r / a, m.rows());
+    if (!ph) return std::nullopt;
+    return V(times(*ph, conj_if(rel, v0.first)), static_cast<double>(m.rows()) * std::log(a) + v0.second);
+}
+
+// norm
+inline std::optional<double> derive_scalar(double v0, const Relation& rel, Rule, const MatrixBase&) {
+    if (!std::isfinite(v0)) return std::nullopt;
+    return rel.r == std::complex<double>(1.0, 0.0) ? v0 : std::abs(rel.r) * v0;
+}
+
+// rank
+inline std::optional<int64_t> derive_scalar(int64_t v0, const Relation&, Rule, const MatrixBase&) { return v0; }
 
 // A new dense vector of `dt` holding `z` (doubles or complex128; real dtypes take the real
 // parts); nullptr for a dtype outside the LAPACK results' (float32 / float64 / complex64 /

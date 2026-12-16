@@ -781,36 +781,46 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
 // R5's operands are DenseMatrix<c> (float32 / complex64 for the half dtypes); one product
 // (exact in double for real c), rounded to c, then to E. Integers exact: false when a product
 // leaves [lo, hi]. A function template, not a lambda nested in a generic one (MSVC).
-template <typename W>
-static W diag_round_to(W v, DataType c) {
-    if constexpr (std::is_same_v<W, double>) {
-        return c == DataType::FLOAT32 ? static_cast<double>(static_cast<float>(v)) : v;
-    } else if constexpr (std::is_same_v<W, std::complex<double>>) {
-        return c == DataType::COMPLEX_FLOAT32 ? std::complex<double>(std::complex<float>(v)) : v;
-    } else {
-        return v;
-    }
+// Each operand value rounded to the kernel dtype c (float32 / complex64; other dtypes keep it).
+static int64_t diag_round_to(int64_t v, DataType) { return v; }
+static double diag_round_to(double v, DataType c) {
+    return c == DataType::FLOAT32 ? static_cast<double>(static_cast<float>(v)) : v;
+}
+static std::complex<double> diag_round_to(std::complex<double> v, DataType c) {
+    return c == DataType::COMPLEX_FLOAT32 ? std::complex<double>(std::complex<float>(v)) : v;
+}
+
+// One product f * t of the diagonal kernels, stored as E in `out`. Integers (W int64): formed in
+// 128 bits (uint64 operands zero-extended), false when it leaves [lo, hi]. Floats and complex: the
+// product rounded to c, then Rules<E>::from_complex.
+struct DiagBounds {
+    bool u64;
+    int128 lo, hi;
+};
+template <typename E>
+static bool diag_product(int64_t f, int64_t t, DataType, const DiagBounds& b, E& out) {
+    int128 v;
+    const bool wide = b.u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(f)),
+                                           static_cast<int128>(static_cast<uint64_t>(t)), &v)
+                            : mul_overflow(static_cast<int128>(f), static_cast<int128>(t), &v);
+    if (wide || v < b.lo || v > b.hi) return false;
+    out = diag_elem_from_int<E>(v);
+    return true;
+}
+template <typename E, typename W>
+static bool diag_product(W f, W t, DataType c, const DiagBounds&, E& out) {
+    out = rules::Rules<E>::from_complex(std::complex<double>(diag_round_to(f * t, c)));
+    return true;
 }
 
 template <typename W, typename E>
 static bool diag_dense_fill(const W* x, uint64_t xc, const W* d, bool left, uint64_t i0, uint64_t i1,
-                            uint64_t cols_out, DataType c, bool u64, int128 lo, int128 hi, E* out, uint64_t n) {
+                            uint64_t cols_out, DataType c, const DiagBounds& b, E* out, uint64_t n) {
     for (uint64_t i = i0; i < i1; ++i) {
         const W* xr = x + (i - i0) * xc;
         E* z = out + i * n;
-        for (uint64_t j = 0; j < cols_out; ++j) {
-            const W f = left ? d[i] : d[j];
-            if constexpr (std::is_same_v<W, int64_t>) {
-                int128 v;
-                const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(f)),
-                                                     static_cast<int128>(static_cast<uint64_t>(xr[j])), &v)
-                                      : mul_overflow(static_cast<int128>(f), static_cast<int128>(xr[j]), &v);
-                if (wide || v < lo || v > hi) return false;
-                z[j] = diag_elem_from_int<E>(v);
-            } else {
-                z[j] = rules::Rules<E>::from_complex(std::complex<double>(diag_round_to<W>(f * diag_round_to<W>(xr[j], c), c)));
-            }
-        }
+        for (uint64_t j = 0; j < cols_out; ++j)
+            if (!diag_product(left ? d[i] : d[j], diag_round_to(xr[j], c), c, b, z[j])) return false;
     }
     return true;
 }
@@ -824,10 +834,9 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     const uint64_t cols_out = left ? n : std::min(nd, n);  // the columns written
     std::vector<W> d(nd);
     read_diagonal(D, d.data());
-    for (auto& v : d) v = diag_round_to<W>(v, c);
-    const bool u64 = r == DataType::UINT64;
+    for (auto& v : d) v = diag_round_to(v, c);
     const IntRange lim = dtype_range(r);
-    const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
+    const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(xc, 1));
     std::vector<W> rows(std::min(block, rows_out) * xc);
     const W* x = rows.data();
@@ -837,7 +846,7 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
         read_rows(X, i0, i1, rows.data());
         std::atomic<bool> overflow{false};
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
-            if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, u64, lo, hi, out, n))
+            if (!diag_dense_fill<W, E>(x + (r0 - i0) * xc, xc, dp, left, r0, r1, cols_out, c, bounds, out, n))
                 overflow.store(true, std::memory_order_relaxed);
         }, 16);
         if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
@@ -1106,9 +1115,8 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 read_diagonal(D, d.data());
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
                 std::vector<W> rows(std::min(block, m) * n);
-                const bool u64 = r == DataType::UINT64;
                 const IntRange lim = dtype_range(r);
-                const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
+                const DiagBounds bounds{r == DataType::UINT64, lim.lo, lim.hi};  // ({0, 0} when r is no integer dtype)
                 bool ok = true;
                 visit_matrix(*res, [&](auto& typed) {
                     using E = std::decay_t<decltype(typed.get(0, 0))>;
@@ -1119,19 +1127,11 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                             for (uint64_t i = i0; i < i1; ++i)
                                 for (uint64_t j = 0; j < n; ++j) {
                                     if (!stored(i, j)) continue;
-                                    const W t = rows[(i - i0) * n + j];
-                                    const W f = d_tri ? d[i] : d[j];
-                                    if constexpr (std::is_same_v<W, int64_t>) {
-                                        int128 v;
-                                        const bool wide = u64 ? mul_overflow(static_cast<int128>(static_cast<uint64_t>(f)),
-                                                                             static_cast<int128>(static_cast<uint64_t>(t)), &v)
-                                                              : mul_overflow(static_cast<int128>(f), static_cast<int128>(t), &v);
-                                        if (wide || v < lo || v > hi)
-                                            throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-                                        typed.set(i, j, diag_elem_from_int<E>(v));
-                                    } else {
-                                        typed.set(i, j, rules::Rules<E>::from_complex(std::complex<double>(f * t)));
-                                    }
+                                    E e{};
+                                    // (r as the rounding dtype: from_complex rounds to it anyway)
+                                    if (!diag_product(d_tri ? d[i] : d[j], rows[(i - i0) * n + j], r, bounds, e))
+                                        throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
+                                    typed.set(i, j, e);
                                 }
                         }
                     } else {

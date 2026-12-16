@@ -92,11 +92,9 @@ public:
     explicit basic_int128(float f) : basic_int128(static_cast<double>(f)) {}
     explicit basic_int128(long double d) : basic_int128(static_cast<double>(d)) {}
 
-    template <typename I, std::enable_if_t<std::is_integral_v<I>, int> = 0>
-    constexpr explicit operator I() const {
-        if constexpr (std::is_same_v<I, bool>) return (lo_ | hi_) != 0;
-        else return static_cast<I>(lo_);  // the low bits, as the built-in conversion
-    }
+    constexpr explicit operator bool() const { return (lo_ | hi_) != 0; }
+    template <typename I, std::enable_if_t<std::is_integral_v<I> && !std::is_same_v<I, bool>, int> = 0>
+    constexpr explicit operator I() const { return static_cast<I>(lo_); }  // the low bits, as the built-in conversion
     explicit operator double() const {
         const bool neg = Signed && static_cast<int64_t>(hi_) < 0;
         const basic_int128<false> m(neg ? -*this : *this);  // |v| (2^127 for the minimum: exact)

@@ -215,12 +215,9 @@ inline bool nonfinite_entries(const MatrixBase& x, const StructuralRule& rule, s
 }
 
 template <typename T>
-inline bool add_nonfinite_terms(VectorBase& out, const std::vector<double>& extra, const std::vector<char>& hit) {
-    auto* d = cls::as<DenseVector<T>>(out);
-    if (!d) return false;
+inline void add_nonfinite_terms(DenseVector<T>& d, const std::vector<double>& extra, const std::vector<char>& hit) {
     for (uint64_t i = 0; i < extra.size(); ++i)
-        if (hit[i]) d->set(i, static_cast<T>(static_cast<double>(d->get(i)) + extra[i]));
-    return true;
+        if (hit[i]) d.set(i, static_cast<T>(static_cast<double>(d.get(i)) + extra[i]));
 }
 
 // Two finite factors whose product leaves double's normal range (1e200 * 1e200, 1e-200 *
