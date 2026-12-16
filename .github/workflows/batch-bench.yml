@@ -1,0 +1,148 @@
+name: Batch benchmark
+
+# Every 5 PRs merged into r2 (counted as commits since the last benchmarked one: PRs are squash
+# merged), run the whole of CI (ci.yml) and the benchmark: tools/speed_gate.py's instruction
+# counts (every dtype, bit-packed causal matrices, diagonal, symmetric, BLAS / LAPACK), compared
+# with the counts the last batch saved (artifact `speed-counts`). It diagnoses and alerts, never
+# fixes: a case more than 10% slower opens an issue labelled `benchmark-regression`, a CI failure
+# one labelled `batch-ci-failure`, each listing the PRs merged since the last batch.
+# Run it now: Actions > Batch benchmark > Run workflow (on r2).
+
+on:
+  push:
+    branches: [r2]
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/batch-bench.yml, tools/speed_gate.py]
+
+concurrency:
+  group: batch-bench-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+env:
+  BATCH: 5
+  LIMIT: "1.10"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+      prev: ${{ steps.g.outputs.prev }}
+      artifact: ${{ steps.g.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The last batch's counts: the newest `speed-counts` artifact from r2.
+          read -r id prev < <(gh api "repos/${{ github.repository }}/actions/artifacts?name=speed-counts&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "r2")][0] | "\(.id) \(.workflow_run.head_sha)"' || true) || true
+          if [ "$id" = null ] || [ -z "$id" ]; then id=""; prev=""; fi
+          n=$( [ -n "$prev" ] && git rev-list --count "$prev..HEAD" 2>/dev/null || echo "$BATCH")
+          echo "last benchmarked: ${prev:-none}; commits since: $n"
+          run=false
+          if [ "${{ github.event_name }}" != push ] || [ "$n" -ge "$BATCH" ]; then run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          echo "artifact=$id" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/ci.yml
+
+  bench:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      status: ${{ steps.b.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind
+          python -m pip install --upgrade pip
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy
+          python -m pip install --no-build-isolation .
+      - name: Previous counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.gate.outputs.artifact }}
+        run: |
+          echo '{}' > prev.json
+          if [ -n "$ID" ]; then
+            gh api "repos/${{ github.repository }}/actions/artifacts/$ID/zip" > prev.zip && unzip -o -q prev.zip -d prev && cp prev/counts.json prev.json
+          fi
+      - id: b
+        name: Speed gate
+        run: |
+          # A PR that edits this workflow runs a few cases to show it works; r2 runs them all.
+          cases=""; [ "${{ github.event_name }}" = pull_request ] && cases="bits C+C,bits sum"
+          mkdir -p out
+          set +e
+          (cd /tmp && python "$GITHUB_WORKSPACE/tools/speed_gate.py" --base-json "$GITHUB_WORKSPACE/prev.json" "" \
+              --json "$GITHUB_WORKSPACE/out/counts.json" --limit "$LIMIT" --jobs 4 --cases "$cases") > report.md 2>&1
+          rc=$?
+          set -e
+          cat report.md; cat report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ $rc = 0 ]; then echo status=ok; elif [ -s out/counts.json ]; then echo status=regression; else echo status=error; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('out/counts.json') != '' && github.event_name != 'pull_request'
+        with:
+          name: speed-counts
+          path: out/counts.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-report
+          path: report.md
+
+  alert:
+    needs: [gate, ci, bench]
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.bench.outputs.status != 'ok')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: speed-report
+        continue-on-error: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PREV: ${{ needs.gate.outputs.prev }}
+          CI: ${{ needs.ci.result }}
+          STATUS: ${{ needs.bench.outputs.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          R=${{ github.repository }}; SHA=${{ github.sha }}
+          # The PRs merged since the last batch (the commits' pull requests).
+          if [ -n "$PREV" ]; then
+            shas=$(gh api "repos/$R/compare/$PREV...$SHA" --jq '.commits[].sha')
+          else
+            shas=$SHA
+          fi
+          prs=$(for s in $shas; do gh api "repos/$R/commits/$s/pulls" --jq '.[] | "- #\(.number) \(.title)"'; done | sort -u)
+          head="r2 at ${SHA:0:8} (since ${PREV:0:8}). Run: $RUN"$'\n\n'"PRs merged since the last batch:"$'\n'"$prs"$'\n'
+          if [ "$CI" = failure ]; then
+            gh label create batch-ci-failure --color B60205 --description "CI failed on r2 in a batch run" 2>/dev/null || true
+            gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "CI failed on $head"
+          fi
+          if [ "$STATUS" != ok ]; then
+            gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
+            { echo "Speed gate ($STATUS, limit ${LIMIT}x) on $head"; echo; cat report.md 2>/dev/null; } > body.md
+            gh issue create --label benchmark-regression --title "Benchmark ${STATUS} on r2 at ${SHA:0:8}" --body-file body.md
+          fi

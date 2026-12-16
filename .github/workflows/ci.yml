@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The batch benchmark (batch-bench.yml) runs the whole of CI on r2 every 5 merged PRs.
+  workflow_call:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
 # four-hour sanitizer runs were queued at once).
