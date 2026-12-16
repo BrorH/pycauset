@@ -21,13 +21,12 @@ struct Algebra {
                               // as the stored one does, so its parity is not used for complex operands
 };
 
-// The class of f(a) by its algebra (before the result dtype: unary_result).
-inline Structure unary_class(const MatrixBase& a, Algebra f) {
-    if (a.is_subview() || a.rows() != a.cols()) return Structure::DENSE;
-    if (is_complex_dtype(a.get_data_type()) && f.branch_cut) f.parity = 0;
-    switch (a.get_structure()) {
+// The class f gives a whole square matrix of class st (complex values: `complex`).
+inline Structure class_under(Structure st, bool complex, Algebra f) {
+    if (complex && f.branch_cut) f.parity = 0;
+    switch (st) {
         case Structure::TRIANGULAR:
-        case Structure::DIAGONAL: return f.zero ? a.get_structure() : Structure::DENSE;
+        case Structure::DIAGONAL: return f.zero ? st : Structure::DENSE;
         case Structure::IDENTITY: return f.zero ? Structure::DIAGONAL : Structure::DENSE;
         case Structure::SYMMETRIC: return Structure::SYMMETRIC;
         case Structure::ANTISYMMETRIC:
@@ -39,6 +38,24 @@ inline Structure unary_class(const MatrixBase& a, Algebra f) {
             return f.parity == 1 ? Structure::SKEW_HERMITIAN : f.parity == 2 ? Structure::HERMITIAN : Structure::DENSE;
         default: return Structure::DENSE;
     }
+}
+
+// The class of f(a) by its algebra (before the result dtype: unary_result).
+inline Structure unary_class(const MatrixBase& a, Algebra f) {
+    if (a.is_subview() || a.rows() != a.cols()) return Structure::DENSE;
+    return class_under(a.get_structure(), is_complex_dtype(a.get_data_type()), f);
+}
+
+// Whether a's class holds f(a) (a window: the class it is cut from), so an O(1) view of a with f
+// folded into its view state (a factor) is f(a): H * 1j is neither Hermitian nor skew-Hermitian.
+// An identity holds what a diagonal does (a constant one); a class with no structure (dense, an
+// expression: what x -> x maps to dense) holds anything.
+inline bool keeps_class(const MatrixBase& a, Algebra f) {
+    const Structure st = a.get_structure();
+    const bool complex = is_complex_dtype(a.get_data_type());
+    const Structure r = class_under(st, complex, f);
+    return r == st || (st == Structure::IDENTITY && r == Structure::DIAGONAL) ||
+           class_under(st, complex, Algebra{true, 1, true, false}) == Structure::DENSE;
 }
 
 // The class of f(a) as `result` dtype. A triangle here is an upper one (a lower triangle is mapped

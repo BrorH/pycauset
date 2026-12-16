@@ -5,10 +5,8 @@
 #include "MapFamily.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
-#include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
-#include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats / floats_to_halves
 
 #include <algorithm>
 #include <cmath>
@@ -18,25 +16,14 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
-#include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
-#include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
-#include "pycauset/matrix/DenseBitMatrix.hpp"
-#include "pycauset/matrix/DenseMatrix.hpp"
-#include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
-#include "pycauset/matrix/TriangularBitMatrix.hpp"
-#include "pycauset/matrix/SymmetricMatrix.hpp"
-#include "pycauset/matrix/TriangularMatrix.hpp"
-#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/vector/VectorBase.hpp"
-#include <cstring>
 #include <utility>
 #include "pycauset/core/Int128.hpp"
 
@@ -115,18 +102,25 @@ struct RealTimesComplex {
 
 }  // namespace
 
-std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
-                                      bool keep_structure, bool view_only) {
-    if (out == DataType::BIT) throw std::invalid_argument("scalar operation: unsupported result dtype bool");
-    // The algebra of x -> x op s (Pattern.hpp): a product keeps structural zeros (a structural
-    // zero times anything is 0); x * s, x / s and s / x are odd; a finite real s commutes with
-    // conjugation.
+// The algebra of x -> x op s (Pattern.hpp): a product keeps structural zeros (a structural zero
+// times anything is 0); x * s, x / s and s / x are odd; a finite real s commutes with conjugation,
+// and so does a product with any real s: a Hermitian diagonal's other part is a structural zero
+// under a real factor, inf and nan included (24b).
+static pattern::Algebra algebra_of(ScalarOpKind op, const ScalarArg& s) {
     const std::complex<double> c = s.as_complex();
     pattern::Algebra alg;
     alg.zero = keeps_structural_zeros(op, s);
     alg.parity = op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv || op == ScalarOpKind::RTrueDiv || preserves_zero(op, s)
                      ? 1 : 0;
-    alg.conj = c.imag() == 0.0 && std::isfinite(c.real());
+    alg.conj = c.imag() == 0.0 && (op == ScalarOpKind::Mul || std::isfinite(c.real()));
+    return alg;
+}
+
+std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarOpKind op, const ScalarArg& s,
+                                      bool keep_structure, bool view_only) {
+    if (out == DataType::BIT) throw std::invalid_argument("scalar operation: unsupported result dtype bool");
+    const std::complex<double> c = s.as_complex();
+    const pattern::Algebra alg = algebra_of(op, s);
     // A conversion (multiply by the integer 1) of a transposed dense operand is stored in its
     // logical orientation (its callers hand it to LAPACK as stored), as every dense result is.
     const bool conversion = op == ScalarOpKind::Mul && s.kind == ScalarArg::Kind::Int && !s.negative && s.u == 1;
@@ -194,15 +188,13 @@ bool view_rounds_values(const MatrixBase& a) {
            std::isfinite(s.imag());
 }
 
-// Shared-storage view of an integer matrix scaled by k (nullptr when not representable).
+// Shared-storage view of an integer matrix scaled by k, in its class (every class reads an integer
+// factor through the view rule, ViewValue.hpp; a product keeps every class: integers have no
+// Hermitian ones). Null where the folded factor is not an exact integer.
 std::unique_ptr<MatrixBase> int_scale_view(const MatrixBase& a, int64_t k) {
-    const Structure st = a.get_structure();
     // An identity has no storage: k * I is its factor view with lazy evaluation on or off, as for
     // the float identities (multiply_scalar); an integer identity came out dense.
-    if (!lazy_enabled().load() && st != Structure::IDENTITY) return nullptr;
-    // (Integer storage only: a conjugation flag on it changes no value.)
-    if (st != Structure::DENSE && st != Structure::TRIANGULAR && st != Structure::SYMMETRIC &&
-        st != Structure::ANTISYMMETRIC && st != Structure::DIAGONAL && st != Structure::IDENTITY) return nullptr;
+    if (!lazy_enabled().load() && a.get_structure() != Structure::IDENTITY) return nullptr;
     int64_t f = 0;
     if (!scalar::fold_int_factors(a.get_scalar(), k, f)) return nullptr;
     auto c = a.clone();
@@ -220,106 +212,29 @@ ScalarArg int_arg(int128 k) {
     return k < 0 ? ScalarArg::from_int64(static_cast<int64_t>(k)) : ScalarArg::from_uint64(static_cast<uint64_t>(k));
 }
 
-// k * A (and -A) of a structured square A whose result fits the 64-bit type t (k or A past int64): A's
-// class of dtype t, not a dense n x n result (identity(n, int8) * 2**63 wrote n^2 uint64 values:
-// 550 MB and 325 ms at n = 6000, where * 2**62 is a DiagonalMatrix). An identity becomes a
-// diagonal (its factor is a float64, which does not hold such values); a bit, storage-tier or
-// scaled operand is converted to t first (its values fit t). Null: not this case.
-std::unique_ptr<MatrixBase> structured_mul64(const MatrixBase& a, ScalarOpKind op, int128 k, DataType t,
-                                             const IntRange& ra) {
-    const Structure st = a.get_structure();
-    if (st == Structure::DENSE || a.is_subview() || a.rows() != a.cols() || a.rows() == 0 || a.is_conjugated())
-        return nullptr;
-    const uint64_t n = a.rows();
-    if (st == Structure::IDENTITY) {
-        const int128 v = n == 1 || ra.lo != 0 ? ra.lo : ra.hi;  // the diagonal value (range [min(0, v), max(0, v)])
-        const uint64_t vv = static_cast<uint64_t>(v);
-        const uint64_t prod = op == ScalarOpKind::Mul ? vv * static_cast<uint64_t>(k) : 0 - vv;  // exact mod 2^64: it fits t
-        std::unique_ptr<MatrixBase> out;
-        if (t == DataType::INT64) {
-            auto d = std::make_unique<DiagonalMatrix<int64_t>>(n, std::string());
-            std::fill(d->data(), d->data() + n, static_cast<int64_t>(prod));
-            out = std::move(d);
-        } else {
-            auto d = std::make_unique<DiagonalMatrix<uint64_t>>(n, std::string());
-            std::fill(d->data(), d->data() + n, prod);
-            out = std::move(d);
-        }
-        debug_trace::set_last("scalar.structured_mul64");
-        return out;
+// The exact range of x op k for the ops value bounds cover (+, -, k - x, *).
+IntRange range_of(ScalarOpKind op, const IntRange& x, const IntRange& k) {
+    switch (op) {
+        case ScalarOpKind::Add: return range_add(x, k);
+        case ScalarOpKind::Sub: return range_sub(x, k);
+        case ScalarOpKind::RSub: return range_sub(k, x);
+        default: return range_mul(x, k);
     }
-    if (st != Structure::TRIANGULAR && st != Structure::SYMMETRIC && st != Structure::ANTISYMMETRIC &&
-        st != Structure::DIAGONAL)
-        return nullptr;
-    // (Exact modulo 2^64: the result fits t.)
-    return run_exact(a, t, op, int_arg(k));
 }
 
+// A op k into int64 (to_signed) or uint64, `range` the exact range of the result: past the target
+// an element overflows (raised before any work: `range` comes from the operand's exact range and
+// one scalar, so its ends are results). Otherwise every result fits, and the map in the target's
+// type is exact modulo 2^64, in the class the op keeps (identity(n, int8) * 2**63 is a diagonal,
+// not n^2 uint64 values).
 std::unique_ptr<MatrixBase> checked_int64_scalar(const MatrixBase& a, ScalarOpKind op, int128 k, bool to_signed,
                                                  const IntRange& range) {
-    if (op == ScalarOpKind::Mul || (op == ScalarOpKind::RSub && k == 0)) {  // the ops that keep zeros
-        const int128 lo64 = to_signed ? std::numeric_limits<int64_t>::min() : 0;
-        const int128 hi64 = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                      : static_cast<int128>(std::numeric_limits<uint64_t>::max());
-        const auto ra = int_range(a);
-        if (ra && range.lo >= lo64 && range.hi <= hi64)
-            if (auto r = structured_mul64(a, op, k, to_signed ? DataType::INT64 : DataType::UINT64, *ra)) return r;
-    }
-    const uint64_t rows = a.rows(), cols = a.cols();
-    {
-        // `range` comes from the operand's exact range and one scalar, so its ends are results:
-        // past the target's range an element overflows. Raised before the dense copies below
-        // (16 bytes an element: a uint64 diagonal times 2 at n = 8000 took 600 MB, then raised).
-        const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
-        const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                    : static_cast<int128>(std::numeric_limits<uint64_t>::max());
-        if (rows * cols > 0 && (range.lo < lo || range.hi > hi))
-            throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    }
-    const bool ua = a.get_data_type() == DataType::UINT64;
-    std::vector<int64_t> x(rows * cols);
-    if (!x.empty()) read_rows(a, 0, rows, x.data());
-    auto out = ObjectFactory::create_matrix(rows, cols, to_signed ? DataType::INT64 : DataType::UINT64, Structure::DENSE, "");
     const int128 lo = to_signed ? std::numeric_limits<int64_t>::min() : 0;
     const int128 hi = to_signed ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                  : static_cast<int128>(std::numeric_limits<uint64_t>::max());
-    debug_trace::set_last("scalar.checked_int64");
-    std::atomic<bool> overflow{false};
-    if (range.lo >= lo && range.hi <= hi) {
-        // int64 and uint64 storage take the same 64-bit pattern (signed / unsigned variants alias).
-        uint64_t* dst = to_signed ? reinterpret_cast<uint64_t*>(static_cast<DenseMatrix<int64_t>&>(*out).data())
-                                  : static_cast<DenseMatrix<uint64_t>&>(*out).data();
-        const uint64_t kk = static_cast<uint64_t>(k);  // k mod 2^64
-        ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-            const int64_t* __restrict xp = x.data();
-            uint64_t* __restrict o = dst;
-            auto loop = [&](auto f) { for (size_t q = k0; q < k1; ++q) o[q] = f(static_cast<uint64_t>(xp[q])); };
-            switch (op) {
-                case ScalarOpKind::Add: loop([kk](uint64_t v) { return v + kk; }); break;
-                case ScalarOpKind::Sub: loop([kk](uint64_t v) { return v - kk; }); break;
-                case ScalarOpKind::RSub: loop([kk](uint64_t v) { return kk - v; }); break;
-                default: loop([kk](uint64_t v) { return v * kk; }); break;
-            }
-        });
-        return out;
-    }
-    ParallelForRange(0, rows * cols, [&](size_t k0, size_t k1) {
-        for (size_t q = k0; q < k1; ++q) {
-            const int128 v = ua ? static_cast<int128>(static_cast<uint64_t>(x[q])) : static_cast<int128>(x[q]);
-            int128 r = 0;
-            switch (op) {
-                case ScalarOpKind::Add: r = v + k; break;
-                case ScalarOpKind::Sub: r = v - k; break;
-                case ScalarOpKind::RSub: r = k - v; break;
-                default: r = v * k; break;  // |v|, |k| < 2^64: exact
-            }
-            if (r < lo || r > hi) { overflow = true; return; }
-            if (to_signed) static_cast<DenseMatrix<int64_t>&>(*out).data()[q] = static_cast<int64_t>(r);
-            else static_cast<DenseMatrix<uint64_t>&>(*out).data()[q] = static_cast<uint64_t>(r);
-        }
-    });
-    if (overflow) throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    return out;
+                                : static_cast<int128>(std::numeric_limits<uint64_t>::max());
+    if (a.rows() * a.cols() > 0 && (range.lo < lo || range.hi > hi))
+        throw std::overflow_error("integer result does not fit int64 / uint64 (PyCauset does not wrap)");
+    return run_exact(a, to_signed ? DataType::INT64 : DataType::UINT64, op, int_arg(k));
 }
 
 // nullptr: NumPy's dtype holds every possible result (the paths below); otherwise the widened
@@ -329,27 +244,19 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
         return nullptr;
     const auto rk = int_range(s);
     if (!rk) return nullptr;
-    auto range_of = [&](const IntRange& x) {
-        switch (op) {
-            case ScalarOpKind::Add: return range_add(x, *rk);
-            case ScalarOpKind::Sub: return range_sub(x, *rk);
-            case ScalarOpKind::RSub: return range_sub(*rk, x);
-            default: return range_mul(x, *rk);
-        }
-    };
     // A pending product whose bound already gives `out` is not read (its exact range would).
-    if (const auto pb = pending_int_bound(a); pb && bounded_int_dtype(range_of(*pb), out) == out) return nullptr;
+    if (const auto pb = pending_int_bound(a); pb && bounded_int_dtype(range_of(op, *pb, *rk), out) == out) return nullptr;
     const auto ra = int_range(a);
     if (!ra) return nullptr;
-    const IntRange r = range_of(*ra);
+    const IntRange r = range_of(op, *ra, *rk);
     const auto dt = bounded_int_dtype(r, out);
     if (dt && *dt == out) return nullptr;
-    // k * C of a causal C into a wider dtype (300 * C is int16): still a cast view over its bits.
-    if (dt && a.get_data_type() == DataType::BIT && lazy_enabled().load() && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv))
+    // A two-valued operand into a wider dtype (300 * C is int16, 300 * (C - C^T) too): still a view
+    // over its bits (map::two_valued).
+    if (dt && lazy_enabled().load() && op == ScalarOpKind::Mul)
         if (auto v = run_exact(a, *dt, op, s, true, /*view_only=*/true)) return v;
-    // An identity or a view over causal bits stays one in the wider dtype (widen).
-    if (dt && (a.get_structure() == Structure::IDENTITY || dynamic_cast<const BitView*>(&a)))
-        return scalar_op(*widen(a, *dt), op, s);
+    // An identity stays one in the wider dtype (widen).
+    if (dt && a.get_structure() == Structure::IDENTITY) return scalar_op(*widen(a, *dt), op, s);
     // The result in the wider dtype, from the operand as it is (exact modulo 2^bits: it fits).
     if (dt) return run_exact(a, *dt, op, s);
     return checked_int64_scalar(a, op, rk->lo, past64_signed(r, out), r);
@@ -426,14 +333,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
         const auto e = kept_extremes(a);
         const auto k = int_range(s);
         if (e && k && e->lo.kind == ReductionValue::Kind::Int && e->hi.kind == ReductionValue::Kind::Int) {
-            const IntRange x{e->lo.i, e->hi.i};
-            IntRange r;
-            switch (op) {
-                case ScalarOpKind::Add: r = range_add(x, *k); break;
-                case ScalarOpKind::Sub: r = range_sub(x, *k); break;
-                case ScalarOpKind::RSub: r = range_sub(*k, x); break;
-                default: r = range_mul(x, *k); break;
-            }
+            const IntRange r = range_of(op, IntRange{e->lo.i, e->hi.i}, *k);
             Extremes re;
             re.lo.kind = re.hi.kind = ReductionValue::Kind::Int;
             re.lo.i = r.lo;
@@ -501,13 +401,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         const auto ra = int_range(a);
         const auto rk = int_range(s);
         if (ra && rk) {
-            IntRange r;
-            switch (op) {
-                case ScalarOpKind::Add: r = range_add(*ra, *rk); break;
-                case ScalarOpKind::Sub: r = range_sub(*ra, *rk); break;
-                case ScalarOpKind::RSub: r = range_sub(*rk, *ra); break;
-                default: r = range_mul(*ra, *rk); break;
-            }
+            const IntRange r = range_of(op, *ra, *rk);
             // Operands or results past int64 (uint64 from 2^63): no compute dtype holds them; the
             // exact 64-bit loop does (a plain loop, not a kernel family; dense result).
             if (ra->hi > kInt64Top || rk->hi > kInt64Top || r.hi > kInt64Top || r.lo < std::numeric_limits<int64_t>::min()) {
@@ -536,26 +430,36 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         return run_exact(a, target, op, s);
     std::unique_ptr<MatrixBase> held;
     if (is_storage_tier(in)) {
-        // uint64 from 2^63 into a float or complex result: read as NumPy converts it (generic path).
+        // uint64 from 2^63 into a float or complex result: read as NumPy converts it, in the class
+        // the op keeps (a diagonal times 0.5 is one).
         if (in == DataType::UINT64)
-            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) {
-                // A structured operand: its values in float64 (NumPy converts uint64 so for a float
-                // or complex scalar), class kept, then the float rules (a product keeps the class).
-                // The generic path wrote it dense: a diagonal times 0.5 was n x n.
-                if (a.get_structure() != Structure::DENSE && !a.is_subview() &&
-                    (target == DataType::FLOAT64 || target == DataType::COMPLEX_FLOAT64)) {
-                    auto w = convert(a, DataType::FLOAT64, Keep::Structure);
-                    ScalarArg weak = s;
-                    weak.strong = false;  // a float32 / float16 scalar is exact in float64: the result stays 64-bit
-                    return to_dtype_kept(scalar_op(*w, op, weak), target);
-                }
-                return run_exact(a, target, op, s);
-            }
+            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) return run_exact(a, target, op, s);
         held = widened_operand(a, "scalar operation");
     }
     ScalarArg s2 = s;
     if (s.strong && is_storage_tier(s.strong_dtype)) s2.strong_dtype = compute_dtype(s.strong_dtype);
     return to_dtype_kept(scalar_op(held ? *held : a, op, s2), target);
+}
+
+// Whether a view's factor f0 takes a new factor k as the one factor f0 * k: where every value the
+// view can hold gives (x f0) k = x (f0 k) (to the last digit), as NumPy's two steps do. Not where
+//   - the view's own values leave the normal range or are a complex inf / nan under a factor
+//     (view_leaves_range: M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 would give 1e200;
+//     (inf + 1j) * 2 is inf + nan j, so ((inf + 1j) * 2) * 0.5 is nan + nan j, not inf + 1j);
+//   - both factors are finite and nonzero and f0 * k is not, or is below the normal range
+//     (1e300 * M then * 1e10 was the factor inf: 0 read nan, 1e-300 inf; NumPy's steps give 0, 1e10);
+//   - complex values with a factor that is not finite: the product's 0 * inf parts are not
+//     associative ((x * 1j) * inf has none where x has none; the fold 1j * inf is nan + inf j).
+static bool factor_folds(const MatrixBase& a, std::complex<double> k) {
+    const std::complex<double> f0 = a.get_scalar();
+    if (f0 == std::complex<double>(1.0, 0.0)) return true;
+    auto finite = [](std::complex<double> z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); };
+    if (is_complex_dtype(a.get_data_type()) && (!finite(f0) || !finite(k))) return false;
+    if (view_leaves_range(a)) return false;
+    const std::complex<double> zero(0.0, 0.0);
+    if (!finite(f0) || !finite(k) || f0 == zero || k == zero) return true;
+    const std::complex<double> f = compose_factors(f0, k);
+    return finite(f) && f != zero && std::abs(f) >= std::numeric_limits<double>::min();
 }
 
 // A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural_zero):
@@ -640,32 +544,27 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (auto view = int_scale_view(a, k)) return view;
     }
 
+    // Float / complex input whose dtype is kept, x * k: the O(1) factor view, where a's class holds
+    // the result (pattern::keeps_class: H * 1j is neither Hermitian nor skew-Hermitian, so it is
+    // computed). x / s is the view x * (1 / s) only where that is the rounded quotient: s a real
+    // power of two with a finite reciprocal ([1e-10, 0] / 1e-310 gave [inf, nan], NumPy [1e300, 0];
+    // a third of the elements of A / 3 were an ulp off), real dtypes only (complex x / 2 is Smith's
+    // division, whose zero signs differ from x * (0.5 + 0j)'s). + and - compute below.
+    std::optional<std::complex<double>> factor;
+    if (!is_integer_or_bit(in) && out == in && pattern::keeps_class(a, detail::algebra_of(op, s))) {
+        const std::complex<double> c = s.as_complex();
+        int e = 0;
+        if (op == ScalarOpKind::Mul) factor = s.kind == ScalarArg::Kind::Complex ? c : c.real();
+        else if (op == ScalarOpKind::TrueDiv && c.imag() == 0.0 && !is_complex_dtype(in) &&
+                 std::abs(std::frexp(c.real(), &e)) == 0.5 && std::isfinite(1.0 / c.real()))
+            factor = 1.0 / c.real();
+    }
+
     // A two-valued operand (causal bits, a cast view k * C, a closure C +- C^T) under * or /: the
-    // same bits with the two values mapped (map::two_valued), O(1). A float64 / complex128 view
-    // whose dtype is kept takes the float path below where that is an O(1) factor view (x * s, and
-    // a real x / s with an exact reciprocal), so chains fold into one factor.
-    const auto* bv = dynamic_cast<const BitView*>(&a);
-    const bool float_view = bv && out == in && (in == DataType::FLOAT64 || in == DataType::COMPLEX_FLOAT64) &&
-                            (op == ScalarOpKind::Mul || (op == ScalarOpKind::TrueDiv && !is_complex_dtype(in)));
-    if (bv && bv->is_materialized()) {
-        // A closure or cast view after a write (its values materialized): the materialized class's
-        // paths (S - 1, 2.5 * S and A / -1.0 of a written-into C + C^T / C - C^T keep its class).
-        return scalar_op(*bv->materialized_copy(), op, s);
-    }
-    if (in == DataType::BIT || bv) {
-        bool factor_view = float_view && op == ScalarOpKind::Mul;
-        if (float_view && op == ScalarOpKind::TrueDiv && s.kind != ScalarArg::Kind::Complex) {
-            const double k = s.as_complex().real();
-            int e = 0;
-            factor_view = (std::frexp(k, &e) == 0.5 || std::frexp(k, &e) == -0.5) && std::isfinite(1.0 / k);
-        }
-        if (!factor_view && lazy_enabled().load() && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv))
-            if (auto view = run_exact(a, out, op, s, true, /*view_only=*/true)) return view;
-        // No view: a cast view k * C under + / - is read by the typed kernel as the triangular class
-        // it is, straight from the bits (materializing the int32 triangle first made (C * 2) + 1
-        // three times C + 1: 24 vs 8 ms at n = 4000). A closure is materialized.
-        if (bv && !float_view && a.get_structure() != Structure::TRIANGULAR) return scalar_op(*bv->materialized_copy(), op, s);
-    }
+    // same bits with the two values mapped (map::two_valued), O(1). One with a factor view takes
+    // that instead, so chains fold into one factor.
+    if (!factor && lazy_enabled().load() && (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv))
+        if (auto view = run_exact(a, out, op, s, true, /*view_only=*/true)) return view;
 
     // A structured complex operand into a narrower complex result (complex128 I * np.float32(2) is
     // complex64): the operand rounded to the result dtype first (O(n) for a diagonal, the
@@ -674,60 +573,11 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         !a.is_subview())
         return scalar_op(*convert(a, out, Keep::Structure), op, s);
 
-    // Float/complex input whose dtype is kept: the classes' O(1) scalar-view paths.
-    // Structure rule: a (skew-)Hermitian matrix times a non-real factor is neither, so its
-    // class cannot be kept (H * 1j is skew-Hermitian, H * (1+1j) has no structure); those
-    // compute eagerly into a dense result. The class's view factor stays real.
-    const Structure st = a.get_structure();
-    const bool hermitian_kind = st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN;
-    if (!is_integer_or_bit(in) && out == in && op != ScalarOpKind::RTrueDiv &&
-        !(hermitian_kind && s.as_complex().imag() != 0.0)) {
-        const std::complex<double> c = s.as_complex();
-        // Chains fold into one factor (Lazy Evaluation), unless the folded factor overflows or
-        // underflows where both factors are finite and nonzero: 1e300 * M then * 1e10 was the
-        // factor inf (0 reads nan, 1e-300 inf; NumPy's steps give 0 and 1e10). Then the
-        // view's values are written out first, and the new factor is a view of those.
-        auto finite_nonzero = [](std::complex<double> z) {
-            return std::isfinite(z.real()) && std::isfinite(z.imag()) && z != std::complex<double>(0.0, 0.0);
-        };
-        auto fold_leaves_range = [&](std::complex<double> k) {
-            const std::complex<double> f0 = a.get_scalar();
-            if (f0 == std::complex<double>(1.0, 0.0) || !finite_nonzero(f0) || !finite_nonzero(k)) return false;
-            const std::complex<double> f = compose_factors(f0, k);
-            return !finite_nonzero(f) || std::abs(f) < std::numeric_limits<double>::min();
-        };
-        // And when the view itself shows values out of the normal range (its factor takes a stored
-        // value past DBL_MAX / 2 or below DBL_MIN): folding would skip the inf or the 0 the view
-        // reads. M * 1e200 of 1e200 reads inf, and (M * 1e200) * 1e-200 would give 1e200 (NumPy inf);
-        // (v * 1e-200) * 1e-200 reads 0, and then * 1e300 would give 1e-100.
-        if ((op == ScalarOpKind::Mul && fold_leaves_range(s.kind == ScalarArg::Kind::Complex ? c : c.real())) ||
-            (op == ScalarOpKind::TrueDiv && c.imag() == 0.0 && !is_complex_dtype(in) && c.real() != 0.0 &&
-             fold_leaves_range(1.0 / c.real())) ||
-            ((op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv) && a.get_scalar() != std::complex<double>(1.0, 0.0) &&
-             view_leaves_range(a)))
-            return scalar_op(*convert(a, in, Keep::Structure), op, s);
-        switch (op) {
-            case ScalarOpKind::Mul:
-                return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(c) : a.multiply_scalar(c.real());
-            case ScalarOpKind::TrueDiv: {
-                // A / s is the view A * (1/s) only when 1/s is finite: a subnormal s overflows
-                // the reciprocal ([1e-10, 0] / 1e-310 gave [inf, nan], NumPy [1e300, 0]).
-                // Otherwise divide element by element below.
-                // And only when 1/s is exact, i.e. s a (real) power of two: x * (1/s) is otherwise
-                // not the rounded quotient (49 / 49 gave 0.9999999999999999; a third of the
-                // elements of A / 3 were an ulp off NumPy). Real dtypes only: complex x / 2 is
-                // Smith's division, whose zero signs differ from x * (0.5 + 0j)'s ((-0 + 0j) / 2
-                // is +0 + 0j, the product -0 + 0j).
-                if (c.imag() != 0.0 || is_complex_dtype(in)) break;
-                int e = 0;
-                if (std::frexp(c.real(), &e) != 0.5 && std::frexp(c.real(), &e) != -0.5) break;
-                const double r = 1.0 / c.real();
-                if (!std::isfinite(r)) break;
-                return a.multiply_scalar(r);
-            }
-            default:
-                break;  // + and - compute below, through the one typed path
-        }
+    if (factor) {
+        // Not folded into the view's factor where the fold is not exact: its values are written out
+        // first, and the factor is the new view's (NumPy's two steps).
+        if (!factor_folds(a, *factor)) return scalar_op(*convert(a, in, Keep::Structure), op, s);
+        return s.kind == ScalarArg::Kind::Complex ? a.multiply_scalar(*factor) : a.multiply_scalar(factor->real());
     }
     return run_exact(a, out, op, s);
 }

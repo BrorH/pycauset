@@ -1166,7 +1166,9 @@ bool view_leaves_range(const MatrixBase& m) {
     if (!s) return false;
     const double re = std::abs(f.real()), im = std::abs(f.imag());
     if (!std::isfinite(re) || !std::isfinite(im)) return true;
-    if (s->nonfinite && (re == 0.0 || im != 0.0)) return true;  // 0 * inf, or a complex factor's parts
+    // 0 * inf: a zero factor, or a zero part of the factor against an inf / nan. A complex value's
+    // real factor has one: NumPy multiplies by k + 0j, so (inf + 1j) * 2 is inf + nan j (issue #100).
+    if (s->nonfinite && (re == 0.0 || im != 0.0 || is_complex_dtype(m.get_data_type()))) return true;
     if (s->hi == 0.0) return false;                      // all zeros
     const double k = re + im, least = re == 0.0 ? im : im == 0.0 ? re : std::min(re, im);
     // The range of the view's own dtype: a float32 / float16 view's values are rounded to it on
