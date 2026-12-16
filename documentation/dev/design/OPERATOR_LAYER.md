@@ -200,13 +200,40 @@ reader, the declarations and the map family before any existing operation moves.
    no class casts, and the exact 64-bit results are the map in int64 / uint64. Then every cast:
    `astype` is the map of `map::Identity`, read straight into the result's type (a dense result
    of the compute type is written by the reader itself). Conversions.cpp's cast loops, packed half
-   casts, float-to-uint64 rule and the unsigned / half detours deleted; its bit packing (a bool
-   result) and the packed and closure write-outs (faster than the map's mirrored reads) remain.
+   casts, float-to-uint64 rule and the unsigned / half detours deleted.
    Then the class rules: a class the target dtype does not offer is dense (`unary_result`), a
    Hermitian diagonal read as a real type is the real part of its rule value (`patch_hermitian`),
    and a diagonal result is the diagonal's span or the identity's one value, halves included (the
    map's diagonal path), so the diagonal / identity cast helpers, the half and Hermitian
-   detours and the dense-then-repack cast are deleted.
+   detours and the dense-then-repack cast are deleted. Then the write-outs: the reader reads the
+   symmetric family's rows a tile at a time (the lower half through 32 x 32 tiles of the packed
+   rows, `lower_tiles`, as a transposed triangle's), the map runs a two-valued operand (causal
+   bits, `k * C`, a closure) along its bit runs (`Reader::bit_run`, a closure's lower half from
+   C^T's bits, `values::lower_bits`) with f of its two values picked per bit, a dense result of
+   a diagonal or an identity is zeroed storage and its diagonal, and a copy under 2 MiB runs on
+   one thread; so the packed and closure write-outs, the bit-view repack and the diagonal
+   write-out are deleted. Then the bool write-out: a bool matrix's values as dense bit words
+   are the reader's `values::bit_words` (RawRows.hpp; Gather.cpp), for any rows and a column run:
+   bit storage a stored row at a time through one row copy (`row_window`, which pack_as's dense
+   bits into a bit triangle uses too), a transpose by 64 x 64 bit block transposes, a bool
+   symmetric matrix's bytes packed and mirrored, a diagonal's bits, the values otherwise. `convert`
+   to bool, `window_copy` and `gather_rows` of bools and a closure's lower half
+   (`values::lower_bits`) read through it; Conversions.cpp's bit code is deleted. Then packing
+   and the cast algebra: the map runs into a given class (`map::into`: the class and a triangle's
+   `has_diagonal`, whatever the operand's class; `detail::convert_into` is the conversion into
+   it; a diagonal result of another class reads its diagonal in bulk), and a copy into the
+   operand's own dtype is the stored bytes where they are the values (`Reader::stored_bytes`;
+   half precision no longer goes through single). So `pack_as` is a storage copy for the same
+   class, the map of the identity into the class otherwise (bools through their bit words), and
+   its per-class copy loops and generic fallback are deleted. A cast keeps a negated-pair or
+   Hermitian class by the map's class rule (`unary_result`); an antisymmetric integer result
+   holding the dtype's most negative value (it has no negative) is written out dense, found by
+   one scan of its stored rows through the reader, so the dense detour of those casts and the
+   packed-storage scans are deleted. `has_structure` and `causal_input_check` read through the
+   reader in the dtype's compute type (dense storage in 64 x 64 tiles against their mirrors,
+   other classes whole rows of the operand and of its transpose; bits whose values are 0 and 1
+   as words). The class questions asked of an operand
+   are one helper each: `values::bit_view` (Values.hpp) and `pattern::has_diagonal` (Pattern.hpp).
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons

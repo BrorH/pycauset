@@ -53,6 +53,9 @@ struct Rules {
     static constexpr bool is_real = kind == Kind::Real;                             // a real float
     static constexpr bool is_complex = kind == Kind::Complex;
     static constexpr bool is_float = is_real || is_complex;  // has nan, inf and rounding
+    // Half precision (float16, complex32): storage only, a result computed in single precision
+    // and narrowed in bulk (MapFamily.hpp).
+    static constexpr bool is_half = std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>;
     // The reader hands a real factor view's storage with its factor (Values.hpp, scaled_row): a
     // kernel applies it in its own loop. Real floats only.
     static constexpr bool scaled_reads = is_real;

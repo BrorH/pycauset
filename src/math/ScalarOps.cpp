@@ -102,6 +102,18 @@ struct RealTimesComplex {
 
 }  // namespace
 
+// A conversion is read straight into the result's type where the reader has it (the narrow
+// unsigned ones too): one cast a value. Half precision: computed in single / double (`compute`),
+// then narrowed.
+static DataType conversion_compute(DataType out, DataType compute) {
+    return out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
+}
+
+std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool has_diagonal, DataType out) {
+    const DataType compute = promotion::compute_dtype_for(out, a.get_data_type(), promotion::Compute::Convert);
+    return map::into(a, st, has_diagonal, conversion_compute(out, compute), out, map::Identity{}, "convert.map");
+}
+
 // The algebra of x -> x op s (Pattern.hpp): a product keeps structural zeros (a structural zero
 // times anything is 0); x * s, x / s and s / x are odd; a finite real s commutes with conjugation,
 // and so does a product with any real s: a Hermitian diagonal's other part is a structural zero
@@ -144,11 +156,8 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
     }
     if (conversion && view_only) return nullptr;  // (a cast is written out)
     if (conversion) {
-        // Read straight into the result's type where the reader has it (the narrow unsigned ones
-        // too): one cast a value. Half precision: computed in single / double, then narrowed.
-        const map::Identity f;
-        const DataType k = out == DataType::FLOAT16 || out == DataType::COMPLEX_FLOAT16 ? compute : out;
-        return dense ? map::dense(a, k, out, f, "convert.map") : map::unary(a, alg, k, out, f, "convert.map");
+        if (dense) return convert_into(a, Structure::DENSE, false, out);
+        return map::unary(a, alg, conversion_compute(out, compute), out, map::Identity{}, "convert.map");
     }
     visit_dtype(compute, [&](auto kt) {
         using K = typename decltype(kt)::type;

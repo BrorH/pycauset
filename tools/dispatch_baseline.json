@@ -1,5 +1,5 @@
 {
-  "dtype_switches": 14,
-  "dynamic_casts": 251,
-  "type_branches": 75
+  "dtype_switches": 13,
+  "dynamic_casts": 223,
+  "type_branches": 70
 }

@@ -1018,7 +1018,7 @@ Extremes extremes(const MatrixBase& m) {
 
 void record_extremes(const MatrixBase& m, const Extremes& e) {
     if (!derived_cache::ranges_on() || m.is_subview()) return;
-    if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return;
+    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return;
     const auto mapper = m.shared_mapper();
     if (!mapper) return;
     mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
@@ -1026,7 +1026,7 @@ void record_extremes(const MatrixBase& m, const Extremes& e) {
 
 std::optional<Extremes> kept_extremes(const MatrixBase& m) {
     if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
-    if (const auto* bv = dynamic_cast<const BitView*>(&m); bv && bv->is_materialized()) return std::nullopt;
+    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
     const auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;
     std::any hit;
@@ -1132,7 +1132,7 @@ StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
     if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
-    if (const auto* bv = dynamic_cast<const BitView*>(&m)) {
+    if (const auto* bv = values::bit_view(m)) {
         if (bv->is_materialized()) return std::nullopt;
         StoredMagnitudes out;
         if (bit_view_magnitudes<double>(m, out) || bit_view_magnitudes<std::complex<double>>(m, out)) return out;
