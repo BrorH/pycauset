@@ -12,17 +12,15 @@
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
     m.def("_transitive_reduction", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
-        const auto* tri = pycauset::cls::as<pycauset::TriangularMatrix<bool>>(*c);
-        if (tri == nullptr || tri->has_diagonal() || c->is_transposed() || c->is_subview() ||
-            c->get_scalar() != std::complex<double>(1.0, 0.0)) {
+        const auto* tri = pycauset::cls::causal(*c);
+        if (tri == nullptr) {
             throw py::type_error("_transitive_reduction expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
     }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
-        const auto* tri = pycauset::cls::as<pycauset::TriangularMatrix<bool>>(*c);
-        if (tri == nullptr || tri->has_diagonal() || c->is_transposed() || c->is_subview() ||
-            c->get_scalar() != std::complex<double>(1.0, 0.0)) {
+        const auto* tri = pycauset::cls::causal(*c);
+        if (tri == nullptr) {
             throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         auto r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),

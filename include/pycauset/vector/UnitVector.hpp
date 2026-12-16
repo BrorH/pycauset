@@ -35,22 +35,7 @@ public:
     }
 
     // The active element's value: 1 in the dtype, through the view rule (math/ViewValue.hpp).
-    std::complex<double> active_value() const {
-        const std::complex<double> s = scalar_;
-        const bool c = is_conjugated();
-        switch (data_type_) {
-            case DataType::BIT: return view_value(true, s, c);
-            case DataType::INT8: return view_value(int8_t{1}, s, c);
-            case DataType::INT16: return view_value(int16_t{1}, s, c);
-            case DataType::INT32: return view_value(int32_t{1}, s, c);
-            case DataType::INT64: return view_value(int64_t{1}, s, c);
-            case DataType::UINT8: return view_value(uint8_t{1}, s, c);
-            case DataType::UINT16: return view_value(uint16_t{1}, s, c);
-            case DataType::UINT32: return view_value(uint32_t{1}, s, c);
-            case DataType::UINT64: return view_value(uint64_t{1}, s, c);
-            default: return view_value(1.0, s, c);  // floats and complex: 1 is exact everywhere
-        }
-    }
+    std::complex<double> active_value() const;  // UnitVector.cpp
 
     double element_as_double(uint64_t i) const override {
         if (is_complex_dtype(data_type_)) {

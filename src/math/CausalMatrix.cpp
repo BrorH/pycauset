@@ -57,14 +57,6 @@ std::pair<std::vector<uint64_t>, std::vector<std::unique_ptr<MatrixBase>>> inter
 
 namespace {
 
-// A plain causal matrix (strictly upper bit triangle, no view), or null.
-const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
-    const auto* t = cls::as<TriangularMatrix<bool>>(c);
-    if (!t || t->has_diagonal() || c.is_transposed() || c.is_subview() || c.get_scalar() != std::complex<double>(1.0, 0.0))
-        return nullptr;
-    return t;
-}
-
 // Any labelling, on dense bits: R_1 = every element, R_{k+1} = the future of R_k (the OR of its
 // rows); j is in R_k iff a chain of length k ends at j. Parallel over the output's words.
 std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
@@ -108,7 +100,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
 std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
     if (c.rows() != c.cols()) throw std::invalid_argument("chain ranks: the causal matrix must be square");
     if (c.get_data_type() != DataType::BIT) throw std::invalid_argument("chain ranks: the causal matrix must be bool");
-    if (const auto* t = plain_causal(c)) return order::chain_ranks(*order::relation_of(*t));  // label order
+    if (const auto* t = cls::causal(c)) return order::chain_ranks(*order::relation_of(*t));  // label order
     const auto d = write_out(c);
     return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
 }
@@ -117,7 +109,7 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     const std::vector<uint32_t> r = chain_ranks(c);
     if (r.empty()) return {};
     std::unique_ptr<MatrixBase> hold;
-    const auto* t = plain_causal(c);
+    const auto* t = cls::causal(c);
     const auto rel = t ? order::relation_of(*t) : nullptr;  // (the relation's pair test: no bits built)
     if (!t && !(hold = write_out(c))) throw std::logic_error("longest_chain: write_out failed");
     const auto* d = static_cast<const DenseMatrix<bool>*>(hold.get());
@@ -141,7 +133,7 @@ NaturalLabelling natural_labelling(const MatrixBase& input) {
     std::unique_ptr<MatrixBase> owned;
     if (!is_plain(input)) owned = write_out(input);
     const MatrixBase& b = owned ? *owned : input;
-    const bool bits = cls::as<DenseMatrix<bool>>(b) || cls::as<TriangularMatrix<bool>>(b);
+    const bool bits = cls::plain_bits(b);
     if (!bits || !is_plain(b) || b.rows() != b.cols())
         throw std::invalid_argument("natural_labelling: a square bool matrix");
     const auto r = order::relation_of(b);

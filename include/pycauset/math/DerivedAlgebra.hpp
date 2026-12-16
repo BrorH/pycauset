@@ -137,11 +137,10 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     std::string p = params;
     if (rule == Rule::Norm && b.t) p = norm_of_transpose(params);
     if (rule == Rule::Rank && (params.empty() || params[0] != '-')) return std::nullopt;  // an explicit tolerance
-    const auto* tri = cls::as<TriangularMatrixBase>(m);
     const DataType cls = b.exact ? b.dt
                                  : (b.dt == DataType::COMPLEX_FLOAT64 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
-            std::to_string(static_cast<int>(b.structure)) + "|" + (tri && tri->has_diagonal() ? "1" : "0") + pattern;
+            std::to_string(static_cast<int>(b.structure)) + "|" + (cls::stored_diagonal(m) ? "1" : "0") + pattern;
     return b;
 }
 

@@ -55,7 +55,7 @@ it. They differ in how operations compute:
   instead; a result that no 64-bit type holds raises `OverflowError`.
 
 Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
-size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`,
+size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`; `DtypeRules.hpp`:
 `compute_dtype`; design in `documentation/dev/design/TIERS.md`). Migrated so far: scalar operations,
 element-wise `+ - * /`, comparisons and bitwise operations.
 

@@ -5,6 +5,7 @@
 #include "MapFamily.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/Bitwise.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/Reductions.hpp"
 
@@ -393,7 +394,7 @@ static std::unique_ptr<MatrixBase> widened_operand(const MatrixBase& a, const ch
         w->set_scalar(-1.0);
         return w;
     }
-    return convert(a, compute_dtype(a.get_data_type()), Keep::Structure);
+    return convert(a, rules::compute_dtype(a.get_data_type()), Keep::Structure);
 }
 
 static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
@@ -446,7 +447,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         held = widened_operand(a, "scalar operation");
     }
     ScalarArg s2 = s;
-    if (s.strong && is_storage_tier(s.strong_dtype)) s2.strong_dtype = compute_dtype(s.strong_dtype);
+    if (s.strong && is_storage_tier(s.strong_dtype)) s2.strong_dtype = rules::compute_dtype(s.strong_dtype);
     return to_dtype_kept(scalar_op(held ? *held : a, op, s2), target);
 }
 
