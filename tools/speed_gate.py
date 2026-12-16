@@ -7,6 +7,11 @@ difference divided by `reps` is the operation's cost. Two builds are compared ca
 
     python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH [--cases substr,...] [--jobs 4]
 
+    python tools/speed_gate.py --base-json OLD.json NEW_PYTHONPATH --json NEW.json
+
+The second form compares against counts saved by an earlier run (`--json` saves them): the batch
+benchmark (.github/workflows/batch-bench.yml) keeps each run's counts for the next one.
+
 Fails (exit 1) when a case costs more than 2% more instructions in the new build. A case over the
 limit is measured again, alone, and each build keeps its lower count: the engine's idle threads
 spin-wait for a while before they sleep, and how long depends on the machine's load (a loaded
@@ -17,6 +22,7 @@ interleaved runs and list what is waved through as noise on the re-check list.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -134,19 +140,32 @@ def per_call(pythonpath: str, case: str) -> float:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("base")
-    ap.add_argument("new")
+    ap.add_argument("paths", nargs="+", help="BASE_PYTHONPATH NEW_PYTHONPATH, or NEW_PYTHONPATH with --base-json")
+    ap.add_argument("--base-json", help="base counts saved by an earlier --json run")
+    ap.add_argument("--json", help="save the new build's counts here")
     ap.add_argument("--cases", default="")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--limit", type=float, default=1.02)
     args = ap.parse_args()
+    if len(args.paths) != (1 if args.base_json else 2):
+        ap.error("give BASE_PYTHONPATH NEW_PYTHONPATH, or --base-json OLD.json NEW_PYTHONPATH")
+    new_path = args.paths[-1]
     names = [c for c in CASES if not args.cases or any(s in c for s in args.cases.split(","))]
+    saved = json.load(open(args.base_json)) if args.base_json else None
     with ThreadPoolExecutor(args.jobs) as pool:
-        base = dict(zip(names, pool.map(lambda c: per_call(args.base, c), names)))
-        new = dict(zip(names, pool.map(lambda c: per_call(args.new, c), names)))
+        new = dict(zip(names, pool.map(lambda c: per_call(new_path, c), names)))
+        if saved is None:
+            base = dict(zip(names, pool.map(lambda c: per_call(args.paths[0], c), names)))
+    if saved is not None:
+        names = [c for c in names if c in saved]  # a case added since has nothing to compare with
+        base = {c: saved[c] for c in names}
     for c in [c for c in names if new[c] > args.limit * base[c]]:
-        base[c] = min(base[c], per_call(args.base, c))
-        new[c] = min(new[c], per_call(args.new, c))
+        if saved is None:
+            base[c] = min(base[c], per_call(args.paths[0], c))
+        new[c] = min(new[c], per_call(new_path, c))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(new, f, indent=1)
     bad = []
     print("| case | base | new | new / base |\n|---|---|---|---|")
     for c in names:
