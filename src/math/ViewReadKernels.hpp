@@ -32,7 +32,7 @@
 namespace pycauset {
 namespace {
 
-// The rule's helpers (logical_of, logical_span, structural_of, the patches, read_rows_into):
+// The rule's helpers (logical_of, logical_span, the patches, read_rows_into):
 // the value reader's (Values.hpp), one definition.
 using values::logical;
 using values::logical_of;
@@ -40,7 +40,6 @@ using values::logical_span;
 using values::patch_hermitian;
 using values::patch_structural;
 using values::read_rows_into;
-using values::structural_of;
 using values::typed_readable;
 
 // Rows [i0, i1) into dst (row-major, cols wide): stored values in bulk (math/RawRows.hpp)
@@ -205,7 +204,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             }
             flush();
         } else if (none) {
-            const W z = anti ? W(0) : structural_of<W, In>(s, conj);
+            const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
             for (uint64_t i = 0; i < n; ++i) emit(i, *reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
@@ -219,7 +218,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) emit(i, d[i]);
             flush();
         } else {
-            const W z = structural_of<W, In>(s, conj);
+            const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         }
     } else if constexpr (std::is_same_v<Src, BitScaledMatrix<In>>) {
@@ -232,7 +231,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const TriangularMatrix<bool>& b = typed.bits();
         const char* base = reinterpret_cast<const char*>(b.data());
         const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
-        const W vz = structural_of<W, In>(s, conj), v1 = logical_of<W>(typed.one(), s, conj),
+        const W vz = W(0), v1 = logical_of<W>(typed.one(), s, conj),
                 v0 = logical_of<W>(typed.zero(), s, conj);
         const auto dg = typed.diag();
         const W vd = dg ? logical_of<W>(*dg, s, conj) : vz;
@@ -324,18 +323,18 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     }
 }
 
-// The structural zeros among elements (r0 + i, c0 + i) under a non-finite factor: 0, as
-// patch_structural does for rows (ViewValue.hpp's structural_zero).
+// The structural zeros among elements (r0 + i, c0 + i): +0.0, as
+// patch_structural does for rows (ViewValue.hpp's structural-zero rule).
 template <typename W, typename Src>
 void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
     if (r0 == c0) patch_hermitian<W>(m, a, dst, n, 1);  // the main diagonal
     const std::complex<double> s = a.get_scalar();
-    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
     using In = std::decay_t<decltype(m.get(0, 0))>;
+    if (!view_changes_zero<In>(s, a.is_conjugated())) return;
     constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
     constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
     if constexpr (kTri || kDiag) {
-        const W z = structural_of<W, In>(s, a.is_conjugated());
+        const W z = W(0);
         const bool tr = a.is_transposed();
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t r = tr ? c0 + i : r0 + i, c = tr ? r0 + i : c0 + i;

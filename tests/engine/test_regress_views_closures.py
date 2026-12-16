@@ -573,9 +573,9 @@ def test_structural_zeros_are_zero_under_infinite_and_nan_views():
             np.testing.assert_array_equal(np.asarray(pc.diagonal(X, -1)), np.diagonal(want, -1))
             s, ws = float(pc.sum(X)), float(np.sum(want))
             assert s == ws or (np.isnan(s) and np.isnan(ws))
-    # Finite factors: unchanged, signed zeros included (the view rule's 0 * -2.5 = -0.0).
+    # A negative finite factor: +0.0 too (a structural zero is +0.0 under every view).
     X = D * -2.5
-    assert np.signbit(np.asarray(X)[0, 1])
+    assert not np.signbit(np.asarray(X)[0, 1])
 
 
 def test_closure_against_a_scalar_by_bit_words():
@@ -1270,3 +1270,47 @@ def test_a_transposed_window_of_bits_materializes_and_copies():
         for got in (pc.materialize(m), m.copy()):
             assert str(got.dtype) == "bool"
             assert np.array_equal(to_np(got).astype(bool), ref)
+
+
+def _structural_mask(name, n):
+    if name in ("diag", "identity"):
+        return ~np.eye(n, dtype=bool)
+    return np.tril(np.ones((n, n), dtype=bool), -1 if name == "tri" else 0)
+
+
+@pytest.mark.parametrize("name", ["tri", "diag", "identity", "causal"])
+@pytest.mark.parametrize("view", ["neg", "neg_scale", "conj_neg", "inf_neg"])
+def test_structural_zeros_are_plus_zero_under_every_view(name, view, tmp_path):
+    # VERIFY 94 / 118 / 132 / 179 / 284: a structural zero is +0.0 whatever the view, through
+    # every route (export, M[i, j], windows, copies, save / load).
+    n = 4
+    if name == "tri":
+        M = pc.TriangularMatrix(n, dtype="complex128" if view == "conj_neg" else "float64", has_diagonal=True)
+        for i in range(n):
+            for j in range(i, n):
+                M[i, j] = 1.0 + i + j
+    elif name == "diag":
+        M = pc.diag(np.arange(1.0, n + 1) * (1 + 1j if view == "conj_neg" else 1))
+    elif name == "identity":
+        M = pc.identity(n, "complex128" if view == "conj_neg" else "float64")
+    else:
+        M = pc.causal_matrix(np.triu(np.ones((n, n), dtype=bool), 1)) * 0.5
+    V = {"neg": lambda: -M, "neg_scale": lambda: M * -2.5, "conj_neg": lambda: -M.conj(),
+         "inf_neg": lambda: M * -np.inf}[view]()
+    mask = _structural_mask(name, n)
+    pc.save(V, tmp_path / "v.pyc")
+    routes = {
+        "export": to_np(V),
+        "items": np.array([[V[i, j] for j in range(n)] for i in range(n)]),
+        "window": to_np(V[1:, 1:]),
+        "copy": to_np(V.copy()),
+        "load": to_np(pc.load(tmp_path / "v.pyc")),
+    }
+    for route, got in routes.items():
+        zeros = got[mask[1:, 1:] if route == "window" else mask]
+        assert np.all(zeros == 0), (route, zeros)
+        assert not np.any(np.signbit(np.real(zeros))), (route, zeros)
+        assert not np.any(np.signbit(np.imag(zeros))), (route, zeros)
+    with np.errstate(divide="ignore"):
+        if view != "conj_neg":  # (a complex 1 / 0 is inf + nan j, as NumPy)
+            assert np.all(to_np(1.0 / V)[mask] == np.inf)  # 284 / 179: 1 / +0.0

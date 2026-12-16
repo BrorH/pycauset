@@ -89,7 +89,7 @@ inline bool has_diagonal(const MatrixBase& m) {
     return m.get_structure() == Structure::TRIANGULAR && cls::stored_diagonal(m);
 }
 
-// Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a
+// Where m's structural zeros are (ViewValue.hpp's structural-zero rule: 0 times anything is 0): a
 // triangle's empty part, a diagonal or identity's off-diagonal, an antisymmetric diagonal.
 // Decided once per operand; at(i, j) is the per-element test.
 struct StructuralRule {

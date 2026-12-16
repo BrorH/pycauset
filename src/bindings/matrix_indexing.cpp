@@ -1057,7 +1057,7 @@ E chunk_value(const ValueChunk& c, size_t t) {
 // Reads positions [k0, k1) of `sel` from any matrix through its view (the one view rule).
 // Integers exactly (wrapping integer factors); floats and complex values through the class's
 // own element reader, which knows the elements the class does not store: a structural zero is
-// 0 under an infinite or nan factor (ViewValue.hpp's structural_zero) and an antisymmetric
+// 0 under an infinite or nan factor (ViewValue.hpp's structural-zero rule) and an antisymmetric
 // diagonal +0.0. The stored value times the factor read (identity(3) * inf)[1] as
 // [nan, inf, nan] where export and M[1, 0] give 0, and (A * -2.0)[1] with a -0.0 diagonal.
 inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0, uint64_t k1, ValueChunk& out) {

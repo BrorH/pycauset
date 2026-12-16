@@ -409,7 +409,7 @@ def test_half_scalar_ops_on_views_and_diagonal_classes():
                                            atol=2e-3 * (np.abs(want).max() + 1))
     neg = pc.IdentityMatrix(4, dtype="float16") * -2.0
     r = np.asarray(neg * 1.0)
-    assert np.signbit(r[0, 1]) == np.signbit(np.float16(-2.0) * np.float16(0.0))
+    assert not np.signbit(r[0, 1])  # a structural zero is +0.0 under every view
 
 
 def test_copy_of_a_packed_class_copies_its_storage():
@@ -1015,24 +1015,16 @@ def test_a_complex_diagonal_keeps_its_class_under_a_narrowing_scalar_and_divisio
         np.testing.assert_array_equal(pc.to_numpy(X / 3), pc.to_numpy(W / 3))
 
 
-def test_a_conjugated_unit_vector_reads_numpys_signed_zeros():
-    # u.conj() keeps the UnitVector class and read +0.0 imaginary parts at its
-    # zeros; NumPy's conjugate of a stored 0 is 0 - 0j (the matrix classes' views agree).
-    import math
+def test_a_conjugated_unit_vector_reads_plus_zero_at_its_zeros():
+    # u.conj() keeps the UnitVector class; its zeros are structural zeros, +0.0 under every view
+    # (NumPy's conjugate of a stored 0 is 0 - 0j). -u is a computed dense vector, as NumPy's.
     u = pc.UnitVector(4, 1, "complex128")
-    expected = np.conj(np.eye(4, dtype=np.complex128)[1])
-    c = u.conj()
-    got = pc.to_numpy(c)
-    assert np.array_equal(np.signbit(got.imag), np.signbit(expected.imag))
-    assert [math.copysign(1.0, c[i].imag) for i in range(4)] == [
-        math.copysign(1.0, x) for x in expected.imag
-    ]
-    assert np.array_equal(pc.to_numpy(c.conj()), np.eye(4, dtype=np.complex128)[1])
-    assert not np.signbit(pc.to_numpy(c.conj()).imag).any()
-    for got, want in ((c.copy(), expected), (-c, -expected), (c + u, expected + np.eye(4)[1])):
-        g = pc.to_numpy(got)
-        assert np.array_equal(np.signbit(g.real), np.signbit(want.real))
-        assert np.array_equal(np.signbit(g.imag), np.signbit(want.imag))
+    zeros = np.arange(4) != 1
+    for v, active in ((u.conj(), 1), (u.conj().conj(), 1)):
+        for g in (pc.to_numpy(v), np.array([v[i] for i in range(4)]), pc.to_numpy(v.copy())):
+            assert g[1] == active
+            assert np.all(g[zeros] == 0)
+            assert not np.signbit(g[zeros].real).any() and not np.signbit(g[zeros].imag).any()
 
 
 def test_a_scaled_float16_identity_keeps_its_structural_zeros_in_a_product():

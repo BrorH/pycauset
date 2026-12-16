@@ -31,7 +31,7 @@ inline bool preserves_zero(ScalarOpKind op, const ScalarArg& s) {
 }
 
 // Does `A op s` keep A's structural zeros? A structural zero times anything is 0 (R1.md §8;
-// ViewValue.hpp's structural_zero), so a product always does, inf and nan factors included.
+// ViewValue.hpp's structural-zero rule), so a product always does, inf and nan factors included.
 // Other operations: where 0 op s is 0.
 inline bool keeps_structural_zeros(ScalarOpKind op, const ScalarArg& s) {
     return op == ScalarOpKind::Mul || preserves_zero(op, s);

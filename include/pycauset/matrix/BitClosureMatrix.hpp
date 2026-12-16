@@ -389,7 +389,7 @@ public:
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         if (i < rows() && j < cols()) {
             const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
-            if (has_diagonal_ ? r > c : r >= c) return structural_zero<T>(scalar_, false);
+            if (has_diagonal_ ? r > c : r >= c) return {};
         }
         return view_value(get(i, j), scalar_, false);
     }
