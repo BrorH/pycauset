@@ -281,6 +281,12 @@ public:
     // buf + j0).
     const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const { return fn_(*this, i, j0, j1, buf); }
 
+    // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
+    // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
+    // them): a copy into the operand's own dtype is these bytes (half precision included). Null
+    // otherwise.
+    const void* stored_bytes(uint64_t i, uint64_t j0, uint64_t j1) const { return raw_fn_ ? raw_fn_(*this, i, j0, j1) : nullptr; }
+
     // Whether segments are read from storage (not the whole row): a kernel may split a long row.
     bool segments_cheap() const { return cheap_; }
 
@@ -406,11 +412,13 @@ public:
 private:
     using Fn = const C* (*)(const Reader&, uint64_t, uint64_t, uint64_t, C*);
     using RowsFn = bool (*)(const Reader&, uint64_t, uint64_t, C*);
+    using RawFn = const void* (*)(const Reader&, uint64_t, uint64_t, uint64_t);
 
     template <typename Src>
     void bind(const Src& typed) {
         typed_ = &typed;
         fn_ = &Reader::read_typed<Src>;
+        raw_fn_ = &Reader::raw_typed<Src>;
         using In = std::decay_t<decltype(typed.get(0, 0))>;
         cheap_ = (std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, DenseVector<In>>) && !std::is_same_v<In, bool>;
         constexpr bool kStoredRows = (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) ||
@@ -550,6 +558,17 @@ private:
         return buf + j0;
     }
 
+    template <typename Src>
+    static const void* raw_typed(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1) {
+        if (r.s_ != std::complex<double>(1.0, 0.0) || r.conj_) return nullptr;
+        const Structure st = r.a_.get_structure();
+        if (i >= j0 && i < j1 && is_symmetric_family(st) && st != Structure::SYMMETRIC) return nullptr;
+        const Src& m = *static_cast<const Src*>(r.typed_);
+        int64_t stride = 1;
+        const void* p = r.template stored<Src, std::decay_t<decltype(m.get(0, 0))>>(m, i, j0, j1, stride);
+        return stride == 1 ? p : nullptr;
+    }
+
     // Windows of structured classes: the virtual accessor (view applied) per element.
     static const C* read_virtual(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
         for (uint64_t j = j0; j < j1; ++j) buf[j - j0] = rule_value_as<C>(r.a_.get_element_as_complex(i, j));
@@ -562,6 +581,7 @@ private:
     const void* typed_ = nullptr;
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
+    RawFn raw_fn_ = nullptr;
     bool cheap_ = false, mirrored_rows_ = false;
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
@@ -579,15 +599,22 @@ private:
 };
 
 // A closure's lower half for a reader whose kernel reads it in full rows: C^T written out as
-// dense bits (one bit transpose; read a bit per element down a column it was 20x slower), handed
-// to the reader (with_lower_bits). Null for other operands. The caller keeps it while it reads.
+// dense bits (bit_words: 64 x 64 bit block transposes; read a bit per element down a column it
+// was 20x slower), handed to the reader (with_lower_bits). Null for other operands. The caller
+// keeps it while it reads.
 template <typename C>
 std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
     if (!r.closure_bits()) return nullptr;
-    auto t = convert(*r.closure_upper().transposed_clone(), DataType::BIT, Keep::Dense);
-    r.with_lower_bits(static_cast<const DenseMatrix<bool>*>(t.get()));
+    const auto& c = r.closure_upper();
+    auto t = std::make_unique<DenseMatrix<bool>>(c.cols(), c.rows(), std::string());  // zeroed
+    bit_words(*c.transposed_clone(), *t);
+    r.with_lower_bits(t.get());
     return t;
 }
+
+// The view over a causal matrix's bits that a is (k * C, C +- C^T: BitClosureMatrix.hpp), or null:
+// its storage is bits, not values of its dtype, whatever its class and dtype say.
+inline const BitView* bit_view(const MatrixBase& a) { return dynamic_cast<const BitView*>(&a); }
 
 // What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
 // read, so the bits of a causal matrix held as points are not built): the logical values of a

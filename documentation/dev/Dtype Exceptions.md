@@ -80,10 +80,10 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | `include/pycauset/math/DerivedAlgebra.hpp:328` | `V` is `std::complex<double>` | The cached value is a determinant: multiplied by `r^n`, mantissa and exponent apart when it would underflow or overflow. |
 | `include/pycauset/math/DerivedAlgebra.hpp:345` | `V` is `pair<complex<double>, double>` | The cached value is a slogdet: the phase times `(r / abs(r))^n`, the log plus `n log abs(r)`. |
 | `include/pycauset/math/DerivedAlgebra.hpp:352` | `V` is `double` | The cached value is a norm: times `abs(r)`; the remaining arm (rank) returns the value unchanged. |
-| `include/pycauset/math/RawRows.hpp:432` | `Src` is `DenseMatrix<bool>` | Raw rows of bit storage: dense bit rows unpack by fixed stride; the bit triangle unpacks from its first stored column. |
-| `include/pycauset/math/RawRows.hpp:458` | `Src` is `DenseMatrix<T>` | Dense rows are a `memcpy` per row (windows included), or a column gather when transposed. |
-| `include/pycauset/math/RawRows.hpp:470` | `Src` is `DiagonalMatrix<T>` | Zero fill, then the stored diagonal values. |
-| `include/pycauset/math/RawRows.hpp:480` | `Src` is `TriangularMatrix<T>` | Packed triangle rows copied behind a zero fill; the other arm is the symmetric family's mirrored rows. |
+| `include/pycauset/math/RawRows.hpp:452` | `Src` is `DenseMatrix<bool>` | Raw rows of bit storage: dense bit rows unpack by fixed stride; the bit triangle unpacks from its first stored column. |
+| `include/pycauset/math/RawRows.hpp:478` | `Src` is `DenseMatrix<T>` | Dense rows are a `memcpy` per row (windows included), or a column gather when transposed. |
+| `include/pycauset/math/RawRows.hpp:490` | `Src` is `DiagonalMatrix<T>` | Zero fill, then the stored diagonal values. |
+| `include/pycauset/math/RawRows.hpp:500` | `Src` is `TriangularMatrix<T>` | Packed triangle rows copied behind a zero fill; the other arm is the symmetric family's mirrored rows. |
 
 ## Kernel choice: complex (14)
 
@@ -125,7 +125,7 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 
 | Location | Condition | What the arms do |
 | --- | --- | --- |
-| `src/math/Gather.cpp:408` | `R` is `T` | Row gather: every dtype but the halves is read in its own type and a contiguous column run is a `memcpy`; halves are read wide (`wide_t<T>`) and narrowed per element. |
+| `src/math/Gather.cpp:411` | `R` is `T` | Row gather: every dtype but the halves is read in its own type and a contiguous column run is a `memcpy`; halves are read wide (`wide_t<T>`) and narrowed per element. |
 | `src/math/VectorOps.cpp:298` | `T` is `float16_t` or `complex_half` | `diagonal_of`: the wide values are rounded to float then to halves in bulk (`floats_to_halves`); other dtypes cast per element. |
 
 ## Integer width / exactness (8)

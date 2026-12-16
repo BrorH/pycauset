@@ -427,7 +427,7 @@ def test_review_point_2_concurrent_threads_on_one_matrix():
 def test_review_point_3_plain_masks_and_bit_paths():
     """One definition of 'plain' (is_plain): a plain bit matrix is read in its own storage, any
     other (transposed, a causal matrix) written out first; bit gathers of contiguous columns go to
-    window_copy only for a plain bit matrix."""
+    the word copy (values::bit_words) only for a plain bit matrix."""
     rng = np.random.default_rng(2)
     a = rng.standard_normal((80, 80))
     mb = rng.integers(0, 2, size=(80, 80)).astype(bool)
@@ -445,12 +445,12 @@ def test_review_point_3_plain_masks_and_bit_paths():
     got = bb[[3, 1, 7], 2:70]
     log = list(pc._native._debug_kernel_log_stop())
     np.testing.assert_array_equal(to_np(got), mb[[3, 1, 7], 2:70])
-    assert "window_copy" in log, log
+    assert "bit_words.rows" in log, log
     pc._native._debug_kernel_log_start()
     got = bb.T[[3, 1, 7], 2:70]
     log = list(pc._native._debug_kernel_log_stop())
     np.testing.assert_array_equal(to_np(got), mb.T[[3, 1, 7], 2:70])
-    assert "gather_dense" in log and "window_copy" not in log, log
+    assert "gather_dense" in log and "bit_words.rows" not in log, log
 
 
 def test_fancy_indexing_reaches_the_kernels():
