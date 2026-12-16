@@ -25,9 +25,11 @@ flowchart LR
 | File | Kernels |
 |---|---|
 | `CpuMatmul.cpp` | dense GEMM (BLAS; a call of more than 2 x 10^10 flops and 512 rows runs as row panels, `gemm_watched`, for Ctrl-C and progress), structured and bit matmul (`popcount`) |
-| `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
-| `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
-| `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits: the rules, then the order layer's products and counts families; structured: over the packed storage, see below) |
+| `CpuLinalg.cpp` | every dense LAPACK kernel, behind one contract check (`with_lapack_input`): eigensolvers (`eigh`, `eig`), `cholesky`, `lu`, `qr`, `svd`, `solve`, `solve_triangular`, `lstsq` and the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
+| `CpuSolver.cpp` | `dot`, `compute_k` |
+| `CpuSolverMatvec.cpp` | matrix-vector products: the dispatch, dense BLAS gemv, bits (the rules, then the order layer's products and counts families), lazy closures, diagonals, the blocked row reader |
+| `CpuMatvecPacked.cpp` | the packed matrix-vector kernel: triangular, diagonal and mirrored storage, gather and scatter in one pass (see below) |
+| `CpuMatvecHalf.cpp` | float16 / complex32 storage times a narrow vector, rows converted to float in L1-sized pieces |
 | `CpuIterative.cpp` | `CpuSolver::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
 | `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
@@ -85,7 +87,7 @@ F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 | `eigh`, `eigvalsh` | `?syevd` / `?heevd` on `A^T`'s upper triangle (= `A`'s lower, NumPy's `UPLO`); vectors transposed (and conjugated) once |
 | `svd` | `?gesdd` on `A^T` (job `N` without vectors): its `U` and `V^H` are `A`'s `V^H` and `U` |
 | `solve`, `inv` | the LU on `A^T`, then two right-sided `?trsm` and the row interchanges on `B`'s buffer (the algorithm of `?gesv`; `inv` solves `A X = I`, as NumPy does) |
-| `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuSolver.cpp) |
+| `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuLinalg.cpp) |
 | `inv` of an upper triangle (not transposed, no window) | `?trtri` on a dense copy, blocked above n = 1024 into `?trmm` panels with Ctrl-C between them (`triangular_inverse`) |
 | `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
 | `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
@@ -153,7 +155,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   intrinsics (which MSVC compiles without an `/arch` switch), chosen at run time, without
   fused multiply-add: `minmax_lanes` in `Reductions.cpp` (float `min` / `max`: `MINPS` /
   `MAXPS` are the scalar loop's selects, nan handling included) and `fused_lanes` in
-  `CpuSolverMatvec.cpp` (the complex packed matrix-vector product, the parts left
+  `CpuMatvecPacked.cpp` (the complex packed matrix-vector product, the parts left
   interleaved; the scalar loop's values bit for bit). Neither is compiled by GCC or Clang:
   a change to them is checked by the Windows CI job.
 - **Scratch buffers:** a kernel's per-tile buffer (a tile of rows read out of a structured

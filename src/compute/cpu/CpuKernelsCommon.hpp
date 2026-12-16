@@ -57,6 +57,14 @@ namespace pycauset::cpu_detail {
     // (CpuLinalg.cpp).
     void require_ram(const char* op, double bytes, bool eigen);
 
+    // CpuSolver::matrix_vector_multiply's kernels in units of their own, each false where its
+    // contract does not hold (the caller goes on to the next route): a square triangular,
+    // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
+    // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
+    // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
+    bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries
     // check their dimensions first.
