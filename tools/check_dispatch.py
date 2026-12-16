@@ -4,6 +4,7 @@ visit_dtype / visit_matrix (core/DTypeDispatch.hpp) and the value reader (src/ma
 kernel reads values, it does not ask what class it was given. What differs by dtype is asked of
 the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type trait
 (is_same_v, is_integral_v, is_floating_point_v, is_complex_v, ...) is counted everywhere else.
+The branches that stay are listed, each with its reason, in documentation/dev/Dtype Exceptions.md.
 
 The counts are compared with tools/dispatch_baseline.json. Above it: fail. Below it: fail too,
 until the baseline is lowered in the same PR (`--update`), so it only ever goes down.

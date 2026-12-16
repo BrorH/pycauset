@@ -877,7 +877,7 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
     bool ok = false;
     visit_matrix(res, [&](auto& typed) {
         if constexpr (requires { typed.data(); }) {
-            if constexpr (!std::is_same_v<std::remove_pointer_t<decltype(typed.data())>, bool>)
+            if constexpr (!rules::Rules<std::remove_pointer_t<decltype(typed.data())>>::is_bool)
                 ok = diag_dense_blocks<W>(D, X, left, r, c, typed.data(), res.rows(), res.cols());
         }
     });

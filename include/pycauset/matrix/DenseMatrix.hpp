@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -153,8 +154,7 @@ public:
     }
 
     double element_as_double(uint64_t i, uint64_t j) const override {
-        if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
-                      std::is_same_v<T, complex_half>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         }
         // The one view rule (integer views wrap like NumPy: a complex multiply

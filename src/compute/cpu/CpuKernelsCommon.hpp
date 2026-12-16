@@ -195,16 +195,18 @@ namespace pycauset::cpu_detail {
         return (in_dim == out_dim) || (in_dim == 1);
     }
 
-    // Reads element (i, j) of a dense operand as the result type T, honouring the view
-    // (transpose, offsets, broadcasting, scale factor, conjugation). Built once per operation.
+    // Reads element (i, j) of a dense real operand as the result type T, a real float, honouring
+    // the view (transpose, offsets, broadcasting, scale factor). Built once per operation. (Its
+    // one user reads into double: int_matmul_via_dgemm, CpuMatmul.cpp.)
     template <typename T>
     struct StridedReader {
+        static_assert(std::is_floating_point_v<T>, "StridedReader: a real float result only");
         using RowFn = void (*)(const StridedReader&, uint64_t, uint64_t, uint64_t, T*);
         const void* data = nullptr;
         int64_t base = 0, si = 0, sj = 0;
         std::complex<double> scalar = 1.0;
         int64_t kf = 1;  // integer factor of an integer view (applied with wrapping in U)
-        bool scaled = false, conj = false;
+        bool scaled = false;
         RowFn row_fn = nullptr;
         // Fills out[0 .. j1-j0) with elements (i, j0) .. (i, j1-1).
         void row(uint64_t i, uint64_t j0, uint64_t j1, T* out) const { row_fn(*this, i, j0, j1, out); }
@@ -222,69 +224,28 @@ namespace pycauset::cpu_detail {
                 const int64_t k = r.kf;
                 for (uint64_t q = 0; q < n; ++q) {
                     const U v = pycauset::scalar::wrap_scale(src[static_cast<int64_t>(q) * sj], k);
-                    if constexpr (is_std_complex_v<T>) out[q] = static_cast<T>(std::complex<double>(static_cast<double>(v), 0.0));
-                    else if constexpr (!rules::Rules<T>::is_float) out[q] = static_cast<T>(v);
-                    else out[q] = static_cast<T>(static_cast<double>(v));
+                    out[q] = static_cast<T>(static_cast<double>(v));
                 }
                 return;
             }
         }
-        if constexpr (is_std_complex_v<T>) {
-            // The shared view rule (math/ViewValue.hpp): conj(raw * s), not conj(raw) * s.
-            const bool conj = r.conj;
-            const std::complex<double> s = r.scaled ? r.scalar : std::complex<double>(1.0, 0.0);
-            if constexpr (std::is_same_v<U, pycauset::complex_half>) {
-                // Contiguous complex32: the halves converted a span at a time (F16C where present),
-                // then the view rule on the same values (a conversion per element is far slower).
-                if (sj == 1) {
-                    constexpr uint64_t kChunk = 128;
-                    float f[2 * kChunk];
-                    const auto* h = reinterpret_cast<const uint16_t*>(src);
-                    for (uint64_t c0 = 0; c0 < n; c0 += kChunk) {
-                        const uint64_t len = std::min(kChunk, n - c0);
-                        halves_to_floats(h + 2 * c0, f, 2 * len);
-                        for (uint64_t q = 0; q < len; ++q)
-                            out[c0 + q] = static_cast<T>(pycauset::view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj));
-                    }
-                    return;
-                }
-            }
-            pycauset::view_values(src, sj, n, s, conj, out);
-        } else if constexpr (!rules::Rules<T>::is_float) {
-            // A contiguous row (sj == 1, a window or plain storage): a copy, or a converting loop
-            // that vectorizes (with a run-time stride it ran one element at a time).
+        if (r.scaled) {
+            const double s = r.scalar.real();
+            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
+        } else if constexpr (std::is_same_v<T, U>) {
             if (sj == 1) {
-                if constexpr (std::is_same_v<T, U>) {
-                    std::memcpy(out, src, n * sizeof(T));
-                } else {
-                    const U* __restrict s1 = src;
-                    T* __restrict o1 = out;
-                    for (uint64_t q = 0; q < n; ++q) o1[q] = static_cast<T>(s1[q]);
-                }
-                return;
-            }
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(src[static_cast<int64_t>(q) * sj]);
-        } else {
-            if (r.scaled) {
-                const double s = r.scalar.real();
-                for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
-            } else if constexpr (std::is_same_v<T, U>) {
-                if (sj == 1) {
-                    std::memcpy(out, src, n * sizeof(T));
-                } else {
-                    for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
-                }
+                std::memcpy(out, src, n * sizeof(T));
             } else {
-                for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
+                for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
             }
+        } else {
+            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
         }
     }
 
-    // Which (result T, operand U) pairs the strided path handles: any operand into a complex
-    // result; real operands into a real float result; integer operands into an integer result.
+    // Which operands U the strided path handles: real ones (the result is a real float).
     template <typename T, typename U>
-    constexpr bool strided_supported_v =
-        is_std_complex_v<T> || (!pycauset::is_complex_storage_v<U> && (!std::is_integral_v<T> || std::is_integral_v<U>));
+    constexpr bool strided_supported_v = !pycauset::is_complex_storage_v<U>;
 
     template <typename T, typename U>
     bool try_strided(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
@@ -298,9 +259,7 @@ namespace pycauset::cpu_detail {
                 if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
                 r.kf = static_cast<int64_t>(m.get_scalar().real());
             }
-            if constexpr (!is_std_complex_v<T>) {
-                if (m.get_scalar().imag() != 0.0) return false;
-            }
+            if (m.get_scalar().imag() != 0.0) return false;
             const int64_t bc = static_cast<int64_t>(d->base_cols());
             const bool tr = d->is_transposed();
             int64_t si = tr ? 1 : bc, sj = tr ? bc : 1;
@@ -312,7 +271,6 @@ namespace pycauset::cpu_detail {
             r.sj = sj;
             r.scalar = m.get_scalar();
             r.scaled = r.scalar != std::complex<double>(1.0, 0.0);
-            r.conj = m.is_conjugated();
             r.row_fn = &strided_row<T, U>;
             return true;
         }

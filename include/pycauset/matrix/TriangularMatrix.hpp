@@ -2,6 +2,7 @@
 
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -194,7 +195,7 @@ public:
 
     // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
-        if constexpr (is_complex_storage_v<T>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         } else {
             return element_as_complex(i, j).real();
