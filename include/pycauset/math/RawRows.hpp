@@ -89,6 +89,51 @@ inline void select_by_bytes(const bool* __restrict x, uint64_t n, T zero, T one,
         std::memcpy(out + k0, tmp, len * sizeof(T));
     }
 }
+// out[k] = bit ? v1 : v0 over bits from bit b0 of a row's words (one-byte values by byte masks, wider
+// ones by a table index per bit).
+template <typename T>
+void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* __restrict out) {
+    uint64_t k = 0;
+    if constexpr (sizeof(T) == 1) {
+        if (b0 % 8 == 0) {
+            uint8_t x0, x1;
+            std::memcpy(&x0, &v0, 1), std::memcpy(&x1, &v1, 1);
+            const uint64_t t0 = 0x0101010101010101ULL * x0, t1 = 0x0101010101010101ULL * x1;
+            const auto* bw = reinterpret_cast<const uint8_t*>(w) + b0 / 8;
+            for (; k + 8 <= len; k += 8) {
+                const uint64_t m = kSpreadByte[bw[k / 8]] * 0xffu, v = (t0 & ~m) | (t1 & m);
+                std::memcpy(out + k, &v, 8);
+            }
+        }
+    } else {
+        // Wider values a word of bits at a time, from a table of every group of G bits (G values,
+        // 16 bytes or one value, a copy each; no branch). Bit by bit from a two-value table a
+        // closure's float64 rows took 1.15x the instructions of the packed write-out; through
+        // bytes and masks more.
+        constexpr uint64_t G = sizeof(T) >= 16 ? 1 : sizeof(T) >= 8 ? 2 : 4;
+        const bool grouped = len >= 256;  // (the table costs G 2^G stores)
+        T tab[uint64_t{1} << G][G];
+        for (uint64_t p = 0; p < (grouped ? uint64_t{1} << G : 2); ++p)
+            for (uint64_t r = 0; r < G; ++r) tab[p][r] = (p >> r) & 1u ? v1 : v0;
+        for (; k < len; k += 64) {
+            const uint64_t b = b0 + k, q = b / 64, sh = b % 64, m = std::min<uint64_t>(64, len - k);
+            uint64_t word = w[q] >> sh;
+            if (sh && sh + m > 64) word |= w[q + 1] << (64 - sh);
+            if (m == 64 && grouped) {
+                for (uint64_t r = 0; r < 64; r += G) std::memcpy(out + k + r, tab[(word >> r) & ((uint64_t{1} << G) - 1)], sizeof(tab[0]));
+            } else {
+                for (uint64_t r = 0; r < m; ++r) out[k + r] = tab[(word >> r) & 1u][0];
+            }
+        }
+        return;
+    }
+    bool u[256];
+    for (uint64_t k0 = k; k0 < len; k0 += 256) {
+        const uint64_t m = std::min<uint64_t>(256, len - k0);
+        unpack_bits(w, b0 + k0, m, u);
+        select_by_bytes(u, m, v0, v1, out + k0);
+    }
+}
 // A 64 x 64 bit block transposed in place (bit c of a[r] is element (r, c)): six rounds of
 // masked swaps of ever smaller sub-blocks (Hacker's Delight 7-3).
 inline void transpose_bits64(uint64_t* a) {
@@ -258,6 +303,51 @@ void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, 
     }
 }
 
+// The part of rows [i0, i1) (dst row-major, cols wide) below a packed upper class's diagonal:
+// dst[(i - i0) * cols + j] = f(row(j)[i - j - skip]) for j <= i - lo, where packed row j holds
+// columns j + skip .. (lo = 1: strictly below; skip = 1: a strict triangle's rows). Each column's
+// elements are a run of its packed row: 32 x 32 tiles, each run read whole into a buffer and the
+// buffer written out by rows (wider than 2 bytes: gather_columns' 16-column blocks took twice the
+// instructions on float32). Either directly walks a row's stride down a column (4 KiB at
+// n = 1024 float32, every line of a tile in one L1 set): a 1024 x 1024 float32 symmetric matrix
+// written out took 2.4 ms against a 0.3 ms copy.
+template <typename T, typename Row, typename F>
+void lower_tiles(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, uint64_t lo, uint64_t skip, Row row, F f) {
+#if defined(__SSE2__) || defined(_M_X64)
+    // 1- and 2-byte elements: 16 columns at a time, K x K blocks transposed in registers
+    // (gather_columns; through the buffer an int8 one took twice the instructions).
+    if constexpr ((sizeof(T) == 1 || sizeof(T) == 2) && std::is_trivially_copyable_v<T>) {
+        if (i1 > lo)
+            gather_columns(dst, cols, i0, i1, std::min(cols, i1 - lo), row, [skip](uint64_t j) { return j + skip; },
+                           [lo](uint64_t j) { return j + lo; }, f);
+        return;
+    }
+#endif
+    constexpr uint64_t B = 32;
+    alignas(64) unsigned char raw[B * (B + 1) * sizeof(T)];
+    T* buf = reinterpret_cast<T*>(raw);  // buf[(j - j0) (B + 1) + i - r0]
+    for (uint64_t r0 = i0; r0 < i1; r0 += B) {
+        const uint64_t r1 = std::min(i1, r0 + B);
+        if (r1 <= lo) continue;
+        const uint64_t jn = std::min(cols, r1 - lo);  // columns j <= r1 - 1 - lo
+        for (uint64_t j0 = 0; j0 < jn; j0 += B) {
+            const uint64_t j1 = std::min(jn, j0 + B);
+            for (uint64_t j = j0; j < j1; ++j) {
+                const uint64_t from = std::max(r0, j + lo);
+                if (from >= r1) continue;
+                const T* __restrict sp = row(j) + (from - j - skip);
+                T* __restrict b = buf + (j - j0) * (B + 1) + (from - r0);
+                for (uint64_t k = 0; k < r1 - from; ++k) b[k] = f(sp[k]);
+            }
+            for (uint64_t i = std::max(r0, j0 + lo); i < r1; ++i) {
+                T* __restrict d = dst + (i - i0) * cols;
+                const uint64_t jend = std::min(j1, i + 1 - lo);
+                for (uint64_t j = j0; j < jend; ++j) d[j] = buf[(j - j0) * (B + 1) + (i - r0)];
+            }
+        }
+    }
+}
+
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
 // write has made it a packed copy (materialized), not a window, and for a closure only over a
 // strict, untransposed C. Every other class answers by its class alone. The one test of
@@ -405,9 +495,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     // Lower triangle: (i, j) = stored(j, i) for j <= i (j < i strict). Stored
                     // row j holds columns from its first; read it contiguously over i.
                     // (stored(j, i) is stored_row(j)[i - first(j)]).
-                    auto first = [diag](uint64_t j) { return diag ? j : j + 1; };
-                    gather_columns(dst, cols, i0, i1, std::min(i1, cols), stored_row, first, first,
-                                   [](T v) { return v; });
+                    lower_tiles(dst, cols, i0, i1, diag ? 0 : 1, diag ? 0 : 1, stored_row, [](T v) { return v; });
                 }
                 return true;
             } else {
@@ -419,8 +507,16 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 // store 0 * -1 = -0.0): the one place this differs from get().
                 if (m.kind() == Structure::ANTISYMMETRIC)
                     for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * cols + i] = T(0);
-                gather_columns(dst, cols, i0, i1, std::min(i1, cols), stored_row, [](uint64_t j) { return j; },
-                               [](uint64_t j) { return j + 1; }, [&](T v) { return m.mirror(v); });
+                // The mirror of each kind chosen once (a loop over many elements).
+                auto lower = [&]<Structure K>() {
+                    lower_tiles(dst, cols, i0, i1, 1, 0, stored_row, [](T v) { return Src::template mirror_as<K>(v); });
+                };
+                switch (m.kind()) {
+                    case Structure::ANTISYMMETRIC: lower.template operator()<Structure::ANTISYMMETRIC>(); break;
+                    case Structure::HERMITIAN: lower.template operator()<Structure::HERMITIAN>(); break;
+                    case Structure::SKEW_HERMITIAN: lower.template operator()<Structure::SKEW_HERMITIAN>(); break;
+                    default: lower.template operator()<Structure::SYMMETRIC>(); break;
+                }
                 return true;
             }
         }

@@ -28,6 +28,7 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 
@@ -87,7 +88,9 @@ inline C logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, b
 }
 
 #if defined(__GNUC__) || defined(__clang__)
-#define PYCAUSET_SPAN_FLATTEN __attribute__((flatten))
+// (noinline: inlined into a caller, its conversion loops spilled registers: float32 -> float64
+// took 1.14x the instructions)
+#define PYCAUSET_SPAN_FLATTEN __attribute__((flatten, noinline))
 #else
 #define PYCAUSET_SPAN_FLATTEN
 #endif
@@ -282,10 +285,16 @@ public:
     bool segments_cheap() const { return cheap_; }
 
     // Whole rows [i0, i1) into buf (row-major, cols() wide) where the class is read row by row
-    // anyway (bits, closures, transposed packed classes): one bulk read per tile instead of one
-    // per row. False where segments are read from storage (use segment()).
+    // anyway (bits, closures, transposed packed classes) or its rows below the diagonal are
+    // mirrored (the symmetric family: read a tile at a time, RawRows.hpp's lower_tiles; a row alone
+    // gathers its lower part down a column): one bulk read per tile instead of one per row. False
+    // where segments are read from storage (use segment()). `result`: the class of what the
+    // kernel writes; a result that stores the symmetric family's upper half only reads its stored
+    // rows as segments (zero copy).
     bool rows(uint64_t i0, uint64_t i1, C* buf) const { return rows_fn_ && rows_fn_(*this, i0, i1, buf); }
-    bool reads_rows() const { return rows_fn_ != nullptr; }
+    bool reads_rows(Structure result = Structure::DENSE) const {
+        return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
+    }
 
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
@@ -298,15 +307,14 @@ public:
     // kernel maps that value once per call instead of once per element.
     bool patterned() const { return pattern_ != Structure::DENSE; }
 
-    // Plain causal bits (a bool dense or triangular matrix without a view): rows [i0, i1) as 0 / 1
-    // bytes. Every value is C(0) or C(1), so a kernel maps those two once and selects per element.
-    bool reads_bits() const { return bits_fn_ != nullptr; }
+    // A diagonal or an identity (no window, not transposed): every element off the diagonal is
+    // zero(), so a kernel writes the diagonal's values and that one value.
+    bool diagonal_pattern() const { return pattern_ == Structure::DIAGONAL; }
 
     // A diagonal's stored values [i0, i1) through the view (a diagonal storage only): one span
     // for the whole diagonal instead of a row segment per element.
     bool reads_diagonal() const { return diag_fn_ != nullptr; }
     const C* diagonal(uint64_t i0, uint64_t i1, C* buf) const { return diag_fn_(*this, i0, i1, buf); }
-    void bit_rows(uint64_t i0, uint64_t i1, bool* buf) const { bits_fn_(*this, i0, i1, buf); }
 
     // Values each one of two, picked by a bit: causal bits (a bool dense or triangular matrix) and
     // the views over them (k * C, C +- C^T, not written to), no window, not transposed. A kernel
@@ -409,12 +417,13 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
+        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
             bool shifted = false;  // k * C + d I: its diagonal is d, not the structural zero
             if constexpr (is_bit_scaled_v<Src>) shifted = typed.diag().has_value();
-            if (!a_.is_transposed() && !a_.is_subview() && a_.rows() == a_.cols() && !shifted) {
+            if (!a_.is_transposed() && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
                 zero_ = structural_of<C, In>(s_, conj_);
@@ -436,12 +445,6 @@ private:
                         if (r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_) return p;
                     logical_span<C>(p, 1, buf, i1 - i0, r.s_, r.conj_);
                     return buf;
-                };
-        }
-        if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
-            if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_)
-                bits_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, bool* buf) {
-                    raw_rows<bool>(*static_cast<const Src*>(r.typed_), i0, i1, buf);
                 };
         }
         if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
@@ -559,10 +562,9 @@ private:
     const void* typed_ = nullptr;
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
-    bool cheap_ = false;
+    bool cheap_ = false, mirrored_rows_ = false;
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
-    void (*bits_fn_)(const Reader&, uint64_t, uint64_t, bool*) = nullptr;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
     const uint8_t* bit_words_ = nullptr;
     const TriangularMatrix<bool>* bit_tri_ = nullptr;
@@ -575,6 +577,17 @@ private:
     bool has_diagonal_ = false;
     C zero_{};
 };
+
+// A closure's lower half for a reader whose kernel reads it in full rows: C^T written out as
+// dense bits (one bit transpose; read a bit per element down a column it was 20x slower), handed
+// to the reader (with_lower_bits). Null for other operands. The caller keeps it while it reads.
+template <typename C>
+std::unique_ptr<MatrixBase> lower_bits(Reader<C>& r) {
+    if (!r.closure_bits()) return nullptr;
+    auto t = convert(*r.closure_upper().transposed_clone(), DataType::BIT, Keep::Dense);
+    r.with_lower_bits(static_cast<const DenseMatrix<bool>*>(t.get()));
+    return t;
+}
 
 // What a two-valued operand over a bit triangle is made of, from its class alone (no storage is
 // read, so the bits of a causal matrix held as points are not built): the logical values of a

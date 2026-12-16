@@ -197,13 +197,19 @@ reader, the declarations and the map family before any existing operation moves.
    negation and the casts that went through them (ScalarKernels* deleted). Then every cast:
    `astype` is the map of `map::Identity`, read straight into the result's type (a dense result
    of the compute type is written by the reader itself). Conversions.cpp's cast loops, packed half
-   casts, float-to-uint64 rule and the unsigned / half detours deleted; its bit packing (a bool
-   result) and the packed and closure write-outs (faster than the map's mirrored reads) remain.
+   casts, float-to-uint64 rule and the unsigned / half detours deleted.
    Then the class rules: a class the target dtype does not offer is dense (`unary_result`), a
    Hermitian diagonal read as a real type is the real part of its rule value (`patch_hermitian`),
    and a diagonal result is the diagonal's span or the identity's one value, halves included (the
    map's diagonal path), so the diagonal / identity cast helpers, the half and Hermitian
-   detours and the dense-then-repack cast are deleted.
+   detours and the dense-then-repack cast are deleted. Then the write-outs: the reader reads the
+   symmetric family's rows a tile at a time (the lower half through 32 x 32 tiles of the packed
+   rows, `lower_tiles`, as a transposed triangle's), the map runs a two-valued operand (causal
+   bits, `k * C`, a closure) along its bit runs (`Reader::bit_run`, a closure's lower half from
+   C^T's bits, `values::lower_bits`) with f of its two values picked per bit, a dense result of
+   a diagonal or an identity is zeroed storage and its diagonal, and a copy under 2 MiB runs on
+   one thread; so the packed and closure write-outs, the bit-view repack and the diagonal
+   write-out are deleted. Conversions.cpp's bit packing (a bool result) remains.
 4. `+ - * /` onto zip (LinearAlgebra.cpp's element-wise entry and CpuElementwise*), then
    comparisons and bitwise. Done for `+ - * /` (ZipFamily.hpp, ZipArithmetic.cpp; CpuElementwise*
    deleted; storage-tier results written directly, no widened copy). Done for the six comparisons

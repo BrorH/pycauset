@@ -108,30 +108,6 @@ void pick4_words(const uint64_t* wa, uint64_t a0, const uint64_t* wb, uint64_t b
     }
 }
 
-// out[k] = bit ? v1 : v0 over bits from bit b0 of a row's words (one-byte values by byte masks).
-template <typename T>
-void select_words(const uint64_t* w, uint64_t b0, uint64_t len, T v0, T v1, T* __restrict out) {
-    uint64_t k = 0;
-    if constexpr (sizeof(T) == 1) {
-        if (b0 % 8 == 0) {
-            uint8_t x0, x1;
-            std::memcpy(&x0, &v0, 1), std::memcpy(&x1, &v1, 1);
-            const uint64_t t0 = 0x0101010101010101ULL * x0, t1 = 0x0101010101010101ULL * x1;
-            const auto* bw = reinterpret_cast<const uint8_t*>(w) + b0 / 8;
-            for (; k + 8 <= len; k += 8) {
-                const uint64_t m = kSpreadByte[bw[k / 8]] * 0xffu, v = (t0 & ~m) | (t1 & m);
-                std::memcpy(out + k, &v, 8);
-            }
-        }
-    }
-    bool u[256];
-    for (uint64_t k0 = k; k0 < len; k0 += 256) {
-        const uint64_t m = std::min<uint64_t>(256, len - k0);
-        unpack_bits(w, b0 + k0, m, u);
-        select_by_bytes(u, m, v0, v1, out + k0);
-    }
-}
-
 // Bit rows of a bool result (packed words): m <= 64 bits from bit b, and stored at bit b (b % 64 + m
 // <= 64), the other bits of the word kept.
 inline uint64_t load_bits(const uint64_t* w, uint64_t b, uint64_t m) {
@@ -557,10 +533,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
 // C^T's bits for a closure operand's lower half (the reader reads them from then on), or none.
 template <typename C>
 std::unique_ptr<MatrixBase> lower_bits(Side<C>& s) {
-    if (!s.bits || !s.r.closure_bits()) return nullptr;
-    auto t = convert(*s.r.closure_upper().transposed_clone(), DataType::BIT, Keep::Dense);
-    s.r.with_lower_bits(static_cast<const DenseMatrix<bool>*>(t.get()));
-    return t;
+    return s.bits ? values::lower_bits(s.r) : nullptr;
 }
 
 // f(a, b) into `out`, a result the caller created (dense, an upper triangle, the symmetric family,

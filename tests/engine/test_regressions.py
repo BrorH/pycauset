@@ -6238,8 +6238,8 @@ def test_copy_of_a_packed_class_copies_its_storage():
 
 def test_closure_written_out_dense_from_the_bits():
     # Session 12: a closure C +- C^T converted to a dense float result reads C's and C^T's bits
-    # (closure_dense; the generic element reader before). Integer and float cells, factors,
-    # both signs, sizes off the 64-bit grid.
+    # (the map family along its bit runs; the generic element reader before). Integer and float
+    # cells, factors, both signs, sizes off the 64-bit grid.
     rng = np.random.default_rng(70)
     for n in (1, 2, 63, 65, 130):
         up = np.triu(rng.random((n, n)) < 0.4, 1)
