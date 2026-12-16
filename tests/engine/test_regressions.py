@@ -15723,6 +15723,35 @@ def test_windows_of_structured_classes_read_like_numpy():
                     assert np.allclose(np.asarray(pc.inv(W)), np.linalg.inv(w))
 
 
+@pytest.mark.parametrize("dt", [np.complex64, np.complex128])
+@pytest.mark.parametrize("structure", ["dense", "triangular", "antisymmetric", "diagonal"])
+def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt, structure):
+    # Issue #100 (1): (M * 2) * 0.5 of a complex M holding -inf + 0j folded the factors into one
+    # (x1.0) and read -inf + 0j. NumPy multiplies twice, each real factor as k + 0j: (-inf + 0j) * 2
+    # is -inf + nan j, then * 0.5 nan + nan j. A fold is exact only where every value the view can
+    # hold gives the same value both ways; otherwise the view is written out and the new factor
+    # applied to its values. Finite values with a non-finite factor too: 1j * inf as one factor is
+    # nan + inf j, so ((M * 1j) * inf) read nan + nan j everywhere.
+    a = np.array([[-np.inf + 0j, 1 + 2j, 3 - 1j], [0, np.inf + 1j, 2j], [0, 0, np.nan + 1j]], dtype=dt)
+    finite = np.array([[1 + 1j, 2 - 1j, 0.5j], [0, 3, 1 - 2j], [0, 0, -2 + 1j]], dtype=dt)
+    shape = {"dense": lambda x: x, "triangular": np.triu, "diagonal": lambda x: np.diag(np.diag(x)),
+             "antisymmetric": lambda x: np.triu(x, 1) - np.triu(x, 1).T}[structure]
+    with np.errstate(all="ignore"):
+        # (Not the factors 1 and -1: x * 1 is x and x * -1 is -x here, documented.)
+        nonfinite = (np.inf, -np.inf, complex(np.inf, 1), complex(1, np.inf), np.nan)
+        for values, f0s, ks in ((a, (2, -2, 2.5, 1j), (0.5, 2, -0.5, 0.4, 1j)),
+                                (finite, (2, -2, 1j), nonfinite)):
+            x = shape(values)
+            M = pc.matrix(x) if structure == "dense" else pc._native._pack_as(pc.matrix(x), structure, True)
+            # (A structural zero times anything is 0: ViewValue.hpp's structural_zero.)
+            structural = {"dense": np.zeros((3, 3), bool), "triangular": np.tri(3, k=-1, dtype=bool),
+                          "diagonal": ~np.eye(3, dtype=bool), "antisymmetric": np.eye(3, dtype=bool)}[structure]
+            for f0 in f0s:
+                for k in ks:
+                    want = np.where(structural, 0, (x * dt(f0)) * dt(k))
+                    np.testing.assert_array_equal(to_np((M * f0) * k), want, err_msg=f"({structure} * {f0}) * {k}")
+
+
 def test_a_transposed_window_of_bits_materializes_and_copies():
     """materialize / copy of a window or transpose of bits stays bool. (convert sent a structured
     bool window kept in its class to the scalar kernel, which has no bool result and raised; bool

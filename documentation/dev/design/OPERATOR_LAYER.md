@@ -194,7 +194,10 @@ reader, the declarations and the map family before any existing operation moves.
 2. Element-wise math (§5) on the map family: new API, nothing replaced.
 3. Unary operations onto map: negation, `A + s` / `A * s` / ... (ScalarOps.cpp's kernels; the O(1)
    factor views stay rules), casts (`astype`, the Conversions kernels). Done for the scalar ops,
-   negation and the casts that went through them (ScalarKernels* deleted). Then every cast:
+   negation and the casts that went through them (ScalarKernels* deleted). The scalar ops' views
+   ask the shared layer: a factor view where the map's algebra keeps the class
+   (`pattern::keeps_class`) and the fold is exact, a two-valued operand through `map::two_valued`;
+   no class casts, and the exact 64-bit results are the map in int64 / uint64. Then every cast:
    `astype` is the map of `map::Identity`, read straight into the result's type (a dense result
    of the compute type is written by the reader itself). Conversions.cpp's cast loops, packed half
    casts, float-to-uint64 rule and the unsigned / half detours deleted.
