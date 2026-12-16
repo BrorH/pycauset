@@ -1,7 +1,8 @@
 """Fails when src/ gains a hand-written dtype switch, a dynamic_cast or a compile-time type branch
 (the operator rework: documentation/dev/design/OPERATOR_LAYER.md). Dispatch on a dtype belongs to
 visit_dtype / visit_matrix (core/DTypeDispatch.hpp) and the value reader (src/math/Values.hpp); a
-kernel reads values, it does not ask what class it was given. What differs by dtype is asked of
+kernel reads values, it does not ask what class it was given. Those shared files (SHARED_LAYER) are
+not counted: everywhere else is. What differs by dtype is asked of
 the rulebook (include/pycauset/math/DtypeRules.hpp): an `if constexpr` on a type trait
 (is_same_v, is_integral_v, is_floating_point_v, is_complex_v, ...) is counted everywhere else.
 The branches that stay are listed, each with its reason, in documentation/dev/Dtype Exceptions.md.
@@ -30,8 +31,9 @@ TRAIT = re.compile(
     r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|is_complex|"
     r"is_std_complex_v|float16_t|complex_half"
 )
-# Where type branches belong: the rulebook, the value reader, promotion and dtype dispatch.
-BRANCH_HOMES = {
+# The shared operator layer: the rulebook, the value reader, promotion and dtype dispatch. Dispatch
+# lives here, so nothing in these files is counted.
+SHARED_LAYER = {
     "include/pycauset/math/DtypeRules.hpp",
     "include/pycauset/core/ScalarUtils.hpp",
     "src/math/Values.hpp",
@@ -74,11 +76,12 @@ def counts() -> dict[str, int]:
         for path in sorted((ROOT / top).rglob("*")):
             if path.suffix not in (".cpp", ".hpp", ".h"):
                 continue
+            if path.relative_to(ROOT).as_posix() in SHARED_LAYER:
+                continue
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             switches += len(SWITCH.findall(text))
             casts += len(CAST.findall(text))
-            if path.relative_to(ROOT).as_posix() not in BRANCH_HOMES:
-                branches += type_branches(text)
+            branches += type_branches(text)
     return {"dtype_switches": switches, "dynamic_casts": casts, "type_branches": branches}
 
 

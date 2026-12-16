@@ -308,8 +308,8 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
-    if (py::isinstance<MatrixBase>(other)) return other.cast<std::shared_ptr<MatrixBase>>();
-    if (py::isinstance<VectorBase>(other)) {
+    if (is_matrix_object(other)) return other.cast<std::shared_ptr<MatrixBase>>();
+    if (is_vector_object(other)) {
         return std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
     }
     if (py::isinstance<py::array>(other)) return elementwise_operand_matrix_from_numpy(other.cast<py::array>());

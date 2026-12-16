@@ -127,8 +127,8 @@ E py_to_element(const py::object& value) {
     // A sequence for one element is NumPy's ValueError.
     PyObject* p = value.ptr();
     if (!PyFloat_Check(p) && !PyLong_Check(p) && !PyComplex_Check(p) &&
-        (PyList_Check(p) || PyTuple_Check(p) || py::isinstance<pycauset::MatrixBase>(value) ||
-         py::isinstance<pycauset::VectorBase>(value) ||
+        (PyList_Check(p) || PyTuple_Check(p) || is_matrix_object(value) ||
+         is_vector_object(value) ||
          (py::isinstance<py::array>(value) && py::reinterpret_borrow<py::array>(value).ndim() > 0))) {
         throw py::value_error("setting an array element with a sequence.");
     }

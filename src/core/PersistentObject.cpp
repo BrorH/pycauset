@@ -148,7 +148,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
 
     // Create new file, no header space needed
     // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it.
-    mapper_ = std::make_unique<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
+    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);
