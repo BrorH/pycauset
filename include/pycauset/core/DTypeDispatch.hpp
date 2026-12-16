@@ -373,17 +373,22 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     });
 }
 
-// Calls f(concrete&) for a vector.
+// Calls f(DenseVector<T>&) for a dense vector; std::logic_error for a unit vector (the caller
+// answers it first: it stores no elements).
 template <typename V, typename F>
-decltype(auto) visit_vector(V& v, F&& f) {
+decltype(auto) visit_dense_vector(V& v, F&& f) {
     static_assert(std::is_base_of_v<VectorBase, std::remove_const_t<V>>);
-    if (v.get_structure() == Structure::UNIT_VECTOR) {
-        return detail::call_as<UnitVector>(v, f);
-    }
     return visit_dtype(v.get_data_type(), [&](auto tag) -> decltype(auto) {
         using T = typename decltype(tag)::type;
         return detail::call_as<typename DenseVectorOf<T>::type>(v, f);
     });
+}
+
+// Calls f(concrete&) for a vector.
+template <typename V, typename F>
+decltype(auto) visit_vector(V& v, F&& f) {
+    if (v.get_structure() == Structure::UNIT_VECTOR) return detail::call_as<UnitVector>(v, f);
+    return visit_dense_vector(v, f);
 }
 
 // f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK

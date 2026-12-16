@@ -187,9 +187,8 @@ std::string edit_violation(const MatrixBase& c, uint64_t i, uint64_t j, bool rel
 std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, std::shared_ptr<const Relation> moved,
                                                      const std::vector<uint64_t>& changed) {
     if (!moved) throw std::invalid_argument("moved_matrix: no relation");
-    const auto* t = cls::as<TriangularMatrix<bool>>(before);
-    if (!t || t->has_diagonal() || before.is_transposed() || before.is_subview() ||
-        before.get_scalar() != std::complex<double>(1.0, 0.0))
+    const auto* t = cls::causal(before);
+    if (!t)
         throw std::invalid_argument("moved_matrix: a causal matrix (strict upper bool triangle, no view)");
     const uint64_t n = moved->rows();
     if (before.rows() != n) throw std::invalid_argument("moved_matrix: the sizes differ");

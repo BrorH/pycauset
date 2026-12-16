@@ -1003,8 +1003,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
         const auto* d = cls::as<DenseMatrix<bool>>(km);
         if (!d || !pycauset::is_plain(km) || (target && km.shared_mapper() == target->shared_mapper())) {
             std::shared_ptr<const MatrixBase> w(pycauset::write_out(km).release());
-            d = cls::as<DenseMatrix<bool>>(*w);
-            if (!d || !pycauset::is_plain(*d)) throw std::logic_error("a bit matrix written out is not a plain bit matrix");
+            d = &cls::expect<DenseMatrix<bool>>(*w);  // a bit matrix written out is plain dense bits
             m.written = std::move(w);
         }
         m.pin = d->shared_mapper();

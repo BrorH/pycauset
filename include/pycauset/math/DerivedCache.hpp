@@ -47,11 +47,10 @@ inline bool ranges_on() {
 // diagonal, and the view. Portable (no compiler type names): keys are saved with the file.
 inline std::string view_key(const MatrixBase& m, const char* quantity, const std::string& params) {
     const std::complex<double> s = m.get_scalar();
-    const auto* tri = cls::as<TriangularMatrixBase>(m);
     char buf[160];
     // %a: the factor exactly (hex float), so 0.1 and 0.1000000000001 are different keys.
     std::snprintf(buf, sizeof buf, "|%s|%d|%d|%a|%a|%d|%d", dtype_name(m.get_data_type()),
-                  static_cast<int>(m.get_structure()), tri && tri->has_diagonal() ? 1 : 0, s.real(), s.imag(),
+                  static_cast<int>(m.get_structure()), cls::stored_diagonal(m) ? 1 : 0, s.real(), s.imag(),
                   m.is_conjugated() ? 1 : 0, m.is_transposed() ? 1 : 0);
     std::string key = std::string(quantity) + "|" + params + buf;
     // A bit view's cell values are part of its value (0.5 * (C - C.T) and 0.25 * (C - C.T),

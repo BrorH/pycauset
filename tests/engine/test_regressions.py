@@ -15765,3 +15765,12 @@ def test_a_transposed_window_of_bits_materializes_and_copies():
         for got in (pc.materialize(m), m.copy()):
             assert str(got.dtype) == "bool"
             assert np.array_equal(to_np(got).astype(bool), ref)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32", "complex64", "complex128"])
+def test_a_scaled_unit_vectors_element_is_its_exported_value(dtype):
+    """u[k] of a scaled unit vector is the value its export holds. (The active element was read
+    by a dtype switch that sent every float dtype through float64: a float32 u * 0.1 read 0.1,
+    not float32(0.1); it now reads through the view rule of its own dtype.)"""
+    u = pc.UnitVector(5, 2, dtype=dtype) * 0.1
+    assert complex(u[2]) == complex(np.asarray(u)[2])

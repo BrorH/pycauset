@@ -21,8 +21,7 @@ bool is_diagonal_like(const MatrixBase& m) {
 
 // An upper triangle as stored (not viewed transposed).
 bool is_upper(const MatrixBase& m) {
-    return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed() &&
-           cls::as<TriangularMatrixBase>(m) != nullptr;
+    return m.get_structure() == Structure::TRIANGULAR && !m.is_transposed();
 }
 bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIANGULAR && m.is_transposed(); }
 
@@ -33,9 +32,7 @@ bool is_lower(const MatrixBase& m) { return m.get_structure() == Structure::TRIA
 // has_diagonal is asked of triangles only.)
 bool stores_diagonal(const MatrixBase& m) {
     if (m.get_structure() == Structure::ANTISYMMETRIC) return false;
-    if (m.get_structure() != Structure::TRIANGULAR) return true;
-    const auto* tri = cls::as<TriangularMatrixBase>(m);
-    return tri == nullptr || tri->has_diagonal();
+    return m.get_structure() != Structure::TRIANGULAR || cls::stored_diagonal(m);
 }
 
 // The sign of a mirrored class, m(j, i) = sign * m(i, j) (conjugated for the Hermitian kinds): +1

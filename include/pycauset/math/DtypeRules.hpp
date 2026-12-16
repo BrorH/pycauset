@@ -203,6 +203,15 @@ constexpr DataType float_dtype(int bits, bool complex) {
     return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
 }
 
+// The dtype a storage-tier dtype computes in (documentation/dev/design/TIERS.md): an unsigned
+// integer in the signed integer twice as wide (uint64 in int64: exact below 2^63), half precision
+// in single; a fast-tier dtype in itself.
+constexpr DataType compute_dtype(DataType d) {
+    if (is_unsigned_int_dtype(d)) return int_dtype(true, int_bits(d) == 64 ? 64 : 2 * int_bits(d));
+    if (float_part_bits(d) == 16) return float_dtype(32, is_complex_dtype(d));
+    return d;
+}
+
 // The narrowest float part width holding every value of an integer or bool dtype exactly
 // (bool, 8 bits: 16; 16 bits: 32; 32 and 64 bits: 64, the widest), 0 for the other dtypes.
 constexpr int float_bits_holding(DataType d) {

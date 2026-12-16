@@ -243,7 +243,7 @@ DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
     const bool wide = kind == Compute::Mixed || (kind == Compute::Convert && !narrow_operand);
     if (wide && result == DataType::FLOAT16) return DataType::FLOAT64;
     if (wide && result == DataType::COMPLEX_FLOAT16) return DataType::COMPLEX_FLOAT64;
-    return compute_dtype(result);
+    return rules::compute_dtype(result);
 }
 
 DataType resolve_compare(DataType a, DataType b) {

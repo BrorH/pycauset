@@ -1,4 +1,3 @@
-#include "pycauset/core/ClassQuestions.hpp"
 #include "bindings_common.hpp"
 
 #include "pycauset/causet/Spacetime.hpp"
@@ -23,18 +22,9 @@ static std::shared_ptr<TriangularBitMatrix> sprinkle_to_tbm(
     // Watched (bindings_common.hpp): Ctrl-C through the operation's stop flag, which the
     // sprinkle checks (core::long_run_check_interrupt) while drawing and between rounds of rows,
     // and the progress line.
-    std::unique_ptr<MatrixBase> base = released_and_watched(static_cast<double>(n) * static_cast<double>(n), [&] {
-        return Sprinkler::sprinkle(spacetime, n, seed);
+    return released_and_watched(static_cast<double>(n) * static_cast<double>(n), [&] {
+        return std::shared_ptr<TriangularBitMatrix>(Sprinkler::sprinkle(spacetime, n, seed));
     });
-
-    auto* tbm = base ? pycauset::cls::as<TriangularBitMatrix>(*base) : nullptr;
-    if (tbm == nullptr) {
-        throw std::runtime_error("Sprinkler::sprinkle did not return a causal (bit triangular) matrix");
-    }
-
-    // Transfer ownership into shared_ptr<TriangularBitMatrix>
-    std::unique_ptr<TriangularBitMatrix> typed(static_cast<TriangularBitMatrix*>(base.release()));
-    return std::shared_ptr<TriangularBitMatrix>(typed.release());
 }
 
 

@@ -226,9 +226,7 @@ void bind_order(py::module_& m) {
     m.def(
         "_order_line",
         [](const std::shared_ptr<MatrixBase>& c, uint64_t i, bool column) {
-            const auto* t = cls::as<TriangularMatrix<bool>>(*c);
-            if (!t || t->has_diagonal() || c->is_transposed() || c->is_subview() ||
-                c->get_scalar() != std::complex<double>(1.0, 0.0))
+            if (!cls::causal(*c))
                 throw std::invalid_argument("_order_line: a causal matrix (strict upper bool triangle, no view)");
             const uint64_t n = c->rows();
             if (i >= n) throw std::out_of_range("_order_line: element out of range");
@@ -279,9 +277,7 @@ void bind_order(py::module_& m) {
     m.def(
         "_is_order_matrix",
         [](const MatrixBase& c) {
-            const auto* t = cls::as<TriangularMatrix<bool>>(c);
-            return t && !t->has_diagonal() && !c.is_transposed() && !c.is_subview() &&
-                   c.get_scalar() == std::complex<double>(1.0, 0.0);
+            return cls::causal(c) != nullptr;
         },
         py::arg("matrix"), "Internal: a causal matrix as the order layer reads it (strict upper bool triangle, no view).");
     // The points as an n x d float64 matrix (a causal set's saved payload).

@@ -2,6 +2,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "Values.hpp"
 
 namespace pycauset {
 
@@ -506,35 +507,23 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
     debug_trace::set_last("cpu.cross");
     visit_dtype(c, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (values::is_compute_v<T>) {
+            using R = rules::Rules<T>;
             const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
             const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
             T* z = static_cast<DenseMatrix<T>&>(*out).data();
-            auto mul = [&](T p, T q) -> T {
-                if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(scalar::WrapMultiplies{}(p, q));
-                else if (r == DataType::FLOAT16) return static_cast<T>(static_cast<float>(float16_t(p * q)));
-                else return p * q;
-            };
-            auto sub = [](T p, T q) -> T {
-                if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(scalar::WrapMinus{}(p, q));
-                else return p - q;
-            };
-            for (int k = 0; k < 3; ++k) {
-                const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
-                z[k] = sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
-            }
-        } else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
-            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
-            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
-            T* z = static_cast<DenseMatrix<T>&>(*out).data();
-            auto mul = [&](T p, T q) -> T {
-                if (r != DataType::COMPLEX_FLOAT16) return p * q;
-                const T v = p * q;
-                return T(static_cast<float>(float16_t(v.real())), static_cast<float>(float16_t(v.imag())));
+            // NumPy's products (integers wrap), each rounded as a half-precision result holds it.
+            const bool half = rules::float_part_bits(r) == 16;
+            const auto mul = [&](auto p, auto q) {  // (auto: MSVC, CLAUDE.md)
+                using Q = rules::Rules<decltype(p)>;
+                const auto v = Q::mul(p, q);
+                if (!half) return v;
+                const std::complex<double> w = Q::to_complex(v);
+                return Q::from_complex({rules::held_as(w.real(), r), rules::held_as(w.imag(), r)});
             };
             for (int k = 0; k < 3; ++k) {
                 const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
-                z[k] = mul(x[i1], y[i2]) - mul(x[i2], y[i1]);
+                z[k] = R::sub(mul(x[i1], y[i2]), mul(x[i2], y[i1]));
             }
         } else {
             throw std::logic_error(std::string("cross: no kernel for ") + dtype_name(c));

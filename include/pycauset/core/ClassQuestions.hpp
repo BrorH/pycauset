@@ -12,7 +12,7 @@
 //                                      the caller made the object, or dispatched on its tag)
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
-// `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`,
+// `bit_view`, `closure`, `lazy_closure`, `causal`, `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`,
 // `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
@@ -163,6 +163,16 @@ inline const BitClosureMatrix* lazy_closure(const MatrixBase& m) {
 inline bool stored_diagonal(const MatrixBase& m) {
     const auto* t = as<TriangularMatrixBase>(m);
     return t != nullptr && t->has_diagonal();
+}
+
+// A causal matrix as the order layer reads it: a strictly upper bool triangle (no diagonal) with
+// no view (not transposed, no window, the factor 1); nullptr for anything else.
+inline const TriangularMatrix<bool>* causal(const MatrixBase& m) {
+    const auto* t = as<TriangularMatrix<bool>>(m);
+    return t != nullptr && !t->has_diagonal() && !m.is_transposed() && !m.is_subview() &&
+                   m.get_scalar() == std::complex<double>(1.0, 0.0)
+               ? t
+               : nullptr;
 }
 
 // The causal matrix whose bits a view reads (whatever the view's dtype), or nullptr.
