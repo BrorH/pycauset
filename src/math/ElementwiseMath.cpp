@@ -105,8 +105,18 @@ inline C complex_fn(C z) {
     constexpr P kLog10E = P(0.434294481903251827651128918916605082);
     constexpr P kLn2 = P(0.693147180559945309417232121458176568);
     if constexpr (F == MathFn::Sign) {
-        const P r = std::abs(z);
-        return r == P(0) ? C(P(0), P(0)) : C(z.real() / r, z.imag() / r);
+        // NumPy's: an infinite part gives its sign alone (nan when both parts are infinite, or a
+        // part is nan and none infinite); otherwise z / |z|, scaled first so that a modulus past
+        // the range is not inf; 0 at 0.
+        const P re = z.real(), im = z.imag();
+        const bool inf_re = std::isinf(re), inf_im = std::isinf(im);
+        if (inf_re != inf_im) return inf_re ? C(std::copysign(P(1), re), P(0)) : C(P(0), std::copysign(P(1), im));
+        if (inf_re || std::isnan(re) || std::isnan(im))
+            return C(std::numeric_limits<P>::quiet_NaN(), std::numeric_limits<P>::quiet_NaN());
+        const P s = std::max(std::fabs(re), std::fabs(im));
+        if (s == P(0)) return C(P(0), P(0));
+        const P a = re / s, b = im / s, r = std::sqrt(a * a + b * b);
+        return C(a / r, b / r);
     } else if constexpr (F == MathFn::Sqrt) return std::sqrt(z);
     else if constexpr (F == MathFn::Exp) return std::exp(z);
     else if constexpr (F == MathFn::Exp2) return std::exp(C(z.real() * kLn2, z.imag() * kLn2));
@@ -313,6 +323,33 @@ inline C cdiv(C a, C b) {
     const P rat = br / bi, scl = P(1) / (bi + br * rat);
     return C((ar * rat + ai) * scl, (ai * rat - ar) * scl);
 }
+// a * b by C99 Annex G: as the plain formula, except that a nan + nan j from an infinite factor
+// (or an overflowing partial product) is recomputed with the infinities as +-1 and the nans as 0.
+template <typename C>
+inline C cmul_c99(C x, C y) {
+    using P = typename C::value_type;
+    P a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
+    const P ac = a * c, bd = b * d, ad = a * d, bc = b * c;
+    P re = ac - bd, im = ad + bc;
+    if (!(std::isnan(re) && std::isnan(im))) return C(re, im);
+    // (auto parameters: MSVC misresolves an enclosing alias in a nested lambda, CLAUDE.md)
+    const auto unit = [](auto v) { return std::copysign(decltype(v)(std::isinf(v) ? 1 : 0), v); };
+    const auto zero_nan = [](auto v) { return std::isnan(v) ? std::copysign(decltype(v)(0), v) : v; };
+    bool again = false;
+    if (std::isinf(a) || std::isinf(b)) {
+        a = unit(a), b = unit(b), c = zero_nan(c), d = zero_nan(d), again = true;
+    }
+    if (std::isinf(c) || std::isinf(d)) {
+        c = unit(c), d = unit(d), a = zero_nan(a), b = zero_nan(b), again = true;
+    }
+    if (!again && (std::isinf(ac) || std::isinf(bd) || std::isinf(ad) || std::isinf(bc))) {
+        a = zero_nan(a), b = zero_nan(b), c = zero_nan(c), d = zero_nan(d), again = true;
+    }
+    if (!again) return C(re, im);
+    constexpr P kInf = std::numeric_limits<P>::infinity();
+    return C(kInf * (a * c - b * d), kInf * (a * d + b * c));
+}
+
 template <typename C>
 inline C npy_cpow(C a, C b) {
     using P = typename C::value_type;
@@ -338,11 +375,13 @@ inline C npy_cpow(C a, C b) {
     // MSVC's std::pow(complex) takes another route, far past 4 ulp of NumPy's for 1.5-0.5j. A
     // complex64 power goes through complex128 (exp(b log a) in single precision loses the bits of
     // b log a; the result is rounded once).
+    // The product is C99's (Annex G, glibc's __muldc3: an infinite factor stays infinite where the
+    // plain formula gives nan), as in glibc's cpow.
     if constexpr (std::is_same_v<P, float>) {
         const std::complex<double> ad(a), bd(b);
-        return C(std::exp(cmul(bd, std::log(ad))));
+        return C(std::exp(cmul_c99(bd, std::log(ad))));
     } else {
-        return std::exp(cmul(b, std::log(a)));
+        return std::exp(cmul_c99(b, std::log(a)));
     }
 }
 
