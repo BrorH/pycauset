@@ -2,6 +2,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "Values.hpp"
 
 namespace pycauset {
 
@@ -58,22 +59,19 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
     }
     visit_dtype(c, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, std::complex<float>> ||
-                      std::is_same_v<T, std::complex<double>>) {
-            if constexpr (!rules::Rules<T>::is_bool) {
-                const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
-                const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
-                T* z = static_cast<DenseMatrix<T>&>(*out).data();
-                // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
-                // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
-                // outer at n = 1024 0.26 ms, NumPy 0.07).
-                ParallelFor(0, n, [&](size_t i) {
-                    const T xi = x[i];
-                    T* __restrict zi = z + i * m;
-                    for (uint64_t j = 0; j < m; ++j) zi[j] = static_cast<T>(xi * y[j]);
-                });
-                return;
-            }
+        if constexpr (values::is_compute_v<T>) {
+            const T* x = static_cast<const DenseMatrix<T>&>(*ra).data();
+            const T* y = static_cast<const DenseMatrix<T>&>(*rb).data();
+            T* z = static_cast<DenseMatrix<T>&>(*out).data();
+            // Integers: the value bounds chose a dtype that holds every product (int_plan's fast
+            // case), so a plain product in it vectorizes (the wrapping functor did not: uint8
+            // outer at n = 1024 0.26 ms, NumPy 0.07).
+            ParallelFor(0, n, [&](size_t i) {
+                const T xi = x[i];
+                T* __restrict zi = z + i * m;
+                for (uint64_t j = 0; j < m; ++j) zi[j] = static_cast<T>(xi * y[j]);
+            });
+            return;
         }
         throw std::logic_error(std::string("outer: no kernel for ") + dtype_name(c));
     });

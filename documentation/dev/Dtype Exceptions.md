@@ -2,7 +2,7 @@
 
 An account of every compile-time type branch that `tools/check_dispatch.py` counts: where it is,
 what it tests and what its arms do. Line numbers are those of the tree this page was last
-updated with (2026-12-16, count 64). When a branch is added, removed or moved, update its row
+updated with (2026-12-16, count 61). When a branch is added, removed or moved, update its row
 and the summary in the same commit.
 
 ## What is counted and why these stay
@@ -11,13 +11,13 @@ and the summary in the same commit.
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
 `is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
 `include/`, outside the five home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
-`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 64 (`type_branches` in
+`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 61 (`type_branches` in
 `tools/dispatch_baseline.json`).
 
 The design (`include/pycauset/math/DtypeRules.hpp`, `design/OPERATOR_LAYER.md` section 3.6) is
 that a kernel asks `rules::Rules<T>` for anything that differs by dtype. The branches below are
 the exceptions. Most of them stay by decision: they pick a different fast kernel, BLAS or LAPACK
-routine, SIMD lane type or exact accumulator, and each was measured. 23 of the 64 do not ask a
+routine, SIMD lane type or exact accumulator, and each was measured. 23 of the 61 do not ask a
 dtype question at all (they test a matrix or vector class, or a cache value kind) and are
 counted only because the test is spelled `is_same_v`. 1 is a plain element-kind test an existing
 rulebook member answers; it is listed under "Could ask the rulebook" with the reason it is
@@ -45,8 +45,8 @@ Three facts about the checker that matter when reading the tables:
 | Half-precision storage | 2 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 8 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
 | Could ask the rulebook | 1 | A plain element-kind test with the same answer as an existing rulebook member for every instantiated type. |
-| Other | 4 | Same-type copy shortcuts, compute-type filters under `visit_dtype`. |
-| Total | 64 | |
+| Other | 2 | Same-type copy shortcuts. |
+| Total | 61 | |
 
 ## Class dispatch (23)
 
@@ -98,7 +98,6 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | `src/math/Decompositions.cpp:311` | `is_floating_point_v<E>` | Back-substitution's division by the pivot: real divides; complex multiplies by the reciprocal formed by the ratio method (a complex division differed from NumPy in the last bit in 2 of 3 cases). |
 | `src/math/ElementwiseMath.cpp:198` | `values::is_complex_v<C>` | The math functor calls `complex_fn<F>` (branch cuts, NumPy's complex definitions) for complex; the next arm asks the rulebook for real vs integer. |
 | `src/math/ElementwiseMath.cpp:390` | `values::is_complex_v<T>` | `pow_value`: complex powers go through `npy_cpow` (small integer exponents by repeated product, else exp(b log a), as glibc and NumPy); real ones through `std::pow`. |
-| `src/math/VectorProducts.cpp:526` | `T` is complex64 or complex128 | Cross product of complex vectors: the plain complex product, rounded per part to half precision when the result dtype is complex_float16; the remaining arm (bool, the half storage types) throws "no kernel". |
 
 ## Kernel choice: precision / SIMD lanes (12)
 
@@ -114,7 +113,7 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | `src/math/Reductions.cpp:597` | `Rules<T>::is_float` and `Rules<T>::Wide` is `W` | Picks the result vector dtype whose accumulation type is `W` (double or complex128 sums), rounding each sum once into `T`. |
 | `src/math/Reductions.cpp:710` | `R` is double | Sum of squares: double spans through `cblas_ddot` in blocks of 8,192 (one thread, so the result does not depend on the thread count). |
 | `src/math/Reductions.cpp:715` | `R` is float | float32 is widened to double in SSE2 lanes (OpenBLAS's `dsdot` adds in single precision: (3e19, 4e19, 0...) gave inf); the remaining arms are exact integer blocks. |
-| `src/math/VectorProducts.cpp:367` | `C` is `complex<double>` | Complex dot: complex128 calls `cblas_zdotu` / `zdotc` per block (the plain loop ran at 0.35x NumPy); complex64 accumulates the parts in double in a loop. |
+| `src/math/VectorProducts.cpp:368` | `C` is `complex<double>` | Complex dot: complex128 calls `cblas_zdotu` / `zdotc` per block (the plain loop ran at 0.35x NumPy); complex64 accumulates the parts in double in a loop. |
 | `src/math/ZipFamily.hpp:280` | `Rules<C>::is_real` and `Out` is `C` | A float / double zip with a same-type result runs the AVX2-compiled copy of the span loop when the CPU has AVX2 (GCC / Clang only; 5-10% at 2^22). |
 
 ## Half-precision storage (2)
@@ -146,19 +145,12 @@ instantiated with. The row can be removed; the reason it is still counted is giv
 | --- | --- | --- |
 | `include/pycauset/core/Errors.hpp:52` | `is_arithmetic_v<T>` | `require_finite`: `isfinite` of a real value, or of both parts. `Rules<T>::isfinite(p[i])` does both, but a core header does not include a math header (`DtypeRules.hpp`). |
 
-## Other (4)
+## Other (2)
 
 | Location | Condition | What the arms do |
 | --- | --- | --- |
 | `src/compute/cpu/CpuKernelsCommon.hpp:236` | `T` is `U` | Same-type shortcut: an unscaled double operand read as double is a `memcpy` (or a strided copy); other operand types convert per element through double. |
-| `src/math/MatVec.cpp:61` | `is_arithmetic_v<T>` or complex64 / complex128 | Outer product under `visit_dtype`: every dtype except the half storage types gets the plain-product loop (bool is excluded by the rulebook test inside); halves throw "no kernel" (the compute dtype is never a half). |
 | `src/math/VectorOps.cpp:276` | `T` is `W` or complex64 | `diagonal_of`: when the diagonal reader's type is the dtype (int64, float64, complex128, complex64) it writes straight into the result; other dtypes read wide into a buffer and narrow. |
-| `src/math/VectorProducts.cpp:509` | `is_arithmetic_v<T>` and not bool | Cross product under `visit_dtype`: integers and real floats take the wrapping / real formula (float16 results rounded per product); the next arm is complex; bool and the half storage types throw. |
-
-`MatVec.cpp:60` together with its inner `!Rules<T>::is_bool` equals `values::is_compute_v<T>`
-(Values.hpp), and `VectorProducts.cpp:516` equals `values::is_compute_v<T>` with a non-complex
-kind. That trait belongs to the value reader, not to `rules::Rules<T>`, so the rows are not
-listed under "Could ask the rulebook".
 
 ## Moving a test to the rulebook
 
