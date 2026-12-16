@@ -38,7 +38,10 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f);
 // needs it (NumPy wraps), std::overflow_error past 64 bits; a negative integer exponent raises
 // std::invalid_argument, as NumPy. The class follows the map's algebra (x ** 2 of an
 // antisymmetric matrix is symmetric, x ** 3 antisymmetric, x ** k of a triangle a triangle for
-// k > 0).
-std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected);
+// k > 0). `operator_form`: `x ** s` (ndarray.__pow__), whose exponent 0.5 is NumPy's sqrt loop;
+// false for the ufunc np.power, which takes pow / cpow for every exponent (they differ at
+// infinities and -0: sqrt(-inf) is nan, pow(-inf, 0.5) inf; sqrt(inf - inf j) is inf - inf j,
+// cpow's inf + nan j).
+std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected, bool operator_form = true);
 
 }  // namespace pycauset

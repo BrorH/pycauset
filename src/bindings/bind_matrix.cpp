@@ -302,7 +302,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
 
 // M ** s and s ** M (element-wise, NumPy's power) for a Python / NumPy scalar or a 0-d array.
 // Two matrices are not offered yet: NotImplemented, so Python raises its TypeError.
-inline py::object matrix_pow(const MatrixBase& a, const py::object& other_in, bool reflected) {
+inline py::object matrix_pow(const MatrixBase& a, const py::object& other_in, bool reflected, bool operator_form = true) {
     pycauset::core::OperationName name("power");
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
@@ -311,7 +311,7 @@ inline py::object matrix_pow(const MatrixBase& a, const py::object& other_in, bo
     if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
-    auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_power(a, s, reflected); });
+    auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_power(a, s, reflected, operator_form); });
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
 }
 
@@ -551,6 +551,8 @@ void bind_matrix_classes(py::module_& m) {
              "M ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
         .def("__rpow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, true); }, py::arg("other"), py::is_operator(),
              "s ** M: s to the power of every element (np.power).")
+        .def("_power", [](const MatrixBase& a, const py::object& b, bool reflected) { return matrix_pow(a, b, reflected, false); },
+             py::arg("other"), py::arg("reflected"), "The ufunc np.power(M, s) / np.power(s, M): `**` without its sqrt loop for 0.5.")
         .def("__rtruediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def(
             "__neg__",

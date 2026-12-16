@@ -737,3 +737,16 @@ def test_an_antisymmetric_matrix_times_inf_casts_to_complex32_with_its_class():
             got = np.asarray(r).astype(complex)
             want = np.asarray(B).astype(complex)
             assert np.array_equal(got, want), dt
+
+
+def test_issue100_ufunc_power_is_pow_for_every_exponent():
+    # np.power (the ufunc) takes pow / cpow for 0.5 too; `**` (ndarray.__pow__) takes NumPy's sqrt
+    # loop. They differ at infinities: sqrt(inf - inf j) is inf - inf j, cpow's inf + nan j.
+    a = np.array([[complex(np.inf, -np.inf), 4.0], [-np.inf, 2.0 + 1j]])
+    M = pc.matrix(a)
+    with np.errstate(all="ignore"):
+        for got, ref in ((np.power(M, 0.5), np.power(a, 0.5)), (M**0.5, a**0.5), (np.power(2.0, M), np.power(2.0, a))):
+            np.testing.assert_array_equal(to_np(got), ref)
+    v = pc.vector(a[0])
+    with np.errstate(all="ignore"):
+        np.testing.assert_array_equal(to_np(np.power(v, 0.5)), np.power(a[0], 0.5))
