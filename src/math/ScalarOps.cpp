@@ -472,7 +472,7 @@ static bool factor_folds(const MatrixBase& a, std::complex<double> k) {
     return finite(f) && f != zero && std::abs(f) >= std::numeric_limits<double>::min();
 }
 
-// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural_zero):
+// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural-zero rule):
 // A * s with s infinite or nan, A triangular / diagonal / an identity / antisymmetric and the
 // result dense, has 0 where A has a structural zero (pattern::StructuralRule, the element-wise
 // product's rule too), not NumPy's 0 * inf = nan. The kernels apply the op to the empty part's

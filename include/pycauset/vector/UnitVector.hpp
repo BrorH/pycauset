@@ -49,8 +49,7 @@ public:
         if (i == active_index_) return active_value();
         // The other elements are structural zeros under the view: `u.conj()` reads 0 - 0j, as
         // NumPy's conjugate of a stored 0 (ViewValue.hpp, the one rule of the matrix classes).
-        return is_complex_dtype(data_type_) ? structural_zero<std::complex<double>>(scalar_, is_conjugated())
-                                            : structural_zero<double>(scalar_, is_conjugated());
+        return {};
     }
 
     std::unique_ptr<VectorBase> transpose() const override {

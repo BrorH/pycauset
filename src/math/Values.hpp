@@ -9,10 +9,10 @@
 // factor or conjugation (zero copy: the fast cells are the cells where the copy is skipped);
 // stored values converted by the rule when the segment lies in storage; the whole row read and
 // converted otherwise (bits, closures, transposed packed classes, identities). Every element a
-// class does not store is its structural zero (ViewValue.hpp's structural_zero), an antisymmetric
+// class does not store is its structural zero (ViewValue.hpp's structural-zero rule), an antisymmetric
 // diagonal is 0 and a Hermitian diagonal real, as in every other reader.
 //
-// The helpers below (logical_of, logical_span, structural_of, the patches) are the rule's span
+// The helpers below (logical_of, logical_span, the patches) are the rule's span
 // forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
 
 #include <algorithm>
@@ -52,12 +52,6 @@ template <typename C>
 PYCAUSET_VIEW_INLINE C rule_value_as(std::complex<double> z) {
     if constexpr (is_complex_v<C>) return static_cast<C>(z);
     else return static_cast<C>(z.real());
-}
-
-// A structural zero's logical value as C (ViewValue.hpp's structural_zero).
-template <typename C, typename In>
-inline C structural_of(std::complex<double> s, bool conj) {
-    return rule_value_as<C>(structural_zero<In>(s, conj));
 }
 
 // Integer storage under an exact integer factor k: exact, no detour through double.
@@ -194,20 +188,20 @@ void patch_hermitian(const Src& m, const MatrixBase& a, C* dst, uint64_t n, uint
     }
 }
 
-// Structural zeros of rows [i0, i1) (dst full width) under a non-finite factor: the view rule
-// gives the stored zero times inf / nan (nan); a structural zero is 0. A finite factor gives the
-// same value either way, so only a non-finite one is patched (and the Hermitian diagonal).
+// Structural zeros of rows [i0, i1) (dst full width): +0.0 where the view rule gives a stored
+// zero another value (nan under inf / nan, -0.0 under a negative factor or a conjugation); and
+// the Hermitian diagonal.
 template <typename C, typename Src>
 void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, C* dst) {
     const uint64_t cols = a.cols();
     for (uint64_t i = i0; i < std::min(i1, cols); ++i) patch_hermitian<C>(m, a, dst + (i - i0) * cols + i, 1, 1);
     const std::complex<double> s = a.get_scalar();
-    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
     using In = std::decay_t<decltype(m.get(0, 0))>;
+    if (!view_changes_zero<In>(s, a.is_conjugated())) return;
     constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
     constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
     if constexpr (kTri || kDiag) {
-        const C z = structural_of<C, In>(s, a.is_conjugated());
+        const C z = rule_value_as<C>({});
         const bool tr = a.is_transposed();
         for (uint64_t i = i0; i < i1; ++i) {
             C* row = dst + (i - i0) * cols;
@@ -434,7 +428,7 @@ private:
             if (!a_.is_transposed() && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
-                zero_ = structural_of<C, In>(s_, conj_);
+                zero_ = rule_value_as<C>({});
             }
         }
         if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {  // its diagonal: the factor

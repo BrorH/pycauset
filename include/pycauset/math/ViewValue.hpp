@@ -127,16 +127,15 @@ inline void view_values(const T* raw, int64_t stride, uint64_t n, std::complex<d
     }
 }
 
-// The logical value of a structural zero: an element a class does not store (a diagonal
-// matrix's off-diagonal, a triangle's empty part, an identity's zeros) under the view (s, conj).
-// 0 times anything is 0 for a structural zero (NumPy gives nan for
-// 0 * inf and 0 * nan): a finite factor gives the view rule's value (its signed zero), a
-// non-finite part of the factor counts as +-1 of its sign. Every reader uses this one value:
-// export, M[i, j], the row readers and the structured results agreed only for finite factors.
+// A structural zero (an element a class does not store: a diagonal matrix's off-diagonal, a
+// triangle's empty part, an identity's zeros) is +0.0 under every view (R1 §8, extended
+// 2026-12-16): 0 times anything is 0, where NumPy gives -0.0 for 0 * -1 and nan for 0 * inf.
+// Every reader gives this value (export, M[i, j], the rows, the structured results). A reader
+// that applies the view rule to a stored 0 patches it only where the rule changes it:
 template <typename T>
-inline std::complex<double> structural_zero(std::complex<double> s, bool conj) {
-    auto finite = [](double x) { return std::isfinite(x) ? x : std::copysign(1.0, x); };
-    return view_value(T(0), std::complex<double>(finite(s.real()), finite(s.imag())), conj);
+inline bool view_changes_zero(std::complex<double> s, bool conj) {
+    const std::complex<double> z = view_value(T(0), s, conj);
+    return std::signbit(z.real()) || std::signbit(z.imag()) || z != std::complex<double>(0.0, 0.0);
 }
 
 // The diagonal of a Hermitian matrix is real (skew-Hermitian: imaginary): its value under the
