@@ -439,6 +439,12 @@ private:
         }
         if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {  // its diagonal: the factor
             if (!a_.is_subview()) has_diag_const_ = true, diag_const_ = logical_of<C>(In(1), s_, conj_);
+            // (Read as a diagonal's: a map to a diagonal result reads n values, not n^2.)
+            if (!a_.is_subview() && a_.rows() == a_.cols())
+                diag_fn_ = [](const Reader& r, uint64_t i0, uint64_t i1, C* buf) -> const C* {
+                    std::fill(buf, buf + (i1 - i0), r.diag_const_);
+                    return buf;
+                };
         }
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
             // An antisymmetric diagonal is +0 whatever is stored or the view: a kernel takes it as
