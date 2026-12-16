@@ -901,9 +901,9 @@ static ReductionValue sum_compute(const MatrixBase& m) {
     out.kind = value_kind(m);
     if (m.rows() == 0 || m.cols() == 0) return out;
     // Causal bits: the order layer's count (a relation held as lists answers without its bits).
-    if (const auto* t = cls::as<TriangularMatrix<bool>>(m);
-        t && out.kind == ReductionValue::Kind::Int && !m.is_subview()) {
-        out.i = count_ones(*t);
+    if (m.get_structure() == Structure::TRIANGULAR && m.get_data_type() == DataType::BIT && !m.is_subview() &&
+        out.kind == ReductionValue::Kind::Int) {
+        out.i = count_ones(cls::expect<TriangularMatrix<bool>>(m));
         return out;
     }
     std::unique_ptr<MatrixBase> keep;
@@ -1095,25 +1095,6 @@ inline void add_magnitude(StoredMagnitudes& acc, const V& v) {
     a.values(&v, 1, Mirror::None);
     acc = a.m;
 }
-// A bit view's values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
-// shift diagonal and structural zero): no storage scan.
-template <typename T>
-bool bit_view_magnitudes(const MatrixBase& m, StoredMagnitudes& out) {
-    if (const auto* c = cls::as<BitClosure<T>>(m)) {
-        add_magnitude(out, c->one());
-        add_magnitude(out, c->zero());
-        return true;
-    }
-    if constexpr (!std::is_same_v<T, std::complex<double>>) {
-        if (const auto* b = cls::as<BitScaledMatrix<T>>(m)) {
-            add_magnitude(out, b->one());
-            add_magnitude(out, b->zero());
-            if (b->diag()) add_magnitude(out, *b->diag());
-            return true;
-        }
-    }
-    return false;
-}
 // The magnitudes of m's values with its view's factor and conjugation taken off (its stored
 // values, read through its window).
 StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
@@ -1135,9 +1116,14 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
     if (const auto* bv = values::bit_view(m)) {
         if (bv->is_materialized()) return std::nullopt;
+        // Its values are its cells' (the closure's one, -one and zero; a cast view's one, zero,
+        // shift diagonal and structural zero): no storage scan.
+        const BitView::Cells c = bv->cells();
         StoredMagnitudes out;
-        if (bit_view_magnitudes<double>(m, out) || bit_view_magnitudes<std::complex<double>>(m, out)) return out;
-        return std::nullopt;
+        add_magnitude(out, c.one);
+        add_magnitude(out, c.zero);
+        if (c.diag) add_magnitude(out, *c.diag);
+        return out;
     }
     const auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;

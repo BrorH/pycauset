@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "MapFamily.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -573,7 +574,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         out.set_scalar(rules::Rules<C>::to_complex(v));
         return;
     }
-    const bool has_diagonal = st == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(out).has_diagonal();
+    const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
 
     if (st == Structure::DIAGONAL) {
         // n values: each operand's diagonal as a span (a diagonal's storage), or element by element.

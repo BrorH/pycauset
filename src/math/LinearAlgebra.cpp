@@ -107,13 +107,11 @@ bool mm_bit_ready(const MatrixBase& x) {
            (x.get_structure() == Structure::DENSE || x.get_structure() == Structure::TRIANGULAR);
 }
 
-bool mm_has_diagonal(const MatrixBase& m);
-
 // The causal path count C @ C': strict upper bit triangles (the path-count kernel).
 bool mm_path_count_pair(const MatrixBase& a, const MatrixBase& b) {
     return mm_bit_ready(a) && mm_bit_ready(b) && a.get_structure() == Structure::TRIANGULAR &&
            b.get_structure() == Structure::TRIANGULAR && !a.is_transposed() && !b.is_transposed() &&
-           !mm_has_diagonal(a) && !mm_has_diagonal(b);
+           !cls::stored_diagonal(a) && !cls::stored_diagonal(b);
 }
 
 // Value bounds: a path count of strict n x n triangles is at most n - 2 (the
@@ -124,10 +122,6 @@ DataType path_count_dtype(uint64_t n) {
     return bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
 }
 
-bool mm_has_diagonal(const MatrixBase& m) {
-    auto* t = cls::as<TriangularMatrixBase>(m);
-    return t != nullptr && t->has_diagonal();
-}
 }  // namespace
 
 // A product value as the element type E of a diagonal result (every offered dtype): the rulebook's
@@ -310,7 +304,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
                             .value_or(u || hi > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) ? DataType::UINT64
                                                                                                     : DataType::INT64);
     auto out = convert(*result, dt);
-    if (upper) return pack_as(*out, Structure::TRIANGULAR, mm_has_diagonal(a));
+    if (upper) return pack_as(*out, Structure::TRIANGULAR, cls::stored_diagonal(a));
     return out;
 }
 
@@ -380,10 +374,9 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
         // pending storage holds the logical values (written out once: the same values).
         if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
             res = convert(*res, res->get_data_type(), Keep::Structure);
-        const auto* tri = cls::as<TriangularMatrixBase>(*res);
         if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
             res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
-            res->get_scalar() != std::complex<double>(1.0, 0.0) || (tri && tri->has_diagonal())) {
+            res->get_scalar() != std::complex<double>(1.0, 0.0) || cls::stored_diagonal(*res)) {
             throw std::logic_error("lazy matmul: the eager product is not the planned class (matmul rules changed?)");
         }
         return res->shared_mapper();
@@ -1012,11 +1005,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
-            const DataType dt = path_count_dtype(m);
-            std::unique_ptr<MatrixBase> res;
-            if (dt == DataType::INT8) res = std::make_unique<TriangularMatrix<int8_t>>(m, saveas);
-            else if (dt == DataType::INT16) res = std::make_unique<TriangularMatrix<int16_t>>(m, saveas);
-            else res = std::make_unique<TriangularMatrix<int32_t>>(m, saveas);
+            auto res = mm_make_triangular(path_count_dtype(m), m, saveas, false);
             device->matmul(a, b, *res);
             return res;
         }
@@ -1057,7 +1046,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         const MatrixBase& B = hb ? *hb : b;
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
-            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), mm_has_diagonal(A) && mm_has_diagonal(B));
+            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), cls::stored_diagonal(A) && cls::stored_diagonal(B));
             device->matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
@@ -1132,8 +1121,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         if ((d_tri || tri_d) && m == n && a.rows() == a.cols() && r != DataType::BIT && !a.is_subview() && !b.is_subview()) {
             const MatrixBase& D = d_tri ? a : b;
             const MatrixBase& T = d_tri ? b : a;
-            const auto* tb = cls::as<TriangularMatrixBase>(T);
-            const bool hd = tb && tb->has_diagonal();
+            const bool hd = cls::stored_diagonal(T);
             const bool lower = T.is_transposed();
             MatrixOptions opts;
             opts.has_diagonal = hd;

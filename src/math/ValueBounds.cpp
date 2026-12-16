@@ -143,17 +143,15 @@ std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {
 
 template <typename U>
 std::unique_ptr<MatrixBase> widen_bit_view_to(const MatrixBase& m) {
-    auto go = [&](const auto* v) -> std::unique_ptr<MatrixBase> {
-        if (!v || v->is_materialized()) return nullptr;
-        using T = std::decay_t<decltype(v->one())>;
-        if constexpr (sizeof(T) >= sizeof(U)) {
-            return nullptr;
-        } else {
-            return widened_bit_view<U>(v);
+    std::unique_ptr<MatrixBase> r;
+    auto go = [&](const auto& v) {
+        using T = std::decay_t<decltype(v.one())>;
+        if constexpr (sizeof(T) < sizeof(U)) {
+            if (!v.is_materialized()) r = widened_bit_view<U>(&v);
         }
     };
-    if (auto r = with_int_cells<BitClosure>(m, go)) return r;
-    return with_int_cells<BitScaledMatrix>(m, go);
+    if (!cls::with_view<BitClosure>(m, go)) cls::with_view<BitScaledMatrix>(m, go);
+    return r;
 }
 
 std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {

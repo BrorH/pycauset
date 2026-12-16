@@ -94,7 +94,7 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
     }
     const Structure st = pattern::unary_result(x, g, result);
     if (!structure::writable(st, result)) return {};
-    return {st, st == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(x).has_diagonal()};
+    return {st, st == Structure::TRIANGULAR && cls::stored_diagonal(x)};
 }
 
 // An operand as the kernels see it: the original, or a copy it owns.

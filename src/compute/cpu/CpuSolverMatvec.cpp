@@ -294,10 +294,10 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t nx = tr ? b->rows() : b->cols(), ny = tr ? b->cols() : b->rows();
     R* y = out->data();
     if constexpr (!rules::Rules<R>::is_float) {
-        const auto* xb = cls::as<DenseVector<bool>>(v);
+        const uint64_t* xb = cls::data<bool>(v);  // the packed words of a bool vector
         if (xb && v.get_scalar() == std::complex<double>(1.0, 0.0) && v.size() == nx) {
             std::vector<int64_t> acc(ny);
-            order::count_product(*b, tr, xb->data(), nx, acc.data());  // counts: at most nx, no overflow
+            order::count_product(*b, tr, xb, nx, acc.data());  // counts: at most nx, no overflow
             for (uint64_t i = 0; i < ny; ++i) {
                 if (acc[i] > static_cast<int64_t>((std::numeric_limits<R>::max)()))
                     throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
@@ -754,8 +754,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
                 if (!std::isfinite(L) || !std::isfinite(D)) return std::nullopt;
                 return Unit{L, D, &k->bits()};
             };
-            if (auto r = from(cls::as<BitScaledMatrix<double>>(m))) return r;
-            return with_int_cells<BitScaledMatrix>(m, from);
+            std::optional<Unit> r;
+            cls::with_view<BitScaledMatrix>(m, [&](const auto& k) { r = from(&k); });
+            return r;
         };
         const DataType vt = v.get_data_type();
         const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
@@ -828,6 +829,8 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         // Square packed classes only (x is read n long below; dense operands come here for the
         // blocked reader: a 4 x 6 one overran it).
         if (st == Structure::DENSE || rows != m.cols()) return false;
+        // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
+        if (m.get_data_type() != MatrixTraits<W>::data_type || cls::bit_view(m)) return false;
         const uint64_t n = rows;
         // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
         // from operands float32 holds exactly: promotion widens anything else to 64 bits).
@@ -839,8 +842,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         if (st == Structure::DIAGONAL) {
             // x read once into pooled scratch and the stored diagonal by pointer (two vector
             // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
-            auto* d = cls::as<DiagonalMatrix<W>>(m);
-            if (!d) return false;
+            const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
             const core::PoolScratch<Wide> xs(n);
             read_rows(*as_row_matrix(v), 0, 1, xs.get());
             const Wide* xp = xs.get();
@@ -861,11 +863,9 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
         for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
         if (cj) for (auto& e : x) e = rules::Rules<W>::conj(e);
         W* y = out->data();
-        const TriangularMatrixBase* tri = nullptr;
-        bool diag = true;
-        if (auto* t = cls::as<TriangularMatrix<W>>(m)) { tri = t; diag = t->has_diagonal(); }
-        else if (auto* sm = cls::as<SymmetricMatrix<W>>(m)) tri = sm;
-        if (!tri) return false;
+        if (st != Structure::TRIANGULAR && !is_symmetric_family(st)) return false;
+        const TriangularMatrixBase* tri = &cls::expect<TriangularMatrixBase>(m);
+        const bool diag = st != Structure::TRIANGULAR || cls::stored_diagonal(m);
         const bool transposed = m.is_transposed();
         // Which parts: gather (A's upper rows times x), scatter (rows scattered into y), and the
         // mirror applied to the scattered values.

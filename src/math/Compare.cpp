@@ -43,15 +43,16 @@ struct CastCells { double one, zero, diag; const TriangularMatrix<bool>* bits; }
 static std::optional<CastCells> cast_cells(const MatrixBase& m) {
     const std::complex<double> f = m.get_scalar();
     if (m.is_subview() || f.imag() != 0.0) return std::nullopt;
-    auto from = [&](const auto* c) -> std::optional<CastCells> {
-        if (!c || c->is_materialized()) return std::nullopt;
+    std::optional<CastCells> r;  // through the typed cells: the view rule wraps integer cells
+    cls::with_view<BitScaledMatrix>(m, [&](const auto& view) {
+        const auto* c = &view;
+        if (c->is_materialized()) return;
         auto value = [&](auto raw) { return view_value(raw, f, false).real(); };
         const double one = value(c->one()), zero = value(c->zero());
         const double diag = c->diag() ? value(*c->diag()) : 0.0;  // (strict triangles only: compared alike)
-        return CastCells{one, zero, diag, &c->bits()};
-    };
-    if (auto r = from(cls::as<BitScaledMatrix<double>>(m))) return r;
-    return with_int_cells<BitScaledMatrix>(m, from);
+        r = CastCells{one, zero, diag, &c->bits()};
+    });
+    return r;
 }
 
 // The smallest dtype holding a 1 x 1 operand's value exactly (so int8 A >= 2 compares in int8,

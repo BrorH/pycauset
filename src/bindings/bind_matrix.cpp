@@ -152,8 +152,7 @@ py::object export_numpy(const MatrixBase& mat) {
     const double n_elements = static_cast<double>(mat.rows()) * static_cast<double>(mat.cols());
     const DataType dt = mat.get_data_type();
     const bool plain = mat.get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(mat) &&
-                       rows == mat.base_rows() && cols == mat.base_cols() &&
-                       cls::as<pycauset::BitClosureMatrix>(mat) == nullptr;
+                       rows == mat.base_rows() && cols == mat.base_cols();
     std::unique_ptr<MatrixBase> h;
     // Pin the storage across the GIL release: another thread's close() frees it otherwise.
     // The reads go through the pinned mapper's memory.
@@ -161,8 +160,8 @@ py::object export_numpy(const MatrixBase& mat) {
     const std::shared_ptr<MemoryMapper> keep = mat.shared_mapper();
     // A causal matrix: its rows unpacked straight from the triangle (zeros before each row's
     // first column), without the dense bit copy.
-    if (const auto* t = cls::as<pycauset::TriangularMatrix<bool>>(mat);
-        t && pycauset::is_plain(mat) && cls::as<pycauset::BitClosureMatrix>(mat) == nullptr) {
+    if (mat.get_structure() == pycauset::Structure::TRIANGULAR && dt == DataType::BIT && pycauset::is_plain(mat)) {
+        const auto* t = &cls::expect<pycauset::TriangularMatrix<bool>>(mat);
         py::array_t<bool> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
         bool* dst = out.mutable_data();
         const auto* base = reinterpret_cast<const char*>(t->data());

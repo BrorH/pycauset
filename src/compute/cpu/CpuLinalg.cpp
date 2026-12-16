@@ -6,6 +6,7 @@
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
@@ -54,32 +55,39 @@ template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
-// A plain dense input of element type T copied into a row-major buffer (LAPACK overwrites it).
+// The kernels' input, a plain dense matrix of T (with_lapack_input checked it), copied into a
+// row-major buffer (LAPACK overwrites it).
 template <typename T>
-bool copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
-    auto* m = cls::as<DenseMatrix<T>>(in);
-    if (m == nullptr) return false;
-    if (!is_plain(in)) return false;  // the one definition (conj of real storage is plain)
+void copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
+    const auto& m = cls::expect<DenseMatrix<T>>(in);
     // `factor` copies of the operand: the copy itself and the routine's workspace in RAM.
     cpu_detail::require_ram(op, factor * static_cast<double>(in.rows()) * static_cast<double>(in.cols()) * sizeof(T), eigen);
-    buf.assign(m->data(), m->data() + in.rows() * in.cols());
-    return true;
+    buf.assign(m.data(), m.data() + in.rows() * in.cols());
+}
+
+// The outputs the entry made for the input's type (cls::expect throws for another class).
+template <typename T>
+DenseMatrix<T>& out_matrix(MatrixBase& m) {
+    auto& d = cls::expect<DenseMatrix<T>>(m);
+    d.set_scalar(1.0);
+    return d;
 }
 
 template <typename T>
-DenseMatrix<T>& out_matrix(MatrixBase& m, const char* op) {
-    auto* d = cls::as<DenseMatrix<T>>(m);
-    if (d == nullptr) contract(op);
-    d->set_scalar(1.0);
-    return *d;
+DenseVector<T>& out_vector(VectorBase& v) {
+    auto& d = cls::expect<DenseVector<T>>(v);
+    d.set_scalar(1.0);
+    return d;
 }
 
-template <typename T>
-DenseVector<T>& out_vector(VectorBase& v, const char* op) {
-    auto* d = cls::as<DenseVector<T>>(v);
-    if (d == nullptr) contract(op);
-    d->set_scalar(1.0);
-    return *d;
+// f(type_tag<T>{}) for the input's LAPACK type T. The kernels' contract is a plain dense
+// float32 / float64 / complex64 / complex128 matrix (the conjugation of real storage is plain);
+// anything else is the entry's bug (contract).
+template <typename F>
+void with_lapack_input(const MatrixBase& in, const char* op, F&& f) {
+    if (in.get_structure() != Structure::DENSE || !is_plain(in) ||
+        !visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(in.get_data_type(), f))
+        contract(op);
 }
 
 }  // namespace
@@ -150,13 +158,13 @@ void transpose_conj_into(const T* src, T* dst, size_t n) {
 }
 
 template <typename T>
-bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
+void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
     // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
-    if (!copy_input<T>(in, a, v ? "eigh" : "eigvalsh", v ? 3.0 : 1.1, true)) return false;
+    copy_input<T>(in, a, v ? "eigh" : "eigvalsh", v ? 3.0 : 1.1, true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
-    auto& wv = out_vector<real_of_t<T>>(w, "eigh");
+    auto& wv = out_vector<real_of_t<T>>(w);
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
     // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
@@ -167,10 +175,9 @@ bool eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {
-        auto& vm = out_matrix<T>(*v, "eigh");
+        auto& vm = out_matrix<T>(*v);
         transpose_conj_into<T>(a.data(), vm.data(), static_cast<size_t>(n));
     }
-    return true;
 }
 
 // --- General eigen decomposition (?geev), right eigenvectors.
@@ -181,13 +188,13 @@ lapack_int geev_call(char jobvr, lapack_int n, T* a, T* w, T* wi, T* vr, lapack_
 }
 
 template <typename T>
-bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
+void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
     std::vector<T> a;
-    if (!copy_input<T>(in, a, v ? "eig" : "eigvals", v ? 2.2 : 1.1, true)) return false;
+    copy_input<T>(in, a, v ? "eig" : "eigvals", v ? 2.2 : 1.1, true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
-    auto& wv = out_vector<C>(w, "eig");
-    if (n == 0) return true;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
+    auto& wv = out_vector<C>(w);
+    if (n == 0) return;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
     std::vector<T> vr(v ? static_cast<size_t>(n) * n : 1);
     const char jobvr = v ? 'V' : 'N';
     const lapack_int ldvr = v ? n : 1;
@@ -198,7 +205,7 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if constexpr (is_complex_v<T>) {
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
         if (v) {
-            auto& vm = out_matrix<C>(*v, "eig");
+            auto& vm = out_matrix<C>(*v);
             std::copy(vr.begin(), vr.end(), vm.data());
         }
     } else {
@@ -208,7 +215,7 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
         for (lapack_int i = 0; i < n; ++i) wp[i] = C(wr[i], wi[i]);
         if (v) {
             // A complex pair (j, j+1) stores v_j = vr[:, j] + i vr[:, j+1]; v_{j+1} = conj(v_j).
-            auto& vm = out_matrix<C>(*v, "eig");
+            auto& vm = out_matrix<C>(*v);
             C* dst = vm.data();
             for (lapack_int j = 0; j < n; ++j) {
                 if (wi[j] != 0 && j + 1 < n) {
@@ -226,14 +233,13 @@ bool eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     }
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
     if (info < 0) throw std::runtime_error("eig: illegal argument to ?geev");
-    return true;
 }
 
 // --- Cholesky (?potrf), lower: A = L L^H.
 template <typename T>
-bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
+void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a, "cholesky", 1.1)) return false;
+    copy_input<T>(in, a, "cholesky", 1.1);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     lapack_int info = 0;
     debug_trace::set_last("cpu.cholesky.potrf");
@@ -245,11 +251,10 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
     });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
-    auto& o = out_matrix<T>(out, "cholesky");
+    auto& o = out_matrix<T>(out);
     T* dst = o.data();
     for (lapack_int i = 0; i < n; ++i)
         for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[i * n + j] : T(0);
-    return true;
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
@@ -259,9 +264,9 @@ bool cholesky_t(const MatrixBase& in, MatrixBase& out) {
 // came out +0 there and -0 in NumPy's route, and the reflector's sign follows it: a row of R and
 // a column of Q of a full-rank matrix are -1 times NumPy's.)
 template <typename T>
-bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
+void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a, "qr", 2.0)) return false;
+    copy_input<T>(in, a, "qr", 2.0);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
@@ -282,11 +287,11 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         });
         if (info != 0) throw std::runtime_error("qr: ?geqrf failed");
     }
-    auto& r = out_matrix<T>(rm, "qr");
+    auto& r = out_matrix<T>(rm);
     T* rp = r.data();
     for (lapack_int i = 0; i < rr; ++i)
         for (lapack_int j = 0; j < n; ++j) rp[static_cast<size_t>(i) * n + j] = (i < k && j >= i) ? c[static_cast<size_t>(j) * m + i] : T(0);
-    auto& qo = out_matrix<T>(qm, "qr");
+    auto& qo = out_matrix<T>(qm);
     T* q = qo.data();
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
@@ -299,15 +304,14 @@ bool qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     }
     for (lapack_int i = 0; i < m; ++i)
         for (lapack_int j = 0; j < qc; ++j) q[static_cast<size_t>(i) * qc + j] = c[static_cast<size_t>(j) * m + i];
-    return true;
 }
 
 // --- LU with partial pivoting (LuFactor.hpp, ?getrf's result): A = P L U, P m x m (real), L m x k unit lower, U k x n.
 // A singular A still factors (U has a zero pivot), as SciPy's lu.
 template <typename T>
-bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
+void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a, "lu", 2.0)) return false;
+    copy_input<T>(in, a, "lu", 2.0);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
@@ -324,27 +328,26 @@ bool lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
             for (lapack_int j = 0; j < n; ++j) a[static_cast<size_t>(i) * n + j] = c[static_cast<size_t>(j) * m + i];
     }
     (void)info;  // a zero pivot: A is singular and still factored
-    T* u = out_matrix<T>(um, "lu").data();
+    T* u = out_matrix<T>(um).data();
     for (lapack_int i = 0; i < k; ++i)
         for (lapack_int j = 0; j < n; ++j) u[i * n + j] = j >= i ? a[i * n + j] : T(0);
-    T* l = out_matrix<T>(lm, "lu").data();
+    T* l = out_matrix<T>(lm).data();
     for (lapack_int i = 0; i < m; ++i)
         for (lapack_int j = 0; j < k; ++j) l[i * k + j] = j < i ? a[i * n + j] : (j == i ? T(1) : T(0));
     using R = real_of_t<T>;
-    R* p = out_matrix<R>(pm, "lu").data();
+    R* p = out_matrix<R>(pm).data();
     std::fill(p, p + static_cast<size_t>(m) * m, R(0));
     std::vector<lapack_int> perm(m);
     for (lapack_int i = 0; i < m; ++i) perm[i] = i;
     for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ipiv[i] - 1]);
     for (lapack_int i = 0; i < m; ++i) p[perm[i] * m + i] = R(1);
-    return true;
 }
 
 // --- LU pivots for det / slogdet (LuFactor.hpp): the diagonal of U and the permutation's parity.
 template <typename T>
-bool pivots_t(const MatrixBase& in, LuPivots& out) {
+void pivots_t(const MatrixBase& in, LuPivots& out) {
     std::vector<T> a;
-    if (!copy_input<T>(in, a, "det", 1.1)) return false;
+    copy_input<T>(in, a, "det", 1.1);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
     lapack_int info = 0;
@@ -365,7 +368,6 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
         out.pivots[i] = std::complex<double>(a[static_cast<size_t>(i) * n + i]);
         if (ipiv[i] != i + 1) out.odd_permutation = !out.odd_permutation;
     }
-    return true;
 }
 
 }  // namespace
@@ -373,58 +375,43 @@ bool pivots_t(const MatrixBase& in, LuPivots& out) {
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
 void CpuSolver::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    if (eigh_t<float>(in, w, &v) || eigh_t<double>(in, w, &v) || eigh_t<std::complex<float>>(in, w, &v) ||
-        eigh_t<std::complex<double>>(in, w, &v)) return;
-    contract("eigh");
+    with_lapack_input(in, "eigh", [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, &v); });
 }
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
 void CpuSolver::eigvalsh(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    if (eigh_t<float>(in, w, nullptr) || eigh_t<double>(in, w, nullptr) || eigh_t<std::complex<float>>(in, w, nullptr) ||
-        eigh_t<std::complex<double>>(in, w, nullptr)) return;
-    contract("eigvalsh");
+    with_lapack_input(in, "eigvalsh", [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
 void CpuSolver::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    if (eig_t<float>(in, w, &v) || eig_t<double>(in, w, &v) || eig_t<std::complex<float>>(in, w, &v) ||
-        eig_t<std::complex<double>>(in, w, &v)) return;
-    contract("eig");
+    with_lapack_input(in, "eig", [&](auto t) { eig_t<typename decltype(t)::type>(in, w, &v); });
 }
 
 void CpuSolver::eigvals(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    if (eig_t<float>(in, w, nullptr) || eig_t<double>(in, w, nullptr) || eig_t<std::complex<float>>(in, w, nullptr) ||
-        eig_t<std::complex<double>>(in, w, nullptr)) return;
-    contract("eigvals");
+    with_lapack_input(in, "eigvals", [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
 }
 
 void CpuSolver::cholesky(const MatrixBase& in, MatrixBase& out) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    if (cholesky_t<float>(in, out) || cholesky_t<double>(in, out) || cholesky_t<std::complex<float>>(in, out) ||
-        cholesky_t<std::complex<double>>(in, out)) return;
-    contract("cholesky");
+    with_lapack_input(in, "cholesky", [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
 }
 
 LuPivots CpuSolver::lu_pivots(const MatrixBase& in) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     LuPivots out;
-    if (pivots_t<float>(in, out) || pivots_t<double>(in, out) || pivots_t<std::complex<float>>(in, out) ||
-        pivots_t<std::complex<double>>(in, out)) return out;
-    contract("lu_pivots");
+    with_lapack_input(in, "lu_pivots", [&](auto t) { pivots_t<typename decltype(t)::type>(in, out); });
+    return out;
 }
 
 void CpuSolver::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
-    if (lu_t<float>(in, p, l, u) || lu_t<double>(in, p, l, u) || lu_t<std::complex<float>>(in, p, l, u) ||
-        lu_t<std::complex<double>>(in, p, l, u)) return;
-    contract("lu");
+    with_lapack_input(in, "lu", [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
 }
 
 void CpuSolver::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
-    if (qr_t<float>(in, q, r) || qr_t<double>(in, q, r) || qr_t<std::complex<float>>(in, q, r) ||
-        qr_t<std::complex<double>>(in, q, r)) return;
-    contract("qr");
+    with_lapack_input(in, "qr", [&](auto t) { qr_t<typename decltype(t)::type>(in, q, r); });
 }
 
 }  // namespace pycauset

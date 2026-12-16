@@ -616,11 +616,9 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 }
 
 template <typename R>
-bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* c = cls::as<DenseMatrix<R>>(result);
-    if (c == nullptr || c->is_transposed() || c->is_subview() || c->rows() != c->base_rows() ||
-        c->cols() != c->base_cols()) return false;
-    return int_matmul_via_dgemm<R>(a, b, *c);
+bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<R>& c) {
+    if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
+    return int_matmul_via_dgemm<R>(a, b, c);
 }
 }  // namespace
 
@@ -638,7 +636,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) 
     auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* C = &cls::expect<DenseMatrix<T>>(result);
     if constexpr (!rules::Rules<T>::is_float) {
-        if (try_int_matmul_via_dgemm<T>(a, b, result)) {
+        if (try_int_matmul_via_dgemm<T>(a, b, *C)) {
             debug_trace::set_last("cpu.matmul.int_via_dgemm");
             return;
         }
@@ -851,11 +849,10 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
 // Bit x dense: DenseMatrix<bool> x DenseMatrix<T> -> DenseMatrix<T>. Keeps A bit-packed and
 // adds the rows of B selected by its set bits (scale-first: A is never widened).
 template <typename T>
-bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = cls::as<DenseMatrix<bool>>(a);
-    auto* B = cls::as<DenseMatrix<T>>(b);
-    auto* C = cls::as<DenseMatrix<T>>(result);
-    if (!A || !B || !C) return false;
+void bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    auto* A = &cls::expect<DenseMatrix<bool>>(a);
+    auto* B = &cls::expect<DenseMatrix<T>>(b);
+    auto* C = &cls::expect<DenseMatrix<T>>(result);
     if (C->is_transposed()) throw std::invalid_argument("CpuSolver::matmul: result must not be transposed");
     debug_trace::set_last("cpu.matmul.bit_x_dense");
     using Acc = std::conditional_t<std::is_integral_v<T>, int128, T>;  // exact
@@ -909,7 +906,6 @@ bool bit_x_dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
         }
     }
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
-    return true;
 }
 
 // Bit x bit: DenseMatrix<bool> x DenseMatrix<bool> -> DenseMatrix<int32_t> (path counts).
@@ -973,11 +969,10 @@ void add_bits_avx2(int32_t* __restrict dst, const uint64_t* w, uint64_t nbits) {
 // i+1.., is the sum of the bit rows k of B for the set bits k of A's row i, accumulated in int32
 // (in place in C's row for int32, in a row buffer narrowed on the way out otherwise).
 template <typename O>
-bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = cls::as<TriangularMatrix<bool>>(a);
-    auto* B = cls::as<TriangularMatrix<bool>>(b);
-    auto* C = cls::as<TriangularMatrix<O>>(result);
-    if (!A || !B || !C) return false;
+void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    auto* A = &cls::expect<TriangularMatrix<bool>>(a);
+    auto* B = &cls::expect<TriangularMatrix<bool>>(b);
+    auto* C = &cls::expect<TriangularMatrix<O>>(result);
     if (A->is_transposed() || B->is_transposed() || C->is_transposed() || A->has_diagonal() ||
         B->has_diagonal() || C->has_diagonal()) {
         throw std::invalid_argument("CpuSolver::matmul: the path-count kernel takes strictly upper operands");
@@ -1025,19 +1020,12 @@ bool bit_triangular_kernel_as(const MatrixBase& a, const MatrixBase& b, MatrixBa
         }
     });
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
-    return true;
 }
 
-bool bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    return bit_triangular_kernel_as<int32_t>(a, b, result) || bit_triangular_kernel_as<int16_t>(a, b, result) ||
-           bit_triangular_kernel_as<int8_t>(a, b, result);
-}
-
-bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
-    auto* A = cls::as<DenseMatrix<bool>>(a);
-    auto* B = cls::as<DenseMatrix<bool>>(b);
-    auto* C = cls::as<DenseMatrix<int32_t>>(result);
-    if (!A || !B || !C) return false;
+void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    auto* A = &cls::expect<DenseMatrix<bool>>(a);
+    auto* B = &cls::expect<DenseMatrix<bool>>(b);
+    auto* C = &cls::expect<DenseMatrix<int32_t>>(result);
     debug_trace::set_last("cpu.matmul.bitbit_popcount");
     // M M^T: one storage, opposite orientations (C @ C.T, C.T @ C; the entry writes a causal
     // triangle out once for both). The product is symmetric and its rows are dot products of one
@@ -1054,7 +1042,7 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
             bit_rows_product(t->data(), t->data(), A->rows(), A->rows(), t->stride_bytes() / 8, A->cols(), true, *C);
         }
         C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
-        return true;
+        return;
     }
     // The popcount kernel reads rows of A and columns of B as packed words: a transposed
     // operand gets one typed O(n^2) plain copy (the per-element O(n^3) branch this replaced
@@ -1065,7 +1053,6 @@ bool bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
     bit_popcount_matmul(ha ? static_cast<const DenseMatrix<bool>&>(*ha) : *A,
                         hb ? static_cast<const DenseMatrix<bool>&>(*hb) : *B, *C);
     C->set_scalar(compose_factors(A->get_scalar(), B->get_scalar()));
-    return true;
 }
 }  // namespace
 
@@ -1104,10 +1091,25 @@ void CpuSolver::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         });
         if (done) return;
     }
-    if (bit_triangular_kernel(a, b, result) || bit_x_bit_kernel(a, b, result) || bit_x_dense_kernel<double>(a, b, result) ||
-        bit_x_dense_kernel<float>(a, b, result) || bit_x_dense_kernel<int32_t>(a, b, result) ||
-        bit_x_dense_kernel<int16_t>(a, b, result)) {
-        return;
+    // A bit-packed left operand (dispatch_matmul's R2 contracts), by the tags: strict bit triangles
+    // count paths into a triangle of int8 / int16 / int32; two dense bit operands into dense int32;
+    // dense bits times a dense float64 / float32 / int32 / int16 operand keep the bits packed.
+    const Structure sa = a.get_structure(), sb = b.get_structure();
+    if (cls::plain_bits(a) && !cls::bit_view(result)) {
+        if (cls::plain_bits(b)) {
+            if (s == Structure::TRIANGULAR && sa == s && sb == s &&
+                visit_dtype_in<int8_t, int16_t, int32_t>(d, [&](auto tag) {
+                    bit_triangular_kernel<typename decltype(tag)::type>(a, b, result);
+                })) {
+                return;
+            }
+            if (s == Structure::DENSE && sa == s && sb == s && d == DataType::INT32) return bit_x_bit_kernel(a, b, result);
+        } else if (s == Structure::DENSE && sa == s && sb == s && b.get_data_type() == d && !cls::bit_view(b) &&
+                   visit_dtype_in<double, float, int32_t, int16_t>(d, [&](auto tag) {
+                       bit_x_dense_kernel<typename decltype(tag)::type>(a, b, result);
+                   })) {
+            return;
+        }
     }
     throw std::invalid_argument(std::string("CpuSolver::matmul: no kernel for ") + dtype_name(a.get_data_type()) +
                                 " x " + dtype_name(b.get_data_type()) + " -> " +
