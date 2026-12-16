@@ -18,7 +18,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n, const std::string& backing_
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     // Calculate offsets for bits (1 bit per element), aligned to 64 bits
-    uint64_t size_in_bytes = calculate_triangular_offsets(1, 64);
+    uint64_t size_in_bytes = init_layout(1, 64);
     initialize_storage(size_in_bytes, backing_file, "causal_matrix", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n);
@@ -34,7 +34,7 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n,
     : TriangularMatrixBase(n, pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     
-    uint64_t size_in_bytes = calculate_triangular_offsets(1, 64);
+    uint64_t size_in_bytes = init_layout(1, 64);
     initialize_storage(size_in_bytes, backing_file, "", 8, 
                       pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT,
                       n, n, offset, false);
@@ -44,11 +44,23 @@ TriangularMatrix<bool>::TriangularMatrix(uint64_t n,
     set_transposed(is_transposed);
 }
 
-TriangularMatrix<bool>::TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal)
+TriangularMatrix<bool>::TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal,
+                                         std::shared_ptr<const TriangularLayout> layout)
     : TriangularMatrixBase(n, std::move(mapper), pycauset::Structure::TRIANGULAR, pycauset::DataType::BIT) {
     has_diagonal_ = has_diagonal;
     // Calculate offsets for bits (1 bit per element), aligned to 64 bits
-    calculate_triangular_offsets(1, 64);
+    init_layout(1, 64, std::move(layout));
+}
+
+std::unique_ptr<PersistentObject> TriangularMatrix<bool>::clone() const {
+    auto out = std::make_unique<TriangularMatrix<bool>>(base_rows(), mapper_, has_diagonal_, layout_);
+    out->set_scalar(get_scalar());
+    out->set_conjugated(is_conjugated());
+    out->set_transposed(is_transposed());
+    out->set_seed(get_seed());
+    out->set_view_origin(view_origin());
+    out->set_view(logical_rows_, logical_cols_, row_offset_, col_offset_);
+    return out;
 }
 
 void TriangularMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
@@ -159,7 +171,7 @@ void TriangularMatrix<bool>::fill_random(double density, std::optional<uint64_t>
 
 std::unique_ptr<MatrixBase> TriangularMatrix<bool>::multiply_scalar(double factor, const std::string& result_file) const {
     (void)result_file;
-    auto out = std::make_unique<TriangularMatrix<bool>>(base_rows(), mapper_, has_diagonal_);
+    auto out = std::make_unique<TriangularMatrix<bool>>(base_rows(), mapper_, has_diagonal_, layout_);
     out->set_scalar(compose_factors(scalar_, factor));
     out->set_seed(seed_);
     out->set_transposed(is_transposed());

@@ -39,6 +39,17 @@
 #include <string>
 #include "pycauset/core/Int128.hpp"
 
+bool is_matrix_object(py::handle obj) {
+    const py::handle type = PYCAUSET_PY_ONCE(
+        py::reinterpret_borrow<py::object>(py::detail::get_type_handle(typeid(pycauset::MatrixBase), true)));
+    return PyObject_TypeCheck(obj.ptr(), reinterpret_cast<PyTypeObject*>(type.ptr())) != 0;
+}
+bool is_vector_object(py::handle obj) {
+    const py::handle type = PYCAUSET_PY_ONCE(
+        py::reinterpret_borrow<py::object>(py::detail::get_type_handle(typeid(pycauset::VectorBase), true)));
+    return PyObject_TypeCheck(obj.ptr(), reinterpret_cast<PyTypeObject*>(type.ptr())) != 0;
+}
+
 namespace {
 
 inline std::string to_lower(std::string s) {

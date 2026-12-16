@@ -53,9 +53,10 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
     // The cells in the bit +- bit result dtype (int8: 0 / 1 sums).
     const DataType r = promotion::resolve(sign_op > 0 ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract,
                                           DataType::BIT, DataType::BIT).result_dtype;
+    const auto& bits = static_cast<const TriangularMatrix<bool>&>(a);  // (bit, triangular: the class)
     std::unique_ptr<BitClosureMatrix> out;
-    if (r == DataType::INT8) out = std::make_unique<BitClosure<int8_t>>(a.rows(), a.shared_mapper(), sign_op);
-    else if (r == DataType::INT32) out = std::make_unique<BitClosure<int32_t>>(a.rows(), a.shared_mapper(), sign_op);
+    if (r == DataType::INT8) out = std::make_unique<BitClosure<int8_t>>(bits, sign_op);
+    else if (r == DataType::INT32) out = std::make_unique<BitClosure<int32_t>>(bits, sign_op);
     else return nullptr;
     if (sign_op < 0 && a.is_transposed()) out->set_scalar(-1.0);  // C^T - C = -(C - C^T)
     return out;
@@ -89,7 +90,7 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
     if constexpr (rules::Rules<T>::is_real) {
         const T one = at(a, ka->one()) - at(b, ka->one());
         const T zero = at(a, ka->zero()) - at(b, ka->zero());
-        return std::make_unique<BitClosure<T>>(a.rows(), a.shared_mapper(), -1, one, zero);
+        return std::make_unique<BitClosure<T>>(ka->bits(), -1, one, zero);
     } else {
         // Integer cells: the exact differences, and their negations (the lower triangle), must
         // fit T, the operands' dtype; otherwise the value bounds widen the eager result (int8
@@ -101,7 +102,7 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
                    -v >= std::numeric_limits<T>::min() && -v <= std::numeric_limits<T>::max();
         };
         if (!fits(one) || !fits(zero)) return nullptr;
-        return std::make_unique<BitClosure<T>>(a.rows(), a.shared_mapper(), -1, static_cast<T>(one), static_cast<T>(zero));
+        return std::make_unique<BitClosure<T>>(ka->bits(), -1, static_cast<T>(one), static_cast<T>(zero));
     }
 }
 
@@ -156,13 +157,13 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     if (std::signbit(at(0, 0)) != std::signbit(at(2, 2)) || !(at(0, 0) == at(2, 2) || std::isnan(at(0, 0)))) return nullptr;
     auto int_view = [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = decltype(tag);
-        return std::make_unique<BitScaledMatrix<T>>(c.rows(), c.shared_mapper(), false, static_cast<T>(at(0, 1)),
+        return std::make_unique<BitScaledMatrix<T>>(*bits, static_cast<T>(at(0, 1)),
                                                     static_cast<T>(at(0, 2)), static_cast<T>(at(0, 0)));
     };
     if (r == DataType::INT8) return int_view(int8_t{});
     if (r == DataType::INT16) return int_view(int16_t{});
     if (r == DataType::INT32) return int_view(int32_t{});
-    return std::make_unique<BitScaledMatrix<double>>(c.rows(), c.shared_mapper(), false, at(0, 1), at(0, 2), at(0, 0));
+    return std::make_unique<BitScaledMatrix<double>>(*bits, at(0, 1), at(0, 2), at(0, 0));
 }
 
 namespace {
