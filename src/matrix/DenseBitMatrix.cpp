@@ -151,13 +151,11 @@ double DenseMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
     return pycauset::view_value(get(i, j), scalar_, false).real();  // False * -1.0 is -0.0
 }
 
-std::unique_ptr<MatrixBase> DenseMatrix<bool>::multiply_scalar(double factor, const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> DenseMatrix<bool>::multiply_scalar(double factor) const {
     return scaled_clone(factor);
 }
 
-std::unique_ptr<MatrixBase> DenseMatrix<bool>::transpose(const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> DenseMatrix<bool>::transpose() const {
     return transposed_clone();
 }
 

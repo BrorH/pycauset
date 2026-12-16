@@ -651,20 +651,20 @@ void bind_vector_classes(py::module_& m) {
         .def_property_readonly(
             "T",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def_property_readonly(
             "H",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 out->set_conjugated(is_complex_dtype(v.get_data_type()) && !v.is_conjugated());
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def(
             "transpose",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def("conjugate", &vector_conj)  // NumPy has both names
@@ -735,12 +735,12 @@ void bind_vector_classes(py::module_& m) {
                 // A (1, 1) row times a (1, k) row (k >= 1) is NumPy's (1, k) matrix: the outer product of the
                 // single element with the row.
                 if (a.is_transposed() && b->is_transposed() && a.size() == 1)
-                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b, "").release()));
+                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b).release()));
                 if (a.is_transposed() && b->is_transposed() && b->size() != 1)
                     throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
                                           std::to_string(b->size()) + "): the inner product is v.T @ w");
                 if (!a.is_transposed() && b->is_transposed()) {
-                    auto out = pycauset::outer_product(a, *b, "");
+                    auto out = pycauset::outer_product(a, *b);
                     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
                 }
                 return vector_dot(a, *b);

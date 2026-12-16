@@ -119,13 +119,12 @@ inline Operand operand(const MatrixBase& m) {
     return Operand(m, std::move(held));
 }
 
-// The result of `name` created (the broadcast shape, `result` dtype, class rs, in `file` or new
-// storage) and the family run into it: kernel(a, b, out) with the operands as it reads them. The
+// The result of `name` created (the broadcast shape, `result` dtype, class rs, in new storage) and the family run into it: kernel(a, b, out) with the operands as it reads them. The
 // family writes every class but an identity completely (a bool result's dense or triangular words
 // with their padding; not its bool diagonal's bytes): those are not zeroed first.
 template <typename Kernel>
 std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const MatrixBase& b, DataType result,
-                                structure::ResultStructure rs, const std::string& file, Kernel&& kernel) {
+                                structure::ResultStructure rs, Kernel&& kernel) {
     const auto [rows, cols] = broadcast_shape(a, b, name);
     std::unique_ptr<MatrixBase> out;
     {
@@ -133,8 +132,8 @@ std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const Mat
         const bool whole = result == DataType::BIT ? st == Structure::DENSE || st == Structure::TRIANGULAR
                                                    : st != Structure::IDENTITY;
         std::optional<UninitializedStorage> u;
-        if (whole && file.empty()) u.emplace();
-        out = ObjectFactory::create_matrix(rows, cols, result, st, file, MatrixOptions{rs.has_diagonal});
+        if (whole) u.emplace();
+        out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
     }
     const Operand oa = operand(a), ob = operand(b);
     kernel(*oa, *ob, *out);

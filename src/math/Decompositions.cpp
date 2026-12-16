@@ -118,31 +118,31 @@ static void require_square(const MatrixBase& a, const char* op) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
 }
 
+// ?potrf of a diagonal: the real part of each pivot, which must be positive; L = diag(sqrt(d)).
+static std::unique_ptr<MatrixBase> diagonal_cholesky(const DiagonalRule& r) {
+    std::vector<std::complex<double>> l(r.d.size());
+    for (size_t i = 0; i < l.size(); ++i) {
+        const double x = r.d[i].real();
+        if (!(x > 0.0)) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
+        l[i] = r.single ? static_cast<double>(std::sqrt(static_cast<float>(x))) : std::sqrt(x);
+    }
+    debug_trace::set_last("cholesky.diagonal");
+    return diagonal_matrix_of(r.dt, l);
+}
+
 // Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
 // structure and view in the LAPACK dtype. Not positive definite: std::domain_error.
-std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& result_file) {
+std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     require_square(a, "cholesky");
     auto compute = [&]() -> std::unique_ptr<MatrixBase> {
-    if (result_file.empty())
-        if (const auto r = diagonal_rule(a)) {
-            // ?potrf: the real part of each pivot, which must be positive; L = diag(sqrt(d)).
-            std::vector<std::complex<double>> l(r->d.size());
-            for (size_t i = 0; i < l.size(); ++i) {
-                const double x = r->d[i].real();
-                if (!(x > 0.0)) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
-                l[i] = r->single ? static_cast<double>(std::sqrt(static_cast<float>(x))) : std::sqrt(x);
-            }
-            debug_trace::set_last("cholesky.diagonal");
-            return diagonal_matrix_of(r->dt, l);
-        }
-    DataType dt;
-    auto h = lapack_input(a, dt);
-    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE, result_file);
-    ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
-    return out;
+        if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
+        DataType dt;
+        auto h = lapack_input(a, dt);
+        auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE);
+        ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
+        return out;
     };
-    // A named result file is the caller's: computed into it, not kept.
-    return result_file.empty() ? cached_matrix(a, "cholesky", compute) : compute();
+    return cached_matrix(a, "cholesky", compute);
 }
 
 // LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
@@ -426,7 +426,7 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
-std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, const std::string& result_file)
+std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
         throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
@@ -437,9 +437,8 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
     // The LAPACK kernel reads dense storage of one dtype: any structure, view or other dtype
     // is written out first (O(n^2) in front of O(n^3)).
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
-    if (result_file.empty())
-        if (const auto r = diagonal_rule(a))
-            if (auto x = diagonal_solve(*r, b, false)) return x;
+    if (const auto r = diagonal_rule(a))
+        if (auto x = diagonal_solve(*r, b, false)) return x;
     auto ready = [dt](const MatrixBase& m) {
         return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
     };
@@ -448,7 +447,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
     const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
 
-    auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE, result_file);
+    auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE);
     // Structure rule: a triangular or diagonal A is one triangular solve on its dense form, not an
     // LU. A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
@@ -545,7 +544,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     }
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
-    auto x = solve(a, *eye, "");
+    auto x = solve(a, *eye);
     return x;
 }
 
@@ -673,11 +672,11 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
 }
 
 // i w as a complex128 vector (the eigenvalues of iD = i B from B's).
-static std::unique_ptr<VectorBase> times_i(const VectorBase& w, const std::string& result_file) {
+static std::unique_ptr<VectorBase> times_i(const VectorBase& w) {
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
     if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
-    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
+    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR);
     auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
     for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
     return out;
@@ -691,8 +690,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     const MatrixBase& a,
     int k,
     int m,
-    double tol,
-    const std::string& result_file
+    double tol
 ) {
     // (m = 0 is the engine's default; the Python layer passes it for m=None and refuses m=0.)
     if (k <= 0) throw std::invalid_argument("eigvals_arnoldi: k must be positive, got " + std::to_string(k));
@@ -704,7 +702,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
-    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol, ""), result_file);
+    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol));
     require_real(a, "eigvals_arnoldi");
 
     // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
@@ -714,7 +712,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     const bool skew = !symmetric && is_exactly_antisymmetric(a);
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
                                             symmetric ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64,
-                                            Structure::VECTOR, result_file);
+                                            Structure::VECTOR);
     ComputeContext::instance().get_device()->eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
@@ -766,8 +764,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     int m,
     double tol,
     bool vectors,
-    bool hermitian,
-    const std::string& result_file
+    bool hermitian
 ) {
     const char* op = hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
@@ -811,20 +808,17 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
                                 : CpuSolver::TopkKind::General;
     const DataType vdt = hermitian ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
     const DataType edt = hermitian && !times_i ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR,
-                                          result_file.empty() || !vectors ? result_file : result_file + "_vals");
+    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR);
     std::unique_ptr<MatrixBase> v;
     if (vectors)
-        v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE,
-                                         result_file.empty() ? "" : result_file + "_vecs");
+        v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE);
     ComputeContext::instance().get_device()->eig_topk(src, *w, v.get(), k, m, tol, kind, factor, op);
     return std::make_pair(std::move(w), std::move(v));
 }
 
 std::unique_ptr<VectorBase> eigvals_skew(
     const MatrixBase& a,
-    int k,
-    const std::string& result_file
+    int k
 ) {
     if (k <= 0) {
         throw std::invalid_argument("eigvals_skew: k must be positive");
@@ -833,21 +827,20 @@ std::unique_ptr<VectorBase> eigvals_skew(
         throw std::invalid_argument("eigvals_skew: matrix must be square");
     }
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC)
-        return times_i(*eigvals_skew(*b, k, ""), result_file);
+        return times_i(*eigvals_skew(*b, k));
     require_real(a, "eigvals_skew");
     require_skew(a, "eigvals_skew");
 
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
+    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
     if (kk > 0) ComputeContext::instance().get_device()->eigvals_skew(a, *out, kk);  // 0 x 0: empty
     return out;
 }
 
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     const MatrixBase& a,
-    int k,
-    const std::string& result_file
+    int k
 ) {
     if (k <= 0) {
         throw std::invalid_argument("eig_skew: k must be positive");
@@ -856,16 +849,16 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
         throw std::invalid_argument("eig_skew: matrix must be square");
     }
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
-        auto wv = eig_skew(*b, k, result_file);
-        return std::make_pair(times_i(*wv.first, result_file.empty() ? "" : result_file + "_vals"), std::move(wv.second));
+        auto wv = eig_skew(*b, k);
+        return std::make_pair(times_i(*wv.first), std::move(wv.second));
     }
     require_real(a, "eig_skew");
     require_skew(a, "eig_skew");
 
     const uint64_t n = a.rows();
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file.empty() ? "" : result_file + "_vals");
-    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE, result_file.empty() ? "" : result_file + "_vecs");
+    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
+    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);
 
     if (kk > 0) ComputeContext::instance().get_device()->eig_skew(a, *w, *v, kk);  // 0 x 0: empty
     return std::make_pair(std::move(w), std::move(v));

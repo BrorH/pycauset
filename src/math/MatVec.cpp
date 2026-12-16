@@ -12,7 +12,7 @@ namespace pycauset {
 // Kernel: one loop per element type; bool copies b's packed row into each row where a[i] is
 // set. float16 / complex32 are computed in float32 / complex64 (a product of two float16 is
 // exact there) and rounded once.
-std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b, const std::string& result_file) {
+std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b) {
     const uint64_t n = a.size(), m = b.size();
     const DataType da = a.get_data_type(), db = b.get_data_type();
     const bool mixed = (da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da));
@@ -25,7 +25,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
         if (!plan->fast) {
             const auto x = int_values(a), y = int_values(b);
             const bool ua = da == DataType::UINT64, ub = db == DataType::UINT64;
-            auto out = ObjectFactory::create_matrix(n, m, r, Structure::DENSE, result_file);
+            auto out = ObjectFactory::create_matrix(n, m, r, Structure::DENSE);
             debug_trace::set_last("cpu.outer.int_checked");
             for (uint64_t i = 0; i < n; ++i)
                 for (uint64_t j = 0; j < m; ++j) store_checked(*out, i * m + j, int_at(x, ua, i) * int_at(y, ub, j));
@@ -42,7 +42,7 @@ std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase&
         // Every element is written below (bool: only the rows where a[i] is set; zeroed there).
         std::optional<UninitializedStorage> u;
         if (c != DataType::BIT) u.emplace();
-        out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE, c == r ? result_file : std::string());
+        out = ObjectFactory::create_matrix(n, m, c, Structure::DENSE);
     }
     debug_trace::set_last("cpu.outer");
     if (c == DataType::BIT) {

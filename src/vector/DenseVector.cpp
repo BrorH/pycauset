@@ -71,8 +71,7 @@ double DenseVector<bool>::element_as_double(uint64_t i) const {
     return get(i) ? scalar_.real() : 0.0;
 }
 
-std::unique_ptr<VectorBase> DenseVector<bool>::transpose(const std::string& saveas) const {
-    (void)saveas;
+std::unique_ptr<VectorBase> DenseVector<bool>::transpose() const {
     auto out = std::make_unique<DenseVector<bool>>(this->size(), this->mapper_);
     out->set_scalar(this->scalar_);
     out->set_seed(this->seed_);

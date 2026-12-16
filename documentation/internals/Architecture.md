@@ -91,7 +91,7 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   eigensolvers use the bits directly, anything else writes the result out first.
 - **Deferred products** (`plan_lazy_product`, `lazy_product` in `LinearAlgebra.cpp`): `A @ B`
   of dense float32 / float64 / complex64 / complex128 matrices, and the path count `C @ C` of
-  a causal matrix, from 16 x 16 and 65,536 elements and without `saveas`, return at once an
+  a causal matrix, from 16 x 16 and 65,536 elements, return at once an
   object of the eager result's class and dtype whose storage is pending
   (`MemoryMapper::pending`: a producer and a `ProductRecipe` holding the operands). The first
   read of its elements runs the eager product once. Matrix-vector products, `sum` and `trace`

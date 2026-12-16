@@ -223,23 +223,22 @@ public:
     T* data() { return static_cast<T*>(require_mapper()->get_data()); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
         return scaled_clone(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 
 
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override {
+    std::unique_ptr<MatrixBase> transpose() const override {
         // Implicit transpose: get(i, j) of the lower triangle reads the stored upper one.
-        (void)result_file;
         return transposed_clone();
     }
 

@@ -53,8 +53,8 @@ public:
                                             : structural_zero<double>(scalar_, is_conjugated());
     }
 
-    std::unique_ptr<VectorBase> transpose(const std::string& saveas = "") const override {
-        auto result = std::make_unique<UnitVector>(n_, active_index_, saveas, data_type_);
+    std::unique_ptr<VectorBase> transpose() const override {
+        auto result = std::make_unique<UnitVector>(n_, active_index_, "", data_type_);
         result->set_scalar(scalar_);
         result->set_transposed(!is_transposed());
         result->set_conjugated(is_conjugated());
