@@ -27,6 +27,7 @@
 // views' own entries).
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include <algorithm>
 #include <any>
 #include <cmath>
@@ -97,28 +98,12 @@ inline std::string norm_of_transpose(const std::string& ord) {
 
 // The value of a set cell of a closure or cast view over causal bits whose other cells are 0
 // (no diagonal value): such a view is that value times a fixed 0 / +-1 pattern.
-template <typename T>
-bool pattern_unit_as(const MatrixBase& m, bool& found, std::complex<double>& one) {
-    if (const auto* c = cls::as<BitClosure<T>>(m)) {
-        found = c->zero() == T(0) && c->one() != T(0);
-        one = scalar::to_complex_double(c->one());
-        return true;
-    }
-    if constexpr (!std::is_same_v<T, std::complex<double>>) {  // (cast views are real)
-        if (const auto* b = cls::as<BitScaledMatrix<T>>(m)) {
-            found = !b->diag() && b->zero() == T(0) && b->one() != T(0);
-            one = scalar::to_complex_double(b->one());
-            return true;
-        }
-    }
-    return false;
-}
 inline bool pattern_unit(const MatrixBase& m, std::complex<double>& one) {
-    bool found = false;
-    pattern_unit_as<int8_t>(m, found, one) || pattern_unit_as<int16_t>(m, found, one) ||
-        pattern_unit_as<int32_t>(m, found, one) || pattern_unit_as<double>(m, found, one) ||
-        pattern_unit_as<std::complex<double>>(m, found, one);
-    return found;
+    const BitView* v = cls::bit_view(m);
+    if (v == nullptr) return false;
+    const BitView::Cells c = v->cells();
+    one = c.one;
+    return !c.diag && c.zero == 0.0 && c.one != 0.0;
 }
 
 inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char* quantity, const std::string& params) {
@@ -359,21 +344,17 @@ std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, cons
     }
 }
 
-// A new dense vector of `dt` holding `z` (real dtypes take the real parts); nullptr for a dtype
-// outside the LAPACK results' (float32 / float64 / complex64 / complex128).
-inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<std::complex<double>>& z) {
+// A new dense vector of `dt` holding `z` (doubles or complex128; real dtypes take the real
+// parts); nullptr for a dtype outside the LAPACK results' (float32 / float64 / complex64 /
+// complex128).
+template <typename V>
+inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>& z) {
     auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
-    if (auto* d = cls::as<DenseVector<double>>(*out)) {
-        for (size_t i = 0; i < z.size(); ++i) d->set(i, z[i].real());
-    } else if (auto* f = cls::as<DenseVector<float>>(*out)) {
-        for (size_t i = 0; i < z.size(); ++i) f->set(i, static_cast<float>(z[i].real()));
-    } else if (auto* cd = cls::as<DenseVector<std::complex<double>>>(*out)) {
-        for (size_t i = 0; i < z.size(); ++i) cd->set(i, z[i]);
-    } else if (auto* cf = cls::as<DenseVector<std::complex<float>>>(*out)) {
-        for (size_t i = 0; i < z.size(); ++i) cf->set(i, std::complex<float>(z[i]));
-    } else {
-        return nullptr;
-    }
+    const bool ok = with_blas_data(*out, [&](auto* p) {
+        using T = std::remove_pointer_t<decltype(p)>;
+        for (size_t i = 0; i < z.size(); ++i) p[i] = rules::Rules<T>::from_complex(std::complex<double>(z[i]));
+    });
+    if (!ok) return nullptr;
     return out;
 }
 

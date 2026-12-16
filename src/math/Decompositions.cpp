@@ -231,11 +231,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
 
 // A float32 / float64 vector of the given values (the real results of the diagonal rules).
 static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, bool single) {
-    auto out = ObjectFactory::create_vector(v.size(), single ? DataType::FLOAT32 : DataType::FLOAT64, Structure::VECTOR, "");
-    if (auto* od = cls::as<DenseVector<double>>(*out)) std::copy(v.begin(), v.end(), od->data());
-    else if (auto* of = cls::as<DenseVector<float>>(*out)) std::transform(v.begin(), v.end(), of->data(), [](double x) { return static_cast<float>(x); });
-    else throw std::logic_error("real_vector: unexpected vector class");
-    return out;
+    return derived_algebra::make_vector(single ? DataType::FLOAT32 : DataType::FLOAT64, v);
 }
 
 // Structure rule for the spectral functions of a diagonal or identity matrix (the dense route is
@@ -339,11 +335,7 @@ static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const M
             }
         }
     };
-    if (auto* m = cls::as<DenseMatrix<double>>(*x)) run(m->data());
-    else if (auto* m = cls::as<DenseMatrix<float>>(*x)) run(m->data());
-    else if (auto* m = cls::as<DenseMatrix<std::complex<double>>>(*x)) run(m->data());
-    else if (auto* m = cls::as<DenseMatrix<std::complex<float>>>(*x)) run(m->data());
-    else return nullptr;
+    if (!with_blas_data(*x, run)) return nullptr;
     if (!finite) return nullptr;
     debug_trace::set_last(least_squares ? "lstsq.diagonal" : "solve.diagonal");
     return x;
@@ -1129,11 +1121,8 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
         // ?geev: the diagonal in its order, unit eigenvectors (diagonal_rule).
         const uint64_t n = in.rows();
         const DataType cdt = complex_dtype(r->dt);
-        auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-        if (auto* wd = cls::as<DenseVector<std::complex<double>>>(*w)) std::copy(r->d.begin(), r->d.end(), wd->data());
-        else if (auto* wf = cls::as<DenseVector<std::complex<float>>>(*w))
-            for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(r->d[i]);
-        else throw std::logic_error("eig: unexpected eigenvalue vector");
+        auto w = derived_algebra::make_vector(cdt, r->d);
+        if (!w) throw std::logic_error("eig: unexpected eigenvalue vector");
         debug_trace::set_last("eig.diagonal");
         return std::make_pair(std::move(w), make_matrix(Structure::IDENTITY, cdt, n, n));
     }
@@ -1185,14 +1174,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             read_diagonal(in, d.data());
             if (diagonal_finite(d)) {
                 const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
-                auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-                if (auto* wd = cls::as<DenseVector<std::complex<double>>>(*w)) {
-                    std::copy(d.begin(), d.end(), wd->data());
-                    debug_trace::set_last("eigvals.diagonal");
-                    return w;
-                }
-                if (auto* wf = cls::as<DenseVector<std::complex<float>>>(*w)) {
-                    for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(d[i]);
+                if (auto w = derived_algebra::make_vector(cdt, d)) {
                     debug_trace::set_last("eigvals.diagonal");
                     return w;
                 }

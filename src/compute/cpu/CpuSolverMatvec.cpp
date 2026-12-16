@@ -286,7 +286,7 @@ constexpr uint64_t kRowPassCols = 32768;
 // values, rounded once to R (order::product); an integer sum that does not fit R raises.
 template <typename R>
 bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = cls::as<DenseVector<R>>(result);
+    auto* out = result.get_data_type() == MatrixTraits<R>::data_type ? &cls::expect<DenseVector<R>>(result) : nullptr;
     if (!out || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0)) return false;
     const auto b = order::relation_of(m);
     if (!b) return false;
@@ -330,10 +330,9 @@ namespace {
 // conj(S) (the column-major reading of S is S^T, whose conjugate transpose is conj(S)), S^H.
 template <typename T>
 bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
-    auto* M = cls::as<DenseMatrix<T>>(m);
-    auto* X = cls::as<DenseVector<T>>(v);
-    auto* Y = cls::as<DenseVector<T>>(out);
-    if (!M || !X || !Y) return false;
+    auto* M = &cls::expect<DenseMatrix<T>>(m);  // (dense_gemv checked the classes and dtypes)
+    auto* X = &cls::expect<DenseVector<T>>(v);
+    auto* Y = &cls::expect<DenseVector<T>>(out);
     constexpr bool kComplex = is_std_complex_v<T>;
     const bool conj = kComplex && m.is_conjugated();
     if (m.is_subview() || (kComplex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
@@ -363,8 +362,15 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
 
 bool CpuSolver::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
-    return gemv_t<double>(m, v, out) || gemv_t<float>(m, v, out) || gemv_t<std::complex<double>>(m, v, out) ||
-           gemv_t<std::complex<float>>(m, v, out);
+    const DataType d = m.get_data_type();
+    if (m.get_structure() != Structure::DENSE || v.get_structure() != Structure::VECTOR || v.get_data_type() != d ||
+        out.get_data_type() != d)
+        return false;
+    bool done = false;
+    visit_dtype(d, [&](auto tag) {
+        if constexpr (rules::is_blas_v<typename decltype(tag)::type>) done = gemv_t<typename decltype(tag)::type>(m, v, out);
+    });
+    return done;
 }
 
 // One stored row of half precision values (float16, or complex32 as re / im pairs) times x
@@ -593,7 +599,7 @@ template <typename In>
 bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     constexpr bool kC = std::is_same_v<In, complex_half>;
     using Wd = std::conditional_t<kC, std::complex<double>, double>;
-    auto* out = cls::as<DenseVector<Wd>>(result);
+    auto* out = result.get_data_type() == MatrixTraits<Wd>::data_type ? &cls::expect<DenseVector<Wd>>(result) : nullptr;
     if (!out || m.is_subview() || m.get_data_type() != (kC ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16)) return false;
     // The rows are dotted in float: right for a half-precision result (a vector of bool, 8-bit
     // integers or half precision). A wider vector (float64, 32 / 64-bit integers) makes the result
@@ -641,8 +647,8 @@ bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // exact::kMaxParts column c of y is the closure's matrix_vector_multiply of x's column c, bit for
 // bit (both sum exactly). False outside the contract (the caller multiplies column by column).
 bool CpuSolver::closure_product_ok(const MatrixBase& m) {
-    const auto* cl = cls::as<BitClosureMatrix>(m);
-    if (!cl || cl->is_materialized() || m.is_subview() || m.rows() != m.cols()) return false;
+    const BitClosureMatrix* cl = cls::lazy_closure(m);
+    if (!cl || m.is_subview() || m.rows() != m.cols()) return false;
     const std::optional<double> unit = cl->bit_unit();
     if (!unit || !(std::abs(*unit) < 1073741824.0)) return false;
     const auto b = order::relation_of(cl->bits());
@@ -659,7 +665,7 @@ bool CpuSolver::closure_block_multiply(const MatrixBase& m, const double* x, uin
     if (w < 1 || max_parts < 1 || max_parts > exact::kMaxParts || w * static_cast<uint64_t>(max_parts) > 64 ||
         !closure_product_ok(m))
         return false;
-    const auto* cl = cls::as<BitClosureMatrix>(m);
+    const BitClosureMatrix* cl = &cls::expect<BitClosureMatrix>(m);  // (closure_product_ok)
     const std::optional<double> unit = cl->bit_unit();
     const auto b = order::relation_of(cl->bits());
     const uint64_t n = m.rows();
@@ -684,7 +690,7 @@ namespace {
 // does not read the operand (a window): the caller goes on to the general routes.
 template <typename W>
 bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    auto* out = cls::as<DenseVector<W>>(result);
+    auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
     const uint64_t n = m.rows();
     if (!out || m.get_structure() != Structure::DIAGONAL || n != m.cols() || out->size() != n) return false;
     const core::PoolScratch<W> xs(n);
@@ -713,8 +719,8 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
 void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
-    if (auto* cl = cls::as<BitClosureMatrix>(m); cl && !cl->is_materialized()) {
-        auto* out = cls::as<DenseVector<double>>(result);
+    if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
+        auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr;
         const std::optional<double> unit = cl->bit_unit();
         const double k = unit.value_or(0.0);
         if (out && unit && std::abs(k) < 1073741824.0 &&
@@ -738,7 +744,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     // value of a set bit, when a clear bit reads 0, plus D x for a diagonal shift D (C + I;
     // the structured block reader would unpack every bit, many times slower than the eager
     // packed product).
-    if (auto* out = cls::as<DenseVector<double>>(result)) {
+    if (auto* out = result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr) {
         struct Unit { double L, D; const TriangularMatrix<bool>* bits; };
         auto unit = [&]() -> std::optional<Unit> {
             auto from = [&](const auto* k) -> std::optional<Unit> {
@@ -768,17 +774,21 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
             return;
         }
     }
-    if (bit_matvec<double>(m, v, result) || bit_matvec<float>(m, v, result) || bit_matvec<int64_t>(m, v, result) ||
-        bit_matvec<int32_t>(m, v, result) || bit_matvec<int16_t>(m, v, result) || bit_matvec<int8_t>(m, v, result) ||
-        bit_matvec<uint32_t>(m, v, result) || bit_matvec<uint16_t>(m, v, result) || bit_matvec<uint8_t>(m, v, result)) {
-        return;
-    }
+    // Bits times a real vector, the result int8..int64, uint8..uint32, float32 or float64.
+    bool bits_done = false;
+    visit_dtype(result.get_data_type(), [&](auto tag) {
+        using R = typename decltype(tag)::type;
+        using Rl = rules::Rules<R>;
+        if constexpr ((Rl::is_int && (Rl::kind == rules::Kind::Signed || sizeof(R) < 8)) || (Rl::is_real && sizeof(R) >= 4))
+            bits_done = bit_matvec<R>(m, v, result);
+    });
+    if (bits_done) return;
     // A structured (non-dense) matrix with a float64 / complex128 result: a block of rows at a
     // time through the typed row reader (every view rule), each block times x with BLAS gemv.
     // The general path wrote the whole n x n matrix out first (2-4 ms at n = 1024).
     auto blocked = [&](auto zero) -> bool {
         using W = decltype(zero);
-        auto* out = cls::as<DenseVector<W>>(result);
+        auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
         if (!out) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
@@ -807,7 +817,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     // stored elements once each; a transposed triangle is the scatter alone.
     auto packed = [&](auto zero) -> bool {
         using W = decltype(zero);
-        auto* out = cls::as<DenseVector<W>>(result);
+        auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
         // The view: element = conj(raw * s) when conjugated, else raw * s (ViewValue.hpp), so
         // y = s * (A_raw x), or conj(s) * conj(A_raw conj(x)). Transposed mirrored classes are
         // often such views (A^T = -A, A^H = A), so they take this path too.
@@ -985,7 +995,7 @@ void CpuSolver::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v,
     auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
     const bool int_m = is_int_dtype(m.get_data_type()) || m.get_data_type() == DataType::BIT;
     if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type()) ||
-        (int_m && cls::as<DenseVector<double>>(result))) {
+        (int_m && result.get_data_type() == MatrixTraits<double>::data_type ? &cls::expect<DenseVector<double>>(result) : nullptr)) {
         // (Dense integer storage into float64 too: the entry's exact integer rule.)
         // (Dense operands of a half-precision result too: the entry's half rule. Half storage
         // took `half` above; other storage takes the blocked reader.)
