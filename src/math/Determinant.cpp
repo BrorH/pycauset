@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -31,7 +32,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
         out.pivots.assign(n, view_value(1.0, a.get_scalar(), a.is_conjugated()));
         return out;
     }
-    if (st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(a).has_diagonal()) {
+    if (st == Structure::TRIANGULAR && !cls::stored_diagonal(a)) {
         out.pivots.assign(n, std::complex<double>(0.0, 0.0));
         return out;
     }

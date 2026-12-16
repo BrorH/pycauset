@@ -69,24 +69,14 @@ inline py::array normalize_numpy(const py::array& a) {
     return np.attr("ascontiguousarray")(a, a.dtype().attr("newbyteorder")("=")).cast<py::array>();
 }
 
-// Bits of float precision of a float / complex dtype (0 for the others).
-inline int float_precision_bits(DataType dt) {
-    switch (dt) {
-        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 16;
-        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 32;
-        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 64;
-        default: return 0;
-    }
-}
-
 // A float or complex result narrower than one of its float / complex operands differs from
 // NumPy (which widens): say so once per call site. Every operand kind comes here (matrices,
 // vectors, NumPy scalars, matrix-vector products), either order.
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, DataType da, DataType db) {
-    const int pa = float_precision_bits(da), pb = float_precision_bits(db);
+    const int pa = rules::float_part_bits(da), pb = rules::float_part_bits(db);
     if (pa == 0 || pb == 0 || pa == pb) return;  // only a mix of float / complex widths
     const DataType r = promotion::resolve(op, da, db).result_dtype;
-    if (float_precision_bits(r) >= std::max(pa, pb)) return;
+    if (rules::float_part_bits(r) >= std::max(pa, pb)) return;
 
     std::string message = std::string("pycauset ") + op_name + ": " + pycauset::dtype_name(da) + " with " + pycauset::dtype_name(db) +
                           " gives " + pycauset::dtype_name(r) + " (computed and stored in it; NumPy would widen). " +
@@ -342,13 +332,9 @@ inline py::object weak_scalar(DataType dt, const py::object& other) {
     // compares float32 [0.1] == np.float64(0.1) in float64 (False).
     if (py::isinstance(other, py::module_::import("numpy").attr("generic"))) return other;
     const bool cx = PyComplex_Check(p);
-    const char* to = nullptr;
-    switch (dt) {
-        case DataType::FLOAT32: to = cx ? "complex64" : "float32"; break;
-        case DataType::FLOAT16: to = cx ? "complex64" : "float16"; break;
-        case DataType::COMPLEX_FLOAT32: case DataType::COMPLEX_FLOAT16: to = "complex64"; break;
-        default: return other;
-    }
+    const int bits = rules::float_part_bits(dt);  // float32 / float16 and their complex types only
+    if (bits == 0 || bits == 64) return other;
+    const char* to = cx || is_complex_dtype(dt) ? "complex64" : bits == 32 ? "float32" : "float16";
     py::module_ np = py::module_::import("numpy");
     py::object state = np.attr("errstate")(py::arg("all") = "ignore");  // 1e39 -> float32 inf, as NumPy's
     state.attr("__enter__")();

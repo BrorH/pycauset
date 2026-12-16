@@ -12,7 +12,8 @@
 //                                      the caller made the object, or dispatched on its tag)
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
-// `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits`, `data<T>`. Only questions are counted by
+// `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`,
+// `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
 // The tags are checked against RTTI: in a debug build on every call, and by
@@ -157,6 +158,13 @@ inline const BitClosureMatrix* lazy_closure(const MatrixBase& m) {
     return c != nullptr && !c->is_materialized() ? c : nullptr;
 }
 
+// Whether `m` is a packed upper triangle (triangular, or a mirrored kind's stored half) that
+// stores its diagonal; false for every other class.
+inline bool stored_diagonal(const MatrixBase& m) {
+    const auto* t = as<TriangularMatrixBase>(m);
+    return t != nullptr && t->has_diagonal();
+}
+
 // The causal matrix whose bits a view reads (whatever the view's dtype), or nullptr.
 inline const TriangularMatrix<bool>* view_bits(const MatrixBase& m) {
     const BitView* b = m.as_bit_view();
@@ -176,14 +184,28 @@ auto data(const B& o) {  // const T* (const uint64_t*, the words, for bool)
     }
 }
 
-// f(p) with p the matrix as V<T> for its integer cell type T (int8 / int16 / int32), or f of a
-// null V<int32_t> pointer when it is no such view (f handles null). V is BitClosure or
-// BitScaledMatrix.
+namespace detail {
+template <template <typename> class V, typename T, typename F>
+bool view_as(const MatrixBase& m, F& f) {
+    const auto* v = as<V<T>>(m);
+    if (v != nullptr) f(*v);
+    return v != nullptr;
+}
+}  // namespace detail
+
+// f(view) with `m` as the typed view class V<T> it is, whatever its cell type T, and whether it
+// is one. V is BitScaledMatrix (a cast view k * C: int8, int16, int32 or float64 cells) or
+// BitClosure (a closure C +- C^T: those and complex128). For what reads the typed cells, where
+// the view rule depends on the type (integer cells wrap: ViewValue.hpp); BitView::cells() has
+// the stored cells in complex128 without a class.
 template <template <typename> class V, typename F>
-decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
-    if (m.get_data_type() == DataType::INT8) return f(as<V<int8_t>>(m));
-    if (m.get_data_type() == DataType::INT16) return f(as<V<int16_t>>(m));
-    return f(as<V<int32_t>>(m));
+bool with_view(const MatrixBase& m, F&& f) {
+    if (m.as_bit_view() == nullptr) return false;
+    if (detail::view_as<V, int8_t>(m, f) || detail::view_as<V, int16_t>(m, f) || detail::view_as<V, int32_t>(m, f) ||
+        detail::view_as<V, double>(m, f))
+        return true;
+    if constexpr (!is_bit_scaled_v<V<int8_t>>) return detail::view_as<V, std::complex<double>>(m, f);
+    return false;
 }
 
 // Bit storage the bit kernels read whole: a causal (triangular) or dense bool matrix.
@@ -194,6 +216,3 @@ inline bool plain_bits(const MatrixBase& m) {
 
 }  // namespace pycauset::cls
 
-namespace pycauset {
-using cls::with_int_cells;
-}  // namespace pycauset

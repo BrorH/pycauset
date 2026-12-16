@@ -21,6 +21,7 @@
 
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/core/Types.hpp"
 
 namespace pycauset::rules {
 
@@ -159,5 +160,66 @@ struct Rules {
         else return x;
     }
 };
+
+// ------------------------------------------------------------------ the same, by dtype
+// For code that holds a DataType, not a type: the answers Rules<T> gives, one place.
+
+// The width in bits of a float dtype's parts (float16 and complex32: 16; float32 and complex64:
+// 32; float64 and complex128: 64), 0 for integers and bool: Rules<T>::Real's width.
+constexpr int float_part_bits(DataType d) {
+    switch (d) {
+        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 16;
+        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 32;
+        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 64;
+        default: return 0;
+    }
+}
+
+// The width in bits of an integer dtype (8, 16, 32, 64), 0 for the others (bool included).
+constexpr int int_bits(DataType d) {
+    switch (d) {
+        case DataType::INT8: case DataType::UINT8: return 8;
+        case DataType::INT16: case DataType::UINT16: return 16;
+        case DataType::INT32: case DataType::UINT32: return 32;
+        case DataType::INT64: case DataType::UINT64: return 64;
+        default: return 0;
+    }
+}
+
+// The integer dtype of a sign and a width (8, 16, 32, 64); UNKNOWN for another width.
+constexpr DataType int_dtype(bool is_signed, int bits) {
+    if (bits == 8) return is_signed ? DataType::INT8 : DataType::UINT8;
+    if (bits == 16) return is_signed ? DataType::INT16 : DataType::UINT16;
+    if (bits == 32) return is_signed ? DataType::INT32 : DataType::UINT32;
+    if (bits == 64) return is_signed ? DataType::INT64 : DataType::UINT64;
+    return DataType::UNKNOWN;
+}
+
+// The real or complex float dtype whose parts are at least `bits` wide (up to 16: float16 /
+// complex32, up to 32: float32 / complex64, wider: float64 / complex128).
+constexpr DataType float_dtype(int bits, bool complex) {
+    if (bits <= 16) return complex ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16;
+    if (bits <= 32) return complex ? DataType::COMPLEX_FLOAT32 : DataType::FLOAT32;
+    return complex ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64;
+}
+
+// The narrowest float part width holding every value of an integer or bool dtype exactly
+// (bool, 8 bits: 16; 16 bits: 32; 32 and 64 bits: 64, the widest), 0 for the other dtypes.
+constexpr int float_bits_holding(DataType d) {
+    if (d == DataType::BIT) return 16;
+    const int w = int_bits(d);
+    return w == 0 ? 0 : w <= 8 ? 16 : w <= 16 ? 32 : 64;
+}
+
+// x as a part of dtype d holds it (rounded to float16 / float32; unchanged for float64 and for
+// integers): NumPy converts a Python scalar to the array's dtype first (float16 M ** 0.1 raises
+// to float16(0.1)).
+inline double held_as(double x, DataType d) {
+    switch (float_part_bits(d)) {
+        case 16: return static_cast<float>(float16_t(x));
+        case 32: return static_cast<double>(static_cast<float>(x));
+        default: return x;
+    }
+}
 
 }  // namespace pycauset::rules

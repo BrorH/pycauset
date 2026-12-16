@@ -86,7 +86,7 @@ inline Columns stored_columns(Structure st, bool has_diagonal, uint64_t i, uint6
 
 // Whether m is a triangle that stores its diagonal (false for every other class).
 inline bool has_diagonal(const MatrixBase& m) {
-    return m.get_structure() == Structure::TRIANGULAR && static_cast<const TriangularMatrixBase&>(m).has_diagonal();
+    return m.get_structure() == Structure::TRIANGULAR && cls::stored_diagonal(m);
 }
 
 // Where m's structural zeros are (ViewValue.hpp's structural_zero: 0 times anything is 0): a

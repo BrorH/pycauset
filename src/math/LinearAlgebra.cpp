@@ -81,20 +81,6 @@ bool mm_has_triangular_kernel(DataType r) {
            r == DataType::COMPLEX_FLOAT32 || mm_int(r);
 }
 
-std::pair<double, double> mm_int_range(DataType r) {
-    switch (r) {
-        case DataType::INT8: return {-128.0, 127.0};
-        case DataType::INT16: return {-32768.0, 32767.0};
-        case DataType::INT32: return {-2147483648.0, 2147483647.0};
-        case DataType::INT64: return {-9223372036854775808.0, 9223372036854775807.0};
-        case DataType::UINT8: return {0.0, 255.0};
-        case DataType::UINT16: return {0.0, 65535.0};
-        case DataType::UINT32: return {0.0, 4294967295.0};
-        case DataType::UINT64: return {0.0, 18446744073709551615.0};
-        default: throw std::logic_error("mm_int_range: not an integer dtype");
-    }
-}
-
 // The triangular kernels' result: TriangularMatrix<r> from the catalogue (a
 // per-dtype switch repeated it).
 std::unique_ptr<MatrixBase> mm_make_triangular(DataType r, uint64_t n, const std::string& saveas, bool diag) {
@@ -107,13 +93,11 @@ bool mm_bit_ready(const MatrixBase& x) {
            (x.get_structure() == Structure::DENSE || x.get_structure() == Structure::TRIANGULAR);
 }
 
-bool mm_has_diagonal(const MatrixBase& m);
-
 // The causal path count C @ C': strict upper bit triangles (the path-count kernel).
 bool mm_path_count_pair(const MatrixBase& a, const MatrixBase& b) {
     return mm_bit_ready(a) && mm_bit_ready(b) && a.get_structure() == Structure::TRIANGULAR &&
            b.get_structure() == Structure::TRIANGULAR && !a.is_transposed() && !b.is_transposed() &&
-           !mm_has_diagonal(a) && !mm_has_diagonal(b);
+           !cls::stored_diagonal(a) && !cls::stored_diagonal(b);
 }
 
 // Value bounds: a path count of strict n x n triangles is at most n - 2 (the
@@ -124,10 +108,6 @@ DataType path_count_dtype(uint64_t n) {
     return bounded_int_dtype(IntRange{0, hi}, DataType::INT8).value_or(DataType::INT32);
 }
 
-bool mm_has_diagonal(const MatrixBase& m) {
-    auto* t = cls::as<TriangularMatrixBase>(m);
-    return t != nullptr && t->has_diagonal();
-}
 }  // namespace
 
 // A product value as the element type E of a diagonal result (every offered dtype): the rulebook's
@@ -310,7 +290,7 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
                             .value_or(u || hi > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()) ? DataType::UINT64
                                                                                                     : DataType::INT64);
     auto out = convert(*result, dt);
-    if (upper) return pack_as(*out, Structure::TRIANGULAR, mm_has_diagonal(a));
+    if (upper) return pack_as(*out, Structure::TRIANGULAR, cls::stored_diagonal(a));
     return out;
 }
 
@@ -380,10 +360,9 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
         // pending storage holds the logical values (written out once: the same values).
         if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
             res = convert(*res, res->get_data_type(), Keep::Structure);
-        const auto* tri = cls::as<TriangularMatrixBase>(*res);
         if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
             res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
-            res->get_scalar() != std::complex<double>(1.0, 0.0) || (tri && tri->has_diagonal())) {
+            res->get_scalar() != std::complex<double>(1.0, 0.0) || cls::stored_diagonal(*res)) {
             throw std::logic_error("lazy matmul: the eager product is not the planned class (matmul rules changed?)");
         }
         return res->shared_mapper();
@@ -849,12 +828,9 @@ static bool diag_dense_blocks(const MatrixBase& D, const MatrixBase& X, bool lef
     std::vector<W> d(nd);
     read_diagonal(D, d.data());
     for (auto& v : d) v = diag_round_to<W>(v, c);
-    const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
     const bool u64 = r == DataType::UINT64;
-    const int128 lo = static_cast<int128>(lo_d);
-    const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                      : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                            : static_cast<int128>(hi_d);
+    const IntRange lim = dtype_range(r);
+    const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
     const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 18) / std::max<uint64_t>(xc, 1));
     std::vector<W> rows(std::min(block, rows_out) * xc);
     const W* x = rows.data();
@@ -1012,11 +988,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     const auto bit_ready = mm_bit_ready;
     if (r == DataType::INT32 && bit_ready(a) && bit_ready(b)) {
         if (mm_path_count_pair(a, b)) {  // the path-count kernel: strict operands
-            const DataType dt = path_count_dtype(m);
-            std::unique_ptr<MatrixBase> res;
-            if (dt == DataType::INT8) res = std::make_unique<TriangularMatrix<int8_t>>(m, saveas);
-            else if (dt == DataType::INT16) res = std::make_unique<TriangularMatrix<int16_t>>(m, saveas);
-            else res = std::make_unique<TriangularMatrix<int32_t>>(m, saveas);
+            auto res = mm_make_triangular(path_count_dtype(m), m, saveas, false);
             device->matmul(a, b, *res);
             return res;
         }
@@ -1057,7 +1029,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         const MatrixBase& B = hb ? *hb : b;
         if (mm_triangular_ready(A, tc) && mm_triangular_ready(B, tc)) {
             // Upper x upper; the diagonal is a(i,i) b(i,i), stored only if both have one.
-            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), mm_has_diagonal(A) && mm_has_diagonal(B));
+            auto res = mm_make_triangular(tc, m, tc == r ? saveas : std::string(), cls::stored_diagonal(A) && cls::stored_diagonal(B));
             device->matmul(A, B, *res);
             if (tc != r) return convert(*res, r, Keep::Structure);
             return res;
@@ -1084,14 +1056,10 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
             read_diagonal(a, x.data());
             read_diagonal(b, y.data());
             const bool u64 = r == DataType::UINT64;
-            const auto [lo_d, hi_d] = mm_int_range(r);
-            // Compared exactly: as doubles, 2**63 (one past INT64_MAX) passed the check and
-            // wrapped. The range ends are exact integers in double, except
-            // the 64-bit maxima, which are 2**63 - 1 / 2**64 - 1.
-            const int128 lo = static_cast<int128>(lo_d);
-            const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                              : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                                    : static_cast<int128>(hi_d);
+            // Compared exactly, in 128 bits (as doubles, 2**63, one past INT64_MAX, passed the
+            // check and wrapped).
+            const IntRange lim = dtype_range(r);
+            const int128 lo = lim.lo, hi = lim.hi;
             std::vector<int128> p(m);
             for (uint64_t i = 0; i < m; ++i) {
                 // (uint64 products reach 2^128: checked, as in int_dot.)
@@ -1132,8 +1100,7 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
         if ((d_tri || tri_d) && m == n && a.rows() == a.cols() && r != DataType::BIT && !a.is_subview() && !b.is_subview()) {
             const MatrixBase& D = d_tri ? a : b;
             const MatrixBase& T = d_tri ? b : a;
-            const auto* tb = cls::as<TriangularMatrixBase>(T);
-            const bool hd = tb && tb->has_diagonal();
+            const bool hd = cls::stored_diagonal(T);
             const bool lower = T.is_transposed();
             MatrixOptions opts;
             opts.has_diagonal = hd;
@@ -1146,12 +1113,9 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
                 read_diagonal(D, d.data());
                 const uint64_t block = std::max<uint64_t>(1, (uint64_t{1} << 16) / std::max<uint64_t>(n, 1));
                 std::vector<W> rows(std::min(block, m) * n);
-                const auto [lo_d, hi_d] = mm_int(r) ? mm_int_range(r) : std::pair<double, double>{0.0, 0.0};
                 const bool u64 = r == DataType::UINT64;
-                const int128 lo = static_cast<int128>(lo_d);
-                const int128 hi = r == DataType::INT64 ? static_cast<int128>(std::numeric_limits<int64_t>::max())
-                                  : u64 ? static_cast<int128>(std::numeric_limits<uint64_t>::max())
-                                        : static_cast<int128>(hi_d);
+                const IntRange lim = dtype_range(r);
+                const int128 lo = lim.lo, hi = lim.hi;  // ({0, 0} when r is no integer dtype)
                 bool ok = true;
                 visit_matrix(*res, [&](auto& typed) {
                     using E = std::decay_t<decltype(typed.get(0, 0))>;

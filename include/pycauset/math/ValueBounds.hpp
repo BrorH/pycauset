@@ -43,6 +43,9 @@ IntRange range_neg(IntRange a);
 // k copies of a summed (the inner dimension of a product; k >= 0); saturates at +-2^126.
 IntRange range_scale(IntRange a, uint64_t k);
 
+// The values an integer dtype holds ({0, 0} for the other dtypes).
+IntRange dtype_range(DataType dt);
+
 // The bounds-chosen dtype (see above), or none past 64 bits.
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
 

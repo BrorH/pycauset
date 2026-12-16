@@ -203,10 +203,12 @@ a flag.
 | The value of one element through its view | `view_value(raw, factor, conj)` | `math/ViewValue.hpp` |
 | An operand as plain dense of a dtype; the same with the view folded in | `convert(a, dtype)`, `write_out(a)` | `math/ScalarOps.hpp` |
 | Dtype conversion keeping the class | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
-| Value bounds of an integer operand; the dtype a range needs | `int_range`, `bounded_int_dtype` | `math/ValueBounds.hpp` |
+| Value bounds of an integer operand; the dtype a range needs; the range a dtype holds | `int_range`, `bounded_int_dtype`, `dtype_range` | `math/ValueBounds.hpp` |
+| What the rulebook says of a dtype held at run time (never a `switch (DataType)` of one's own): part widths, the integer dtype of a width, the float dtype holding an integer dtype, a scalar rounded as a dtype holds it | `rules::float_part_bits`, `int_bits`, `int_dtype`, `float_dtype`, `float_bits_holding`, `held_as` | `math/DtypeRules.hpp` |
 | NumPy's LAPACK dtype | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
 | Typed traversal of any class | `visit_matrix(m, f)` / `visit_dtype` | `core/DTypeDispatch.hpp` |
-| Which class an operand is (never `dynamic_cast`): `cls::as<C>(m)` (a question, counted), `cls::expect<C>(m)` (the class the caller made or dispatched on; throws otherwise), and the named questions `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits` | `cls::` | `core/ClassQuestions.hpp` |
+| Which class an operand is (never `dynamic_cast`): `cls::as<C>(m)` (a question, counted), `cls::expect<C>(m)` (the class the caller made or dispatched on; throws otherwise), and the named questions `bit_view`, `closure`, `lazy_closure`, `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`; `cls::with_view<V>(m, f)`: a view over bits as its typed class, whatever its cell type | `cls::` | `core/ClassQuestions.hpp` |
+| A kernel that exists for a few dtypes only: `visit_dtype_in<Ts...>(dtype, f)` (whether `dtype` is one of them) | `visit_dtype_in` | `core/DTypeDispatch.hpp` |
 | A vector as a 1 × n matrix | `as_row_matrix(v)` | `math/VectorOps.hpp` |
 | Gathers, scatters, masks | `gather_rows`, `gather_dense`, `scatter_dense`, `mask_positions` | `math/Gather.hpp` |
 | Bit helpers (64 bits at an offset, bytes from bits, 64 × 64 transposes) | `bits64_at`, `unpack_bits`, `transpose_bits64`, ... | `math/RawRows.hpp` |

@@ -1,5 +1,6 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -9,54 +10,13 @@ namespace pycauset::promotion {
 
 namespace {
 
-inline uint8_t int_rank_bits(DataType dt) {
-    switch (dt) {
-        case DataType::INT8:
-        case DataType::UINT8:
-            return 8;
-        case DataType::INT16:
-        case DataType::UINT16:
-            return 16;
-        case DataType::INT32:
-        case DataType::UINT32:
-            return 32;
-        case DataType::INT64:
-        case DataType::UINT64:
-            return 64;
-        default:
-            return 0;
-    }
-}
-
-inline DataType signed_from_bits(uint8_t bits) {
-    switch (bits) {
-        case 8:
-            return DataType::INT8;
-        case 16:
-            return DataType::INT16;
-        case 32:
-            return DataType::INT32;
-        case 64:
-            return DataType::INT64;
-        default:
-            throw std::invalid_argument("promotion::resolve: invalid signed int width");
-    }
-}
-
-inline DataType unsigned_from_bits(uint8_t bits) {
-    switch (bits) {
-        case 8:
-            return DataType::UINT8;
-        case 16:
-            return DataType::UINT16;
-        case 32:
-            return DataType::UINT32;
-        case 64:
-            return DataType::UINT64;
-        default:
-            throw std::invalid_argument("promotion::resolve: invalid unsigned int width");
-    }
-}
+// The dtype facts are the rulebook's (DtypeRules.hpp, "by dtype"): widths in bits.
+inline uint8_t int_rank_bits(DataType dt) { return static_cast<uint8_t>(rules::int_bits(dt)); }
+inline uint8_t float_rank(DataType dt) { return static_cast<uint8_t>(rules::float_part_bits(dt)); }
+// Cross-kind (int with float) results must hold the integer operand's values, otherwise
+// e.g. int32(100000) + float16 silently overflows to inf. Under-promotion still applies
+// *within* floats (float32 with float64 -> float32).
+inline uint8_t float_rank_for_int(DataType dt) { return static_cast<uint8_t>(rules::float_bits_holding(dt)); }
 
 inline uint8_t round_up_int_bits(uint8_t bits) {
     if (bits <= 8) return 8;
@@ -64,62 +24,6 @@ inline uint8_t round_up_int_bits(uint8_t bits) {
     if (bits <= 32) return 32;
     if (bits <= 64) return 64;
     return 0;
-}
-
-inline uint8_t float_rank(DataType dt) {
-    switch (dt) {
-        case DataType::FLOAT16:
-        case DataType::COMPLEX_FLOAT16:
-            return 16;
-        case DataType::FLOAT32:
-        case DataType::COMPLEX_FLOAT32:
-            return 32;
-        case DataType::FLOAT64:
-        case DataType::COMPLEX_FLOAT64:
-            return 64;
-        default:
-            return 0;
-    }
-}
-
-// Smallest float rank (16/32/64) that can represent every value of an integer/bit
-// dtype. Cross-kind (int with float) results must be at least this wide, otherwise
-// e.g. int32(100000) + float16 silently overflows to inf. Under-promotion
-// still applies *within* floats (float32 with float64 -> float32).
-inline uint8_t float_rank_for_int(DataType dt) {
-    switch (dt) {
-        case DataType::BIT:
-        case DataType::INT8:
-        case DataType::UINT8:
-            return 16;
-        case DataType::INT16:
-        case DataType::UINT16:
-            return 32;
-        case DataType::INT32:
-        case DataType::UINT32:
-        case DataType::INT64:
-        case DataType::UINT64:
-            return 64;
-        default:
-            return 0;
-    }
-}
-
-inline DataType real_float_from_rank(uint8_t r) {
-    return r <= 16 ? DataType::FLOAT16 : (r <= 32 ? DataType::FLOAT32 : DataType::FLOAT64);
-}
-
-inline DataType complex_from_rank(uint8_t r) {
-    switch (r) {
-        case 16:
-            return DataType::COMPLEX_FLOAT16;
-        case 32:
-            return DataType::COMPLEX_FLOAT32;
-        case 64:
-            return DataType::COMPLEX_FLOAT64;
-        default:
-            throw std::invalid_argument("promotion::resolve: invalid float rank for complex");
-    }
 }
 
 inline DataType smallest_float(DataType a, DataType b) {
@@ -162,7 +66,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         const uint8_t rb = float_rank(b);
         const uint8_t r = (ra && rb) ? choose_rank(ra, rb)
                                      : static_cast<uint8_t>(std::max({ra, rb, float_rank_for_int(a), float_rank_for_int(b)}));
-        return Decision{complex_from_rank(r), false, DataType::UNKNOWN};
+        return Decision{rules::float_dtype(r, true), false, DataType::UNKNOWN};
     }
 
     // Fundamental kind rule: float dominates.
@@ -187,7 +91,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         const DataType f = is_real_float_dtype(a) ? a : b;
         const DataType other = is_real_float_dtype(a) ? b : a;
         const uint8_t r = std::max(float_rank(f), float_rank_for_int(other));
-        d.result_dtype = real_float_from_rank(r);
+        d.result_dtype = rules::float_dtype(r, false);
         return d;
     }
 
@@ -196,7 +100,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     // (int32 / int32 must not lose precision to float32.)
     if (op == BinaryOp::Divide) {
         const uint8_t need = std::max<uint8_t>(32, std::max(float_rank_for_int(a), float_rank_for_int(b)));
-        return Decision{real_float_from_rank(need), false, DataType::UNKNOWN};
+        return Decision{rules::float_dtype(need, false), false, DataType::UNKNOWN};
     }
 
     // Fundamental kind rule: integer dominates bit for numeric ops.
@@ -222,7 +126,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
         // Same signedness: widen within that family.
         if (a_signed == b_signed) {
             const uint8_t bits = static_cast<uint8_t>(std::max(a_bits, b_bits));
-            return Decision{a_signed ? signed_from_bits(bits) : unsigned_from_bits(bits), false, DataType::UNKNOWN};
+            return Decision{rules::int_dtype(a_signed, bits), false, DataType::UNKNOWN};
         }
 
         // Mixed signed/unsigned: choose a signed type that can represent:
@@ -241,7 +145,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
                                         "convert one operand first, e.g. to int64 or float64");
         }
 
-        return Decision{signed_from_bits(rounded_signed_bits), false, DataType::UNKNOWN};
+        return Decision{rules::int_dtype(true, rounded_signed_bits), false, DataType::UNKNOWN};
     }
 
     // Both are bit.
@@ -268,19 +172,6 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
 
 namespace {
 
-DataType complex_of(DataType real_float) {
-    switch (real_float) {
-        case DataType::FLOAT16: return DataType::COMPLEX_FLOAT16;
-        case DataType::FLOAT32: return DataType::COMPLEX_FLOAT32;
-        default: return DataType::COMPLEX_FLOAT64;
-    }
-}
-
-DataType real_of(DataType c) {
-    return c == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16
-         : c == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
-}
-
 // The dtype a scalar takes part as (one promotion rule for matrix (+) matrix
 // and matrix (+) scalar). A NumPy scalar is an operand of its own dtype (NumPy 2, NEP 50:
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
@@ -294,9 +185,9 @@ DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
         case ScalarArg::Kind::Int:
             return a == DataType::BIT ? DataType::INT8 : a;
         case ScalarArg::Kind::Float:
-            return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? real_of(a) : a;
+            return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), false) : a;
         case ScalarArg::Kind::Complex:
-            return is_complex_dtype(a) ? a : is_real_float_dtype(a) ? complex_of(a) : DataType::COMPLEX_FLOAT64;
+            return is_complex_dtype(a) ? a : is_real_float_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), true) : DataType::COMPLEX_FLOAT64;
     }
     return a;
 }
@@ -336,12 +227,7 @@ DataType resolve_power(DataType a, const ScalarArg& s) {
 }
 
 DataType resolve_float(DataType d) {
-    switch (d) {
-        case DataType::BIT: case DataType::INT8: case DataType::UINT8: return DataType::FLOAT16;
-        case DataType::INT16: case DataType::UINT16: return DataType::FLOAT32;
-        case DataType::INT32: case DataType::INT64: case DataType::UINT32: case DataType::UINT64: return DataType::FLOAT64;
-        default: return d;
-    }
+    return is_integer_or_bit(d) ? rules::float_dtype(rules::float_bits_holding(d), false) : d;
 }
 
 DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {

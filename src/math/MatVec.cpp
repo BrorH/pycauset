@@ -90,8 +90,8 @@ namespace {
 // transposes cost more).
 static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<bool>& sb, const VectorBase& v,
                                                          DataType rd) {
-    const auto* xb = cls::as<DenseVector<bool>>(v);
-    if (!xb || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    const uint64_t* x = cls::data<bool>(v);  // the packed words of a bool vector
+    if (!x || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const uint64_t n = sb.rows();
     auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
     {
@@ -125,7 +125,6 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     dev->matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = up->data();
     const int64_t* z = down->data();
-    const uint64_t* x = xb->data();
     const auto* ub = reinterpret_cast<const char*>(U->data());
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t diag = *reinterpret_cast<const uint64_t*>(ub + U->get_row_offset(i)) & 1;  // bit 0: (i, i)
@@ -216,21 +215,19 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
             }
         }
     }
-    if (const auto* sb = cls::as<SymmetricMatrix<bool>>(m0);
-        sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
-        m0.rows() > 0) {
-        if (auto out = bool_symmetric_counts(*sb, v, rd)) return out;
+    // A bool symmetric matrix (C | C.T, one byte per stored element), plain.
+    const bool bool_symmetric = m0.get_data_type() == DataType::BIT && m0.get_structure() == Structure::SYMMETRIC &&
+                                !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) && m0.rows() > 0;
+    if (bool_symmetric) {
+        if (auto out = bool_symmetric_counts(cls::expect<SymmetricMatrix<bool>>(m0), v, rd)) return out;
     }
-    // A bool symmetric matrix (C | C.T, one byte per stored element) is packed into dense bits
-    // first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006).
+    // Otherwise it is packed into dense bits first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006).
     std::unique_ptr<MatrixBase> packed;
     const MatrixBase* mp = &m0;
     const bool rd_ok = rd == DataType::INT8 || rd == DataType::INT16 || rd == DataType::INT32 || rd == DataType::INT64 ||
                        rd == DataType::UINT8 || rd == DataType::UINT16 || rd == DataType::UINT32 ||
                        rd == DataType::FLOAT32 || rd == DataType::FLOAT64;
-    if (const auto* sb = cls::as<SymmetricMatrix<bool>>(m0); rd_ok &&
-        sb && sb->kind() == Structure::SYMMETRIC && !m0.is_subview() && m0.get_scalar() == std::complex<double>(1.0, 0.0) &&
-        m0.rows() > 0) {
+    if (rd_ok && bool_symmetric) {
         packed = convert(m0, DataType::BIT, Keep::Dense);
         mp = packed.get();
     }
@@ -247,9 +244,11 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
 // The closure is never materialized (16 n^2 / 2 bytes). Null: not this case.
 static std::unique_ptr<VectorBase> complex_closure_matvec(const MatrixBase& m, const VectorBase& v) {
     using Z = std::complex<double>;
-    const auto* cc = cls::as<BitClosure<Z>>(m);
-    if (!cc || cc->is_materialized() || cc->zero() != Z(0.0, 0.0) || m.is_subview()) return nullptr;
-    const Z L = view_value(cc->one(), cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
+    const BitClosureMatrix* cc = cls::lazy_closure(m);
+    if (!cc || m.get_data_type() != DataType::COMPLEX_FLOAT64 || m.is_subview()) return nullptr;
+    const BitView::Cells cells = cc->cells();  // complex128: exact
+    if (cells.zero != Z(0.0, 0.0)) return nullptr;
+    const Z L = view_value(cells.one, cc->get_scalar(), cc->is_conjugated());  // the logical upper cell
     if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
     const uint64_t n = m.rows();
     std::vector<Z> x(n);
@@ -471,19 +470,6 @@ static std::unique_ptr<VectorBase> int_matvec_exact(const MatrixBase& m, const V
     return out;
 }
 
-// The stored diagonal of an integer or bool DiagonalMatrix<T> as exact integers (false: not T).
-template <typename T>
-static bool diagonal_ints(const MatrixBase& m, std::vector<int128>& d) {
-    const auto* p = cls::as<DiagonalMatrix<T>>(m);
-    if (!p) return false;
-    const T* s = p->data();
-    for (uint64_t i = 0; i < d.size(); ++i) {
-        if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) d[i] = int128{static_cast<uint64_t>(s[i])};
-        else d[i] = int128{static_cast<int64_t>(s[i])};
-    }
-    return true;
-}
-
 // y_i = d_i x_i stored as T, every product known to fit T (the caller's bound).
 template <typename T>
 static bool store_diagonal_products(const int128* d, const int64_t* x, bool ux, uint64_t n, T* o) {
@@ -501,10 +487,18 @@ static bool store_diagonal_products(const int128* d, const int64_t* x, bool ux, 
 static std::unique_ptr<VectorBase> int_diagonal_matvec(const MatrixBase& m, const VectorBase& v, DataType target) {
     const uint64_t n = m.rows();
     std::vector<int128> d(n);
-    if (!(diagonal_ints<bool>(m, d) || diagonal_ints<int8_t>(m, d) || diagonal_ints<uint8_t>(m, d) ||
-          diagonal_ints<int16_t>(m, d) || diagonal_ints<uint16_t>(m, d) || diagonal_ints<int32_t>(m, d) ||
-          diagonal_ints<uint32_t>(m, d) || diagonal_ints<int64_t>(m, d) || diagonal_ints<uint64_t>(m, d)))
-        return nullptr;
+    if (m.get_structure() != Structure::DIAGONAL || !is_integer_or_bit(m.get_data_type())) return nullptr;
+    visit_dtype(m.get_data_type(), [&](auto tag) {  // the stored diagonal as exact integers
+        using T = typename decltype(tag)::type;
+        using R = rules::Rules<T>;
+        if constexpr (R::is_int || R::is_bool) {
+            const T* s = cls::expect<DiagonalMatrix<T>>(m).data();
+            for (uint64_t i = 0; i < n; ++i) {
+                if constexpr (R::kind != rules::Kind::Signed) d[i] = int128{static_cast<uint64_t>(s[i])};
+                else d[i] = int128{static_cast<int64_t>(s[i])};
+            }
+        }
+    });
     std::vector<int64_t> x(n);
     read_rows(*as_row_matrix(v), 0, 1, x.data());
     const bool ux = v.get_data_type() == DataType::UINT64;

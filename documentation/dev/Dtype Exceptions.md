@@ -2,7 +2,7 @@
 
 An account of every compile-time type branch that `tools/check_dispatch.py` counts: where it is,
 what it tests and what its arms do. Line numbers are those of the tree this page was last
-updated with (2026-12-16, count 70). When a branch is added, removed or moved, update its row
+updated with (2026-12-16, count 68). When a branch is added, removed or moved, update its row
 and the summary in the same commit.
 
 ## What is counted and why these stay
@@ -11,13 +11,13 @@ and the summary in the same commit.
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
 `is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
 `include/`, outside the five home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
-`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 70 (`type_branches` in
+`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 68 (`type_branches` in
 `tools/dispatch_baseline.json`).
 
 The design (`include/pycauset/math/DtypeRules.hpp`, `design/OPERATOR_LAYER.md` section 3.6) is
 that a kernel asks `rules::Rules<T>` for anything that differs by dtype. The branches below are
 the exceptions. Most of them stay by decision: they pick a different fast kernel, BLAS or LAPACK
-routine, SIMD lane type or exact accumulator, and each was measured. 27 of the 70 do not ask a
+routine, SIMD lane type or exact accumulator, and each was measured. 27 of the 68 do not ask a
 dtype question at all (they test a matrix or vector class, or a cache value kind) and are
 counted only because the test is spelled `is_same_v`. 1 is a plain element-kind test an existing
 rulebook member answers; it is listed under "Could ask the rulebook" with the reason it is
@@ -45,8 +45,8 @@ Three facts about the checker that matter when reading the tables:
 | Half-precision storage | 2 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 8 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
 | Could ask the rulebook | 1 | A plain element-kind test with the same answer as an existing rulebook member for every instantiated type. |
-| Other | 6 | Same-type copy shortcuts, classes that exist only for real cells, compute-type filters under `visit_dtype`. |
-| Total | 70 | |
+| Other | 4 | Same-type copy shortcuts, compute-type filters under `visit_dtype`. |
+| Total | 68 | |
 
 ## Class dispatch (27)
 
@@ -76,10 +76,10 @@ the bit-packed class from the byte-per-element class of the same template (`Dens
 | `src/math/ViewReadKernels.hpp:258` | `Src` is `DenseMatrix<bool>` or `TriangularMatrix<bool>` | Bit storage: each bit read from its word (`get()` per bit was about 15 ns). |
 | `src/math/ViewReadKernels.hpp:269` | `Src` is `DenseMatrix<bool>` | Dense bit rows have a fixed stride; the bit triangle has per-row offsets and a first column. |
 | `src/math/ViewReadKernels.hpp:316` | `Src` is `IdentityMatrix<In>` | One value along the whole diagonal, computed once. |
-| `include/pycauset/math/DerivedAlgebra.hpp:311` | `V` is `ReductionValue` | Derived-cache rule for a reduction: scale the cached sum by the view's factor, keep the integer kind only under factor 1. |
-| `include/pycauset/math/DerivedAlgebra.hpp:328` | `V` is `std::complex<double>` | The cached value is a determinant: multiplied by `r^n`, mantissa and exponent apart when it would underflow or overflow. |
-| `include/pycauset/math/DerivedAlgebra.hpp:345` | `V` is `pair<complex<double>, double>` | The cached value is a slogdet: the phase times `(r / abs(r))^n`, the log plus `n log abs(r)`. |
-| `include/pycauset/math/DerivedAlgebra.hpp:352` | `V` is `double` | The cached value is a norm: times `abs(r)`; the remaining arm (rank) returns the value unchanged. |
+| `include/pycauset/math/DerivedAlgebra.hpp:297` | `V` is `ReductionValue` | Derived-cache rule for a reduction: scale the cached sum by the view's factor, keep the integer kind only under factor 1. |
+| `include/pycauset/math/DerivedAlgebra.hpp:314` | `V` is `std::complex<double>` | The cached value is a determinant: multiplied by `r^n`, mantissa and exponent apart when it would underflow or overflow. |
+| `include/pycauset/math/DerivedAlgebra.hpp:331` | `V` is `pair<complex<double>, double>` | The cached value is a slogdet: the phase times `(r / abs(r))^n`, the log plus `n log abs(r)`. |
+| `include/pycauset/math/DerivedAlgebra.hpp:338` | `V` is `double` | The cached value is a norm: times `abs(r)`; the remaining arm (rank) returns the value unchanged. |
 | `include/pycauset/math/RawRows.hpp:452` | `Src` is `DenseMatrix<bool>` | Raw rows of bit storage: dense bit rows unpack by fixed stride; the bit triangle unpacks from its first stored column. |
 | `include/pycauset/math/RawRows.hpp:478` | `Src` is `DenseMatrix<T>` | Dense rows are a `memcpy` per row (windows included), or a column gather when transposed. |
 | `include/pycauset/math/RawRows.hpp:490` | `Src` is `DiagonalMatrix<T>` | Zero fill, then the stored diagonal values. |
@@ -150,16 +150,14 @@ instantiated with. The row can be removed; the reason it is still counted is giv
 | --- | --- | --- |
 | `include/pycauset/core/Errors.hpp:52` | `is_arithmetic_v<T>` | `require_finite`: `isfinite` of a real value, or of both parts. `Rules<T>::isfinite(p[i])` does both, but a core header does not include a math header (`DtypeRules.hpp`). |
 
-## Other (6)
+## Other (4)
 
 | Location | Condition | What the arms do |
 | --- | --- | --- |
 | `src/compute/cpu/CpuKernelsCommon.hpp:235` | `T` is `U` | Same-type shortcut: an unscaled double operand read as double is a `memcpy` (or a strided copy); other operand types convert per element through double. |
 | `src/math/MatVec.cpp:60` | `is_arithmetic_v<T>` or complex64 / complex128 | Outer product under `visit_dtype`: every dtype except the half storage types gets the plain-product loop (bool is excluded by the rulebook test inside); halves throw "no kernel" (the compute dtype is never a half). |
-| `src/math/Reductions.cpp:1106` | `T` is not `complex<double>` | Magnitudes of a bit view: `BitScaledMatrix<T>` exists only for real cells, so the cast for it is compiled only for real `T`. |
 | `src/math/VectorOps.cpp:275` | `T` is `W` or complex64 | `diagonal_of`: when the diagonal reader's type is the dtype (int64, float64, complex128, complex64) it writes straight into the result; other dtypes read wide into a buffer and narrow. |
 | `src/math/VectorProducts.cpp:516` | `is_arithmetic_v<T>` and not bool | Cross product under `visit_dtype`: integers and real floats take the wrapping / real formula (float16 results rounded per product); the next arm is complex; bool and the half storage types throw. |
-| `include/pycauset/math/DerivedAlgebra.hpp:106` | `T` is not `complex<double>` | `pattern_unit_as`: cast views (`BitScaledMatrix<T>`) are real, so the cast for them is compiled only for real `T`. |
 
 `MatVec.cpp:60` together with its inner `!Rules<T>::is_bool` equals `values::is_compute_v<T>`
 (Values.hpp), and `VectorProducts.cpp:516` equals `values::is_compute_v<T>` with a non-complex

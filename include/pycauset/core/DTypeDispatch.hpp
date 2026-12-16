@@ -124,6 +124,14 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
     }
 }
 
+// Calls f(type_tag<T>{}) when `dt` is the dtype of one of Ts; whether it did. For a kernel that
+// exists for a few dtypes only: it is instantiated for those, and the caller's other dtypes fall
+// through (no `if constexpr` per type in the caller).
+template <typename... Ts, typename F>
+bool visit_dtype_in(DataType dt, F&& f) {
+    return ((dt == MatrixTraits<Ts>::data_type ? (f(type_tag<Ts>{}), true) : false) || ...);
+}
+
 template <typename T>
 inline constexpr bool is_complex_element_v =
     std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||

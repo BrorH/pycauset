@@ -720,8 +720,7 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
 template <typename T>
 bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values,
                uint64_t run_start = 0, uint64_t run_len = 0) {
-    auto* d = cls::as<DenseMatrix<T>>(a);
-    if (!d) return false;
+    auto* d = &cls::expect<DenseMatrix<T>>(a);  // scatter_dense checked the structure
     // Columns given as a run (start, length) and no list: the list is built only where the loops
     // below read one (bits, a transposed target).
     const bool col_run = run_len > 0;
@@ -736,8 +735,10 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
         throw std::logic_error("scatter_dense: the target's view is not folded");
     const DenseMatrix<T>* v = nullptr;
     if (values.matrix) {
-        v = cls::as<DenseMatrix<T>>(*values.matrix);
-        if (!v || !is_plain(*v)) throw std::logic_error("scatter_dense: values must be a plain dense matrix of the target's dtype");
+        const MatrixBase& vm = *values.matrix;
+        if (vm.get_structure() != Structure::DENSE || vm.get_data_type() != a.get_data_type() || !is_plain(vm))
+            throw std::logic_error("scatter_dense: values must be a plain dense matrix of the target's dtype");
+        v = &cls::expect<DenseMatrix<T>>(vm);
     } else if (!values.scalar) {
         throw std::logic_error("scatter_dense: no values");
     }
@@ -941,10 +942,10 @@ std::unique_ptr<MatrixBase> gather_dense(const MatrixBase& a, Positions rows, Po
     check_positions(rows, a.rows(), "gather_dense");
     check_positions(cols, a.cols(), "gather_dense");
     std::unique_ptr<MatrixBase> out;
+    if (a.get_structure() != Structure::DENSE) return out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = cls::as<DenseMatrix<T>>(a);
-        if (!d) return;
+        const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense");
         if constexpr (rules::Rules<T>::is_bool) out = grid_bits(*d, rows, cols, run);
         else out = grid_dense<T>(*d, rows, cols, run);
@@ -959,10 +960,10 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
     if (count > 0 && ((rows.size() != 1 && rows.size() < count) || (cols.size() != 1 && cols.size() < count)))
         throw std::invalid_argument("gather_dense_points: fewer positions than values");
     std::unique_ptr<VectorBase> out;
+    if (a.get_structure() != Structure::DENSE) return out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = cls::as<DenseMatrix<T>>(a);
-        if (!d) return;
+        const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_points");
         out = points_dense<T>(*d, rows, cols, count, run);
     });
@@ -978,10 +979,10 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
                        static_cast<uint64_t>(start + static_cast<int64_t>(count - 1) * step) >= len)))
         throw std::out_of_range("gather_dense_line: position out of range");
     std::unique_ptr<VectorBase> out;
+    if (a.get_structure() != Structure::DENSE) return out;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        const auto* d = cls::as<DenseMatrix<T>>(a);
-        if (!d) return;
+        const auto* d = &cls::expect<DenseMatrix<T>>(a);
         debug_trace::set_last("gather_dense_line");
         if constexpr (rules::Rules<T>::is_bool) out = line_bits(*d, row_fixed, fixed, start, step, count, run);
         else out = line_dense<T>(*d, row_fixed, fixed, start, step, count, run);
@@ -1093,6 +1094,7 @@ MaskPositions mask_positions(const MaskRows& m, LoopRunner run) {
 }
 
 bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values) {
+    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         debug_trace::set_last("scatter_dense");
@@ -1103,6 +1105,7 @@ bool scatter_dense(MatrixBase& a, Positions rows, Positions cols, bool paired, c
 
 bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64_t col_count, const ScatterValues& values) {
     if (col_count == 0) return scatter_dense(a, rows, Positions(), false, values);
+    if (a.get_structure() != Structure::DENSE) return false;
     bool done = false;
     visit_dtype(a.get_data_type(), [&](auto tag) {
         debug_trace::set_last("scatter_dense");

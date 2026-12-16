@@ -71,9 +71,9 @@ static std::unique_ptr<MatrixBase> try_bit_closure(const MatrixBase& a, const Ma
 // eager path (its diagonal, 0 + 0 through the factor, can be a signed zero no closure holds).
 template <typename T>
 static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const MatrixBase& b) {
-    const auto* ka = cls::as<BitScaledMatrix<T>>(a);
-    const auto* kb = cls::as<BitScaledMatrix<T>>(b);
-    if (!ka || !kb || ka->is_materialized() || kb->is_materialized() || ka->has_diagonal() || kb->has_diagonal()) return nullptr;
+    const auto* ka = &cls::expect<BitScaledMatrix<T>>(a);  // try_view_closure checked the tags
+    const auto* kb = &cls::expect<BitScaledMatrix<T>>(b);
+    if (ka->is_materialized() || kb->is_materialized() || ka->has_diagonal() || kb->has_diagonal()) return nullptr;
     if (a.shared_mapper() != b.shared_mapper() || a.is_transposed() == b.is_transposed()) return nullptr;
     if (a.view_origin() != b.view_origin()) return nullptr;  // one evaluation: K and K.T (PersistentObject)
     if (a.get_scalar() != b.get_scalar() || a.get_scalar().imag() != 0.0 || a.is_subview() || b.is_subview()) return nullptr;
@@ -109,11 +109,14 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
 
 static std::unique_ptr<MatrixBase> try_view_closure(const MatrixBase& a, const MatrixBase& b, const std::string& result_file) {
     if (!lazy_enabled().load() || !result_file.empty() || a.get_data_type() != b.get_data_type()) return nullptr;
-    if (a.get_data_type() == DataType::INT8) return try_view_closure_t<int8_t>(a, b);
-    if (a.get_data_type() == DataType::INT16) return try_view_closure_t<int16_t>(a, b);
-    if (a.get_data_type() == DataType::INT32) return try_view_closure_t<int32_t>(a, b);
-    if (a.get_data_type() == DataType::FLOAT64) return try_view_closure_t<double>(a, b);
-    return nullptr;
+    // Two cast views k * C (triangular views over bits) of one of their dtypes.
+    auto cast_view = [](const MatrixBase& x) { return x.get_structure() == Structure::TRIANGULAR && cls::bit_view(x); };
+    if (!cast_view(a) || !cast_view(b)) return nullptr;
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype_in<int8_t, int16_t, int32_t, double>(a.get_data_type(), [&](auto t) {
+        out = try_view_closure_t<typename decltype(t)::type>(a, b);
+    });
+    return out;
 }
 
 // C + cI, C - cI, cI +- C for a strict causal C (LAZY.md L2, the diagonal shift; I - C is the
@@ -130,9 +133,10 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     const bool c_first = a.get_data_type() == DataType::BIT;
     const MatrixBase& c = c_first ? a : b;
     const MatrixBase& id = c_first ? b : a;
-    const auto* bits = cls::as<TriangularMatrix<bool>>(c);
-    if (!bits || c.is_subview() || c.is_transposed() || bits->has_diagonal() ||
+    if (!cls::plain_bits(c) || c.get_structure() != Structure::TRIANGULAR || c.is_subview() || c.is_transposed() ||
+        cls::stored_diagonal(c) ||
         c.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
+    const auto* bits = &cls::expect<TriangularMatrix<bool>>(c);  // a causal matrix (dtype bit)
     if (id.get_structure() != Structure::IDENTITY || id.is_subview() || c.rows() != c.cols() || id.rows() != c.rows() ||
         id.cols() != c.cols() || c.rows() < 1) return nullptr;
     const DataType r = promotion::resolve(bop, a.get_data_type(), b.get_data_type()).result_dtype;
@@ -153,7 +157,7 @@ static std::unique_ptr<MatrixBase> bit_shift(const MatrixBase& a, const MatrixBa
     probing = false;
     if (!p || p->get_structure() != Structure::TRIANGULAR || p->get_data_type() != r || p->is_transposed() ||
         p->get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
-    if (const auto* t = cls::as<TriangularMatrixBase>(*p); !t || !t->has_diagonal()) return nullptr;
+    if (!cls::stored_diagonal(*p)) return nullptr;
     auto at = [&](uint64_t i, uint64_t j) { return p->get_element_as_complex(i, j).real(); };
     if (std::signbit(at(0, 0)) != std::signbit(at(2, 2)) || !(at(0, 0) == at(2, 2) || std::isnan(at(0, 0)))) return nullptr;
     auto int_view = [&](auto tag) -> std::unique_ptr<MatrixBase> {
