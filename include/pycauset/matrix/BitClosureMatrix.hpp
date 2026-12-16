@@ -49,7 +49,7 @@ namespace pycauset {
 template <typename T>
 inline std::string bit_cell_key(T one, T zero) {
     char buf[80];
-    if constexpr (std::is_same_v<T, std::complex<double>>) {
+    if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
         char cbuf[160];
         std::snprintf(cbuf, sizeof cbuf, "|%a,%a|%a,%a", one.real(), one.imag(), zero.real(), zero.imag());
         return cbuf;
@@ -225,11 +225,11 @@ public:
     // Integer cells: an integer view factor is an O(1) view (the factor composes into the view); other
     // factors change the dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(s);
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(s);
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(static_cast<double>(s));
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(static_cast<double>(s));
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {
@@ -399,11 +399,11 @@ public:
     // Integer cells: an integer factor is an O(1) view (the factor composes into the view); others change the dtype.
     // float64: O(1), the factor composes as TriangularMatrix's.
     std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(s);
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(static_cast<double>(s));
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(static_cast<double>(s));
         else return materialized_copy()->multiply_scalar(s, f);
     }
     std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {

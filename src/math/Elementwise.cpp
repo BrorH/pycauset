@@ -76,18 +76,17 @@ static std::unique_ptr<MatrixBase> try_view_closure_t(const MatrixBase& a, const
     if (a.view_origin() != b.view_origin()) return nullptr;  // one evaluation: K and K.T (PersistentObject)
     if (a.get_scalar() != b.get_scalar() || a.get_scalar().imag() != 0.0 || a.is_subview() || b.is_subview()) return nullptr;
     auto same = [](T x, T y) {
-        if constexpr (std::is_same_v<T, double>) return std::memcmp(&x, &y, sizeof x) == 0;
+        if constexpr (rules::Rules<T>::is_real) return std::memcmp(&x, &y, sizeof x) == 0;
         else return x == y;
     };
     if (!same(ka->one(), kb->one()) || !same(ka->zero(), kb->zero())) return nullptr;
     const std::complex<double> f = a.get_scalar();
     auto read = [&](T c) -> T {  // the element-wise kernel's logical read
-        if constexpr (std::is_same_v<T, double>) return view_value(c, f, false).real();
-        else return static_cast<T>(view_value(c, f, false).real());
+        return static_cast<T>(view_value(c, f, false).real());
     };
     const T empty = read(T(0));
     auto at = [&](const MatrixBase& x, T c) { return x.is_transposed() ? empty : read(c); };
-    if constexpr (std::is_same_v<T, double>) {
+    if constexpr (rules::Rules<T>::is_real) {
         const T one = at(a, ka->one()) - at(b, ka->one());
         const T zero = at(a, ka->zero()) - at(b, ka->zero());
         return std::make_unique<BitClosure<T>>(a.rows(), a.shared_mapper(), -1, one, zero);
