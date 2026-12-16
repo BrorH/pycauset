@@ -179,7 +179,7 @@ engine), by area: `settings.py` (backing directory, memory threshold, IO traces)
 `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
-objects (the `OpsDeps` bundle, the IO observer); `_internal/debug.py` reads `pc.debug_mode` at
+objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning
 categories and `warn`, which attributes a warning to the user's line. `_internal/ops.py` holds the
 linear-algebra glue, `persistence.py` save and load, `container.py` the
