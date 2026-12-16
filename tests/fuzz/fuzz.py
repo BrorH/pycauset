@@ -13,8 +13,9 @@ resolver dtype), so a finding here means what an atlas finding means.
 The operations are not listed here. They are the atlas's OPS plus what the Python layer
 declares: every element-wise function of `ufuncs.FUNCTIONS` (checked for NumPy's result dtype
 too) and every NumPy ufunc it answers as an operator (`ufuncs._OPERATORS`,
-`_UNARY_OPERATORS`), each with a matrix and with a scalar on either side. A function declared
-there is fuzzed the next night.
+`_UNARY_OPERATORS`), each with a matrix and with a scalar on either side, and every public
+function the atlas does not call that shares NumPy's name and call (`pc.diag`, `pc.cond`, ...).
+A function declared or named so is fuzzed the next night.
 
 Cases run in a worker process; a case that crashes it or runs past `--case-timeout` is a
 finding too, and the run goes on with the next case. A case is fully determined by
@@ -116,7 +117,41 @@ def operations() -> dict[str, A.Op]:
             continue  # the same ufunc as true_divide
         for op in _ufunc_ops(name, _group(name)):
             ops[op.name] = op
+    ops.update(_numpy_twins())
     return dict(sorted(ops.items()))
+
+
+def _numpy_twins() -> dict[str, A.Op]:
+    """Public functions the atlas does not call that share NumPy's name and call (`pc.diag`,
+    `pc.cond`, `pc.vecdot`, ...): one or two required arguments, and NumPy's twin taking that many
+    arrays and giving one array or number (a tuple of factors needs its own invariant: the atlas's)."""
+    import inspect
+
+    atlas_source = inspect.getsource(A)
+    out = {}
+    for name in pc.__all__:
+        f, twin = getattr(pc, name, None), getattr(np, name, None) or getattr(np.linalg, name, None)
+        declared = name in ufuncs.FUNCTIONS or name in ufuncs.ALIASES  # fuzzed as np.<name> above
+        if twin is None or declared or not inspect.isfunction(f) or f"pc.{name}(" in atlas_source:
+            continue
+        params = inspect.signature(f).parameters.values()
+        arity = sum(p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in params)
+        try:
+            with np.errstate(all="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                sample = twin(*[np.eye(4) + 1] * arity) if arity in (1, 2) else None
+        except Exception:  # noqa: BLE001 - a constructor (np.zeros(shape)) or another call
+            continue
+        if sample is None or isinstance(sample, tuple):
+            continue
+        linalg = getattr(np.linalg, name, None) is twin
+        # Group "twin": what it computes is not known here (a product, a reduction), so small
+        # values and wide integers only, as for products; NumPy's linear algebra takes matrices.
+        out[f"pc.{name}"] = A.Op(f"pc.{name}", "linalg" if linalg else "twin",
+                                 (lambda x, y, f=f: f(x)) if arity == 1 else (lambda x, y, f=f: f(x, y)),
+                                 (lambda a, b, t=twin: t(a)) if arity == 1 else (lambda a, b, t=twin: t(a, b)),
+                                 arity, vector=not linalg, linalg=linalg, o_n2=not linalg)
+    return out
 
 
 OPERATIONS = operations()
