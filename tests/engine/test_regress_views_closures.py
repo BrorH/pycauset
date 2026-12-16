@@ -1032,6 +1032,64 @@ def test_a_matrix_product_with_inf_or_nan_skips_structural_zeros_on_every_route(
                                            rtol=1e-3, atol=1e-3, err_msg=f"{n} {dt} matrix_power")
 
 
+def test_a_complex_matrix_product_with_inf_or_nan_skips_structural_zeros_on_every_route():
+    # R1.md §8 for complex results too: a structural zero times anything is 0 + 0j, a stored value
+    # follows NumPy (its product of the two values, then the sum). Every complex route read the
+    # structural zeros as stored 0 + 0j, so (0 + 0j) * inf made nan.
+    rng = np.random.default_rng(228)
+
+    def filled(cls, n, dt, values, mask):
+        M = cls(n, dtype=dt)
+        for i, j in zip(*np.nonzero(~mask)):
+            if cls is not pc.AntiSymmetricMatrix or i < j:
+                M[int(i), int(j)] = values[i, j]
+        return M
+
+    def with_nonfinite(E, keep, count):
+        E = E.copy()
+        cells = np.argwhere(keep)
+        picks = [complex(np.inf, 0), complex(-np.inf, 1), complex(np.nan, 0), complex(2, np.inf), complex(1, np.nan)]
+        for i, j in cells[rng.choice(len(cells), min(count, len(cells)), replace=False)]:
+            E[i, j] = picks[rng.integers(len(picks))]
+        return E
+
+    def expected(EA, SA, EB, SB):
+        terms = EA[:, :, None] * EB[None, :, :]
+        return np.where(SA[:, :, None] | SB[None, :, :], 0.0, terms).sum(axis=1)
+
+    def same(got, want, what):
+        got, want = np.asarray(got).astype(complex), np.asarray(want).astype(complex)
+        for part in (np.real, np.imag):
+            g, w = part(got), part(want)
+            assert np.array_equal(np.isnan(g), np.isnan(w)), what
+            np.testing.assert_allclose(np.where(np.isnan(g), 0, g), np.where(np.isnan(w), 0, w), rtol=1e-3,
+                                       atol=1e-3, err_msg=what)
+
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for n in (5, 33, 130):
+            upper = np.triu(np.ones((n, n), bool), 1)
+            St, Sd, Sa = ~upper, ~np.eye(n, dtype=bool), np.eye(n, dtype=bool)
+            ints = rng.integers(-2, 3, (n, n)) + 1j * rng.integers(-2, 3, (n, n))
+            C = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
+            none = np.zeros((n, n), bool)
+            for dt in ("complex128", "complex64"):
+                T = filled(pc.TriangularMatrix, n, dt, with_nonfinite(ints, upper, 3), St)
+                D = pc.diag(pc.vector(with_nonfinite(ints, np.eye(n, dtype=bool), 2).diagonal().astype(dt)))
+                A = filled(pc.AntiSymmetricMatrix, n, dt, with_nonfinite(ints - ints.T, upper, 2), Sa)
+                X = pc.matrix(with_nonfinite(ints, np.ones((n, n), bool), 4).astype(dt))
+                Y = pc.matrix(ints.astype(dt))
+                R = pc.matrix(np.where(rng.random((n, n)) < 0.1, np.inf, ints.real))  # a real operand
+                Tr = filled(pc.TriangularMatrix, n, "float64", ints.real, St)
+                cases = [(C, St, X, none), (X, none, C, St), (C.T, St.T, X, none), (T, St, T, St),
+                         (T, St, X, none), (X, none, T, St), (T, St, Y, none), (D, Sd, X, none),
+                         (X, none, D, Sd), (D, Sd, T, St), (A, Sa, X, none), (X, none, A, Sa),
+                         (T.T, St.T, X, none), (T, St, R, none), (Tr, St, X, none)]
+                for P, SP, Q, SQ in cases:
+                    EP, EQ = np.asarray(P).astype(complex), np.asarray(Q).astype(complex)
+                    same(P @ Q, expected(EP, SP, EQ, SQ), f"{n} {dt} {type(P).__name__} @ {type(Q).__name__}")
+
+
 @pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
 def test_structured_classes_cast_an_array_right_hand_side_as_dense_does():
     # The structured classes converted an array right-hand side element by
