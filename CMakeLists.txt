@@ -315,6 +315,7 @@ python_add_library(_pycauset MODULE
     src/bindings/bind_diagnostics.cpp
     src/bindings/bind_matrix.cpp
     src/bindings/bind_vector.cpp
+    src/bindings/matrix_indexing.cpp
     src/bindings/bind_math.cpp
     src/bindings/bind_causet.cpp
     src/bindings/bind_order.cpp

@@ -18,7 +18,7 @@ kernel) is [[internals/Compute Architecture]].
 | `bind_persistence.cpp` | save and load's helpers: the derived-value cache's export and import, storage versions, `_payload_checksum`, `_write_payload` |
 | `bind_diagnostics.cpp` | test and measurement switches: the RAM margin and memory pressure, write-behind, explicit reads, IO hints, kernel / IO / access traces |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant |
-| `matrix_indexing.hpp` | matrix indexing: subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
+| `matrix_indexing.hpp` / `.cpp` | matrix indexing (the header declares the entry points bind_matrix.cpp and bind_vector.cpp share; the bodies are one unit): subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
 | `bind_vector.cpp` | the vector classes |
 | `bind_math.cpp` | the linear algebra: `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `cholesky`, the inverse, the `eig` family and the top-k / skew solvers, `compute_k`; `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
