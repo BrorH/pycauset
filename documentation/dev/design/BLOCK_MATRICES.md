@@ -122,7 +122,7 @@ them is a later item, if a workload asks.
 Steps 1 and 2 are refactors of Python that only the block layer uses: they add no operation
 and touch no engine file, so they can run beside group A.
 
-## 7. The deeper fit: a grid as an engine class (proposed 2026-12-17)
+## 6. The deeper fit: a grid as an engine class (decided 2026-12-17)
 
 The maintainer (2026-12-17): the block structure may be redesigned to fit the current system
 and the plans; no code has to be kept. §2-§5 keep the grid in Python and lower each operation
@@ -160,19 +160,19 @@ final). §5's steps 1-2 are not wasted: value semantics is the engine's rule, an
 rule is the Python shape of "every operation reads tiles". If the maintainer takes this route,
 §3.3-§3.6 are not built in Python; they come with the engine class.
 
-## 6. Decisions (maintainer, 2026-12-17)
+## 7. Decisions (maintainer, 2026-12-17)
 
 The maintainer: "pick the one decision that adds the most optimal and fundamental block matrix
 implementation that fits the C++ engine the best". Settled on that rule:
 
 1. **Value semantics instead of `StaleThunkError`** (§3.1): yes; done.
-2. **Scope**: every operation the engine has, through §7 (the grid is an engine class), not the
+2. **Scope**: every operation the engine has, through §6 (the grid is an engine class), not the
    Python list of §3.3-§3.6. Whole-matrix linear algebra (`det`, `inv`, `solve`, the
    factorizations) answers or refuses as for any class; a block algorithm for one is added only
    as that class's route, if a workload asks.
 3. **Float reductions**: no block rule. The reduce family reads a grid's tiles like any
    matrix's, with the same accumulation, so a grid reduces as the assembled matrix does.
-4. **Experimental label**: dropped when §7 is in and the atlas has block rows, all equal to
+4. **Experimental label**: dropped when §6 is in and the atlas has block rows, all equal to
    NumPy on the assembled matrix.
-5. **The grid as an engine class (§7)**: yes, after group A. §3.3-§3.6 and §5's steps 3-5 are
-   not built in Python; the next block work is §7, starting when group A is done.
+5. **The grid as an engine class (§6)**: yes, after group A. §3.3-§3.6 and §5's steps 3-5 are
+   not built in Python; the next block work is §6, starting when group A is done.
