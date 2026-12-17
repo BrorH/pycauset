@@ -237,7 +237,6 @@ first use the result; a sum or trace of a product reads only what it needs.
 | :-- | :-- |
 | [[docs/functions/pycauset.materialize.md|materialize]] | Compute a lazy result, or write a view out, and store the values. |
 | `A.is_lazy` | Whether `A`'s values are computed when read. |
-| [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]] | A lazy block result read after one of its inputs was written. |
 
 ## NumPy interoperability
 
@@ -360,7 +359,6 @@ needed, `KeyboardInterrupt` when Ctrl-C stops a long call) and one of its own:
 | `PyCausetOverflowRiskWarning` | A cast that can lose values. |
 | `PyCausetPerformanceWarning` | A slow or reduced path, such as a plot of a sample. |
 | `PyCausetStorageWarning` | Files and memory: objects left behind, values dropped on load. |
-| [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]] | A lazy block result whose inputs changed. |
 
 ## See also
 

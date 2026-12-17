@@ -2,9 +2,7 @@ import threading
 import time
 
 from pycauset._internal.blockmatrix import BlockMatrix, block_matmul
-from pycauset._internal.thunks import StaleThunkError, ThunkBlock
-
-import pytest
+from pycauset._internal.thunks import ThunkBlock
 
 
 class ToyMatrix:
@@ -48,39 +46,6 @@ class ToyMatrix:
         for i in range(self.rows()):
             out.append([self.get(i, j) + other.get(i, j) for j in range(self.cols())])
         return ToyMatrix(out, counters=self._counters)
-
-
-class VersionedScalarMatrix:
-    def __init__(self, value: int, *, version: int = 0):
-        self._value = int(value)
-        self._version = int(version)
-
-    def rows(self):
-        return 1
-
-    def cols(self):
-        return 1
-
-    @property
-    def shape(self):
-        return (1, 1)
-
-    @property
-    def version(self) -> int:
-        return int(self._version)
-
-    def bump(self) -> None:
-        self._version += 1
-
-    def get(self, i, j):
-        assert i == 0 and j == 0
-        return self._value
-
-    def __matmul__(self, other):
-        return VersionedScalarMatrix(self.get(0, 0) * other.get(0, 0))
-
-    def __add__(self, other):
-        return VersionedScalarMatrix(self.get(0, 0) + other.get(0, 0))
 
 
 def test_block_matmul_creates_thunks_and_is_lazy_on_repr():
@@ -127,39 +92,25 @@ def test_block_matmul_evaluates_on_element_access_and_deterministic_k_order():
     assert counters["add"] == 1
 
 
-def test_stale_thunk_raises_after_input_version_changes():
-    counters = {"matmul": 0, "add": 0}
+def test_block_results_keep_the_values_their_inputs_had_when_made():
+    """Value semantics (design/BLOCK_MATRICES.md §3.1): writing a leaf or replacing a block after
+    an operation changes neither its lazy nor its evaluated result (it raised StaleThunkError)."""
+    import pycauset as pc
 
-    A0 = ToyMatrix([[1]], counters=counters)
-    A1 = ToyMatrix([[2]], counters=counters)
-    B0 = ToyMatrix([[3]], counters=counters)
-    B1 = ToyMatrix([[4]], counters=counters)
+    import numpy as np
 
-    left = BlockMatrix([[A0, A1]])
-    right = BlockMatrix([[B0], [B1]])
-
-    out = block_matmul(left, right)
-
-    # Mutate left block matrix structure -> version bump.
-    left.set_block(0, 0, A0)
-
-    with pytest.raises(StaleThunkError):
-        out[0, 0]
-
-
-def test_stale_thunk_raises_when_leaf_version_changes_even_if_parent_does_not(tmp_path):
-    A = VersionedScalarMatrix(2)
-    B = VersionedScalarMatrix(3)
-    left = BlockMatrix([[A]])
-    right = BlockMatrix([[B]])
-
-    out = block_matmul(left, right)
-    assert out[0, 0] == 6
-
-    # Mutate leaf in-place without touching BlockMatrix.set_block().
-    A.bump()
-    with pytest.raises(StaleThunkError):
-        out[0, 0]
+    a, b = pc.matrix(np.arange(4.0).reshape(2, 2)), pc.matrix(np.eye(2))
+    left, right = BlockMatrix([[a, b]]), BlockMatrix([[b], [a]])
+    want_mm = np.asarray(a) @ np.asarray(b) + np.asarray(b) @ np.asarray(a)
+    want_add = np.hstack([np.asarray(a) + 1, np.asarray(b) + 1])
+    mm, add = left @ right, left + 1
+    np.asarray(add)  # one evaluated before the writes, one not
+    a[0, 0] = 100.0
+    left.set_block(0, 1, pc.matrix(np.full((2, 2), 7.0)))
+    np.testing.assert_array_equal(np.asarray(mm), want_mm)
+    np.testing.assert_array_equal(np.asarray(add), want_add)
+    assert a[0, 0] == 100.0  # the leaf itself took the write
+    assert np.asarray(left + 1)[0, 2] == 8.0  # a new operation reads the grid as it is now
 
 
 def test_thunkblock_single_eval_under_concurrency():

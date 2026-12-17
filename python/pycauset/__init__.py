@@ -4,7 +4,7 @@ environment before the engine loads, then re-exports the public API, which lives
 from __future__ import annotations
 
 try:
-    from ._version import version as __version__
+    from ._version import __version__
 except ImportError:
     __version__ = "unknown"
 
@@ -164,7 +164,6 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     tanh,
     trunc,
 )
-from ._internal.thunks import StaleThunkError as StaleThunkError
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
 )
@@ -279,7 +278,7 @@ __all__ = [
     "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
     "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
     "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
-    "StaleThunkError", "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
+    "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
 ]

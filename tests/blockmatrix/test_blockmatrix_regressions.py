@@ -5,7 +5,6 @@ import warnings
 
 import pycauset as pc
 from pycauset._internal.blockmatrix import BlockMatrix
-from pycauset._internal.thunks import StaleThunkError
 
 import numpy as np
 import pytest
@@ -35,15 +34,16 @@ def test_3_10_C1_block_results_feed_other_block_ops():
     np.testing.assert_allclose(np.asarray(x @ R), a @ b @ b)
 
 
-def test_3_10_C1_writes_two_operations_down_are_seen():
-
+def test_3_10_C1_writes_two_operations_down_do_not_reach_a_result():
+    """Value semantics through a chain: the inner result is a snapshot, so the outer one is too."""
     a = pc.matrix(np.eye(2))
     L = pc.matrix([[a]])
     y = (L @ L) @ L
-    np.asarray(y)
+    z = (L @ L) @ L
+    np.asarray(y)  # one evaluated before the write, one not
     a[0, 0] = 5.0
-    with pytest.raises(StaleThunkError):
-        np.asarray(y)
+    np.testing.assert_array_equal(np.asarray(y), np.eye(2))
+    np.testing.assert_array_equal(np.asarray(z), np.eye(2))
 
 
 def test_3_10_C7_numpy_operands_use_the_block_operators():
@@ -175,24 +175,20 @@ def test_3_10_C8_scalars_negation_transposes_slices_and_indices():
     np.testing.assert_allclose(np.asarray(g + g), 2 * np.diag([1.0, 2.0, 3.0, 4.0]))
 
 
-def test_3_10_C5_nested_and_flat_grids_pin_their_leaves_alike():
-    """A nested grid's leaves were not pinned: written after creation, the nested product
-    computed with the new value while the flat one raised."""
+def test_3_10_C5_nested_and_flat_grids_snapshot_their_leaves_alike():
+    """A nested grid's leaves and a cut tile of one are snapshots as a flat grid's are (a nested
+    product computed with a value written after creation while the flat one raised)."""
     b = pc.matrix(np.eye(2))
     for wrap in (lambda x: x, lambda x: BlockMatrix([[x]])):
         a = pc.matrix(np.ones((2, 2)))
         out = BlockMatrix([[wrap(a)]]) @ BlockMatrix([[b]])
         a[0, 0] = 100.0
-        with pytest.raises(pc.StaleThunkError, match="recompute"):
-            out[0, 0]
-    # A cut tile of a nested grid's leaf is pinned too.
+        assert out[0, 0] == 1.0
     a = pc.matrix(np.ones((4, 4)))
     g = BlockMatrix([[BlockMatrix([[a]])]]).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 4])
     out = g * 2
-    assert out[3, 3] == 2.0
     a[3, 3] = 5.0
-    with pytest.raises(pc.StaleThunkError):
-        out[3, 3]
+    assert out[3, 3] == 2.0
 
 
 def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
