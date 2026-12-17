@@ -895,6 +895,21 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
     const core::TempBudget budget(matvec_temp_budget(m, v), "matrix @ vector");
     if (auto r = rect_identity_product(m, v, false)) return r;
+    // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
+    // O(n) in one pass, where its dtype is the product's (floats and complex; integers: int_matvec_rule's exact
+    // diagonal). Its values through the view (diagonal_of), so no view rule below is needed.
+    if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols()) {
+        const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
+                                               v.get_data_type()).result_dtype;
+        const bool wide = rd == DataType::FLOAT32 || rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT32 ||
+                          rd == DataType::COMPLEX_FLOAT64;
+        if (wide && promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, m.get_data_type(), v.get_data_type())
+                            .result_dtype == rd) {
+            auto out = binary_op(*diagonal_of(m, 0), v, VectorBinaryOp::Mul);
+            debug_trace::set_last("cpu.matvec.diagonal");
+            return out;
+        }
+    }
     if (uint64_with_signed(m.get_data_type(), v.get_data_type())) {  // (dot's comment)
         auto col = as_row_matrix(v);
         col->set_transposed(true);  // n x 1

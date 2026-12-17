@@ -22,8 +22,8 @@ def inv(a: Any) -> Any:
     Structure is kept: a triangular matrix (upper, or a lower view) inverts to a `TriangularMatrix`,
     a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`, a symmetric, antisymmetric,
     Hermitian or skew-Hermitian one to its own class (the solve's rounding in the half that is not
-    stored is dropped); a scaled view inverts with the reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
-    and at most 64 MB) until the matrix changes.
+    stored is dropped); a scaled view inverts with the reciprocal scale. The inverse is kept with
+    the matrix (a derived value, while it is in RAM and at most 64 MB) until the matrix changes.
 
     Parameters
     ----------
