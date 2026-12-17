@@ -160,16 +160,19 @@ final). §5's steps 1-2 are not wasted: value semantics is the engine's rule, an
 rule is the Python shape of "every operation reads tiles". If the maintainer takes this route,
 §3.3-§3.6 are not built in Python; they come with the engine class.
 
-## 6. Decisions for the maintainer
+## 6. Decisions (maintainer, 2026-12-17)
 
-1. **Value semantics instead of `StaleThunkError`** (§3.1)? Decided 2026-12-17: yes.
-2. **Scope**: §3.2-3.6 (every element-wise operation, reductions, the operator form, the basics;
-   whole-matrix linear algebra still refused)? Recommended: yes. Narrower: 3.2 and 3.5 only.
-3. **Float reductions**: if combining per-leaf sums differs from NumPy on the assembled matrix
-   in the last bits, accept it (documented, as float32 sums already are) or sum each block row
-   exactly (ExactSum.hpp lanes)? Recommended: accept, documented, unless the atlas shows it
-   beyond the existing float tolerance.
-4. **Experimental label**: drop it when steps 1-5 are in? Recommended: yes.
-5. **The grid as an engine class (§7) instead of §3.3-§3.6 in Python?** Decided 2026-12-17:
-   yes, after group A. §3.3-§3.6 and §5's steps 3-5 are not built in Python; the next block work
-   is §7, starting when group A is done.
+The maintainer: "pick the one decision that adds the most optimal and fundamental block matrix
+implementation that fits the C++ engine the best". Settled on that rule:
+
+1. **Value semantics instead of `StaleThunkError`** (§3.1): yes; done.
+2. **Scope**: every operation the engine has, through §7 (the grid is an engine class), not the
+   Python list of §3.3-§3.6. Whole-matrix linear algebra (`det`, `inv`, `solve`, the
+   factorizations) answers or refuses as for any class; a block algorithm for one is added only
+   as that class's route, if a workload asks.
+3. **Float reductions**: no block rule. The reduce family reads a grid's tiles like any
+   matrix's, with the same accumulation, so a grid reduces as the assembled matrix does.
+4. **Experimental label**: dropped when §7 is in and the atlas has block rows, all equal to
+   NumPy on the assembled matrix.
+5. **The grid as an engine class (§7)**: yes, after group A. §3.3-§3.6 and §5's steps 3-5 are
+   not built in Python; the next block work is §7, starting when group A is done.
