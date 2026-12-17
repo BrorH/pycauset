@@ -1148,7 +1148,9 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
                    (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
         for s in (1j, 2.5 + 1j):
             R = s * X
-            assert type(R).__name__ == cls and str(R.dtype) == "complex_float16"
+            # float16 with a Python complex is complex64 as in NumPy (VERIFY 305).
+            want_dt = "complex_float32" if dt == "float16" else "complex_float16"
+            assert type(R).__name__ == cls and str(R.dtype) == want_dt
             want = np.asarray(X).astype(np.complex128) * s
             np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
                                           want.astype(np.complex64).astype(np.complex128))

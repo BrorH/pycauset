@@ -925,11 +925,9 @@ def test_a_scaled_single_precision_view_has_one_value_by_every_route(dt, s):
         a = (a + 1j * (rng.random((5, 5)) * 4 - 2)).astype(dt)
     want = a.astype(np.complex128) * s
     single = np.complex64 if (np.iscomplexobj(a) or isinstance(s, complex)) else np.dtype(dt)
-    if dt == "float16" and isinstance(s, complex):
-        part = lambda x: x.astype(np.float16).astype(np.float64)  # noqa: E731
-        want = part(want.real) + 1j * part(want.imag)
-    elif dt == "float32" and isinstance(s, complex):
-        want = (a * s).astype(np.complex128)  # a complex product of float32 data: NumPy's own value
+    if dt in ("float16", "float32") and isinstance(s, complex):
+        # A complex product of float16 / float32 data: NumPy's own value, in complex64 (VERIFY 305).
+        want = (a * s).astype(np.complex128)
     elif not isinstance(s, complex) and dt != "complex64":
         want = (a.astype(np.float64) * s).astype(dt).astype(np.float64)  # the real product, rounded
     else:

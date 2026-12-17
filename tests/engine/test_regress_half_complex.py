@@ -802,3 +802,15 @@ def test_verify_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
             assert got.dtype == want.dtype
             real = np.float32 if got.dtype == np.complex64 else np.float64
             np.testing.assert_array_equal(got.view(real), want.view(real))
+
+
+@pytest.mark.parametrize("op", ["*", "+", "-", "/"])
+def test_verify_305_float16_times_a_python_complex_is_complex64(op):
+    """NumPy has no complex32: float16 (+) a Python complex is complex64 there, and here."""
+    x = np.array([[8.7421875, -2.5]], dtype=np.float16)
+    f = {"*": lambda a: a * 1.5j, "+": lambda a: a + 1.5j, "-": lambda a: 1.5j - a, "/": lambda a: a / 1.5j}[op]
+    want = f(x)
+    got = to_np(f(pc.matrix(x)))
+    assert got.dtype == want.dtype == np.complex64
+    np.testing.assert_array_equal(got, want)
+    assert f(pc.matrix(x, dtype="complex_float16")).dtype == "complex_float16"
