@@ -122,6 +122,44 @@ them is a later item, if a workload asks.
 Steps 1 and 2 are refactors of Python that only the block layer uses: they add no operation
 and touch no engine file, so they can run beside group A.
 
+## 7. The deeper fit: a grid as an engine class (proposed 2026-12-17)
+
+The maintainer (2026-12-17): the block structure may be redesigned to fit the current system
+and the plans; no code has to be kept. §2-§5 keep the grid in Python and lower each operation
+onto its leaves, which still leaves a second orchestration layer beside the engine (its own
+laziness, refinement, dtype resolution, IO hints, persistence). The engine's own structures
+make that layer unnecessary:
+
+- **The grid is a storage layout of the shared reader** (OPERATOR_LAYER.md §3.1). `values(m,
+  tile)` already has one implementation per layout and reads closures and lazy products through
+  their own tile producers. A `BLOCK` structure (`core/Types.hpp`) whose storage is the
+  partitions plus the leaves (each any engine class) produces a tile by handing it to the leaf
+  that holds it, or by stitching the leaves a tile crosses. Every family kernel (map, zip,
+  reduce) then reads a grid with no block code, and the 15,600-grid oracle becomes atlas rows.
+- **Its pattern is the leaves' patterns** (Pattern.hpp): a block of zeros is a structural zero
+  (a block-diagonal or block-triangular grid is skipped where the pattern says so), an identity
+  leaf is two-valued. The algebra decides the result class as for every class: an operation
+  with `f(0) = 0` keeps a grid with its leaves' classes; one without gives a dense result, or a
+  grid of dense leaves when the entry function keeps the partition (the decision a class
+  answers through ClassQuestions, by tag).
+- **Products are the operator abstraction** (R2.md §2, `matrix_block_multiply`): `B @ X` is a
+  sum over block rows of leaf products, each through the leaf's own route (bits, BLAS, the
+  order layer's families). The eigensolvers and the block Krylov solver take a grid like any
+  other operator.
+- **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
+  result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar
+  directory), cached in the derived-value cache.
+- **What goes:** `blockmatrix.py`'s orchestration, `thunks.py`, `submatrix_view.py`,
+  `block_persistence.py` and the sidecar format, `ops._refuse_block` (a grid is an engine
+  matrix: each function either has a route or refuses as for any class). What stays in Python:
+  construction (`pc.matrix` of a grid), `get_block` / `set_block`, printing.
+
+Cost and order: this is engine work across the reader, the pattern, the entry functions and
+persistence, so it runs after group A (the reader and the families it plugs into must be
+final). §5's steps 1-2 are not wasted: value semantics is the engine's rule, and the tile-wise
+rule is the Python shape of "every operation reads tiles". If the maintainer takes this route,
+§3.3-§3.6 are not built in Python; they come with the engine class.
+
 ## 6. Decisions for the maintainer
 
 1. **Value semantics instead of `StaleThunkError`** (§3.1)? Decided 2026-12-17: yes.
@@ -132,3 +170,6 @@ and touch no engine file, so they can run beside group A.
    exactly (ExactSum.hpp lanes)? Recommended: accept, documented, unless the atlas shows it
    beyond the existing float tolerance.
 4. **Experimental label**: drop it when steps 1-5 are in? Recommended: yes.
+5. **The grid as an engine class (§7) instead of §3.3-§3.6 in Python?** Recommended: yes,
+   after group A. It is one broad route (every operation, the eigensolvers, persistence and the
+   cache come from the engine) instead of a second orchestration layer kept in step with it.
