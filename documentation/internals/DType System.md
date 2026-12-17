@@ -171,6 +171,9 @@ complex:
 - an integer or bool operand raises the floor to the float that holds it (§2.4):
   `complex_float16 + int16 -> complex64`, `complex64 + int32 -> complex128`,
   `complex128 + int8 -> complex128`.
+- a Python complex scalar takes the matrix's precision (NEP 50), except that a float16 matrix
+  gives `complex64`, as NumPy has no complex32: `float16 M * 1.5j -> complex64`. Only an
+  operand that is already `complex_float16` gives `complex_float16`.
 
 `tests/engine/test_dtype_rules.py` checks these for every pair.
 

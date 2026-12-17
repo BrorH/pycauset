@@ -29,8 +29,9 @@ SWITCH = re.compile(r"switch\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*(?://[^\n]*\n\s*
 CAST = re.compile(r"\bdynamic_cast\s*<|\bcls::as\s*<")
 # An `if constexpr` whose condition names a type trait or a storage type.
 BRANCH = re.compile(r"\bif\s+constexpr\s*\(")
+# (`Rules<T>::is_complex` is the rulebook's own member: asking it is not a branch outside the rulebook.)
 TRAIT = re.compile(
-    r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|is_complex|"
+    r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|(?<!::)is_complex|"
     r"is_std_complex_v|float16_t|complex_half"
 )
 # The shared operator layer: the rulebook, the value reader, promotion and dtype dispatch. Dispatch

@@ -2,7 +2,7 @@
 
 An account of every compile-time type branch that `tools/check_dispatch.py` counts: where it is,
 what it tests and what its arms do. Line numbers are those of the tree this page was last
-updated with (2026-12-16, count 44). When a branch is added, removed or moved, update its row
+updated with (2026-12-17, count 16). When a branch is added, removed or moved, update its row
 and the summary in the same commit.
 
 ## What is counted and why these stay
@@ -10,16 +10,18 @@ and the summary in the same commit.
 `tools/check_dispatch.py` counts every `if constexpr (...)` whose condition names a type trait
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
 `is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
-`include/`, outside the five home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
-`ViewValue.hpp`, `DTypeDispatch.hpp`). The count is 44 (`type_branches` in
+`include/`, outside the six home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
+`ViewValue.hpp`, `DTypeDispatch.hpp`, `ClassQuestions.hpp`). The count is 16 (`type_branches` in
 `tools/dispatch_baseline.json`).
 
 The design (`include/pycauset/math/DtypeRules.hpp`, `design/OPERATOR_LAYER.md` section 3.6) is
 that a kernel asks `rules::Rules<T>` for anything that differs by dtype. The branches below are
 the exceptions. Most of them stay by decision: they pick a different fast kernel, BLAS or LAPACK
-routine, SIMD lane type or exact accumulator, and each was measured. 18 of the 44 do not ask a
-dtype question at all (they test a matrix or vector class) and are counted only because the test
-is spelled `is_same_v`.
+routine, SIMD lane type or exact accumulator, and each was measured. A complex kernel choice
+(LAPACK's calling convention, BLAS conj ops, split real / imaginary lanes) asks the rulebook's
+`Rules<T>::is_complex` and is not counted. A test of a matrix class is
+not a dtype question: it asks `cls::kind_v<Src>` (core/ClassQuestions.hpp), the static type's
+class kind (the bit storage classes are kinds of their own), and is not counted.
 
 A branch whose arms do unrelated work for a fixed set of value types is written as overloads
 instead (one function per type, chosen by the argument: `derive_scalar` per cached value kind in
@@ -29,10 +31,10 @@ instead (one function per type, chosen by the argument: `derive_scalar` per cach
 
 Three facts about the checker that matter when reading the tables:
 
-- Its pattern `is_complex` also matches `rules::Rules<T>::is_complex` and
-  `is_complex_storage_v`. A complex test that asks the rulebook is not counted only when it is
-  spelled `rules::Rules<T>::kind == rules::Kind::Complex`, or `!rules::Rules<T>::is_real` where
-  the types are floats only, or replaced by a rulebook function (`conj`, `isfinite`).
+- It does not count the rulebook's own member `rules::Rules<T>::is_complex` (the pattern skips
+  `::is_complex`): a complex test asks it, or `rules::is_blas_v<T> && Rules<T>::is_complex` where
+  complex32 must be excluded. It still counts `is_complex_v`, `is_complex_storage_v` and the
+  other traits.
 - It sees only trait names inside the condition. A branch on a named constant is not counted
   (`kComplex` in `BitClosureMatrix.hpp` lines 184, 213, 236, 279; `kDirect` in
   `MapFamily.hpp`; `kC` in `CpuMatvecHalf.cpp`), nor is a `std::conditional_t` on a trait.
@@ -43,56 +45,11 @@ Three facts about the checker that matter when reading the tables:
 
 | Category | Count | Reason |
 | --- | --- | --- |
-| Class dispatch | 18 | The test names a matrix class, vector class or cache value kind inside a visitor; no dtype is asked. |
-| Kernel choice: complex | 10 | Complex types run a different routine or formula (LAPACK calling convention, BLAS conj ops, split real / imaginary SIMD, NumPy's complex formulas). |
 | Kernel choice: precision / SIMD lanes | 7 | float32 and float64 take different lane types, BLAS routines, rounding steps or accumulator types. |
 | Half-precision storage | 2 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 5 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
 | Other | 2 | Same-type copy shortcuts. |
-| Total | 44 | |
-
-## Class dispatch (18)
-
-These sit inside `visit_matrix` lambdas or class-generic readers, where the
-static type of the operand is the class. `!std::is_same_v<In, bool>` in these conditions separates
-the bit-packed class from the byte-per-element class of the same template (`DenseMatrix<bool>`,
-`TriangularMatrix<bool>` are bit storage).
-
-| Location | Condition | What the arms do |
-| --- | --- | --- |
-| `src/bindings/bind_matrix.cpp:100` | `M` is `TriangularMatrix<E>`, `E` not bool | Builds a `SymmetricMatrix<E>` from the triangle; every other class (the bit triangle included) raises `TypeError`. |
-| `src/compute/cpu/CpuMatvecHalf.cpp:203` | `M` is `DenseMatrix<In>` | Half-precision matvec dots a plain dense matrix in place (and takes the F16C column kernel when transposed); other classes copy a tile of rows first. |
-| `src/math/ViewReadKernels.hpp:59` | `Src` is `DenseMatrix<In>`, `In` not bool | A few long dense rows are read straight from storage in parallel spans (no operand-sized copy: 8 MB cost about 3 ms); other classes read tiles through `raw_rows`. |
-| `src/math/ViewReadKernels.hpp:153` | `Src` is `DenseMatrix<In>`, `In` not bool | Diagonal read: a dense matrix is indexed by stride from its base pointer. |
-| `src/math/ViewReadKernels.hpp:162` | `Src` is `TriangularMatrix<In>` (not bool) or `SymmetricMatrix<In>` | Diagonal read from packed rows by offset (trace of a 1024 triangle took 9.6 us through `get()`, NumPy 1.4). |
-| `src/math/ViewReadKernels.hpp:169` | `Src` is `TriangularMatrix<In>` | A triangle may store no diagonal (`has_diagonal`); a symmetric class always does. |
-| `src/math/ViewReadKernels.hpp:180` | `Src` is `TriangularMatrix<In>` | Off-diagonal: a triangle's transposition and empty half decide "stored"; a symmetric class swaps to its upper half. |
-| `src/math/ViewReadKernels.hpp:192` | `Src` is `TriangularMatrix<In>` | The first stored column of a packed row is `r` or `r + 1` for a strict triangle. |
-| `src/math/ViewReadKernels.hpp:200` | `Src` is `SymmetricMatrix<In>` | The mirrored half applies the class's `mirror` (sign, conjugation); only the symmetric class has one. |
-| `src/math/ViewReadKernels.hpp:214` | `Src` is `DiagonalMatrix<In>` | Stored values on the main diagonal, one structural zero elsewhere (`get()` is virtual: float16 trace 11 us, NumPy 4.8). |
-| `src/math/ViewReadKernels.hpp:225` | `Src` is `BitScaledMatrix<In>` | A cast view's cells are picked by table from one bit position of each stored row (7.4 us with a select per element). |
-| `src/math/ViewReadKernels.hpp:258` | `Src` is `DenseMatrix<bool>` or `TriangularMatrix<bool>` | Bit storage: each bit read from its word (`get()` per bit was about 15 ns). |
-| `src/math/ViewReadKernels.hpp:269` | `Src` is `DenseMatrix<bool>` | Dense bit rows have a fixed stride; the bit triangle has per-row offsets and a first column. |
-| `src/math/ViewReadKernels.hpp:316` | `Src` is `IdentityMatrix<In>` | One value along the whole diagonal, computed once. |
-| `include/pycauset/math/RawRows.hpp:452` | `Src` is `DenseMatrix<bool>` | Raw rows of bit storage: dense bit rows unpack by fixed stride; the bit triangle unpacks from its first stored column. |
-| `include/pycauset/math/RawRows.hpp:478` | `Src` is `DenseMatrix<T>` | Dense rows are a `memcpy` per row (windows included), or a column gather when transposed. |
-| `include/pycauset/math/RawRows.hpp:490` | `Src` is `DiagonalMatrix<T>` | Zero fill, then the stored diagonal values. |
-| `include/pycauset/math/RawRows.hpp:500` | `Src` is `TriangularMatrix<T>` | Packed triangle rows copied behind a zero fill; the other arm is the symmetric family's mirrored rows. |
-
-## Kernel choice: complex (10)
-
-| Location | Condition | What the arms do |
-| --- | --- | --- |
-| `src/compute/cpu/CpuLinalg.cpp:209` | `is_complex_v<T>` | LAPACK `?geev`: the complex routine returns complex eigenvalues directly; the real one returns `wr` / `wi` and packs conjugate eigenvector pairs in adjacent real columns, which are unpacked. |
-| `src/compute/cpu/CpuMatmul.cpp:388` | `T` is complex64 or complex128 | Dense complex product: a conjugated operand becomes BLAS's `ConjNoTrans` / `ConjTrans` op in `?gemm` and contributes conj(its factor); no operand is written out. |
-| `src/compute/cpu/CpuMatmul.cpp:740` | `T` is float32 or float64 | `triangular_gemm`: real blocks call `?gemm` plainly; complex blocks pass the operands' conjugation as BLAS conj ops. |
-| `src/compute/cpu/CpuMatmul.cpp:837` | `T` is complex64 or complex128 | Complex triangles always take `triangular_gemm` (the row kernel without SIMD ran at 0.6x NumPy) and conjugate factors; real triangles fall back to the row-axpy kernel below n = 128 or above 2 GiB of scratch. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:203` | `is_std_complex_v<W>` | Diagonal matvec: a complex diagonal times a complex x is compiled only for the complex128 result; a real diagonal scales x's parts (the complex product added 0 * inf). |
-| `src/compute/cpu/CpuMatvecPacked.cpp:275` | `is_std_complex_v<W>` | The view applied to (A_raw x): complex results multiply by the factor or its conjugate; real results by the factor's real part. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:317` | `is_std_complex_v<W>` | Packed matvec: only complex element types have Hermitian and skew-Hermitian classes (scatter with conjugation); real types return false for them. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:363` | `is_std_complex_v<V>` | The mirror of a scattered value: a complex value's imaginary part times `cs` (-1 for a Hermitian mirror); a real value unchanged. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:394` | `is_std_complex_v<W>` | Four-row fused gather / scatter: complex takes `fused4_complex` on split real and imaginary parts; real takes `fused4_real`. |
-| `src/math/ElementwiseMath.cpp:198` | `Rules<C>::is_complex` | The math functor calls `complex_fn<F>` (branch cuts, NumPy's complex definitions) for complex, `real_fn<F>` for real floats, `int_fn<F>` for integers (a rulebook question, counted for the spelling `is_complex`). |
+| Total | 16 | |
 
 ## Kernel choice: precision / SIMD lanes (7)
 

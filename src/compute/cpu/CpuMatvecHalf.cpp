@@ -200,7 +200,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // A plain dense matrix (no window: the entry's rule) is dotted in place, row by row; other
     // classes copy a tile of stored rows first (raw_rows applies transposition and mirrors).
     const In* in_place = nullptr;
-    if constexpr (std::is_same_v<M, DenseMatrix<In>>) {
+    if constexpr (cls::kind_v<M> == cls::Kind::Dense) {
         if (!typed.is_transposed()) in_place = typed.data();
 #ifdef PYCAUSET_HAS_F16C_ROWS
         // Transposed (v @ A): the stored rows scaled into column blocks (half_columns_f16c), at

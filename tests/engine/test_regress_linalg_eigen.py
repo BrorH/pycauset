@@ -1148,7 +1148,9 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
                    (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
         for s in (1j, 2.5 + 1j):
             R = s * X
-            assert type(R).__name__ == cls and str(R.dtype) == "complex_float16"
+            # float16 with a Python complex is complex64 as in NumPy (VERIFY 305).
+            want_dt = "complex_float32" if dt == "float16" else "complex_float16"
+            assert type(R).__name__ == cls and str(R.dtype) == want_dt
             want = np.asarray(X).astype(np.complex128) * s
             np.testing.assert_array_equal(np.asarray(R).astype(np.complex128),
                                           want.astype(np.complex64).astype(np.complex128))
@@ -1987,3 +1989,21 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
                 for k in ks:
                     want = np.where(structural, 0, (x * dt(f0)) * dt(k))
                     np.testing.assert_array_equal(to_np((M * f0) * k), want, err_msg=f"({structure} * {f0}) * {k}")
+
+
+def test_verify_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
+    """?potrf('L') on the column-major A, as NumPy: inf + 0j below the pivot, not 'U' on A^T's
+    inf + nan j (VERIFY 191). Finite float64 / complex128 factors are NumPy's bit for bit."""
+    import warnings
+
+    h = np.array([[4, np.inf], [np.inf, 9]], dtype=complex)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got, want = np.asarray(pc.cholesky(pc.matrix(h))), np.linalg.cholesky(h)
+    np.testing.assert_array_equal(got.view(np.float64), want.view(np.float64))
+    rng = np.random.default_rng(0)
+    for dtype in ("float64", "complex128"):
+        for n in (2, 5, 40):
+            x = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype == "complex128" else 0)
+            a = (x @ x.conj().T + n * np.eye(n)).astype(dtype)
+            np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))

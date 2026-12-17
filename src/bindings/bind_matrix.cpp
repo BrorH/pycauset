@@ -96,7 +96,7 @@ inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::
     return pycauset::visit_matrix(source, [&](const auto& tri) -> py::object {
         using M = std::decay_t<decltype(tri)>;
         using E = element_of_t<M>;
-        if constexpr (std::is_same_v<M, TriangularMatrix<E>> && !std::is_same_v<E, bool>) {
+        if constexpr (pycauset::cls::kind_v<M> == pycauset::cls::Kind::Triangle) {
             return py::cast(std::shared_ptr<MatrixBase>(SymmetricMatrix<E>::from_triangular(tri, kind, "").release()));
         } else {
             throw py::type_error("from_triangular is not supported for " + describe(source));

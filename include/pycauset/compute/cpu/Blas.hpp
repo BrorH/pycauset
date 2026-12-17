@@ -125,6 +125,24 @@ inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, float* a, lapack
 inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, double* a, lapack_int lda, double* w, double* wi, double* vl, lapack_int ldvl, double* vr, lapack_int ldvr) { return LAPACKE_dgeev(l, jvl, jvr, n, a, lda, w, wi, vl, ldvl, vr, ldvr); }
 inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, std::complex<float>* a, lapack_int lda, std::complex<float>* w, std::complex<float>*, std::complex<float>* vl, lapack_int ldvl, std::complex<float>* vr, lapack_int ldvr) { return LAPACKE_cgeev(l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr); }
 inline lapack_int geev(int l, char jvl, char jvr, lapack_int n, std::complex<double>* a, lapack_int lda, std::complex<double>* w, std::complex<double>*, std::complex<double>* vl, lapack_int ldvl, std::complex<double>* vr, lapack_int ldvr) { return LAPACKE_zgeev(l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr); }
+// op(x) . op(y) in T, op conjugating where cx / cy say (real types ignore them): ?dot, ?dotu, or
+// ?dotc with the conjugated operand first; both conjugated is conj(x . y), exact part by part.
+inline float dot(blas_int n, const float* x, blas_int incx, const float* y, blas_int incy, bool, bool) { return cblas_sdot(n, x, incx, y, incy); }
+inline double dot(blas_int n, const double* x, blas_int incx, const double* y, blas_int incy, bool, bool) { return cblas_ddot(n, x, incx, y, incy); }
+template <typename C, typename U, typename D>
+C complex_dot(U dotu, D dotc, blas_int n, const C* x, blas_int incx, const C* y, blas_int incy, bool cx, bool cy) {
+    C r;
+    if (cx && !cy) dotc(n, x, incx, y, incy, &r);
+    else if (cy && !cx) dotc(n, y, incy, x, incx, &r);
+    else dotu(n, x, incx, y, incy, &r);
+    return cx && cy ? std::conj(r) : r;
+}
+inline std::complex<float> dot(blas_int n, const std::complex<float>* x, blas_int incx, const std::complex<float>* y, blas_int incy, bool cx, bool cy) {
+    return complex_dot(cblas_cdotu_sub, cblas_cdotc_sub, n, x, incx, y, incy, cx, cy);
+}
+inline std::complex<double> dot(blas_int n, const std::complex<double>* x, blas_int incx, const std::complex<double>* y, blas_int incy, bool cx, bool cy) {
+    return complex_dot(cblas_zdotu_sub, cblas_zdotc_sub, n, x, incx, y, incy, cx, cy);
+}
 // x . y as a double: ddot, or dsdot for float input (OpenBLAS's dsdot forms the products in single
 // precision: Reductions.cpp's real_squares widens first).
 inline double dot_double(blas_int n, const double* x, blas_int incx, const double* y, blas_int incy) { return cblas_ddot(n, x, incx, y, incy); }

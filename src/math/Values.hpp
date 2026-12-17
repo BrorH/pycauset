@@ -424,7 +424,7 @@ private:
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
             bool shifted = false;  // k * C + d I: its diagonal is d, not the structural zero
-            if constexpr (is_bit_scaled_v<Src>) shifted = typed.diag().has_value();
+            if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) shifted = typed.diag().has_value();
             if (!a_.is_transposed() && !a_.is_subview() && (kDiag || a_.rows() == a_.cols()) && !shifted) {
                 pattern_ = kTri ? Structure::TRIANGULAR : Structure::DIAGONAL;
                 if constexpr (kTri) has_diagonal_ = typed.has_diagonal();
@@ -463,14 +463,14 @@ private:
                 two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
             }
         }
-        if constexpr (is_bit_scaled_v<Src> || is_bit_closure_v<Src>) {
+        if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled || cls::kind_v<Src> == cls::Kind::Closure) {
             bool ok = !a_.is_transposed() && bit_view_rows_readable(typed);
-            if constexpr (is_bit_scaled_v<Src>) ok = ok && !(typed.diag() && typed.bits().has_diagonal());
+            if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) ok = ok && !(typed.diag() && typed.bits().has_diagonal());
             if (ok) {
                 bit_tri_ = &typed.bits();
                 bit_words_ = static_cast<const uint8_t*>(bit_tri_->require_mapper()->get_data());
                 two_[0] = logical_of<C>(typed.zero(), s_, conj_), two_[1] = logical_of<C>(typed.one(), s_, conj_);
-                if constexpr (is_bit_closure_v<Src>) {
+                if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
                     closure_ = true;
                     lower_two_[0] = logical_of<C>(typed.mirrored(typed.zero()), s_, conj_);
                     lower_two_[1] = logical_of<C>(typed.mirrored(typed.one()), s_, conj_);
@@ -642,11 +642,11 @@ std::optional<TwoValues<C>> two_values_of(const MatrixBase& a) {
             tv.v0 = logical_of<C>(false, s, conj), tv.v1 = logical_of<C>(true, s, conj);
             tv.bits = &typed;
             return tv;
-        } else if constexpr (is_bit_scaled_v<Src> || is_bit_closure_v<Src>) {
+        } else if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled || cls::kind_v<Src> == cls::Kind::Closure) {
             if (!bit_view_rows_readable(typed)) return std::nullopt;
             tv.v0 = logical_of<C>(typed.zero(), s, conj), tv.v1 = logical_of<C>(typed.one(), s, conj);
             tv.bits = &typed.bits();
-            if constexpr (is_bit_closure_v<Src>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
                 if (a.is_transposed()) return std::nullopt;
                 tv.closure_sign = typed.sign();
                 tv.l0 = logical_of<C>(typed.mirrored(typed.zero()), s, conj);

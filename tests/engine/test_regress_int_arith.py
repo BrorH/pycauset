@@ -1418,3 +1418,17 @@ def test_bool_objects_print_as_blocks_when_asked():
     finally:
         pc.set_bool_print(**previous)
     assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]" and pc.get_bool_print() == previous
+
+
+def test_verify_311_a_causal_power_has_the_dtype_of_the_product_chain():
+    """matrix_power(C, k) and C @ C @ ... @ C give the same dtype (each from the value bounds of
+    its result) and the same exact values."""
+    rng = np.random.default_rng(0)
+    n = 200
+    C = pc.causal_matrix(np.triu(rng.random((n, n)) < 0.5, 1))
+    for k in range(2, 10):
+        P, chain = pc.matrix_power(C, k), C
+        for _ in range(k - 1):
+            chain = chain @ C
+        assert P.dtype == chain.dtype, k
+        assert np.array_equal(np.asarray(P), np.asarray(chain)), k

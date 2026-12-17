@@ -51,7 +51,6 @@ namespace {
 using cpu_detail::real_of_t;  // the kernels' element traits (CpuKernelsCommon.hpp)
 using cpu_detail::require_blas_dims;
 using cpu_detail::require_ram;
-template <typename T> constexpr bool is_complex_v = cpu_detail::is_std_complex_v<T>;
 
 [[noreturn]] void contract(const char* op) {
     throw std::invalid_argument(std::string(op) +
@@ -141,7 +140,7 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
 // n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
 template <typename T>
 double cube_work(double n) {
-    return n * n * n * (is_complex_v<T> ? 4.0 : 1.0);
+    return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
 }
 
 // dst (row-major n x n) = src read column-major, conjugated for complex T: the eigenvectors
@@ -206,7 +205,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     require_finite(a.data(), a.size(), "Array must not contain infs or NaNs");  // NumPy's eig message
     debug_trace::set_last(v ? "cpu.eig.geev" : "cpu.eigvals.geev");
     const cpu::Work kind = v ? cpu::Work::EigVectors : cpu::Work::EigValues;
-    if constexpr (is_complex_v<T>) {
+    if constexpr (rules::Rules<T>::is_complex) {
         info = cpu::blocking(kind, cube_work<T>(n), [&] { return geev_call<T>(jobvr, n, a.data(), wv.data(), nullptr, vr.data(), ldvr); });
         if (v) {
             auto& vm = out_matrix<C>(*v);
@@ -247,18 +246,24 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     const lapack_int n = static_cast<lapack_int>(in.rows());
     lapack_int info = 0;
     debug_trace::set_last("cpu.cholesky.potrf");
-    // ?potrf('U') on the column-major A^T (its upper triangle is A's lower one): A^T = U^H U,
-    // so A = U^T conj(U) and L = U^T, which is the column-major U read row-major. L is in the
-    // buffer's lower triangle as it stands, real or complex.
+    // NumPy's route: ?potrf('L') on A in column-major order (umath_linalg copies A to Fortran
+    // order). The 'U' form on the row-major buffer (A^T) gives the same factor in exact arithmetic
+    // but other nan / inf parts: inf + nan j for a complex infinite off-diagonal, NumPy inf + 0j
+    // (VERIFY 191). The buffer is transposed in place; L comes back column-major.
+    auto transpose_row = [&](size_t i) {
+        for (size_t j = 0; j < i; ++j) std::swap(a[i * n + j], a[j * n + i]);
+    };
+    if (n < 512) for (lapack_int i = 0; i < n; ++i) transpose_row(static_cast<size_t>(i));
+    else ParallelFor(0, static_cast<size_t>(n), transpose_row);
     info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
-        return blas::potrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        return blas::potrf(LAPACK_COL_MAJOR, 'L', n, a.data(), std::max<lapack_int>(1, n));
     });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
     auto& o = out_matrix<T>(out);
     T* dst = o.data();
     for (lapack_int i = 0; i < n; ++i)
-        for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[i * n + j] : T(0);
+        for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[j * n + i] : T(0);  // L(i, j), column-major
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
@@ -285,7 +290,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     debug_trace::set_last("cpu.qr.geqrf");
     const lapack_int ld = std::max<lapack_int>(m, 1);
     if (k > 0) {
-        const double work = double(m) * n * k * (is_complex_v<T> ? 4.0 : 1.0);
+        const double work = double(m) * n * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
         info = cpu::blocking(cpu::Work::Qr, work, [&] {
             return blas::geqrf(LAPACK_COL_MAJOR, m, n, c.data(), ld, tau.data());
         });
@@ -300,7 +305,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     if (qc > 0) {
         for (lapack_int j = n; j < qc; ++j) std::fill(c.begin() + static_cast<size_t>(j) * m, c.begin() + static_cast<size_t>(j + 1) * m, T(0));
         core::long_run_check_interrupt();  // between the two LAPACK steps
-        const double work = double(m) * qc * k * (is_complex_v<T> ? 4.0 : 1.0);
+        const double work = double(m) * qc * k * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
         info = cpu::blocking(cpu::Work::Qr, work, [&] {
             return blas::orgqr(LAPACK_COL_MAJOR, m, qc, k, c.data(), ld, tau.data());
         });
@@ -430,7 +435,7 @@ lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_
     // Column-major problem: n x m matrix (lda n); its U' (n x .) goes to vt (ld n), its
     // VT' (. x m) to u (ld = A's U columns).
     // One LAPACK call: a blocking step of the operation (svd, svdvals, pinv, matrix_rank, norm 2).
-    const double work = double(m) * n * std::min(m, n) * (is_complex_v<T> ? 4.0 : 1.0);
+    const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
     return cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
         return blas::gesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
     });
@@ -608,7 +613,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     lapack_int rank = 0, info = 0;
     const auto M = static_cast<lapack_int>(m), N = static_cast<lapack_int>(n), K = static_cast<lapack_int>(k);
     const auto LDB = static_cast<lapack_int>(ldb);
-    const double lwork = double(M) * N * std::min(M, N) * (is_complex_v<T> ? 4.0 : 1.0);
+    const double lwork = double(M) * N * std::min(M, N) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
     info = cpu::blocking(cpu::Work::Lstsq, lwork, [&]() -> lapack_int {
         return blas::gelsd(LAPACK_COL_MAJOR, M, N, K, ac.data(), M, bc.data(), LDB, s.data(), rcond, &rank);
     });
@@ -719,7 +724,7 @@ void cpu::triangular_inverse(MatrixBase& a) {
         using T = typename decltype(tag)::type;
         using R = typename rules::Rules<T>::Real;
         // A step of the operation that checks for Ctrl-C itself (trtri_blocked's panels).
-        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (is_complex_v<T> ? 4.0 : 1.0)), true);
+        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0)), true);
         T* p = cls::expect<DenseMatrix<T>>(a).data();
         const lapack_int info = trtri_blocked<T>(ln, p, ln);
         if (info > 0) throw pycauset::linalg_error("Singular matrix");

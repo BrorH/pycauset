@@ -156,18 +156,6 @@ namespace pycauset::cpu_detail {
     template <typename T> struct real_of<std::complex<T>> { using type = T; };
     template <typename T> using real_of_t = typename real_of<T>::type;
 
-    // `inline`: an explicit specialization is an ordinary variable with external linkage, defined
-    // in every file that includes this header. GCC emits it weak; the MSVC ABI (clang-cl) emits it
-    // strong and the link fails with duplicate symbols.
-    template <typename T>
-    inline constexpr bool is_std_complex_v = false;
-
-    template <>
-    inline constexpr bool is_std_complex_v<std::complex<float>> = true;
-
-    template <>
-    inline constexpr bool is_std_complex_v<std::complex<double>> = true;
-
     // Spans of IEEE halves (raw bits) to floats and back, round-to-nearest-even: F16C (eight per
     // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
     // which agree bit for bit except that the hardware quiets a signalling NaN (an arithmetic

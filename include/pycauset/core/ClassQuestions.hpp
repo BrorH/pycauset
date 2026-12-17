@@ -174,6 +174,32 @@ detail::like_t<C, B>& expect(B& o) {
     return *out;
 }
 
+// ------------------------------------------------------------------ the class of a static type
+// What a visitor's or a class-generic reader's static type is (RawRows.hpp, ViewReadKernels.hpp):
+// `if constexpr cls::kind_v<Src> == cls::Kind::Dense`, not a ladder of is_same_v. The bit
+// storage classes are kinds of their own (DenseMatrix<bool> and TriangularMatrix<bool> hold bits).
+enum class Kind { Dense, DenseBits, Triangle, TriangleBits, Mirrored, Diagonal, Identity, BitScaled, Closure, Other };
+template <typename C>
+inline constexpr Kind kind_v = Kind::Other;
+template <typename T>
+inline constexpr Kind kind_v<DenseMatrix<T>> = Kind::Dense;
+template <>
+inline constexpr Kind kind_v<DenseMatrix<bool>> = Kind::DenseBits;
+template <typename T>
+inline constexpr Kind kind_v<TriangularMatrix<T>> = Kind::Triangle;
+template <>
+inline constexpr Kind kind_v<TriangularMatrix<bool>> = Kind::TriangleBits;
+template <typename T>
+inline constexpr Kind kind_v<SymmetricMatrix<T>> = Kind::Mirrored;  // every mirrored kind's packed class
+template <typename T>
+inline constexpr Kind kind_v<DiagonalMatrix<T>> = Kind::Diagonal;
+template <typename T>
+inline constexpr Kind kind_v<IdentityMatrix<T>> = Kind::Identity;
+template <typename T>
+inline constexpr Kind kind_v<BitScaledMatrix<T>> = Kind::BitScaled;
+template <typename T>
+inline constexpr Kind kind_v<BitClosure<T>> = Kind::Closure;
+
 // ------------------------------------------------------------------ the named questions
 
 // A view over a causal matrix's bits (a closure C +- C^T or a cast view k * C), any dtype.
@@ -253,7 +279,7 @@ bool with_view(const MatrixBase& m, F&& f) {
     if (detail::view_as<V, int8_t>(m, f) || detail::view_as<V, int16_t>(m, f) || detail::view_as<V, int32_t>(m, f) ||
         detail::view_as<V, double>(m, f))
         return true;
-    if constexpr (!is_bit_scaled_v<V<int8_t>>) return detail::view_as<V, std::complex<double>>(m, f);
+    if constexpr (kind_v<V<int8_t>> != Kind::BitScaled) return detail::view_as<V, std::complex<double>>(m, f);
     return false;
 }
 

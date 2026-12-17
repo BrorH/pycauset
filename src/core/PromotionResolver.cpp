@@ -176,7 +176,8 @@ namespace {
 // and matrix (+) scalar). A NumPy scalar is an operand of its own dtype (NumPy 2, NEP 50:
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
 // float with an integer matrix is float64 and a Python complex with a real matrix is the
-// complex of its precision (complex128 for integers), as in NumPy. A Python int with a bool
+// complex of its precision (complex128 for integers; complex64 for float16, as NumPy has no
+// complex32: VERIFY 305), as in NumPy. A Python int with a bool
 // matrix is int8 (int32 before): the value bounds widen the
 // result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
 DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
@@ -187,7 +188,9 @@ DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
         case ScalarArg::Kind::Float:
             return is_integer_or_bit(a) ? DataType::FLOAT64 : is_complex_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), false) : a;
         case ScalarArg::Kind::Complex:
-            return is_complex_dtype(a) ? a : is_real_float_dtype(a) ? rules::float_dtype(rules::float_part_bits(a), true) : DataType::COMPLEX_FLOAT64;
+            return is_complex_dtype(a)        ? a
+                   : is_real_float_dtype(a) ? rules::float_dtype(std::max(32, rules::float_part_bits(a)), true)
+                                            : DataType::COMPLEX_FLOAT64;
     }
     return a;
 }
