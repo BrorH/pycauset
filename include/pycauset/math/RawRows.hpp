@@ -25,6 +25,7 @@
 #include <span>
 #include <type_traits>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -38,7 +39,7 @@ namespace pycauset {
 
 template <typename T, typename Src>
 inline constexpr bool has_raw_rows_v =
-    (is_bit_closure_v<Src> || is_bit_scaled_v<Src>)
+    (cls::kind_v<Src> == cls::Kind::Closure || cls::kind_v<Src> == cls::Kind::BitScaled)
         ? std::is_same_v<T, typename bit_closure_element<Src>::type>  // views over causal bits
         : std::is_same_v<T, bool>
         ? (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>)
@@ -370,8 +371,8 @@ void lower_tiles(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, uin
 // it could not give).
 template <typename Src>
 bool bit_view_rows_readable(const Src& m) {
-    if constexpr (is_bit_scaled_v<Src>) return !m.is_materialized() && !m.is_subview();
-    else if constexpr (is_bit_closure_v<Src>)
+    if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) return !m.is_materialized() && !m.is_subview();
+    else if constexpr (cls::kind_v<Src> == cls::Kind::Closure)
         return !m.is_materialized() && !m.is_subview() && !m.bits().is_transposed() && !m.bits().has_diagonal();
     else return true;
 }
@@ -383,7 +384,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
     } else {
         const uint64_t cols = m.cols();
         const uint64_t nr = i1 - i0;
-        if constexpr (is_bit_scaled_v<Src>) {
+        if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) {
             // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
@@ -419,7 +420,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             if (shift)  // the diagonal shift of a strict C (C + I)
                 for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = *shift;
             return true;
-        } else if constexpr (is_bit_closure_v<Src>) {
+        } else if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
             // The stored values `one` / `zero` from C's strict upper bits, as get() (no view):
             // upper (i, j) is one where C(i, j) is set; lower (i, j) mirrors (j, i), negated for
             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).
@@ -449,7 +450,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             // Bit storage (no windows: get() of the bit classes does not apply them).
             if (m.is_subview()) return false;
             const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data());
-            if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits) {
                 auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + r * m.stride_bytes()); };
                 if (!m.is_transposed()) {
                     for (uint64_t i = i0; i < i1; ++i) unpack_bits(srow(i), 0, cols, dst + (i - i0) * cols);
@@ -475,7 +476,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 }
             }
             return true;
-        } else if constexpr (std::is_same_v<Src, DenseMatrix<T>>) {
+        } else if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
             // Windows too: get() reads storage (row_offset + i, col_offset + j), swapped when
             // transposed.
             const uint64_t bc = m.base_cols();
@@ -487,7 +488,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                 gather_dense_columns(dst, cols, i0, i1, base, bc);
             }
             return true;
-        } else if constexpr (std::is_same_v<Src, DiagonalMatrix<T>>) {
+        } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
             if (m.get_structure() != Structure::DIAGONAL || m.is_subview()) return false;
             std::fill(dst, dst + nr * cols, T(0));
             const T* d = m.data();
@@ -497,7 +498,7 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             if (m.is_subview()) return false;
             const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data());
             auto stored_row = [&](uint64_t i) { return reinterpret_cast<const T*>(bytes + m.get_row_offset(i)); };
-            if constexpr (std::is_same_v<Src, TriangularMatrix<T>>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
                 const bool diag = m.has_diagonal();
                 std::fill(dst, dst + nr * cols, T(0));
                 if (!m.is_transposed()) {

@@ -487,15 +487,6 @@ private:
 };
 
 
-template <typename M>
-inline constexpr bool is_bit_scaled_v = false;
-template <typename T>
-inline constexpr bool is_bit_scaled_v<BitScaledMatrix<T>> = true;
-
-template <typename M>
-inline constexpr bool is_bit_closure_v = false;
-template <typename T>
-inline constexpr bool is_bit_closure_v<BitClosure<T>> = true;
 // The cell types of the views over causal bits: a cast view k * C (BitScaledMatrix) holds int8,
 // int16, int32 or float64 cells; a closure C +- C^T (BitClosure) those and complex128.
 template <typename T>

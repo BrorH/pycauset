@@ -55,7 +55,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
         // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
         // vector on one thread (a scaled float64 vector read 1.8 ms).
         if (i1 - i0 < 32 && (i1 - i0) * cols >= (uint64_t{1} << 19)) {
-            if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
                 // Dense storage (windows, transposes): straight from it, no copy of the rows (an
                 // operand-sized buffer costs its page faults: 8 MB, ~3 ms).
                 const uint64_t bc = m.base_cols();
@@ -149,7 +149,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         if constexpr (kInPlace) view_values(dst, 1, n, s, conj, dst);
         else logical_span<W>(gathered.get(), 1, dst, n, s, conj);
     };
-    if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+    if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
@@ -158,14 +158,12 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             emit(i, base[tr ? c * bc + r : r * bc + c]);
         }
         flush();
-    } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
-                         std::is_same_v<Src, SymmetricMatrix<In>>) {
-        // (TriangularMatrix<bool> is the bit triangle; a bool symmetric matrix stores bytes.)
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::Mirrored) {
         // Packed rows start at their diagonal element (a strict triangle stores none): the main
         // diagonal is each row's first stored value, read by offset (get() bounds-checked and
         // located each one: trace of a 1024 triangle 9.6 us, NumPy 1.4).
         bool none = anti;
-        if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) none = !typed.has_diagonal();
+        if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) none = !typed.has_diagonal();
         if (n == 0) return;
         const char* base = reinterpret_cast<const char*>(typed.data());
         if (r0 != c0) {
@@ -176,7 +174,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             // test, then a fixed offset into each packed row.
             uint64_t rs = r0, cs = c0;  // element 0 in stored coordinates
             bool stored = true, lower = false;
-            if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
                 if (typed.is_transposed()) std::swap(rs, cs);
                 stored = cs >= rs + (typed.has_diagonal() ? 0 : 1);
             } else {
@@ -188,7 +186,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             } else {
                 // Row r's packed data starts at its first stored column (r, or r + 1 for a strict triangle).
                 uint64_t first = rs;
-                if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) first += typed.has_diagonal() ? 0 : 1;
+                if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) first += typed.has_diagonal() ? 0 : 1;
                 const uint64_t at = (cs - first) * sizeof(In);
                 // (The stored value passed by reference: a complex64 copied to a local first went
                 // through the stack, two 4-byte stores read back as one 8-byte load, ~7 ns an element.)
@@ -196,7 +194,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                     return *reinterpret_cast<const In*>(base + typed.get_row_offset(rs + i) + at);
                 };
                 if (lower) {
-                    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)
+                    if constexpr (cls::kind_v<Src> == cls::Kind::Mirrored)
                         for (uint64_t i = 0; i < n; ++i) emit(i, typed.mirror(at_row(i)));
                 } else {
                     for (uint64_t i = 0; i < n; ++i) emit(i, at_row(i));
@@ -210,7 +208,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) emit(i, *reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
             flush();
         }
-    } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
         // Stored values on the main diagonal, structural zeros (by the view rule) off it (get()
         // is virtual: a float16 diagonal's trace was 11 us at n = 1024, NumPy 4.8).
         if (r0 == c0) {
@@ -221,7 +219,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         }
-    } else if constexpr (std::is_same_v<Src, BitScaledMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) {
         // A cast view of causal bits (k C, C + cI): each cell from its bit's word, as cell() (the
         // bits' get() per cell: diagonal of 2.5 C at n = 1024 15 us, NumPy 1.7).
         if (typed.is_materialized()) {
@@ -254,7 +252,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 dst[i] = pick[(w >> (bit & 63)) & 1u];
             }
         }
-    } else if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits || cls::kind_v<Src> == cls::Kind::TriangleBits) {
         // Bit storage: each bit read from its word (get() per bit, out of line and bounds-checked,
         // was ~15 ns each: diagonal of a 1024 bool matrix 30 us, NumPy 2.8). Not subviews
         // (typed_readable); a transpose swaps the stored index.
@@ -265,7 +263,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         uint64_t rs = r0, cs = c0;      // element 0 in stored coordinates
         if (tr) std::swap(rs, cs);
         if (n == 0) return;
-        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
+        if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits) {
             const uint64_t stride = typed.stride_bytes();
             for (uint64_t i = 0; i < n; ++i) {
                 const uint64_t bit = cs + i;
@@ -285,7 +283,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 }
             }
         }
-    } else if constexpr (is_bit_closure_v<Src>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
         // C +- C^T over C's strict bits: each cell from its bit's word, as base_get (get() per cell:
         // diagonal(C + C.T, 1) at n = 1024 13 us, NumPy 2). Upper (i, j) is `one` / `zero` by
         // C(i, j), lower its mirror (negated for C - C^T); the diagonal `zero`, or 0 for C - C^T.
@@ -312,7 +310,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];
             dst[i] = pick[(w >> (bit & 63)) & 1u];
         }
-    } else if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Identity) {
         // One value along a diagonal (its first element's; get() and the view rule per element:
         // the diagonal of a complex64 identity under conj at n = 1024 14 us, NumPy 3.7).
         if (n == 0) return;
@@ -331,8 +329,9 @@ void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, u
     const std::complex<double> s = a.get_scalar();
     using In = std::decay_t<decltype(m.get(0, 0))>;
     if (!view_changes_zero<In>(s, a.is_conjugated())) return;
-    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
-    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+    constexpr bool kTri = cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::TriangleBits ||
+                         cls::kind_v<Src> == cls::Kind::BitScaled;
+    constexpr bool kDiag = cls::kind_v<Src> == cls::Kind::Diagonal || cls::kind_v<Src> == cls::Kind::Identity;
     if constexpr (kTri || kDiag) {
         const W z = W(0);
         const bool tr = a.is_transposed();
