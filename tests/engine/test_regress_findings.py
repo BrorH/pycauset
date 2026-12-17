@@ -520,9 +520,13 @@ def test_F119_indexing_copies_keep_the_view(view):
 
 @pytest.mark.parametrize("c", [1j, 2 + 1j, -0.5j])
 def test_F126_hermitian_times_non_real_drops_the_class(c):
-    """C-4: H * 1j kept the Hermitian class with non-Hermitian values."""
+    """C-4: H * 1j kept the Hermitian class with non-Hermitian values. An imaginary factor makes it
+    skew-Hermitian (R2 §6); any other non-real one leaves the family."""
     r = pc.hermitian(_H) * c
-    assert not isinstance(r, (pc.HermitianMatrix, pc.SkewHermitianMatrix))
+    if c.real == 0:
+        assert isinstance(r, pc.SkewHermitianMatrix)
+    else:
+        assert not isinstance(r, (pc.HermitianMatrix, pc.SkewHermitianMatrix))
     np.testing.assert_allclose(to_np(r), _H * c)
     assert isinstance(pc.hermitian(_H) * 2.0, pc.HermitianMatrix)  # real factors keep it
     np.testing.assert_allclose(to_np(pc.hermitian(_H) / 1j), _H / 1j)

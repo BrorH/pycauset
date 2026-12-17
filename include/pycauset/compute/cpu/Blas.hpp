@@ -87,6 +87,9 @@ inline const void* arg(const std::complex<double>& x) { return &x; }
     inline void gemm(CBLAS_ORDER o, CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int m, blas_int n, blas_int k, const T& alpha, \
                      const T* a, blas_int lda, const T* b, blas_int ldb, const T& beta, T* c, blas_int ldc) { \
         cblas_##p##gemm(o, ta, tb, m, n, k, arg(alpha), a, lda, b, ldb, arg(beta), c, ldc); } \
+    inline void syrk(CBLAS_ORDER o, CBLAS_UPLO u, CBLAS_TRANSPOSE t, blas_int n, blas_int k, const T& alpha, const T* a, \
+                     blas_int lda, const T& beta, T* c, blas_int ldc) { \
+        cblas_##p##syrk(o, u, t, n, k, arg(alpha), a, lda, arg(beta), c, ldc); } \
     inline void gemv(CBLAS_ORDER o, CBLAS_TRANSPOSE t, blas_int m, blas_int n, const T& alpha, const T* a, blas_int lda, \
                      const T* x, blas_int incx, const T& beta, T* y, blas_int incy) { \
         cblas_##p##gemv(o, t, m, n, arg(alpha), a, lda, x, incx, arg(beta), y, incy); } \

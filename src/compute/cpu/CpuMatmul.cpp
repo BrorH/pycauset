@@ -90,7 +90,10 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
                        std::max<blas_int>(inc_a, 1), T(0), c, 1);
         return;
     }
-    const double flops = 2.0 * double(M) * double(N) * double(K) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
+    // A A^T or A^T A of one stored matrix (unconjugated): NumPy's ?syrk on the upper triangle,
+    // copied to the lower one (half the flops; exactly symmetric).
+    const bool gram = a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
+    const double flops = 2.0 * double(M) * double(N) * double(K) * (rules::Rules<T>::is_complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
     blas_int panels = 1;
     if (flops > 2e10 && M >= 512) panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
     const blas_int step = (M + panels - 1) / panels;
@@ -100,11 +103,24 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         const blas_int rows = std::min(step, M - i0);
         const T* ap = a_rows ? a + static_cast<size_t>(i0) * lda : a + i0;
         T* cp = c + static_cast<size_t>(i0) * ldc;
-        blas::gemm(CblasRowMajor, ta, tb, rows, N, K, T(1), ap, lda, b, ldb, T(0), cp, ldc);
+        if (gram) {  // the panel's diagonal block, then the columns right of it
+            blas::syrk(CblasRowMajor, CblasUpper, ta, rows, K, T(1), ap, lda, T(0), cp + i0, ldc);
+            if (i0 + rows < N) {
+                const T* bp = a_rows ? b + static_cast<size_t>(i0 + rows) * ldb : b + (i0 + rows);
+                blas::gemm(CblasRowMajor, ta, tb, rows, N - i0 - rows, K, T(1), ap, lda, bp, ldb, T(0), cp + i0 + rows, ldc);
+            }
+        } else {
+            blas::gemm(CblasRowMajor, ta, tb, rows, N, K, T(1), ap, lda, b, ldb, T(0), cp, ldc);
+        }
         if (panels > 1)
             core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(i0 + rows), static_cast<size_t>(M),
                                 started, reported);
     }
+    if (gram)
+        ParallelFor(0, static_cast<size_t>(M), [&](size_t i) {
+            const size_t ld = static_cast<size_t>(ldc);
+            for (size_t j = 0; j < i; ++j) c[i * ld + j] = c[j * ld + i];
+        });
     if (reported) core::long_run_finish(started);
 }
 }  // namespace

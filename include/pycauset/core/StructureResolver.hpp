@@ -33,6 +33,12 @@ struct ResultStructure {
 ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBase& a, const MatrixBase& b,
                                          DataType result_dtype);
 
+// The class of the product a @ b as `result_dtype`: a matrix with its own transpose, X X^T or
+// X^T X, is symmetric (X X^H Hermitian); a mirrored matrix times itself, M M, is symmetric
+// (Hermitian for the Hermitian kinds): M^T = +-M. Dense otherwise (the triangular and diagonal
+// products are the product's kernels: upper @ upper, diagonal @ anything).
+ResultStructure resolve_product_structure(const MatrixBase& a, const MatrixBase& b, DataType result_dtype);
+
 // Whether an element-wise result can be stored as class t in dtype dt: the pair is offered
 // (DTypeDispatch.hpp), and a bool result keeps zero patterns only. A mirrored bool result is dense
 // bits (the family mirrors them by 64 x 64 bit-block transposes): the symmetric family's bytes are
