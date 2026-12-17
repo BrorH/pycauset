@@ -170,6 +170,6 @@ rule is the Python shape of "every operation reads tiles". If the maintainer tak
    exactly (ExactSum.hpp lanes)? Recommended: accept, documented, unless the atlas shows it
    beyond the existing float tolerance.
 4. **Experimental label**: drop it when steps 1-5 are in? Recommended: yes.
-5. **The grid as an engine class (§7) instead of §3.3-§3.6 in Python?** Recommended: yes,
-   after group A. It is one broad route (every operation, the eigensolvers, persistence and the
-   cache come from the engine) instead of a second orchestration layer kept in step with it.
+5. **The grid as an engine class (§7) instead of §3.3-§3.6 in Python?** Decided 2026-12-17:
+   yes, after group A. §3.3-§3.6 and §5's steps 3-5 are not built in Python; the next block work
+   is §7, starting when group A is done.
