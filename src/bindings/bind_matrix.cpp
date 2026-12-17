@@ -81,10 +81,9 @@ inline py::object matrix_bitwise(const MatrixBase& a, const py::object& other, p
 template <typename StructureBase>
 std::shared_ptr<StructureBase> make_structure(uint64_t rows, uint64_t cols, pycauset::Structure s, const py::object& dtype) {
     auto obj = pycauset::ObjectFactory::create_matrix(rows, cols, dtype_arg(dtype), s, "");
-    auto* typed = dynamic_cast<StructureBase*>(obj.get());
-    if (typed == nullptr) throw std::logic_error("factory returned the wrong structure");
+    auto& typed = pycauset::cls::expect<StructureBase>(*obj);  // the factory made structure s
     obj.release();
-    return std::shared_ptr<StructureBase>(typed);
+    return std::shared_ptr<StructureBase>(&typed);
 }
 
 inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::Structure kind) {
@@ -449,28 +448,18 @@ void bind_matrix_classes(py::module_& m) {
                     if (ax[0] == ax[1]) throw py::value_error("repeated axis in transpose");
                     keep = ax[0] == 0;
                 }
-                if (keep) {
-                    auto out = mat.clone();
-                    auto* m = dynamic_cast<MatrixBase*>(out.get());
-                    if (!m) throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
-                    out.release();
-                    return std::shared_ptr<MatrixBase>(m);
-                }
+                if (keep) return std::shared_ptr<MatrixBase>(mat.view_clone().release());
                 auto out = mat.transpose();
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def(
             "conj",
             [](const MatrixBase& mat) {
-                auto out = mat.clone();
-                auto* m = dynamic_cast<MatrixBase*>(out.get());
-                if (!m) {
-                    throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
-                }
+                auto m = mat.view_clone();
                 // Conjugating real values changes nothing: no flag (it sent every kernel down its
                 // view path: a bool vector's conj / itself 13.5 ms, plain 4.8).
                 m->set_conjugated(is_complex_dtype(mat.get_data_type()) && !mat.is_conjugated());
-                return std::shared_ptr<MatrixBase>(static_cast<MatrixBase*>(out.release()));
+                return std::shared_ptr<MatrixBase>(m.release());
             })
         .def_property_readonly("shape", [](const MatrixBase& mat) {
             return py::make_tuple(mat.rows(), mat.cols());

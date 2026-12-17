@@ -82,7 +82,7 @@ std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Re
 }
 
 std::shared_ptr<const Relation> pending_relation(const MatrixBase& m) {
-    if (!cls::as<TriangularMatrix<bool>>(m)) return nullptr;
+    if (!cls::bit_triangle(m)) return nullptr;
     const auto mp = m.shared_mapper();
     if (!mp || !mp->is_pending()) return nullptr;
     const auto r = std::dynamic_pointer_cast<const RelationRecipe>(mp->recipe());

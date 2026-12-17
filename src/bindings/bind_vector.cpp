@@ -787,10 +787,9 @@ void bind_vector_classes(py::module_& m) {
         m, "DenseVector", "Dense vector of any dtype. Prefer pycauset.vector / zeros to construct.")
         .def(py::init([](pycauset_bindings::SizeArg n, const py::object& dtype) {
                  auto obj = pycauset::ObjectFactory::create_vector(dim_arg(n), dtype_arg(dtype), pycauset::Structure::VECTOR, "");
-                 auto* typed = dynamic_cast<pycauset::DenseVectorBase*>(obj.get());
-                 if (typed == nullptr) throw std::logic_error("factory returned the wrong vector structure");
+                 auto& typed = pycauset::cls::expect<pycauset::DenseVectorBase>(*obj);
                  obj.release();
-                 return std::shared_ptr<pycauset::DenseVectorBase>(typed);
+                 return std::shared_ptr<pycauset::DenseVectorBase>(&typed);
              }),
              py::arg("n"), py::arg("dtype") = "float64");
 

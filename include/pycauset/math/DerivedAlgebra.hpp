@@ -377,7 +377,7 @@ inline std::unique_ptr<VectorBase> derive_vector(const VectorBase& v0, const Rel
 
 // inv: (1/r) * op'(inv(m0)), a view of the cached inverse.
 inline std::unique_ptr<MatrixBase> derive_inverse(const MatrixBase& r0, const Relation& rel) {
-    auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(r0.clone().release()));
+    auto out = r0.view_clone();
     if (rel.tau) out = out->transposed_clone();
     if (rel.g) out->set_conjugated(!out->is_conjugated());
     if (rel.r != std::complex<double>(1.0, 0.0)) {

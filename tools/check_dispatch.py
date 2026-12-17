@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "dispatch_baseline.json"
 SOURCES = ("src", "include")
 # A switch whose first case label is a DataType: the hand-written dtype ladder.
-SWITCH = re.compile(r"switch\s*\([^)]*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:pycauset::)?DataType::")
+SWITCH = re.compile(r"switch\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:pycauset::)?DataType::")
 CAST = re.compile(r"\bdynamic_cast\s*<|\bcls::as\s*<")
 # An `if constexpr` whose condition names a type trait or a storage type.
 BRANCH = re.compile(r"\bif\s+constexpr\s*\(")

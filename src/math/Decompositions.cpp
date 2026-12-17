@@ -644,8 +644,8 @@ static void require_skew(const MatrixBase& a, const char* op) {
 // are B's with the eigenvalues times i (so top-k works on iD).
 static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a) {
     if (a.is_subview() || a.rows() != a.cols()) return nullptr;
-    const auto* c = cls::as<BitClosure<std::complex<double>>>(a);
-    if (!c || c->is_materialized()) {
+    const BitClosureMatrix* c = a.get_data_type() == DataType::COMPLEX_FLOAT64 ? cls::lazy_closure(a) : nullptr;
+    if (!c) {
         // A stored complex antisymmetric matrix (iD computed, or built from values) whose every
         // real part is exactly 0: its imaginary parts as a real antisymmetric matrix (read once).
         // Its storage placed as any result's (RAM, or a temporary file when large); read a row at a
@@ -668,8 +668,9 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         }
         return b;
     }
-    const std::complex<double> one = view_value(c->one(), a.get_scalar(), a.is_conjugated());
-    const std::complex<double> zero = view_value(c->zero(), a.get_scalar(), a.is_conjugated());
+    const BitView::Cells cells = c->cells();  // complex128 cells: the stored values
+    const std::complex<double> one = view_value(cells.one, a.get_scalar(), a.is_conjugated());
+    const std::complex<double> zero = view_value(cells.zero, a.get_scalar(), a.is_conjugated());
     if (one.real() != 0.0 || zero != std::complex<double>(0.0, 0.0) || !std::isfinite(one.imag())) return nullptr;
     // A transposed antisymmetric closure is its negative (C - C^T)^T = -(C - C^T).
     const double unit = (a.is_transposed() && c->sign() < 0) ? -one.imag() : one.imag();
@@ -1326,7 +1327,7 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
 std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBase& c, double a) {
     // The kernel reads the stored bits by rows, so a transposed C is passed as its base and the
     // result transposed (K of C.T is K of C, transposed); a = 0 makes aI + C singular.
-    const auto* C = pycauset::cls::as<pycauset::TriangularMatrix<bool>>(c);
+    const auto* C = pycauset::cls::bit_triangle(c);
     if (C == nullptr) {
         // The class is named when the dtype is right: "expects ... dtype bool, got bool" for a
         // dense bool matrix or a window of C.

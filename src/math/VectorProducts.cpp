@@ -95,8 +95,8 @@ static double dot_real(const VectorBase& a, const VectorBase& b) {
     // unless y_i is inf or NaN (then NaN, as NumPy computes them). Same value as the full loop
     // below (it accumulates from +0.0, so a -0.0 product gives +0.0 there too); O(n) reads of y
     // instead of per-element virtual reads of both.
-    const auto* ua = cls::as<UnitVector>(a);
-    const auto* ub = cls::as<UnitVector>(b);
+    const auto* ua = cls::unit(a);
+    const auto* ub = cls::unit(b);
     if (ua && ub) {  // two unit vectors: one product or none (exact)
         const std::complex<double> x = ua->active_value(), y = ub->active_value();
         if (std::isfinite(x.real()) && std::isfinite(y.real())) {

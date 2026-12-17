@@ -109,25 +109,29 @@ public:
         throw std::runtime_error("Complex scalar multiplication not implemented for this matrix type");
     }
 
-    // The three clone helpers below return O(1) views sharing this object's storage, with its
+    // The clone helpers below return O(1) views sharing this object's storage, with its
     // whole view state (window, offsets, transposition, conjugation, factor) kept: one
     // implementation for every class, so a hand-built copy cannot drop a flag.
     //
+    // view_clone: clone() as a MatrixBase (every class clones to its own class).
+    std::unique_ptr<MatrixBase> view_clone() const {
+        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+    }
     // scaled_clone: clone() keeps every view flag, then the factor is scaled. value =
     // conj?(raw * s), so scaling the value by f scales s by conj(f) under a pending conjugation.
     std::unique_ptr<MatrixBase> scaled_clone(double f) const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_scalar(compose_factors(get_scalar(), f));
         return out;
     }
     std::unique_ptr<MatrixBase> scaled_clone(std::complex<double> f) const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_scalar(compose_factors(get_scalar(), is_conjugated() ? std::conj(f) : f));
         return out;
     }
     // transposed_clone: the same view with the transposition flipped.
     std::unique_ptr<MatrixBase> transposed_clone() const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_transposed(!is_transposed());
         return out;
     }

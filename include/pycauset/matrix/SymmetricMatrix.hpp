@@ -224,7 +224,7 @@ public:
     // conjugation is applied as a toggled flag with the factor conjugated, so that
     // conj'(raw * s') equals the transposed value under the view rule.
     std::unique_ptr<MatrixBase> transpose() const override {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(this->clone().release()));
+        auto out = this->view_clone();
         std::complex<double> s = out->get_scalar();
         if (kind_ == Structure::HERMITIAN || kind_ == Structure::SKEW_HERMITIAN) {
             out->set_conjugated(!out->is_conjugated());

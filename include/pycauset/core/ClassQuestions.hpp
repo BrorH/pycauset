@@ -12,8 +12,8 @@
 //                                      the caller made the object, or dispatched on its tag)
 //
 // and the questions that kernels kept asking with ladders of casts are named here, once:
-// `bit_view`, `closure`, `lazy_closure`, `causal`, `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`,
-// `with_view`. Only questions are counted by
+// `bit_view`, `closure`, `lazy_closure`, `causal`, `bit_triangle`, `dense_bits`, `unit`, `view_bits`,
+// `plain_bits`, `stored_diagonal`, `data<T>`, `with_view`. Only questions are counted by
 // tools/check_dispatch.py (class_questions); an assertion is not a branch.
 //
 // The tags are checked against RTTI: in a debug build on every call, and by
@@ -103,6 +103,36 @@ template <>
 struct Tag<SymmetricMatrixBase> {
     static bool of(const MatrixBase& m) { return mirrored(m.get_structure()); }
 };
+// The per-structure bases the bindings expose as Python classes (one class per structure). Every
+// mirrored class derives from AntiSymmetricMatrixBase; only SymmetricMatrix<T> from the two below it.
+template <>
+struct Tag<AntiSymmetricMatrixBase> {
+    static bool of(const MatrixBase& m) { return mirrored(m.get_structure()); }
+};
+template <>
+struct Tag<HermitianMatrixBase> {
+    static bool of(const MatrixBase& m) { return mirrored(m.get_structure()) && m.as_bit_view() == nullptr; }
+};
+template <>
+struct Tag<SkewHermitianMatrixBase> {
+    static bool of(const MatrixBase& m) { return mirrored(m.get_structure()) && m.as_bit_view() == nullptr; }
+};
+template <>
+struct Tag<DenseMatrixBase> {
+    static bool of(const MatrixBase& m) { return m.get_structure() == Structure::DENSE; }
+};
+template <>
+struct Tag<DiagonalMatrixBase> {
+    static bool of(const MatrixBase& m) { return m.get_structure() == Structure::DIAGONAL; }
+};
+template <>
+struct Tag<IdentityMatrixBase> {
+    static bool of(const MatrixBase& m) { return m.get_structure() == Structure::IDENTITY; }
+};
+template <>
+struct Tag<DenseVectorBase> {
+    static bool of(const VectorBase& v) { return v.get_structure() == Structure::VECTOR; }
+};
 template <typename T>
 struct Tag<DenseVector<T>> {
     static bool of(const VectorBase& v) { return v.get_structure() == Structure::VECTOR && dtype_is<T>(v); }
@@ -165,10 +195,19 @@ inline bool stored_diagonal(const MatrixBase& m) {
     return t != nullptr && t->has_diagonal();
 }
 
+// Bit storage as a packed upper triangle (a causal matrix, any view or diagonal), or nullptr.
+inline const TriangularMatrix<bool>* bit_triangle(const MatrixBase& m) { return as<TriangularMatrix<bool>>(m); }
+
+// Bit storage as dense rows of words (fixed stride), or nullptr.
+inline const DenseMatrix<bool>* dense_bits(const MatrixBase& m) { return as<DenseMatrix<bool>>(m); }
+
+// A standard basis vector e_k, or nullptr.
+inline const UnitVector* unit(const VectorBase& v) { return as<UnitVector>(v); }
+
 // A causal matrix as the order layer reads it: a strictly upper bool triangle (no diagonal) with
 // no view (not transposed, no window, the factor 1); nullptr for anything else.
 inline const TriangularMatrix<bool>* causal(const MatrixBase& m) {
-    const auto* t = as<TriangularMatrix<bool>>(m);
+    const auto* t = bit_triangle(m);
     return t != nullptr && !t->has_diagonal() && !m.is_transposed() && !m.is_subview() &&
                    m.get_scalar() == std::complex<double>(1.0, 0.0)
                ? t

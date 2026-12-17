@@ -32,7 +32,7 @@ static std::unique_ptr<MatrixBase> identity_pair(const MatrixBase& a, const Matr
                                   (op != promotion::BinaryOp::Add && op != promotion::BinaryOp::Subtract &&
                                    int_factors_compose_inexact(value(a), value(b)))))
         return nullptr;
-    auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(a.clone().release()));
+    auto out = a.view_clone();
     out->set_conjugated(false);
     out->set_scalar(f);
     return out;
