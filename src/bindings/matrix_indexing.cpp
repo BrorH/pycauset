@@ -973,7 +973,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
         const auto& km = key.cast<const MatrixBase&>();
         if (km.get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
         if (km.rows() != rows || km.cols() != cols) throw shape_error(km.rows(), km.cols());
-        const auto* d = cls::as<DenseMatrix<bool>>(km);
+        const auto* d = cls::dense_bits(km);
         if (!d || !pycauset::is_plain(km) || (target && km.shared_mapper() == target->shared_mapper())) {
             std::shared_ptr<const MatrixBase> w(pycauset::write_out(km).release());
             d = &cls::expect<DenseMatrix<bool>>(*w);  // a bit matrix written out is plain dense bits

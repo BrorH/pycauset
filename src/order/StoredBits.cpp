@@ -15,11 +15,11 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
     BitRows& b = s.all_;
     b.rows = m.base_rows();
     b.cols = m.base_cols();
-    if (auto* t = cls::as<TriangularMatrix<bool>>(m)) {
+    if (auto* t = cls::bit_triangle(m)) {
         static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
         b.offsets = t->base_rows() ? t->row_offsets_data() : &kNoRows;
         b.diag = t->has_diagonal();
-    } else if (auto* d = cls::as<DenseMatrix<bool>>(m)) {
+    } else if (auto* d = cls::dense_bits(m)) {
         b.stride = d->stride_bytes();
     } else {
         return std::nullopt;

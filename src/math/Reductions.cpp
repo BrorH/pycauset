@@ -1167,21 +1167,13 @@ bool view_leaves_range(const MatrixBase& m) {
     // The range of the view's own dtype: a float32 / float16 view's values are rounded to it on
     // every read, as NumPy's every step is ((2 * M) / 4 of 3e38 in float32 would fold to 1.5e38
     // where the steps give inf).
-    double top = std::numeric_limits<double>::max(), low = std::numeric_limits<double>::min();
-    switch (m.get_data_type()) {
-        case DataType::FLOAT32:
-        case DataType::COMPLEX_FLOAT32:
-            top = std::numeric_limits<float>::max();
-            low = std::numeric_limits<float>::min();
-            break;
-        case DataType::FLOAT16:
-        case DataType::COMPLEX_FLOAT16:
-            top = 65504.0;
-            low = 6.103515625e-05;  // 2^-14, float16's least normal value
-            break;
-        default:
-            break;
-    }
+    const int bits = rules::float_part_bits(m.get_data_type());
+    const double top = bits == 16   ? 65504.0
+                       : bits == 32 ? std::numeric_limits<float>::max()
+                                    : std::numeric_limits<double>::max();
+    const double low = bits == 16   ? 6.103515625e-05  // 2^-14, float16's least normal value
+                       : bits == 32 ? std::numeric_limits<float>::min()
+                                    : std::numeric_limits<double>::min();
     return s->hi * k > top / 2 || s->lo * least < low;
 }
 

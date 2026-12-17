@@ -139,15 +139,14 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
         using T = typename decltype(tag)::type;
         if constexpr (!rules::Rules<T>::is_bool) {
             using V = typename DenseVectorOf<T>::type;
-            const auto* src = cls::as<V>(rp);
-            if (!src) return;
+            const T* p = cls::data<T>(rp);
+            if (!p) return;
             std::unique_ptr<V> o;
             {
                 UninitializedStorage u;  // every element is written below
                 o = std::make_unique<V>(n, std::string());
             }
             auto* d = o->data();
-            const auto* p = src->data();
             const auto f = p[fill];
             ParallelForRange(0, n, [&](size_t b, size_t e) { std::fill(d + b, d + e, f); });
             for (const auto& [pi, fi] : sets) d[fi] = p[pi];

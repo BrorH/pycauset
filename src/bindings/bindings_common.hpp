@@ -58,14 +58,11 @@ void bind_order(py::module_& m);
 
 namespace pycauset_bindings {
 
+// The Python class of an object is its structure's base class (the tag names it: ClassQuestions.hpp).
 template <typename Base, typename Obj>
 inline const void* as_structure(const Obj* src, const std::type_info*& type) {
-    if (const auto* b = dynamic_cast<const Base*>(src)) {
-        type = &typeid(Base);
-        return static_cast<const void*>(b);
-    }
-    type = &typeid(*src);  // not expected: fall back to the dynamic type
-    return dynamic_cast<const void*>(src);
+    type = &typeid(Base);
+    return static_cast<const void*>(&pycauset::cls::expect<Base>(*src));
 }
 
 inline const void* structure_class_of(const pycauset::MatrixBase* src, const std::type_info*& type) {
@@ -83,9 +80,7 @@ inline const void* structure_class_of(const pycauset::MatrixBase* src, const std
         case S::ANTISYMMETRIC: return as_structure<pycauset::AntiSymmetricMatrixBase>(src, type);
         case S::HERMITIAN: return as_structure<pycauset::HermitianMatrixBase>(src, type);
         case S::SKEW_HERMITIAN: return as_structure<pycauset::SkewHermitianMatrixBase>(src, type);
-        default:
-            type = &typeid(*src);
-            return dynamic_cast<const void*>(src);
+        default: throw std::logic_error("a matrix of a vector structure");
     }
 }
 

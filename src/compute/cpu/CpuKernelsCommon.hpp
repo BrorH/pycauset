@@ -261,21 +261,21 @@ namespace pycauset::cpu_detail {
         if constexpr (!strided_supported_v<T, U>) {
             return false;
         } else {
-            const auto* d = cls::as<DenseMatrix<U>>(m);
-            if (d == nullptr) return false;
+            const auto* data = cls::data<U>(m);
+            if (data == nullptr) return false;
             if constexpr (rules::Rules<U>::is_int) {
                 // Integer operands carry only exact integer factors (integer views).
                 if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
                 r.kf = static_cast<int64_t>(m.get_scalar().real());
             }
             if (m.get_scalar().imag() != 0.0) return false;
-            const int64_t bc = static_cast<int64_t>(d->base_cols());
-            const bool tr = d->is_transposed();
+            const int64_t bc = static_cast<int64_t>(m.base_cols());
+            const bool tr = m.is_transposed();
             int64_t si = tr ? 1 : bc, sj = tr ? bc : 1;
-            if (d->rows() == 1 && rows != 1) si = 0;  // broadcasting
-            if (d->cols() == 1 && cols != 1) sj = 0;
-            r.data = d->data();
-            r.base = static_cast<int64_t>(d->row_offset()) * bc + static_cast<int64_t>(d->col_offset());
+            if (m.rows() == 1 && rows != 1) si = 0;  // broadcasting
+            if (m.cols() == 1 && cols != 1) sj = 0;
+            r.data = data;
+            r.base = static_cast<int64_t>(m.row_offset()) * bc + static_cast<int64_t>(m.col_offset());
             r.si = si;
             r.sj = sj;
             r.scalar = m.get_scalar();
@@ -288,23 +288,12 @@ namespace pycauset::cpu_detail {
     template <typename T>
     bool make_strided_reader(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
         if (m.get_structure() != Structure::DENSE) return false;
-        switch (m.get_data_type()) {
-            case DataType::INT8: return try_strided<T, int8_t>(m, rows, cols, r);
-            case DataType::INT16: return try_strided<T, int16_t>(m, rows, cols, r);
-            case DataType::INT32: return try_strided<T, int32_t>(m, rows, cols, r);
-            case DataType::INT64: return try_strided<T, int64_t>(m, rows, cols, r);
-            case DataType::UINT8: return try_strided<T, uint8_t>(m, rows, cols, r);
-            case DataType::UINT16: return try_strided<T, uint16_t>(m, rows, cols, r);
-            case DataType::UINT32: return try_strided<T, uint32_t>(m, rows, cols, r);
-            case DataType::UINT64: return try_strided<T, uint64_t>(m, rows, cols, r);
-            case DataType::FLOAT32: return try_strided<T, float>(m, rows, cols, r);
-            case DataType::FLOAT64: return try_strided<T, double>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT32: return try_strided<T, std::complex<float>>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT64: return try_strided<T, std::complex<double>>(m, rows, cols, r);
-            case DataType::FLOAT16: return try_strided<T, pycauset::float16_t>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT16: return try_strided<T, pycauset::complex_half>(m, rows, cols, r);
-            default: return false;  // bits: the row readers
-        }
+        bool ok = false;  // bits: the row readers
+        visit_dtype(m.get_data_type(), [&](auto tag) {
+            using U = typename decltype(tag)::type;
+            if constexpr (!rules::Rules<U>::is_bool) ok = try_strided<T, U>(m, rows, cols, r);
+        });
+        return ok;
     }
 
     // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A

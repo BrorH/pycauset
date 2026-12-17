@@ -57,9 +57,7 @@ std::unique_ptr<PersistentObject> MatrixBase::clone() const {
                                            is_transposed_);
     out->set_conjugated(is_conjugated());
     out->set_view_origin(view_origin());
-    if (auto* m = dynamic_cast<MatrixBase*>(out.get())) {
-        m->set_view(logical_rows_, logical_cols_, row_offset_, col_offset_);
-    }
+    out->set_view(logical_rows_, logical_cols_, row_offset_, col_offset_);
     return out;
 }
 

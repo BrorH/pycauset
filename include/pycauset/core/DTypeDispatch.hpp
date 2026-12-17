@@ -399,7 +399,10 @@ bool tag_agrees(B& o) {
 
 inline bool class_tags_agree(const MatrixBase& m) {
     bool ok = detail::tag_agrees<BitClosureMatrix>(m) && detail::tag_agrees<TriangularMatrixBase>(m) &&
-              detail::tag_agrees<SymmetricMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
+              detail::tag_agrees<SymmetricMatrixBase>(m) && detail::tag_agrees<AntiSymmetricMatrixBase>(m) &&
+              detail::tag_agrees<HermitianMatrixBase>(m) && detail::tag_agrees<SkewHermitianMatrixBase>(m) &&
+              detail::tag_agrees<DenseMatrixBase>(m) && detail::tag_agrees<DiagonalMatrixBase>(m) &&
+              detail::tag_agrees<IdentityMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
                         DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
@@ -422,7 +425,7 @@ inline bool class_tags_agree(const MatrixBase& m) {
 }
 
 inline bool class_tags_agree(const VectorBase& v) {
-    bool ok = detail::tag_agrees<UnitVector>(v);
+    bool ok = detail::tag_agrees<UnitVector>(v) && detail::tag_agrees<DenseVectorBase>(v);
     for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
                         DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
                         DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
