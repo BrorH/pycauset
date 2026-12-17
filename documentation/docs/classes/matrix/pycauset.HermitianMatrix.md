@@ -28,8 +28,10 @@ element-wise product with a `DiagonalMatrix` is a `DiagonalMatrix`. Mixed dtypes
 operands give a `DenseMatrix` with the same values.
 
 `H.astype(dtype)` to a complex dtype, `.copy()` and `pc.materialize` keep the class, of a view
-too (`H.conj()`, `2 * H`, `-H`, `S.T` of a skew-Hermitian `S`); a view that is not Hermitian
-(`1j * H`) gives a `DenseMatrix` with the same values. `H.astype` to a real dtype (NumPy's values: the
+too (`H.conj()`, `2 * H`, `-H`, `S.T` of a skew-Hermitian `S`). An imaginary factor (`1j * H`,
+`H / 2j`) gives a [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]];
+any other non-real factor a `DenseMatrix` with the same values. `A + A.H` of one complex matrix,
+`A.dot(A.H)`, `H.dot(H)` and `pc.inv(H)` are `HermitianMatrix` too. `H.astype` to a real dtype (NumPy's values: the
 real part, or `x != 0` for `bool`) is a [[docs/classes/matrix/pycauset.SymmetricMatrix.md|SymmetricMatrix]].
 
 ## Methods
@@ -51,7 +53,7 @@ print(H)
 #   [1.-2.j 3.+0.j]]
 print(H[1, 0])                   # (1-2j)
 print(pc.eigvalsh(H))            # real: [0.20871215 4.79128785]
-print(type(H + H).__name__, type(1j * H).__name__)   # HermitianMatrix DenseMatrix
+print(type(H + H).__name__, type(1j * H).__name__)   # HermitianMatrix SkewHermitianMatrix
 ```
 
 ## See also

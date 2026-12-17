@@ -20,7 +20,9 @@ For two matrices of one dtype (views of a real, finite factor or a conjugation i
 is a `SkewHermitianMatrix`, the element-wise product `S1 * S2` a
 [[docs/classes/matrix/pycauset.HermitianMatrix.md|HermitianMatrix]] (`(-conj x)(-conj y) =
 conj(xy)`) and `H * S` with a Hermitian `H` a `SkewHermitianMatrix`; each is computed over the
-stored triangle. Other combinations give a `DenseMatrix` with the same values.
+stored triangle. `A - A.H` of one complex matrix, `1j * H` of a Hermitian `H` and `pc.inv(S)`
+are `SkewHermitianMatrix` too (`1j * S` is Hermitian). Other combinations give a `DenseMatrix`
+with the same values.
 
 ## Methods
 

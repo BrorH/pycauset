@@ -334,7 +334,7 @@ std::optional<ProductPlan> plan_lazy_product(const MatrixBase& a, const MatrixBa
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
     const Structure sa = a.get_structure(), sb = b.get_structure();
     if (lazy_float(da) && lazy_float(db) && lazy_float(r) && sa == Structure::DENSE && sb == Structure::DENSE)
-        return ProductPlan{Structure::DENSE, r};  // R5 with c = r
+        return ProductPlan{structure::resolve_product_structure(a, b, r).structure, r};  // R5 with c = r
     if (r == DataType::INT32 && mm_path_count_pair(a, b))
         return ProductPlan{Structure::TRIANGULAR, path_count_dtype(m)};  // R2, the path count
     return std::nullopt;
@@ -362,7 +362,8 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
             res = convert(*res, res->get_data_type(), Keep::Structure);
         if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
             res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
-            res->get_scalar() != std::complex<double>(1.0, 0.0) || cls::stored_diagonal(*res)) {
+            res->get_scalar() != std::complex<double>(1.0, 0.0) ||
+            (pl.structure == Structure::TRIANGULAR && cls::stored_diagonal(*res))) {  // (the path count's)
             throw std::logic_error("lazy matmul: the eager product is not the planned class (matmul rules changed?)");
         }
         return res->shared_mapper();
@@ -891,7 +892,17 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
 //                  is cast to r.
 // Structured rules skip structural zeros, so they differ from NumPy only where a skipped
 // 0 * inf or 0 * nan would have produced nan.
+static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b);
+//   The class: a dense product is stored as the class the product's algebra gives it
+//   (structure::resolve_product_structure: X @ X.T symmetric, X @ X.H Hermitian, S @ S symmetric).
 static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b) {
+    auto out = product_now(a, b);
+    if (out->get_structure() != Structure::DENSE) return out;
+    const auto rs = structure::resolve_product_structure(a, b, out->get_data_type());
+    return rs.structure == Structure::DENSE ? std::move(out) : pack_as(*out, rs.structure, false);
+}
+
+static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -1193,12 +1204,13 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     // R5 dense.
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
-    // out once.
+    // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).
     const bool same = &a == &b;
     std::unique_ptr<MatrixBase> ha = mm_dense_operand(a, c);
     std::unique_ptr<MatrixBase> hb = same ? nullptr : mm_dense_operand(b, c);
     const MatrixBase& A = ha ? *ha : a;
-    const MatrixBase& B = same ? A : (hb ? *hb : b);
+    std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
+    const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
     auto res = mm_dense_result(m, n, a.cols(), c);
     cpu::matmul(A, B, *res);
     if (c != r) return convert(*res, r, Keep::Structure);

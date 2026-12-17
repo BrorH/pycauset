@@ -17,8 +17,8 @@ DenseMatrix([[4., 1.],
 SymmetricMatrix([[4., 2.],
                  [2., 6.]], dtype=float64)
 >>> S.dot(S)
-DenseMatrix([[ 5.,  5.],
-             [ 5., 10.]], dtype=float64)
+SymmetricMatrix([[ 5.,  5.],
+                 [ 5., 10.]], dtype=float64)
 ```
 
 `A @ B` is the same product as `A.dot(B)`; this guide writes `A.dot(B)`.
@@ -138,8 +138,8 @@ operands; only the class differs. For two operands of the same class:
 | both operands | `A + B`, `A - B` | `A * B` (element-wise) | `A.dot(B)` |
 |---|---|---|---|
 | triangular | triangular | triangular | triangular |
-| symmetric | symmetric | symmetric | dense |
-| antisymmetric | antisymmetric | symmetric | dense |
+| symmetric | symmetric | symmetric | dense (`S.dot(S)` of one matrix: symmetric) |
+| antisymmetric | antisymmetric | symmetric | dense (`A.dot(A)` of one matrix: symmetric) |
 | diagonal | diagonal | diagonal | diagonal |
 
 With mixed classes the result keeps whatever structure is guaranteed:
@@ -149,8 +149,13 @@ With mixed classes the result keeps whatever structure is guaranteed:
 - a diagonal matrix added to a triangle or a symmetric matrix keeps that class;
 - a diagonal matrix times a triangle is a triangle;
 - in a product, the identity leaves the other matrix's class unchanged;
-- a scalar keeps the class (`2 * S` is symmetric), and `A + A.T` of one real matrix is
-  symmetric.
+- a scalar keeps the class (`2 * S` is symmetric; `1j * H` of a Hermitian `H` is
+  skew-Hermitian), and `A + A.T` of one real matrix is symmetric (`A + A.H` Hermitian,
+  `A - A.H` skew-Hermitian);
+- a matrix times its own transpose, `A.dot(A.T)` or `A.T.dot(A)`, is symmetric (`A.dot(A.H)`
+  Hermitian);
+- an inverse keeps a symmetric, antisymmetric, Hermitian, skew-Hermitian, triangular or
+  diagonal class, and a square factor of `pc.lu`, `pc.qr` or `pc.cholesky` is a triangle.
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])

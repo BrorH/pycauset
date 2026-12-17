@@ -16,7 +16,8 @@ namespace pycauset::pattern {
 struct Algebra {
     bool zero = false;        // f(0) = 0: a triangle or a diagonal keeps its class
     int parity = 0;           // 1 odd (f(-x) = -f(x)), 2 even (f(-x) = f(x)), 0 neither
-    bool conj = false;        // f(conj z) = conj f(z) and reals to reals: a Hermitian matrix stays one
+    int conj = 0;             // +1: f(conj z) = conj f(z) and reals to reals (a Hermitian matrix stays
+                              // one); -1: f(conj z) = -conj f(z) (z -> 1j * z: Hermitian <-> skew-Hermitian)
     bool branch_cut = false;  // complex f with a branch cut: on the cut the value depends on the
                               // sign of a zero part, which a mirrored element (-z) does not carry
                               // as the stored one does, so its parity is not used for complex operands
@@ -33,10 +34,13 @@ inline Structure class_under(Structure st, bool complex, Algebra f) {
         case Structure::ANTISYMMETRIC:
             if (f.parity == 2) return Structure::SYMMETRIC;
             return f.parity == 1 && f.zero ? Structure::ANTISYMMETRIC : Structure::DENSE;
-        case Structure::HERMITIAN: return f.conj ? Structure::HERMITIAN : Structure::DENSE;
-        case Structure::SKEW_HERMITIAN:
-            if (!f.conj) return Structure::DENSE;
-            return f.parity == 1 ? Structure::SKEW_HERMITIAN : f.parity == 2 ? Structure::HERMITIAN : Structure::DENSE;
+        // f(H)_ji = f(conj H_ij) = conj * conj f(H)_ij; a skew-Hermitian S_ji = -conj S_ij adds f's parity.
+        case Structure::HERMITIAN:
+            return f.conj > 0 ? Structure::HERMITIAN : f.conj < 0 ? Structure::SKEW_HERMITIAN : Structure::DENSE;
+        case Structure::SKEW_HERMITIAN: {
+            const int sign = f.conj * (f.parity == 1 ? -1 : f.parity == 2 ? 1 : 0);  // S_ji = sign * conj S_ij
+            return sign > 0 ? Structure::HERMITIAN : sign < 0 ? Structure::SKEW_HERMITIAN : Structure::DENSE;
+        }
         default: return Structure::DENSE;
     }
 }
@@ -56,7 +60,7 @@ inline bool keeps_class(const MatrixBase& a, Algebra f) {
     const bool complex = is_complex_dtype(a.get_data_type());
     const Structure r = class_under(st, complex, f);
     return r == st || (st == Structure::IDENTITY && r == Structure::DIAGONAL) ||
-           class_under(st, complex, Algebra{true, 1, true, false}) == Structure::DENSE;
+           class_under(st, complex, Algebra{true, 1, 1, false}) == Structure::DENSE;
 }
 
 // The class of f(a) as `result` dtype. A triangle here is an upper one (a lower triangle is mapped

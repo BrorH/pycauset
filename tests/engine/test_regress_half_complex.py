@@ -539,7 +539,8 @@ def test_a_hermitian_matrix_keeps_its_kind_under_a_finite_real_scalar():
     # H / 3 of a HermitianMatrix (and a skew-Hermitian one) was a DenseMatrix:
     # complex division is not a view, and the kernels kept the symmetric family's class for real
     # sources only. A finite real scalar keeps the kind (+ and - too for a Hermitian); a complex
-    # or infinite one does not. Values bit for bit the dense route's.
+    # or infinite one does not (an imaginary one makes it skew-Hermitian). Values bit for bit the
+    # dense route's.
     rng = np.random.default_rng(9)
     for dt in ("complex128", "complex64"):
         H = pc.HermitianMatrix(4, dtype=dt)
@@ -551,7 +552,7 @@ def test_a_hermitian_matrix_keeps_its_kind_under_a_finite_real_scalar():
                 K[i, j] = 1j * z.imag if i == j else z
         cases = [(H, lambda X: X / 3, pc.HermitianMatrix), (H, lambda X: X / np.float32(0.1), pc.HermitianMatrix),
                  (H, lambda X: X + 1, pc.HermitianMatrix), (H, lambda X: 1 - X, pc.HermitianMatrix),
-                 (K, lambda X: X / 3, pc.SkewHermitianMatrix), (H, lambda X: X / 1j, pc.DenseMatrix),
+                 (K, lambda X: X / 3, pc.SkewHermitianMatrix), (H, lambda X: X / 1j, pc.SkewHermitianMatrix),
                  (H, lambda X: X / np.inf, pc.DenseMatrix), (K, lambda X: X + 1, pc.DenseMatrix)]
         for M, f, cls in cases:
             r = f(M)
