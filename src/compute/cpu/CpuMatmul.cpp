@@ -385,7 +385,7 @@ namespace {
             return;
         }
 
-        if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+        if constexpr (rules::is_blas_v<T> && rules::Rules<T>::is_complex) {
             // A conjugated operand is BLAS's conj op (ConjNoTrans / ConjTrans) and contributes
             // conj(its factor): conj(raw s) = conj(raw) conj(s). No operand is written out.
             const bool ca = a_dense->is_conjugated(), cb = b_dense->is_conjugated();
@@ -737,7 +737,7 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
             const T* a0 = ad + i0 * n + i0;
             const T* b0 = bd + i0 * n + i0;
             core::long_run_check_interrupt();  // Ctrl-C between the row blocks
-            if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
+            if constexpr (rules::Rules<T>::is_real) {  // (T: a BLAS type)
                 gemm_watched<T>(CblasNoTrans, CblasNoTrans, M, N, N, a0, ld, b0, ld, cd, N);
             } else {
                 // A conjugated operand is BLAS's conj op (its factor conjugated in triangular_kernel).
@@ -834,7 +834,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
         if (fits(static_cast<uint64_t>((std::numeric_limits<int32_t>::max)()))) run.template operator()<int32_t, false>();
         else if (fits(kMax)) run.template operator()<int64_t, false>();
         else run.template operator()<int128, true>();
-    } else if constexpr (std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>) {
+    } else if constexpr (rules::is_blas_v<T> && rules::Rules<T>::is_complex) {
         // conj(raw s) = conj(raw) conj(s): a conjugated operand contributes conj(its factor).
         triangular_gemm<T>(*A, *B, *C);
         auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };

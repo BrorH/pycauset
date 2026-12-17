@@ -92,7 +92,7 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     auto* M = &cls::expect<DenseMatrix<T>>(m);  // (dense_gemv checked the classes and dtypes)
     auto* X = &cls::expect<DenseVector<T>>(v);
     auto* Y = &cls::expect<DenseVector<T>>(out);
-    constexpr bool kComplex = is_std_complex_v<T>;
+    constexpr bool kComplex = rules::Rules<T>::is_complex;
     const bool conj = kComplex && m.is_conjugated();
     if (m.is_subview() || (kComplex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
         throw std::logic_error("dense_gemv: contract violated (window, conjugated vector or sizes)");
@@ -191,7 +191,7 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
     const W* x = xs.get();
     W* y = out->data();
     const bool real_d = !is_complex_dtype(m.get_data_type()) && m.get_scalar().imag() == 0.0;
-    if (real_d || !is_std_complex_v<W>) {
+    if (real_d || !rules::Rules<W>::is_complex) {
         const core::PoolScratch<double> ds(n);
         read_diagonal(m, ds.get());
         const double* d = ds.get();
@@ -200,11 +200,11 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
         const core::PoolScratch<std::complex<double>> ds(n);
         read_diagonal(m, ds.get());
         const std::complex<double>* d = ds.get();
-        if constexpr (is_std_complex_v<W>)
+        if constexpr (rules::Rules<W>::is_complex)
             for (uint64_t i = 0; i < n; ++i) y[i] = d[i] * x[i];
     }
     out->set_scalar(1.0);
-    debug_trace::set_last(is_std_complex_v<W> ? "cpu.matvec.diagonal_c128" : "cpu.matvec.diagonal_f64");
+    debug_trace::set_last(rules::Rules<W>::is_complex ? "cpu.matvec.diagonal_c128" : "cpu.matvec.diagonal_f64");
     return true;
 }
 }  // namespace

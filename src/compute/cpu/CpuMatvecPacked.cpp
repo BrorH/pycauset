@@ -259,8 +259,8 @@ bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     // y = s * (A_raw x), or conj(s) * conj(A_raw conj(x)). Transposed mirrored classes are
     // often such views (A^T = -A, A^H = A), so they take this path too.
     const std::complex<double> sv = m.get_scalar();
-    const bool cj = m.is_conjugated() && is_std_complex_v<W>;
-    if (!out || m.is_subview() || (!is_std_complex_v<W> && sv.imag() != 0.0)) return false;
+    const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
+    if (!out || m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0)) return false;
     const Structure st = m.get_structure();
     // Square packed classes only (x is read n long below; dense operands come here for the
     // blocked reader: a 4 x 6 one overran it).
@@ -270,9 +270,9 @@ bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t n = rows;
     // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
     // from operands float32 holds exactly: promotion widens anything else to 64 bits).
-    using Wide = std::conditional_t<is_std_complex_v<W>, std::complex<double>, double>;
+    using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
     auto finish = [&](W raw) -> W {  // the view applied to (A_raw x)_i
-        if constexpr (is_std_complex_v<W>) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
+        if constexpr (rules::Rules<W>::is_complex) return cj ? std::conj(W(sv)) * std::conj(raw) : W(sv) * raw;
         else return static_cast<W>(sv.real() * raw);
     };
     if (st == Structure::DIAGONAL) {
@@ -314,7 +314,7 @@ bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
         scatter = true;
     } else if (st == Structure::ANTISYMMETRIC) {
         scatter = true; sign = -1;
-    } else if constexpr (is_std_complex_v<W>) {
+    } else if constexpr (rules::Rules<W>::is_complex) {
         if (transposed) return false;  // A^T is conj(A): the typed path
         if (st == Structure::HERMITIAN) { scatter = true; conj_scatter = true; }
         else if (st == Structure::SKEW_HERMITIAN) { scatter = true; conj_scatter = true; sign = -1; }
@@ -360,7 +360,7 @@ bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
         auto cmul = [](auto a, auto b) { return scalar::multiply(a, b); };  // NumPy's plain product
         auto mconj = [&](auto v) {
             using V = decltype(v);
-            if constexpr (is_std_complex_v<V>) return V(v.real(), cs * v.imag());
+            if constexpr (rules::Rules<V>::is_complex) return V(v.real(), cs * v.imag());
             else return v;
         };
         ParallelFor(0, qchunks, [&](size_t c) {
@@ -391,7 +391,7 @@ bool packed_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
                     xq[q4] = x[r];
                 }
                 W a[4] = {W(0), W(0), W(0), W(0)};
-                if constexpr (is_std_complex_v<W>) {
+                if constexpr (rules::Rules<W>::is_complex) {
                     static const auto f4 = pick_fused4_complex<R, G, S>();
                     const R xr4[4] = {xq[0].real(), xq[1].real(), xq[2].real(), xq[3].real()};
                     const R xi4[4] = {xq[0].imag(), xq[1].imag(), xq[2].imag(), xq[3].imag()};

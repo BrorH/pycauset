@@ -2,7 +2,7 @@
 
 An account of every compile-time type branch that `tools/check_dispatch.py` counts: where it is,
 what it tests and what its arms do. Line numbers are those of the tree this page was last
-updated with (2026-12-17, count 26). When a branch is added, removed or moved, update its row
+updated with (2026-12-17, count 16). When a branch is added, removed or moved, update its row
 and the summary in the same commit.
 
 ## What is counted and why these stay
@@ -11,13 +11,15 @@ and the summary in the same commit.
 (`is_same_v`, `is_integral_v`, `is_floating_point_v`, `is_signed_v`, `is_unsigned_v`,
 `is_arithmetic_v`, `is_complex`, `is_std_complex_v`, `float16_t`, `complex_half`) in `src/` and
 `include/`, outside the six home files (`DtypeRules.hpp`, `ScalarUtils.hpp`, `Values.hpp`,
-`ViewValue.hpp`, `DTypeDispatch.hpp`, `ClassQuestions.hpp`). The count is 26 (`type_branches` in
+`ViewValue.hpp`, `DTypeDispatch.hpp`, `ClassQuestions.hpp`). The count is 16 (`type_branches` in
 `tools/dispatch_baseline.json`).
 
 The design (`include/pycauset/math/DtypeRules.hpp`, `design/OPERATOR_LAYER.md` section 3.6) is
 that a kernel asks `rules::Rules<T>` for anything that differs by dtype. The branches below are
 the exceptions. Most of them stay by decision: they pick a different fast kernel, BLAS or LAPACK
-routine, SIMD lane type or exact accumulator, and each was measured. A test of a matrix class is
+routine, SIMD lane type or exact accumulator, and each was measured. A complex kernel choice
+(LAPACK's calling convention, BLAS conj ops, split real / imaginary lanes) asks the rulebook's
+`Rules<T>::is_complex` and is not counted. A test of a matrix class is
 not a dtype question: it asks `cls::kind_v<Src>` (core/ClassQuestions.hpp), the static type's
 class kind (the bit storage classes are kinds of their own), and is not counted.
 
@@ -29,10 +31,10 @@ instead (one function per type, chosen by the argument: `derive_scalar` per cach
 
 Three facts about the checker that matter when reading the tables:
 
-- Its pattern `is_complex` also matches `rules::Rules<T>::is_complex` and
-  `is_complex_storage_v`. A complex test that asks the rulebook is not counted only when it is
-  spelled `rules::Rules<T>::kind == rules::Kind::Complex`, or `!rules::Rules<T>::is_real` where
-  the types are floats only, or replaced by a rulebook function (`conj`, `isfinite`).
+- It does not count the rulebook's own member `rules::Rules<T>::is_complex` (the pattern skips
+  `::is_complex`): a complex test asks it, or `rules::is_blas_v<T> && Rules<T>::is_complex` where
+  complex32 must be excluded. It still counts `is_complex_v`, `is_complex_storage_v` and the
+  other traits.
 - It sees only trait names inside the condition. A branch on a named constant is not counted
   (`kComplex` in `BitClosureMatrix.hpp` lines 184, 213, 236, 279; `kDirect` in
   `MapFamily.hpp`; `kC` in `CpuMatvecHalf.cpp`), nor is a `std::conditional_t` on a trait.
@@ -43,27 +45,11 @@ Three facts about the checker that matter when reading the tables:
 
 | Category | Count | Reason |
 | --- | --- | --- |
-| Kernel choice: complex | 10 | Complex types run a different routine or formula (LAPACK calling convention, BLAS conj ops, split real / imaginary SIMD, NumPy's complex formulas). |
 | Kernel choice: precision / SIMD lanes | 7 | float32 and float64 take different lane types, BLAS routines, rounding steps or accumulator types. |
 | Half-precision storage | 2 | float16 / complex_float16 are stored only: converted in bulk (F16C) and rounded once. |
 | Integer width / exactness | 5 | int64 / uint64 need 128-bit checked arithmetic; int32 accumulates in place; the 128-bit type's own conversions. |
 | Other | 2 | Same-type copy shortcuts. |
-| Total | 26 | |
-
-## Kernel choice: complex (10)
-
-| Location | Condition | What the arms do |
-| --- | --- | --- |
-| `src/compute/cpu/CpuLinalg.cpp:209` | `is_complex_v<T>` | LAPACK `?geev`: the complex routine returns complex eigenvalues directly; the real one returns `wr` / `wi` and packs conjugate eigenvector pairs in adjacent real columns, which are unpacked. |
-| `src/compute/cpu/CpuMatmul.cpp:388` | `T` is complex64 or complex128 | Dense complex product: a conjugated operand becomes BLAS's `ConjNoTrans` / `ConjTrans` op in `?gemm` and contributes conj(its factor); no operand is written out. |
-| `src/compute/cpu/CpuMatmul.cpp:740` | `T` is float32 or float64 | `triangular_gemm`: real blocks call `?gemm` plainly; complex blocks pass the operands' conjugation as BLAS conj ops. |
-| `src/compute/cpu/CpuMatmul.cpp:837` | `T` is complex64 or complex128 | Complex triangles always take `triangular_gemm` (the row kernel without SIMD ran at 0.6x NumPy) and conjugate factors; real triangles fall back to the row-axpy kernel below n = 128 or above 2 GiB of scratch. |
-| `src/compute/cpu/CpuSolverMatvec.cpp:203` | `is_std_complex_v<W>` | Diagonal matvec: a complex diagonal times a complex x is compiled only for the complex128 result; a real diagonal scales x's parts (the complex product added 0 * inf). |
-| `src/compute/cpu/CpuMatvecPacked.cpp:275` | `is_std_complex_v<W>` | The view applied to (A_raw x): complex results multiply by the factor or its conjugate; real results by the factor's real part. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:317` | `is_std_complex_v<W>` | Packed matvec: only complex element types have Hermitian and skew-Hermitian classes (scatter with conjugation); real types return false for them. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:363` | `is_std_complex_v<V>` | The mirror of a scattered value: a complex value's imaginary part times `cs` (-1 for a Hermitian mirror); a real value unchanged. |
-| `src/compute/cpu/CpuMatvecPacked.cpp:394` | `is_std_complex_v<W>` | Four-row fused gather / scatter: complex takes `fused4_complex` on split real and imaginary parts; real takes `fused4_real`. |
-| `src/math/ElementwiseMath.cpp:198` | `Rules<C>::is_complex` | The math functor calls `complex_fn<F>` (branch cuts, NumPy's complex definitions) for complex, `real_fn<F>` for real floats, `int_fn<F>` for integers (a rulebook question, counted for the spelling `is_complex`). |
+| Total | 16 | |
 
 ## Kernel choice: precision / SIMD lanes (7)
 
