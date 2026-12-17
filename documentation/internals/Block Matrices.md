@@ -18,7 +18,7 @@ The core goals are:
 
 Python implementation:
 
-- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration (`block_matmul`; elementwise `+ - * /` go through the operators).
+- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration: `block_matmul` for `@`, and `_tilewise` for every element-wise operation (operators, comparisons, scalars, negation, transposes), which takes the engine callable and applies it to each tile.
 - `python/pycauset/_internal/submatrix_view.py`: `SubmatrixView` (no-copy rectangular view).
 - `python/pycauset/_internal/thunks.py`: `ThunkBlock` (lazy, cached per-block evaluation).
 - `python/pycauset/_internal/block_persistence.py`: `matrix_type=BLOCK` save/load support via a sidecar directory.
@@ -109,7 +109,7 @@ matrix).
 ### Partition refinement
 
 - `block_matmul` refines the shared dimension using `sorted(set(A.col_partitions) | set(B.row_partitions))`.
-- Elementwise ops refine both axes using the union of row/col partitions.
+- Element-wise ops (`_tilewise`) refine both axes of every grid operand using the union of their row/col partitions; an operation of one grid (a scalar, negation, a transpose) is not refined, so its empty blocks stay. Each tile is an engine operand in its own grid's dtype, so the result equals the operation on the assembled matrices.
 
 The refinement step creates `SubmatrixView` tiles when necessary. The union of boundaries
 drops empty blocks; on an axis a refinement leaves as it is (the outer axes of a product),
