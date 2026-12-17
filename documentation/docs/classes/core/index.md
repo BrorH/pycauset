@@ -9,8 +9,6 @@ User-facing base types:
 
 Errors and warnings:
 
-- [[docs/classes/core/pycauset.StaleThunkError.md|pycauset.StaleThunkError]]: a lazy block
-  result read after an input was written
 - [[docs/classes/core/pycauset.PyCausetWarning.md|pycauset.PyCausetWarning]]: the warnings
   PyCauset issues, and how to filter them
 

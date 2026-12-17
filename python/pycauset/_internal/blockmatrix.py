@@ -159,19 +159,21 @@ def _block_kind(obj: Any) -> str:
     return "leaf"
 
 
-def _extend_staleness_sources(out: list[Any], blk: Any) -> None:
-    """Add a leaf and everything its values come from, for staleness pinning: the source of a
-    cut tile, and every leaf of a nested grid (recursively). A write to any of them, before or
-    after the first evaluation, makes the thunk stale. A nested grid's leaves are pinned too:
-    `[[[[a]]]] @ [[b]]` raises for a value written after creation, as the flat grid does. Only
-    the leaves a tile uses are expanded, not whole operand grids."""
-    out.append(blk)
-    if isinstance(blk, SubmatrixView):
-        _extend_staleness_sources(out, blk.source)
-    elif isinstance(blk, BlockMatrix):
-        for row in blk._blocks:
-            for leaf in row:
-                _extend_staleness_sources(out, leaf)
+def _snapshot(x: Any) -> Any:
+    """`x` as it is now, for an operation's lazy result: value semantics, as the engine's lazy
+    results (LAZY.md §2). An engine leaf becomes a read-only clone sharing its storage (O(1);
+    a later write to the leaf copies the written pages first, copy-on-write), a cut tile a tile
+    of its source's snapshot, a nested grid a grid of snapshots. A ThunkBlock is already a
+    result fixed at its creation. A duck-typed leaf has no engine storage to share: it is read
+    when the block evaluates."""
+    pc = _get_pycauset()
+    if isinstance(x, pc.MatrixBase):
+        return x._read_only_view()
+    if isinstance(x, SubmatrixView):
+        return SubmatrixView(_snapshot(x.source), x.row_offset, x.col_offset, x.rows(), x.cols())
+    if isinstance(x, BlockMatrix):
+        return BlockMatrix([[_snapshot(b) for b in row] for row in x._blocks])
+    return x
 
 
 class BlockMatrix:
@@ -257,8 +259,6 @@ class BlockMatrix:
         self._col_partitions: list[int] = [0]
         for w in col_widths:
             self._col_partitions.append(self._col_partitions[-1] + int(w))
-
-        self._version: int = 0
 
     # --- minimal matrix protocol ---
 
@@ -412,10 +412,6 @@ class BlockMatrix:
     def col_partitions(self) -> list[int]:
         return list(self._col_partitions)
 
-    @property
-    def version(self) -> int:
-        return int(self._version)
-
     def _block_index(self, r: Any, c: Any) -> tuple[int, int]:
         """A block's (row, column) in the grid, negative from the end as for elements. Out of
         range is IndexError naming the grid (it was Python's "list index out of range")."""
@@ -448,8 +444,7 @@ class BlockMatrix:
                 f"set_block shape mismatch: expected {old_shape[0]}x{old_shape[1]}, got {shape[0]}x{shape[1]}"
             )
 
-        self._blocks[r][c] = block
-        self._version += 1
+        self._blocks[r][c] = block  # results made earlier keep the block they read
 
     # --- partition refinement ---
 
@@ -673,6 +668,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
         )
 
     rdtype = _promote("matmul", left.dtype, right.dtype)
+    left, right = _snapshot(left), _snapshot(right)
     inner = sorted(set(left.col_partitions) | set(right.row_partitions))
     left_r = left.refine_partitions(col_partitions=inner)
     right_r = right.refine_partitions(row_partitions=inner)
@@ -688,14 +684,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
             out_rows = r1 - r0
             out_cols = c1 - c0
 
-            pairs: list[tuple[Any, Any]] = []
-            staleness_sources: list[Any] = [left, right]
-            for k in range(left_r.block_cols):
-                a = left_r.get_block(i, k)
-                b = right_r.get_block(k, j)
-                pairs.append((a, b))
-                _extend_staleness_sources(staleness_sources, a)
-                _extend_staleness_sources(staleness_sources, b)
+            pairs = [(left_r.get_block(i, k), right_r.get_block(k, j)) for k in range(left_r.block_cols)]
 
             def _compute(pairs: list[tuple[Any, Any]] = pairs) -> Any:
                 acc: Any | None = None
@@ -723,7 +712,6 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
                     rows=out_rows,
                     cols=out_cols,
                     compute=_compute,
-                    sources_for_staleness=staleness_sources,
                     label="thunk",
                     dtype=rdtype,
                 )
@@ -742,6 +730,7 @@ def _tilewise(fn: Any, operands: tuple[Any, ...], dtype: str | None, *, transpos
     `fn` of the tiles (i, j), each an engine operand in its own grid's dtype, so the result is the
     operation on the assembled matrices. `transpose` lays the output grid out transposed (one
     grid; `fn` transposes each leaf). `dtype` is the result's, resolved by the caller."""
+    operands = tuple(_snapshot(o) if isinstance(o, BlockMatrix) else o for o in operands)
     grids = [o for o in operands if isinstance(o, BlockMatrix)]
     if len({g.shape for g in grids}) > 1:
         a, b = grids[0], next(g for g in grids if g.shape != grids[0].shape)
@@ -764,9 +753,6 @@ def _tilewise(fn: Any, operands: tuple[Any, ...], dtype: str | None, *, transpos
         if n % width == 0:
             out_blocks.append([])
         tiles = [g.get_block(i, j) for g in tiled]
-        sources: list[Any] = list(grids)
-        for t in tiles:
-            _extend_staleness_sources(sources, t)
 
         def _compute(tiles: list[Any] = tiles) -> Any:
             for t in tiles:
@@ -777,7 +763,7 @@ def _tilewise(fn: Any, operands: tuple[Any, ...], dtype: str | None, *, transpos
 
         r, c = _safe_rows_cols(tiles[0])
         out_blocks[-1].append(ThunkBlock(rows=c if transpose else r, cols=r if transpose else c, compute=_compute,
-                                         sources_for_staleness=sources, label="thunk", dtype=dtype))
+                                         label="thunk", dtype=dtype))
     return BlockMatrix(out_blocks)
 
 

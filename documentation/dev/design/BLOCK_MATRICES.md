@@ -2,7 +2,7 @@
 
 R2.md §0 J (maintainer, 2026-12-16): a revamp of `BlockMatrix`, its scope and design after
 group A. The maintainer asked to start it on 2026-12-17. This page is the scope and the design;
-nothing in it is built yet, and nothing here touches the engine files group A is migrating.
+steps 1 and 2 (§5) are built, and nothing here touches the engine files group A is migrating.
 
 ## 1. Where we are (r2 at 9de28fd)
 
@@ -105,10 +105,11 @@ them is a later item, if a workload asks.
 
 ## 5. Steps (each one PR, deleting what it replaces, net lines reported)
 
-1. **Value semantics** (§3.1). Engine-free. Tests: the stale-thunk tests become value-semantics
-   tests (write after creation: the result keeps the old values; save works).
-2. **Tile-wise lowering** (§3.2, the existing operations only, no new ones). Engine-free;
-   expected net negative.
+1. **Value semantics** (§3.1). Done (maintainer, 2026-12-17: decision 1 below, yes). The
+   snapshot is the engine's read-only clone (`_read_only_view`, O(1)); the stale-thunk tests
+   are value-semantics tests.
+2. **Tile-wise lowering** (§3.2, the existing operations only, no new ones). Done:
+   `_tilewise`.
 3. **Dtype from the engine's rule** (§3.3). Needs one binding; waits for group A's dtype layer
    to settle the entry it reads from (handoff 13).
 4. **Ufuncs, `**`, `abs`, bitwise on grids** (§3.2 extended): new answers, so after group A.
@@ -123,10 +124,7 @@ and touch no engine file, so they can run beside group A.
 
 ## 6. Decisions for the maintainer
 
-1. **Value semantics instead of `StaleThunkError`** (§3.1)? Recommended: yes. It is the
-   engine's rule everywhere else, it removes an error users must handle, and save of a block
-   result never fails. The alternative keeps the raise (no memory for snapshots, but a second
-   rule).
+1. **Value semantics instead of `StaleThunkError`** (§3.1)? Decided 2026-12-17: yes.
 2. **Scope**: §3.2-3.6 (every element-wise operation, reductions, the operator form, the basics;
    whole-matrix linear algebra still refused)? Recommended: yes. Narrower: 3.2 and 3.5 only.
 3. **Float reductions**: if combining per-leaf sums differs from NumPy on the assembled matrix

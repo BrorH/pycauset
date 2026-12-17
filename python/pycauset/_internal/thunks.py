@@ -1,34 +1,8 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
-
-
-class StaleThunkError(RuntimeError):
-    """A lazy block result whose inputs were written after the operation was created
-    (snapshot-at-creation): recompute the operation. Public as `pycauset.StaleThunkError`."""
-
-
-def _get_version(obj: Any) -> int | None:
-    """The source's version: the storage version of an engine matrix (process-unique, changed
-    by every write), or a Python object's own `version`. Native matrices have no `version`
-    attribute, so their storage version is what notices a write."""
-    from .. import _native
-
-    if isinstance(obj, (_native.MatrixBase, _native.VectorBase)):
-        return int(_native._storage_version(obj))
-    v = getattr(obj, "version", None)
-    if v is None:
-        return None
-    return int(v() if callable(v) else v)
-
-
-@dataclass(frozen=True)
-class _VersionPin:
-    obj: Any
-    version: int
 
 
 def _evaluated(block: Any) -> Any:
@@ -42,8 +16,8 @@ class ThunkBlock:
     - Its shape is known at construction; its dtype too, except that an integer result can
       evaluate wider (`dtype`).
     - It evaluates once (under a lock) and keeps the result.
-    - Staleness: the versions of its sources (engine storage versions, a grid's set_block count)
-      are pinned at construction; a changed one raises StaleThunkError.
+    - Value semantics: its compute reads snapshots of its operands taken at creation
+      (`blockmatrix._snapshot`), so a later write to an operand does not change it.
 
     Evaluation triggers:
     - element access (`get` / `__getitem__`)
@@ -59,7 +33,6 @@ class ThunkBlock:
         rows: int,
         cols: int,
         compute: Callable[[], Any],
-        sources_for_staleness: Iterable[Any] = (),
         label: str = "thunk",
         dtype: str | None = None,
     ):
@@ -68,18 +41,6 @@ class ThunkBlock:
         self._compute = compute
         self._label = str(label)
         self._dtype = dtype  # the dtype resolved from the operands' dtypes, before evaluation
-
-        pins: list[_VersionPin] = []
-        for src in sources_for_staleness:
-            if isinstance(src, ThunkBlock):
-                # A thunk operand: this result depends on its inputs too (a write to them made
-                # the outer cached result stale unnoticed).
-                pins.extend(src._pins)
-                continue
-            v = _get_version(src)
-            if v is not None:
-                pins.append(_VersionPin(obj=src, version=v))
-        self._pins = tuple(pins)
 
         self._cache: Any | None = None
         self._lock = threading.Lock()
@@ -106,31 +67,17 @@ class ThunkBlock:
                 return str(d)
         return self._dtype if self._dtype is not None else self._label
 
-    def _check_stale(self) -> None:
-        for pin in self._pins:
-            cur = _get_version(pin.obj)
-            if cur is None:
-                continue
-            if cur != pin.version:
-                raise StaleThunkError(
-                    f"stale block result: an input {type(pin.obj).__name__} was written after the operation "
-                    f"was created (version {pin.version} -> {cur}); recompute the operation"
-                )
-
     def __reduce__(self) -> Any:
         """Pickling and deep copies: the evaluated block (its closure and lock are not data, and a
         result grid would fail to pickle with `Can't get local object` / `cannot pickle '_thread.lock'`)."""
         return (_evaluated, (self.materialize(),))
 
     def materialize(self) -> Any:
-        # Staleness is checked on every access (including cache hits).
-        self._check_stale()
         if self._cache is not None:
             return self._cache
 
         # Ensure single-eval under concurrency.
         with self._lock:
-            self._check_stale()
             if self._cache is None:
                 self._cache = self._compute()
             return self._cache

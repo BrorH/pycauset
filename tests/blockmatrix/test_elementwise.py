@@ -1,5 +1,5 @@
 from pycauset._internal.blockmatrix import BlockMatrix
-from pycauset._internal.thunks import StaleThunkError, ThunkBlock
+from pycauset._internal.thunks import ThunkBlock
 
 import pytest
 
@@ -86,39 +86,17 @@ def test_block_add_aligns_partitions_by_refinement_union():
             assert out[i, j] == (A[i, j] + B[i, j])
 
 
-def test_block_add_stale_thunk_raises_after_input_version_changes():
-    counters = {"add": 0}
-
-    A = ToyMatrix([[1, 2], [3, 4]], counters=counters)
-    B = ToyMatrix([[10, 20], [30, 40]], counters=counters)
-
-    left = BlockMatrix([[A]])
-    right = BlockMatrix([[B]])
-
-    out = (left + right)
-
-    left.set_block(0, 0, A)
-
-    with pytest.raises(StaleThunkError):
-        out[0, 0]
-
-
-def test_block_add_stale_thunk_raises_when_leaf_version_changes_even_if_parent_does_not():
+def test_block_add_keeps_its_values_after_a_write_to_a_cut_leaf():
+    """A cut tile's result is a snapshot too (it raised StaleThunkError)."""
     import pycauset as pc
 
-    A = pc.matrix([[1, 2], [3, 4]])  # engine leaves are pinned by their storage version
+    A = pc.matrix([[1, 2], [3, 4]])
     B = pc.matrix([[10, 20], [30, 40]])
-
     left = BlockMatrix([[A]]).refine_partitions(row_partitions=[0, 1, 2], col_partitions=[0, 1, 2])
-    right = BlockMatrix([[B]])
-
-    out = (left + right)
+    out = left + BlockMatrix([[B]])
     assert out[0, 0] == 11
-
-    # Mutate leaf in-place; no BlockMatrix.set_block() call.
     A[1, 1] = 9
-    with pytest.raises(StaleThunkError):
-        out[0, 0]
+    assert out[1, 1] == 44
 
 
 def test_block_matrix_transpose_and_thunk_indexing():
