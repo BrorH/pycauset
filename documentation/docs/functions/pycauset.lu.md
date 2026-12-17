@@ -23,7 +23,7 @@ The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
 ## Returns
 
-* **tuple**: `(P, L, U)`: P the m x m permutation (real dtype), L m x k unit lower triangular, U k x n upper triangular.
+* **tuple**: `(P, L, U)`: P the m x m permutation (real dtype), L m x k unit lower triangular, U k x n upper triangular; a square L or U is a `TriangularMatrix`.
 
 ## Examples
 

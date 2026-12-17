@@ -28,7 +28,7 @@ in complex64, complex128 as is.
 
 ## Returns
 
-* **tuple or matrix**: `(Q, R)`, or R for `mode='r'`.
+* **tuple or matrix**: `(Q, R)`, or R for `mode='r'`; a square R is a `TriangularMatrix`.
 
 ## Raises
 

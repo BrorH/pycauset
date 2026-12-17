@@ -19,9 +19,10 @@ def inv(a: Any) -> Any:
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
     in complex64, complex128 as is.
-    Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,
-    a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`; a scaled view inverts with the
-    reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
+    Structure is kept: a triangular matrix (upper, or a lower view) inverts to a `TriangularMatrix`,
+    a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`, a symmetric, antisymmetric,
+    Hermitian or skew-Hermitian one to its own class (the solve's rounding in the half that is not
+    stored is dropped); a scaled view inverts with the reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
     and at most 64 MB) until the matrix changes.
 
     Parameters
@@ -294,7 +295,8 @@ def pinv(a: Any) -> Any:
 def cholesky(a: Any) -> Any:
     """The Cholesky factor L, `L @ L.H = a`, of a symmetric / Hermitian positive-definite matrix.
 
-    As NumPy's `linalg.cholesky`: only the lower triangle is read; L is dense, in the LAPACK dtype.
+    As NumPy's `linalg.cholesky`: only the lower triangle is read; L is a lower `TriangularMatrix`
+    (a transposed view of an upper triangle), in the LAPACK dtype.
     Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
     in complex64, complex128 as is. LAPACK `?potrf`.
@@ -306,7 +308,7 @@ def cholesky(a: Any) -> Any:
 
     Returns
     -------
-    DenseMatrix
+    TriangularMatrix
         L, lower triangular.
 
     Raises
@@ -361,7 +363,7 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     Returns
     -------
     tuple or matrix
-        `(Q, R)`, or R for `mode='r'`.
+        `(Q, R)`, or R for `mode='r'`; a square R is a `TriangularMatrix`.
 
     Raises
     ------
@@ -458,7 +460,7 @@ def lu(a: Any) -> Any:
     -------
     tuple
         `(P, L, U)`: P the m x m permutation (real dtype), L m x k unit lower triangular, U k x n
-        upper triangular.
+        upper triangular; a square L or U is a `TriangularMatrix`.
 
     Examples
     --------
