@@ -246,18 +246,24 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     const lapack_int n = static_cast<lapack_int>(in.rows());
     lapack_int info = 0;
     debug_trace::set_last("cpu.cholesky.potrf");
-    // ?potrf('U') on the column-major A^T (its upper triangle is A's lower one): A^T = U^H U,
-    // so A = U^T conj(U) and L = U^T, which is the column-major U read row-major. L is in the
-    // buffer's lower triangle as it stands, real or complex.
+    // NumPy's route: ?potrf('L') on A in column-major order (umath_linalg copies A to Fortran
+    // order). The 'U' form on the row-major buffer (A^T) gives the same factor in exact arithmetic
+    // but other nan / inf parts: inf + nan j for a complex infinite off-diagonal, NumPy inf + 0j
+    // (VERIFY 191). The buffer is transposed in place; L comes back column-major.
+    auto transpose_row = [&](size_t i) {
+        for (size_t j = 0; j < i; ++j) std::swap(a[i * n + j], a[j * n + i]);
+    };
+    if (n < 512) for (lapack_int i = 0; i < n; ++i) transpose_row(static_cast<size_t>(i));
+    else ParallelFor(0, static_cast<size_t>(n), transpose_row);
     info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
-        return blas::potrf(LAPACK_COL_MAJOR, 'U', n, a.data(), std::max<lapack_int>(1, n));
+        return blas::potrf(LAPACK_COL_MAJOR, 'L', n, a.data(), std::max<lapack_int>(1, n));
     });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
     auto& o = out_matrix<T>(out);
     T* dst = o.data();
     for (lapack_int i = 0; i < n; ++i)
-        for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[i * n + j] : T(0);
+        for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[j * n + i] : T(0);  // L(i, j), column-major
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the

@@ -750,3 +750,55 @@ def test_issue100_ufunc_power_is_pow_for_every_exponent():
     v = pc.vector(a[0])
     with np.errstate(all="ignore"):
         np.testing.assert_array_equal(to_np(np.power(v, 0.5)), np.power(a[0], 0.5))
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128", "float32", "float64"])
+@pytest.mark.parametrize("shape", [(1, 1, 1), (3, 1, 4), (1, 2, 1), (1, 7, 3), (4, 7, 1), (3, 5, 4)])
+def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
+    """VERIFY 290 / 323: an overflowing sum's nan / inf parts depend on the routine, so a product
+    takes NumPy's for its shape (an inner dimension of 1: its own loop; a 1 x 1 result: ?dot; a row
+    or a column: ?gemv; else ?gemm). [4.1] @ [3.4e38 + 1.08j] in complex64 is inf + 4.43j as NumPy,
+    not ?gemm's inf + nan j."""
+    m, k, n = shape
+    rng = np.random.default_rng(sum(shape))
+    big = 3e38 if dtype in ("float32", "complex64") else 1e308
+    for _ in range(20):
+        a = rng.standard_normal((m, k)) * rng.choice([1, 1e19, big], (m, k))
+        b = rng.standard_normal((k, n)) * rng.choice([1, 1e19, big], (k, n))
+        if dtype.startswith("complex"):
+            a = a + 1j * rng.standard_normal((m, k)) * rng.choice([1, 1e19, big], (m, k))
+            b = b + 1j * rng.standard_normal((k, n)) * rng.choice([1, 1e19, big], (k, n))
+        a, b = a.astype(dtype), b.astype(dtype)
+        with np.errstate(all="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            want = a @ b
+            got = to_np(pc.matrix(a) @ pc.matrix(b))
+        real = np.float32 if dtype in ("float32", "complex64") else np.float64
+        assert got.dtype == want.dtype
+        np.testing.assert_array_equal(got.view(real), want.view(real))
+
+
+def test_verify_323_a_real_row_times_a_complex_column():
+    a = np.array([[4.1, 0]], dtype=np.float32)
+    b = np.array([[3.4e38 + 1.08j], [2.73 - 0.41j]], dtype=np.complex64)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        want = a @ b
+        got = to_np(pc.matrix(a) @ pc.matrix(b))
+    np.testing.assert_array_equal(got.view(np.float32), want.view(np.float32))
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64", "complex128"])
+@pytest.mark.parametrize("s", [np.inf, -np.inf, np.nan, 1e308])
+def test_verify_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
+    """(1j * X) * inf: the chained factors give NumPy's step-by-step values (nan + inf j, not a
+    folded factor's nan + nan j)."""
+    x = np.array([[1.0, -2.0], [0.0, 3.5]], dtype=dtype)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pairs = (((1j * x) * s, (1j * pc.matrix(x)) * s), (((2j * x) * s) * 1j, ((2j * pc.matrix(x)) * s) * 1j))
+        for want, got in pairs:
+            got = to_np(got)
+            assert got.dtype == want.dtype
+            real = np.float32 if got.dtype == np.complex64 else np.float64
+            np.testing.assert_array_equal(got.view(real), want.view(real))

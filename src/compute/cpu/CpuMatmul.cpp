@@ -49,15 +49,51 @@ namespace {
 // tenth of a second here) runs as row panels of C, one ?gemm each: Ctrl-C between them, and the
 // panels done are the progress line's fraction (core::long_run_tick). One call would not return
 // to Python for the whole product. Each panel keeps 256 rows or more.
+//
+// The routine is the one NumPy's matmul takes for the shape: an inner dimension of 1 is its own
+// loop (0 + a_i b_j, NumPy's complex product), a 1 x 1 result ?dot, a row or a column ?gemv
+// (unconjugated operands), else ?gemm. Their sums differ in the last bits, and in the nan / inf
+// parts of an overflowing complex product (VERIFY 290, 323: [4.1] @ [3.4e38 + 1.08j] in complex64
+// is inf + 4.43j by cdotu, inf + nan j by cgemm).
 template <typename T>
 void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
                   const T* b, blas_int ldb, T* c, blas_int ldc) {
-    constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
-    const double flops = 2.0 * double(M) * double(N) * double(K) * (cplx ? 4.0 : 1.0);
+    const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's
+    const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
+    const bool ca = ta == CblasConjNoTrans || ta == CblasConjTrans, cb = tb == CblasConjNoTrans || tb == CblasConjTrans;
+    // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
+    const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
+    if (K == 1) {
+        auto x = [&](blas_int i) { const T v = a[a_rows ? i * lda : i]; return ca ? rules::Rules<T>::conj(v) : v; };
+        auto y = [&](blas_int j) { const T v = b[b_rows ? j : j * ldb]; return cb ? rules::Rules<T>::conj(v) : v; };
+        auto row = [&](size_t i) {
+            const T xi = x(static_cast<blas_int>(i));
+            for (blas_int j = 0; j < N; ++j) c[i * ldc + j] = T(0) + rules::Rules<T>::mul(xi, y(j));
+        };
+        if (double(M) * double(N) < 65536.0) for (blas_int i = 0; i < M; ++i) row(static_cast<size_t>(i));
+        else ParallelFor(0, static_cast<size_t>(M), row);
+        return;
+    }
+    if (M == 1 && N == 1) {
+        c[0] = blas::dot(K, a, inc_a, b, inc_b, ca, cb);
+        return;
+    }
+    if ((M == 1 || N == 1) && !ca && !cb) {
+        // (OpenBLAS 0.3.26 ran ?gemm with one column through the full packing, 5x slower than
+        // ?gemv. Leading dimensions at least 1: an empty inner dimension gives 0, which xerbla reports.)
+        const blas_int la = std::max<blas_int>(lda, 1), lb = std::max<blas_int>(ldb, 1);
+        if (N == 1)  // c = op(A) b: A as stored (M x K, or K x M transposed)
+            blas::gemv(CblasRowMajor, ta, a_rows ? M : K, a_rows ? K : M, T(1), a, la, b, std::max<blas_int>(inc_b, 1), T(0),
+                       c, std::max<blas_int>(ldc, 1));
+        else  // c^T = op(B)^T a^T: B as stored (K x N, read transposed; or N x K)
+            blas::gemv(CblasRowMajor, b_rows ? CblasTrans : CblasNoTrans, b_rows ? K : N, b_rows ? N : K, T(1), b, lb, a,
+                       std::max<blas_int>(inc_a, 1), T(0), c, 1);
+        return;
+    }
+    const double flops = 2.0 * double(M) * double(N) * double(K) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
     blas_int panels = 1;
     if (flops > 2e10 && M >= 512) panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
     const blas_int step = (M + panels - 1) / panels;
-    const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
     for (blas_int i0 = 0; i0 < M; i0 += step) {
@@ -262,31 +298,6 @@ namespace {
                 const int lda = static_cast<int>(a_dense->base_cols());
                 const int ldb = static_cast<int>(b_dense->base_cols());
                 const int ldc = static_cast<int>(c_dense->base_cols());
-
-                // Matrix-vector (N == 1) and vector-matrix (M == 1): BLAS gemv. OpenBLAS 0.3.26
-                // runs ?gemm with one column through the full GEMM packing (5x slower than
-                // gemv; newer versions forward it themselves).
-                if (!c_dense->is_transposed() && (N == 1 || M == 1)) {
-                    auto gemv = [&](bool trans, int rows, int cols, const T* mat, int ld, const T* x, int incx,
-                                    T* y, int incy) {
-                        const auto t = trans ? CblasTrans : CblasNoTrans;
-                        // At least 1 (an empty inner dimension would give lda 0, which
-                        // OpenBLAS's xerbla reports); nothing is read then.
-                        ld = std::max(ld, 1), incx = std::max(incx, 1), incy = std::max(incy, 1);
-                        blas::gemv(CblasRowMajor, t, rows, cols, T(1), mat, ld, x, incx, T(0), y, incy);
-                    };
-                    if (N == 1) {  // y (M) = op(A) x, x = B's column, y = C's column
-                        const int incx = t_b ? 1 : ldb;
-                        if (!t_a) gemv(false, M, K, a_data, lda, b_data, incx, c_data, ldc);
-                        else gemv(true, K, M, a_data, lda, b_data, incx, c_data, ldc);
-                    } else {  // M == 1: y (N) = B^T x, x = A's row, y = C's row
-                        const int incx = t_a ? lda : 1;
-                        if (!t_b) gemv(true, K, N, b_data, ldb, a_data, incx, c_data, 1);
-                        else gemv(false, N, K, b_data, ldb, a_data, incx, c_data, 1);
-                    }
-                    c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
-                    return true;
-                }
 
                 gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda,
                                 b_data, ldb, c_data, ldc);
