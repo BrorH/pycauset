@@ -90,18 +90,23 @@ def test_every_family_gives_the_same_values_on_points_and_on_stored_bits(k, ties
 def test_a_k_order_is_a_set_like_any_other(tmp_path):
     st = KOrder(2)
     c = st.sprinkle(1500, seed=9)
-    r = pc.CausalSet(n=1500, spacetime=st, seed=9)  # the bits sprinkle of the same points
-    assert c.C._pending
     x = pc.vector(np.linspace(-1, 1, 1500))
-    np.testing.assert_array_equal(np.asarray(c.C @ x), np.asarray(r.C @ x))
-    assert c.layers()[0].tolist() == r.layers()[0].tolist()
+    before = pc.set_order_route("bits")
+    try:  # the same points, answered from their stored bits
+        r = st.sprinkle(1500, seed=9)
+        r_x, r_layer, r_C = np.asarray(r.C @ x), r.layers()[0].tolist(), np.asarray(r.C)
+    finally:
+        pc.set_order_route(before)
+    assert c.C._pending
+    np.testing.assert_array_equal(np.asarray(c.C @ x), r_x)
+    assert c.layers()[0].tolist() == r_layer
     assert c.C._pending  # 2D: the dominance sweeps
     assert 1.8 < c.myrheim_meyer_dimension() < 2.2
     path = tmp_path / "k.pycauset"
     pc.save(c, path)
     d = pc.load(path)
     assert d.spacetime == st and d.seed == 9
-    np.testing.assert_array_equal(np.asarray(d.C), np.asarray(r.C))
+    np.testing.assert_array_equal(np.asarray(d.C), r_C)
     assert pickle.loads(pickle.dumps(st)) == st and st != KOrder(3) and hash(st) == hash(KOrder(2))
     assert st.is_causal([0.1, 0.2], [0.3, 0.4]) and not st.is_causal([0.1, 0.5], [0.3, 0.4])
     with pytest.raises(ValueError):

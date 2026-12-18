@@ -77,12 +77,17 @@ def test_the_order_is_minkowskis_in_the_conformal_chart_on_every_route(make, d):
     dt = X[None, :, 0] - X[:, None, 0]
     dx2 = np.sum((X[None, :, 1:] - X[:, None, 1:]) ** 2, axis=2)
     ref = (dt > 0) & (dt * dt > dx2)
-    r = pc.CausalSet(n=700, spacetime=st, seed=d)  # the bits sprinkle of the same points
-    np.testing.assert_array_equal(np.asarray(r.C), ref)
     x = pc.vector(np.linspace(-1.0, 1.0, 700))
-    np.testing.assert_array_equal(np.asarray(c.C @ x), np.asarray(r.C @ x))
+    before = pc.set_order_route("bits")
+    try:  # the same points, answered from their stored bits
+        r = st.sprinkle(700, seed=d)
+        r_x, r_chain = np.asarray(r.C @ x), list(r.longest_chain())
+        np.testing.assert_array_equal(np.asarray(r.C), ref)
+    finally:
+        pc.set_order_route(before)
+    np.testing.assert_array_equal(np.asarray(c.C @ x), r_x)
     assert c.C._pending
-    assert list(c.longest_chain()) == list(r.longest_chain())
+    assert list(c.longest_chain()) == r_chain
     np.testing.assert_array_equal(np.asarray(c.C), ref)
     if d == 2:  # the null coordinates' chart, as the diamond's
         pc.set_io_trace(True)
@@ -110,3 +115,29 @@ def test_files_pickles_and_arguments(tmp_path):
                 lambda: FLRW(1)):
         with pytest.raises(ValueError):
             bad()
+
+
+def _de_sitter_volume_closed_form(d, eta0, eta1, ell):
+    """The flat patch's diamond volume in d = 2 and 4, term by term: (eta - a)^(d-1) / eta^d
+    integrates to logs and powers of eta."""
+    def F(eta, a):
+        if d == 2:
+            return math.log(abs(eta)) + a / eta
+        return math.log(abs(eta)) + 3 * a / eta - 3 * a * a / (2 * eta * eta) + a ** 3 / (3 * eta ** 3)
+    m = 0.5 * (eta0 + eta1)
+    ball = 2.0 if d == 2 else 4.0 * math.pi / 3.0
+    return ball * ell ** d * ((F(m, eta0) - F(eta0, eta0)) - (F(eta1, eta1) - F(m, eta1)))
+
+
+@pytest.mark.parametrize("d", [2, 4])
+@pytest.mark.parametrize("eta1", [-0.5, -1e-2, -1e-4, -1e-6, -1e-9])
+def test_the_volume_is_right_when_the_volume_element_is_sharply_peaked(d, eta1):
+    # Omega^d = |eta|^-d near eta1 -> 0: a fixed 64-panel rule was silently wrong there; the
+    # adaptive rule converges to the closed form.
+    st = DeSitter(d, eta0=-1.0, eta1=eta1, ell=1.5)
+    assert st.volume() == pytest.approx(_de_sitter_volume_closed_form(d, -1.0, eta1, 1.5), rel=1e-12)
+
+
+def test_a_volume_past_the_floating_point_range_is_refused():
+    with pytest.raises(ValueError, match="volume"):
+        FLRW(4, p=0.99, eta0=1e-6, eta1=3.0)  # a^4 ~ 1e-600

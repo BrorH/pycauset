@@ -7,6 +7,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <numbers>
+#include <stdexcept>
+#include <vector>
 
 namespace pycauset {
 
@@ -190,6 +193,61 @@ bool DominanceCube::dominance_chart(const double* coords, uint64_t n, double* a,
     return true;
 }
 
+namespace {
+
+// 20-point Gauss-Legendre on [a, b].
+template <class F>
+double gauss_legendre_20(const F& f, double a, double b) {
+    static const double xg[10] = {0.0765265211334973, 0.2277858511416451, 0.3737060887154195, 0.5108670019508271,
+                                  0.6360536807265150, 0.7463319064601508, 0.8391169718222188, 0.9122344282513259,
+                                  0.9639719272779138, 0.9931285991850949};
+    static const double wg[10] = {0.1527533871307258, 0.1491729864726037, 0.1420961093183820, 0.1316886384491766,
+                                  0.1181945319615184, 0.1019301198172404, 0.0832767415767048, 0.0626720483341091,
+                                  0.0406014298003869, 0.0176140071391521};
+    const double c = 0.5 * (a + b), h = 0.5 * (b - a);
+    double s = 0.0;
+    for (int k = 0; k < 10; ++k) s += wg[k] * (f(c - h * xg[k]) + f(c + h * xg[k]));
+    return s * h;
+}
+
+// The integral of a smooth, positive f over [a, b] to a relative 1e-13: panels are split until a
+// panel's estimate and its halves' agree to 1e-13 of the integral times the panel's share of the
+// interval. The integral's size is taken from a first pass and the pass repeated while it was
+// off by more than a factor 2 (a sharply peaked f: the interval's one-panel estimate is not its
+// size). Throws when a panel will not converge.
+template <class F>
+double adaptive_gauss_legendre(const F& f, double a, double b) {
+    struct Panel {
+        double a, b, est;
+        int depth;
+    };
+    const double whole = gauss_legendre_20(f, a, b);
+    double scale = std::fabs(whole) > 0.0 ? std::fabs(whole) : 1.0;
+    for (int pass = 0;; ++pass) {
+        std::vector<Panel> stack{{a, b, whole, 0}};
+        double total = 0.0;
+        while (!stack.empty()) {
+            const Panel p = stack.back();
+            stack.pop_back();
+            const double m = 0.5 * (p.a + p.b);
+            const double left = gauss_legendre_20(f, p.a, m), right = gauss_legendre_20(f, m, p.b);
+            const double tol = 1e-13 * scale * std::max((p.b - p.a) / (b - a), 1e-9);
+            if (std::fabs(left + right - p.est) <= tol) {
+                total += left + right;
+                continue;
+            }
+            if (p.depth >= 60)
+                throw std::runtime_error("ConformalDiamond: the volume integral does not converge (adaptive quadrature)");
+            stack.push_back({p.a, m, left, p.depth + 1});
+            stack.push_back({m, p.b, right, p.depth + 1});
+        }
+        if (!(total > 0.0) || (total <= 2.0 * scale && scale <= 2.0 * total) || pass == 3) return total;
+        scale = total;
+    }
+}
+
+}  // namespace
+
 ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta0, double eta1)
     : MinkowskiDiamond(dimension), q_(q), c_(c), eta0_(eta0), eta1_(eta1) {
     if (!(eta1 > eta0) || !std::isfinite(eta0) || !std::isfinite(eta1))
@@ -201,28 +259,19 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
     wmax_ = std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d));
     if (!std::isfinite(wmax_)) throw std::invalid_argument("ConformalDiamond: the volume element overflows");
     // V = V_{d-1} * integral of Omega(eta)^d r(eta)^(d-1), r = min(eta - eta0, eta1 - eta): two
-    // halves, each by composite 20-point Gauss-Legendre on 64 panels (the integrand is smooth on
-    // each; checked against a refined rule in the tests).
-    static const double xg[10] = {0.0765265211334973, 0.2277858511416451, 0.3737060887154195, 0.5108670019508271,
-                                  0.6360536807265150, 0.7463319064601508, 0.8391169718222188, 0.9122344282513259,
-                                  0.9639719272779138, 0.9931285991850949};
-    static const double wg[10] = {0.1527533871307258, 0.1491729864726037, 0.1420961093183820, 0.1316886384491766,
-                                  0.1181945319615184, 0.1019301198172404, 0.0832767415767048, 0.0626720483341091,
-                                  0.0406014298003869, 0.0176140071391521};
+    // halves (the integrand is smooth on each), each by adaptive 20-point Gauss-Legendre: a panel
+    // is accepted when its own estimate and its two halves' agree to a relative 1e-13 of the
+    // running total, otherwise it is split. A fixed rule was silently wrong when Omega^d is
+    // sharply peaked (de Sitter with eta1 near 0); a panel that has not converged after 48
+    // halvings is an error, never a guess.
     const double mid = 0.5 * (eta0 + eta1);
     auto integrand = [&](double eta) {
         const double r = std::min(eta - eta0, eta1 - eta);
         return std::pow(omega(eta), d) * std::pow(r, d - 1);
     };
-    double total = 0.0;
-    const int panels = 64;
-    for (const auto& [a, b] : {std::pair{eta0, mid}, std::pair{mid, eta1}}) {
-        const double hw = (b - a) / panels;
-        for (int p = 0; p < panels; ++p) {
-            const double c0 = a + (p + 0.5) * hw, h = 0.5 * hw;
-            for (int k = 0; k < 10; ++k) total += wg[k] * h * (integrand(c0 - h * xg[k]) + integrand(c0 + h * xg[k]));
-        }
-    }
+    const double total = adaptive_gauss_legendre(integrand, eta0, mid) + adaptive_gauss_legendre(integrand, mid, eta1);
+    if (!std::isfinite(total) || !(total > 0.0))
+        throw std::invalid_argument("ConformalDiamond: the volume is not a positive finite number");
     const double kd = d - 1;
     const double ball = std::pow(std::numbers::pi, kd / 2.0) / std::tgamma(kd / 2.0 + 1.0);
     volume_ = ball * total;
