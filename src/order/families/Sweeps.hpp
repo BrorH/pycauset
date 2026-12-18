@@ -1,7 +1,9 @@
 #pragma once
 // The dominance shortcuts of the families (Sweeps.cpp; DominanceChart in order/Relation.hpp).
 #include <cstdint>
+#include <memory>
 
+#include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Relation.hpp"
 
 namespace pycauset::order {
@@ -19,5 +21,13 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
 // pairs by divide and conquer over the labels with sweeps (O(n log^2 n)), near-cone pairs by the
 // pair test. False (nothing written) when the chart does not pay, as for dominance_sums.
 bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* rank);
+
+// The links (order::links) from the chart: in the chart's order (a_j > a_i and b_j > b_i, the
+// pair test's on every decided pair) the links of i are the minimal elements of its upper
+// quadrant, a staircase found by a sweep over a with a tree over b: O((n + links) log n), no rows.
+// Exact when that order is the relation on the pairs near the cone too (checked by the pair test:
+// points in general position); null (nothing computed) when it is not or the chart does not pay:
+// the caller walks the rows.
+std::shared_ptr<const Edges> dominance_links(const Relation& rel, const DominanceChart& ch);
 
 }  // namespace pycauset::order
