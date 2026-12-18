@@ -10,7 +10,8 @@ best of --repeat wall-clock times of:
 * ``C @ x`` and ``x @ C`` (a float64 vector),
 * ``(C - C.T) @ x`` (the lazy closure),
 * the block product of ``C - C.T`` with w = 4, 8, 16 vectors (the eigensolvers' product,
-  ``_matrix_block_multiply``).
+  ``_matrix_block_multiply``),
+* ``C @ X`` with a float64 matrix X of w columns (one pass over the bits, VERIFY 485).
 
 One JSON line per (d, n, product, w): compare two builds on one machine, nothing else running.
 """
@@ -55,6 +56,7 @@ def main():
             for w in args.widths:
                 X = rng.standard_normal((n, w))
                 rows.append(("block(C-C.T)", w, lambda X=X: pc._native._matrix_block_multiply(P, X)))
+                rows.append(("C@X", w, lambda PX=pc.matrix(X): C @ PX))
             for name, w, f in rows:
                 f()  # warm: pages, pools
                 t = min(rec.time(f, args.repeat, name, group="bits", params={"d": d, "n": n, "w": w}))

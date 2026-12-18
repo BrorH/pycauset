@@ -20,6 +20,13 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   mask of any class or view through it (a causal matrix, a transpose, a closure: no longer
   written out first), and so does a PyCauset bool vector as an index (it went through NumPy);
   `A[mask]` of a structured class reads each selected row once (no n^2 write-out).
+- `pc.expm`, `pc.sqrtm`, `pc.logm`: the matrix exponential, principal square root and principal
+  logarithm (SciPy's names and values: Pade scaling and squaring, the recursive Schur square root,
+  inverse scaling and squaring; LAPACK `?gees` / `?trsyl3` from the engine's OpenBLAS). Every dtype,
+  structure and view; a diagonal, identity, real symmetric, Hermitian or triangular matrix keeps its
+  class, and e^C of a causal matrix is the finite series of C^k / k!. Differences from SciPy: `logm`
+  of a singular matrix raises; `sqrtm` / `logm` of a matrix with inf or nan raise `ValueError`;
+  `sqrtm`'s warning is `pc.PyCausetLinAlgWarning`.
 - `M // N`, `M % N`, `divmod(M, N)`, `M << N`, `M >> N` and `M ** N` between two matrices or
   vectors (broadcast) and with a scalar on either side, and `pc.floor_divide`, `pc.remainder`
   (`pc.mod`), `pc.fmod`, `pc.left_shift`, `pc.right_shift`, `pc.power`, `pc.divmod` (and the NumPy

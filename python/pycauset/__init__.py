@@ -134,7 +134,9 @@ from ._internal.api.linalg import (
     cholesky,
     cond,
     determinant,
+    expm,
     inv,
+    logm,
     lstsq,
     lu,
     matrix_power,
@@ -144,6 +146,7 @@ from ._internal.api.linalg import (
     slogdet,
     solve,
     solve_triangular,
+    sqrtm,
     svd,
     svdvals,
 )
@@ -233,6 +236,9 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
 )
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
+)
+from ._internal.warnings import (
+    PyCausetLinAlgWarning as PyCausetLinAlgWarning,
 )
 from ._internal.warnings import (
     PyCausetOverflowRiskWarning as PyCausetOverflowRiskWarning,
@@ -355,7 +361,7 @@ __all__ = [
     "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
     "convert_file", "causal_matrix", "natural_labelling", "matmul", "dot", "array", "asarray", "add", "subtract",
     "multiply", "divide", "compute_k", "bitwise_not", "bitwise_and", "bitwise_or", "bitwise_xor",
-    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
+    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "expm", "sqrtm", "logm", "invert", "slogdet", "cond",
     "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
     "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
