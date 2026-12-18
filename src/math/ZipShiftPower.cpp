@@ -1,8 +1,9 @@
-// left_shift, right_shift and power on the zip family (ZipFamily.hpp). Shifts: NumPy's (a count
+// left_shift, right_shift, power and float_power on the zip family (ZipFamily.hpp). Shifts: NumPy's (a count
 // past the compute type's width or negative gives 0, or -1 for a negative value shifted right);
 // the entry (BinaryFunctions.cpp) widens a left shift's result as far as its exact values need, so
 // no bit is lost. Power: floats and complex numbers by NumPy's pow / cpow (PowerValues.hpp),
-// integers exact in 64-bit modular arithmetic under the entry's value bounds.
+// integers exact in 64-bit modular arithmetic under the entry's value bounds. float_power is the
+// power in float64 / complex128 (the entry's dtype).
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -46,6 +47,7 @@ void zip_shift_power(BinaryFn f, const MatrixBase& a, const MatrixBase& b, Matri
         case BinaryFn::LeftShift: return zip::binary(a, b, out, compute, ShiftFn<BinaryFn::LeftShift>{}, "zip.left_shift");
         case BinaryFn::RightShift: return zip::binary(a, b, out, compute, ShiftFn<BinaryFn::RightShift>{}, "zip.right_shift");
         case BinaryFn::Power: return zip::binary(a, b, out, compute, PowFn{}, "zip.power");
+        case BinaryFn::FloatPower: return zip::binary(a, b, out, compute, PowFn{}, "zip.float_power");
         default: throw std::logic_error("zip_shift_power: not a shift or a power");
     }
 }

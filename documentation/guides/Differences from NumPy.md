@@ -19,11 +19,11 @@ the right column is the way round it:
 | NumPy | PyCauset | instead |
 |---|---|---|
 | `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
-| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
 | `np.triu(v)` of a 1-D vector (a square built from it) | `ValueError` | `pc.triu(v.T)` for its 1 x n row |
-| `np.where`, `np.kron`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.where`, `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc
@@ -228,6 +228,9 @@ These matter only when the last digit, the sign of a zero or an `inf` does.
 * **Casting `nan`, `inf` or an out-of-range float to an integer dtype** is platform dependent
   in NumPy; PyCauset matches NumPy on x86. Storing `inf` or `nan` into an integer element
   raises (`OverflowError` for `inf`, `ValueError` for `nan`).
+* **`np.reciprocal` of an integer 0** is 0 in PyCauset, as `x // 0` is. NumPy converts
+  `1.0 / 0` to the integer type, which on x86 gives the most negative int32 or int64 and 0 for
+  the narrower types.
 
 ## See also
 

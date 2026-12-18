@@ -1,4 +1,4 @@
-"""Element-wise functions of two operands: `pc.floor_divide(x, y)`, `x // y`, `np.fmod(M, N)`, ...
+"""Element-wise functions of two operands: `pc.floor_divide(x, y)`, `x // y`, `np.maximum(M, N)`, ...
 
 One engine entry (`_native._binary_function`, math/BinaryFunctions.hpp) behind three spellings: the
 functions here, the operators (`//`, `%`, `<<`, `>>`, `divmod`, `**` with an array exponent;
@@ -25,6 +25,24 @@ FUNCTIONS: dict[str, str] = {
     "left_shift": "x shifted left by y bits (`x << y`); exact: the dtype widens where a value needs it",
     "right_shift": "x shifted right by y bits (`x >> y`), arithmetic for signed integers",
     "power": "x to the power y (`x ** y`) element by element",
+    "float_power": "x to the power y in float64 (complex128 for a complex operand)",
+    "maximum": "maximum of x and y, a NaN propagated (complex numbers in NumPy's lexicographic order)",
+    "minimum": "minimum of x and y, a NaN propagated (complex numbers in NumPy's lexicographic order)",
+    "fmax": "maximum of x and y, a NaN ignored where the other value is not NaN",
+    "fmin": "minimum of x and y, a NaN ignored where the other value is not NaN",
+    "gcd": "greatest common divisor of |x| and |y| (integers)",
+    "lcm": "least common multiple of |x| and |y| (integers)",
+    "logical_and": "truth value of x and y (bool)",
+    "logical_or": "truth value of x or y (bool)",
+    "logical_xor": "truth value of x xor y (bool)",
+    "hypot": "hypotenuse sqrt(x**2 + y**2), without overflow in the squares",
+    "arctan2": "arc tangent of x / y in the quadrant of (y, x), in radians",
+    "copysign": "magnitude of x with the sign of y",
+    "logaddexp": "log(exp(x) + exp(y)), without overflow",
+    "logaddexp2": "log2(2**x + 2**y), without overflow",
+    "heaviside": "Heaviside step of x: 0 for x < 0, y where x is 0, 1 for x > 0",
+    "nextafter": "next floating-point value after x toward y",
+    "ldexp": "x * 2**y for an integer y",
 }
 ALIASES = {"mod": "remainder"}
 
@@ -92,11 +110,12 @@ def _make(name: str, what: str) -> Any:
     fn.__doc__ = f"""Element-wise {what}: `np.{name}` on PyCauset objects.
 
     `np.{name}(A, B)` calls this too when either operand is a PyCauset object. The operands
-    broadcast as NumPy's; the result dtype is NumPy's (a Python scalar takes the other operand's
-    kind; bool with bool gives int8), and an integer result is exact: where a value would wrap in
-    NumPy (INT_MIN // -1, 1 << 40, 3 ** 50) the dtype widens instead, and `OverflowError` past 64
-    bits. A triangle, diagonal or symmetric operand keeps its class where the function keeps
-    zeros (integer division, shifts).
+    broadcast as NumPy's; the result dtype is NumPy's loop for `np.{name}` (a Python scalar
+    takes the other operand's kind; bool with bool counts as int8 where NumPy has no bool loop),
+    and an integer result is exact: where a value would wrap in NumPy (INT_MIN // -1, 1 << 40,
+    3 ** 50, gcd(-128, 0)) the dtype widens instead, and `OverflowError` past 64 bits. A
+    triangle, diagonal or symmetric operand keeps its class where the function keeps zeros
+    (integer division, shifts, maximum, gcd, hypot, logical_and, ...).
 
     Parameters
     ----------
@@ -113,8 +132,8 @@ def _make(name: str, what: str) -> Any:
     Raises
     ------
     TypeError
-        Where NumPy has no loop for the dtypes (complex for the divisions, floats for the shifts;
-        a signed integer with uint64).
+        Where NumPy has no loop for the dtypes (complex for the divisions and the real float
+        functions, floats for the shifts, gcd and lcm and ldexp's exponent).
     ValueError
         An integer to a negative integer power, or shapes that do not broadcast.
     OverflowError
@@ -131,6 +150,24 @@ fmod = _GENERATED["fmod"]
 left_shift = _GENERATED["left_shift"]
 right_shift = _GENERATED["right_shift"]
 power = _GENERATED["power"]
+float_power = _GENERATED["float_power"]
+maximum = _GENERATED["maximum"]
+minimum = _GENERATED["minimum"]
+fmax = _GENERATED["fmax"]
+fmin = _GENERATED["fmin"]
+gcd = _GENERATED["gcd"]
+lcm = _GENERATED["lcm"]
+logical_and = _GENERATED["logical_and"]
+logical_or = _GENERATED["logical_or"]
+logical_xor = _GENERATED["logical_xor"]
+hypot = _GENERATED["hypot"]
+arctan2 = _GENERATED["arctan2"]
+copysign = _GENERATED["copysign"]
+logaddexp = _GENERATED["logaddexp"]
+logaddexp2 = _GENERATED["logaddexp2"]
+heaviside = _GENERATED["heaviside"]
+nextafter = _GENERATED["nextafter"]
+ldexp = _GENERATED["ldexp"]
 
 
 # The operators (methods.py installs them on the native classes).
