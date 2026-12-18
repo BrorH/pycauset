@@ -119,8 +119,7 @@ def test_copies_keep_the_write_policy_and_the_pending_check(tmp_path):
     assert c.C._order_checked
     e = pc.load(tmp_path / "c.pycauset")
     assert e.C.writeable and e.C._order_checked and e.seed is None
-    for s in (MinkowskiDiamond(2).sprinkle(10, seed=1), pc.causet(n=10, seed=1),
-              pc.synthetic.transitive_percolation(0.3, 10, seed=2)):
+    for s in (MinkowskiDiamond(2).sprinkle(10, seed=1), pc.synthetic.transitive_percolation(0.3, 10, seed=2)):
         for d in (s, copy.deepcopy(s), pickle.loads(pickle.dumps(s))):
             assert not d.C.writeable
     p = pc.synthetic.transitive_percolation(0.3, 10, seed=2)

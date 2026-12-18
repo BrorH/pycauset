@@ -8,9 +8,7 @@ is built here (by the engine: the page's own analysis is for display) and return
 from __future__ import annotations
 
 import json
-import secrets
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +24,8 @@ _MAX_BODY = 32 << 20
 
 def _initial(c) -> dict | None:
     """The page's starting set for causal set `c`: its causal matrix, and its points when it
-    has 2D coordinates (they are drawn where they are, the order from the light cones)."""
+    was sprinkled into the 2D Minkowski diamond, the page's only spacetime (they are drawn
+    where they are, the order from the light cones). Any other set goes as its matrix."""
     if c is None:
         return None
     from ...causet import CausalSet
@@ -38,8 +37,10 @@ def _initial(c) -> dict | None:
     import pycauset as pc
 
     matrix = pc.to_numpy(c.C).astype(np.int8).tolist()
+    from ...spacetime import MinkowskiDiamond
+
     points = None
-    if c._embedded and c.spacetime.dimension() == 2:
+    if c._points is not None and type(c.spacetime) is MinkowskiDiamond and c.spacetime.dimension() == 2:
         points = np.asarray(c.coordinates()).tolist()
     labels = None if c._labels is None else c._labels.tolist()
     return {"matrix": matrix, "points": points, "labels": labels}
@@ -85,6 +86,11 @@ class _Session:
     """One builder page and its answer."""
 
     def __init__(self, c=None):
+        # Imported here, not with pycauset: http.server and secrets (http.client, email, ssl)
+        # were 20 ms of the package's 50 ms of import time, for a page few sessions open.
+        import secrets
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
         self.token = secrets.token_urlsafe(18)
         session = {"token": self.token, "submit": "/submit", "initial": _initial(c)}
         page = _PAGE.read_text(encoding="utf-8")

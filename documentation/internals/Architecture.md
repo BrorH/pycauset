@@ -9,7 +9,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
 ## The stack
 
 ```
- user code     pc.matrix(...), A @ B, pc.solve(A, b), pc.causet(n=...), pc.save(...)
+ user code     pc.matrix(...), A @ B, pc.solve(A, b), st.sprinkle(n), pc.save(...)
  ──────────────────────────────────────────────────────────────────────────────────
  Python        __init__.py (facade) -> _internal/api/ (public functions) -> _internal/
                (glue, persistence, block matrices); causet.py, spacetime.py, ... on top

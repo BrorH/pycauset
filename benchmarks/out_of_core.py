@@ -3,8 +3,9 @@
     python benchmarks/out_of_core.py --n 100000 --dir D:/scratch
     python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain topk --dir D:/scratch
 
-Sprinkles a causal set into the 4D Minkowski diamond and runs the R1 workloads on it, one row
-per operation: wall time, the peak private (anonymous) memory of the process, the largest size
+Sprinkles a causal set into the 4D Minkowski diamond (the set stores its points), builds its
+causal matrix's bits (the file bigger than RAM) and runs the R1 workloads on it, one row per
+operation: wall time, the peak private (anonymous) memory of the process, the largest size
 of the backing directory (the memory-mapped files), and whether the result lives in RAM or in
 a file. Before each operation it estimates the bytes the result needs and refuses to start when
 the backing drive has less than 1.5 times that free. Files go to `--dir` and are deleted with
@@ -115,7 +116,8 @@ def main():
 
     tri_bits = n * (n - 1) // 2 / 8
     estimate = {  # bytes the operation's result may need on disk (upper bounds)
-        "sprinkle": tri_bits, "links": tri_bits, "topk": 0, "relations": 0, "future": 8 * n, "chain": 8 * n,
+        "sprinkle": 8 * a.d * n, "bits": tri_bits, "links": tri_bits, "topk": 0, "relations": 0,
+        "future": 8 * n, "chain": 8 * n,
         "layers": 8 * n, "paths2": n * (n - 1) // 2 * (2 if n - 2 < 2**15 else 4),
     }
 
@@ -136,10 +138,12 @@ def main():
         return r
 
     sp = pc.spacetime.MinkowskiDiamond(a.d)
-    cs = run("sprinkle", lambda: pc.causet(n=n, spacetime=sp, seed=2026))
+    cs = run("sprinkle", lambda: sp.sprinkle(n, seed=2026))
     if cs is None:
         return
     C = cs.C
+    if run("causal matrix (bits)", lambda: (pc._native._build_bits(C), C)[1]) is None:
+        return
     print(f"{'  causal matrix':<30} {'':>9} {'':>11} {gb(tri_bits):>9}  {where(C)}")
     if "relations" in a.ops:
         f = run("relation fraction", cs.relation_fraction)

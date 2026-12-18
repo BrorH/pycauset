@@ -22,7 +22,7 @@ def plot(causet, **kwargs):
     --------
     import pycauset as pc
 
-    fig = pc.plot(pc.causet(n=200, seed=1))
+    fig = pc.plot(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
     fig = pc.plot(pc.causet([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ]))  # a chain of three, in layers
 
     See Also
@@ -58,7 +58,7 @@ def plot_embedding(causet, **kwargs):
     --------
     import pycauset as pc
 
-    fig = pc.plot_embedding(pc.causet(n=200, seed=1))
+    fig = pc.plot_embedding(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 
     See Also
     --------
@@ -93,7 +93,7 @@ def plot_hasse(causet, **kwargs):
     --------
     import pycauset as pc
 
-    fig = pc.plot_hasse(pc.causet(n=200, seed=1))
+    fig = pc.plot_hasse(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 
     See Also
     --------
@@ -127,7 +127,7 @@ def plot_causal_matrix(causet, **kwargs):
     --------
     import pycauset as pc
 
-    fig = pc.plot_causal_matrix(pc.causet(n=200, seed=1))
+    fig = pc.plot_causal_matrix(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 
     See Also
     --------
@@ -155,7 +155,7 @@ def show(causet):
     --------
     import pycauset as pc
 
-    pc.show(pc.causet(n=3000, seed=42))
+    pc.show(pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=42))
 
     See Also
     --------
@@ -164,7 +164,7 @@ def show(causet):
     plot_hasse : the Hasse diagram
     [[guides/Visualization.md|Visualization]]
     """
-    if not getattr(causet, "_embedded", True):
+    if getattr(causet, "_points", None) is None:
         return plot(causet).show()
     return causet.plot_embedding().show()
 

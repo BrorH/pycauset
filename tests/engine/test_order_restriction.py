@@ -34,7 +34,7 @@ def test_a_sprinkle_restricts_to_its_points(d, tmp_path):
 
 def test_a_set_of_stored_bits_restricts_through_the_family():
     st = MinkowskiDiamond(3)
-    r = pc.CausalSet(n=400, spacetime=st, seed=5)  # bits and a seed: coordinates exist
+    r = st.sprinkle(400, seed=5)  # stored points
     m = pc.causet(np.asarray(r.C), labels=np.arange(400) * 3)  # a matrix alone
     rng = np.random.default_rng(1)
     idx = np.unique(rng.integers(0, 400, 150))

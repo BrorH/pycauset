@@ -49,7 +49,7 @@ LABELS = {
     "outer": "outer product",
     "dot": "dot product",
     "vecdot": "dot product",
-    "causet": "sprinkling",
+    "causet": "causal set",
     "causal_matrix": "causal matrix",
     "pauli_jordan": "Pauli-Jordan matrix",
     "save": "save",

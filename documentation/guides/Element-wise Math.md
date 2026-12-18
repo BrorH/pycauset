@@ -49,7 +49,7 @@ function keeps 0 at 0 (`sqrt`, `sin`, `abs`, `tanh`, ...). Otherwise the result 
 8 TB.
 
 ```pycon
->>> C = pc.causet(n=4, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3).C
+>>> C = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=3).C
 >>> type(np.sin(C)).__name__, type(np.cos(C)).__name__
 ('TriangularMatrix', 'DenseMatrix')
 ```

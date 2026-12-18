@@ -157,6 +157,9 @@ nav:
         - docs/classes/spacetime/pycauset.CausalSet.md
         - docs/classes/spacetime/pycauset.spacetime.md
         - docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+        - docs/classes/spacetime/pycauset.spacetime.DeSitter.md
+        - docs/classes/spacetime/pycauset.spacetime.FLRW.md
+        - docs/classes/spacetime/pycauset.spacetime.KOrder.md
       - pycauset.vis:
         - docs/pycauset.vis/index.md
         - docs/pycauset.vis/plot_embedding.md

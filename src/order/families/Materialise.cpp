@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
 
@@ -32,6 +33,9 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
             while (k < parts && L.row_end(i) * parts >= total * k) ++k;
         }
     if (cut.back() != n) cut.push_back(n);
+    // Into a file: each block's bytes are reported to the write-behind's dirty-data budget, so
+    // unwritten rows stay at a few seconds of the disk's writing however many threads write.
+    const bool to_file = core::write_behind_tracks(obase);
     const std::unique_ptr<RowPass> pass = m.pass();
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
         const std::unique_ptr<RowSource> src = pass->rows(cut[p], cut[p + 1], 1);
@@ -39,7 +43,9 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
         uint64_t r0 = 0, r1 = 0;
         while (src->next(blk, r0, r1)) {
             const uint64_t o0 = L.offset(r0), bytes = L.row_end(r1 - 1) - o0;
-            if (bytes) std::memcpy(obase + o0, blk.words(r0), bytes);  // whole rows, contiguous
+            if (!bytes) continue;
+            std::memcpy(obase + o0, blk.words(r0), bytes);  // whole rows, contiguous
+            if (to_file) core::write_behind_account(obase + o0, bytes);
         }
     });
     return out;

@@ -7,15 +7,17 @@ order you write down, and how to save it.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] goes on to the questions you ask of
 one.
 
-[`pc.causet`](../docs/functions/pycauset.causet.md) makes a causal set. Given a number of
-events, it scatters them at random through a region of spacetime, which is called sprinkling,
-and orders each pair by whether a signal could travel from one to the other:
+A region of spacetime from [`pc.spacetime`](../docs/classes/spacetime/pycauset.spacetime.md)
+makes a causal set with its `sprinkle` method. Given a number of events, it scatters them at
+random through the region, which is called sprinkling, and orders each pair by whether a signal
+could travel from one to the other:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(n=1000, seed=42)
+>>> diamond = pc.spacetime.MinkowskiDiamond(2)
+>>> c = diamond.sprinkle(1000, seed=42)
 >>> c
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=2) seed=42>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=2) seed=42>
 >>> round(c.relation_fraction(), 2)
 0.49
 ```
@@ -29,30 +31,30 @@ dimension).
 ## Sprinkling into Minkowski space
 
 Two sprinkled events are ordered when a signal no faster than light could travel from the
-earlier to the later. By default the region is a square of flat spacetime standing on one corner, with time running
+earlier to the later. `MinkowskiDiamond(2)` is a square of flat spacetime standing on one corner, with time running
 upwards from $t = 0$ at the bottom corner to $t = 1$ at the top: one dimension of time and one
 of space. Its diagonals have length 1, so its area is 1/2. Physicists call this region a causal diamond.
 
-That is the default. For another dimension, pass a
+For another dimension, sprinkle into a
 [`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of
 that dimension, 2 or more:
 
 ```pycon
 >>> st = pc.spacetime.MinkowskiDiamond(4)
->>> c4 = pc.causet(n=2000, spacetime=st, seed=1)
+>>> c4 = st.sprinkle(2000, seed=1)
 >>> c4
-<CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=2000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 ### Fixed n or fixed density
 
-Give `n` for exactly n events, or a `density` for a random number of them, on average the
+Give `n` for exactly n events, or `density=` for a random number of them, on average the
 density times the region's volume. This second kind, Poisson sprinkling, is the one causal set theory usually uses.
 
 ```pycon
->>> pc.causet(n=500, seed=3).n
+>>> diamond.sprinkle(500, seed=3).n
 500
->>> pc.causet(density=1000.0, seed=3).n
+>>> diamond.sprinkle(density=1000.0, seed=3).n
 463
 ```
 
@@ -65,8 +67,8 @@ even when you gave none and one was picked at random, so any set you made can be
 (`.C` is the set's causal matrix, explained below):
 
 ```pycon
->>> a = pc.causet(n=300, seed="run A")
->>> b = pc.causet(n=300, seed=a.seed)
+>>> a = diamond.sprinkle(300, seed="run A")
+>>> b = diamond.sprinkle(300, seed=a.seed)
 >>> pc.sum(a.C != b.C)
 0
 ```
@@ -100,7 +102,7 @@ The order of a set of n events is an n x n matrix of zeros and ones, its causal 
 events:
 
 ```pycon
->>> small = pc.causet(6, seed=5)
+>>> small = diamond.sprinkle(6, seed=5)
 >>> C = small.C
 >>> C
 TriangularMatrix([[0, 1, 1, 1, 1, 1],
@@ -245,7 +247,7 @@ os.chdir(tempfile.mkdtemp())
 ```pycon
 >>> c4.save("diamond.pycauset")
 >>> pc.load("diamond.pycauset")
-<CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=2000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Loading is quick even for a huge set, because the matrix is read from the file as it is used.
@@ -270,5 +272,5 @@ is kept in a file on disk, and every method works on it as before, only slower.
 - [[guides/Examples|Examples]]: worked studies end to end
 - [[docs/classes/spacetime/pycauset.CausalSet.md|pycauset.CausalSet]]: every method and property
 - [[docs/functions/pycauset.causet.md|pycauset.causet]] and [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]]
-- [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|pycauset.spacetime.MinkowskiDiamond]]
+- [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]] and [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|pycauset.spacetime.MinkowskiDiamond]]
 - [[docs/functions/pycauset.synthetic.md|pycauset.synthetic]]

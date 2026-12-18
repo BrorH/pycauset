@@ -358,8 +358,8 @@ def test_causal_matrix_comparisons_and_bit_ops_on_the_bits(op):
     # rows (C == D at n = 4000: 20 ms vs NumPy 1.8): now packed words; != < > of two causal
     # matrices keep the triangle, word by word over the packed rows.
     n = 150
-    C = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=1).C
-    D = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=2).C
+    C = pc.spacetime.MinkowskiDiamond(3).sprinkle(n, seed=1).C
+    D = pc.spacetime.MinkowskiDiamond(3).sprinkle(n, seed=2).C
     c, d = to_np(C).astype(bool), to_np(D).astype(bool)
     G = pc.matrix(np.random.default_rng(1).random((n, n)) < 0.5)
     g = to_np(G).astype(bool)
@@ -940,7 +940,7 @@ def test_bit_matrix_padding_stays_zero_after_not_and_fill(cols):
 
 
 def test_not_of_a_causal_matrix_times_its_transpose():
-    cs = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=4)
     c = to_np(cs.C).astype(bool)
     n = ~cs.C
     ref = (~c).astype(np.int64)
@@ -998,16 +998,14 @@ def test_written_lazy_views_of_a_causal_matrix_compare_and_combine():
 def test_a_seed_with_a_matrix_is_not_dropped():
     # CausalSet(matrix=C3, seed=5) dropped the seed (.seed None, no coordinates) without a word.
     C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
-    with pytest.raises(ValueError, match="spacetime"):
+    # A set made from a matrix takes no seed (a seed belongs to spacetime.sprinkle).
+    with pytest.raises(TypeError, match="seed"):
         pc.CausalSet(matrix=C3, seed=5)
-    st = pc.spacetime.MinkowskiDiamond(2)
-    kept = pc.CausalSet(matrix=pc.causet(n=3, spacetime=st, seed=5).causal_matrix, seed=5, spacetime=st)
-    assert kept.seed == 5
 
 
 def test_booleans_are_not_elements():
     # past(True) was past(1): a bool passed operator.index.
-    c = pc.causet(n=10, seed=3)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(10, seed=3)
     for call in (lambda: c.past(True), lambda: c.future(np.False_), lambda: c.is_chain([True, 2])):
         with pytest.raises(TypeError, match="integer index"):
             call()
@@ -1017,7 +1015,7 @@ def test_past_and_future_are_not_held_to_the_export_ceiling():
     # Under set_export_max_bytes(10), past(5) of a 40-element set raised MemoryError advising
     # "pass allow_huge=True via pycauset.to_numpy(...)", which past cannot take. A row or column is
     # O(n), as layers() and longest_chain(), which never were.
-    c = pc.causet(n=40, seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(40, seed=1)
     C = to_np(c.C)
     pc.set_export_max_bytes(10)
     try:

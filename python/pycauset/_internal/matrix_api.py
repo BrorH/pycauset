@@ -107,7 +107,6 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
             return out[0] if c.ndim == 1 else out
     if target is not None and data.dtype != np.dtype(_NUMPY_DTYPE[target]):
         data = data.astype(_NUMPY_DTYPE[target])
-    data = np.ascontiguousarray(data)
     with _placement(storage, max_in_ram_bytes, int(data.nbytes)):
         return _native._asarray(data)
 

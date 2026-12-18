@@ -5,20 +5,19 @@ and count relations, links and chains, up to the Myrheim-Meyer estimate of the d
 
 ## Sprinkle
 
-[`pc.causet`](../../docs/functions/pycauset.causet.md) sprinkles `n` points into a region of
-spacetime and orders them by causality. The region is chosen with `spacetime=`, here a
-four-dimensional
-[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md);
-without it the region is the two-dimensional diamond.
+The `sprinkle` method of a region of
+[`pc.spacetime`](../../docs/classes/spacetime/pycauset.spacetime.md) places `n` points at random
+in it and orders them by causality. Here the region is a four-dimensional
+[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md).
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(2000, seed=42)
 >>> c
-<CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=42>
+<CausalSet n=2000 points in MinkowskiDiamond(dimension=4) seed=42>
 ```
 
-The seed makes the set reproducible: the same `n`, `spacetime` and `seed` give the same set
+The seed makes the set reproducible: the same region, `n` and `seed` give the same set
 again. Leave `seed` out and a random one is drawn and kept in
 [`c.seed`](../../docs/classes/spacetime/pycauset.CausalSet.md#seed). The number of points is
 [`c.n`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties) and their
@@ -37,7 +36,7 @@ Poisson distribution whose mean is the density times the volume. The two-dimensi
 volume 1/2, so a density of 500 gives about 250 points:
 
 ```pycon
->>> d = pc.causet(density=500.0, seed=1)
+>>> d = pc.spacetime.MinkowskiDiamond(2).sprinkle(density=500.0, seed=1)
 >>> d.n
 250
 ```
@@ -52,7 +51,7 @@ The causal matrix [`c.C`](../../docs/classes/spacetime/pycauset.CausalSet.md#pro
 strictly upper triangular. Its entries are `bool`, stored one bit each. On a set of five:
 
 ```pycon
->>> c5 = pc.causet(5, seed=3)
+>>> c5 = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=3)
 >>> c5.C
 TriangularMatrix([[0, 0, 1, 1, 1],
                   [0, 0, 0, 1, 1],
@@ -117,7 +116,7 @@ elements:
 
 ## See also
 
-- [[docs/functions/pycauset.causet.md|pycauset.causet]],
+- [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]],
   [[docs/classes/spacetime/pycauset.CausalSet.md|pycauset.CausalSet]],
   [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]
 - [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]],

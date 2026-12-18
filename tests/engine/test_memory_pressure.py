@@ -122,7 +122,7 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     # the write-behind's budget, and writers wait for a pass past it. Same values either way.
     n = 50_000  # 156 MB of bits
     sp = pc.spacetime.MinkowskiDiamond(4)
-    ref = pc.causet(n=n, spacetime=sp, seed=11)
+    ref = sp.sprinkle(n, seed=11)
     ref_rel = int(ref.C.sum())
     ref_rows = to_np(ref.C[::997, :]).copy()
     del ref
@@ -132,7 +132,8 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     native._reset_write_behind_stats()
     try:
         with _NoRam():
-            cs = pc.causet(n=n, spacetime=sp, seed=11)
+            cs = sp.sprinkle(n, seed=11)
+            native._build_bits(cs.C)  # the sprinkle stores points: its bits are written here
         assert _in_file(cs.C)
         q = native._memory_pressure()
     finally:
@@ -294,7 +295,8 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
     pc.set_num_threads(2)  # 50 MB a thread: reported whatever the step
     try:
         with _NoRam():
-            cs = pc.causet(n=40_000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)  # 100 MB
+            cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(40_000, seed=3)
+            native._build_bits(cs.C)  # 100 MB of bits, from the points
         assert _in_file(cs.C)
         assert native._memory_pressure()["pending"] > 0
         del cs

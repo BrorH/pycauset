@@ -16,7 +16,11 @@ import numpy as np
 import pytest
 
 from tests.atlas import atlas as A
-from tests.engine.test_elementwise_math import NP_NAME, STRUCTURES, VIEWS, _ulp_close
+from tests.atlas.atlas import _ulp_close
+
+STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+VIEWS = [v for v in A.VIEWS if v != "vwindow"]
+NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128", "complex_float16": "complex32"}
 
 EXPONENTS = [2, 3, 0, -1, 0.5, -2.0, 1j, 1.5 - 0.5j, np.float32(2), True]
 BASES = [2, 3, -2, 0.5, 1.5 - 0.5j, np.float32(2)]
@@ -155,7 +159,7 @@ def test_numpy_power_and_vectors():
 
 
 def test_structure_follows_the_exponent():
-    c = pc.causet(n=40, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(40, seed=1)
     C = c.C
     assert type(C**2).__name__ == "TriangularMatrix"
     assert type(C**0).__name__ == "DenseMatrix"  # 0 ** 0 is 1
