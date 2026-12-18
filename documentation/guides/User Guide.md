@@ -37,13 +37,13 @@ its causal matrix `C`, where `C[i, j]` is 1 when event `i` comes before event `j
 ```pycon
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=1)
 >>> c.C
-TriangularMatrix([[0, 0, 1, 1],
-                  [0, 0, 0, 1],
+TriangularMatrix([[0, 0, 1, 0],
+                  [0, 0, 1, 1],
                   [0, 0, 0, 0],
                   [0, 0, 0, 0]], dtype=bool)
 ```
 
-Event 0 comes before events 2 and 3, and event 1 before event 3.
+Event 0 comes before event 2, and event 1 before events 2 and 3.
 [[guides/Causal Sets|Causal Sets]] explains where the events come from and what else a set can
 tell you.
 

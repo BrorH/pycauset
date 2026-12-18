@@ -13,6 +13,7 @@ import pickle
 import warnings
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 from pycauset.spacetime import MinkowskiDiamond
 
 import numpy as np
@@ -60,7 +61,8 @@ def test_a_sprinkle_stores_its_points_and_its_order_is_theirs(d, n):
     c, r = _pair(d, n)
     assert c.n == n and len(c) == n and c.seed == 7 and c.spacetime == MinkowskiDiamond(d)
     assert c.coordinates().shape == (n, d)
-    x = np.asarray(native._sprinkle_points(MinkowskiDiamond(d)._native_spacetime(), n, 7).coordinates)
+    stream = _stream_seed(7, n, MinkowskiDiamond(d))
+    x = np.asarray(native._sprinkle_points(MinkowskiDiamond(d)._native_spacetime(), n, stream).coordinates)
     _same(c.coordinates(), x.reshape(n, d))
     if n:
         _same(c.coordinates([0, -1]), x[[0, -1]])

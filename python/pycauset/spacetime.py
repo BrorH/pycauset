@@ -24,6 +24,14 @@ _native = import_module("._pycauset", package=__package__)
 
 _SPACES: dict = {}  # a saved set's space by its class name (persistence)
 
+# The sampler: what turns (space, n, seed) into points. Any change to the points a seed gives
+# (the seed derivation, causet._stream_seed; Sprinkler.cpp's blocks; the uniform mapping,
+# Spacetime.hpp uniform01; a space's generate_point) is a new version. Files record it
+# ("sampler"); tests/engine/test_sampler.py holds the points of version 2 and fails on any change.
+# 1: std::uniform_real_distribution, one stream for every n (to 2026-12); 2: n and the space in
+# the seed, PyCauset's own uniform mapping, MinkowskiDiamond sampled directly from d = 7.
+_SAMPLER_VERSION = 2
+
 
 def _rebuild(name: str, args: dict):
     """A space from its class name and constructor arguments (pickles and files)."""
@@ -62,6 +70,10 @@ class _Space:
     def volume(self) -> float:
         return self._native.volume()
 
+    def log_volume(self) -> float:
+        """The natural log of `volume()`, finite where the volume leaves the double range."""
+        return math.log(self.volume())
+
     def sprinkle(self, n: int | None = None, seed: int | str | None = None, *,
                  density: float | None = None) -> CausalSet:
         """A causal set of `n` points sprinkled uniformly into the region (a Poisson sprinkling
@@ -80,7 +92,9 @@ class _Space:
         Args:
             n: the number of points (or give `density`).
             seed: an integer in [0, 2**64), a string, or None (a fresh random seed, kept as
-                `c.seed`).
+                `c.seed`). The same space, n and seed give the same points on every platform;
+                sprinkles of different sizes (or into different spaces) with one seed are
+                independent, not one contained in the other.
             density: the mean number of points per unit volume, instead of `n`: the number is
                 drawn from a Poisson distribution with mean density * volume().
         """
@@ -128,8 +142,14 @@ class MinkowskiDiamond(_Space):
         self._native = _native._MinkowskiDiamond(dimension)
 
     def volume(self) -> float:
-        """Spacetime volume of the diamond (1/2 in d = 2)."""
+        """Spacetime volume of the diamond (1/2 in d = 2); 0.0 past d ~ 400, where it is below
+        the smallest double (`log_volume()` is finite there)."""
         return self._native.volume()
+
+    def log_volume(self) -> float:
+        """The natural log of the volume, finite in every dimension (the volume underflows past
+        d ~ 400)."""
+        return self._native.log_volume()
 
     def _inside(self, points) -> np.ndarray:
         """Whether each row of `points` (k x d) lies inside the diamond: |x| < min(t, 1 - t)."""

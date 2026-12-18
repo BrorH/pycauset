@@ -17,6 +17,7 @@ import math
 import warnings
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 
 import numpy as np
 import pytest
@@ -29,7 +30,9 @@ def _space(d):
 
 
 def _points(space, n, seed):
-    pts = np.asarray(native._sprinkle_points(space, n, seed).coordinates)
+    """The points of `MinkowskiDiamond(d).sprinkle(n, seed=seed)`."""
+    st = pc.spacetime.MinkowskiDiamond(space.dimension())
+    pts = np.asarray(native._sprinkle_points(space, n, _stream_seed(seed, n, st)).coordinates)
     return np.array(pts, dtype=np.float64).reshape(n, space.dimension())
 
 
