@@ -64,6 +64,14 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd(
     const MatrixBase& a, bool full_matrices = false, bool compute_uv = true);
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
+// SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
+// U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a);
+// SciPy's lu_solve((lu, piv), b, trans): op(A) X = B, trans 0 A, 1 A^T, 2 A^H.
+std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans = 0);
+// SciPy's cho_solve((c, lower), b): A X = B for A = L L^H (lower: c's lower triangle) or U^H U
+// (c's upper triangle); only that triangle is read.
+std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const MatrixBase& b);
 // NumPy's lstsq solution: x minimizing ||a x - b||, minimum norm when rank-deficient (?gelsd,
 // rcond = eps * max(m, n)). Any dtype/structure/view; x is n x b.cols().
 std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b);

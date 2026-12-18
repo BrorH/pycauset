@@ -290,6 +290,23 @@ numpy.linalg.LinAlgError: Singular matrix ...
 Prefer [`pc.solve`](../docs/functions/pycauset.solve.md)`(A, b)` to
 [`pc.inv`](../docs/functions/pycauset.inv.md)`(A).dot(b)`: it is faster and more accurate.
 
+### The same matrix, many right-hand sides
+
+A propagator applied to sources one at a time solves with the same matrix again and again.
+The factorization is the O(n³) part; each solve after it is O(n²). `solve` remembers the
+factorization with `A` (in RAM, up to 64 MB), so a second `solve`, `det` or `lu` of the same
+matrix does not factor it again. For any size, keep the factorization yourself, with SciPy's
+names: [`pc.lu_factor`](../docs/functions/pycauset.lu_factor.md) and
+[`pc.lu_solve`](../docs/functions/pycauset.lu_solve.md), or for a positive-definite matrix
+[`pc.cho_factor`](../docs/functions/pycauset.cho_factor.md) and
+[`pc.cho_solve`](../docs/functions/pycauset.cho_solve.md):
+
+```pycon
+>>> f = pc.lu_factor(A)
+>>> x1 = pc.lu_solve(f, b)
+>>> x2 = pc.lu_solve(f, 2 * b)
+```
+
 ### Least squares
 
 For a system with more equations than unknowns (or fewer),
@@ -533,7 +550,7 @@ Memory]]. For linear algebra:
 |---|---|
 | products, element-wise arithmetic, comparisons, bitwise logic | works through a matrix stored in a file; a large result is stored in a file too |
 | sums, maxima, minima, traces | one pass over the matrix |
-| the eigenvalue functions with `k` | the n x k result and a working set a few times that size; the matrix stays where it is |
+| the eigenvalue functions with `k` | the n x k result and a working set a few times that size (a basis of about 2k vectors and their products, refused up front with `MemoryError` when it does not fit); the matrix stays where it is |
 | solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k` | a copy of the whole matrix in RAM |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
@@ -548,7 +565,7 @@ computed from the diagonal alone. Progress lines and thread counts are covered i
 | `numpy.linalg.LinAlgError` | the matrix is not square, is singular (`solve`, `inv`) or is not positive definite (`cholesky`) |
 | `ValueError` | shapes do not match; `k` is out of range; `bool(A == B)` of a matrix (use `.all()`) |
 | `OverflowError` | an integer result that does not fit 64 bits |
-| `MemoryError` | a whole-spectrum eigenproblem that does not fit in free RAM (use `k`) |
+| `MemoryError` | a whole-spectrum eigenproblem that does not fit in free RAM (use `k`), or a `k` whose working set does not fit |
 | `RuntimeError` | a top-k solve that did not reach `tol` |
 | `TypeError` | a NumPy function that works element by element on a PyCauset matrix (see [[guides/Numpy Integration.md|NumPy Integration]]); `abs`, `**`, `//`, `%` on a matrix; bitwise logic on floats |
 
@@ -561,6 +578,7 @@ computed from the diagonal alone. Progress lines and thread counts are covered i
 | element-wise arithmetic | `+ - * /`, [add](../docs/functions/pycauset.add.md), [subtract](../docs/functions/pycauset.subtract.md), [multiply](../docs/functions/pycauset.multiply.md), [divide](../docs/functions/pycauset.divide.md) | the same |
 | bitwise logic | `&`, `\|`, `^`, `~` | the same |
 | a linear system | [solve](../docs/functions/pycauset.solve.md), [solve_triangular](../docs/functions/pycauset.solve_triangular.md), [lstsq](../docs/functions/pycauset.lstsq.md) | `linalg.solve`, `scipy.linalg.solve_triangular`, `linalg.lstsq` |
+| a factorization kept for many solves | [lu_factor](../docs/functions/pycauset.lu_factor.md), [lu_solve](../docs/functions/pycauset.lu_solve.md), [cho_factor](../docs/functions/pycauset.cho_factor.md), [cho_solve](../docs/functions/pycauset.cho_solve.md) | `scipy.linalg.lu_factor`, `lu_solve`, `cho_factor`, `cho_solve` |
 | inverse and determinant | [inv](../docs/functions/pycauset.inv.md), [pinv](../docs/functions/pycauset.pinv.md), [det](../docs/functions/pycauset.det.md), [slogdet](../docs/functions/pycauset.slogdet.md) | `linalg.inv`, `pinv`, `det`, `slogdet` |
 | decompositions | [lu](../docs/functions/pycauset.lu.md), [qr](../docs/functions/pycauset.qr.md), [cholesky](../docs/functions/pycauset.cholesky.md), [svd](../docs/functions/pycauset.svd.md), [svdvals](../docs/functions/pycauset.svdvals.md) | `scipy.linalg.lu`, `linalg.qr`, `cholesky`, `svd`, `svdvals` |
 | eigenvalues | [eigh](../docs/functions/pycauset.eigh.md), [eigvalsh](../docs/functions/pycauset.eigvalsh.md), [eig](../docs/functions/pycauset.eig.md), [eigvals](../docs/functions/pycauset.eigvals.md), with `k=` for the top k | the same, without `k` |

@@ -433,6 +433,31 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
+    // The working set in RAM, refused up front with the sizes (an allocation past the overcommit
+    // limit raised std::bad_alloc; one below it but past RAM was OOM-killed mid-run). The block
+    // solver: its basis V and products W (n x m each) and projection (m x m), at most two more
+    // n x m temporaries (a restart's V Y and W Y, or the Ritz vectors X, A X and their fresh
+    // products), the n x k result and its copy. Arnoldi (Spectra): its basis (n x m) and
+    // projection, the complex Ritz vectors (n x k) and the result.
+    {
+        const double nd8 = 8.0 * nd, out_bytes = want ? nd * static_cast<double>(k) * (out.vc ? 16.0 : 8.0) : 0.0;
+        double bytes = 0.0;
+        uint64_t basis = 0;
+        if (symmetric || skew) {
+            basis = block_krylov_subspace(a, k, m);
+            const double md = static_cast<double>(basis);
+            bytes = 4.0 * nd8 * md + 8.0 * md * md + out_bytes + (want ? nd8 * (static_cast<double>(k) + 2.0) : 0.0);
+        } else {
+            basis = static_cast<uint64_t>(ncv);
+            const double md = static_cast<double>(basis);
+            bytes = nd8 * md + 8.0 * md * md + 2.0 * nd8 * static_cast<double>(k) + out_bytes;
+        }
+        const std::string what = "the top-k solver (k=" + std::to_string(k) + ": a Krylov basis of m=" +
+                                  std::to_string(basis) + " vectors of length n=" + std::to_string(n) +
+                                  (symmetric || skew ? ", their products and the Ritz vectors" : " and the Ritz vectors") +
+                                  (want ? ", and the n x k eigenvectors)" : ")");
+        require_ram_for(op, bytes, what.c_str(), ". A smaller k (and m) fits: the basis holds about 2 k columns");
+    }
     if (symmetric || skew) {
         BlockVectors bv;
         std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);

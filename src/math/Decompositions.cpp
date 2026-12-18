@@ -184,9 +184,27 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     return cached_matrix(a, "cholesky", compute);
 }
 
+// LU with partial pivoting, SciPy's lu_factor: (LU, piv). LU (m x n) holds L below the diagonal
+// (its unit diagonal implied) and U on and above it; piv (int32) the 0-based row interchanges.
+// LU is the transposed view of the factor's column-major storage (what ?getrf and the solves
+// work on: no copy either way). A derived value, so solve / lu / lu_solve of the same matrix
+// factor it once.
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a) {
+    auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
+        DataType dt;
+        auto h = lapack_input(a, dt);
+        const uint64_t m = a.rows(), n = a.cols();
+        auto f = ObjectFactory::create_matrix(n, m, dt, Structure::DENSE, "");
+        auto piv = ObjectFactory::create_vector(std::min(m, n), DataType::INT32, Structure::VECTOR, "");
+        cpu::lu_factor(h ? *h : a, *f, *piv);
+        return std::make_tuple(f->transpose(), std::move(piv));
+    });
+    return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
+}
+
 // LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
 // L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype; a square L or
-// U a triangle.
+// U a triangle. Unpacked from lu_factor's (cached) factor.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
     return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
@@ -198,13 +216,13 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique
         return std::make_tuple(make_matrix(Structure::IDENTITY, real_dtype(r->dt), n, n),
                                make_matrix(Structure::IDENTITY, r->dt, n, n), diagonal_matrix_of(r->dt, r->d));
     }
-    DataType dt;
-    auto h = lapack_input(a, dt);
+    auto [f, piv] = lu_factor(a);
+    const DataType dt = f->get_data_type();
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     auto p = ObjectFactory::create_matrix(m, m, real_dtype(dt), Structure::DENSE, "");
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    cpu::lu(h ? *h : a, *p, *l, *u);
+    cpu::lu_unpack(*f->transpose(), *piv, *p, *l, *u);
     return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
 }
@@ -442,6 +460,57 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
+// The plain dense form of m in dtype dt: nullptr when m is one already (the kernels read it as is).
+static std::unique_ptr<MatrixBase> plain_dense(const MatrixBase& m, DataType dt) {
+    if (m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m)) return nullptr;
+    return convert(m, dt);
+}
+
+// X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
+// storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
+static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
+                                                 const MatrixBase& b, int trans, bool singular_raises) {
+    const DataType dt = lapack_dtype(lu.get_data_type(), b.get_data_type());
+    const auto lt = lu.transpose();
+    const auto pf = plain_dense(*lt, dt), pb = plain_dense(b, dt);
+    auto x = ObjectFactory::create_matrix(b.rows(), b.cols(), dt, Structure::DENSE);
+    cpu::lu_solve(pf ? *pf : *lt, piv, pb ? *pb : b, *x, trans, singular_raises);
+    return x;
+}
+
+std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans) {
+    const uint64_t n = lu.rows();
+    if (lu.cols() != n) throw std::invalid_argument("lu_solve: the LU factor must be square");
+    if (piv.size() != n) throw std::invalid_argument("lu_solve: piv must have one entry per row of the factor");
+    if (b.rows() != n) throw std::invalid_argument("lu_solve: 'b' must have the same number of rows as the factor");
+    if (trans < 0 || trans > 2) throw std::invalid_argument("lu_solve: trans must be 0, 1 or 2");
+    if (is_complex_dtype(piv.get_data_type()) || !(is_integer_or_bit(piv.get_data_type())))
+        throw std::invalid_argument("lu_solve: piv must hold integers (lu_factor's row interchanges)");
+    // The positions through the shared reader (any integer dtype and view), as int64.
+    const auto row = convert(*as_row_matrix(piv), DataType::INT64);
+    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();
+    std::vector<int64_t> p(pv, pv + n);
+    for (uint64_t i = 0; i < n; ++i)
+        if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
+            throw std::invalid_argument("lu_solve: piv[" + std::to_string(i) + "] = " + std::to_string(p[i]) +
+                                        " is not a row interchange of lu_factor's (an integer from " + std::to_string(i) +
+                                        " to n - 1)");
+    return lu_solve_with(lu, p, b, trans, false);
+}
+
+std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const MatrixBase& b) {
+    const uint64_t n = c.rows();
+    if (c.cols() != n) throw std::invalid_argument("cho_solve: the Cholesky factor must be square");
+    if (b.rows() != n) throw std::invalid_argument("cho_solve: 'b' must have the same number of rows as the factor");
+    const DataType dt = lapack_dtype(c.get_data_type(), b.get_data_type());
+    const auto pc_ = plain_dense(c, dt), pb = plain_dense(b, dt);
+    auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
+    cpu::cho_solve(pc_ ? *pc_ : c, lower, pb ? *pb : b, *x);
+    return x;
+}
+
+// NumPy's solve: LU with partial pivoting (lu_factor, a derived value: a second solve with the
+// same matrix, or one after lu / lu_factor, reuses the factor), then the two triangular solves.
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
@@ -450,20 +519,11 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     if (a.rows() != b.rows()) {
         throw std::invalid_argument("solve: 'b' must have the same number of rows as 'a'");
     }
-    // The LAPACK kernel reads dense storage of one dtype: any structure, view or other dtype
+    // The LAPACK kernels read dense storage of one dtype: any structure, view or other dtype
     // is written out first (O(n^2) in front of O(n^3)).
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
     if (const auto r = diagonal_rule(a))
         if (auto x = diagonal_solve(*r, b, false)) return x;
-    auto ready = [dt](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
-    };
-    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
-    std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
-    const MatrixBase& A = pa ? *pa : a;
-    const MatrixBase& B = pb ? *pb : b;
-
-    auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE);
     // Structure rule: a triangular or diagonal A is one triangular solve on its dense form, not an
     // LU. A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
@@ -471,12 +531,19 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
         if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
             throw pycauset::linalg_error("Singular matrix");
         }
+        const auto pa = plain_dense(a, dt), pb = plain_dense(b, dt);
+        auto x = ObjectFactory::create_matrix(b.rows(), b.cols(), dt, Structure::DENSE);
         const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
-        cpu::solve_triangular(A, B, *x, upper);
+        cpu::solve_triangular(pa ? *pa : a, pb ? *pb : b, *x, upper);
         return x;
     }
-    cpu::solve(A, B, *x);
-    return x;
+    // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
+    const auto pa = lapack_dtype(a.get_data_type(), a.get_data_type()) == dt ? nullptr : convert(a, dt);
+    const auto [f, piv] = lu_factor(pa ? *pa : a);
+    std::vector<int64_t> p(piv->size());
+    const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+    std::copy(ip, ip + p.size(), p.begin());
+    return lu_solve_with(*f, p, b, 0, true);
 }
 
 std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)

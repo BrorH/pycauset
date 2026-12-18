@@ -280,8 +280,22 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
             raise ValueError(f"{name}: m must be positive, got {m}")
     if isinstance(tol, bool) or not isinstance(tol, numbers.Real):
         raise TypeError(f"{name}: tol must be a real number, not {type(tol).__name__}")
+    _warn_tol_below_floor(name, float(tol), a.rows())
     w, v = _ctx.native._eig_topk(a, k, m, float(tol), vectors, hermitian)
     return (w, v) if vectors else w
+
+
+def _warn_tol_below_floor(name: str, tol: float, n: int) -> None:
+    """The top-k solvers check each residual against max(tol |value|, 64 eps sqrt(n) |largest
+    value|) (CpuBlockKrylov.cpp, CpuIterative.cpp): the second term is the rounding of the
+    n-long products. A tol below it asks for more than the check can see: a warning about the
+    request (it changes nothing; the values still pass the floor)."""
+    floor = 64.0 * float(np.finfo(np.float64).eps) * float(n) ** 0.5
+    if 0.0 < tol < floor:
+        from .warnings import PyCausetWarning, warn
+        warn(f"{name}: tol={tol:.3g} is below the solver's rounding floor for n={n} "
+             f"({floor:.2g} of the largest |eigenvalue|, 64 eps sqrt(n)): the residuals are checked "
+             f"against that floor, so the values are accurate to about it, not to tol", PyCausetWarning)
 
 
 def _no_top_k_options(name: str, m: Any, tol: Any) -> None:
@@ -350,6 +364,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float) -> Any:
         m = _eigen_count(m, "m")
         if m < 1:
             raise ValueError(f"eigvals_arnoldi: m must be positive, got {m}")
+    _warn_tol_below_floor("eigvals_arnoldi", float(tol), a.rows())
     return _ctx.native.eigvals_arnoldi(a, k, m, float(tol))
 
 
@@ -647,6 +662,65 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
 def lu(a: Any) -> Any:
     """(P, L, U) with A = P L U, as SciPy's lu: P real (m×m), L unit lower (m×k), U (k×n)."""
     return tuple(_ctx.native.lu(_linalg_matrix(a)))
+
+
+@_traced("lu_factor")
+def lu_factor(a: Any) -> Any:
+    """(LU, piv) as SciPy's lu_factor: a derived value of `a` (solve, det, lu reuse it). A zero
+    on U's diagonal warns, as SciPy's (LinAlgWarning there; PyCausetWarning here)."""
+    lu_, piv = _ctx.native.lu_factor(_linalg_matrix(a))
+    zeros = lu_.diagonal() == 0
+    if _ctx.native.sum(zeros):  # (the position read only then)
+        zero = np.flatnonzero(np.asarray(zeros))
+        from .warnings import PyCausetWarning, warn
+        warn(f"Diagonal number {int(zero[0]) + 1} is exactly zero. Singular matrix.", PyCausetWarning)
+    return lu_, piv
+
+
+def _solve_operand(x: Any) -> Any:
+    native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
+    return _row_as_matrix(x if isinstance(x, native) else _as_pycauset_array(np.asarray(x)))
+
+
+def _factor_pair(name: str, pair: Any, second: str) -> tuple[Any, Any]:
+    """SciPy's first argument of lu_solve / cho_solve: a 2-tuple (the factor, piv or lower)."""
+    try:
+        factor, other = pair
+    except (TypeError, ValueError):
+        raise TypeError(f"{name}: the first argument is the pair (factor, {second}) "
+                        f"that {name.replace('_solve', '_factor')} returns") from None
+    return factor, other
+
+
+@_traced("lu_solve")
+def lu_solve(lu_and_piv: Any, b: Any, trans: Any = 0) -> Any:
+    """SciPy's lu_solve: op(a) x = b from lu_factor's (LU, piv); trans 0 a, 1 a.T, 2 a.H."""
+    lu_, piv = _factor_pair("lu_solve", lu_and_piv, "piv")
+    if isinstance(trans, bool) or not isinstance(trans, numbers.Integral) or trans not in (0, 1, 2):
+        raise ValueError(f"lu_solve: trans must be 0, 1 or 2, got {trans!r}")
+    lu_, piv, b = _solve_operand(lu_), _solve_operand(piv), _solve_operand(b)
+    _refuse_one_dimensional(lu_, "lu_solve")
+    if not isinstance(piv, _ctx.native.VectorBase):
+        raise ValueError("lu_solve: piv must be one-dimensional (lu_factor's pivot indices)")
+    return _ctx.native.lu_solve(lu_, piv, b, int(trans))
+
+
+@_traced("cho_factor")
+def cho_factor(a: Any, lower: bool = False) -> Any:
+    """(c, lower) as SciPy's cho_factor: c the lower Cholesky factor L of `a` (lower=True) or
+    its conjugate transpose, the upper U with a = U.H @ U (a triangle; the other half is 0)."""
+    factor = _ctx.native.cholesky(_linalg_matrix(a))
+    return (factor, True) if lower else (factor.conj().T, False)
+
+
+@_traced("cho_solve")
+def cho_solve(c_and_lower: Any, b: Any) -> Any:
+    """SciPy's cho_solve: a x = b from cho_factor's (c, lower); only c's lower (lower=True) or
+    upper triangle is read."""
+    c, lower = _factor_pair("cho_solve", c_and_lower, "lower")
+    c, b = _solve_operand(c), _solve_operand(b)
+    _refuse_one_dimensional(c, "cho_solve")
+    return _ctx.native.cho_solve(c, bool(lower), b)
 
 
 @_traced("solve", 2)

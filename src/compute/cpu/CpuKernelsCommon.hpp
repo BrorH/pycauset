@@ -56,6 +56,9 @@ namespace pycauset::cpu_detail {
     // half-way; `eigen` adds the pointer to the top-k solvers, which work out of core
     // (CpuLinalg.cpp).
     void require_ram(const char* op, double bytes, bool eigen);
+    // The same refusal for any working set: `what` names what needs the memory ("the top-k
+    // solver (...)"), `advice` is appended (". A smaller k ...", or "").
+    void require_ram_for(const char* op, double bytes, const char* what, const char* advice);
 
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
     // contract does not hold (the caller goes on to the next route): a square triangular,
