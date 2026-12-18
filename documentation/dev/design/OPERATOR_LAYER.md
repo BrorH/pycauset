@@ -255,7 +255,12 @@ reader, the declarations and the map family before any existing operation moves.
    (`frobenius_norm`, SquareSum: BLAS ddot blocks for double, SSE2 lanes for single, bytes exact);
    CpuSolver's norm paths and the closure norm deleted. Then `any` / `all` of the whole operand
    (`contains`, Seen: done at the first decisive value; every part stops once one is done), replacing
-   the Python `sum(a != 0)`. (No `prod` reduction exists.)
+   the Python `sum(a != 0)`. Then (R2 B6 / B7) `prod`, `count_nonzero`, `var` / `std` (SqDev about
+   the mean), `ptp`, `argmax` / `argmin` (the accumulator contract's positions) and the nan
+   forms, whole and along each axis: `each_column<C, Acc>` takes any accumulator (lanes for the
+   running sums, transposed tiles for the rest, bit blocks counted or scanned for their first
+   bit) and replaced `column_sums`; the Python any / all composites and `axis=` TypeErrors
+   deleted.
 6. Delete what §4 lists (done for the normaliser and the per-operation structure rules of the zip entries:
    + - * /, comparisons and & | ^ take their class from a declared `BinaryAlgebra`,
    StructureResolver.hpp, and share one set of entry steps, ZipEntry.hpp); split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,

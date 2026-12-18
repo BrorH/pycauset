@@ -1,8 +1,9 @@
 """What the package adds to the engine classes (`install()`, once at import): the guarded NumPy
 export (`__array__`), pickling, the `.dtype` wrapper, `save`, and a few ndarray methods, each
-the module function or one engine call (no NumPy computation): x.sum(axis), x.mean(axis),
-x.any(axis), x.all(axis), x.astype(dtype), x.copy(), x.dot(y), x.tolist(), x.max(), x.min(),
-x.diagonal(), x.value_bounds. NumPy's functions call them (np.sum(x), np.mean(x), np.any(x)
+the module function or one engine call (no NumPy computation): x.sum(axis), x.prod(axis),
+x.mean(axis), x.std(axis), x.var(axis), x.argmax(axis), x.argmin(axis), x.ptp(axis), x.any(axis),
+x.all(axis), x.max(axis), x.min(axis), x.astype(dtype), x.copy(), x.dot(y), x.tolist(),
+x.diagonal(), x.value_bounds. NumPy's functions call them (np.sum(x), np.std(x), np.argmax(x)
 dispatch to the object's method with NumPy's keywords), so they take NumPy's signature."""
 from __future__ import annotations
 
@@ -20,7 +21,20 @@ from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
 from .io import save, to_numpy
-from .reductions import _method_all, _method_any, _method_max, _method_mean, _method_min, _method_sum
+from .reductions import (
+    _method_all,
+    _method_any,
+    _method_argmax,
+    _method_argmin,
+    _method_max,
+    _method_mean,
+    _method_min,
+    _method_prod,
+    _method_ptp,
+    _method_std,
+    _method_sum,
+    _method_var,
+)
 
 UnitVector = _native.UnitVector
 IdentityMatrix = _native.IdentityMatrix
@@ -226,7 +240,13 @@ def install() -> None:
         cls.min = _method_min
         cls.value_bounds = property(_value_bounds)
         cls.sum = _method_sum
+        cls.prod = _method_prod
         cls.mean = _method_mean
+        cls.std = _method_std
+        cls.var = _method_var
+        cls.argmax = _method_argmax
+        cls.argmin = _method_argmin
+        cls.ptp = _method_ptp
         cls.any = _method_any
         cls.__contains__ = _method_contains
         cls.__iter__ = _method_iter

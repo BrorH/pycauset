@@ -284,7 +284,8 @@ class Op:
     o_n2: bool = True  # O(n^2): a write-out is a cost worth flagging
     exact_dtype: bool = False  # result dtype must equal the resolver's (binary element-wise)
     resolver: str = ""
-    compare: str = "values"  # values | own (NumPy on the operands as they are) | ulp | sorted | invariant
+    # values | own (NumPy on the operands as they are) | ulp | wide (double precision) | sorted | invariant
+    compare: str = "values"
     ints_ok: bool = True
     bool_ok: bool = True
     # Element access by definition (x[i, j] in a loop): one accessor call per requested element
@@ -671,6 +672,28 @@ def _math_ops() -> list[Op]:
     return ops
 
 
+# B7: every reduction along each axis (a vector of NumPy's dtype). Positions, counts, extremes and
+# truth values on the operand's own values (compare="own": NumPy's nan, complex order and dtype).
+# Matrices only: a transposed vector is (1, n) here and 1-D in the reference (tests/engine covers
+# the vector forms).
+_AXIS_REDUCTIONS = [  # (name, pc, np, compare)
+    ("sum", pc.sum, np.sum, "values"), ("mean", pc.mean, np.mean, "values"), ("prod", pc.prod, np.prod, "values"),
+    ("max", pc.max, np.max, "own"), ("min", pc.min, np.min, "own"), ("ptp", pc.ptp, np.ptp, "own"),
+    ("any", lambda x, axis: x.any(axis=axis), np.any, "own"), ("all", lambda x, axis: x.all(axis=axis), np.all, "own"),
+    ("argmax", pc.argmax, np.argmax, "own"), ("argmin", pc.argmin, np.argmin, "own"),
+    ("count_nonzero", pc.count_nonzero, np.count_nonzero, "own"), ("var", pc.var, np.var, "values"),
+    ("std", pc.std, np.std, "values"), ("nansum", pc.nansum, np.nansum, "values"),
+    ("nanmax", pc.nanmax, np.nanmax, "own"), ("nanmin", pc.nanmin, np.nanmin, "own"),
+    ("nanmean", pc.nanmean, np.nanmean, "values"),
+]
+
+
+def _axis_ops() -> list[Op]:
+    return [Op(f"{name}_axis{ax}", "reduction", lambda x, y, f=f, ax=ax: f(x, axis=ax),
+               lambda a, b, g=g, ax=ax: g(a, axis=ax), compare=compare)
+            for name, f, g, compare in _AXIS_REDUCTIONS for ax in (0, 1)]
+
+
 OPS: list[Op] = [
     # element-wise, matrix (+) matrix (same dtype, structure, view; a second seed)
     Op("add", "elementwise", lambda x, y: x + y, lambda a, b: a + b, 2, vector=True, exact_dtype=True, resolver="add"),
@@ -727,6 +750,23 @@ OPS: list[Op] = [
     Op("min", "reduction", lambda x, y: pc.min(x), lambda a, b: np.min(a), vector=True),
     Op("diagonal", "reduction", lambda x, y: pc.diagonal(x, 1), lambda a, b: np.diagonal(a, 1).copy()),
     Op("norm", "reduction", lambda x, y: pc.norm(x), lambda a, b: np.linalg.norm(a), vector=True),
+    # B6: whole-matrix reductions (positions and counts on the operand's own values)
+    # (A whole product is a double / complex128 number, as sum: compared at that precision, not
+    # past a single-precision input's range.)
+    Op("prod", "reduction", lambda x, y: pc.prod(x), lambda a, b: np.prod(a), vector=True, compare="wide"),
+    Op("count_nonzero", "reduction", lambda x, y: pc.count_nonzero(x), lambda a, b: np.count_nonzero(a), vector=True,
+       compare="own"),
+    Op("ptp", "reduction", lambda x, y: pc.ptp(x), lambda a, b: np.ptp(a), vector=True, compare="own"),
+    Op("mean", "reduction", lambda x, y: pc.mean(x), lambda a, b: np.mean(a), vector=True),
+    Op("var", "reduction", lambda x, y: pc.var(x), lambda a, b: np.var(a), vector=True),
+    Op("std_ddof1", "reduction", lambda x, y: pc.std(x, ddof=1), lambda a, b: np.std(a, ddof=1), vector=True),
+    Op("argmax", "reduction", lambda x, y: pc.argmax(x), lambda a, b: np.argmax(a), vector=True, compare="own"),
+    Op("argmin", "reduction", lambda x, y: pc.argmin(x), lambda a, b: np.argmin(a), vector=True, compare="own"),
+    Op("nansum", "reduction", lambda x, y: pc.nansum(x), lambda a, b: np.nansum(a), vector=True),
+    Op("nanmax", "reduction", lambda x, y: pc.nanmax(x), lambda a, b: np.nanmax(a), vector=True, compare="own"),
+    Op("nanmin", "reduction", lambda x, y: pc.nanmin(x), lambda a, b: np.nanmin(a), vector=True, compare="own"),
+    Op("nanmean", "reduction", lambda x, y: pc.nanmean(x), lambda a, b: np.nanmean(a), vector=True),
+    *_axis_ops(),
     # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
     Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
@@ -1245,6 +1285,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     ref = _materialize(ref, op) if isinstance(ref, list) else np.asarray(ref)
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
+    if op.compare == "wide" and arith in DTYPES and not is_int(arith):
+        arith = "complex_float64" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
     if cell.result_dtype == "int":
         pass  # an exact Python int: NumPy's wraparound is the difference documented
     elif is_int(arith) and not op.linalg and op.group != "linalg":
