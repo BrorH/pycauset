@@ -44,6 +44,7 @@ void bind_diagnostics(py::module_& m) {
         d["full_stall"] = r.full_stall;
         d["os_low"] = r.os_low;
         d["process_private"] = r.process_private;
+        d["process_file_resident"] = r.process_file_resident;
         d["pending"] = w.pending;
         d["budget"] = w.budget;
         d["max_pending"] = w.max_pending;

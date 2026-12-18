@@ -325,17 +325,35 @@ def _array_to_pycauset(arr: Any) -> Any:
     raise ValueError("Only 1D or 2D arrays can be imported")
 
 
-def load_npy(path: str | Path) -> Any:
-    # Memory-mapped: the import reads from the page cache and goes to a file when the array
-    # does not fit (it read the whole file into RAM first, then copied it).
+# The NumPy dtypes whose elements PyCauset stores byte for byte as NumPy does (bool is packed
+# bits), by the engine's name: a .npy of one of them is mapped, not copied.
+_MAPPABLE_NPY = {**{n: n for n in ("float16", "float32", "float64", "int8", "int16", "int32", "int64",
+                                   "uint8", "uint16", "uint32", "uint64")},
+                 "complex64": "complex_float32", "complex128": "complex_float64"}
+
+
+def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
+    # mmap_mode="c" maps the payload copy-on-write, as `load` maps a .pycauset: nothing is read
+    # until it is used. The copy (the default) read and wrote a 1.95 GB file again (1.96 s, its
+    # size twice on the disk; bug catalog 525). Mapping is not the default: `np.save` truncates
+    # and rewrites a file in place (`save` writes a new file), so overwriting the .npy under a live
+    # mapping ends the process with SIGBUS at the next read of an untouched page.
     """Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
-    The file is memory-mapped while it is read, so it need not fit in RAM twice.
+    By default the values are copied (through a memory map of the file, so it need not fit in
+    RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
+    mapped instead, as `load` maps a `.pycauset` file: nothing is read or copied until it is
+    used, and writes go to private copies of the pages they touch (the file never changes).
+    The file must then stay unchanged while the result is in use: overwriting it (`np.save` to
+    the same path) makes later reads crash the process, as with NumPy's own memory maps. A bool
+    array (stored as packed bits) is always copied.
 
     Parameters
     ----------
     path : str or Path
         The `.npy` file.
+    mmap_mode : None or "c"
+        None copies the values; "c" maps the file copy-on-write (above).
 
     Returns
     -------
@@ -345,7 +363,7 @@ def load_npy(path: str | Path) -> Any:
     Raises
     ------
     ValueError
-        The array is not 1-D or 2-D.
+        The array is not 1-D or 2-D, or `mmap_mode` is neither None nor "c".
 
     Examples
     --------
@@ -363,7 +381,18 @@ def load_npy(path: str | Path) -> Any:
     convert_file : convert between .pycauset, .npy and .npz
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
+    if mmap_mode not in (None, "c"):
+        raise ValueError(f"mmap_mode must be None or 'c' (copy-on-write), not {mmap_mode!r}")
     arr = _np.load(path, mmap_mode="r")
+    if (mmap_mode == "c" and isinstance(arr, _np.memmap) and arr.ndim in (1, 2) and arr.size > 0
+            and arr.dtype.isnative and arr.dtype.name in _MAPPABLE_NPY
+            and (arr.flags.c_contiguous or arr.flags.f_contiguous)):
+        dtype, file = _MAPPABLE_NPY[arr.dtype.name], str(Path(path).resolve())
+        if arr.ndim == 1:
+            return _native._open_storage("vector", dtype, arr.shape[0], 1, file, int(arr.offset), 0, 1.0, False, False)
+        transposed = not arr.flags.c_contiguous  # Fortran order: the storage is the transpose
+        rows, cols = (arr.shape[1], arr.shape[0]) if transposed else arr.shape
+        return _native._open_storage("dense", dtype, rows, cols, file, int(arr.offset), 0, 1.0, transposed, False)
     return _array_to_pycauset(arr)
 
 

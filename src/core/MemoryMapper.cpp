@@ -305,6 +305,13 @@ uint64_t MemoryMapper::resident_data_bytes() const {
     return keep > lead ? std::min<uint64_t>(keep - lead, data_size_) : 0;
 }
 
+// A NumPy .npy file opened at its payload (`load_npy` maps the array's bytes, copy-on-write,
+// instead of copying them): NumPy's magic, and an offset past the 64 bytes read here (NumPy pads
+// its header to a multiple of 64). Its header is NumPy's, read by the caller.
+static bool npy_payload(const char* magic, size_t offset) {
+    return std::memcmp(magic, "\x93NUMPY", 6) == 0 && offset >= 64;
+}
+
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).
 // Read once: every new storage asks, RAM storage included, and GetSystemInfo is two system
 // calls (a sixth of `v + v` on 4-element vectors on Windows).
@@ -448,32 +455,34 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 throw std::runtime_error("Failed to read file header or file too short");
             }
-            if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
-                CloseHandle(hFile_);
-                throw std::runtime_error("Invalid file format (bad magic): " + filename_);
-            }
-            // Check if it's a Simple Header (all reserved bytes are 0)
-            // But only if offset is 0! If caller provided an offset (e.g. 4096 for a snapshot),
-            // we trust them and do not skip another header.
-            bool is_simple_header = true;
-            for (int i = 0; i < 52; ++i) {
-                if (header.reserved[i] != 0) {
-                    is_simple_header = false;
-                    break;
+            if (!npy_payload(header.magic, offset_)) {
+                if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Invalid file format (bad magic): " + filename_);
                 }
-            }
-            // A container's version is its format revision, checked by container.py.
-            if (is_simple_header && header.version != 1) {
-                CloseHandle(hFile_);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
+                // Check if it's a Simple Header (all reserved bytes are 0)
+                // But only if offset is 0! If caller provided an offset (e.g. 4096 for a snapshot),
+                // we trust them and do not skip another header.
+                bool is_simple_header = true;
+                for (int i = 0; i < 52; ++i) {
+                    if (header.reserved[i] != 0) {
+                        is_simple_header = false;
+                        break;
+                    }
+                }
+                // A container's version is its format revision, checked by container.py.
+                if (is_simple_header && header.version != 1) {
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
+                }
             
-            if (is_simple_header && offset_ == 0) {
-                offset_ += sizeof(FileHeader);
-            } else if (offset_ == 0) {
-                // A container header opened without its payload offset (see the POSIX branch).
-                CloseHandle(hFile_);
-                throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                if (is_simple_header && offset_ == 0) {
+                    offset_ += sizeof(FileHeader);
+                } else if (offset_ == 0) {
+                    // A container header opened without its payload offset (see the POSIX branch).
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                }
             }
         }
     }
@@ -723,30 +732,32 @@ void MemoryMapper::open_file(bool create_new) {
                 close(fd);
                 throw std::runtime_error("Failed to read file header or file too short");
             }
-            if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
-                close(fd);
-                throw std::runtime_error("Invalid file format (bad magic): " + filename_);
-            }
-            bool is_simple_header = true;
-            for (int i = 0; i < 52; ++i) {
-                if (header.reserved[i] != 0) {
-                    is_simple_header = false;
-                    break;
+            if (!npy_payload(header.magic, offset_)) {
+                if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
+                    close(fd);
+                    throw std::runtime_error("Invalid file format (bad magic): " + filename_);
                 }
-            }
-            // A container's version is its format revision, checked by container.py.
-            if (is_simple_header && header.version != 1) {
-                close(fd);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
+                bool is_simple_header = true;
+                for (int i = 0; i < 52; ++i) {
+                    if (header.reserved[i] != 0) {
+                        is_simple_header = false;
+                        break;
+                    }
+                }
+                // A container's version is its format revision, checked by container.py.
+                if (is_simple_header && header.version != 1) {
+                    close(fd);
+                    throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
+                }
             
-            if (is_simple_header && offset_ == 0) {
-                offset_ += sizeof(FileHeader);
-            } else if (offset_ == 0) {
-                // A container header (non-zero fields after the version) opened without its
-                // payload offset: mapping from byte 0 would read the header as data.
-                close(fd);
-                throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                if (is_simple_header && offset_ == 0) {
+                    offset_ += sizeof(FileHeader);
+                } else if (offset_ == 0) {
+                    // A container header (non-zero fields after the version) opened without its
+                    // payload offset: mapping from byte 0 would read the header as data.
+                    close(fd);
+                    throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                }
             }
         }
     }

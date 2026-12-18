@@ -284,3 +284,38 @@ def test_a_dense_bool_file_with_a_short_payload_raises_value_error(tmp_path):
     _rewrite_metadata(src, in_place=True, structure="dense", payload_layout={"kind": "raw_dense", "params": {}})
     with pytest.raises(ValueError, match="invalid file"):
         pc.load(src)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32", "float16", "complex128", "complex64", "int8", "int64",
+                                   "uint16", "uint64", "bool"])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_load_npy_mmap_mode_c_maps_the_file_copy_on_write(tmp_path, dtype, order):
+    # Bug catalog 525: the import copied the whole file. mmap_mode="c" maps it (bool: packed
+    # bits, still copied); writes go to private pages, never to the file.
+    a = (np.arange(35).reshape(5, 7) * 1.5 % 4).astype(dtype)
+    a = np.asfortranarray(a) if order == "F" else np.ascontiguousarray(a)
+    path = tmp_path / "a.npy"
+    np.save(path, a)
+    m = pc.load_npy(path, mmap_mode="c")
+    assert m.dtype == a.dtype
+    np.testing.assert_array_equal(np.asarray(m), a)
+    mapped = dtype != "bool"
+    assert (m.backing_file == str(path.resolve())) == mapped
+    m[0, 0] = 1
+    assert np.asarray(m)[0, 0] == 1
+    np.testing.assert_array_equal(np.load(path), a)  # the file is unchanged
+    v = pc.load_npy(path, mmap_mode="c")
+    np.testing.assert_array_equal(np.asarray(v), a)  # a second mapping sees the file, not m's write
+
+
+def test_load_npy_mmap_mode_c_vectors_byte_order_and_refusals(tmp_path):
+    np.save(tmp_path / "v.npy", np.arange(5.0))
+    v = pc.load_npy(tmp_path / "v.npy", mmap_mode="c")
+    assert isinstance(v, pc.DenseVector)
+    np.testing.assert_array_equal(np.asarray(v), np.arange(5.0))
+    big_endian = np.arange(6.0).reshape(2, 3).astype(">f8")
+    np.save(tmp_path / "b.npy", big_endian)
+    np.testing.assert_array_equal(np.asarray(pc.load_npy(tmp_path / "b.npy", mmap_mode="c")), big_endian)  # copied
+    assert pc.load_npy(tmp_path / "v.npy").backing_file != str((tmp_path / "v.npy").resolve())  # the default copies
+    with pytest.raises(ValueError, match="mmap_mode"):
+        pc.load_npy(tmp_path / "v.npy", mmap_mode="r+")
