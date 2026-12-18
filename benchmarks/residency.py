@@ -35,7 +35,6 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +142,8 @@ def make_npy(path: Path, n: int, seed: int) -> None:
 def cases(work: Path) -> dict:
     big = 64 * GiB
     m12 = "N = 12000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
-    m8 = "N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N))); v = pc.vector(rng.random(N))\n"
+    m8 = ("N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
+          "v = pc.vector(rng.random(N))\n")
     ab16 = "A = pc.load_npy('a16k.npy'); B = pc.load_npy('b16k.npy'); A[0, 0]; B[0, 0]\n"
     out = {}
     th = {}
@@ -157,11 +157,13 @@ def cases(work: Path) -> dict:
     out["threshold"] = (th, 3)
     out["writebehind"] = ({
         "matmul[file]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[file,write_behind_off]": (ab16 + "pc._native._set_io_hints(False, True, True)\n", "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[file,write_behind_off]": (ab16 + "pc._native._set_io_hints(False, True, True)\n",
+                                          "C = A @ B; C[0, 0]", 12 * GiB),
         "matmul[ram]": (f"pc.set_memory_threshold({big})\n" + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
     }, 1)
     out["matmul_ooc"] = ({"matmul[file,3GB]": (ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
-    sprinkle = "N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C; ones = pc.vector(np.ones(N))\n"
+    sprinkle = ("N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
+                "ones = pc.vector(np.ones(N))\n")
     out["causal_axis"] = ({
         "sum_axis1[file]": (sprinkle, "s = pc.sum(C, axis=1)", None),
         "sum_axis1[ram]": (f"pc.set_memory_threshold({big})\n" + sprinkle, "s = pc.sum(C, axis=1)", None),
@@ -202,7 +204,8 @@ def main(argv=None) -> int:
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
     if "load_npy" in chosen and not (work / "a16k.pycauset").exists():
-        subprocess.run([sys.executable, "-c", "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"],
+        save = "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"
+        subprocess.run([sys.executable, "-c", save],
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
     run = benchdb.Run("residency", a)
     for case in chosen:
@@ -217,7 +220,8 @@ def main(argv=None) -> int:
             if limit:
                 extra["memory_limit_bytes"] = limit
             run.add(name, [r["seconds"] for r in rs], group=case, **extra)
-            print(f"{case:12} {name:44} {min(r['seconds'] for r in rs):8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
+            best = min(r["seconds"] for r in rs)
+            print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
                   f"  passes {last['write_behind_passes']}", flush=True)
     path = run.save()
