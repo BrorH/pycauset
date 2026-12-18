@@ -23,7 +23,8 @@ kept in a file, and the same code runs on ten events or a million.
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(500, seed=1)       # 500 events sprinkled into 2D flat spacetime
+>>> st = pc.spacetime.MinkowskiDiamond(2)    # a region of 2D flat spacetime
+>>> c = st.sprinkle(500, seed=1)      # 500 events sprinkled into it
 >>> C = c.C                          # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                          # related pairs
 64054

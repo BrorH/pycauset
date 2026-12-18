@@ -3,6 +3,7 @@
     python benchmarks/causal.py                      # default sizes
     python benchmarks/causal.py --n 2000 8000 --eig-n 1000 2000 --d 2
     python benchmarks/causal.py --only links eigvalsh
+    python benchmarks/causal.py --routes points-rows
 
 Two groups:
 
@@ -10,6 +11,13 @@ Two groups:
   the sizes `--n`;
 * the Pauli-Jordan matrix iD = (i/2)(C - C^T) (the 2D convention; other dimensions differ by
   the scale and use the links) and its spectrum, at the sizes `--eig-n`.
+
+The sets are sprinkles: they store their points, and the order operations read them. Each
+PyCauset row runs once per order route in `--routes` (`pc.set_order_route`): `auto` (the
+planner: in 2D a dominance chart over the points; the bits where they pay), `points-rows` (rows
+made from the points, without the 2D dominance chart), and `points` or `bits` on request. The
+NumPy inputs come from another set of the same points, so that exporting them does not build
+the bits of the timed set; the NumPy side is timed once per row.
 
 Lazy results (`C @ C` is a deferred product, `C - C.T` a view over C's bits) are forced with
 `pc.materialize` where the row is about computing them.
@@ -74,29 +82,35 @@ def np_chain_ranks(Cb):
 
 ROWS = []
 REC: Run | None = None  # the run being recorded (main)
+ROUTE = "auto"  # the order route of the PyCauset rows being run (main)
+NP_TIMES = {}  # (group, name, n) -> the NumPy time: timed once, whatever the route
 
 
 def row(group, name, n, pc_fn, np_fn, repeat, note=""):
-    tp = min(REC.time(pc_fn, repeat, name, group=group, params={"impl": "pycauset", "n": n}))
-    tn = min(REC.time(np_fn, repeat, name, group=group, params={"impl": "numpy", "n": n}, note=note)) \
-        if np_fn is not None else float("nan")
+    tp = min(REC.time(pc_fn, repeat, name, group=group, params={"impl": "pycauset", "n": n, "route": ROUTE}))
+    key = (group, name, n)
+    if np_fn is not None and key not in NP_TIMES:
+        NP_TIMES[key] = min(REC.time(np_fn, repeat, name, group=group, params={"impl": "numpy", "n": n}, note=note))
+    tn = NP_TIMES.get(key, float("nan"))
+    if ROUTE != "auto":
+        name = f"{name} [{ROUTE}]"
     ROWS.append((group, name, n, tp, tn, note))
     ratio = tn / tp if tp > 0 else float("nan")
-    print(f"{group:<8} {name:<34} {n:>7} {tp * 1e3:>11.2f} {tn * 1e3:>11.2f} {ratio:>8.2f}  {note}", flush=True)
+    print(f"{group:<8} {name:<48} {n:>7} {tp * 1e3:>11.2f} {tn * 1e3:>11.2f} {ratio:>8.2f}  {note}", flush=True)
 
 
 def order_rows(n, d, repeat, only):
     sp = pc.spacetime.MinkowskiDiamond(d)
-    cs = pc.causet(n=n, spacetime=sp, seed=1234)
+    cs = sp.sprinkle(n, seed=1234)
     C = cs.C
-    Cb = np.asarray(C)
+    Cb = np.asarray(sp.sprinkle(n, seed=1234).C)  # the same points; cs keeps answering from its own
     Cf = Cb.astype(np.float32)
     Cd = Cb.astype(np.float64)
     ones_pc = pc.ones(n, dtype="float64")
     want = lambda k: not only or k in only  # noqa: E731
 
-    if want("sprinkle"):
-        row("order", f"sprinkle ({d}D)", n, lambda: pc.causet(n=n, spacetime=sp, seed=7),
+    if want("sprinkle") and ROUTE == "auto":  # the points alone: no order route
+        row("order", f"sprinkle ({d}D)", n, lambda: sp.sprinkle(n, seed=7),
             lambda: np_sprinkle(n, d, np.random.default_rng(7)), repeat)
     if want("relations"):
         row("order", "relation count (fraction)", n, cs.relation_fraction,
@@ -119,9 +133,10 @@ def order_rows(n, d, repeat, only):
 
 
 def pauli_jordan_rows(n, repeat, only, k):
-    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1234)
+    sp = pc.spacetime.MinkowskiDiamond(2)
+    cs = sp.sprinkle(n, seed=1234)
     C = cs.C
-    Cd = np.asarray(C).astype(np.float64)
+    Cd = np.asarray(sp.sprinkle(n, seed=1234).C).astype(np.float64)  # the same points, another set
     iD = 0.5j * (C - C.T)                     # complex128, a view over C's bits
     iD_np = 0.5j * (Cd - Cd.T)
     iD64 = (C - C.T).astype("complex_float32") * np.complex64(0.5j)
@@ -167,23 +182,31 @@ def main():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle relations links paths2 paths3 "
                     "future chain pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
+    ap.add_argument("--routes", nargs="+", default=["auto", "points-rows"],
+                    choices=["auto", "points", "points-rows", "bits"],
+                    help="order routes of the PyCauset rows (pc.set_order_route)")
     add_arguments(ap)
     a = ap.parse_args()
     only = set(a.only)
-    global REC
-    REC = Run("causal", a, settings={"d": a.d, "k": a.k, "repeat": a.repeat})
+    global REC, ROUTE
+    REC = Run("causal", a, settings={"d": a.d, "k": a.k, "repeat": a.repeat, "routes": a.routes})
 
     info = pc._native._blas_info()
     print(f"{platform.system()} {platform.machine()}, {platform.python_version()}, NumPy {np.__version__}, "
           f"OpenBLAS threads {info.get('threads')}, pycauset {pc.__version__}")
-    print(f"{'group':<8} {'operation':<34} {'n':>7} {'pycauset ms':>11} {'numpy ms':>11} {'np/pc':>8}")
+    print(f"{'group':<8} {'operation':<48} {'n':>7} {'pycauset ms':>11} {'numpy ms':>11} {'np/pc':>8}")
     order_keys = {"sprinkle", "relations", "links", "paths2", "paths3", "future", "chain"}
-    if not only or only & order_keys:
-        for n in a.n:
-            order_rows(n, a.d, a.repeat, only)
-    if not only or only - order_keys:
-        for n in a.eig_n:
-            pauli_jordan_rows(n, a.repeat, only, a.k)
+    for ROUTE in a.routes:
+        previous = pc.set_order_route(ROUTE)
+        try:
+            if not only or only & order_keys:
+                for n in a.n:
+                    order_rows(n, a.d, a.repeat, only)
+            if not only or only - order_keys:
+                for n in a.eig_n:
+                    pauli_jordan_rows(n, a.repeat, only, a.k)
+        finally:
+            pc.set_order_route(previous)
     ratios = [tn / tp for *_, tp, tn, _ in ROWS if tp > 0 and not math.isnan(tn)]
     if ratios:
         below = sum(r < 1.0 for r in ratios)

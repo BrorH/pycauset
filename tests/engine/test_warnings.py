@@ -44,7 +44,7 @@ def test_bit_arithmetic_counts_without_a_warning():
     # expression 0.5j * (C - C.T) and on C @ C, and helped no one (NumPy's bool - bool raises).
     a = pc.matrix(np.ones((2, 2), dtype=bool))
     out, w = _caught(lambda: a + a)
-    C = pc.causet(n=20, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(20, seed=1).C
     _, w2 = _caught(lambda: (0.5j * (C - C.T), C @ C, pc.vector(np.ones(3, bool)) + pc.vector(np.ones(3, bool)),
                              pc.matrix_power(C, 3)))
     assert not _of(w + w2, pc.PyCausetDTypeWarning, "")

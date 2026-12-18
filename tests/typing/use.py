@@ -13,5 +13,5 @@ reveal_type(pc.inv(A))  # R: Any
 T = pc.causal_matrix(4)
 reveal_type(T)  # R: pycauset.TriangularMatrix
 reveal_type(T.shape)  # R: tuple[Any, ...]
-reveal_type(pc.CausalSet(n=4).n)  # R: int
-reveal_type(len(pc.CausalSet(n=4)))  # R: int
+reveal_type(pc.CausalSet([[0, 1], [0, 0]]).n)  # R: int
+reveal_type(len(pc.CausalSet([[0, 1], [0, 0]])))  # R: int

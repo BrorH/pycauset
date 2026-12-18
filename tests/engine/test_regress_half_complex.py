@@ -425,9 +425,9 @@ def test_structured_constructors_read_the_mirrored_half_of_a_structured_input():
     # pc.hermitian(0.5j * (C - C.T)) and pc.antisymmetric(C - C.T) were refused.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        c = pc.causet(n=5, seed=1).C
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=1).C
         d = c - c.T
-        big = pc.causet(n=400, seed=2).C  # more rows than one block of the check
+        big = pc.spacetime.MinkowskiDiamond(2).sprinkle(400, seed=2).C  # more rows than one block of the check
         k = np.array([[0.0, 2.0, -1.0], [-2.0, 0.0, 3.0], [1.0, -3.0, 0.0]])
         h = np.array([[1.0, 2 + 1j], [2 - 1j, 3.0]])
         s = np.array([[1.0, 2.0], [2.0, 3.0]])

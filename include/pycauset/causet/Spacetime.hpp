@@ -48,12 +48,6 @@ public:
         (void)coords, (void)n, (void)a, (void)b, (void)delta;
         return false;
     }
-
-    // Row i of the causal matrix of n time-sorted points: the row test against the later points,
-    // bit b of row[w] is causality(point i, point i + 1 + 64 w + b).
-    void causal_row(const double* coords, uint64_t n, uint64_t i, uint64_t* row) const {
-        row_test(coords, n, i, i + 1, n, false, row);
-    }
 };
 
 // The causal diamond I+(p) ∩ I-(q) in d-dimensional Minkowski space, p = (0, 0), q = (1, 0),

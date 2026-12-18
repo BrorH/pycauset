@@ -40,7 +40,7 @@ print(pc.sum(A))  # 10
 print(pc.sum(A, axis=0))  # [4 6]
 # each row (the method)
 print(A.sum(axis=1))  # [3 7]
-C = pc.causet(1000, seed=1).C
+C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
 # the number of relations of a causal set
 print(pc.sum(C))  # 248886
 ```

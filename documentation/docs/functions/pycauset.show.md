@@ -22,7 +22,7 @@ coordinates (one built from a causal matrix).
 ```python
 import pycauset as pc
 
-pc.show(pc.causet(n=3000, seed=42))
+pc.show(pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=42))
 ```
 
 ## See also

@@ -125,34 +125,23 @@ operation's entry function lists its structure rules
 
 ## Sprinkling
 
-`pc.causet(n=..., spacetime=MinkowskiDiamond(d), seed=...)` (keyword arguments; `src/causet/Sprinkler.cpp`):
+`st.sprinkle(n, seed=...)` for a region `st` of `pycauset.spacetime` (`src/causet/Sprinkler.cpp`,
+bound as `_sprinkle_points`):
 
 1. Points are drawn in blocks of 10,000; block `b` has its own generator seeded by a hash
    of `(seed, b)` (SplitMix64), so the points depend only on `(spacetime, n, seed)`.
-   Each point is drawn uniformly in the diamond by rejection from its bounding box.
+   Each point is drawn uniformly in the region by rejection from its bounding box.
+   `density=` first draws `n` from a Poisson distribution with mean density times volume
+   (NumPy's `default_rng(seed)`).
 2. The points are sorted by time (stable), which labels the elements so that every
    relation lands in the upper triangle.
-3. For every pair `i < j` the spacetime's causality test (Minkowski: `dt > 0` and
-   `dt² > |dx|²`) gives bit `(i, j)` of a `TriangularMatrix<bool>`. The bulk form
-   `CausalSpacetime::causal_row` writes a whole packed row; the Minkowski one
-   (`src/causet/Spacetime.cpp`) reads the sorted points coordinate-major, tests 64 pairs a
-   word in loops the compiler vectorises (an AVX2 build chosen at run time), and packs the
-   results eight bytes per multiply. It does each pair's arithmetic exactly as `causality()`
-   does (`-ffp-contract=off`), so the bits are the same.
-4. Rows run on the thread pool in rounds of max(256, 2^25 / n) rows (about 2^24 pairs),
-   visited `0, n-1, 1, n-2, ...` so every chunk has about the same work (row `i` has
-   `n - i - 1` pairs). The sprinkle runs without the GIL; from n = 512 (n^2 >= 2^18) it is a
-   watched call: it runs on a worker thread while the Python thread polls Ctrl-C and draws the
-   progress line, and the loops stop at their next piece ([[internals/Out of Core|Out of Core]],
-   "Ctrl-C and progress"). A smaller sprinkle runs on the calling thread, which checks Python's
-   signals between rounds.
+3. The set stores the sorted points, coordinate-major, as embedded points
+   (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
+   points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
+   2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
+   Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
-Speed (4 cores, AVX2): about 1.5 billion pairs a second per core in 4D and 2.5 in 2D; a
-20,000-point 4D sprinkle takes 0.05 s (it took 1.4 s with the serial pair loop).
-
-The `CausalSet` keeps only the seed: `coordinates()` regenerates the points (all `n` of
-them, then picks the requested indices). Sprinkling holds all `n·d` coordinates in RAM while
-it runs.
+`coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.
 
 ## Chain ranks, layers and a longest chain
 

@@ -100,7 +100,7 @@ def test_an_element_before_itself_raises(text):
 
 def test_a_string_without_a_relation_is_not_a_poset_string():
     for text in ("", "a", "10"):
-        with pytest.raises(TypeError, match="n must be an integer"):
+        with pytest.raises(TypeError, match="not str"):
             pc.causet(text)
 
 

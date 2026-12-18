@@ -164,17 +164,6 @@ def test_in_place_operators_move_points():
     np.testing.assert_array_equal(_bits(c), _order(p))
 
 
-def test_a_pc_causet_sprinkle_stores_its_points_when_written():
-    st = MinkowskiDiamond(2)
-    c = pc.causet(n=60, spacetime=st, seed=9)
-    X = c.coordinates()
-    np.testing.assert_array_equal(np.asarray(X), pc.causet(n=60, spacetime=st, seed=9).coordinates(range(60)))
-    assert c._points is None  # reading does not store them
-    X[30, 1] *= 0.5
-    assert c._points is not None and c.seed is None
-    np.testing.assert_array_equal(_bits(c), _order(np.asarray(X)))
-
-
 def test_a_set_from_a_matrix_has_no_coordinates():
     c = pc.causet(pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1)))
     with pytest.raises(ValueError, match="no coordinates.*c.C"):

@@ -85,3 +85,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python -m tests.fuzz.issues fuzz-report/findings.json
+
+      # The tests marked `timed` (a wall-clock bound) are skipped by CI's per-PR runs, so a stale
+      # assertion in one went unseen (#125's structural zeros, found 2026-12-18). Nightly they run
+      # here, alone after the fuzz; a test that fails twice fails the run (a shared runner is
+      # noisy: one failure alone is retried).
+      - name: Timed tests (nightly)
+        if: github.event_name != 'pull_request'
+        run: |
+          python -m pytest -o pythonpath= -q --tb=short -rfE -m timed tests/engine \
+            || python -m pytest -o pythonpath= -q --tb=short -rfE -m timed --last-failed tests/engine

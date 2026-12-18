@@ -22,7 +22,7 @@ N, KMAX = 2000, 30
 def main():
     fig, ax = plt.subplots(figsize=(7, 4.2), facecolor="white")
     for d, color in COLORS.items():
-        c = pc.causet(n=N, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=1)
+        c = pc.spacetime.MinkowskiDiamond(d).sprinkle(N, seed=1)
         C = c.C
         P = C @ C  # P[i, j]: the number of elements between i and j
         counts = [int(pc.sum((P == k) & C)) for k in range(KMAX + 1)]
