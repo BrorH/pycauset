@@ -44,8 +44,10 @@ def test_a_bad_value_stops_the_import_naming_the_variable(tmp_path, name, value)
     assert r.returncode != 0 and name in err
 
 
-LONG = ("import numpy as np, pycauset as pc; pc._native._set_progress_after(0);"
-        "a = pc.matrix(np.random.default_rng(0).random((3000, 3000))); pc.inv(a)")
+LONG = ("import time, numpy as np, pycauset as pc; pc._native._set_progress_after(0);"
+        "a = pc.matrix(np.random.default_rng(0).random((3000, 3000))); t = time.time(); k = 0\n"
+        "while k < 1 or time.time() - t < 2: pc.inv(a); k += 1\n"
+        "print(k)")
 
 
 def test_progress_in_a_log_file_is_plain_lines(tmp_path):
@@ -53,11 +55,11 @@ def test_progress_in_a_log_file_is_plain_lines(tmp_path):
     assert r.returncode == 0, err
     assert "\r" not in err
     lines = [ln for ln in err.splitlines() if ln.startswith("pycauset ")]
-    assert lines and all("spent" in ln for ln in lines)
-    # One when a call starts, then at most one a minute (the bar drew twice a second): each
-    # call here takes seconds, so one line each.
-    names = [ln.split(" [")[0] for ln in lines]
-    assert len(names) == len(set(names)), lines
+    # One when a call starts, then at most one a minute (the bar drew twice a second): each call
+    # here takes about a second, so at most one line each.
+    calls = int(r.stdout.split()[-1])
+    assert 1 <= len(lines) <= calls, (calls, lines)
+    assert all("spent" in ln for ln in lines)
 
 
 @pytest.mark.parametrize("style,frames", [("off", False), ("bar", True)])
