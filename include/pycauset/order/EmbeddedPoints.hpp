@@ -31,6 +31,7 @@ public:
     std::unique_ptr<RowCursor> cursor() const override;
     // resident(): null (rows are made on demand).
     const DominanceChart* dominance() const override { return chart_.get(); }
+    std::unique_ptr<PairProbe> probe() const override;  // the space's any_precedes over copied points
 
     const CausalSpacetime& space() const { return *space_; }
     const double* coords() const { return coords_.data(); }

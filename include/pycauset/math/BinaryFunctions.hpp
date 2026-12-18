@@ -1,7 +1,8 @@
 #pragma once
 // Element-wise functions of two operands beyond + - * / and the comparisons (NumPy's floor_divide,
 // remainder, fmod, left_shift, right_shift, power, ...): the zip family of the operator layer
-// (documentation/dev/design/OPERATOR_LAYER.md §3.4), one entry for all of them. Each function is a
+// (documentation/dev/design/OPERATOR_LAYER.md §3.4), one entry for all of them (maximum, gcd,
+// hypot, logical_and, ldexp, ... too). Each function is a
 // row of a table (its name, its dtype rule, its algebra) and a functor; the entry resolves the
 // result's dtype (NumPy's promotion, integers widened by value bounds instead of wrapping), its
 // class (the shared structure rule, StructureResolver.hpp) and runs the family. A scalar operand is
@@ -18,7 +19,10 @@
 namespace pycauset {
 
 enum class BinaryFn {
-    FloorDivide, Remainder, Fmod, LeftShift, RightShift, Power,
+    FloorDivide, Remainder, Fmod, LeftShift, RightShift, Power, FloatPower,
+    Maximum, Minimum, Fmax, Fmin, Gcd, Lcm,
+    LogicalAnd, LogicalOr, LogicalXor,
+    Hypot, Arctan2, Copysign, Logaddexp, Logaddexp2, Heaviside, Nextafter, Ldexp,
 };
 
 // The function named as NumPy names it ("floor_divide", "remainder" / "mod", ...); none for others.

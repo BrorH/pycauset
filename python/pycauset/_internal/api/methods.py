@@ -17,6 +17,7 @@ from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from . import binary as _binary
+from . import elementwise as _elementwise
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
@@ -236,6 +237,10 @@ def install() -> None:
             setattr(cls, name, method)
         cls.__pow__ = _array_power(cls.__pow__, False)
         cls.__rpow__ = _array_power(cls.__rpow__, True)
+        for name, method in _elementwise.METHODS.items():
+            setattr(cls, name, method)
+        for name, fn in _elementwise.PROPERTIES.items():
+            setattr(cls, name, property(fn, doc=fn.__doc__))
         cls.max = _method_max
         cls.min = _method_min
         cls.value_bounds = property(_value_bounds)

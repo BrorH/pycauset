@@ -75,6 +75,21 @@ public:
 
 struct DominanceChart;  // below
 
+// A list of elements tested against one element at a time, for one thread: "does some element of
+// the list precede j?", by the pair test (invariant 1), a few at a time. A capability of a
+// representation whose rows are made on demand and whose pair test is cheap (embedded points:
+// the space's any_precedes over a copy of the listed points). The reduction's walk over points
+// asks it instead of ORing rows made on demand (Reduction.cpp).
+class PairProbe {
+public:
+    virtual ~PairProbe() = default;
+    virtual void clear() = 0;
+    virtual void add(uint64_t k) = 0;  // appends element k to the list
+    virtual uint64_t size() const = 0;
+    // Whether an element at list positions [p0, p1) precedes j: pair(element, j) for one of them.
+    virtual bool any_precedes(uint64_t p0, uint64_t p1, uint64_t j) = 0;
+};
+
 // A sparse relation's lists (the edges representation, Edges.hpp): row i's columns are
 // cols[ptr[i] .. ptr[i + 1]), strictly increasing. The transposed lists hold, for column j, the
 // rows i with bit (i, j) set, increasing. A shortcut capability: a family that reads them does
@@ -112,6 +127,9 @@ public:
     // representation holds them (edges); null otherwise. Shortcuts only, like the chart.
     virtual const SparseRows* sparse() const { return nullptr; }
     virtual const SparseRows* sparse_transposed() const { return nullptr; }
+    // A probe (above), where the representation makes rows on demand and has a cheap pair test;
+    // null otherwise. Shortcuts only.
+    virtual std::unique_ptr<PairProbe> probe() const { return nullptr; }
 
 protected:
     BitRows layout_;

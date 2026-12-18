@@ -87,7 +87,20 @@ family over stored bits, which the planner builds first. At n = 10⁶ that is 62
 "hours to days" (R2.md §3). In 4D, links are not local: a point has links along the whole light
 cone (Bombelli, Henson and Sorkin 2006: unbounded valency), so no fixed radius search is exact.
 
-**Design: cell witnesses, as a composition of existing pieces.**
+**Built instead (workstream 7, item 8): the probe.** The measurement came first, with a
+prototype of two routes (`benchmarks/links_4d.cpp`, same edges checked): the reduction's walk over
+bits, and the same walk with the cover asked of the pair test, each row made once and the links
+found so far tested oldest first (an early link has the largest future, so a point inside the cone
+is answered after about a dozen pair tests; only the links and the near-cone points meet the whole
+list). The second needs no bits and grows about as n^2.1 against n^2.6 for bits plus walk, so it is
+the route from 2^16 elements (Order Layer.md, "The planner"; numbers from
+`benchmarks/links_large.py`: 4D n = 2 x 10^5 in 25.9 s and 0.7 GB against 57.7 s and 5.6 GB). It is
+still O(n^2) pair tests (every row once): at n = 10^6 about 13 minutes extrapolated on 4 cores, no
+longer "hours to days" nor 62.5 GB. Grouping the links by direction (box bounds per group) cut the
+pair tests 15-25x in the prototype but not the time: the per-candidate group scan cost more than the
+tests it saved. The cell witnesses below remain the way past O(n^2), not built.
+
+**Design (not built): cell witnesses, as a composition of existing pieces.**
 1. **Cells:** group the time-sorted points into cells (M6's cell tiles, issue #13) with box bounds
    from the space (`box_relation`: empty, full or unknown, conservative).
 2. **Cell relation:** F, a bit matrix over m cells, with F[P, Q] = 1 when every point of P
