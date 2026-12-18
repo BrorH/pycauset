@@ -274,6 +274,30 @@ void bind_order(py::module_& m) {
         },
         py::arg("matrix"));
 
+    // The transitive closure of a causal matrix of direct relations (any representation: stored
+    // bits, edges), as stored bits (order/Families.hpp, closure).
+    m.def(
+        "_closure",
+        [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
+            if (!mat) throw std::invalid_argument("_closure: matrix must not be None");
+            const auto r = order::relation_of(*mat);
+            if (!r) throw std::invalid_argument("_closure: a causal matrix (strict upper bool triangle)");
+            return std::shared_ptr<MatrixBase>(
+                released_and_watched(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows()),
+                                     [&] { return order::closure(*r); })
+                    .release());
+        },
+        py::arg("matrix"));
+    // Transitive percolation's order, from the generator's stream key (synthetic.py).
+    m.def(
+        "_percolation",
+        [](uint64_t n, double p, uint64_t key) -> std::shared_ptr<MatrixBase> {
+            return std::shared_ptr<MatrixBase>(
+                released_and_watched(static_cast<double>(n) * static_cast<double>(n),
+                                     [&] { return order::percolation(n, p, key); })
+                    .release());
+        },
+        py::arg("n"), py::arg("p"), py::arg("key"));
     m.def(
         "_is_order_matrix",
         [](const MatrixBase& c) {

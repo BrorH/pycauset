@@ -14,6 +14,8 @@
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/order/Edges.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
 #include <chrono>
@@ -144,6 +146,19 @@ void bind_persistence(py::module_& m) {
             } else if (const auto* f = std::any_cast<std::tuple<MP, VP, MP>>(&value)) {
                 sig = "MVM";
                 objs.append(mc(std::get<0>(*f))); objs.append(vc(std::get<1>(*f))); objs.append(mc(std::get<2>(*f)));
+            } else if (const auto* g = std::any_cast<std::shared_ptr<const pycauset::order::Relation>>(&value)) {
+                // A relation held as lists (the links, order::links): its lists, ptr (uint64,
+                // rows + 1) and cols (uint32). A relation without lists is not saved.
+                const pycauset::order::SparseRows* lists = *g ? (*g)->sparse() : nullptr;
+                if (!lists) continue;
+                sig = "E";
+                auto ptr = std::make_shared<pycauset::DenseVector<uint64_t>>(lists->rows + 1);
+                auto cols = std::make_shared<pycauset::DenseVector<uint32_t>>(std::max<uint64_t>(lists->edges(), 1));
+                std::copy(lists->ptr, lists->ptr + lists->rows + 1, ptr->data());
+                std::copy(lists->cols, lists->cols + lists->edges(), cols->data());
+                if (lists->edges() == 0) cols->data()[0] = 0;  // no zero-length storage: one unused entry
+                objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(ptr)));
+                objs.append(py::cast(std::shared_ptr<pycauset::VectorBase>(cols)));
             } else {
                 continue;  // a scalar entry: _derived_cache_export
             }
@@ -157,7 +172,8 @@ void bind_persistence(py::module_& m) {
         using VP = std::shared_ptr<const pycauset::VectorBase>;
         const auto& mapper = mat.shared_mapper();
         if (!mapper) return;
-        if (objs.size() != sig.size()) throw py::value_error("derived-value objects do not match their signature " + sig);
+        if (objs.size() != (sig == "E" ? 2 : sig.size())) throw  // E: an edges relation, two lists
+            py::value_error("derived-value objects do not match their signature " + sig);
         // Clones (copy-on-write): the entry shares no object with Python.
         auto M = [&](size_t k) {
             const auto o = objs[k].cast<std::shared_ptr<pycauset::MatrixBase>>();
@@ -174,6 +190,20 @@ void bind_persistence(py::module_& m) {
         else if (sig == "MM") value = std::tuple<MP, MP>(M(0), M(1));
         else if (sig == "MMM") value = std::tuple<MP, MP, MP>(M(0), M(1), M(2));
         else if (sig == "MVM") value = std::tuple<MP, VP, MP>(M(0), V(1), M(2));
+        else if (sig == "E") {
+            // A relation held as lists (the export's "E"): checked by the Edges constructor.
+            const auto ptr = objs[0].cast<std::shared_ptr<pycauset::VectorBase>>();
+            const auto cols = objs[1].cast<std::shared_ptr<pycauset::VectorBase>>();
+            if (!ptr || !cols || ptr->get_data_type() != pycauset::DataType::UINT64 ||
+                cols->get_data_type() != pycauset::DataType::UINT32 || ptr->size() == 0)
+                throw py::value_error("derived-value lists of the wrong type");
+            const uint64_t rows = ptr->size() - 1;
+            const uint64_t* pd = static_cast<const uint64_t*>(ptr->require_mapper()->get_data());
+            const uint32_t* cd = static_cast<const uint32_t*>(cols->require_mapper()->get_data());
+            if (pd[rows] > cols->size()) throw py::value_error("derived-value lists of the wrong length");
+            value = std::shared_ptr<const pycauset::order::Relation>(std::make_shared<pycauset::order::Edges>(
+                rows, std::vector<uint64_t>(pd, pd + rows + 1), std::vector<uint32_t>(cd, cd + pd[rows])));
+        }
         else throw py::value_error("derived-value objects of unknown signature: " + sig);
         mapper->cache_put(key, mapper->version(), std::move(value));
     }, py::arg("mat"), py::arg("key"), py::arg("signature"), py::arg("objects"));
