@@ -143,18 +143,22 @@ double cube_work(double n) {
     return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
 }
 
-// dst (row-major n x n) = src read column-major, conjugated for complex T: the eigenvectors
-// of A from those of A^T. Blocked for cache use.
-template <typename T>
-void transpose_conj_into(const T* src, T* dst, size_t n) {
+// dst (cols x rows, row-major) = src (rows x cols, row-major) transposed, conjugated when Conj:
+// a row-major buffer copied column-major for LAPACK, or a column-major result read back (the
+// eigenvectors of A from those of A^T). 64 x 64 tiles, the tile rows in parallel: the
+// element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+template <bool Conj, typename T>
+void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
     constexpr size_t B = 64;
-    ParallelFor(0, (n + B - 1) / B, [&](size_t bi) {
-        const size_t i0 = bi * B, i1 = std::min(n, i0 + B);
-        for (size_t j0 = 0; j0 < n; j0 += B) {
-            const size_t j1 = std::min(n, j0 + B);
+    ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
+        const size_t i0 = bi * B, i1 = std::min(cols, i0 + B);
+        for (size_t j0 = 0; j0 < rows; j0 += B) {
+            const size_t j1 = std::min(rows, j0 + B);
             for (size_t i = i0; i < i1; ++i)
                 for (size_t j = j0; j < j1; ++j) {
-                    dst[i * n + j] = rules::Rules<T>::conj(src[j * n + i]);
+                    const T v = src[j * cols + i];
+                    if constexpr (Conj) dst[i * rows + j] = rules::Rules<T>::conj(v);
+                    else dst[i * rows + j] = v;
                 }
         }
     });
@@ -179,7 +183,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {
         auto& vm = out_matrix<T>(*v);
-        transpose_conj_into<T>(a.data(), vm.data(), static_cast<size_t>(n));
+        transpose_into<true, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), vm.data());
     }
 }
 
@@ -562,11 +566,7 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     // A in column-major (the LU overwrites it with its factors).
     require_ram("solve", 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs) * sizeof(T), false);
     std::vector<T> wa(n * n);
-    {
-        const T* ap = A->data();
-        for (uint64_t i = 0; i < n; ++i)
-            for (uint64_t j = 0; j < n; ++j) wa[j * n + i] = ap[i * n + j];
-    }
+    transpose_into<false, T>(A->data(), n, n, wa.data());
     std::vector<lapack_int> ipiv(std::max<uint64_t>(n, 1));
     T* xp = X->data();
     std::copy(B->data(), B->data() + n * nrhs, xp);
@@ -605,8 +605,7 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
     const T* ap = A->data();
     const T* bp = B->data();
-    for (uint64_t i = 0; i < m; ++i)
-        for (uint64_t j = 0; j < n; ++j) ac[j * m + i] = ap[i * n + j];
+    transpose_into<false, T>(ap, m, n, ac.data());
     for (uint64_t i = 0; i < m; ++i)
         for (uint64_t c = 0; c < k; ++c) bc[c * ldb + i] = bp[i * k + c];
     // A non-finite A: ?lascl rejects it through xerbla (stderr) and NumPy raises; refused first
