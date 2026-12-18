@@ -118,6 +118,10 @@ jobs:
         # bool count, the 1 / inf norms). The local gates run them, alone.
         run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs -m "not timed"
 
+      - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
+        if: runner.os == 'Linux'
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX tests/scale/test_no_quadratic_ram.py
+
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
         env:
           PYCAUSET_LAZY: "0"
