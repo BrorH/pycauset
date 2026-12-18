@@ -260,10 +260,14 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     });
     if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
     if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
-    auto& o = out_matrix<T>(out);
-    T* dst = o.data();
-    for (lapack_int i = 0; i < n; ++i)
-        for (lapack_int j = 0; j < n; ++j) dst[i * n + j] = j <= i ? a[j * n + i] : T(0);  // L(i, j), column-major
+    // Into an upper triangle with its diagonal, L^T (the caller's L is its transposed view): row j
+    // of L^T is column j of L from the diagonal down, contiguous in the column-major buffer. (L
+    // written dense, read across columns, then packed: float32 n = 128 cost 28% more than ?potrf.)
+    auto& o = cls::expect<TriangularMatrix<T>>(out);
+    if (o.is_transposed() || !o.has_diagonal()) contract("cholesky");
+    auto* base = static_cast<char*>(o.require_mapper()->get_data());
+    for (lapack_int j = 0; j < n; ++j)
+        std::copy_n(a.data() + static_cast<size_t>(j) * n + j, n - j, reinterpret_cast<T*>(base + o.get_row_offset(j)));
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the

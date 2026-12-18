@@ -24,6 +24,7 @@ namespace cpu {
 
 // Core Operations
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
+// ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
 void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);

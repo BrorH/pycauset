@@ -177,9 +177,9 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
         DataType dt;
         auto h = lapack_input(a, dt);
-        auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE);
-        cpu::cholesky(h ? *h : a, *out);
-        return as_triangle(std::move(out), true);
+        auto lt = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::TRIANGULAR, "", MatrixOptions{true});
+        cpu::cholesky(h ? *h : a, *lt);  // L^T
+        return lt->transpose();
     };
     return cached_matrix(a, "cholesky", compute);
 }
