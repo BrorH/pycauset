@@ -155,3 +155,92 @@ def test_numpy_ufunc_predicates_reach_the_engine():
     assert isinstance(np.signbit(M), pc.DenseMatrix)
     assert np.array_equal(np.asarray(np.signbit(M)), [[True, False], [False, True]])
     assert np.array_equal(np.asarray(np.logical_not(M)), [[True, False], [False, False]])
+
+
+# B5: reciprocal, fabs, deg2rad / rad2deg, round, clip, nan_to_num, angle, real / imag, conjugate.
+
+
+def test_reciprocal_follows_numpy_for_integers_floats_and_complex():
+    a = np.array([[0, 1, -1, 2, -128]], dtype=np.int8)
+    with np.errstate(all="ignore"):
+        want = np.reciprocal(a)
+    got = np.reciprocal(pc.matrix(a))
+    assert got.dtype == "int8" and np.array_equal(np.asarray(got), want)
+    z = np.array([[1e300 + 1e300j, 2 - 3j, 1e-300j]])
+    assert np.allclose(np.asarray(pc.reciprocal(pc.matrix(z))), np.reciprocal(z), rtol=1e-15)
+    x = np.array([[0.5, -4.0, 0.0]], dtype=np.float32)
+    with np.errstate(all="ignore"):
+        assert np.array_equal(np.asarray(pc.reciprocal(pc.matrix(x))), np.reciprocal(x))
+
+
+def test_fabs_and_degrees_take_numpys_float_dtype():
+    i8 = pc.matrix(np.array([[-3, 90]], dtype=np.int8))
+    assert np.fabs(i8).dtype == "float16" and np.array_equal(np.asarray(np.fabs(i8)), [[3, 90]])
+    assert np.deg2rad(i8).dtype == "float16"
+    x = np.array([[180.0, -90.0, 1e-300]])
+    assert np.array_equal(np.asarray(np.radians(pc.matrix(x))), np.radians(x))
+    assert np.array_equal(np.asarray(pc.degrees(pc.matrix(x))), np.degrees(x))
+    with pytest.raises(TypeError):
+        np.fabs(pc.matrix(np.array([[1j]])))
+
+
+def test_round_is_numpys_and_integers_widen_instead_of_wrapping():
+    x = np.array([[1.25, 2.675, 0.125, -0.5, 1e300, 1250.0]])
+    for d in (0, 2, -2):
+        assert np.array_equal(np.asarray(pc.round(pc.matrix(x), d)), np.round(x, d)), d
+    h = np.array([[1.25, 2.675, 0.125, 1000.0]], dtype=np.float16)
+    with np.errstate(all="ignore"):
+        assert np.array_equal(np.asarray(np.round(pc.matrix(h), 2)), np.round(h, 2), equal_nan=True)
+    a = np.array([[15, 25, -15, -25, 127]], dtype=np.int8)
+    r = pc.matrix(a).round(-1)
+    assert r.dtype == "int16" and np.array_equal(np.asarray(r), [[20, 20, -20, -20, 130]])  # NumPy: -126
+    assert pc.matrix(a).round(1).dtype == "int8"
+    z = np.array([[1.234 - 5.678j]])
+    assert np.array_equal(np.asarray(np.around(pc.matrix(z), 1)), np.around(z, 1))
+    assert np.array_equal(np.asarray(round(pc.matrix(x))), np.round(x))
+    t = np.triu(np.arange(1.0, 17.0).reshape(4, 4) / 3)
+    T = pc._native._pack_as(pc.matrix(t), "triangular", True)
+    assert type(np.round(T, 1)).__name__ == "TriangularMatrix"
+
+
+def test_clip_scalar_and_matrix_bounds():
+    a = np.array([[1.0, np.nan, -3.0, 7.0]])
+    A = pc.matrix(a)
+    for lo, hi in ((0, 2), (-1.5, None), (None, 2.5), (3, 1), (0, np.nan)):
+        got = np.clip(A, lo, hi)
+        assert np.array_equal(np.asarray(got), np.clip(a, lo, hi), equal_nan=True), (lo, hi)
+    i = np.array([[1, 2, 3, -100]], dtype=np.int8)
+    assert np.clip(pc.matrix(i), 0, 300).dtype == "int8"  # the bound past int8 is never reached
+    r = pc.clip(pc.matrix(i), 200, 300)
+    assert r.dtype == "int16" and np.array_equal(np.asarray(r), [[200] * 4])
+    assert pc.clip(pc.matrix(i), 0.5, 2).dtype == "float64"
+    lo = np.array([[0.0, 0.0, 0.0, 8.0]])
+    assert np.array_equal(np.asarray(np.clip(A, lo, 2)), np.clip(a, lo, 2), equal_nan=True)
+    v = pc.vector(np.array([1.0, 5.0]))
+    assert isinstance(v.clip(0, 2), pc.VectorBase)
+    z = np.array([[1 + 5j, 3 - 1j]])
+    assert np.array_equal(np.asarray(np.clip(pc.matrix(z), 2, 2.5 + 1j)), np.clip(z, 2, 2.5 + 1j))
+    t = np.triu(np.arange(1.0, 17.0).reshape(4, 4))
+    T = pc._native._pack_as(pc.matrix(t), "triangular", True)
+    assert type(pc.clip(T, -1, 5)).__name__ == "TriangularMatrix"
+    assert type(pc.clip(T, 1, 5)).__name__ == "DenseMatrix"
+
+
+def test_nan_to_num_angle_real_imag_conjugate():
+    x = np.array([[np.nan, np.inf, -np.inf, 1.5]], dtype=np.float16)
+    assert np.array_equal(np.asarray(pc.nan_to_num(pc.matrix(x))), np.nan_to_num(x))
+    assert np.array_equal(np.asarray(pc.nan_to_num(pc.matrix(x), nan=-1, posinf=9)), np.nan_to_num(x, nan=-1, posinf=9))
+    z = np.array([[complex(np.nan, np.inf), 1 - 2j, -1 + 0j, -0.0 + 0j]])
+    Z = pc.matrix(z)
+    assert np.array_equal(np.asarray(pc.nan_to_num(Z)), np.nan_to_num(z))
+    assert np.allclose(np.asarray(pc.angle(Z[:, 1:])), np.angle(z[:, 1:]), rtol=1e-15)
+    r = np.array([[-0.0, -1.0, 0.0, 2.0]])
+    assert np.array_equal(np.asarray(pc.angle(pc.matrix(r), deg=True)), np.angle(r, deg=True))
+    assert pc.angle(pc.matrix(np.array([[1, -2]], dtype=np.int8))).dtype == "float16"
+    assert np.real(Z).dtype == "float64" and np.array_equal(np.asarray(np.real(Z)), np.real(z), equal_nan=True)
+    assert np.array_equal(np.asarray(Z.imag), np.imag(z))
+    R = pc.matrix(r)
+    assert np.real(R) is R
+    assert np.imag(R).dtype == "float64" and not np.asarray(np.imag(R)).any()
+    assert np.array_equal(np.asarray(np.conjugate(Z)), np.conjugate(z), equal_nan=True)
+    assert np.conj(pc.matrix(np.array([[True]]))).dtype == "int8"

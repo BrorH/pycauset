@@ -144,18 +144,14 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
         // A file: its strips are read page by page (no read-around: ReadAroundOff), asked for a
         // strip at a time (read_soon), and each panel of x as one range. In RAM, panels of 64
         // rows (more of them for the threads) and no hints (a system call per strip row).
-        auto in_file = [](const MatrixBase& m) {
-            const std::string f = m.get_backing_file();
-            return !f.empty() && f != ":memory:";
-        };
-        const bool hints = fy && in_file(y);
+        const bool hints = fy && y.is_file_backed();
         const uint64_t kTile = 64, kPanel = hints ? 512 : kTile;
         std::optional<core::ReadAroundOff> quiet_y;
         if (hints) quiet_y.emplace(fy, rows * cols * sizeof(W));
         ParallelFor(0, (rows + kPanel - 1) / kPanel, [&](size_t b) {
             const uint64_t i0 = b * kPanel, i1 = std::min(rows, i0 + kPanel);
             const core::PoolScratch<W> bx(kTile), by(fy ? 1 : kPanel * kPanel);
-            if (fx && in_file(x)) core::read_soon(fx + i0 * cols, (i1 - i0) * cols * sizeof(W));
+            if (fx && x.is_file_backed()) core::read_soon(fx + i0 * cols, (i1 - i0) * cols * sizeof(W));
             for (uint64_t j0 = same ? i0 : 0; j0 < cols && ok.load(std::memory_order_relaxed); j0 += kPanel) {
                 const uint64_t j1 = std::min(cols, j0 + kPanel);
                 // The mirror strip, y(j, i) at ys0[(j - j0) * ys + i - i0]: the storage, or its rows

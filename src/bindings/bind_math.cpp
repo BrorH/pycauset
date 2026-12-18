@@ -5,6 +5,9 @@
 #include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 #include "scalar_args.hpp"
+
+#include <functional>
+#include <optional>
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/MatrixFunctions.hpp"
@@ -98,6 +101,41 @@ void bind_math_ops(py::module_& m) {
         auto r = released_and_watched(work, [&] { return pycauset::binary_function(*a, *b, *f); });
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x"), py::arg("y"), "Internal: an element-wise function of two operands (NumPy's name).");
+    // Element-wise functions with parameters (math/ElementwiseMath.hpp): np.round(M, d),
+    // np.clip(M, lo, hi) with scalar bounds, np.nan_to_num, np.angle. Matrices (vectors as their
+    // rows, python side).
+    m.def("_elementwise_params", [](const std::string& name, const std::shared_ptr<pycauset::MatrixBase>& a, const py::tuple& p) {
+        pycauset::core::OperationName op(name.c_str());
+        auto opt_scalar = [&](const py::object& o) -> std::optional<pycauset::ScalarArg> {
+            if (o.is_none()) return std::nullopt;
+            pycauset::ScalarArg s;
+            if (!to_scalar_arg(o, s)) throw py::type_error(name + ": a bound must be a scalar or None");
+            return s;
+        };
+        auto opt_double = [](const py::object& o) -> std::optional<double> {
+            if (o.is_none()) return std::nullopt;
+            return o.cast<double>();
+        };
+        std::function<std::unique_ptr<pycauset::MatrixBase>()> run;
+        if (name == "round") {
+            const int d = p[0].cast<int>();
+            run = [&a, d] { return pycauset::round_decimals(*a, d); };
+        } else if (name == "clip") {
+            const auto lo = opt_scalar(p[0]), hi = opt_scalar(p[1]);
+            run = [&a, lo, hi] { return pycauset::clip(*a, lo, hi); };
+        } else if (name == "nan_to_num") {
+            const double nan = p[0].cast<double>();
+            const auto posinf = opt_double(p[1]), neginf = opt_double(p[2]);
+            run = [&a, nan, posinf, neginf] { return pycauset::nan_to_num(*a, nan, posinf, neginf); };
+        } else if (name == "angle") {
+            const bool deg = p[0].cast<bool>();
+            run = [&a, deg] { return pycauset::angle(*a, deg); };
+        } else {
+            throw py::type_error("'" + name + "' is not an element-wise function with parameters");
+        }
+        auto r = released_and_watched(static_cast<double>(a->rows()) * static_cast<double>(a->cols()), run);
+        return std::shared_ptr<pycauset::MatrixBase>(r.release());
+    }, py::arg("name"), py::arg("a").none(false), py::arg("params"), "Internal: round, clip, nan_to_num, angle of a matrix.");
     m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m, bool transposed) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), transposed).release());
     }, py::arg("m"), py::arg("transposed"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");

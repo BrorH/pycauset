@@ -484,7 +484,7 @@ DoD: both paths give bit-identical orders for the same seed.
 
 ### R2_SYNTH, Synthetic Poset Generators
 
-Status: - [x] (`pycauset.synthetic` ships `chain`/`antichain`/`transitive_percolation`/`random_dag_order`/`product_order`/`poset`; every generator returns a validated `CausalSet`, `test_synth_r2.py`)
+Status: - [x] (`pycauset.synthetic` ships `chain`/`antichain`/`transitive_percolation`/`product_order`/`poset`; every generator returns a validated `CausalSet`, `test_synth_r2.py`)
 
 Goal: order generators for testing/pedagogy/null models (Chain, Antichain, TransitivePercolation,
 RandomDAGOrder, KleitmanRothschild, IntervalOrder, Dimension2Poset, ProductOrder, Poset).

@@ -236,6 +236,7 @@ set(PYCAUSET_SOURCES
     src/order/families/Materialise.cpp
     src/order/families/Intervals.cpp
     src/order/families/Restriction.cpp
+    src/order/families/Closure.cpp
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
@@ -266,6 +267,9 @@ set(PYCAUSET_SOURCES
     src/math/ZipBitwise.cpp
     src/math/ZipDivision.cpp
     src/math/ZipShiftPower.cpp
+    src/math/ZipExtremum.cpp
+    src/math/ZipFloatFunctions.cpp
+    src/math/ElementwiseParams.cpp
     src/math/Conversions.cpp
     src/math/StructureChecks.cpp
     src/math/Gather.cpp

@@ -467,3 +467,43 @@ def test_L4_integer_closures_join_float64_and_det_beyond_double_range():
     before = _hits()
     assert complex(pc.determinant(A * 0.01)) == pytest.approx(np.linalg.det(0.01 * a), rel=1e-12)  # 0.01**200 = 0
     assert _hits() == before + 1
+
+
+@pytest.mark.parametrize("make", ["sprinkle", "bits", "antichain"])
+def test_saved_links_are_lists_served_after_load(tmp_path, make):
+    """A causal set's links (derived value `links`, an edges relation) are saved as their lists
+    (signature E: ptr and cols, about 12 bytes a link) and answer links() after load without the
+    walk; a tampered list section is dropped and the links recomputed."""
+    from pycauset._internal import container
+    from pycauset.spacetime import MinkowskiDiamond
+
+    if make == "antichain":
+        c = pc.synthetic.antichain(5)
+    else:
+        c = MinkowskiDiamond(4).sprinkle(600, seed=3)
+        if make == "bits":
+            c = pc.CausalSet(matrix=pc.causal_matrix(np.asarray(pc.to_numpy(c.C), dtype=bool)))
+    want = _to_np(c.links())
+    p = tmp_path / "c.pycauset"
+    pc.save(c, p)
+    meta = container._read_active_slot_and_typed_metadata(p)[2]
+    entry = next(e for e in meta["derived_objects"] if e["key"].startswith("links"))
+    assert entry["signature"] == "E"
+    assert [part["dtype"] for part in entry["parts"]] == ["uint64", "uint32"]
+
+    loaded = pc.load(p)
+    before = _hits()
+    np.testing.assert_array_equal(_to_np(loaded.links()), want)
+    assert _hits() == before + 1
+
+    if make == "sprinkle":
+        cols = entry["parts"][1]
+        with p.open("r+b") as f:
+            f.seek(cols["offset"])
+            b = f.read(1)[0]
+            f.seek(cols["offset"])
+            f.write(bytes([b ^ 0x01]))
+        tampered = pc.load(p)
+        before = _hits()
+        np.testing.assert_array_equal(_to_np(tampered.links()), want)  # recomputed
+        assert _hits() == before
