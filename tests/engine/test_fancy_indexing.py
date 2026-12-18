@@ -540,7 +540,7 @@ def test_ix_grid_and_principal_submatrix_keeps_the_class():
             R = M[np.ix_(sel, sel)]
             np.testing.assert_array_equal(to_np(R), m[np.ix_(sel, sel)])
             assert type(R).__name__ == (kind or type(M).__name__)
-    c = pc.causet(n=60, seed=3)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(60, seed=3)
     iD = pc.pauli_jordan(c)
     sub = iD[np.ix_(inc, inc)]
     assert type(sub).__name__ == type(iD[0:5, 0:5]).__name__
