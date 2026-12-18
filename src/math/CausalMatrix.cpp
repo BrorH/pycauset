@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/order/Edges.hpp"
@@ -42,7 +42,7 @@ std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c
             if (r.rows() >= order::kProbeLinksFrom)
                 if (auto e = order::links_by_probe(r)) return Held(std::move(e));
         }
-        order::build_for_rows_on_demand(c, core::MemoryGovernor::instance().get_available_system_ram() / 2);
+        order::build_for_rows_on_demand(c, core::budget::derived_share());
         return Held(order::links(*order::relation_of(c)));
     });
     return order::relation_matrix(std::move(links));
@@ -55,7 +55,7 @@ std::pair<std::vector<uint64_t>, std::vector<std::unique_ptr<MatrixBase>>> inter
     const TriangularMatrix<bool>& c, uint64_t kmax, uint64_t layers) {
     const order::IntervalCounts r = cached<order::IntervalCounts>(
         c, "intervals", std::to_string(kmax) + "|" + std::to_string(layers), [&] {
-            order::build_for_rows_on_demand(c, core::MemoryGovernor::instance().get_available_system_ram() / 2);
+            order::build_for_rows_on_demand(c, core::budget::derived_share());
             return order::intervals(*order::relation_of(c), kmax, layers);
         });
     std::vector<std::unique_ptr<MatrixBase>> mats;

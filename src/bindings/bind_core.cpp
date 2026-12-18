@@ -17,6 +17,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -79,6 +80,14 @@ void bind_core(py::module_& m) {
         return before;
     }, py::arg("bytes"));
     m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
+    // The memory budget (core/MemoryBudget.hpp): the one figure the Python side asks too.
+    m.def("_memory_fits", [](uint64_t bytes, bool reserve) {
+        return pycauset::core::budget::fits(bytes, reserve ? pycauset::core::budget::Margin::reserve
+                                                           : pycauset::core::budget::Margin::none);
+    }, py::arg("bytes"), py::arg("reserve") = true);
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
     m.def("set_memory_threshold", &pycauset::set_memory_threshold, py::arg("bytes"));
     m.def("get_memory_threshold", &pycauset::get_memory_threshold);
     m.def("_set_thread_memory_threshold", &pycauset::set_thread_memory_threshold, py::arg("bytes"));

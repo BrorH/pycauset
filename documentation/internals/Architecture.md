@@ -20,7 +20,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  (linked into  operation entries        src/math (dtype and class rules)
   _pycauset)   dispatch and kernels     src/compute/cpu: the kernels (cpu::)
                order layer              src/order: relations (stored bits, points) -> families
-               storage                  PersistentObject, MemoryMapper, MemoryGovernor
+               storage                  PersistentObject, MemoryMapper, MemoryGovernor,
+                                        MemoryBudget (the one memory figure)
                causal sets              src/causet: sprinkler, Minkowski diamond
                                         (being replaced by the order layer, below)
  ──────────────────────────────────────────────────────────────────────────────────
@@ -163,7 +164,10 @@ the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 Objects up to the memory threshold (default 1 GiB) live in RAM, larger ones in temporary
 files in the backing directory; a new object also goes to a file when it would not fit the
-`MemoryGovernor`'s RAM budget. Objects are never moved to disk after they are made (kernels
+`MemoryGovernor`'s RAM figure less the reserve and the working memory running calls have
+claimed. That figure is the memory budget (`core/MemoryBudget.hpp`): code outside core/ never reads
+the free memory itself, it asks the budget whether something fits or claims its working memory for
+the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels
 hold raw pointers into their storage, F-120). A temporary file goes with its storage's last
 owner (views share the storage). `pc.save` writes a single-file `.pycauset` container
 (header slots, payload, typed metadata: [[internals/PyCauset Container Format|Container Format]]);
