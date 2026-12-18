@@ -70,3 +70,17 @@ def test_eigvalsh_of_int8_storage_is_float64_storages_without_a_conversion_per_p
     e, kernels = _kernels(lambda: pc.eigvalsh(M, k=4))
     assert "convert.map" not in kernels, kernels
     np.testing.assert_array_equal(np.sort(to_np(e)), np.sort(to_np(pc.eigvalsh(M64, k=4))))
+
+
+@pytest.mark.parametrize("dtype,op,k", [("uint8", "mul", 0.5), ("uint16", "mul", 0.5), ("uint32", "mul", 1.5),
+                                        ("uint64", "add", 1), ("uint16", "div", 3), ("uint8", "mul", 1j),
+                                        ("uint32", "sub", 7)])
+def test_unsigned_scalar_operations_read_the_operand_as_stored(dtype, op, k):
+    # The storage tier: one pass from the stored values (the map family reads every dtype), not
+    # the operand converted whole to its compute dtype first and the result converted back.
+    a = np.random.default_rng(3).integers(0, 200, (40, 40)).astype(dtype)
+    f = {"mul": lambda u: u * k, "add": lambda u: u + k, "div": lambda u: u / k, "sub": lambda u: u - k}[op]
+    r, kernels = _kernels(lambda: f(pc.matrix(a)))
+    assert "convert.map" not in kernels, kernels
+    want = f(a.astype(np.int64)) if op == "sub" else f(a)  # (NumPy wraps uint32 - 7)
+    np.testing.assert_array_equal(to_np(r), want.astype(to_np(r).dtype))
