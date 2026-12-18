@@ -83,6 +83,18 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers);
 // bits: bit (a, b) of the result is bit (idx[a], idx[b]) of the relation.
 std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& m, const std::vector<uint64_t>& idx);
 
+// ---- closure (rows back to front): src/order/families/Closure.cpp ----------------------------------
+// The transitive closure of a strict upper triangle of direct relations (natural labelling), as
+// stored bits: row i is its direct successors and their rows, ORing only successors not already
+// reached (about links x n / 64 words).
+std::unique_ptr<TriangularMatrix<bool>> closure(const Relation& direct);
+
+// Transitive percolation (the random graph order): every pair i < j of n elements is direct with
+// probability p (rounded down to a multiple of 2^-64), independently, then closed as `closure`.
+// Pair (i, j)'s draw is a pure function of (key, i, j) (SplitMix64, integer arithmetic only), so
+// a key gives the same order on every machine and for every schedule.
+std::unique_ptr<TriangularMatrix<bool>> percolation(uint64_t n, double p, uint64_t key);
+
 // ---- materialise (any order: rows written in place): src/order/families/Materialise.cpp ----------
 // The relation as stored bits (a strict upper triangle in natural labelling): its row blocks
 // copied into a new TriangularMatrix<bool> (RAM or a file by size, as any new matrix). Ranges of
