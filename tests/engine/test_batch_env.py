@@ -1,0 +1,69 @@
+"""Batch / HPC use (hidden.md 9): the backing dir, the memory threshold and the progress style
+from the environment, and no `\\r` progress frames in a log file (a 10-hour job's log got ~70,000)."""
+import os
+import subprocess
+import sys
+
+import pytest
+
+
+def _run(code, tmp_path, **env):
+    full = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p), **env}
+    for k in ("PYCAUSET_BACKING_DIR", "PYCAUSET_MEMORY_THRESHOLD", "PYCAUSET_PROGRESS"):
+        if k not in env:
+            full.pop(k, None)
+    err = tmp_path / "err.log"
+    with open(err, "w") as f:  # stderr a file, as `2> job.log`
+        r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=full, stdout=subprocess.PIPE,
+                           stderr=f, text=True)
+    return r, err.read_bytes().decode("utf-8", "replace")  # (read_text turns a carriage return into a newline)
+
+
+def test_the_environment_sets_the_backing_dir_and_threshold(tmp_path):
+    code = ("import pycauset as pc; print(pc._storage_root()); print(pc.get_memory_threshold());"
+            "pc.set_memory_threshold(10); print(pc.set_memory_threshold(None))")
+    r, err = _run(code, tmp_path, PYCAUSET_BACKING_DIR=str(tmp_path / "scratch"), PYCAUSET_MEMORY_THRESHOLD="1.5K")
+    assert r.returncode == 0, err
+    root, threshold, restored = r.stdout.split()
+    assert os.path.samefile(os.path.dirname(root), tmp_path) and os.path.basename(root) == "scratch"
+    assert not (tmp_path / "scratch").exists()  # created with its first file, not at import
+    assert int(threshold) == int(restored) == 1536
+
+
+@pytest.mark.parametrize("value", ["8G", "512MiB", "1024", "2 t"])
+def test_threshold_units(value):
+    from pycauset._internal.api.settings import _env_bytes
+
+    units = {"8G": 8 << 30, "512MiB": 512 << 20, "1024": 1024, "2 t": 2 << 40}
+    assert _env_bytes("X", value) == units[value]
+
+
+@pytest.mark.parametrize("name,value", [("PYCAUSET_MEMORY_THRESHOLD", "lots"), ("PYCAUSET_PROGRESS", "maybe")])
+def test_a_bad_value_stops_the_import_naming_the_variable(tmp_path, name, value):
+    r, err = _run("import pycauset", tmp_path, **{name: value})
+    assert r.returncode != 0 and name in err
+
+
+LONG = ("import numpy as np, pycauset as pc; pc._native._set_progress_after(0);"
+        "a = pc.matrix(np.random.default_rng(0).random((3000, 3000))); pc.inv(a)")
+
+
+def test_progress_in_a_log_file_is_plain_lines(tmp_path):
+    r, err = _run(LONG, tmp_path)
+    assert r.returncode == 0, err
+    assert "\r" not in err
+    lines = [ln for ln in err.splitlines() if ln.startswith("pycauset ")]
+    assert lines and all("spent" in ln for ln in lines)
+    # One when a call starts, then at most one a minute (the bar drew twice a second): each
+    # call here takes seconds, so one line each.
+    names = [ln.split(" [")[0] for ln in lines]
+    assert len(names) == len(set(names)), lines
+
+
+@pytest.mark.parametrize("style,frames", [("off", False), ("bar", True)])
+def test_the_progress_style_is_chosen_by_the_environment(tmp_path, style, frames):
+    r, err = _run(LONG, tmp_path, PYCAUSET_PROGRESS=style)
+    assert r.returncode == 0, err
+    assert ("\r" in err) == frames
+    if style == "off":
+        assert "pycauset " not in err

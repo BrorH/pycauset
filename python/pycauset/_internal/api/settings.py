@@ -1,6 +1,9 @@
 """Settings: the backing directory, the RAM / file threshold and the IO traces."""
 from __future__ import annotations
 
+import os
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +17,7 @@ from ..warnings import warn as _warn
 
 _runtime = _storage.Runtime()
 
-_DEFAULT_MEMORY_THRESHOLD = native.get_memory_threshold()
+_DEFAULT_MEMORY_THRESHOLD = native.get_memory_threshold()  # PYCAUSET_MEMORY_THRESHOLD's, when set (_from_env)
 _DEFAULT_MEMORY_RESERVE = native._get_ram_safety_margin()
 
 
@@ -22,10 +25,62 @@ def init() -> None:
     """At import: one default backing directory for Python and the engine (the engine took the
     working directory at its first file-backed object, so after os.chdir the two disagreed).
     Not created until a file-backed object needs it. Leftovers of crashed runs are swept if it
-    exists; this process's files are swept at exit."""
+    exists; this process's files are swept at exit. Then the environment's settings (`_from_env`)."""
+    _from_env(os.environ)
     native._set_storage_root(str(_runtime.storage_root()))
     _runtime.initial_cleanup()
     _runtime.register_cleanup()
+
+
+_UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+
+
+def _env_bytes(name: str, text: str) -> int:
+    """`PYCAUSET_MEMORY_THRESHOLD`'s value: bytes, or a number with K, M, G or T (powers of 1024;
+    `8G`, `512MiB`, `1.5G`)."""
+    m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?)\s*([KMGT]?)(?:I?B)?\s*", text, re.IGNORECASE)
+    if not m:
+        raise ValueError(f"{name}={text!r}: expected a number of bytes, optionally with K, M, G or T (e.g. 8G)")
+    value = float(m.group(1)) * _UNITS[m.group(2).upper()] if "." in m.group(1) else \
+        int(m.group(1)) * _UNITS[m.group(2).upper()]
+    return _coercion.byte_count(int(value), name)
+
+
+def _progress_log_default() -> bool:
+    """Whether progress goes to a log (plain lines a minute) rather than a terminal (the bar
+    rewritten in place): stderr is not a terminal, and not a notebook's (which draws `\r`)."""
+    if "ipykernel" in sys.modules:
+        return False
+    try:
+        return not sys.stderr.isatty()
+    except (AttributeError, ValueError):  # no stderr (pythonw), or a closed one
+        return True
+
+
+def _from_env(env: Any) -> None:
+    """The settings a batch job gives through its environment, read once at import (a bad value
+    raises, naming the variable: a job that ignored it would run with the wrong setting):
+    `PYCAUSET_BACKING_DIR` (set_backing_dir; not created until needed),
+    `PYCAUSET_MEMORY_THRESHOLD` (set_memory_threshold; `8G`), `PYCAUSET_PROGRESS` (`off`, `bar`:
+    rewritten in place, `log`: a plain line a minute; by default `bar` on a terminal or in a
+    notebook, `log` when stderr is a file)."""
+    root = env.get("PYCAUSET_BACKING_DIR", "").strip()
+    if root:
+        _runtime.set_default_root(Path(os.path.expandvars(root)))
+    global _DEFAULT_MEMORY_THRESHOLD
+    limit = env.get("PYCAUSET_MEMORY_THRESHOLD", "").strip()
+    if limit:
+        _DEFAULT_MEMORY_THRESHOLD = _env_bytes("PYCAUSET_MEMORY_THRESHOLD", limit)
+        native.set_memory_threshold(_DEFAULT_MEMORY_THRESHOLD)
+    progress = env.get("PYCAUSET_PROGRESS", "").strip().lower()
+    styles = {"off": (False, False), "0": (False, False), "bar": (True, False), "log": (True, True),
+              "": (True, _progress_log_default()), "on": (True, _progress_log_default()),
+              "1": (True, _progress_log_default())}
+    if progress not in styles:
+        raise ValueError(f"PYCAUSET_PROGRESS={progress!r}: expected off, bar or log")
+    on, log = styles[progress]
+    native._set_progress(on)
+    native._set_progress_log(log)
 
 
 def storage_root() -> Path:
@@ -36,7 +91,8 @@ def set_backing_dir(path: str | Path) -> Path:
     """Set the directory of the files behind large matrices and vectors.
 
     Objects above the memory threshold live in automatically named files in this directory
-    (default: `.pycauset` in the working directory at import). They are deleted with their
+    (default: `PYCAUSET_BACKING_DIR` when set, otherwise `.pycauset` in the working directory at
+    import). They are deleted with their
     objects, and leftovers of crashed runs are swept at import.
 
     Parameters
@@ -292,7 +348,9 @@ def set_progress(enabled: bool) -> bool:
     (`estimating time left...` until there is an estimate, `time left unknown` where there will
     be none), twice a second, erased when it ends (Storage and Memory, "Long calls"). On by
     default. Ctrl-C stops long calls either way (one LAPACK routine when it ends, with a notice at
-    once; the line is not drawn after it).
+    once; the line is not drawn after it). When the error output is not a terminal or a notebook
+    (a batch job's log file), the same text is a plain line once a minute instead;
+    `PYCAUSET_PROGRESS=off`, `bar` or `log` chooses at import.
 
     Parameters
     ----------
@@ -512,7 +570,8 @@ def set_memory_threshold(limit: int | None) -> int:
     Parameters
     ----------
     limit : int or None
-        The threshold in bytes; `None` restores the one in effect at import (1 GiB).
+        The threshold in bytes; `None` restores the one in effect at import (1 GiB, or
+        `PYCAUSET_MEMORY_THRESHOLD`).
 
     Returns
     -------
