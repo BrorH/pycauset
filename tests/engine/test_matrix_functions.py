@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
 
-import pycauset as pc
 from tests.conftest import to_np
 
 sl = pytest.importorskip("scipy.linalg")
