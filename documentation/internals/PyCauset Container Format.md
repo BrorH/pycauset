@@ -118,8 +118,8 @@ Reserved namespaces:
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
 - provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
-  checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the sprinkler's revision,
-  `Sprinkler::kVersion`; one record with the benchmark database's, `_internal/provenance.py`),
+  checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the shared sampler version,
+  `_SAMPLER_VERSION` in `spacetime.py`; one record with the benchmark database's, `_internal/provenance.py`),
   `created` (UTC, ISO 8601 to the second) and `attrs` (the user's `save(..., attrs=)`: a map;
   a complex number as `{"__complex__": [re, im]}`). `pc.info` reads them with the header alone.
 - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime` (`type` and `args`), `seed`,

@@ -3,6 +3,7 @@ user's attrs, read by `pc.info` without loading; the format's revision moved wit
 import struct
 
 import pycauset as pc
+from pycauset import spacetime
 from pycauset._internal.container import _FORMAT_VERSION
 
 import numpy as np
@@ -26,7 +27,7 @@ def test_info_reads_the_writer_the_date_and_the_attrs(tmp_path):
     assert i["attrs"] == {**attrs, "seed": 4}
     w = i["writer"]
     assert set(w) >= {"pycauset", "platform", "machine", "python", "numpy", "blas", "sampler"}
-    assert w["sampler"] == pc._native._SAMPLER_VERSION
+    assert w["sampler"] == spacetime._SAMPLER_VERSION
     assert len(i["created"]) == 20 and i["created"].endswith("Z")
     np.testing.assert_array_equal(np.asarray(pc.load(p)), np.eye(3))  # attrs do not change the load
 

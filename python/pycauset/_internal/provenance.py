@@ -34,6 +34,7 @@ def writer() -> dict[str, Any]:
     import numpy as np
 
     from .. import __version__
+    from ..spacetime import _SAMPLER_VERSION
 
     blas = _native._blas_info()
     out: dict[str, Any] = {
@@ -43,7 +44,7 @@ def writer() -> dict[str, Any]:
         "python": platform.python_version(),
         "numpy": np.__version__,
         "blas": str(blas.get("config") or "unknown"),
-        "sampler": int(_native._SAMPLER_VERSION),
+        "sampler": _SAMPLER_VERSION,
     }
     commit = _git_commit()
     if commit:
