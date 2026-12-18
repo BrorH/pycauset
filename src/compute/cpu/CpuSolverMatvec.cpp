@@ -215,20 +215,23 @@ namespace {
 // gemv (interface/gemv.c, driver/level2/gemv_thread.c) runs single-threaded below
 // 115200 x GEMM_MULTITHREAD_THRESHOLD (4) elements, else splits the rows into one range a BLAS
 // thread, each ceil(rows left / threads left) (at least 4), and its kernel takes a range's rows
-// in groups (4, 8 or 16 by CPU) from the range's start, the last few singly, each group's sums
-// in another order. So blocks start at those ranges and at multiples of 16 rows from a range's
-// start; each block is small enough (at most 8K elements) to run single-threaded itself, and its
-// buffer comes back from the pool. tests/engine/test_matmul_rules.py checks the bits against
-// NumPy (a BLAS update that changes these rules fails there).
-std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols) {
+// in groups of 4 from the range's start, the last few singly, each group's sums in another
+// order. So blocks start at those ranges and at multiples of 4 rows from a range's start; each
+// block (at most 8K elements, or 4 rows: a range is never narrower) runs single-threaded itself,
+// and its buffer comes back from the pool. tests/engine/test_products_promotion.py checks the
+// bits (a BLAS update that changes these rules fails there).
+// threads false: the ranges of a single-threaded call, the same bits whatever the thread count
+// (structured classes: their sums never depended on it; a dense one's ?gemv did, as NumPy's).
+std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads_split) {
     std::vector<uint64_t> ranges{0};
-    const uint64_t threads = rows * cols < 115200 * 4 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
+    const uint64_t threads = !threads_split || rows * cols < 115200 * 4
+                                 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
     for (uint64_t left = rows, t = 0; left > 0; ++t) {
         const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
         ranges.push_back(ranges.back() + w);
         left -= w;
     }
-    const uint64_t k = 16 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 16, 1, 4);
+    const uint64_t k = 4 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 4, 1, 16);
     std::vector<uint64_t> starts{0};
     for (size_t r = 0; r + 1 < ranges.size(); ++r)
         for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
@@ -316,7 +319,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         std::vector<W> x(cols);
         read_rows(*as_row_matrix(v), 0, 1, x.data());
         W* y = out->data();
-        const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols);
+        const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
         ParallelFor(0, starts.size() - 1, [&](size_t blk) {
             const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
             const core::PoolScratch<W> buf((i1 - i0) * cols);

@@ -905,6 +905,33 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
     return rs.structure == Structure::DENSE ? std::move(out) : pack_as(*out, rs.structure, false);
 }
 
+// R5i integer products (integer or bool operands, not bool @ bool: the popcount kernels), in the
+// dtype the value bounds give: exact float GEMM panels through the shared reader
+// (cpu::int_product_panels), every class and view read a panel at a time, nothing written out
+// whole. Identities and diagonals keep their O(n^2) rules, two triangles the triangle kernel
+// (a third of the work). Null: not this case, or values too large for an exact panel (the exact
+// kernels below decide).
+static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const MatrixBase& b, DataType r) {
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    auto int_like = [](DataType d) { return is_int_dtype(d) || d == DataType::BIT; };
+    if (!is_int_dtype(r) || !int_like(da) || !int_like(db) || (da == DataType::BIT && db == DataType::BIT)) return nullptr;
+    const Structure sa = a.get_structure(), sb = b.get_structure();
+    auto scaling = [](Structure s) { return s == Structure::IDENTITY || s == Structure::DIAGONAL; };
+    if (scaling(sa) || scaling(sb) || (sa == Structure::TRIANGULAR && sb == Structure::TRIANGULAR)) return nullptr;
+    if (a.rows() == 0 || a.cols() == 0 || b.cols() == 0 || cls::closure(a) || cls::closure(b)) return nullptr;
+    const auto ra = int_range(a), rb = int_range(b);
+    if (!ra || !rb) return nullptr;
+    const DataType target = product_int_dtype(*ra, *rb, a.cols(), r);
+    const IntRange sum = range_scale(range_mul(*ra, *rb), a.cols());
+    // Every partial sum lies between 0 and the bound of the whole sum: the target holds it.
+    if (!is_int_dtype(target) || !bounded_int_dtype(IntRange{std::min<int128>(sum.lo, 0), std::max<int128>(sum.hi, 0)}, target))
+        return nullptr;
+    auto mag = [](const IntRange& x) { return static_cast<double>(std::max<int128>(x.hi, -x.lo)); };
+    auto out = ObjectFactory::create_matrix(a.rows(), b.cols(), target, Structure::DENSE);
+    if (!cpu::int_product_panels(a, b, *out, mag(*ra) * mag(*rb))) return nullptr;
+    return out;
+}
+
 static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
@@ -959,6 +986,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
         }
     }
     const DataType r = promotion::resolve(promotion::BinaryOp::Matmul, da, db).result_dtype;
+    if (auto w = int_panel_product(a, b, r)) return w;
     if (auto w = bounded_matmul(a, b, r)) return w;
     const Structure sa = a.get_structure(), sb = b.get_structure();
     const uint64_t m = a.rows(), n = b.cols();

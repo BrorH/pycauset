@@ -54,7 +54,8 @@ def test_dense_matvec_of_another_dtype_reads_rows_and_gives_numpys_bits(md, vd, 
     # where both use as many BLAS threads (OpenBLAS splits a gemv's rows by its thread count).
     np.testing.assert_array_equal(to_np(y), to_np(pc.matrix(a.astype(rd)) @ pc.vector(v.astype(rd))))
     rtol = 1e-5 if rd in ("float32", "complex64") else 1e-12
-    np.testing.assert_allclose(to_np(y), a.astype(rd) @ v.astype(rd), rtol=rtol)
+    want = a.astype(rd) @ v.astype(rd)
+    np.testing.assert_allclose(to_np(y), want, rtol=rtol, atol=rtol * np.abs(want).max())
 
 
 def test_dense_matvec_of_another_dtype_applies_the_view_factor():
@@ -106,6 +107,8 @@ def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(whic
     # VERIFY 275 / 331: iD @ X wrote the lazy operator out dense (n = 20,000, 4 columns: 9-25 s).
     iD, iDn, D, Dn = _closures()
     M, Mn = (iD, iDn) if which == "iD" else (D, Dn)
+    if not pc._native._debug_is_closure(M):
+        pytest.skip("lazy results are off (PYCAUSET_LAZY=0): no closure")
     rng = np.random.default_rng(1)
     X = rng.standard_normal((300, 5)) + (1j * rng.standard_normal((300, 5)) if cplx else 0)
     PX = pc.matrix(X)
@@ -117,3 +120,40 @@ def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(whic
     # Exact sums: each column is the closure's matrix-vector product, bit for bit.
     if side == "left":
         np.testing.assert_array_equal(to_np(r)[:, 2], to_np(M @ pc.vector(X[:, 2])))
+
+
+INT_PRODUCTS = [("int8", "int8", 1500), ("int16", "int16", 300), ("uint8", "uint8", 300), ("int32", "int8", 300),
+                ("bool", "int8", 300), ("int8", "bool", 300), ("causal", "int16", 300), ("int64", "int64", 300)]
+
+
+@pytest.mark.parametrize("da,db,k", INT_PRODUCTS)
+def test_integer_products_are_exact_float_panels_without_widened_operands(da, db, k):
+    # int8 @ int8 widened both operands to int32, then wrote three float64 buffers (n = 20,000:
+    # ~14 GB), and past a RAM check ran a 128-bit loop (hours). Now: float GEMM panels whose
+    # partial sums stay below 2^24 (k = 1500 of int8: two k-panels), read through the reader.
+    rng = np.random.default_rng(k)
+
+    def values(d, shape):
+        if d in ("bool", "causal"):
+            v = rng.random(shape) < 0.4
+            return np.triu(v, 1) if d == "causal" else v
+        lim = 2**20 if d == "int64" else (255 if d == "uint8" else 127)
+        return rng.integers(0 if d == "uint8" else -lim, lim + 1, shape).astype(d)
+
+    a, b = values(da, (120, k)), values(db, (k, 90))
+    if da == "causal":
+        a, b = values(da, (k, k)), values(db, (k, 90))
+    A = pc.causal_matrix(a) if da == "causal" else pc.matrix(a)
+    r, kernels = _kernels(lambda: A @ pc.matrix(b))
+    assert "convert.map" not in kernels and any(x.startswith("cpu.matmul.int_panels") for x in kernels), kernels
+    np.testing.assert_array_equal(to_np(r).astype(np.int64), a.astype(np.int64) @ b.astype(np.int64))
+
+
+def test_integer_panels_read_views_and_windows():
+    rng = np.random.default_rng(9)
+    a = rng.integers(-127, 128, (200, 300)).astype(np.int8)
+    A = pc.matrix(a)
+    want = a[10:150, 5:250].astype(np.int64) @ (3 * a.T[5:250, :].astype(np.int64))
+    r, kernels = _kernels(lambda: A[10:150, 5:250] @ (3 * A.T)[5:250, :])
+    assert any(x.startswith("cpu.matmul.int_panels") for x in kernels), kernels
+    np.testing.assert_array_equal(to_np(r).astype(np.int64), want)

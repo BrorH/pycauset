@@ -113,7 +113,7 @@ def test_3_4_C16_int_matmul_work_buffers_and_small_arnoldi():
     a = rng.integers(-5, 6, (70, 50), dtype=np.int16)
     b = rng.integers(-5, 6, (50, 60), dtype=np.int16)
     got = pc.matrix(a) @ pc.matrix(b)
-    assert "int_via_dgemm" in pc._debug_last_kernel_trace()
+    assert "int_panels" in pc._debug_last_kernel_trace()
     np.testing.assert_array_equal(np.asarray(got), a @ b)
     s = pc.symmetric(np.array([[2.0, 1.0], [1.0, 3.0]])) * 2  # n <= 2: the dense path, a view
     np.testing.assert_allclose(sorted(np.asarray(pc.eigvals_arnoldi(s, 2, 4)).real),

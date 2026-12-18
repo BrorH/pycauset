@@ -1019,7 +1019,8 @@ def test_an_integer_matmul_by_split_dgemms_is_exact_at_its_digit_bounds():
             got = pc.to_numpy(pc.matrix(a) @ pc.matrix(b))
         finally:
             log = pc._native._debug_kernel_log_stop()
-        assert "cpu.matmul.int_split_dgemm" in log, (a.shape, log)
+        # (k-panels of exact float64 sums take the products whose digits fit one panel.)
+        assert "cpu.matmul.int_split_dgemm" in log or "cpu.matmul.int_panels_f64" in log, (a.shape, log)
         assert np.array_equal(np.array(got.tolist(), dtype=object), want), a.shape
 
     # Digits at the edge of the exact range: k = 2^kb - 1 products of 2^j, one of them odd.
