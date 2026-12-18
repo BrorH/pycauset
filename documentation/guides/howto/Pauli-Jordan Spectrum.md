@@ -36,10 +36,10 @@ never formed:
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1)
 >>> iD = c.pauli_jordan()
 >>> pc.eigvalsh(iD, k=10)
-DenseVector([ 4254.92237263, -4254.92237263,  1597.91248851,
-             -1597.91248851,  1088.27235126, -1088.27235126,
-               796.940088  ,  -796.940088  ,   645.39268088,
-              -645.39268088], dtype=float64)
+DenseVector([ 4277.38818158, -4277.38818158,  1598.90557949,
+             -1598.90557949,  1086.61159735, -1086.61159735,
+               794.80027802,  -794.80027802,   635.86263842,
+              -635.86263842], dtype=float64)
 ```
 
 The eigenvalues of iΔ come in pairs ±λ (iΔ is `i` times a real antisymmetric matrix), so
@@ -73,8 +73,8 @@ $$i\Delta = i\,a\,(L - L^T), \qquad a = \frac{\sqrt{\rho}}{2\pi\sqrt{6}}.$$
 ```pycon
 >>> c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(4000, seed=3)
 >>> pc.eigvalsh(c4.pauli_jordan(), k=4)
-DenseVector([ 1085.70530775, -1085.70530775,   606.51702283,
-              -606.51702283], dtype=float64)
+DenseVector([ 1100.66069894, -1100.66069894,   609.25834309,
+              -609.25834309], dtype=float64)
 ```
 
 A set built from a causal matrix of your own was not sprinkled, so it has no dimension or
@@ -89,10 +89,10 @@ enough for that, the top `k` are the ends of the full spectrum:
 ```pycon
 >>> iDs = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).pauli_jordan()
 >>> pc.eigvalsh(iDs)[-3:]
-DenseVector([ 54.06545569,  79.97894038, 213.97683147], dtype=float64)
+DenseVector([ 53.86727782,  80.90283088, 210.07257127], dtype=float64)
 >>> pc.eigvalsh(iDs, k=6)
-DenseVector([ 213.97683147, -213.97683147,   79.97894038,  -79.97894038,
-               54.06545569,  -54.06545569], dtype=float64)
+DenseVector([ 210.07257127, -210.07257127,   80.90283088,  -80.90283088,
+               53.86727782,  -53.86727782], dtype=float64)
 ```
 
 The two routes differ in what they trade:

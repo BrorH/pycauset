@@ -102,7 +102,7 @@ grid instead, a filled cell for 1 and a dot for 0:
 
 ```pycon
 >>> previous = pc.set_bool_print("blocks")
->>> print(pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=5).C)
+>>> print(pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=247).C)
 · ██████████
 · · · · ████
 · · · ██████

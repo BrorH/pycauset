@@ -55,11 +55,11 @@ result some questions:
 <CausalSet n=500 points in MinkowskiDiamond(dimension=2) seed=1>
 >>> C = c.C                      # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                      # related pairs
-64054
+62047
 >>> len(c.longest_chain())       # the longest sequence of events, each before the next
-42
+39
 >>> len(c.interval(10, 450))     # events between event 10 and event 450
-251
+220
 ```
 
 The same interval, and every other one, comes out of a matrix product: the entries of `C.dot(C)`
@@ -68,7 +68,7 @@ count the events between each pair.
 ```pycon
 >>> paths = C.dot(C)
 >>> paths[10, 450]
-251
+220
 ```
 
 ![Hasse diagram of a sprinkled causal set](docs/assets/gallery/diamond_hasse.png)

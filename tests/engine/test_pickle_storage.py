@@ -2,6 +2,7 @@
 dense logical matrix (hidden.md 2: a diagonal at n = 5000 pickled 200 MB, the lazy iΔ 256 MB)."""
 import copy
 import pickle
+import warnings
 
 import pycauset as pc
 from pycauset._internal.context import native as _native
@@ -30,8 +31,11 @@ def _same(a, b):
 
 
 def _causet(n=1200):
-    # Stored bits (a sprinkle keeps its points since pc.causet(n=, spacetime=) went: #145).
-    return pc.causet(pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=3).C.copy(), validate=False)
+    """A causal set of stored bits (a sprinkle's, copied: a sprinkle itself holds points)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=3).C.copy()
+    return pc.causet(bits, validate=False)
 
 
 @pytest.mark.parametrize("protocol", [4, 5])
