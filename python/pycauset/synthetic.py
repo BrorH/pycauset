@@ -100,15 +100,6 @@ def transitive_percolation(p: float, n: int, seed=None) -> CausalSet:
     return _causet(_native._percolation(n, p, key), seed=seed)
 
 
-def random_dag_order(p: float, n: int, seed=None) -> CausalSet:
-    """Random acyclic upper-triangular edges + transitive closure (the raw random causet).
-
-    The same model as `transitive_percolation` (also called the random graph order): the same
-    arguments give the same set.
-    """
-    return transitive_percolation(p, n, seed)
-
-
 def product_order(dims) -> CausalSet:
     """The grid poset (product of chains): one element per point of the grid
     ``range(dims[0]) x range(dims[1]) x ...``, labelled in row-major order, and ``a < b`` when
@@ -174,7 +165,6 @@ __all__ = [
     "chain",
     "antichain",
     "transitive_percolation",
-    "random_dag_order",
     "product_order",
     "poset",
 ]
