@@ -102,9 +102,11 @@ def main() -> None:
     run("import", lambda: A_np.copy(), lambda: pc.matrix(A_np))  # from NumPy (a copy)
     # Imports of non-contiguous arrays: a transposed view and a negative-stride vector.
     At_np = A_np.T
-    run("import A.T", lambda: np.array(At_np, copy=True), lambda: pc.matrix(At_np))
+    # NumPy's side makes the same C-contiguous copy (np.array(A.T, copy=True) keeps the Fortran
+    # order: a plain memcpy, not the transposing copy pc.matrix makes).
+    run("import A.T", lambda: np.ascontiguousarray(At_np), lambda: pc.matrix(At_np))
     vneg_np = v_np[::-1]
-    run("import v[::-1]", lambda: np.array(vneg_np, copy=True), lambda: pc.vector(vneg_np))
+    run("import v[::-1]", lambda: np.ascontiguousarray(vneg_np), lambda: pc.vector(vneg_np))
     # Per-element access and iteration (people loop): 10,000 reads / writes a call.
     idx = [(i * 7919 % N, i * 104729 % N) for i in range(10_000)]
 
