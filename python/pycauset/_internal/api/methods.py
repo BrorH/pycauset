@@ -18,6 +18,7 @@ from ..context import native as _native
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import asarray, diagonal
+from . import indexing as _indexing
 from .io import save, to_numpy
 from .reductions import _method_all, _method_any, _method_max, _method_mean, _method_min, _method_sum
 
@@ -221,6 +222,7 @@ def install() -> None:
         cls.copy = _method_copy
         cls.dot = _method_dot if cls is matrix_base else cls.dot
         cls.tolist = _method_tolist
+        cls.nonzero = _indexing._method_nonzero
         # `.dtype` is a DType: the PyCauset name, equal to NumPy's dtype too (dtypes.DType). The
         # bases define the native property; the structure classes inherit the wrapped one.
         _wrap_dtype(cls)

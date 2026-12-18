@@ -3,6 +3,7 @@
 #include "bindings_common.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
+#include "pycauset/math/Gather.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -93,6 +94,33 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's cutoff with rtol=None)");
 
     // Watched (bindings_common.hpp: Ctrl-C, the progress line; 2-norms and the rank are an SVD).
+    // Index results (math/Gather.hpp index_positions): pc.nonzero, pc.argwhere, pc.flatnonzero,
+    // pc.where(c). A vector is 1-D (one index vector; argwhere's n x 1), a transposed one its
+    // (1, n) row, as its indexing reads it. "count": the number of positions alone.
+    const auto index_result = [](const pycauset::MatrixBase& a, bool one_d, const std::string& what) -> py::object {
+        using pycauset::IndexForm;
+        const IndexForm form = what == "nonzero"       ? IndexForm::Pairs
+                               : what == "argwhere"    ? (one_d ? IndexForm::FlatColumn : IndexForm::Argwhere)
+                               : what == "flatnonzero" ? IndexForm::Flat
+                               : what == "count"       ? IndexForm::Count
+                                                       : throw py::value_error("_index_positions: unknown result '" + what + "'");
+        auto r = without_gil({&a}, [&] { return pycauset::index_positions(a, form); });
+        const auto vec = [](std::unique_ptr<pycauset::VectorBase>& v) { return py::cast(std::shared_ptr<pycauset::VectorBase>(v.release())); };
+        switch (form) {
+            case IndexForm::Count: return py::int_(r.count);
+            case IndexForm::Pairs: return one_d ? py::object(py::make_tuple(vec(r.cols))) : py::object(py::make_tuple(vec(r.rows), vec(r.cols)));
+            case IndexForm::Flat: return vec(r.flat);
+            default: return py::cast(std::shared_ptr<pycauset::MatrixBase>(r.matrix.release()));
+        }
+    };
+    m.def("_index_positions", [index_result](const pycauset::MatrixBase& a, const std::string& what) {
+        return index_result(a, false, what);
+    }, py::arg("x"), py::arg("what"),
+          "Internal: the non-zero positions of a matrix (pc.nonzero, pc.argwhere, pc.flatnonzero; what='count': their number).");
+    m.def("_index_positions", [index_result](const pycauset::VectorBase& v, const std::string& what) {
+        const auto row = pycauset::as_row_matrix(v);
+        return index_result(*row, !v.is_transposed(), what);
+    }, py::arg("x"), py::arg("what"));
     m.def("_matrix_norm", [](const pycauset::MatrixBase& a, const std::string& ord) {
         return without_gil({&a}, [&] { return pycauset::matrix_norm(a, ord); });
     }, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");

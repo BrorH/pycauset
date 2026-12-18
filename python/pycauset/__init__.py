@@ -87,6 +87,7 @@ from ._internal.api.io import (
     set_export_max_bytes,
     to_numpy,
 )
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.linalg import (
     cholesky,
     cond,
@@ -282,6 +283,7 @@ __all__ = [
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "nonzero", "argwhere", "flatnonzero", "where",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

@@ -24,7 +24,7 @@ the right column is the way round it:
 | `np.eye(n)` | no `eye` | [`pc.identity(n)`](../docs/functions/pycauset.identity.md) (`dtype=` as usual) |
 | `np.arange(n)` | no `arange` | [`pc.vector(np.arange(n))`](../docs/functions/pycauset.vector.md) |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
-| `np.where`, `np.concatenate`, `np.kron`, `np.fmod`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.where(c, x, y)` (three arguments), `np.concatenate`, `np.kron`, `np.fmod`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc

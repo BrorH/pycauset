@@ -6,6 +6,7 @@ Every function page, A to Z. The [[docs/index.md|API Reference]] groups the same
 | :-- | :-- |
 | [[docs/functions/pycauset.add.md|add]] | The element-wise sum `a + b` with NumPy's broadcasting (the `+` operator's function form). |
 | [[docs/functions/pycauset.antisymmetric.md|antisymmetric]] | An `AntiSymmetricMatrix` (A = -A.T; the strict upper triangle stored) in the input's dtype. |
+| [[docs/functions/pycauset.argwhere.md|argwhere]] | The indices of the non-zero elements as rows of a matrix (NumPy's `argwhere`). |
 | [[docs/functions/pycauset.array.md|array]] | A vector from 1-D data or a matrix from 2-D data (NumPy's `np.array`). |
 | [[docs/functions/pycauset.asarray.md|asarray]] | A PyCauset vector (1-D input) or matrix (2-D input), as NumPy's `asarray`. |
 | [[docs/functions/pycauset.bitwise_and.md|bitwise_and]] | Element-wise AND: `a & b`. |
@@ -38,6 +39,7 @@ Every function page, A to Z. The [[docs/index.md|API Reference]] groups the same
 | [[docs/functions/pycauset.eigvals_skew.md|eigvals_skew]] | The `k` eigenvalues of largest magnitude of a real skew-symmetric matrix. |
 | [[docs/functions/pycauset.eigvalsh.md|eigvalsh]] | The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`). |
 | [[docs/functions/pycauset.empty.md|empty]] | A new vector (`shape` an int) or dense matrix (`shape` a pair), its elements not set. |
+| [[docs/functions/pycauset.flatnonzero.md|flatnonzero]] | The flat indices of the non-zero elements (NumPy's `flatnonzero`): `i * cols + j`. |
 | [[docs/functions/pycauset.get_bool_print.md|get_bool_print]] | The current print setting of bool objects (`set_bool_print`). |
 | [[docs/functions/pycauset.get_memory_pool.md|get_memory_pool]] | The memory pool's limit and the bytes of freed storage it holds now. |
 | [[docs/functions/pycauset.get_memory_reserve.md|get_memory_reserve]] | The memory reserve: bytes of RAM PyCauset leaves free for the rest of the machine. |
@@ -62,6 +64,7 @@ Every function page, A to Z. The [[docs/index.md|API Reference]] groups the same
 | [[docs/functions/pycauset.max.md|max]] | NumPy's `max`: the largest element of a matrix or vector. Also the method `A.max()`. |
 | [[docs/functions/pycauset.min.md|min]] | NumPy's `min`: the smallest element of a matrix or vector. Also the method `A.min()`. |
 | [[docs/functions/pycauset.multiply.md|multiply]] | The element-wise product `a * b` with NumPy's broadcasting (the `*` operator's function form). |
+| [[docs/functions/pycauset.nonzero.md|nonzero]] | The indices of the non-zero elements (NumPy's `nonzero`). Also the method `A.nonzero()`. |
 | [[docs/functions/pycauset.norm.md|norm]] | The norm of a vector or matrix with NumPy's `ord` values, computed in the engine. |
 | [[docs/functions/pycauset.ones.md|ones]] | A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with ones. |
 | [[docs/functions/pycauset.outer.md|outer]] | The outer product of two vectors: `out[i, j] = a[i] * b[j]`, a dense matrix. |
@@ -99,4 +102,5 @@ Every function page, A to Z. The [[docs/index.md|API Reference]] groups the same
 | [[docs/functions/pycauset.trace.md|trace]] | The sum of the diagonal of a matrix (NumPy's `trace`). |
 | [[docs/functions/pycauset.vecdot.md|vecdot]] | The conjugate dot product `sum(conj(a) * b)` (NumPy's `vecdot` of two vectors). |
 | [[docs/functions/pycauset.vector.md|vector]] | A vector from 1-D data (NumPy's 1-D `np.array`). |
+| [[docs/functions/pycauset.where.md|where]] | NumPy's `where`. With one argument, `where(condition)` is `nonzero(condition)`. |
 | [[docs/functions/pycauset.zeros.md|zeros]] | A new vector (`shape` an int) or dense matrix (`shape` a pair) filled with zeros. |

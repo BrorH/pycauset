@@ -11,6 +11,15 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.nonzero(A)` / `A.nonzero()`, `pc.argwhere(A)`, `pc.flatnonzero(A)` and the one-argument
+  `pc.where(c)` (= `nonzero(c)`; the three-argument form raises `NotImplementedError` for now):
+  int64 PyCauset vectors (argwhere: an n x 2 int64 matrix), NumPy's row-major order, file-backed
+  when large. One index tool (`index_positions`, math/Gather.hpp) reads any class and view: a
+  causal or dense bool matrix in its own bits, other bool operands through `values::bit_words`,
+  other dtypes as `!= 0` of their rows (no temporary mask). `A[mask]` and `A[mask] = x` take a
+  mask of any class or view through it (a causal matrix, a transpose, a closure: no longer
+  written out first), and so does a PyCauset bool vector as an index (it went through NumPy);
+  `A[mask]` of a structured class reads each selected row once (no n^2 write-out).
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of

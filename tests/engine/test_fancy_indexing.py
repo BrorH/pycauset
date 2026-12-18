@@ -425,8 +425,8 @@ def test_review_point_2_concurrent_threads_on_one_matrix():
 
 
 def test_review_point_3_plain_masks_and_bit_paths():
-    """One definition of 'plain' (is_plain): a plain bit matrix is read in its own storage, any
-    other (transposed, a causal matrix) written out first; bit gathers of contiguous columns go to
+    """One definition of 'plain' (is_plain): a plain bit matrix or causal matrix is read in its own
+    storage as a mask, any other (transposed) through values::bit_words, never written out; bit gathers of contiguous columns go to
     the word copy (values::bit_words) only for a plain bit matrix."""
     rng = np.random.default_rng(2)
     a = rng.standard_normal((80, 80))
@@ -458,7 +458,7 @@ def test_fancy_indexing_reaches_the_kernels():
     not get() / set() per element; integer-tuple keys stay on the single-element path."""
     m = pc.matrix(np.arange(16.0).reshape(4, 4))
     for key, kernel in [((np.array([0, 2]),), "gather_dense"), ((slice(None), [1, 3]), "gather_dense"),
-                        ((1, [1, 3]), "gather_dense_points"), ((m > 3,), "mask_positions")]:
+                        ((1, [1, 3]), "gather_dense_points"), ((m > 3,), "index.dense_bits")]:
         pc._native._debug_kernel_log_start()
         _ = m[key if len(key) > 1 else key[0]]
         assert kernel in pc._native._debug_kernel_log_stop(), key
