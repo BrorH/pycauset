@@ -63,6 +63,10 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     const bool ca = ta == CblasConjNoTrans || ta == CblasConjTrans, cb = tb == CblasConjNoTrans || tb == CblasConjTrans;
     // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
     const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
+    if (K == 0) {  // an empty inner dimension: zeros (?syrk's xerbla rejects its leading dimension 0)
+        for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
+        return;
+    }
     if (K == 1) {
         auto x = [&](blas_int i) { const T v = a[a_rows ? i * lda : i]; return ca ? rules::Rules<T>::conj(v) : v; };
         auto y = [&](blas_int j) { const T v = b[b_rows ? j : j * ldb]; return cb ? rules::Rules<T>::conj(v) : v; };

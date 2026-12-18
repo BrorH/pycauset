@@ -127,3 +127,21 @@ def test_matmul_shape_mismatch_raises_value_error(shapes):
         a @ b
     with pytest.raises(ValueError):
         np.ones(shapes[0]) @ np.ones(shapes[1])  # NumPy agrees
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32", "complex128", "complex64"])
+@pytest.mark.parametrize("left,right", [((3, 0), "T"), ((0, 3), "T_left"), ((3, 0), (0, 4))])
+def test_empty_inner_dimension_is_zeros_without_a_blas_error(capfd, dtype, left, right):
+    # (3, 0) @ its transpose took ?syrk with leading dimension 0: OpenBLAS's xerbla printed
+    # "parameter number 7 had an illegal value" and the result was whatever the buffer held.
+    a = np.ones(left, dtype=dtype)
+    A = pc.matrix(a)
+    if right == "T":
+        got, ref = A @ A.T, a @ a.T
+    elif right == "T_left":
+        got, ref = A.T @ A, a.T @ a
+    else:
+        b = np.ones(right, dtype=dtype)
+        got, ref = A @ pc.matrix(b), a @ b
+    np.testing.assert_array_equal(to_np(got), ref)
+    assert "illegal value" not in capfd.readouterr().err
