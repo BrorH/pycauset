@@ -226,7 +226,6 @@ static ReductionValue trace_eager(const MatrixBase& m) {
     ReductionValue out;
     if ((int_like && scalar::is_exact_int_factor(f)) ||  // conj of an integer is a no-op
         (dt == DataType::BIT && f == std::complex<double>(1.0, 0.0))) {
-        const int64_t k = int_like ? static_cast<int64_t>(f.real()) : 1;
         out.kind = ReductionValue::Kind::Int;
         // Signed / narrow storage: the typed diagonal reader (exact: integer storage times an
         // integer factor wraps in the storage type, as below) and a plain sum. Per-element get()
