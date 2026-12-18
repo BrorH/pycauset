@@ -97,7 +97,7 @@ per pair of events, about n(n-1)/16 bytes, 250 KB for 2,000 events and 62.5 GB f
 At 2,000 events it is in RAM:
 
 ```pycon
->>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(2000, seed=1)
 >>> c.C.backing_file
 ':memory:'
 >>> len(c.longest_chain())

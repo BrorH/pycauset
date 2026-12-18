@@ -50,14 +50,14 @@ DenseVector([200,   2], dtype=int16)
 
 A causal set is a set of events in which some pairs are ordered, one before the other, just as
 one event in spacetime comes before another when it can influence it. Causal set theory uses them as a
-discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
-scattering ("sprinkling") events at random through a region of spacetime, here a
-four-dimensional Minkowski diamond, and ordering them by causality:
+discrete model of spacetime. A region of [`pc.spacetime`](../docs/classes/spacetime/pycauset.spacetime.md),
+here a four-dimensional Minkowski diamond, makes one with `sprinkle`: it scatters
+("sprinkles") events at random through the region and orders them by causality:
 
 ```pycon
->>> c = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> c
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
@@ -147,7 +147,7 @@ os.chdir(tempfile.mkdtemp())
 ```pycon
 >>> pc.save(c, "diamond.pycauset")
 >>> pc.load("diamond.pycauset")
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Opening a file does not read it: values are read as they are used, so a file far larger than

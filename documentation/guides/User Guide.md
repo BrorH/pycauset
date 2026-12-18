@@ -29,12 +29,13 @@ DenseVector([1., 2.], dtype=float64)
 
 The third kind of object is a causal set: a collection of events, each pair either unrelated
 or ordered, one before the other, the way events in spacetime are ordered by whether a signal
-could travel from one to the other. [`pc.causet`](../docs/functions/pycauset.causet.md) makes
-one by placing events at random in a region of spacetime. Everything about the order is in
+could travel from one to the other. The `sprinkle` method of a region of
+[`pc.spacetime`](../docs/classes/spacetime/pycauset.spacetime.md) makes one by placing events
+at random in the region. Everything about the order is in
 its causal matrix `C`, where `C[i, j]` is 1 when event `i` comes before event `j`:
 
 ```pycon
->>> c = pc.causet(4, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=1)
 >>> c.C
 TriangularMatrix([[0, 0, 1, 1],
                   [0, 0, 0, 1],

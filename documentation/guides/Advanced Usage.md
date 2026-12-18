@@ -166,7 +166,7 @@ Here the matrix is the 0/1 matrix of a small causal set, `C[i, j]` is 1 when eve
 before event `j`:
 
 ```pycon
->>> C = pc.causet(6, seed=1).C
+>>> C = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=1).C
 >>> print(C)
 [[0 0 1 1 1 1]
  [0 0 1 0 1 1]

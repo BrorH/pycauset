@@ -251,8 +251,8 @@ def test_max_min_and_value_bounds_as_numpy():
 def test_causal_matrix_sums_combine_the_bits_row_by_row():
     # C + D and C - D of two causal matrices read int64 rows and wrote element by
     # element (100 ms at n = 4000, NumPy 20); each stored row's bits now pick op(0 | 1, 0 | 1).
-    C = pc.causet(n=200, seed=1).C
-    D = pc.causet(n=200, seed=2).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1).C
+    D = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=2).C
     c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
     for R, want in ((C + D, c + d), (C - D, c - d), (D - C, d - c), (C + C, 2 * c), (2.5 * C + D, 2.5 * c + d)):
         np.testing.assert_array_equal(to_np(R), want)
@@ -285,7 +285,7 @@ def test_structured_extremes_from_stored_rows_and_closures_packed_first(dtype):
         r[0, 1] = r[1, 0] = -128
         with pytest.raises(OverflowError):
             pc._native._pack_as(pc.matrix(r), "antisymmetric", False)
-    C = pc.causet(n=130, seed=2).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(130, seed=2).C
     c = to_np(C).astype(np.int64)
     X, Y = C + C.T, C - C.T
     for R, want in ((X + X, 2 * (c + c.T)), (X * Y, (c + c.T) * (c - c.T)), (X - Y, 2 * c.T), (X + 1, c + c.T + 1)):
@@ -299,7 +299,8 @@ def test_closure_pairs_and_closure_extremes_read_the_bits():
     # NumPy 0.15). The extremes follow from the cells and C's popcount; a pair of closures maps
     # each stored cell through a four-value table of the two bits.
     import operator as o
-    C1, C2 = pc.causet(n=120, seed=1).C, pc.causet(n=120, seed=2).C
+    st = pc.spacetime.MinkowskiDiamond(2)
+    C1, C2 = st.sprinkle(120, seed=1).C, st.sprinkle(120, seed=2).C
     c1, c2 = to_np(C1).astype(np.int64), to_np(C2).astype(np.int64)
     xs = [(C1 + C1.T, c1 + c1.T), (C1 - C1.T, c1 - c1.T), (3 * (C1 + C1.T), 3 * (c1 + c1.T)),
           (0.5 * (C1 - C1.T), 0.5 * (c1 - c1.T)), ((C1 - C1.T).T, (c1 - c1.T).T)]
@@ -318,7 +319,8 @@ def test_cast_view_extremes_and_symmetric_scalar_ops_with_a_view():
     # A cast view k * C packed one row at a time and had no extremes rule (0.5 * C +
     # 0.5 * D took 7 ms at n = 1024); a scalar op on a symmetric-family matrix carrying a factor
     # or a transpose went through set() on one thread (7 ms). Values unchanged, NumPy's.
-    C, D = pc.causet(n=130, seed=3).C, pc.causet(n=130, seed=4).C
+    st = pc.spacetime.MinkowskiDiamond(2)
+    C, D = st.sprinkle(130, seed=3).C, st.sprinkle(130, seed=4).C
     c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
     I = pc.identity(130)
     for X, x in ((2.5 * C, 2.5 * c), (3 * C, 3 * c), (-2 * C, -2 * c), (C + 2 * I, c + 2 * np.eye(130, dtype=np.int64)),
@@ -935,7 +937,7 @@ def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     # routes this test used first are gone: the integer ones, are exact over the stored
     # rows, and bits or integer classes times complex64, read their rows.)
     n = 5000
-    F = pc.causet(n=n, seed=1).C.astype("float32")
+    F = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C.astype("float32")
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)

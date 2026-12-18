@@ -357,7 +357,7 @@ def test_bool_transposes_copy_and_write_out_by_bit_blocks():
     # operation: unsupported result dtype bool"); a transposed bool matrix is now written out by
     # 64 x 64 bit-block transposes (it went through int64 rows).
     rng = np.random.default_rng(3)
-    C = pc.causet(n=200, seed=5).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=5).C
     c = to_np(C).astype(bool)
     for n, m in ((1, 1), (63, 65), (64, 64), (130, 70)):
         d = rng.random((n, m)) < 0.4
@@ -389,7 +389,7 @@ def test_windows_slices_and_copies_read_rows_in_bulk(dtype):
         np.testing.assert_array_equal(to_np(A[key].copy()) if hasattr(A[key], "copy") else to_np(A[key]), a[key])
         np.testing.assert_array_equal(to_np(A.T[key[::-1]]), a.T[key[::-1]], err_msg=f"T {key}")
     if dtype == "bool":
-        C = pc.causet(n=300, seed=3).C
+        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=3).C
         c = to_np(C).astype(bool)
         for key in [(slice(10, 250), slice(5, 290)), (slice(100, 101), slice(None)), ([299, 0, 150], slice(0, 300)),
                     (slice(0, 300, 7), slice(130, 200))]:
@@ -450,7 +450,7 @@ def test_complex_multiple_of_a_real_symmetric_family_matrix_runs_on_the_rows():
     # 1j * (K - K.T) (the Pauli-Jordan operator from a propagator) widened a real
     # antisymmetric matrix to complex through get / set on one thread: 39 ms at n = 2000 (NumPy
     # 26). The stored rows now convert in parallel; the values and the class are unchanged.
-    C = pc.causet(n=150, seed=7).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=7).C
     K = pc.compute_k(C, 3.0)
     for X, kind in ((K - K.T, "AntiSymmetricMatrix"), (K + K.T, "SymmetricMatrix")):
         x = to_np(X)
@@ -464,7 +464,7 @@ def test_scalar_ops_on_bool_symmetric_and_long_rows_in_bulk():
     # A scalar op on a bool symmetric matrix read every element through
     # the class's checked get (5 ms at n = 1024), and a vector (one long row) took the row tiles on
     # one thread (bool vector * 2.5: 5 ms for 2^20 elements, NumPy 0.6). Values unchanged.
-    C = pc.causet(n=150, seed=8).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=8).C
     S = pc._native._pack_as(C | C.T, "symmetric")  # (C | C.T itself is dense bits)
     assert type(S).__name__ == "SymmetricMatrix"
     s = to_np(S).astype(np.int64)
@@ -1134,7 +1134,7 @@ def test_coordinates_take_element_indices():
     # coordinates(indices) dropped an index out of range ([0, 7, 1] on 5 elements gave 2 rows),
     # truncated 0.9 to 0, read a bool mask as indices 1 / 0, refused -1 with the binding's
     # "incompatible function arguments", and gave shape (0,) for no rows.
-    c = pc.causet(n=5, seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=1)
     X = c.coordinates()
     for bad in ([5], [0, 7, 1]):
         with pytest.raises(IndexError, match="out of range"):
@@ -1145,13 +1145,13 @@ def test_coordinates_take_element_indices():
     np.testing.assert_array_equal(c.coordinates([-1, 0]), X[[4, 0]])
     np.testing.assert_array_equal(c.coordinates(np.array([2, 3])), X[2:4])
     assert c.coordinates([]).shape == (0, 2)
-    assert pc.causet(n=0, seed=1, spacetime=pc.spacetime.MinkowskiDiamond(4)).coordinates().shape == (0, 4)
+    assert pc.spacetime.MinkowskiDiamond(4).sprinkle(0, seed=1).coordinates().shape == (0, 4)
 
 
 def test_a_repeated_element_is_one_element():
     # is_chain([2, 2]) was False (2 "not comparable" with itself) while is_antichain([2, 2])
     # was True; a set of elements is meant, as for [2].
-    c = pc.causet(n=10, seed=3)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(10, seed=3)
     C = to_np(c.C)
     assert c.is_chain([2, 2]) and c.is_antichain([2, 2]) and c.is_chain([2])
     related = bool(C[0, 2] or C[2, 0])
@@ -1651,7 +1651,7 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
     # complex128 (integers exact there) and the n results rounded once: no temporary of the
     # matrix's size (with no share of the free memory for temporaries it would be refused).
     n = 3000
-    C = pc.causet(n=n, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     Cn = to_np(C).astype(np.float64)
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
@@ -1739,7 +1739,7 @@ def test_an_element_or_small_window_of_a_lazy_integer_product_reads_a_row_and_a_
     # (C @ C)[0, n - 1] computed the whole product (n = 8000: 1.6 s; the row times
     # the column 0.15 ms). The product stays lazy; values are the whole product's.
     n = 300
-    c = pc.causet(n=n, seed=1).C
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     a = to_np(c).astype(np.int64)
     r = a @ a
     lazy = pc._native._get_lazy()  # PYCAUSET_LAZY=0: every product computed; values checked either way
