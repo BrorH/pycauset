@@ -8,9 +8,7 @@ is built here (by the engine: the page's own analysis is for display) and return
 from __future__ import annotations
 
 import json
-import secrets
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +83,11 @@ class _Session:
     """One builder page and its answer."""
 
     def __init__(self, c=None):
+        # Imported here, not with pycauset: http.server and secrets (http.client, email, ssl)
+        # were 20 ms of the package's 50 ms of import time, for a page few sessions open.
+        import secrets
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
         self.token = secrets.token_urlsafe(18)
         session = {"token": self.token, "submit": "/submit", "initial": _initial(c)}
         page = _PAGE.read_text(encoding="utf-8")
