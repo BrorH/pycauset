@@ -133,7 +133,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
     r = subprocess.run([_node_with_playwright(), str(tool), "--files", str(tmp_path / "cases.json"), str(tmp_path)],
                        capture_output=True, text=True, timeout=180)
     assert r.returncode == 0, r.stdout + r.stderr
-    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for"}
+    ignored = {"payload_uuid", "derived", "derived_engine", "derived_for", "writer", "created"}
     for case in cases:
         page = tmp_path / (case["name"] + ".pycauset")
         payload = {"mode": "cone" if case["points"] else "rel", "matrix": case["C"], "points": case["points"],
@@ -146,6 +146,7 @@ def test_the_pages_pycauset_files_are_the_engines(tmp_path):
             slot, _, meta = container._read_active_slot_and_typed_metadata(f)
             slots.append(slot)
             metas.append(meta)
+        assert metas[0]["writer"]["pycauset"] == "builder page" and metas[0]["created"].endswith("Z")
         assert {k: v for k, v in metas[0].items() if k not in ignored} == \
             {k: v for k, v in metas[1].items() if k not in ignored}, case["name"]
         a, b = page.read_bytes(), engine.read_bytes()

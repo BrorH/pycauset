@@ -255,6 +255,7 @@ matrix is. [[guides/Numpy Integration.md|Numpy Integration]] covers the details.
 | :-- | :-- |
 | [[docs/functions/pycauset.save.md|save]] | Write a matrix, vector, block matrix or causal set to a `.pycauset` file. |
 | [[docs/functions/pycauset.load.md|load]] | Open a `.pycauset` file: memory-mapped in milliseconds, its checksum verified with `verify=True`. |
+| [[docs/functions/pycauset.info.md|info]] | What a file holds and where it comes from, without loading it. |
 | [[docs/functions/pycauset.save_npy.md|save_npy]], [[docs/functions/pycauset.save_npz.md|save_npz]] | Export to NumPy's `.npy` and `.npz` formats. |
 | [[docs/functions/pycauset.load_npy.md|load_npy]], [[docs/functions/pycauset.load_npz.md|load_npz]] | Import them. |
 | [[docs/functions/pycauset.convert_file.md|convert_file]] | Convert a file between `.pycauset`, `.npy` and `.npz`. |

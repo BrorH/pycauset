@@ -44,7 +44,7 @@ The file begins with a fixed header region:
 | Field | Type | Notes |
 |---|---:|---|
 | `magic` | 8 bytes | ASCII `PYCAUSET` |
-| `format_version` | u32 | current = 1 |
+| `format_version` | u32 | current = 2 (R2: block matrices as one grid of sections, the writer record, `attrs`); 1 = 0.8, read except block matrices |
 | `endian` | u8 | 1 = little-endian |
 | `header_bytes` | u16 | current = 4096 |
 | `reserved0` | u8[1] | must be 0 |
@@ -117,6 +117,11 @@ Reserved namespaces:
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
+- provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
+  checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the sprinkler's revision,
+  `Sprinkler::kVersion`; one record with the benchmark database's, `_internal/provenance.py`),
+  `created` (UTC, ISO 8601 to the second) and `attrs` (the user's `save(..., attrs=)`: a map;
+  a complex number as `{"__complex__": [re, im]}`). `pc.info` reads them with the header alone.
 - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime` (`type` and `args`), `seed`,
   `seed_kept` (the seed still describes the set: a sprinkle's, or a random synthetic order's
   generator's; false after its points were moved) and, for a sprinkle, `representation`
@@ -204,5 +209,10 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 
 `load` checks all of this in one reader (`persistence._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`unsupported format version: ...`); the message is the diagnosis.
+`this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
+
+Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
+introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
+`tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
+the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder.
 

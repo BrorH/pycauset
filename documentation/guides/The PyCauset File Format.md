@@ -26,7 +26,8 @@ tools, is in [[internals/PyCauset Container Format|PyCauset Container Format]].
 3. **Computed results** (when there are any). Results that are matrices or vectors, such as a
    saved inverse or a vector of eigenvalues, stored after the payload.
 4. **The metadata.** A small record of what the payload means: its class, dtype, view, seed and
-   the numbers computed from it.
+   the numbers computed from it; where the file comes from (the PyCauset version that wrote it,
+   the date, the platform); and your own `attrs`.
 
 The figure shows the parts of a saved 256 x 256 float64 matrix whose inverse was computed before
 the save.
@@ -125,9 +126,26 @@ A save writes a new file next to the target and renames it over the target when 
 so a reader sees the old file or the new one, not a mixture. The temporary files of large working
 matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]).
 
+## Where a file comes from
+
+Every file records the PyCauset version that wrote it (with its git commit when PyCauset runs
+from a source checkout), the date, the platform, the NumPy and BLAS versions and the revision of
+the sampler that draws sprinkled points. [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
+keeps your own record beside it, such as the run's parameters, so it cannot drift from the data
+the way a separate notes file can. [`pc.info`](../docs/functions/pycauset.info.md) reads all of it
+from the file's header, without loading the values:
+
+```pycon
+>>> pc.save(pc.identity(3), "eye.pycauset", attrs={"n": 3, "note": "test"})
+>>> meta = pc.info("eye.pycauset")
+>>> meta["shape"], meta["attrs"]
+((3, 3), {'n': 3, 'note': 'test'})
+```
+
 ## Versions and NumPy files
 
-PyCauset is in an early stage, and a file written by one version may not load in another. For
+PyCauset is in an early stage, and a file written by one version may not load in another
+(`pc.info` shows the format revision; a file from a newer revision says so when it is loaded). For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

@@ -13,6 +13,7 @@ using namespace pycauset;
 // Causal-set sprinkling (R1: the Minkowski diamond in any dimension). The rest of the
 // spacetime library is parked in experimental/physics.
 void bind_causet_classes(py::module_& m) {
+    m.attr("_SAMPLER_VERSION") = Sprinkler::kVersion;  // saved files record it (provenance.py)
     py::class_<CausalSpacetime, std::shared_ptr<CausalSpacetime>>(m, "_CausalSpacetime");
 
     py::class_<MinkowskiDiamond, CausalSpacetime, std::shared_ptr<MinkowskiDiamond>>(m, "_MinkowskiDiamond")
