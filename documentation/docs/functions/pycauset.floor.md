@@ -29,4 +29,4 @@ symmetric).
 
 ## Raises
 
-* **TypeError**: For a dtype NumPy has no loop for (np.floor of complex for floor, ceil, trunc and cbrt; sign of bool).
+* **TypeError**: For a complex input: NumPy has no loop for it.

@@ -173,22 +173,6 @@ inline void whole_words(uint64_t* o, uint64_t words, const uint64_t* wa, uint64_
     }
 }
 
-// m <= 64 0 / 1 bytes packed into a word: eight bytes into eight bits by one multiply (byte i
-// lands in bit 56 + i of x * 0x0102040810204080; little-endian).
-inline uint64_t pack_bytes(const bool* x, uint64_t m) {
-    uint64_t v = 0, t = 0;
-    for (; t + 8 <= m; t += 8) {
-        uint64_t bytes;
-        std::memcpy(&bytes, x + t, 8);
-        v |= ((bytes * 0x0102040810204080ULL) >> 56) << t;
-    }
-    for (; t < m; ++t) v |= static_cast<uint64_t>(x[t]) << t;
-    return v;
-}
-
-// f(x[k], y[k]) for k < len into bits [b, b + len) of w, a word at a time: 64 results as bytes (a
-// loop the compiler vectorizes) packed into the word. KX / KY: that operand is the constant kx /
-// ky (no span).
 // f(x[q], y[q]) for q < len into bits [b, b + len) of w, a word at a time: 64 results as bytes (a
 // loop the compiler vectorizes) packed into the word.
 template <Operand MX, Operand MY, typename C, typename F>
@@ -539,16 +523,6 @@ std::unique_ptr<MatrixBase> lower_bits(Side<C>& s) {
 
 // f(a, b) into `out`, a result the caller created (dense, an upper triangle, the symmetric family,
 // a diagonal or an identity) of element type Out, computed in C.
-// Row i's bits of a bool result (dense or an upper triangle: column j is bit j - its first column).
-inline uint64_t* bit_row(MatrixBase& m, uint64_t i) {
-    if (m.get_structure() == Structure::DENSE) {
-        auto& d = static_cast<DenseMatrix<bool>&>(m);
-        return d.data() + i * (d.stride_bytes() / 8);
-    }
-    auto& t = static_cast<TriangularMatrix<bool>&>(m);
-    return reinterpret_cast<uint64_t*>(static_cast<char*>(t.require_mapper()->get_data()) + t.get_row_offset(i));
-}
-
 template <typename C, typename Out, typename F>
 void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) {
     const uint64_t rows = out.rows(), n = out.cols();
@@ -702,7 +676,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 // A bool symmetric result: bytes.
                 zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb);
             } else if constexpr (rules::Rules<Out>::is_bool) {
-                const BitSink sink{bit_row(out, i), c.j0};
+                const BitSink sink{map::out_bits(out, i), c.j0};
                 // The row's last word and its padding (the storage is not zeroed; a triangle's rows
                 // are whole words, and it has no column spans: it is square).
                 if (dense && je == n) {

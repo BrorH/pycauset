@@ -110,12 +110,13 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
         assert c.relation_fraction() == r.relation_fraction()
         assert c.is_chain(list(c.longest_chain())) and c.is_antichain(list(c.layers()[0][:5]))
         assert c.C._pending
-        # The links ask for rows on demand (each row from the points costs n pair tests every time):
-        # the planner builds the bits first, as planned (no notice), and the links are lists.
+        # The links: in 2D the chart's sweep, from the points; otherwise they ask for rows on demand
+        # (each row from the points costs n pair tests every time), so the planner builds the bits
+        # first, as planned (no notice). Either way the links are lists.
         a, b = native._edges_lists(c.L), native._edges_lists(r.L)
         _same(a[0], b[0])
         _same(a[1], b[1])
-        assert not c.C._pending
+        assert c.C._pending == (d == 2)
     assert native._take_build_notices() == []
 
 

@@ -33,7 +33,10 @@ namespace pycauset {
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c) {
     using Held = std::shared_ptr<const order::Relation>;
     Held links = cached<Held>(c, "links", "", [&] {
-        // The walk asks for rows on demand: rows from points cost n pair tests each time.
+        // A dominance chart's sweep needs no rows; the walk asks for rows on demand, and rows from
+        // points cost n pair tests each time (built into bits first when they fit).
+        if (order::route() == order::Route::Auto && order::pending_relation(c))
+            if (auto e = order::links_without_rows(*order::relation_of(c))) return Held(std::move(e));
         order::build_for_rows_on_demand(c, core::MemoryGovernor::instance().get_available_system_ram() / 2);
         return Held(order::links(*order::relation_of(c)));
     });

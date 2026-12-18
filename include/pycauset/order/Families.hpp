@@ -63,6 +63,9 @@ std::vector<uint32_t> chain_ranks(const Relation& m);
 // relation (Edges.hpp): (i, j) is a link iff i precedes j and no k with i < k < j between them.
 // Raises std::invalid_argument when the order is not transitive (a by-product of the walk).
 std::shared_ptr<const Edges> links(const Relation& m);
+// The same links from a shortcut that reads no rows (a dominance chart's sweep), or null where
+// none applies: links() tries it first; a caller that would build the bits for the walk asks first.
+std::shared_ptr<const Edges> links_without_rows(const Relation& m);
 
 // ---- intervals (rows and columns): src/order/families/Intervals.cpp -----------------------------
 // For every related pair i < j of a strict upper triangle, the interval size |I(i, j)|: the k with

@@ -114,6 +114,9 @@ def order_rows(n, d, repeat, only):
     if want("sprinkle") and ROUTE == "auto":  # the points alone: no order route
         row("order", f"sprinkle ({d}D)", n, lambda: sp.sprinkle(n, seed=7),
             lambda: np_sprinkle(n, d, np.random.default_rng(7)), repeat)
+    if want("sprinkle") and ROUTE == "auto":  # a volume element over 8 decades (de Sitter, 4D)
+        ds = pc.spacetime.DeSitter(d, eta0=-10.0, eta1=-0.1)
+        row("order", f"sprinkle de Sitter ({d}D, eta -10 to -0.1)", n, lambda: ds.sprinkle(n, seed=7), None, repeat)
     if want("relations"):
         row("order", "relation count (fraction)", n, cs.relation_fraction,
             lambda: np.count_nonzero(Cb), repeat)
@@ -219,7 +222,7 @@ def main():
     ap.add_argument("--d", type=int, default=4, help="dimension of the sprinkled diamond (order rows)")
     ap.add_argument("--k", type=int, default=20, help="eigenvalues for the Krylov row")
     ap.add_argument("--repeat", type=int, default=3)
-    ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle relations links paths2 paths3 "
+    ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle (2 spaces) relations links paths2 paths3 "
                     "future chain synthetic pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
     ap.add_argument("--routes", nargs="+", default=["auto", "points-rows"],
                     choices=["auto", "points", "points-rows", "bits"],

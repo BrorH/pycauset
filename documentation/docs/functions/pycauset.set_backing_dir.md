@@ -12,7 +12,8 @@ pycauset.set_backing_dir(path)
 Set the directory of the files behind large matrices and vectors.
 
 Objects above the memory threshold live in automatically named files in this directory
-(default: `.pycauset` in the working directory at import). They are deleted with their
+(default: `PYCAUSET_BACKING_DIR` when set, otherwise `.pycauset` in the working directory at
+import). They are deleted with their
 objects, and leftovers of crashed runs are swept at import.
 
 ## Parameters

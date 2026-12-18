@@ -326,10 +326,10 @@ def _stream_seed(seed: int, n: int, spacetime) -> int:
     floats as Python's shortest repr."""
     import json
 
-    from .spacetime import _SAMPLER_VERSION
+    from .spacetime import _sampler_version
 
     args = json.dumps(spacetime._file_args(), sort_keys=True)
-    return _stream_key(f"sprinkle v{_SAMPLER_VERSION}", seed, n, f"{type(spacetime).__name__}|{args}")
+    return _stream_key(f"sprinkle v{_sampler_version(spacetime)}", seed, n, f"{type(spacetime).__name__}|{args}")
 
 
 class CausalSet:
