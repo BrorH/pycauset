@@ -30,7 +30,7 @@ def best(n, f, repeat):
     lookup, not a solve."""
     t = []
     for _ in range(repeat):
-        d = pc.pauli_jordan(pc.causet(n, seed=1))
+        d = pc.pauli_jordan(pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1))
         t0 = time.perf_counter()
         f(d)
         t.append(time.perf_counter() - t0)
@@ -39,7 +39,7 @@ def best(n, f, repeat):
 
 def main() -> None:
     pc.set_progress(False)
-    iD = pc.pauli_jordan(pc.causet(2000, seed=1))
+    iD = pc.pauli_jordan(pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1))
     w_all = np.sort(np.asarray(pc.eigvalsh(iD)))
     w_top = np.asarray(pc.eigvalsh(iD, k=10))
 

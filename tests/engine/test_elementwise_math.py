@@ -160,7 +160,7 @@ def test_numpy_ufuncs_and_abs_reach_the_engine():
 
 
 def test_structure_follows_the_function():
-    c = pc.causet(n=40, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(40, seed=1)
     C = c.C
     assert type(np.sqrt(C)).__name__ == "TriangularMatrix"
     assert type(np.exp(C)).__name__ == "DenseMatrix"

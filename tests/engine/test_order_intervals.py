@@ -1,6 +1,6 @@
 """The intervals family (src/order/families/Intervals.cpp; M5, #12): the size of every related
 pair's interval, as abundances N_k and layer relations L_k, against a NumPy reference (C @ C on the
-relation) and equal on every representation (stored bits, embedded points, edges)."""
+relation) and equal on every representation (stored bits, stored points, edges)."""
 from __future__ import annotations
 
 import pycauset as pc
@@ -31,7 +31,7 @@ def _lists(dense):
 
 def _points(d, n, seed):
     space = native._MinkowskiDiamond(d)
-    pts = np.array(native._make_coordinates(space, n, seed, list(range(n))), dtype=np.float64).reshape(n, d)
+    pts = np.asarray(native._sprinkle_points(space, n, seed).coordinates).reshape(n, d)
     return native._EmbeddedPoints(space, pts)
 
 
@@ -39,7 +39,7 @@ def _points(d, n, seed):
 @pytest.mark.parametrize("n", [0, 1, 2, 3, 63, 64, 65, 130, 400])
 def test_the_abundances_and_layers_are_the_reference_on_every_representation(d, n):
     st = MinkowskiDiamond(d)
-    bits = pc.CausalSet(n=n, spacetime=st, seed=n + d).C
+    bits = st.sprinkle(n, seed=n + d).C.copy()  # the sprinkle's stored bits
     C = np.asarray(bits) if n else np.zeros((0, 0), dtype=bool)
     ref, S = _reference(C) if n else (np.zeros(1, dtype=np.int64), None)
     edges = native._Edges(n, *_lists(C)) if n else native._Edges(0, np.zeros(1), np.zeros(0))
@@ -93,7 +93,7 @@ def test_tiny_sets():
 
 def test_a_sprinkle_counts_from_the_bits_it_builds_as_planned():
     c = MinkowskiDiamond(4).sprinkle(1200, seed=9)
-    r = pc.CausalSet(n=1200, spacetime=MinkowskiDiamond(4), seed=9)
+    r = pc.causet(MinkowskiDiamond(4).sprinkle(1200, seed=9).C.copy())  # its order as stored bits
     a = c.interval_abundances(4)
     assert not c.C._pending  # rows and columns on demand: the bits were built first (planned)
     np.testing.assert_array_equal(a, r.interval_abundances(4))

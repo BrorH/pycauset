@@ -14,6 +14,7 @@ Two parts (documentation/internals/Order Layer.md, "Spaces" and "Testing"):
 from __future__ import annotations
 
 import math
+import warnings
 
 import pycauset as pc
 
@@ -28,7 +29,7 @@ def _space(d):
 
 
 def _points(space, n, seed):
-    pts = native._make_coordinates(space, n, seed, list(range(n)))
+    pts = np.asarray(native._sprinkle_points(space, n, seed).coordinates)
     return np.array(pts, dtype=np.float64).reshape(n, space.dimension())
 
 
@@ -138,9 +139,14 @@ def test_sampling_is_uniform_in_the_diamond(d):
 
 
 def _both(d, n, seed):
+    """The stored bits of a sprinkle (written out from its points, then copied) and the same
+    points as embedded points."""
     space = _space(d)
     pts = _points(space, n, seed)
-    return native._sprinkle(space, n, seed), native._EmbeddedPoints(space, pts)
+    with warnings.catch_warnings():  # a wide set's bits pass the build notice's size
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=seed).C.copy()
+    return bits, native._EmbeddedPoints(space, pts)
 
 
 def _family_cases(n, rng):
@@ -324,9 +330,16 @@ def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
 
 def test_materialised_points_are_the_sprinkles_stored_bits_word_for_word():
     # The materialise family writes a relation out as stored bits: points give exactly the words a
-    # sprinkle of the same points stores (padding included), for wide sets and any thread count.
+    # sprinkle of the same points stores (padding included), for wide sets and any thread count,
+    # and those bits are the interval's (rows checked against NumPy).
     for d, n in [(2, 33000), (4, 5000)]:
         C, P = _both(d, n, 17)
+        x = np.asarray(P.coordinates)
+        for i in (0, 1, 63, 64, n // 2, n - 65, n - 1):
+            dt = x[:, 0] - x[i, 0]
+            dx2 = ((x[:, 1:] - x[i, 1:]) ** 2).sum(-1)
+            want = (dt > 0) & (dt * dt > dx2) & (np.arange(n) > i)
+            np.testing.assert_array_equal(np.asarray(C[i, :]).astype(bool), want, err_msg=f"d={d} row {i}")
         before = pc.get_num_threads()
         try:
             for threads in (1, before):

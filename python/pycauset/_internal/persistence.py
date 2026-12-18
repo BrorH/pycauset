@@ -259,8 +259,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
             meta["spacetime"] = {"type": type(causet_obj.spacetime).__name__,
                                  "args": causet_obj.spacetime._file_args()}
             meta["seed"] = int(causet_obj._seed)
-            meta["embedded"] = bool(causet_obj._embedded)
-            # A random synthetic order keeps its generator's seed without coordinates.
+            # A sprinkle's seed, or a random synthetic order's generator's (no coordinates).
             meta["seed_kept"] = bool(causet_obj._seed_kept)
             if getattr(causet_obj, "_density", None) is not None:  # a restricted set's (CausalSet.restrict)
                 meta["density"] = float(causet_obj._density)
@@ -693,11 +692,10 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         c = CausalSet._from_points(spacetime, P, seed, matrix=bits)
         _load_labels(c, metadata, path)
         return c
-    # Written by save(), which only saves valid orders: no O(n^3) validation on load.
-    embedded = bool(metadata.get("embedded", True))
-    c = CausalSet(n=int(metadata["n"]), spacetime=spacetime,
-                       seed=int(metadata["seed"]) if embedded else None, matrix=obj, validate=False)
-    if not embedded and metadata.get("seed_kept", False):
+    # A set built from a matrix (written by save(), which only saves valid orders: no O(n^3)
+    # validation on load).
+    c = CausalSet(matrix=obj, spacetime=spacetime, validate=False)
+    if metadata.get("seed_kept", False):
         c._seed, c._seed_kept = int(metadata["seed"]), True  # a random synthetic order's seed
         c._matrix = c._matrix._read_only_view()  # its source is the generator and the seed
     _load_labels(c, metadata, path)

@@ -20,7 +20,7 @@ do):
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(4000, seed=3)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(4000, seed=3)
 >>> x, y = 511, 2876
 >>> len(c.interval(x, y))
 510
@@ -38,8 +38,7 @@ The count matches the continuum volume to within the Poisson fluctuation $\sqrt{
 A causal set is only a list of which events come before which, with no coordinates, so its
 dimension has to be read from the order itself. Two independent estimates that agree are a good
 sign the set behaves like the spacetime you meant.
-A sprinkle's dimension is set by the region it is sprinkled into: `spacetime=` of
-[`pc.causet`](../docs/functions/pycauset.causet.md) takes a
+A sprinkle's dimension is set by the region it is sprinkled into: sprinkle into a
 [`MinkowskiDiamond`](../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md) of the
 dimension you want. The Myrheim-Meyer estimator,
 [`c.myrheim_meyer_dimension()`](../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension),
@@ -47,8 +46,8 @@ reads the dimension back from the fraction of related pairs:
 
 ```pycon
 >>> from pycauset.spacetime import MinkowskiDiamond
->>> c2 = pc.causet(4000, spacetime=MinkowskiDiamond(2), seed=1)
->>> c4 = pc.causet(4000, spacetime=MinkowskiDiamond(4), seed=1)
+>>> c2 = MinkowskiDiamond(2).sprinkle(4000, seed=1)
+>>> c4 = MinkowskiDiamond(4).sprinkle(4000, seed=1)
 >>> round(c2.myrheim_meyer_dimension(), 2)
 2.03
 >>> round(c4.myrheim_meyer_dimension(), 2)
@@ -64,7 +63,7 @@ double it in 2D and multiply it by $\sqrt2$ in 4D:
 >>> for d in (2, 4):
 ...     heights = []
 ...     for n in (1000, 4000, 16000):
-...         s = pc.causet(n, spacetime=MinkowskiDiamond(d), seed=1)
+...         s = MinkowskiDiamond(d).sprinkle(n, seed=1)
 ...         heights.append(len(s.longest_chain()))
 ...     print(d, heights)
 2 [57, 121, 251]
@@ -87,7 +86,7 @@ matrix.
 pair, so `w[::2]` takes the positive ones:
 
 ```pycon
->>> c = pc.causet(20_000, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20_000, seed=1)
 >>> w, V = pc.eigh(c.pauli_jordan(), k=10)
 >>> w[::2]
 DenseVector([4254.92237263, 1597.91248851, 1088.27235126,  796.940088  ,
@@ -115,7 +114,7 @@ row sums of $A$, which are the degrees, and [`pc.diag`](../docs/functions/pycaus
 makes a diagonal matrix of them:
 
 ```pycon
->>> s = pc.causet(300, seed=5)
+>>> s = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=5)
 >>> L = s.links()
 >>> A = L + L.T
 >>> degree = pc.sum(A, axis=1)
@@ -141,11 +140,11 @@ eigenvalue, and the next one, the spectral gap, measures how well connected it i
 script. The loaded set has the same coordinates and the same results:
 
 ```pycon
->>> d4 = pc.causet(4000, spacetime=MinkowskiDiamond(4), seed=1)
+>>> d4 = MinkowskiDiamond(4).sprinkle(4000, seed=1)
 >>> pc.save(d4, "run1.pycauset")
 >>> later = pc.load("run1.pycauset")
 >>> later
-<CausalSet n=4000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=4000 points in MinkowskiDiamond(dimension=4) seed=1>
 >>> round(later.myrheim_meyer_dimension(), 2)
 3.99
 >>> pc.eigvalsh(later.pauli_jordan(), k=2)

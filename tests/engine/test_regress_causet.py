@@ -12,6 +12,8 @@ import pytest
 from tests.conftest import requires_lazy, to_np
 from tests.engine._regress import _assert_eigenpairs, _topk_reference, native
 
+_d2 = pc.spacetime.MinkowskiDiamond(2)  # the region of most sprinkles here
+
 
 # F-053: links used a NumPy uint8 product; path counts of 256 wrapped to 0 -> false links.
 # The link matrix is now an engine bit kernel (math/CausalMatrix.cpp).
@@ -131,7 +133,7 @@ def test_3_7_C14_public_surface():
 def test_links_is_the_engine_triangle():
     # Maintainer decision: CausalSet.links() returns the packed bool triangle (it
     # was a dense NumPy bool array).
-    c = pc.causet(n=60, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    c = _d2.sprinkle(60, seed=3)
     L = c.links()
     assert isinstance(L, pc.TriangularMatrix) and L.dtype == "bool"
     C = to_np(c.C)
@@ -144,7 +146,7 @@ def test_phase_4_1_public_methods_the_coverage_run_found_unexecuted():
     # Session 11 coverage pass: public methods no test called.
     from pycauset._internal.container import _Cursor, _decode_value, _encode_value
 
-    c = pc.causet(n=12, seed=4)
+    c = _d2.sprinkle(12, seed=4)
     assert len(c) == 12 and repr(c).startswith("<CausalSet n=12")
     st = pc.spacetime.MinkowskiDiamond(2)
     assert repr(st) == "MinkowskiDiamond(dimension=2)"
@@ -155,13 +157,11 @@ def test_phase_4_1_public_methods_the_coverage_run_found_unexecuted():
 
 def test_causet_from_a_matrix_alone_takes_its_size():
     # pc.causet(matrix=C) raised "Must provide either 'n' or 'density'".
-    C = pc.causet(n=30, seed=2).causal_matrix  # a transitive order (validated)
+    C = _d2.sprinkle(30, seed=2).C.copy()  # a transitive order (validated)
     c = pc.causet(matrix=C)
     # The set's matrix shares C's storage (no copy; copy on write) and is the set's source.
     assert len(c) == 30 and native._storage_version(c.causal_matrix) == native._storage_version(C)
     assert c.causal_matrix.writeable
-    with pytest.raises(ValueError):
-        pc.causet(n=31, matrix=C)
 
 
 def test_scalar_ops_flat_vectorized_and_transposed_in_storage_order():
@@ -219,7 +219,7 @@ def test_dimension_estimate_never_returns_a_search_bound():
     # them: 8.0 for a set with no relations, 3.0 for a 2D sprinkle searched from dmin = 3.
     import pycauset.synthetic as synthetic
 
-    cs = pc.causet(n=800, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    cs = _d2.sprinkle(800, seed=3)
     assert cs.myrheim_meyer_dimension() == pytest.approx(2.0, abs=0.2)
     assert cs.myrheim_meyer_dimension(dmin=1.5, dmax=2.5) == pytest.approx(cs.myrheim_meyer_dimension(), abs=1e-9)
     with pytest.raises(ValueError, match="no dimension between"):
@@ -239,22 +239,20 @@ def test_causal_set_arguments_are_checked_in_words():
     # is_chain([500]) on 100 elements was True.
     for bad in (2.5, "10", None.__class__):
         with pytest.raises(TypeError, match="n must be an integer"):
-            pc.causet(n=bad, seed=1)
+            _d2.sprinkle(bad, seed=1)
     with pytest.raises(ValueError, match="negative"):
-        pc.causet(n=-5, seed=1)
+        _d2.sprinkle(-5, seed=1)
     with pytest.raises(ValueError, match="not both"):
-        pc.causet(n=10, density=5.0, seed=1)
+        _d2.sprinkle(10, density=5.0, seed=1)
     for bad in (-1.0, 0, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="density"):
-            pc.causet(density=bad, seed=1)
+            _d2.sprinkle(density=bad, seed=1)
     for bad in (-1, 2**70):
         with pytest.raises(ValueError, match="seed"):
-            pc.causet(n=10, seed=bad)
+            _d2.sprinkle(10, seed=bad)
     with pytest.raises(TypeError, match="spacetime"):
-        pc.causet(n=10, spacetime=4, seed=1)
-    with pytest.raises(ValueError, match="does not match n"):
-        pc.CausalSet(5, matrix=np.zeros((4, 4), bool))
-    cs = pc.causet(n=np.int64(100), seed=1)
+        pc.causet(np.zeros((4, 4), bool), spacetime=4)
+    cs = _d2.sprinkle(np.int64(100), seed=1)
     assert cs.n == 100
     assert np.array_equal(cs.past(-1), cs.past(99))
     for call in (lambda: cs.past(50.7), lambda: cs.future("3")):
@@ -264,18 +262,18 @@ def test_causal_set_arguments_are_checked_in_words():
                  lambda: cs.interval(0, 100)):
         with pytest.raises(IndexError, match="out of range"):
             call()
-    assert pc.causet(n=0, seed=1).n == 0
+    assert _d2.sprinkle(0, seed=1).n == 0
 
 
 def test_a_causal_set_tells_its_seed():
     # The guide said a CausalSet holds its seed; there was no way to read it, so a sprinkle
     # made without a seed could not be made again.
-    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2))
-    again = pc.causet(n=200, spacetime=c.spacetime, seed=c.seed)
+    c = _d2.sprinkle(200)
+    again = c.spacetime.sprinkle(200, seed=c.seed)
     assert np.array_equal(to_np(c.C), to_np(again.C)) and f"seed={c.seed}" in repr(c)
-    assert pc.causet(n=10, seed=7).seed == 7
-    named = pc.causet(n=50, seed="run A")
-    assert np.array_equal(to_np(named.C), to_np(pc.causet(n=50, seed=named.seed).C))
+    assert _d2.sprinkle(10, seed=7).seed == 7
+    named = _d2.sprinkle(50, seed="run A")
+    assert np.array_equal(to_np(named.C), to_np(_d2.sprinkle(50, seed=named.seed).C))
     import pycauset.synthetic as synthetic
 
     assert synthetic.chain(5).seed is None and "seed" not in repr(synthetic.chain(5))
@@ -323,14 +321,6 @@ def test_a_causal_set_from_an_array():
         assert pc.causet(matrix=data).relation_fraction() == 1.0
 
 
-def test_a_causal_set_from_a_matrix_refuses_a_density():
-    # CausalSet(matrix=C3, density=4.0) drew a Poisson n and compared it with the matrix ("shape
-    # (3, 3) does not match n (2)"), or accepted it when the draw happened to be 3.
-    C3 = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
-    with pytest.raises(ValueError, match="density applies to sprinkling"):
-        pc.CausalSet(matrix=C3, density=4.0)
-
-
 def test_causet_takes_validate_as_causal_set_does():
     # pc.causet is "the same as pycauset.CausalSet(...)" but refused validate=False.
     M = np.zeros((3, 3), bool)
@@ -344,7 +334,7 @@ def test_causet_takes_validate_as_causal_set_does():
 def test_a_causal_set_where_a_matrix_is_expected_says_so():
     # pc.eigvalsh(c) and pc.matrix_power(c, 2) said "matrix() expects 2-D input, got 0-D" (NumPy
     # made the CausalSet a 0-d object array).
-    c = pc.causet(n=5, seed=1)
+    c = _d2.sprinkle(5, seed=1)
     for call in (lambda: pc.eigvalsh(c), lambda: pc.matrix_power(c, 2), lambda: pc.sum(c),
                  lambda: pc.trace(c)):
         with pytest.raises(TypeError, match="pass its causal matrix, c.C"):
@@ -355,7 +345,7 @@ def test_plots_of_an_empty_set():
     # plot_embedding of a set of no elements (or with max_points=0) raised IndexError ("tuple
     # index out of range": coordinates() had shape (0,)).
     pytest.importorskip("plotly")
-    empty, c = pc.causet(n=0, seed=1), pc.causet(n=10, seed=3)
+    empty, c = _d2.sprinkle(0, seed=1), _d2.sprinkle(10, seed=3)
     for fig in (empty.plot_embedding(), empty.plot_hasse(), empty.plot_causal_matrix()):
         assert type(fig).__name__ == "Figure"
     with warnings.catch_warnings():
@@ -384,7 +374,7 @@ def test_synthetic_random_orders_take_string_seeds_and_keep_them():
     numpy_seeded = synthetic.transitive_percolation(0.3, 40, seed=np.int64(5))
     assert type(numpy_seeded.seed) is int and numpy_seeded.seed == 5
     assert np.array_equal(to_np(numpy_seeded.C), to_np(synthetic.transitive_percolation(0.3, 40, seed=5).C))
-    assert np.array_equal(to_np(pc.causet(n=30, seed=np.uint64(5)).C), to_np(pc.causet(n=30, seed=5).C))
+    assert np.array_equal(to_np(_d2.sprinkle(30, seed=np.uint64(5)).C), to_np(_d2.sprinkle(30, seed=5).C))
 
 
 def test_synthetic_percolation_refuses_a_p_that_is_no_probability():
@@ -497,7 +487,7 @@ def test_links_of_an_order_that_is_not_transitive_raise():
                     c.links()
             else:
                 np.testing.assert_array_equal(to_np(c.links()), b & ~((bi @ bi) > 0))
-    c = pc.causet(n=100, seed=3)
+    c = _d2.sprinkle(100, seed=3)
     C = to_np(c.C)
     Ci = C.astype(np.int64)
     i, j = np.argwhere(C & ((Ci @ Ci) > 0))[0]  # a relation with an element between
@@ -568,17 +558,17 @@ def test_causet_argument_checks_of_tester_d():
     s1, s2 = pc.causal_matrix(40, seed="run A"), pc.causal_matrix(40, seed="run A")
     np.testing.assert_array_equal(np.asarray(s1), np.asarray(s2))
     # NumPy scalars as density were "not a positive finite number".
-    assert pc.causet(density=np.float32(50.0), seed=1).n == pc.causet(density=50, seed=1).n
-    assert pc.causet(density=np.int64(50), seed=1).n == pc.causet(density=50.0, seed=1).n
+    assert _d2.sprinkle(density=np.float32(50.0), seed=1).n == _d2.sprinkle(density=50, seed=1).n
+    assert _d2.sprinkle(density=np.int64(50), seed=1).n == _d2.sprinkle(density=50.0, seed=1).n
     for bad in (True, "5"):
         with pytest.raises(TypeError, match="density"):
-            pc.causet(density=bad, seed=1)
+            _d2.sprinkle(density=bad, seed=1)
     # Points of the wrong length, string bounds, a non-square matrix.
     st3 = pc.spacetime.MinkowskiDiamond(3)
     with pytest.raises(ValueError, match="coordinates"):
         st3.is_causal(np.array([0.0, 0.0]), np.array([0.5, 0.1]))
     assert st3.is_causal([0.0, 0.0, 0.0], [0.5, 0.1, 0.0])
-    c = pc.causet(n=100, seed=1)
+    c = _d2.sprinkle(100, seed=1)
     with pytest.raises(TypeError, match="dmin"):
         c.myrheim_meyer_dimension(dmin="1")
     with pytest.raises(ValueError, match="square"):
@@ -632,7 +622,7 @@ def test_causet_arguments_myrheim_meyer_bounds_compute_k_and_diamond_equality():
     # Dmax >= 115 raised OverflowError (gamma(3d/2)), dmax=inf "fraction nan".
     # 206: compute_k(C, "2") / compute_k(C, True) were taken as 2.0 / 1.0. 208: two equal diamonds
     # compared unequal, so a loaded set's spacetime never equalled the original's.
-    c = pc.causet(200, seed=203)
+    c = _d2.sprinkle(200, seed=203)
     assert c.myrheim_meyer_dimension(dmax=200) == pytest.approx(c.myrheim_meyer_dimension(), abs=1e-6)
     with pytest.raises(ValueError, match="finite"):
         c.myrheim_meyer_dimension(dmax=float("inf"))
@@ -649,7 +639,7 @@ def test_a_plot_past_the_export_ceiling_gives_a_plots_advice():
     # The plotters raised the export guard's MemoryError, advising allow_huge through
     # to_numpy, which a plot cannot take. Now: max_points or the ceiling.
     pytest.importorskip("plotly")
-    c = pc.causet(300, seed=207)
+    c = _d2.sprinkle(300, seed=207)
     pc.set_export_max_bytes(1000)  # (the default is no ceiling)
     try:
         with pytest.raises(MemoryError, match="max_points") as e:
@@ -663,7 +653,7 @@ def test_plot_embedding_checks_max_relations():
     # max_relations=-1, 2.5 and True reached NumPy's errors, None a comparison
     # TypeError (max_points=None means all; max_relations=None now too).
     pytest.importorskip("plotly")
-    c = pc.causet(40, seed=204)
+    c = _d2.sprinkle(40, seed=204)
     for bad, err in ((-1, ValueError), (2.5, TypeError), (True, TypeError), ("3", TypeError)):
         with pytest.raises(err, match="max_relations"):
             pc.plot_embedding(c, show_relations=True, max_relations=bad)
@@ -680,7 +670,7 @@ def test_raw_messages_of_the_causet_api_are_its_own():
     with pytest.raises(ValueError, match="too large"):
         MinkowskiDiamond(2**70)
     with pytest.raises(TypeError, match="not the class"):
-        pc.causet(10, spacetime=MinkowskiDiamond)
+        pc.causet(np.zeros((2, 2), bool), spacetime=MinkowskiDiamond)
     with pytest.raises(ValueError, match="1-D"):
         MinkowskiDiamond(2).is_causal(np.zeros((2, 2)), np.zeros((2, 2)))
     assert MinkowskiDiamond(2).is_causal(np.array([0.1, 0.0]), [0.9, 0.0])
@@ -709,27 +699,11 @@ def test_the_function_forms_take_a_zero_dimensional_array_as_the_operators_do():
         pc.add(k, k)
 
 
-def test_a_matrix_with_a_spacetime_and_seed_must_be_their_sprinkle():
-    # causet(matrix=M, spacetime=st, seed=s) took a seed that did not make M, and
-    # coordinates() (regenerated from st and s) contradicted the order. With validate it must be
-    # their sprinkle; that compare (O(n^2)) also stands in for the O(n^3) order check.
-    st = pc.spacetime.MinkowskiDiamond(2)
-    M = pc.causet(n=100, spacetime=st, seed=7).causal_matrix
-    c = pc.causet(matrix=M, spacetime=st, seed=7)
-    sprinkled = pc.causet(n=100, spacetime=st, seed=7)
-    assert np.array_equal(pc.to_numpy(c.coordinates()), pc.to_numpy(sprinkled.coordinates()))
-    with pytest.raises(ValueError, match="not the sprinkle"):
-        pc.causet(matrix=M, spacetime=st, seed=8)
-    with pytest.raises(ValueError, match="not the sprinkle"):
-        pc.causet(matrix=M, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=7)
-    pc.causet(matrix=M, spacetime=st, seed=8, validate=False)  # trusted, as documented
-
-
 def test_a_sprinkled_order_refuses_writes_and_keeps_its_seed_and_coordinates(tmp_path):
     # After c.C[i, j] = False the set (and its saved file) kept seed=1 and the
     # sprinkle's coordinates, which contradict the written order. M4 (#11): every set is
     # read-only, so its order is always the one its seed makes; a copy of C is writable.
-    c = pc.causet(n=50, seed=1)
+    c = _d2.sprinkle(50, seed=1)
     i, j = map(int, c.longest_chain()[:2])
     with pytest.raises(ValueError, match="read-only"):
         c.C[i, j] = False
@@ -786,7 +760,7 @@ def test_top_k_eigen_solvers_take_the_pauli_jordan_operator():
     "real matrices only", as did eig_skew and eigvals_arnoldi; only the full eigvalsh worked. iD
     is i times the real closure 0.5 (C - C.T), decided from its constants: the solvers take that
     and multiply the eigenvalues by i."""
-    C = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=2).C
+    C = _d2.sprinkle(300, seed=2).C
     for M in (0.5j * (C - C.T), (0.5j * (C - C.T)).T, -0.5j * (C - C.T)):
         want = np.linalg.eigvalsh(np.asarray(M))
         want = np.sort(want[np.argsort(-np.abs(want))][:6])
@@ -807,7 +781,7 @@ def test_the_named_pauli_jordan_function():
     """VERIFY 452: pc.pauli_jordan(c) and
     c.pauli_jordan() build iΔ, 0.5j (C - C.T) in 2D and 1j a (L - L.T), a = sqrt(rho) / (2 pi
     sqrt 6), in 4D: lazy complex128 views over the bits, which the eigensolvers take."""
-    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = _d2.sprinkle(200, seed=1)
     Cn = np.asarray(c.C).astype(float)
     for iD in (pc.pauli_jordan(c), c.pauli_jordan(), pc.pauli_jordan(c.C)):
         assert type(iD).__name__ == "AntiSymmetricMatrix" and iD.dtype == "complex_float64"
@@ -816,7 +790,7 @@ def test_the_named_pauli_jordan_function():
     w = np.sort(np.asarray(pc.eigvals_skew(c.pauli_jordan(), 4)).real)
     ref = np.linalg.eigvalsh(0.5j * (Cn - Cn.T))
     np.testing.assert_allclose(w, np.sort(ref[np.argsort(-np.abs(ref))][:4]), atol=1e-8)
-    c4 = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+    c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(400, seed=1)
     L = np.asarray(c4.links()).astype(float)
     a = np.sqrt(c4.density) / (2 * np.pi * np.sqrt(6))
     np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c4)), 1j * a * (L - L.T))
@@ -840,7 +814,7 @@ def test_a_causal_set_from_a_causal_matrix():
     import numpy as np
     import pytest
 
-    c = pc.causet(8, seed=3)
+    c = _d2.sprinkle(8, seed=3)
     # A read-only view of the same storage (no copy).
     assert pc._native._storage_version(pc.causet(c.C).C) == pc._native._storage_version(c.C)
     assert repr(pc.causet(c.C)) == "<CausalSet n=8>"
@@ -861,7 +835,7 @@ def test_a_causal_set_from_a_causal_matrix():
         pc.causet([[0, 2], [0, 0]])
     with pytest.raises(ValueError, match="transitive"):
         pc.causet([[0, 1, 0], [0, 0, 1], [0, 0, 0]])
-    with pytest.raises(TypeError, match="n must be an integer, not str"):
+    with pytest.raises(TypeError, match="not str"):  # a string without a relation is no poset string
         pc.causet("10")
 
 
@@ -877,7 +851,7 @@ def test_pc_plot_draws_a_set_without_coordinates_in_layers():
     fig = pc.plot(d)
     nodes = fig.data[1]
     assert list(nodes.y) == [0, 1, 2, 1] and list(nodes.x) == [0, -0.5, 0, 0.5]
-    assert pc.plot(pc.causet(30, seed=1)).layout.yaxis.title.text == "t"
+    assert pc.plot(_d2.sprinkle(30, seed=1)).layout.yaxis.title.text == "t"
 
 
 def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
@@ -886,7 +860,7 @@ def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     previous = pc.get_memory_threshold()
     pc.set_memory_threshold(1 << 16)
     try:
-        c = pc.causet(2000, seed=5)
+        c = _d2.sprinkle(2000, seed=5)
         assert c.C.is_file_backed() if hasattr(c.C, "is_file_backed") else True
         iD = pc.pauli_jordan(c)
         w, V = pc.eigh(iD, k=8)
@@ -904,12 +878,12 @@ def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
 
 
 def test_sizes_and_counts_take_whole_number_floats():
-    """The maintainer (Windows notes, 2026-12-11): `pc.causet(1e3)` was refused (1e3 is a float).
-    A float that holds a whole number is a size or count wherever one is taken: the causal set's
-    n, shapes, the causal-matrix size, a spacetime's dimension, the synthetic orders, the eigen
-    functions' k and m, thread counts, byte limits, and the native constructors. 2.8, nan, inf and
-    bool still raise TypeError."""
-    assert pc.causet(1e3, seed=1).n == 1000 and pc.causet(100.0).n == 100
+    """The maintainer (Windows notes, 2026-12-11): `pc.causet(1e3)`, the sprinkle then, was refused
+    (1e3 is a float). A float that holds a whole number is a size or count wherever one is taken:
+    a sprinkle's n, shapes, the causal-matrix size, a spacetime's dimension, the synthetic orders,
+    the eigen functions' k and m, thread counts, byte limits, and the native constructors. 2.8, nan,
+    inf and bool still raise TypeError."""
+    assert _d2.sprinkle(1e3, seed=1).n == 1000 and _d2.sprinkle(100.0).n == 100
     assert pc.zeros(3.0).shape == (3,) and pc.zeros((2.0, np.float32(3))).shape == (2, 3)
     assert pc.causal_matrix(4.0, populate=False).shape == (4, 4)
     assert pc.spacetime.MinkowskiDiamond(4.0).dimension() == 4 and pc.synthetic.chain(5.0).n == 5
@@ -919,7 +893,7 @@ def test_sizes_and_counts_take_whole_number_floats():
     assert pc.DenseVector(np.float64(5)).shape == (5,)
     for bad in (2.8, 100.0001, float("nan"), float("inf"), True):
         with pytest.raises(TypeError):
-            pc.causet(bad)
+            _d2.sprinkle(bad)
         with pytest.raises(TypeError):
             pc.DenseMatrix(bad, 2)
     with pytest.raises(TypeError):
@@ -929,7 +903,7 @@ def test_sizes_and_counts_take_whole_number_floats():
 def test_the_link_matrix_is_c_dot_l():
     """The maintainer (Windows notes, 2026-12-11): `c.C` is the causal matrix, and there was no
     `c.L` for the link matrix (`c.links()` only)."""
-    c = pc.causet(300, seed=4)
+    c = _d2.sprinkle(300, seed=4)
     np.testing.assert_array_equal(np.asarray(c.L), np.asarray(c.links()))
     assert type(c.L).__name__ == "TriangularMatrix" and c.L.dtype == "bool"
 
@@ -937,7 +911,7 @@ def test_the_link_matrix_is_c_dot_l():
 def test_pauli_jordan_refuses_a_density_for_a_2d_set():
     """The second top-k tester's F5: pc.pauli_jordan(c2d, density=5.0) ignored the density
     silently (the 2D iD = (i/2)(C - C^T) has none); a 2D set's own density is not used either."""
-    c = pc.causet(200, seed=1)
+    c = _d2.sprinkle(200, seed=1)
     with pytest.raises(ValueError, match="density applies to d = 4"):
         pc.pauli_jordan(c, density=5.0)
     np.testing.assert_allclose(np.asarray(pc.pauli_jordan(c)), np.asarray(c.pauli_jordan()))
@@ -951,7 +925,8 @@ def test_a_causal_set_spacetime_must_be_a_region_from_pycauset_spacetime():
         def dimension(self):
             return 2
 
+    M = np.zeros((5, 5), bool)
     with pytest.raises(TypeError, match="pycauset.spacetime"):
-        pc.CausalSet(n=5, spacetime=Duck())
+        pc.CausalSet(M, spacetime=Duck())
     with pytest.raises(TypeError, match="not the class"):
-        pc.CausalSet(n=5, spacetime=pc.spacetime.MinkowskiDiamond)
+        pc.CausalSet(M, spacetime=pc.spacetime.MinkowskiDiamond)

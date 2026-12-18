@@ -48,8 +48,7 @@ def _causet(C: np.ndarray, seed: int | None = None) -> CausalSet:
     import pycauset as pc
 
     C = np.asarray(C, dtype=bool)
-    n = C.shape[0]
-    c = CausalSet(n=n, matrix=pc.causal_matrix(C), validate=True)
+    c = CausalSet(matrix=pc.causal_matrix(C), validate=True)
     if seed is not None:
         c._seed, c._seed_kept = seed, True
         c._matrix = c._matrix._read_only_view()  # its source is the generator and the seed
@@ -68,7 +67,7 @@ def antichain(n: int) -> CausalSet:
 
     n = _size(n)
     # The empty bit triangle (n^2 / 8 bytes; no NumPy array), an order by definition.
-    return CausalSet(n=n, matrix=pc.causal_matrix(n, populate=False), validate=False)
+    return CausalSet(matrix=pc.causal_matrix(n, populate=False), validate=False)
 
 
 def transitive_percolation(p: float, n: int, seed=None) -> CausalSet:

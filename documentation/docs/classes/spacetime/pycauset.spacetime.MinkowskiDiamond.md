@@ -27,12 +27,13 @@ implementation does both.
 *   **volume()** → *float*: $2 V_{d-1} (1/2)^d / d$, with $V_k$ the volume of the unit $k$-ball
     ($1/2$ in $d = 2$). A sprinkle at density $\rho$ has $\rho \cdot$ `volume()` points on average.
 *   **is_causal(u, v)** → *bool*: whether point `u` is in the causal past of point `v`.
-*   **sprinkle(n, seed=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
+*   **sprinkle(n, seed=None, \*, density=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
     points drawn uniformly in the diamond, labelled in time order, stored as points (n × d
     float64) rather than as a causal matrix of n² / 2 bits; `c.C` is computed from them
-    ([Sets of stored points](pycauset.CausalSet.md#sets-of-stored-points)). `seed` is an integer in
-    $[0, 2^{64})$ or a string; `None` draws one, kept as `c.seed`. The same spacetime, `n` and
-    seed give the points of `pc.causet(n=n, spacetime=st, seed=seed)`.
+    ([Sets of stored points](pycauset.CausalSet.md#sets-of-stored-points)). `density=` instead
+    of `n` draws the number of points from a Poisson distribution with mean
+    $\rho \cdot$ `volume()`. `seed` is an integer in $[0, 2^{64})$ or a string; `None` draws
+    one, kept as `c.seed`. The same spacetime, `n` and seed give the same points.
 *   **boundary()**, **display_axes()**: what the plots draw: the diamond's outline paths (its rim
     circle and the lines to its tips in 3D; an empty list above 3D), and the axis labels to
     display (`["t", "x"]` in 2D, up to `["t", "x", "y", "z"]` in 4D; `None` above 4D).
@@ -44,9 +45,9 @@ import pycauset as pc
 
 st = pc.spacetime.MinkowskiDiamond(4)
 print(st.dimension(), round(st.volume(), 4))   # 4 0.1309
-c = pc.causet(n=2000, spacetime=st, seed=1)
+c = st.sprinkle(2000, seed=1)
 print(round(c.myrheim_meyer_dimension(), 1))   # 4.1, the dimension read back from the order
-p = st.sprinkle(2000, seed=1)                  # the same points, stored (no bits)
+p = st.sprinkle(2000, seed=1)                  # the same seed: the same points
 print(p.relation_fraction() == c.relation_fraction())  # True
 d2 = pc.spacetime.MinkowskiDiamond(2)
 print(d2.is_causal([0.1, 0.0], [0.5, 0.2]))    # True: inside the future light cone
@@ -56,7 +57,7 @@ print(d2.display_axes())                       # ['t', 'x']
 ## See also
 
 * [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]]
-* [[docs/functions/pycauset.causet.md|pycauset.causet]]: sprinkle into it
+* [[docs/functions/pycauset.causet.md|pycauset.causet]]: a causal set from a causal matrix or a poset
 * [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]: `myrheim_meyer_dimension`, `coordinates`
 * [[docs/functions/pycauset.plot_embedding.md|pycauset.plot_embedding]]: draw the sprinkle
 * [[guides/Causal Sets.md|Causal Sets guide]]

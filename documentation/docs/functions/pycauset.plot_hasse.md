@@ -28,7 +28,7 @@ The same as `CausalSet.plot_hasse` (Plotly is imported on first use).
 ```python
 import pycauset as pc
 
-fig = pc.plot_hasse(pc.causet(n=200, seed=1))
+fig = pc.plot_hasse(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 ```
 
 ## See also

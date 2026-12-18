@@ -1661,7 +1661,7 @@
         meta = matrixMeta(n);
       }
       Object.assign(meta, { object_type: "CausalSet", n, spacetime: { type: "MinkowskiDiamond", args: { dimension: 2 } },
-                            embedded: !!points, seed_kept: false });
+                            seed_kept: false });
       if (names) meta.label_names = names;
       else if (labels) {
         const b = new Uint8Array(8 * n), dv = new DataView(b.buffer);

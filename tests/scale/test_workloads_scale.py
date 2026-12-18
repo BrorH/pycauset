@@ -34,7 +34,7 @@ def _ranks(Cb):
 @pytest.fixture(scope="module", params=[(d, n) for d in (2, 4) for n in ORDER_N], ids=lambda p: f"{p[0]}D-n{p[1]}")
 def order(request):
     d, n = request.param
-    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=1234)
+    cs = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=1234)
     Cb = to_np(cs.C).astype(bool)
     return d, n, cs, Cb
 
@@ -126,7 +126,7 @@ def test_save_and_load(order, tmp_path):
 @pytest.fixture(scope="module", params=PJ_N, ids=lambda n: f"n{n}")
 def pj(request):
     n = request.param
-    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1234)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1234)
     C = cs.C
     Cd = to_np(C).astype(np.float64)
     iD_np = 0.5j * (Cd - Cd.T)

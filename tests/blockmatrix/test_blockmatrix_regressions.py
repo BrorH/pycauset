@@ -352,7 +352,7 @@ def test_a_causal_set_and_a_block_matrix_print_their_values():
     block matrix only its block layout; now the values as NumPy prints them, as for every class."""
     from pycauset import BlockMatrix
 
-    c = pc.causet(n=100, seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(100, seed=1)
     assert str(c) == repr(c) + "\n" + str(np.asarray(c.C).astype(np.uint8))  # 1 / 0
     B = BlockMatrix([[pc.matrix(np.eye(2)), pc.matrix(np.ones((2, 2)))],
                      [pc.matrix(np.zeros((2, 2))), pc.matrix(np.eye(2))]])

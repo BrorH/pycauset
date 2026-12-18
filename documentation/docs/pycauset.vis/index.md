@@ -25,10 +25,10 @@ This module uses [Plotly](https://plotly.com/python/) for interactive plots (2D 
 ```python
 import os
 import tempfile
-from pycauset import CausalSet
+from pycauset.spacetime import MinkowskiDiamond
 from pycauset.vis import plot_embedding
 
-c = CausalSet(n=1000, seed=1)
+c = MinkowskiDiamond(2).sprinkle(1000, seed=1)
 fig = plot_embedding(c)
 with tempfile.TemporaryDirectory() as d:
     fig.write_html(os.path.join(d, "embedding.html"))   # or fig.show() to open it in the browser

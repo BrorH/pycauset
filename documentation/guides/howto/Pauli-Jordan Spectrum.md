@@ -13,7 +13,7 @@ where one event comes before another, `-0.5j` at the mirrored entry, 0 elsewhere
 
 ```pycon
 >>> import pycauset as pc
->>> c4 = pc.causet(4, seed=3)
+>>> c4 = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=3)
 >>> c4.C[0, 2]
 True
 >>> iD4 = c4.pauli_jordan()
@@ -33,7 +33,7 @@ of largest magnitude. It reads iΔ only through products with vectors, so the de
 never formed:
 
 ```pycon
->>> c = pc.causet(20000, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1)
 >>> iD = c.pauli_jordan()
 >>> pc.eigvalsh(iD, k=10)
 DenseVector([ 4254.92237263, -4254.92237263,  1597.91248851,
@@ -53,7 +53,7 @@ The Sorkin-Johnston two-point function is built from the positive part of iΔ, t
 the eigenvectors, in the order of `w`:
 
 ```pycon
->>> iD3 = pc.causet(3000, seed=1).pauli_jordan()
+>>> iD3 = pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=1).pauli_jordan()
 >>> w, V = pc.eigh(iD3, k=4)
 >>> V.shape
 (3000, 4)
@@ -71,7 +71,7 @@ $$i\Delta = i\,a\,(L - L^T), \qquad a = \frac{\sqrt{\rho}}{2\pi\sqrt{6}}.$$
 
 
 ```pycon
->>> c4 = pc.causet(4000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
+>>> c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(4000, seed=3)
 >>> pc.eigvalsh(c4.pauli_jordan(), k=4)
 DenseVector([ 1085.70530775, -1085.70530775,   606.51702283,
               -606.51702283], dtype=float64)
@@ -87,7 +87,7 @@ Without `k`, [`pc.eigvalsh`](../../docs/functions/pycauset.eigvalsh.md) computes
 enough for that, the top `k` are the ends of the full spectrum:
 
 ```pycon
->>> iDs = pc.causet(1000, seed=1).pauli_jordan()
+>>> iDs = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).pauli_jordan()
 >>> pc.eigvalsh(iDs)[-3:]
 DenseVector([ 54.06545569,  79.97894038, 213.97683147], dtype=float64)
 >>> pc.eigvalsh(iDs, k=6)

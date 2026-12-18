@@ -264,7 +264,7 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
     threshold = pc.get_memory_threshold()
     pc.set_memory_threshold(0)
     try:
-        C = pc.causet(n=20000, seed=1).C
+        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).C.copy()  # stored bits, in a file
         runs, current, stop = {}, {}, [False]
 
         def watch():
