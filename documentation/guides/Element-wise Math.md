@@ -25,8 +25,29 @@ DenseMatrix([[0.        , 1.38629436],
 | exponentials and logarithms | `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p` |
 | trigonometric | `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan` |
 | hyperbolic | `sinh`, `cosh`, `tanh`, `arcsinh`, `arccosh`, `arctanh` |
-| rounding | `floor`, `ceil`, `trunc`, `rint` |
+| rounding | `floor`, `ceil`, `trunc`, `rint`, `round` (`around`, `decimals=`) |
+| more | `reciprocal`, `fabs`, `deg2rad` (`radians`), `rad2deg` (`degrees`), `clip`, `nan_to_num` |
+| complex parts | `real`, `imag`, `angle`, `conjugate` (`conj`) |
 | tests (bool results) | `isnan`, `isinf`, `isfinite`, `signbit`, `isposinf`, `isneginf`, `isreal`, `iscomplex`, `logical_not` |
+
+`np.round(M, 2)`, `M.round(2)`, `round(M)`, `np.clip(M, 0, 1)`, `M.clip(0, 1)`, `np.real(M)`
+and `M.real`, `M.imag` reach the engine too.
+
+```pycon
+>>> X = pc.matrix([ [1.256, -7.5], [np.nan, 2.5] ])
+>>> X.round(1)
+DenseMatrix([[ 1.3, -7.5],
+             [ nan,  2.5]], dtype=float64)
+>>> np.clip(X, 0, 2)
+DenseMatrix([[1.256, 0.   ],
+             [  nan, 2.   ]], dtype=float64)
+```
+
+`round` rounds halves to even and computes as NumPy does (`x * 10**d`, rounded, `/ 10**d`), so
+its values are NumPy's bit for bit; an integer matrix rounded to tens widens where a value needs
+it (`round(127, -1)` of int8 is 130 in int16, where NumPy wraps). `clip` takes scalar or matrix
+bounds (None leaves a side open), and a NaN in the input or a bound gives NaN, as NumPy's.
+`real` of a real matrix is the matrix itself; `imag` of one is zeros of its dtype.
 
 ## Values and dtypes
 
@@ -115,3 +136,33 @@ needs it ([[guides/Value Bounds.md|Value Bounds]]). The divisions refuse complex
 shifts refuse floats, as NumPy's do. A triangle, a diagonal or a symmetric operand keeps its
 class where the function keeps zeros (`T // T`, `T << k`); a float division of two triangles is
 dense, because 0 / 0 is nan.
+
+## Other functions of two operands
+
+| kind | functions |
+|---|---|
+| larger and smaller | `maximum`, `minimum` (a NaN wins), `fmax`, `fmin` (a NaN loses) |
+| integers | `gcd`, `lcm` |
+| logic (bool results) | `logical_and`, `logical_or`, `logical_xor` |
+| floats | `hypot`, `arctan2`, `copysign`, `logaddexp`, `logaddexp2`, `heaviside`, `nextafter`, `ldexp`, `float_power` |
+
+Each is `pc.<name>(x, y)` and NumPy's `np.<name>(x, y)` on PyCauset objects, between two
+matrices or vectors (broadcast as NumPy's) or a matrix and a scalar on either side.
+
+```pycon
+>>> X = pc.matrix([ [3.0, -1.0], [np.nan, 0.5] ])
+>>> np.maximum(X, 0)
+DenseMatrix([[3. , 0. ],
+             [nan, 0.5]], dtype=float64)
+>>> pc.hypot(X, 4)
+DenseMatrix([[5.        , 4.12310563],
+             [       nan, 4.03112887]], dtype=float64)
+```
+
+Dtypes are NumPy's: the float functions give a float for integer input (float16 for int8 and
+uint8, as `np.hypot` does) and refuse complex input; `float_power` is float64 (complex128 for
+complex input); `gcd` and `lcm` take integers only; `ldexp(x, k)` needs an integer `k`; the
+logical functions give bool for any input, `maximum` and `minimum` keep the operands' promoted
+dtype. `gcd` and `lcm` never wrap: `gcd(-128, 0)` of two int8 matrices is 128 in int16, where
+NumPy's is -128 ([[guides/Value Bounds.md|Value Bounds]]). A triangle or diagonal keeps its class
+where f(0, 0) is 0 (`maximum`, `gcd`, `hypot`, `logical_and`, ...).

@@ -16,6 +16,7 @@ from typing import Any
 from .. import ops as _ops
 from ..context import native as _ctx_native
 from . import binary as _binary
+from . import elementwise as _elementwise
 
 # name -> (what it computes, whether f(0) = 0: the class of a triangle or a diagonal is kept)
 FUNCTIONS: dict[str, tuple[str, bool]] = {
@@ -47,6 +48,10 @@ FUNCTIONS: dict[str, tuple[str, bool]] = {
     "ceil": ("the smallest integer not below x", True),
     "trunc": ("x rounded toward zero", True),
     "rint": ("x rounded to the nearest integer (halves to even)", True),
+    "reciprocal": ("1 / x (for integers 1 / x in integers: 0 but for 1 and -1)", False),
+    "fabs": ("the absolute value of a real number, as a float", True),
+    "deg2rad": ("x in degrees as radians (x * pi / 180)", True),
+    "rad2deg": ("x in radians as degrees (x * 180 / pi)", True),
     "isnan": ("whether x is nan (bool)", True),
     "isinf": ("whether x is +inf or -inf (bool)", True),
     "isfinite": ("whether x is neither inf nor nan (bool)", False),
@@ -69,9 +74,12 @@ _NO_LOOP = {
     "signbit": "complex",
     "isposinf": "complex",
     "isneginf": "complex",
+    "fabs": "complex",
+    "deg2rad": "complex",
+    "rad2deg": "complex",
 }
 # NumPy's other names for the same functions.
-ALIASES = {"abs": "absolute"}
+ALIASES = {"abs": "absolute", "radians": "deg2rad", "degrees": "rad2deg"}
 
 # NumPy ufuncs that are Python operators: np.add(A, M) answers as A + M would.
 _OPERATORS: dict[str, tuple[Any, Any]] = {
@@ -106,6 +114,8 @@ def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, **kwargs: Any)
     name = ALIASES.get(ufunc.__name__, ufunc.__name__)
     native = (_ctx_native.MatrixBase, _ctx_native.VectorBase)
     if len(inputs) == 1:
+        if name == "conjugate":
+            return _elementwise.conjugate(inputs[0])
         if name in FUNCTIONS:
             return apply(name, inputs[0])
         if name in _UNARY_OPERATORS:
@@ -233,3 +243,9 @@ isneginf = _GENERATED["isneginf"]
 logical_not = _GENERATED["logical_not"]
 isreal = _GENERATED["isreal"]
 iscomplex = _GENERATED["iscomplex"]
+reciprocal = _GENERATED["reciprocal"]
+fabs = _GENERATED["fabs"]
+deg2rad = _GENERATED["deg2rad"]
+rad2deg = _GENERATED["rad2deg"]
+radians = deg2rad
+degrees = rad2deg
