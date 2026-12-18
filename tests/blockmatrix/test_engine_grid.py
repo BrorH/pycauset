@@ -1,0 +1,123 @@
+"""The block matrix as an engine class (documentation/dev/design/BLOCK_MATRICES.md §6): a grid of
+leaves read through the value reader, element-wise operations and products lowered onto the
+leaves, persistence as container sections. The atlas's `block` rows check every operation against
+NumPy; these check what is particular to the grid."""
+from __future__ import annotations
+
+import copy
+import pickle
+
+import pycauset as pc
+from pycauset import BlockMatrix
+
+import numpy as np
+import pytest
+
+
+def _causal(n: int, seed: int = 0) -> tuple[object, np.ndarray]:
+    a = np.triu(np.random.default_rng(seed).integers(0, 2, (n, n)).astype(bool), 1)
+    return pc.causal_matrix(a), a
+
+
+def _mixed_grid():
+    """A causal matrix, an identity, a diagonal and a dense block: four classes, two dtypes."""
+    C, c = _causal(5)
+    D = np.diag([1.0, 2.0, 3.0])
+    X = np.arange(15.0).reshape(3, 5)
+    G = BlockMatrix([[C, pc.matrix(X.T)], [pc.matrix(X), pc.diag([1.0, 2.0, 3.0])]])
+    return G, np.block([[c.astype(float), X.T], [X, D]])
+
+
+def test_a_grid_is_an_engine_matrix_and_keeps_its_leaves():
+    G, g = _mixed_grid()
+    assert isinstance(G, pc.MatrixBase) and G.dtype == "float64" and G.shape == (8, 8)
+    assert G.row_partitions == [0, 5, 8] and G.col_partitions == [0, 5, 8]
+    np.testing.assert_array_equal(np.asarray(G), g)
+    # Leaves keep their class and dtype: the causal block stays bits in a float64 grid.
+    assert isinstance(G.get_block(0, 0), pc.TriangularMatrix) and G.get_block(0, 0).dtype == "bool"
+    # A map with f(0) = 0 keeps every leaf's class; a product block by block.
+    H = 2 * G
+    assert isinstance(H, BlockMatrix) and isinstance(H.get_block(1, 1), pc.DiagonalMatrix)
+    np.testing.assert_array_equal(np.asarray(H), 2 * g)
+    np.testing.assert_allclose(np.asarray(G @ G), g @ g)
+    np.testing.assert_allclose(np.asarray(G @ pc.vector(np.arange(8.0))), g @ np.arange(8.0))
+    np.testing.assert_allclose(np.asarray(pc.vector(np.arange(8.0)) @ G), np.arange(8.0) @ g)
+
+
+def test_every_function_reads_a_grid_through_the_value_reader():
+    G, g = _mixed_grid()
+    S = G + G.T
+    s = g + g.T
+    assert pc.sum(G) == g.sum() and pc.max(G) == g.max() and pc.trace(G) == np.trace(g)
+    np.testing.assert_allclose(pc.norm(G), np.linalg.norm(g))
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvalsh(S))), np.sort(np.linalg.eigvalsh(s)))
+    np.testing.assert_allclose(pc.det(G + 10 * pc.identity(8)), np.linalg.det(g + 10 * np.eye(8)))
+    np.testing.assert_allclose(np.asarray(np.exp(G)), np.exp(g))
+
+
+def test_value_semantics():
+    a = pc.matrix(np.ones((2, 2)))
+    G = BlockMatrix([[a, a]])
+    a[0, 0] = 5.0  # the grid holds its own copy (on write) of each leaf
+    assert G[0, 0] == 1.0
+    H = G * 1
+    G[0, 1] = 7.0  # a write into the grid's leaf: no other holder sees it
+    assert G[0, 1] == 7.0 and H[0, 1] == 1.0 and a[0, 1] == 1.0
+    leaf = G.get_block(0, 0)
+    leaf[1, 1] = 9.0
+    assert G[1, 1] == 1.0
+    G.set_block(0, 1, pc.matrix(np.full((2, 2), 3.0)))
+    assert G[0, 3] == 3.0 and H[0, 3] == 1.0
+    with pytest.raises(ValueError, match="shape"):
+        G.set_block(0, 0, pc.matrix(np.ones((3, 3))))
+
+
+def test_views_windows_and_refinement():
+    G, g = _mixed_grid()
+    for V, v in ((G.T, g.T), (G[2:7, 1:6], g[2:7, 1:6]), (G.T[1:4, :], g.T[1:4, :]), ((G * 2.5).T, (g * 2.5).T)):
+        assert isinstance(V, BlockMatrix)
+        np.testing.assert_array_equal(np.asarray(V), v)
+    R = G.refine_partitions(row_partitions=[0, 2, 5, 8], col_partitions=[0, 2, 5, 8])
+    assert R.row_partitions == [0, 2, 5, 8] and R.block_rows == 3 and R.block_cols == 3
+    np.testing.assert_array_equal(np.asarray(R), g)
+    # A principal part of a causal leaf is a causal matrix.
+    assert isinstance(R.get_block(0, 0), pc.TriangularMatrix) and R.get_block(0, 0).dtype == "bool"
+    with pytest.raises(ValueError, match="refinement"):
+        G.refine_partitions(row_partitions=[0, 4, 8])
+
+
+def test_nested_grids_and_mixed_partitions():
+    G, g = _mixed_grid()
+    N = BlockMatrix([[G, pc.matrix(np.ones((8, 1)))]])
+    assert isinstance(N.get_block(0, 0), BlockMatrix)
+    n = np.hstack([g, np.ones((8, 1))])
+    np.testing.assert_array_equal(np.asarray(N), n)
+    # Different partitions refine to their common one; a dense operand is cut at it.
+    K = BlockMatrix([[pc.matrix(n[:3])], [pc.matrix(n[3:])]])
+    np.testing.assert_array_equal(np.asarray(N - K), n - n)
+    np.testing.assert_array_equal(np.asarray(N + pc.matrix(n)), 2 * n)
+
+
+def test_save_load_pickle(tmp_path):
+    G, g = _mixed_grid()
+    N = BlockMatrix([[G.T, pc.matrix(np.ones((8, 1)))]], dtype="float32")
+    for X in (G, N, G[1:6, 2:8]):
+        p = tmp_path / "g.pycauset"
+        pc.save(X, p)
+        for Y in (pc.load(p), pickle.loads(pickle.dumps(X)), copy.deepcopy(X), X.copy()):
+            assert isinstance(Y, BlockMatrix) and Y.dtype == X.dtype
+            assert Y.row_partitions == X.row_partitions and Y.col_partitions == X.col_partitions
+            np.testing.assert_array_equal(np.asarray(Y), np.asarray(X))
+    pc.save(G, tmp_path / "c.pycauset")
+    assert pc.load(tmp_path / "c.pycauset").get_block(0, 0).dtype == "bool"  # the causal leaf saved as bits
+
+
+def test_a_grid_dtype_reads_its_leaves_in_it():
+    i8 = pc.matrix(np.array([[100, -100]], dtype=np.int8))
+    f32 = pc.matrix(np.array([[0.1, 0.2]], dtype=np.float32))
+    G = BlockMatrix([[i8, f32]])
+    assert G.dtype == "float32" and G[0, 0] == 100.0
+    # An operation computes each block in the grid's dtype: no int8 wrap where the grid is float32.
+    np.testing.assert_array_equal(np.asarray(G * 2), np.array([[200, -200, 0.2, 0.4]], dtype=np.float32))
+    with pytest.raises(ValueError, match="promote"):
+        BlockMatrix([[f32]], dtype="int8")

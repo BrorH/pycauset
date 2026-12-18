@@ -120,7 +120,8 @@ Reserved namespaces:
 - causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
   has coordinates) and `seed_kept` (the seed still describes the stored order; false after a
   write into the causal matrix)
-- block matrices: `block_manifest` (partitions and child files with their `payload_uuid`)
+- block matrices: `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
+  section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),
   a list of `[key, kind, values...]` entries; the key names the quantity, its parameters, the
   dtype, structure and view it was computed for (`include/pycauset/math/DerivedCache.hpp`).

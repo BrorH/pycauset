@@ -763,6 +763,8 @@ void bind_matrix_classes(py::module_& m) {
                         "complex dtypes).",
                         "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
 
+    bind_block_matrix(m);
+
     // --- M[i, j] and M[i, j] = x without pybind11's dispatch (fast_subscript.hpp), on every
     // matrix class (all bound above) --------------------------------------------------------
     {
@@ -777,6 +779,7 @@ void bind_matrix_classes(py::module_& m) {
         install_matrix_slots<pycauset::AntiSymmetricMatrixBase>(getitem, setitem);
         install_matrix_slots<pycauset::HermitianMatrixBase>(getitem, setitem);
         install_matrix_slots<pycauset::SkewHermitianMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::BlockMatrix>(getitem, setitem);
     }
 
     // --- Re-open stored data (persistence.load) ---------------------------------------------

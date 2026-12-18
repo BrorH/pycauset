@@ -24,7 +24,7 @@ what happens under a call.
 *   **[[internals/Out of Core|Out of Core]]**: kernels on memory-mapped storage, write-behind, the resident part of a large file.
 *   **[[internals/Order Layer|Order Layer]]**: how a causal set holds its order (points, bits, edges) and answers questions about it through one shared form, the tile.
 *   **[[internals/Algorithms|Algorithms]]**: the solvers and how they are called.
-*   **[[internals/Block Matrices|Block Matrices]]**: the Python-level block matrices.
+*   **[[internals/Block Matrices|Block Matrices]]**: the `BlockMatrix` engine class.
 *   **[[internals/Python Internals|Python Internals]]** and **[[internals/Bindings & Dispatch|Bindings & Dispatch]]**: the Python layer and the pybind11 bindings.
 *   **[[internals/Square-only Assumptions|Square-only Assumptions]]**: where square shapes are required.
 

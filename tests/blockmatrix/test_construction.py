@@ -12,7 +12,7 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
                 m[i, j] = float(value)
 
     def test_construct_and_index(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         a = b = c = d = None
         try:
@@ -54,8 +54,6 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
 
             self.assertEqual(s, str(numpy.asarray(bm)))
             self.assertIn("BlockMatrix(", repr(bm))
-            self.assertIn("row_partitions", repr(bm))
-            self.assertIn("col_partitions", repr(bm))
 
             # Explicit NumPy conversion assembles the blocks (it used to recurse and fail,
             # hidden by a catch-all here).
@@ -74,7 +72,7 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
                     obj.close()
 
     def test_validation_inconsistent_row_heights(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         a = b = None
         try:
@@ -88,7 +86,7 @@ class TestBlockMatrixPhaseB(unittest.TestCase):
                     obj.close()
 
     def test_validation_inconsistent_col_widths(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         a = b = c = d = None
         try:

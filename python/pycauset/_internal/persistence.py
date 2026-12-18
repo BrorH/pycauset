@@ -1,6 +1,6 @@
 """Saving and loading matrices, vectors and causal sets (`pc.save` / `pc.load`): the payload
 written in place, derived values and their checksums, the sections of points and labels. The
-container format is container.py; block matrices are block_persistence.py."""
+container format is container.py."""
 from __future__ import annotations
 
 import math
@@ -106,13 +106,6 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-def _staging_file(directory: Path, prefix: str, suffix: str) -> Path:
-    """A new, uniquely named file in `directory` (two saves never share one)."""
-    fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
-    os.close(fd)
-    return Path(name)
-
-
 def _fsync_dir(directory: Path) -> None:
     """Make a rename in `directory` durable (POSIX; Windows has no directory handles)."""
     if os.name == "nt":
@@ -161,10 +154,11 @@ def _open_section(desc: dict[str, Any], path: Path) -> Any:
         scalar = scalar.real
     o = _native._open_storage(structure, dtype, srows, scols, str(path), int(desc["offset"]), int(desc["seed"]),
                                   scalar, transposed, bool(desc.get("has_diagonal", False)))
-    if structure not in ("identity", "unit_vector") and _native._storage_bytes(o) != int(desc["length"]):
-        return None
-    if format(int(_native._payload_checksum(o)), "016x") != desc["checksum"]:
-        return None
+    if structure not in ("identity", "unit_vector"):  # (they store nothing: no bytes to check)
+        if _native._storage_bytes(o) != int(desc["length"]):
+            return None
+        if format(int(_native._payload_checksum(o)), "016x") != desc["checksum"]:
+            return None
     if desc["is_conjugated"]:
         o._restore_conjugated()
     return o
@@ -174,18 +168,10 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     """Save a matrix or vector to a file (one file: the .pycauset container). A causal set of
     stored points saves its points (and the derived values of its causal matrix), its bits only
     with `keep_matrix` (the points then as a section of the same file)."""
-    # A BlockMatrix is saved by this function too (an internal path, not part of the public API
-    # surface), in the same container.
-    from .blockmatrix import BlockMatrix  # local import to avoid cycles
-
-    if isinstance(obj, BlockMatrix):
-        from .block_persistence import _save_blockmatrix
-
-        path = Path(path).resolve()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _save_blockmatrix(obj, path)
-        return
     path = _save_target(path)
+    if isinstance(obj, _native.BlockMatrix):
+        _save_grid(obj, path)
+        return
 
     causet_obj: Any | None = None
     payload_obj = obj
@@ -362,6 +348,16 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
                     end = offset + length
                 entries.append({"key": key, "signature": sig, "parts": parts})
             meta["derived_objects"] = entries
+        staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
+        _commit(staged, staging, path, meta, payload_offset, payload_length, end)
+    finally:
+        _abandon(fd, part)
+
+
+def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, payload_length: int, end: int) -> None:
+    """The metadata block after the last section (`end`), then the header, once; the staging
+    file synced, closed and renamed over `path`. Owns `fd` and `part`: on an error both are gone."""
+    try:
         meta_offset = _align_up(end, 16)
         block = _metadata_block(meta)
         os.lseek(fd, meta_offset, os.SEEK_SET)
@@ -371,20 +367,92 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
         # The container's bytes reach the disk before it replaces the old file, and the
         # rename itself after (only the staging copy was synced).
         os.fsync(fd)
-        closing, fd = fd, -1
-        os.close(closing)
+    except BaseException:
+        _abandon(fd, part)
+        raise
+    os.close(fd)
+    try:
         _replace(part, path)  # also over a loaded (mapped) file on Windows (fs.py)
-        part = None
-        _fsync_dir(path.parent)
+    except BaseException:
+        _abandon(-1, part)
+        raise
+    _fsync_dir(path.parent)
 
+
+def _abandon(fd: int, part: Path | None) -> None:
+    """A save that did not reach _commit: its staging file closed and deleted."""
+    if fd >= 0:
+        os.close(fd)  # Windows: an open file cannot be deleted
+    if part is not None:
+        try:
+            part.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
+    """`o` written as a section after `end` (64-byte aligned), described for `_open_section`."""
+    offset = _align_up(end, 64)
+    is_identity = _native._structure_of(o) in ("identity", "unit_vector")  # (they store nothing)
+    length = 0 if is_identity else _write_payload(o, handle, offset, path)
+    desc = _describe_section(o)
+    desc.update(offset=offset, length=length, checksum=format(int(_native._payload_checksum(o)), "016x"))
+    return desc
+
+
+def _save_grid(grid: Any, path: Path) -> None:
+    """A block matrix: no payload of its own, one section per leaf (a nested grid's leaves
+    too), and the grid (partitions, each leaf's section) in the metadata."""
+    fd, part = _create_staging(path)
+    try:
+        handle = _os_handle(fd)
+        end = _HEADER_BYTES
+
+        def describe(g: Any) -> dict[str, Any]:
+            nonlocal end
+            leaves = []
+            for r in range(g.block_rows):
+                for c in range(g.block_cols):
+                    leaf = g.get_block(r, c)
+                    if isinstance(leaf, _native.BlockMatrix):
+                        leaves.append({"block": describe(leaf)})
+                        continue
+                    desc = _write_section(_native._materialize_for_save(leaf), handle, end, path)
+                    end = int(desc["offset"]) + int(desc["length"])
+                    leaves.append(desc)
+            return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
+                    "dtype": str(g.dtype), "leaves": leaves}
+
+        meta = {"matrix_type": "BLOCK", "rows": int(grid.rows()), "cols": int(grid.cols()), "dtype": str(grid.dtype),
+                "payload_uuid": uuid.uuid4().hex, "block": describe(grid)}
+        staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
+        _commit(staged, staging, path, meta, _HEADER_BYTES, 0, end)
     finally:
-        if fd >= 0:
-            os.close(fd)  # Windows: an open file cannot be deleted
-        if part is not None:
-            try:
-                part.unlink()
-            except FileNotFoundError:
-                pass
+        _abandon(fd, part)
+
+
+def _load_grid(desc: Any, path: Path, dtype: Any = None) -> Any:
+    """A block matrix from its description (`_save_grid`): each leaf's section mapped back."""
+    if not isinstance(desc, dict) or not all(k in desc for k in ("row_partitions", "col_partitions", "leaves")):
+        raise ValueError("invalid file: a block matrix without its grid")
+    nr, nc = len(desc["row_partitions"]) - 1, len(desc["col_partitions"]) - 1
+    leaves = desc["leaves"]
+    if nr < 1 or nc < 1 or not isinstance(leaves, list) or len(leaves) != nr * nc:
+        raise ValueError("invalid file: the block grid does not match its partitions")
+    out = []
+    for d in leaves:
+        if isinstance(d, dict) and "block" in d:
+            leaf = _load_grid(d["block"], path, d["block"].get("dtype"))
+        else:
+            leaf = _open_section(d, path)
+        if leaf is None:
+            raise ValueError("invalid file: a block's payload does not match its checksum")
+        out.append(leaf)
+    grid = _native.BlockMatrix([out[r * nc:(r + 1) * nc] for r in range(nr)], dtype)
+    if (list(grid.row_partitions) != list(desc["row_partitions"])
+            or list(grid.col_partitions) != list(desc["col_partitions"])):
+        raise ValueError("invalid file: the blocks' shapes do not match the grid's partitions")
+    return grid
 
 
 def _file_identity(path: Path) -> tuple[int, ...]:
@@ -431,9 +499,7 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
-        from .block_persistence import _load_blockmatrix
-
-        return _load_blockmatrix(path, metadata, verify=verify)
+        return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
     if "rows" not in metadata or "cols" not in metadata:
         raise ValueError("invalid file: missing rows/cols in typed metadata")

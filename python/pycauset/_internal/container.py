@@ -1,6 +1,6 @@
 """The `.pycauset` container format: the header with its two slots, the metadata block and its
 encoding, and reading them back (documentation/internals/PyCauset Container Format.md). Saving
-and loading objects is persistence.py; block matrices, block_persistence.py."""
+and loading objects is persistence.py."""
 from __future__ import annotations
 
 import struct
@@ -340,14 +340,6 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
 
     typed_meta = _decode_metadata_top_map(payload)
     return active, active_name, typed_meta
-
-
-def _read_new_container_metadata_and_offset(path: Path) -> tuple[dict[str, Any], int]:
-    """The active slot's metadata and payload offset (one header reader, used by load)."""
-    active, _, typed_meta = _read_active_slot_and_typed_metadata(path)
-    if not isinstance(typed_meta, dict):
-        raise ValueError("invalid file: metadata top-level is not a map")
-    return typed_meta, int(active["payload_offset"])
 
 
 def _metadata_block(meta: dict[str, Any]) -> bytes:

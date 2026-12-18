@@ -29,6 +29,7 @@
 
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/matrix/BlockMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -128,6 +129,10 @@ struct Tag<DiagonalMatrixBase> {
 template <>
 struct Tag<IdentityMatrixBase> {
     static bool of(const MatrixBase& m) { return m.get_structure() == Structure::IDENTITY; }
+};
+template <>
+struct Tag<BlockMatrix> {
+    static bool of(const MatrixBase& m) { return m.get_structure() == Structure::BLOCK; }
 };
 template <>
 struct Tag<DenseVectorBase> {

@@ -98,7 +98,7 @@ takes and how many bytes it stores.
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | The upper triangle of `A == -A.conj().T` (complex). |
 | [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | The diagonal. |
 | [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | Nothing: the identity, times a factor at most. |
-| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | A grid of other matrices, never assembled (experimental). |
+| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | A grid of other matrices, never assembled. |
 | [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]] | The base class of vectors. |
 | [[docs/classes/vector/pycauset.DenseVector.md|DenseVector]] | Every element of a vector. |
 | [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]] | The basis vector `e_k`: nothing stored. |

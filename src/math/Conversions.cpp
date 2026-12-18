@@ -1,6 +1,7 @@
 // Conversions between dtypes and structures (convert, write_out, pack_as, diagonal_from_vector).
 // Declared in ScalarOps.hpp; the exact conversion is the map family's multiply by one
 // (ScalarOpsDetail.hpp). Whether a matrix has a structure: StructureChecks.cpp.
+#include "pycauset/math/BlockOps.hpp"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -102,6 +103,8 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
 }
 
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
+    if (keep == Keep::Structure)  // a grid keeps its grid, each leaf its class (BlockOps.hpp)
+        if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return convert(x, dt, keep); })) return g;
     if (keep == Keep::Structure) {
         if (auto r = identity_as(a, dt)) return r;
     }
@@ -169,6 +172,10 @@ static std::unique_ptr<MatrixBase> pack_bits(const MatrixBase& a, Structure s, b
 // within its tolerance (pc.hermitian: the diagonal of G @ G.conj().T has imaginary parts of
 // rounding size), and the part the structure excludes is dropped, as the lower triangle is.
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal) {
+    if (s == Structure::BLOCK) {  // a grid's copy: each block copied in its class (BlockOps.hpp)
+        if (a.get_structure() != Structure::BLOCK) throw std::invalid_argument("pack_as: only a block matrix is packed as one");
+        return convert(a, a.get_data_type(), Keep::Structure);
+    }
     const DataType dt = a.get_data_type();
     const uint64_t n = a.rows(), cols = a.cols();
     has_diagonal = has_diagonal && s == Structure::TRIANGULAR;

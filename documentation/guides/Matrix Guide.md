@@ -299,11 +299,7 @@ Comparisons follow NumPy. As with NumPy arrays, `bool(M)` of more than one eleme
 True
 ```
 
-## Block matrices (experimental)
-
-!!! warning "Experimental"
-    Block matrices are less tested than the rest of the library, and most linear algebra does
-    not accept them. Use a plain matrix for results you rely on.
+## Block matrices
 
 A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is a large matrix held as a
 grid of smaller ones, each of which keeps its own class: a matrix whose off-diagonal blocks
@@ -319,8 +315,11 @@ are identities stores those blocks as one number each.
 2.0
 ```
 
-Block matrices multiply with `@`; they have no `.dot` method.
-[[internals/Block Matrices|Block Matrices]] lists what else they support.
+A block matrix is a matrix like any other: every function takes it. Element-wise operations
+and products give block matrices, computed block by block, so the identity blocks above stay
+identities; the rest (`pc.det(BM)`, `pc.inv(BM)`, `pc.sum(BM)`, ...) read it as the matrix it
+is. `BM.get_block(r, c)` and `BM.set_block(r, c, block)` read and replace one block, and
+`pc.save` writes the blocks as they are, in one file.
 
 ## Where a matrix lives
 

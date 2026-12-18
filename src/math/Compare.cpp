@@ -5,6 +5,7 @@
 //               operand by its value)
 //   kernel:     the zip family (ZipFamily.hpp, ZipCompare.cpp): causal bits and the views over
 //               them compared a word at a time, everything else a span at a time into bits
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Compare.hpp"
 
@@ -116,6 +117,7 @@ static std::unique_ptr<MatrixBase> compare_pair(const MatrixBase& a, const Matri
 }
 
 std::unique_ptr<MatrixBase> compare(const MatrixBase& a, const MatrixBase& b, CompareOp op) {
+    if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return compare(*t[0], *t[1], op); })) return g;  // a grid: per leaf (BlockOps.hpp)
     // k op x is x mirror(op) k (exact for every kind, NaN and the complex order included): a 1 x 1
     // operand on the left is swapped to the right, so the scalar kernels have it on one side only.
     const bool sa = a.rows() == 1 && a.cols() == 1, sb = b.rows() == 1 && b.cols() == 1;

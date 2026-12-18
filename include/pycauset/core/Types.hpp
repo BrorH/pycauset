@@ -17,7 +17,8 @@ enum class Structure : uint32_t {
     VECTOR = 7,
     UNIT_VECTOR = 8,
     HERMITIAN = 9,       // packed upper triangle, A == A^H (complex dtypes)
-    SKEW_HERMITIAN = 10  // packed upper triangle, A == -A^H (complex dtypes)
+    SKEW_HERMITIAN = 10, // packed upper triangle, A == -A^H (complex dtypes)
+    BLOCK = 11           // a grid of other matrices (matrix/BlockMatrix.hpp)
 };
 
 enum class DataType : uint32_t {

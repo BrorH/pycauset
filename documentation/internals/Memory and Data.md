@@ -100,7 +100,7 @@ static bool place_in_ram(uint64_t bytes) {
 `placement_threshold()` (`core/StorageUtils.cpp`) is the process-wide memory threshold
 (`pycauset.set_memory_threshold`, 1 GiB by default) unless the calling thread has an
 override (`_native._set_thread_memory_threshold`; Python's
-`temporary_native_memory_threshold`, which the block-matrix layer and `storage="ram"` /
+`temporary_native_memory_threshold`, which `storage="ram"` /
 `"disk"` use for one call without changing the setting under other threads).
 
 ## The RAM buffer pool
@@ -152,15 +152,11 @@ fsyncs the container it writes.
 
 The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 
-The block-matrix layer prefetches a leaf's
-whole storage before using it (`_io_prefetch`) and drops the intermediate products and partial
-sums of a block product once they are added (`_io_discard`); the leaves stay resident.
 
 ## Export guard
 
 A large object converted naively to a NumPy array would blow up RAM. The export guard
-(`src/bindings/numpy_export_guard.hpp`, and `_internal/export_guard.py` for the Python-level
-block matrices) is by size only: an export that would not fit in free RAM, or that exceeds
+(`src/bindings/numpy_export_guard.hpp`, `_internal/export_guard.py`) is by size only: an export that would not fit in free RAM, or that exceeds
 the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. Whether the object is
 in RAM or in a file does not matter: file backing is automatic, so it is no reason to refuse
 (F-016). See [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]].

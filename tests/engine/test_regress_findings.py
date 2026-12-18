@@ -732,7 +732,7 @@ def test_F130_signed_uint64_error_names_the_dtypes():
 def test_F129_block_results_keep_their_values_after_a_write_to_a_native_leaf():
     """3.9 C-4: a block product kept (and saved) a value computed after its leaf was written.
     Now the operation reads a copy-on-write snapshot taken at creation (value semantics)."""
-    from pycauset._internal.blockmatrix import BlockMatrix
+    from pycauset import BlockMatrix
 
     a = pc.matrix(np.ones((2, 2)))
     for leaf in (a, a.T):

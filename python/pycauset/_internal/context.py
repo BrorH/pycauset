@@ -88,6 +88,7 @@ MATRIX_CLASSES = (
     native.AntiSymmetricMatrix,
     native.HermitianMatrix,
     native.SkewHermitianMatrix,
+    native.BlockMatrix,
 )
 VECTOR_CLASSES = (native.DenseVector, native.UnitVector)
 

@@ -11,9 +11,8 @@ This page is the developer-facing hub for how storage works in Release 1. User-f
 - Payload offset is 4096 and metadata offset 16-aligned. Each save writes a whole new file and
   renames it over the target; nothing is updated in place.
 - Typed metadata is a single map (keys in [[internals/PyCauset Container Format|Container Format]]).
-- Block matrices persist as a base container plus a sidecar directory beside it, the file's
-  name plus `.blocks.<token>` (`bm.pycauset` -> `bm.pycauset.blocks.<token>/`; a new token per
-  save, named in the manifest); the manifest pins child `payload_uuid` values to avoid mixed snapshots.
+- Block matrices persist in one container: each leaf a section of it, the grid (partitions,
+  dtype, leaf descriptors) in the metadata under `block`.
 
 ## Snapshot + mutation semantics
 - `.pycauset` files are immutable snapshots; `load()` returns a snapshot-backed object: the
@@ -26,10 +25,7 @@ This page is the developer-facing hub for how storage works in Release 1. User-f
   POSIX semantics (the name moves to the new file, the mapped old file lives on unnamed until
   its last mapping closes; Windows 10 1709+, NTFS).
 - Header `hot_offset` / `hot_length` are 0.
-- Block matrices: a parent container plus a tree of children, `bm.pycauset.blocks.<token>/`. Every
-  save writes a fresh tree and names it in the parent's manifest; the parent file's rename is
-  the commit, and only then is the previous tree deleted (a crash leaves the old snapshot
-  whole: the old parent still names the old tree).
+- Block matrices are one file like any other, so the same rename commits them.
 
 Load picks the highest-generation valid slot, validates pointers and CRCs, reads the metadata and
 maps the payload at `payload_offset`. By default (`verify=True`) it also reads the payload once

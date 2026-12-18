@@ -6,6 +6,7 @@
 //   kernels:    the zip family (ZipBitwise.cpp): integers in their compute dtype, stored as the
 //               result's (bitwise results commute with the modular narrowing); bool as a
 //               predicate whose bits come word by word. ~a is a ^ (all ones).
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -38,6 +39,7 @@ void require_bitwise_dtype(DataType d, const char* what) {
 }  // namespace
 
 std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, BitwiseOp op) {
+    if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return bitwise(*t[0], *t[1], op); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType da = a.get_data_type(), db = b.get_data_type();
     require_bitwise_dtype(da, "bitwise &, |, ^");
     require_bitwise_dtype(db, "bitwise &, |, ^");
@@ -61,6 +63,7 @@ std::unique_ptr<MatrixBase> bitwise(const MatrixBase& a, const MatrixBase& b, Bi
 }
 
 std::unique_ptr<MatrixBase> bitwise_not(const MatrixBase& a) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return bitwise_not(x); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType d = a.get_data_type();
     require_bitwise_dtype(d, "~ (bitwise not)");
     // ~a is a ^ (all ones): True for bool, -1 (two's complement) or the largest value for an

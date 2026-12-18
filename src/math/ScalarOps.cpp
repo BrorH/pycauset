@@ -1,4 +1,5 @@
 // Matrix ⊕ scalar operations with NumPy result-dtype semantics. See ScalarOps.hpp.
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "ScalarOpsDetail.hpp"
@@ -333,6 +334,7 @@ static std::optional<ScalarArg> weak_scalar_rounded(const MatrixBase& a, ScalarO
 }
 
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return scalar_op(x, op, s); })) return g;  // a grid: per leaf (BlockOps.hpp)
     if (const auto w = weak_scalar_rounded(a, op, s)) return scalar_op(a, op, *w);
     // A bool diagonal or identity times a scalar (a product keeps the diagonal): its n values as a
     // 1 x n row, the product there, a diagonal again. The generic route wrote n x n bits and
@@ -610,6 +612,7 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a);
 
 // -A's extremes are [-max, -min] of A's (exact), recorded when A's are kept.
 std::unique_ptr<MatrixBase> negate(const MatrixBase& a) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return negate(x); })) return g;  // a grid: per leaf (BlockOps.hpp)
     auto out = negate_compute(a);
     if (out && is_int_dtype(out->get_data_type())) {
         if (const auto e = kept_extremes(a); e && e->lo.kind == ReductionValue::Kind::Int) {

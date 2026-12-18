@@ -12,7 +12,6 @@ from ...causet import CausalSet
 from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
-from .. import ops as _ops
 from ..context import native as _native
 from ..warnings import PyCausetDTypeWarning, PyCausetWarning
 from ..warnings import warn as _warn
@@ -287,13 +286,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             return vector(source, dtype=dtype, **kwargs)
         raise TypeError("array(...) expects 1-D or 2-D input")
 
-    # Already a matrix or vector (engine objects and the internal block / view / thunk
-    # matrices): returned as they are.
-    from ..blockmatrix import BlockMatrix
-    from ..submatrix_view import SubmatrixView
-    from ..thunks import ThunkBlock
-
-    if isinstance(source, (_native.MatrixBase, _native.VectorBase, BlockMatrix, SubmatrixView, ThunkBlock)):
+    # Already a matrix or vector (a block matrix too): returned as it is.
+    if isinstance(source, (_native.MatrixBase, _native.VectorBase)):
         if dtype is not None or kwargs:
             what = "vector" if isinstance(source, _native.VectorBase) else "matrix"
             raise TypeError(
@@ -338,18 +332,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             # - All elements are matrices -> BlockMatrix
             # - No elements are matrices -> dense data constructor
             # - Mixed matrices and scalars -> error
-            native_matrix_base = _native.MatrixBase
-
             def _is_matrix_obj(x: Any) -> bool:
-                if native_matrix_base is not None and isinstance(x, native_matrix_base):
-                    return True
-                if isinstance(x, BlockMatrix):
-                    return True
-                if isinstance(x, SubmatrixView):
-                    return True
-                if isinstance(x, ThunkBlock):
-                    return True
-                return False
+                return isinstance(x, _native.MatrixBase)
 
             any_matrix = False
             all_matrix = True
@@ -380,7 +364,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if all_matrix and any_matrix:  # (vacuously all for [ [] ], which is a 1 x 0 matrix)
                 if dtype is not None or kwargs:
                     raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
-                return BlockMatrix(source)
+                return _native.BlockMatrix([list(row) for row in source])
 
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)
@@ -1084,8 +1068,6 @@ def _square_source(data: Any, *, name: str) -> Any:
     elif isinstance(data, _native.VectorBase):
         raise ValueError(f"{name}() expects a 2D array, got 1D")
     else:
-        if _ops._is_block(data):
-            raise TypeError(f"{name}() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(data)
         if arr.ndim != 2:
             raise ValueError(f"{name}() expects a 2D array, got {arr.ndim}D")
@@ -1311,7 +1293,7 @@ def diag(v: Any, k: int = 0) -> Any:
     if isinstance(v, _native.VectorBase):
         _diag_offset(k)
         return _native._diagonal_from_vector(v)
-    if isinstance(v, _native.MatrixBase) or _ops._is_block(v):
+    if isinstance(v, _native.MatrixBase):
         return diagonal(v, k)
     arr = _input_array(v)
     if arr.ndim == 1:
@@ -1356,8 +1338,6 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     ------
     ValueError
         A vector, `axis1 == axis2`, or input that is not 2-D.
-    TypeError
-        A BlockMatrix.
 
     Examples
     --------
@@ -1383,8 +1363,6 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
             if getattr(a, "ndim", 1) != 2:
                 raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
             a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
-        if _ops._is_block(a):
-            raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(a)
         if arr.ndim < 2:
             raise ValueError("diag requires an array of at least two dimensions")

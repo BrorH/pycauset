@@ -18,7 +18,9 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <memory>
 #include <optional>
+#include <vector>
 #include <cstdint>
 #include <type_traits>
 
@@ -30,6 +32,7 @@
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
+#include "pycauset/matrix/BlockMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 
 namespace pycauset::values {
@@ -223,7 +226,7 @@ void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i
 // classes' get (and the bit specialisation's) honour transposition, not windows: their windows
 // read through the virtual accessor.
 inline bool typed_readable(const MatrixBase& a) {
-    return !(a.is_subview() && (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT));
+    return a.get_structure() != Structure::BLOCK && !(a.is_subview() && (a.get_structure() != Structure::DENSE || a.get_data_type() == DataType::BIT));
 }
 
 // Logical rows [i0, i1) of a typed operand into dst (row-major, cols wide), on the calling thread:
@@ -263,6 +266,16 @@ class Reader {
 
 public:
     explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
+        if (a.get_structure() == Structure::BLOCK) {  // a grid: each leaf through its own reader
+            auto grid = std::make_shared<Grid>();
+            grid->g = cls::expect<BlockMatrix>(a).resolved();
+            for (uint64_t r = 0; r < grid->g->block_rows(); ++r)
+                for (uint64_t c = 0; c < grid->g->block_cols(); ++c)
+                    grid->leaves.push_back(std::make_unique<Reader>(*grid->g->leaf(r, c)));
+            grid_ = std::move(grid);
+            fn_ = &Reader::read_grid;
+            return;
+        }
         if (!typed_readable(a)) {
             fn_ = &Reader::read_virtual;
             return;
@@ -570,11 +583,34 @@ private:
     }
 
     // Windows of structured classes: the virtual accessor (view applied) per element.
+    // A grid's row segment: each block's part of it from that leaf's reader, into buf at its
+    // columns (a leaf's general path writes its whole row there: the leaf's own columns of buf).
+    static const C* read_grid(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
+        if (j0 >= j1) return buf + j0;
+        const BlockMatrix& g = *r.grid_->g;
+        const auto& rp = g.row_partitions();
+        const auto& cp = g.col_partitions();
+        const uint64_t br = g.block_row_of(i), li = i - rp[br];
+        for (uint64_t bc = g.block_col_of(j0); bc < g.block_cols() && cp[bc] < j1; ++bc) {
+            const uint64_t a0 = std::max(j0, cp[bc]), a1 = std::min(j1, cp[bc + 1]);
+            if (a0 >= a1) continue;
+            const Reader& leaf = *r.grid_->leaves[br * g.block_cols() + bc];
+            const C* p = leaf.segment(li, a0 - cp[bc], a1 - cp[bc], buf + cp[bc]);
+            if (p != buf + a0) std::copy(p, p + (a1 - a0), buf + a0);
+        }
+        return buf + j0;
+    }
+
     static const C* read_virtual(const Reader& r, uint64_t i, uint64_t j0, uint64_t j1, C* buf) {
         for (uint64_t j = j0; j < j1; ++j) buf[j - j0] = rule_value_as<C>(r.a_.get_element_as_complex(i, j));
         return buf;
     }
 
+    struct Grid {
+        std::shared_ptr<const BlockMatrix> g;  // resolved: plain view state
+        std::vector<std::unique_ptr<Reader>> leaves;
+    };
+    std::shared_ptr<const Grid> grid_;
     const MatrixBase& a_;
     std::complex<double> s_;
     bool conj_;

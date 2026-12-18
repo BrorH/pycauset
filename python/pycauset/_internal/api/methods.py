@@ -76,7 +76,10 @@ def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dt
 
 def _reduce(self: Any) -> Any:
     """Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-    export ceiling does not apply) and the structure class."""
+    export ceiling does not apply) and the structure class; a block matrix as its grid of blocks."""
+    if isinstance(self, _native.BlockMatrix):
+        return (_native.BlockMatrix, ([[self.get_block(r, c) for c in range(self.block_cols)]
+                                       for r in range(self.block_rows)], str(self.dtype)))
     structure = _native._structure_of(self)
     hd = getattr(self, "has_diagonal", False)
     has_diagonal = bool(hd() if callable(hd) else hd)

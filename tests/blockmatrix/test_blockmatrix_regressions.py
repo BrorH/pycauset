@@ -4,7 +4,7 @@ from __future__ import annotations
 import warnings
 
 import pycauset as pc
-from pycauset._internal.blockmatrix import BlockMatrix
+from pycauset import BlockMatrix
 
 import numpy as np
 import pytest
@@ -121,29 +121,14 @@ def test_3_10_C4_block_results_use_the_grids_dtype():
     np.testing.assert_array_equal(np.asarray(B * B), np.asarray(B) * np.asarray(B))
 
 
-def test_3_10_C6_block_exports_go_through_the_one_guard():
-    """allow_huge did not reach thunk tiles, thunk tiles were not counted against the ceiling,
-    and copy=False returned a copy (NumPy 2's protocol raises)."""
-    from pycauset._internal import export_guard
-    from pycauset._internal.blockmatrix import BlockMatrix
-
+def test_3_10_C6_block_exports_are_the_engines():
+    """A grid exports as every engine matrix does: one copy (copy=False raises, NumPy 2's
+    protocol), any dtype asked for."""
     a = pc.matrix(np.ones((4, 4)))
     b = pc.matrix(np.full((4, 4), 2.0))
-    product = BlockMatrix([[a, a]]) @ BlockMatrix([[b], [b]])  # one 4 x 4 thunk tile: 128 bytes
-    grid = BlockMatrix([[a, b]])  # 256 bytes
-    old = export_guard.get_max_bytes()
-    try:
-        export_guard.set_max_bytes(100)
-        for obj in (product, grid, product.get_block(0, 0)):
-            with pytest.raises(MemoryError, match="ceiling"):
-                np.asarray(obj)
-            assert pc.to_numpy(obj, allow_huge=True).shape == obj.shape
-        np.testing.assert_array_equal(pc.to_numpy(product, allow_huge=True), np.full((4, 4), 16.0))
-        export_guard.set_max_bytes(200)
-        with pytest.raises(MemoryError, match="ceiling"):
-            np.asarray(BlockMatrix([[product, product]]))  # two 128-byte thunk tiles
-    finally:
-        export_guard.set_max_bytes(old)
+    product = BlockMatrix([[a, a]]) @ BlockMatrix([[b], [b]])
+    grid = BlockMatrix([[a, b]])
+    np.testing.assert_array_equal(pc.to_numpy(product, allow_huge=True), np.full((4, 4), 16.0))
     for obj in (product, grid, product.get_block(0, 0)):
         with pytest.raises(ValueError, match="copy"):
             np.asarray(obj, copy=False)
@@ -165,10 +150,9 @@ def test_3_10_C8_scalars_negation_transposes_slices_and_indices():
     assert bm.refine_partitions(row_partitions=[0, np.int64(1), 2, 4]).row_partitions == [0, 1, 2, 4]
     i8 = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2))]])
     assert (i8 * 2).dtype == "int8" and (i8 + 1.5).dtype == "float64"  # the engine's scalar rules
-    with pytest.raises(TypeError, match="vector"):
-        bm @ pc.vector([1.0, 2.0, 3.0, 4.0])
-    with pytest.raises(TypeError):
-        bm[0:4:2, 0:4]
+    # A vector and a stepped selection: read through the value reader like any matrix's.
+    np.testing.assert_allclose(np.asarray(bm @ pc.vector([1.0, 2.0, 3.0, 4.0])), a @ [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_array_equal(np.asarray(bm[0:4:2, 0:4]), a[0:4:2, 0:4])
     # A cut tile of a structured leaf is the engine's slice of just the tile.
     D = pc.diag([1.0, 2.0, 3.0, 4.0])
     g = BlockMatrix([[D]]).refine_partitions(row_partitions=[0, 1, 4], col_partitions=[0, 3, 4])
@@ -200,7 +184,7 @@ def test_3_10_C9_every_grid_saves_and_loads(tmp_path):
         BlockMatrix([[(BlockMatrix([[a]]) @ BlockMatrix([[b]])).get_block(0, 0)]]).refine_partitions(
             row_partitions=[0, 2, 4], col_partitions=[0, 4]
         ),
-        BlockMatrix([[np.arange(4.0).reshape(2, 2)]]),
+        BlockMatrix([[pc.matrix(np.arange(4.0).reshape(2, 2))]]),
         BlockMatrix(
             [[pc.diag([1.0, 2, 3, 4]), pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))]]
         ).refine_partitions(row_partitions=[0, 2, 4], col_partitions=[0, 2, 4, 6, 8]),
@@ -286,7 +270,7 @@ def test_block_indices_out_of_range_name_the_grid():
             B.get_block(r, c)
         with pytest.raises(IndexError, match="2 x 2 block grid"):
             B.set_block(r, c, a)
-    assert B.get_block(-1, -1) is a
+    np.testing.assert_array_equal(np.asarray(B.get_block(-1, -1)), np.asarray(a))
 
 
 def test_block_grids_with_empty_blocks():
@@ -313,16 +297,17 @@ def test_block_grids_with_empty_blocks():
         pc.matrix(((e,),))
 
 
-def test_every_function_refuses_a_block_matrix_alike():
-    # svd, svdvals, solve and lstsq densified a BlockMatrix through np.asarray while the other
-    # functions refuse it (it may be larger than RAM); outer, cross and vecdot flattened it.
+def test_every_function_takes_a_block_matrix():
+    # A grid is an engine matrix: the functions of one or two matrices read it through the value
+    # reader (they refused it, or densified it through np.asarray); outer, cross and vecdot take
+    # vectors.
     a, o = pc.matrix(np.eye(2) * 2), pc.matrix(np.zeros((2, 2)))
     B = pc.matrix(((a, o), (o, a)))
-    I4, b = pc.matrix(np.eye(4)), pc.matrix(np.ones((4, 1)))
-    for call in (lambda: pc.svd(B), lambda: pc.svdvals(B), lambda: pc.solve(B, b), lambda: pc.solve(I4, B),
-                 lambda: pc.lstsq(B, b), lambda: pc.lstsq(I4, B)):
-        with pytest.raises(TypeError, match="does not take a BlockMatrix"):
-            call()
+    X, I4, b = np.eye(4) * 2, pc.matrix(np.eye(4)), pc.matrix(np.ones((4, 1)))
+    np.testing.assert_allclose(np.asarray(pc.svdvals(B)), np.linalg.svd(X, compute_uv=False))
+    np.testing.assert_allclose(np.asarray(pc.solve(B, b)), np.linalg.solve(X, np.ones((4, 1))))
+    np.testing.assert_allclose(np.asarray(pc.solve(I4, B)), X)
+    np.testing.assert_allclose(np.asarray(pc.lstsq(B, b)), np.linalg.lstsq(X, np.ones((4, 1)))[0])
     for f in (pc.outer, pc.cross, pc.vecdot):
         with pytest.raises(TypeError, match="expected a vector"):
             f(B, B)
@@ -337,17 +322,17 @@ def test_block_matrix_results_pickle_and_deep_copy():
     BM = pc.matrix(((A, A), (A, A)))
     for P in (BM @ BM, BM + BM, 2 * BM, BM.T, -BM):
         for R in (pickle.loads(pickle.dumps(P)), copy.deepcopy(P)):
-            assert type(R) is type(P)
+            assert type(R) is type(P) and R.dtype == P.dtype
             np.testing.assert_array_equal(np.asarray(R), np.asarray(P))
 
 
 def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
     # A grid of float64 and float32 leaves is float32 (the engine's promotion) and
     # exported so, but element reads, comparisons and a slice of float64 leaves used each leaf's
-    # own values (BM[0, 0] 0.1 where the grid has 0.10000000149). The leaves are cast on
-    # construction.
+    # own values (BM[0, 0] 0.1 where the grid has 0.10000000149). Each leaf is read in the
+    # grid's dtype, and a part of the grid keeps it.
 
-    from pycauset._internal.blockmatrix import BlockMatrix
+    from pycauset import BlockMatrix
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -364,11 +349,11 @@ def test_a_float_block_grid_reads_its_leaves_in_its_dtype():
 
 def test_a_causal_set_and_a_block_matrix_print_their_values():
     """print(c) of a causal set printed only its summary line, print(B) of a
-    block matrix only its block layout; now the values as NumPy prints them (repr unchanged)."""
-    from pycauset._internal.blockmatrix import BlockMatrix
+    block matrix only its block layout; now the values as NumPy prints them, as for every class."""
+    from pycauset import BlockMatrix
 
     c = pc.causet(n=100, seed=1)
     assert str(c) == repr(c) + "\n" + str(np.asarray(c.C).astype(np.uint8))  # 1 / 0
     B = BlockMatrix([[pc.matrix(np.eye(2)), pc.matrix(np.ones((2, 2)))],
                      [pc.matrix(np.zeros((2, 2))), pc.matrix(np.eye(2))]])
-    assert str(B) == str(np.asarray(B)) and repr(B).startswith("BlockMatrix(shape=(4, 4)")
+    assert str(B) == str(np.asarray(B)) and repr(B).startswith("BlockMatrix([[1., 0., 1., 1.],")

@@ -119,7 +119,6 @@ it, and that replaces it whole.
 | File | What it is |
 |---|---|
 | `name.pycauset` | a saved snapshot, written only by [`pc.save`](../docs/functions/pycauset.save.md) |
-| `name.pycauset.blocks.<token>/` | the blocks of a saved block matrix; copy it with the file |
 | a hidden `.name.pycauset.<random>.part` | a save in progress; if a save was killed, it can be deleted |
 
 A save writes a new file next to the target and renames it over the target when it is complete,
