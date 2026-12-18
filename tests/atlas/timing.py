@@ -1,6 +1,6 @@
 """Atlas timing pass: speed of PyCauset against NumPy, per cell.
 
-    python -m tests.atlas.timing [op ...] [--tag NAME]
+    python -m tests.atlas.timing [op ...] [--tag NAME] [--no-record]
 
 `--tag windows` writes TIMING_WINDOWS.md / timing_windows.json instead (another machine's run
 next to the committed record).
@@ -15,7 +15,8 @@ before that, so they are still views. Best of three runs each.
 
 Writes documentation/dev/atlas/TIMING.md (committed) and documentation/dev/atlas/timing.json (scratch). With
 operation names, only those are re-timed; their rows replace the old ones in timing.json and
-the report covers everything timed so far.
+the report covers everything timed so far. The run (the cells timed this time) is also
+recorded in the benchmark database (benchmarks/benchdb.py) unless `--no-record` is given.
 Not a test: timings depend on the machine. The table is what "fast" means in numbers.
 """
 from __future__ import annotations
@@ -31,6 +32,9 @@ import warnings
 import zlib
 
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "benchmarks"))
+from benchdb import Run  # noqa: E402
 
 # Time the computation, not the derived-value cache (a repeated det / sum / norm of the same
 # object is served from it). An object's value range stays remembered, as it is by default
@@ -234,6 +238,8 @@ def main(argv=None) -> None:
         i = argv.index("--tag")
         tag = "_" + argv[i + 1].lower()
         del argv[i:i + 2]
+    record = "--no-record" not in argv
+    argv = [x for x in argv if x != "--no-record"]
     only = set(argv)
     fast = _previously_fast()
     cells = [c for c in A.enumerate_cells(storages=("ram",))
@@ -287,6 +293,14 @@ def main(argv=None) -> None:
         json.dump(rows, f, separators=(",", ":"))
     with open(os.path.join(OUT, f"TIMING{tag.upper()}.md"), "w", encoding="utf-8") as f:
         f.write(render(rows, overhead))
+    rec = Run("atlas_timing", record=record, settings={"n_quadratic": N_QUADRATIC, "n_cubic": N_CUBIC,
+                                                       "tag": tag.lstrip("_") or None})
+    for r in rows:
+        if "speed" in r and (not only or r["op"] in only):
+            p = {"dtype": r["dtype"], "structure": r["structure"], "view": r["view"], "n": r["n"]}
+            rec.add(r["op"], r["t_pc"], group="atlas", params={"impl": "pycauset", **p})
+            rec.add(r["op"], r["t_np"], group="atlas", params={"impl": "numpy", **p})
+    rec.save()
     ok = [r for r in rows if "speed" in r]
     print(f"{len(ok)} timed, {sum(r['speed'] < 0.9 for r in ok)} below 0.9x NumPy, "
           f"{sum('no_numpy' in r for r in rows)} without a NumPy equivalent, {sum('error' in r for r in rows)} errors")

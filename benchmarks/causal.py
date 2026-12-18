@@ -27,26 +27,17 @@ from __future__ import annotations
 import argparse
 import math
 import platform
-import time
 import warnings
 
 import pycauset as pc
+
+from benchdb import Run, add_arguments
 
 pc._native._set_derived_cache(False)  # time the computation, not a cached answer
 warnings.simplefilter("ignore")  # the documented dtype warnings (bit counting) would flood the table
 
 import numpy as np  # noqa: E402
 import scipy.sparse.linalg as spla  # noqa: E402
-
-
-def best(fn, repeat):
-    t = float("inf")
-    for _ in range(repeat):
-        t0 = time.perf_counter()
-        fn()
-        t = min(t, time.perf_counter() - t0)
-    return t
-
 
 # --- NumPy routes -------------------------------------------------------------------------
 
@@ -82,11 +73,13 @@ def np_chain_ranks(Cb):
 # --- the table ----------------------------------------------------------------------------
 
 ROWS = []
+REC: Run | None = None  # the run being recorded (main)
 
 
 def row(group, name, n, pc_fn, np_fn, repeat, note=""):
-    tp = best(pc_fn, repeat)
-    tn = best(np_fn, repeat) if np_fn is not None else float("nan")
+    tp = min(REC.time(pc_fn, repeat, name, group=group, params={"impl": "pycauset", "n": n}))
+    tn = min(REC.time(np_fn, repeat, name, group=group, params={"impl": "numpy", "n": n}, note=note)) \
+        if np_fn is not None else float("nan")
     ROWS.append((group, name, n, tp, tn, note))
     ratio = tn / tp if tp > 0 else float("nan")
     print(f"{group:<8} {name:<34} {n:>7} {tp * 1e3:>11.2f} {tn * 1e3:>11.2f} {ratio:>8.2f}  {note}", flush=True)
@@ -174,8 +167,11 @@ def main():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle relations links paths2 paths3 "
                     "future chain pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
+    add_arguments(ap)
     a = ap.parse_args()
     only = set(a.only)
+    global REC
+    REC = Run("causal", a, settings={"d": a.d, "k": a.k, "repeat": a.repeat})
 
     info = pc._native._blas_info()
     print(f"{platform.system()} {platform.machine()}, {platform.python_version()}, NumPy {np.__version__}, "
@@ -193,6 +189,7 @@ def main():
         below = sum(r < 1.0 for r in ratios)
         print(f"\n{len(ratios)} rows; geometric mean np/pc {math.exp(sum(map(math.log, ratios)) / len(ratios)):.2f}; "
               f"{below} below parity")
+    REC.save()
 
 
 if __name__ == "__main__":

@@ -1,17 +1,53 @@
 # PyCauset Benchmarks
 
 PyCauset against NumPy, measured. Every table names its machine, its date and the command
-that produced it.
+that produced it. Every run, of every script below, is also kept whole in the benchmark
+database (next section); the tables here are summaries of chosen runs.
+
+## The database
+
+`benchmarks/db/` keeps every benchmark run, appended to and never rewritten: one JSON file per
+run, `benchmarks/db/<machine>/<UTC time>_<commit>[-dirty]_<suite>.json`, in
+[pytest-benchmark](https://pytest-benchmark.readthedocs.io/)'s run format (its
+`machine_info`, `commit_info`, `datetime` and per-benchmark `stats` with every sample), so its
+own `py.test-benchmark --storage benchmarks/db list` / `compare` read the database too. Each
+run adds its `profile` (the conditions: a name such as `ci-batch`, threads, timer, the
+environment variables that change the engine), `software` (Python, NumPy, SciPy, PyCauset and
+its BLAS), the script (`suite`) and its arguments. The machine is named by its hardware and OS
+(`Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c`), never by host name.
+
+- **Recording is the default.** `parity.py`, `causal.py`, `bit_products.py`, `out_of_core.py`,
+  `python -m tests.atlas.timing` and `tools/speed_gate.py` each save their run when they
+  finish; `--no-record` skips it, `--db DIR` (or `PYCAUSET_BENCH_DB`) puts it elsewhere,
+  `--profile NAME` (or `PYCAUSET_BENCH_PROFILE`) names the conditions. Commit the files with the
+  work they measure. A new script records through `benchmarks/benchdb.py` (`Run.time` /
+  `Run.add`, then `Run.save`).
+- **The batch benchmark records itself.** Every 5 PRs merged into r2,
+  `.github/workflows/batch-bench.yml` runs the speed gate (instruction counts, compared with the
+  last `ci-batch` run in the database), then `parity.py`, `causal.py` and `bit_products.py`,
+  and commits the runs to r2 (`[skip ci]`).
+- **Reading it:** `python benchmarks/benchdb.py list | show RUN | compare OLD NEW | history NAME`
+  (RUN: a file, or a unique part of its name such as a commit). Compare runs of one machine and
+  profile; `extra_info.unit` says what a number is (`s`, `instructions`, `ratio`).
+- **Backfilled runs** (made before the database, reconstructed on 2026-12-18) carry a `backfill`
+  field naming their source: the six speed-gate counts that were still kept as CI artifacts
+  (2026-12-16 to 12-18), the Windows atlas timing of 2026-12-08 (14,356 cells), and the tables
+  of this page dated 2026-12-04 to 12-11 (ratios only where the table gave only ratios). Their
+  `commit_info` is the commit that holds the record, not necessarily the build measured.
 
 ## How to measure
 
 | Command | What it measures |
 |---|---|
-| `python benchmarks/parity.py` | headline dense float64 ops at N = 1024 (CI runs it, report-only) |
+| `python benchmarks/parity.py` | headline dense float64 ops at N = 1024 (CI runs it, report-only; the batch benchmark records it) |
 | `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `documentation/dev/atlas/TIMING.md` |
 | `python benchmarks/parity.py` I/O rows | import from / export to NumPy, `save`, `load` + a full read |
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
+| `python benchmarks/bit_products.py [--n N ...]` | bit-matrix products with float vectors (`C @ x`, `(C - C.T) @ x`, the block product) |
+| `python benchmarks/out_of_core.py --dir D [--n N]` | causal sets bigger than RAM: wall time, peak memory, file sizes |
+| `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
+| `python benchmarks/benchdb.py list` | the database: every run recorded (above) |
 
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
 spinning BLAS threads, Performance Guide); `parity.py` and `causal.py` refuse to run otherwise.

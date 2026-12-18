@@ -128,7 +128,7 @@ jobs:
         # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
         # not a hard gate: shared CI runners are noisy and timing thresholds are
         # enforced locally/on a dedicated machine, not on the CI matrix.
-        run: python benchmarks/parity.py
+        run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW,
