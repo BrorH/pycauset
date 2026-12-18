@@ -10,6 +10,15 @@ import numpy as np
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _lazy():
+    """Bit views exist (PYCAUSET_LAZY=0 writes C - C.T and the Pauli-Jordan operator out)."""
+    before = _native._get_lazy()
+    _native._set_lazy(True)
+    yield
+    _native._set_lazy(before)
+
+
 def _same(a, b):
     assert type(a) is type(b)
     assert str(a.dtype) == str(b.dtype)

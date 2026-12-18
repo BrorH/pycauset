@@ -832,12 +832,12 @@ void bind_matrix_classes(py::module_& m) {
             const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
             py::object out;
             std::shared_ptr<MemoryMapper> mp;
-            if (s == S::IDENTITY || s == S::UNIT_VECTOR) {  // they store nothing: the view is the value
-                out = open_storage(s, dt, rows, cols, "", 0, seed, scalar, is_transposed, has_diagonal);
-            } else if (s == S::VECTOR) {
-                auto v = pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
-                    return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
-                });
+            if (s == S::VECTOR || s == S::UNIT_VECTOR) {
+                auto v = s == S::UNIT_VECTOR  // stores nothing: its index is the seed
+                    ? std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, "", dt))
+                    : pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
+                          return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
+                      });
                 v->set_seed(seed);
                 v->set_scalar(scalar);
                 v->set_transposed(is_transposed);
