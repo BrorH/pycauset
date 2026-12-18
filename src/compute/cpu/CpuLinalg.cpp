@@ -533,10 +533,9 @@ void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrh
 template <typename T>
 void trsm_rows(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
     if (nrhs != 1) return trsm_right<T>(uplo, trans, diag, nrhs, n, f, b);
-    const bool conj = !std::is_floating_point_v<T> && trans == CblasConjTrans;
+    const bool conj = rules::Rules<T>::is_complex && trans == CblasConjTrans;
     auto conjugate = [&] {
-        if constexpr (!std::is_floating_point_v<T>)
-            for (int i = 0; i < n; ++i) b[i] = std::conj(b[i]);
+        for (int i = 0; i < n; ++i) b[i] = rules::Rules<T>::conj(b[i]);
     };
     if (conj) conjugate();
     blas::trsm(CblasColMajor, CblasLeft, uplo, trans == CblasNoTrans ? CblasTrans : CblasNoTrans, diag, n, 1, T(1), f, n, b, n);
@@ -565,10 +564,9 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
                 throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
     std::copy(bp, bp + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return;
-    constexpr bool cplx = !std::is_floating_point_v<T>;
+    constexpr bool cplx = rules::Rules<T>::is_complex;
     auto conjugate = [&] {
-        if constexpr (cplx)
-            for (uint64_t i = 0; i < n * nrhs; ++i) xp[i] = std::conj(xp[i]);
+        for (uint64_t i = 0; i < n * nrhs; ++i) xp[i] = rules::Rules<T>::conj(xp[i]);
     };
     auto swap_row = [&](uint64_t j) {
         const uint64_t p = static_cast<uint64_t>(piv[j]);
@@ -580,11 +578,11 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
         trsm_rows<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
         return;
     }
-    if (trans == 2) conjugate();
+    if (cplx && trans == 2) conjugate();
     trsm_rows<T>(CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
     trsm_rows<T>(CblasLower, CblasNoTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
     for (uint64_t j = n; j-- > 0;) swap_row(j);
-    if (trans == 2) conjugate();
+    if (cplx && trans == 2) conjugate();
 }
 
 // X = A^-1 B for A = L L^H (lower: C's lower triangle is L) or A = U^H U (C's upper triangle is
