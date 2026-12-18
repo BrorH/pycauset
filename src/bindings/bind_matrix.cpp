@@ -812,7 +812,7 @@ void bind_matrix_classes(py::module_& m) {
         py::array_t<uint8_t> out({static_cast<py::ssize_t>(mp->get_data_size())}, {static_cast<py::ssize_t>(1)},
                                  static_cast<const uint8_t*>(mp->get_data()), owner);
         py::detail::array_proxy(out.ptr())->flags &= ~py::detail::npy_api::NPY_ARRAY_WRITEABLE_;
-        return std::move(out);
+        return out;
     };
     m.def("_storage_buffer", [storage_buffer](const MatrixBase& mat) { return storage_buffer(mat.shared_mapper()); },
           py::arg("obj"));
