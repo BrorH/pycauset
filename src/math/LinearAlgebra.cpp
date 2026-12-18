@@ -1,4 +1,5 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -578,6 +579,7 @@ std::unique_ptr<MatrixBase> nonfinite_matmul(const MatrixBase& a, const MatrixBa
 
 
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b) {
+    if (auto g = block::matmul(a, b)) return g;  // a grid: sums of leaf products (BlockOps.hpp)
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }

@@ -221,6 +221,7 @@ complex128 = "complex_float64"
 # per change of the memory threshold or backing directory (_internal/debug.py, debug_mode.md).
 debug_mode: bool = False
 
+BlockMatrix = _native.BlockMatrix
 DenseMatrix = _native.DenseMatrix
 TriangularMatrix = _native.TriangularMatrix
 DiagonalMatrix = _native.DiagonalMatrix
@@ -262,7 +263,7 @@ def __dir__():
 # The public names, one list: `from pycauset import *` takes these. The dtype tokens and the
 # warning classes stay out (documentation/internals/Public API Contract.md).
 __all__ = [
-    "AntiSymmetricMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
+    "AntiSymmetricMatrix", "BlockMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
     "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix",
     "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
     "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",

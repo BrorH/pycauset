@@ -212,6 +212,7 @@ set(PYCAUSET_SOURCES
     src/core/PromotionResolver.cpp
     src/core/StructureResolver.cpp
     src/matrix/MatrixBase.cpp
+    src/matrix/BlockMatrix.cpp
     src/matrix/DenseBitMatrix.cpp
     src/matrix/TriangularMatrix.cpp
     src/matrix/TriangularBitMatrix.cpp
@@ -249,6 +250,7 @@ set(PYCAUSET_SOURCES
     src/math/ValuesReal.cpp
     src/math/ValuesComplex.cpp
     src/math/LinearAlgebra.cpp
+    src/math/BlockOps.cpp
     src/math/Elementwise.cpp
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
@@ -314,6 +316,7 @@ python_add_library(_pycauset MODULE
     src/bindings/bind_persistence.cpp
     src/bindings/bind_diagnostics.cpp
     src/bindings/bind_matrix.cpp
+    src/bindings/bind_block.cpp
     src/bindings/bind_vector.cpp
     src/bindings/matrix_indexing.cpp
     src/bindings/bind_math.cpp

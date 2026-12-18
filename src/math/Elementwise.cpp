@@ -1,4 +1,5 @@
 // The element-wise entry of LinearAlgebra.hpp (add, subtract, multiply, divide of two matrices): rules, then the zip family.
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "ZipEntry.hpp"
@@ -384,6 +385,7 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
 // its result is dense. `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN:
 // decide here).
 std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded) {
+    if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return elementwise_entry(op, *t[0], *t[1], bounded); })) return g;  // a grid: per leaf (BlockOps.hpp)
     static constexpr const char* names[] = {"add", "subtract", "elementwise_multiply", "elementwise_divide"};
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
                                                    promotion::BinaryOp::ElementwiseMultiply, promotion::BinaryOp::Divide};

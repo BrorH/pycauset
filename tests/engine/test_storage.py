@@ -471,19 +471,8 @@ def test_F131_export_guard_counts_dtype_and_copy_false_raises():
         pc.to_numpy(m, copy=False)
 
 
-def test_F131_submatrix_and_thunk_blocks_export_their_values():
-    from pycauset._internal.submatrix_view import SubmatrixView
-    from pycauset._internal.thunks import ThunkBlock
-
-    a = np.arange(16.0).reshape(4, 4)
-    v = SubmatrixView(pc.matrix(a), 1, 1, 2, 3)
-    np.testing.assert_array_equal(np.asarray(v), a[1:3, 1:4])
-    t = ThunkBlock(rows=2, cols=2, compute=lambda: pc.matrix(np.eye(2)))
-    np.testing.assert_array_equal(np.asarray(t), np.eye(2))
-
-
 def test_F131_block_matrix_export_is_checked_once_as_a_whole():
-    from pycauset._internal.blockmatrix import BlockMatrix
+    from pycauset import BlockMatrix
 
     leaf = pc.matrix(np.ones((2, 2)))  # 32 bytes each, 128 in all
     bm = BlockMatrix([[leaf, leaf], [leaf, leaf]])

@@ -1,6 +1,6 @@
 """The `.pycauset` container format: the header with its two slots, the metadata block and its
 encoding, and reading them back (documentation/internals/PyCauset Container Format.md). Saving
-and loading objects is persistence.py; block matrices, block_persistence.py."""
+and loading objects is persistence.py."""
 from __future__ import annotations
 
 import struct

@@ -136,6 +136,17 @@ public:
         return out;
     }
 
+    // windowed_clone: logical rows [r0, r0 + rows) and columns [c0, c0 + cols) of this view, as
+    // a view of the same storage (O(1)). Dense storage of a byte-addressed dtype is read through
+    // it by the typed readers; other classes' windows through the virtual accessor (block::cut
+    // copies those instead).
+    std::unique_ptr<MatrixBase> windowed_clone(uint64_t r0, uint64_t rows, uint64_t c0, uint64_t cols) const {
+        auto out = view_clone();
+        const bool t = is_transposed();
+        out->set_view(t ? cols : rows, t ? rows : cols, row_offset_ + (t ? c0 : r0), col_offset_ + (t ? r0 : c0));
+        return out;
+    }
+
     virtual std::unique_ptr<MatrixBase> transpose() const = 0;
 
     // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or

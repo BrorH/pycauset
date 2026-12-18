@@ -13,6 +13,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Bitwise.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include <cmath>
 #include <limits>
@@ -643,6 +644,8 @@ using pycauset::is_real_float_dtype;
 // view-aware readers (scale factor, conjugation); integers and bits are read exactly.
 py::object element_get(const MatrixBase& mat, uint64_t i, uint64_t j) {
     mat.require_open();  // a structural zero reads no storage
+    if (const auto* g = pycauset::block::grid_of(mat))  // in the grid's dtype, from its leaf
+        return element_get(*g->element(i, j), 0, 0);
     const DataType dt = mat.get_data_type();
     if (is_complex_dtype(dt)) return py::cast(mat.get_element_as_complex(i, j));
     if (is_real_float_dtype(dt)) return py::float_(mat.get_element_as_double(i, j));
@@ -761,6 +764,11 @@ inline void fold_value_view_for_write(MatrixBase& mat) {
 }
 
 void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value) {
+    if (auto* g = pycauset::block::grid_of(mat)) {  // into the grid's own copy of its leaf
+        uint64_t li = 0, lj = 0;
+        auto& leaf = g->writable_leaf(i, j, li, lj);
+        return element_set(leaf, li, lj, value);
+    }
     fold_value_view_for_write(mat);
     pycauset::visit_matrix(mat, [&](auto& typed) {
         using M = std::decay_t<decltype(typed)>;
@@ -1287,6 +1295,21 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
         if (auto v = pending_product_element(mat, parsed.rows.index, parsed.cols.index)) return *v;
         return element_get(mat, parsed.rows.index, parsed.cols.index);
     }
+    if (const auto* grid = pycauset::block::grid_of(mat)) {
+        // A block matrix: a step-1 window is the sub-grid of the blocks' parts (no copy); any
+        // other selection a copy of the values (the value reader).
+        const SliceInfo& r = parsed.rows;
+        const SliceInfo& c = parsed.cols;
+        if (!r.is_scalar && !c.is_scalar && !r.is_array && !c.is_array && r.step == 1 && c.step == 1) {
+            auto w = grid->window(r.start, r.start + r.length, c.start, c.start + c.length);
+            return py::cast(std::shared_ptr<MatrixBase>(std::move(w)));
+        }
+        const Selection sel = select(parsed);
+        if (sel.paired)
+            throw py::type_error("a block matrix takes slices and index arrays per axis, not paired index arrays");
+        if (sel.one_d) return py::cast(std::shared_ptr<VectorBase>(pycauset::gather_rows_flat(mat, sel.rows, sel.cols).release()));
+        return py::cast(std::shared_ptr<MatrixBase>(pycauset::gather_rows(mat, sel.rows, sel.cols).release()));
+    }
     return pycauset::visit_matrix(mat, [&](const auto& typed) -> py::object {
         if constexpr (requires { dense_getitem(typed, parsed); }) {
             return dense_getitem(typed, parsed);  // windows of dense matrices are views
@@ -1310,6 +1333,13 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
 
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value) {
     refuse_time_values(value);
+    if (auto* g = pycauset::block::grid_of(mat)) {
+        // A block matrix: an element, written into the grid's own copy of its leaf.
+        const ParsedIndex p = parse_matrix_subscript(key, mat.rows(), mat.cols());
+        if (!p.rows.is_scalar || !p.cols.is_scalar)
+            throw py::type_error("a block matrix is assigned one element at a time, or a block at a time (set_block)");
+        return element_set(mat, p.rows.index, p.cols.index, value);
+    }
     if (auto m = mask_key(key, mat.rows(), mat.cols(), &mat)) {
         fold_value_view_for_write(mat);
         const auto pos = pycauset::mask_positions(m->rows, release_gil_if_large);

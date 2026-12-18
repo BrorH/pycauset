@@ -195,8 +195,8 @@ smaller ones ([[guides/Matrix Guide|Matrix Guide]]), saves and loads like any ot
 (4, 4)
 ```
 
-It is the one exception to "one file": its blocks go in a folder beside the file, and to copy
-or move it you copy both.
+Its blocks are sections of the same file, each in its own class and dtype (a causal block stays
+bits), so it is one file like any other.
 
 ## See also
 

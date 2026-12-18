@@ -27,11 +27,9 @@ complete, and a later change to the object does not change the file.
 
 ## Notes
 
-A block matrix writes a small container and a sibling directory of child files,
-`<name>.blocks.<token>/` (a new one per save, named in the container's manifest; the previous
-one is deleted after the container is replaced). The manifest pins each child's payload id,
-and `load` checks the pins. Thunk blocks are evaluated block by block (never densified), and a
-save raises if a captured input changed since. See [[internals/Block Matrices.md|Block Matrices]].
+A block matrix is one file like any other: each block a section of it, kept in its own class
+and dtype (never assembled), and `load` gives back the same grid. See
+[[internals/Block Matrices.md|Block Matrices]].
 
 ## Examples
 
@@ -40,7 +38,7 @@ import pycauset as pc
 
 pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
 A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
-pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # and bm.pycauset.blocks.<token>/
+pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # one file, a section per block
 ```
 
 ## See also

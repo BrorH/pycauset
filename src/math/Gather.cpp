@@ -591,7 +591,8 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, DenseMatrix<
     const auto pin = a.shared_mapper();
     uint64_t* words = out.data();
     const uint64_t stride = out.stride_bytes() / 8;
-    if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_subview()) {  // (bits: no conjugation)
+    // (bits: no conjugation; a grid has no bit storage of its own: its values)
+    if (a.get_scalar() == std::complex<double>(1.0, 0.0) && !a.is_subview() && a.get_structure() != Structure::BLOCK) {
         const Structure st = a.get_structure();
         if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && is_run(cols)) {
             // Its n diagonal bits where a selected row meets the columns, O(n) (through int64 rows

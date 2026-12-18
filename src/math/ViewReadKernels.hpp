@@ -102,6 +102,16 @@ void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows
 
 template <typename W>
 void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+    if (a.get_structure() == Structure::BLOCK) {  // a grid: the value reader's row segments
+        const values::Reader<W> r(a);
+        const uint64_t cols = a.cols();
+        for (uint64_t i = i0; i < i1; ++i) {
+            W* row = dst + (i - i0) * cols;
+            const W* p = r.segment(i, 0, cols, row);
+            if (p != row) std::copy(p, p + cols, row);
+        }
+        return;
+    }
     if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
     visit_matrix(a, [&](const auto& typed) {
         fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
@@ -349,6 +359,25 @@ template <typename W>
 void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
     const uint64_t n = diagonal_length(a.rows(), a.cols(), k);
     const uint64_t r0 = k < 0 ? static_cast<uint64_t>(-k) : 0, c0 = k > 0 ? static_cast<uint64_t>(k) : 0;
+    if (a.get_structure() == Structure::BLOCK) {  // a grid: each run of the diagonal from its leaf's diagonal
+        const auto g = cls::expect<BlockMatrix>(a).resolved();
+        const auto& rp = g->row_partitions();
+        const auto& cp = g->col_partitions();
+        std::vector<W> run;
+        for (uint64_t t = 0; t < n;) {
+            const uint64_t r = r0 + t, c = c0 + t;
+            const uint64_t br = g->block_row_of(r), bc = g->block_col_of(c);
+            const uint64_t len = std::min({rp[br + 1] - r, cp[bc + 1] - c, n - t});
+            const MatrixBase& leaf = *g->leaf(br, bc);
+            const int64_t lk = static_cast<int64_t>(c - cp[bc]) - static_cast<int64_t>(r - rp[br]);
+            run.resize(diagonal_length(leaf.rows(), leaf.cols(), lk));
+            diagonal_at<W>(leaf, lk, run.data());
+            const uint64_t at = std::min(r - rp[br], c - cp[bc]);  // this run's start along the leaf's diagonal
+            std::copy(run.begin() + at, run.begin() + at + len, dst + t);
+            t += len;
+        }
+        return;
+    }
     if (!typed_readable(a)) return virtual_values<W>(a, r0, c0, n, 1, true, dst);
     visit_matrix(a, [&](const auto& typed) {
         diagonal_values<W>(typed, a, r0, c0, n, dst);

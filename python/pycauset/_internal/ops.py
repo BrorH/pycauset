@@ -41,18 +41,6 @@ def _traced(op: str, n_operands: int = 1):
 
 @_traced("matmul", 2)
 def matmul(a: Any, b: Any) -> Any:
-    # BlockMatrix routing.
-    # If either operand is a BlockMatrix, preserve 'once block, always block'
-    # by returning a thunked BlockMatrix via block orchestration.
-    from .blockmatrix import BlockMatrix, block_matmul
-
-    if isinstance(a, BlockMatrix) or isinstance(b, BlockMatrix):
-        if not isinstance(a, BlockMatrix):
-            a = BlockMatrix([[a]])
-        if not isinstance(b, BlockMatrix):
-            b = BlockMatrix([[b]])
-        return block_matmul(a, b)
-
     native_matrix_base = _ctx.native.MatrixBase
     native_vector_base = _ctx.native.VectorBase
 
@@ -82,12 +70,11 @@ def matmul(a: Any, b: Any) -> Any:
 
 def _import_operand(x: Any) -> Any:
     """The one array-like rule of the public functions: a PyCauset matrix or
-    vector as is; a NumPy array or nested lists imported (1-D: a vector, 2-D: a matrix); a
-    BlockMatrix refused (`_engine_matrix`'s rule: it is not densified behind the caller's back)."""
+    vector as is; a NumPy array or nested lists imported (1-D: a vector, 2-D: a matrix)."""
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     if isinstance(x, native):
         return x
-    if _is_block(x) or _is_causet(x):
+    if _is_causet(x):
         return _engine_matrix(x)  # raises the explicit TypeError
     arr = np.asarray(x)
     if arr.ndim == 0:  # None, an object, a scalar where an array is expected: not an operand
@@ -111,12 +98,6 @@ def compute_k(matrix: Any, a: float) -> Any:
     return _ctx.native._compute_k_matrix(_engine_matrix(matrix), float(a))
 
 
-def _is_block(x: Any) -> bool:
-    from .blockmatrix import BlockMatrix
-
-    return isinstance(x, BlockMatrix)
-
-
 def _is_causet(x: Any) -> bool:
     from ..causet import CausalSet
 
@@ -138,8 +119,6 @@ def elementwise(op: Any, a: Any, b: Any, name: str) -> Any:
     b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
     if _is_scalar(a) and _is_scalar(b):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
-    if _is_block(a) or _is_block(b):
-        return op(a, b)  # block operators ("once block, always block"; it densified)
     a = a if _is_scalar(a) else _import_operand(a)
     b = b if _is_scalar(b) else _import_operand(b)
     return op(a, b)
@@ -203,7 +182,6 @@ def lstsq(a: Any, b: Any) -> Any:
     dtype, structure and view (it was pinv(a) @ b: the same answer, 1.5x slower; before that
     the normal equations).
     """
-    _refuse_block(a, b)
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))
@@ -255,12 +233,10 @@ def cond(a: Any, *, p: Any = None) -> float:
 
 
 def _engine_matrix(a: Any) -> Any:
-    """A PyCauset matrix as is; anything else (NumPy array, nested lists) as a dense one.
-    A BlockMatrix is not converted behind the caller's back (it may be far larger than RAM):
-    the caller converts it explicitly."""
+    """A PyCauset matrix (a block matrix too) as is; anything else (NumPy array, nested lists)
+    as a dense one."""
     if isinstance(a, _ctx.native.MatrixBase):
         return a
-    _refuse_block(a)
     if _is_causet(a):  # NumPy made it a 0-d object array: "expects 2-D input, got 0-D"
         raise TypeError("a CausalSet is not a matrix: pass its causal matrix, c.C")
     return _Matrix(np.asarray(a))
@@ -272,24 +248,13 @@ def _linalg_matrix(a: Any) -> Any:
     if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         return _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
-        not isinstance(a, _ctx.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
     ):
         ndim = 1 if isinstance(a, _ctx.native.VectorBase) else np.ndim(a)
         raise np.linalg.LinAlgError(
             f"{ndim}-dimensional array given. Array must be at least two-dimensional")
     return _engine_matrix(a)
-
-
-def _refuse_block(*operands: Any) -> None:
-    """A BlockMatrix operand raises TypeError: it is not converted behind the caller's back (it
-    may be far larger than RAM). svd, svdvals, solve and lstsq densified one through
-    np.asarray while the other functions refused it."""
-    if any(_is_block(x) for x in operands):
-        raise TypeError(
-            "this operation does not take a BlockMatrix; convert it explicitly with "
-            "pc.matrix(np.asarray(block_matrix)) if it fits in memory"
-        )
 
 
 # Eigen decompositions, Cholesky, QR and pinv run in the engine (math/LinearAlgebra.cpp,
@@ -464,7 +429,7 @@ def trace(a: Any) -> Any:
     if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         return _ctx.native._row_matrix(a).trace()
     if isinstance(a, _ctx.native.VectorBase) or (
-        not isinstance(a, _ctx.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
     ):
         raise ValueError("diag requires an array of at least two dimensions")
@@ -500,7 +465,7 @@ def norm(x: Any, ord: Any = None) -> float:
     Matrices: None/'fro', 'nuc', 1, -1, 2, -2, inf, -inf. Vectors: None (2-norm), any real p,
     inf, -inf, 0 (count of non-zeros).
     """
-    if not isinstance(x, (_ctx.native.MatrixBase, _ctx.native.VectorBase)) and not _is_block(x) \
+    if not isinstance(x, (_ctx.native.MatrixBase, _ctx.native.VectorBase)) \
             and not _is_causet(x) and np.ndim(x) == 1:
         x = _import_operand(x)  # a 1-D array-like is a vector
     if isinstance(x, _ctx.native.VectorBase):
@@ -529,7 +494,7 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
     engine's SVD. The structural shortcuts that were here counted the non-zero diagonal of a
     triangular matrix (wrong: a strictly triangular matrix of ones has rank n - 1) and
     trusted user flags."""
-    if not isinstance(a, (_ctx.native.MatrixBase, _ctx.native.VectorBase)) and not _is_block(a) \
+    if not isinstance(a, (_ctx.native.MatrixBase, _ctx.native.VectorBase)) \
             and not _is_causet(a) and np.ndim(a) < 2:
         a = _import_operand(a) if np.ndim(a) == 1 else np.asarray(a)
     if isinstance(a, _ctx.native.VectorBase) or getattr(a, "ndim", 2) < 2:
@@ -550,7 +515,7 @@ def matrix_power(a: Any, n: int) -> Any:
     if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         a = _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
-        not isinstance(a, _ctx.native.MatrixBase) and not _is_block(a) and not _is_causet(a)
+        not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
     ):
         ndim = 1 if isinstance(a, _ctx.native.VectorBase) else np.ndim(a)
@@ -618,7 +583,7 @@ def _engine_vector(x: Any) -> Any:
     matrix raises: outer/cross/vecdot take vectors."""
     if isinstance(x, _ctx.native.VectorBase):
         return x
-    if isinstance(x, _ctx.native.MatrixBase) or _is_block(x):  # a BlockMatrix was flattened
+    if isinstance(x, _ctx.native.MatrixBase):
         raise TypeError("expected a vector, got a matrix")
     import pycauset  # the public constructor (every dtype); the package is loaded by now
 
@@ -691,7 +656,6 @@ def solve(a: Any, b: Any) -> Any:
     The engine writes structured/viewed operands out and runs LAPACK ?gesv. There is
     no NumPy fallback: an engine error is the answer.
     """
-    _refuse_block(a, b)
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))

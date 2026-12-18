@@ -246,19 +246,12 @@ static ReductionValue trace_eager(const MatrixBase& m) {
             }
             return out;
         }
-        out.i = visit_matrix(m, [&](const auto& typed) -> int128 {
-            using T = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (rules::Rules<T>::is_float) {
-                throw std::logic_error("trace: integer path on a non-integer matrix");
-            } else {
-                int128 acc = 0;
-                for (uint64_t i = 0; i < n; ++i) {
-                    if constexpr (rules::Rules<T>::is_bool) acc += typed.get(i, i) ? 1 : 0;
-                    else acc = checked_add(acc, scalar::wrap_scale<T>(typed.get(i, i), k));
-                }
-                return acc;
-            }
-        });
+        // uint64: the same reader in uint64 (the view's integer factor wraps there), summed in int128.
+        std::vector<uint64_t> d(n);
+        read_diagonal(m, d.data());
+        int128 acc = 0;
+        for (const uint64_t x : d) acc += static_cast<int128>(x);
+        out.i = acc;
         return out;
     }
     // Real or complex: the typed diagonal reader.

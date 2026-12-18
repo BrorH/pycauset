@@ -1,5 +1,6 @@
 // Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "Values.hpp"
@@ -893,6 +894,12 @@ static std::unique_ptr<VectorBase> with_carried_check(const MatrixBase& m, const
 // the result is float64.
 std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const VectorBase& v) {
     if (m.cols() != v.size()) throw std::invalid_argument("Matrix columns must match vector size");
+    if (block::grid_of(m)) {  // a grid: its product with v as an n x 1 matrix (BlockOps.hpp), gathered
+        auto col = as_row_matrix(v);
+        col->set_transposed(true);
+        const auto p = block::matmul(m, *col);
+        return as_vector(convert(*p, p->get_data_type()), false);
+    }
     const core::TempBudget budget(matvec_temp_budget(m, v), "matrix @ vector");
     if (auto r = rect_identity_product(m, v, false)) return r;
     // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
@@ -1107,6 +1114,10 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
 }
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {
+    if (block::grid_of(m) && v.size() == m.rows()) {  // a grid: v as a 1 x n matrix times it, gathered
+        const auto p = block::matmul(*as_row_matrix(v), m);
+        return as_vector(convert(*p, p->get_data_type()), v.is_transposed());
+    }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
     const core::TempBudget budget(matvec_temp_budget(m, v), "vector @ matrix");
     // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (the general

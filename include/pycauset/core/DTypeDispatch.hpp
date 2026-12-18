@@ -51,6 +51,7 @@ inline const char* structure_name(Structure s) {
         case Structure::UNIT_VECTOR: return "unit_vector";
         case Structure::HERMITIAN: return "hermitian";
         case Structure::SKEW_HERMITIAN: return "skew_hermitian";
+        case Structure::BLOCK: return "block";
         default: return "unknown";
     }
 }
@@ -66,6 +67,7 @@ inline Structure parse_structure(const std::string& s) {
     if (s == "unit_vector") return Structure::UNIT_VECTOR;
     if (s == "hermitian") return Structure::HERMITIAN;
     if (s == "skew_hermitian") return Structure::SKEW_HERMITIAN;
+    if (s == "block") return Structure::BLOCK;
     throw std::invalid_argument("unknown structure: " + s);
 }
 

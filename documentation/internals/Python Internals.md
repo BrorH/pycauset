@@ -30,9 +30,7 @@ Nothing in `_internal/` should be treated as a public API.
 | `export_guard.py` | export to NumPy and its size guard |
 | `persistence.py` | save and load: the payload, derived values, points and labels |
 | `container.py` | the `.pycauset` format: header slots, the metadata block and its encoding |
-| `block_persistence.py` | a `BlockMatrix` on disk: one container per block, the manifest |
 | `io_observability.py` | IO traces (`last_io_trace`) |
-| `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
 | `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |
 | `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them between `_native._operation_enter(name)` and `_operation_exit()`; `LABELS` holds the readable names) |
 

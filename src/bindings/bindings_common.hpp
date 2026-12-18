@@ -27,6 +27,7 @@ void bind_core(py::module_& m);
 void bind_persistence(py::module_& m);
 void bind_diagnostics(py::module_& m);
 void bind_matrix_classes(py::module_& m);
+void bind_block_matrix(py::module_& m);
 void bind_vector_classes(py::module_& m);
 void bind_math_ops(py::module_& m);
 void bind_causet_classes(py::module_& m);
@@ -80,6 +81,7 @@ inline const void* structure_class_of(const pycauset::MatrixBase* src, const std
         case S::ANTISYMMETRIC: return as_structure<pycauset::AntiSymmetricMatrixBase>(src, type);
         case S::HERMITIAN: return as_structure<pycauset::HermitianMatrixBase>(src, type);
         case S::SKEW_HERMITIAN: return as_structure<pycauset::SkewHermitianMatrixBase>(src, type);
+        case S::BLOCK: return as_structure<pycauset::BlockMatrix>(src, type);
         default: throw std::logic_error("a matrix of a vector structure");
     }
 }

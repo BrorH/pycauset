@@ -1,0 +1,191 @@
+// Operations that keep a block matrix's grid (math/BlockOps.hpp): the one place that lowers an
+// operation onto the leaves.
+#include "pycauset/math/BlockOps.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/math/Gather.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/matrix/BlockMatrix.hpp"
+
+namespace pycauset::block {
+
+const BlockMatrix* grid_of(const MatrixBase& m) {
+    return m.get_structure() == Structure::BLOCK ? &cls::expect<BlockMatrix>(m) : nullptr;
+}
+
+BlockMatrix* grid_of(MatrixBase& m) {
+    return m.get_structure() == Structure::BLOCK ? &cls::expect<BlockMatrix>(m) : nullptr;
+}
+
+namespace {
+
+std::shared_ptr<MatrixBase> shared(std::unique_ptr<MatrixBase> m) { return std::shared_ptr<MatrixBase>(m.release()); }
+
+// An operand's partition of one axis: a grid's (resolved), anything else one block.
+std::vector<uint64_t> parts_of(const MatrixBase& m, bool rows) {
+    if (const auto* g = grid_of(m)) {
+        const auto r = g->resolved();
+        return rows ? r->row_partitions() : r->col_partitions();
+    }
+    return {0, rows ? m.rows() : m.cols()};
+}
+
+// The common refinement of the partitions of one axis: one grid's as it is (its empty blocks
+// kept), several grids' boundaries merged.
+std::vector<uint64_t> refine(const std::vector<std::vector<uint64_t>>& parts, uint64_t length) {
+    if (parts.empty()) return {0, length};
+    if (std::all_of(parts.begin(), parts.end(), [&](const auto& p) { return p == parts[0]; })) return parts[0];
+    std::vector<uint64_t> out;
+    for (const auto& p : parts) out.insert(out.end(), p.begin(), p.end());
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+// A tile of an operand, in its grid's dtype when it is a grid's leaf of another (class kept).
+std::shared_ptr<MatrixBase> tile_of(const MatrixBase& x, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) {
+    auto t = cut(x, r0, r1, c0, c1);
+    if (grid_of(x) && t->get_data_type() != x.get_data_type())
+        t = shared(convert(*t, x.get_data_type(), Keep::Structure));
+    return t;
+}
+
+uint64_t broadcast_axis(const std::vector<const MatrixBase*>& ops, bool rows) {
+    uint64_t n = 1;
+    for (const auto* m : ops) {
+        const uint64_t k = rows ? m->rows() : m->cols();
+        if (k == 1) continue;
+        if (n != 1 && n != k) {
+            std::string shapes;
+            for (const auto* o : ops)
+                shapes += (shapes.empty() ? "(" : " (") + std::to_string(o->rows()) + "," + std::to_string(o->cols()) + ")";
+            throw std::invalid_argument("operands could not be broadcast together with shapes " + shapes);
+        }
+        n = k;
+    }
+    return n;
+}
+
+// The dtype of a result grid. An integer result is widened by its values (ValueBounds.hpp), so the
+// leaves of one operation can differ: a signed leaf beside a uint64 one whose values all fit int64
+// is the operation's int64 on the whole matrix (no dtype holds int64 and uint64 in general).
+DataType result_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
+    const bool has_signed = std::any_of(leaves.begin(), leaves.end(), [](const auto& l) {
+        return is_signed_int_dtype(l->get_data_type());
+    });
+    // (a uint64 leaf's values are scanned only beside a signed one)
+    std::vector<DataType> dts;
+    for (const auto& l : leaves) {
+        const bool fits = has_signed && l->get_data_type() == DataType::UINT64 &&
+                          (l->rows() * l->cols() == 0 || extremes(*l).hi.i <= static_cast<int128>(INT64_MAX));
+        dts.push_back(fits ? DataType::INT64 : l->get_data_type());
+    }
+    return promote_dtypes(dts);
+}
+
+std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<uint64_t> cp, std::vector<BlockMatrix::Leaf> leaves) {
+    const DataType dt = result_dtype(leaves);
+    return BlockMatrix::of_leaves(std::move(rp), std::move(cp), std::move(leaves), dt);
+}
+
+}  // namespace
+
+bool any_grid(const std::vector<const MatrixBase*>& operands) {
+    return std::any_of(operands.begin(), operands.end(), [](const MatrixBase* m) { return grid_of(*m) != nullptr; });
+}
+
+std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) {
+    if (const auto* g = grid_of(m)) {
+        auto w = g->window(r0, r1, c0, c1);
+        if (w->block_rows() == 1 && w->block_cols() == 1) return w->leaf(0, 0);  // inside one leaf
+        return w;
+    }
+    if (r0 == 0 && c0 == 0 && r1 == m.rows() && c1 == m.cols()) return shared(m.view_clone());
+    const Structure st = m.get_structure();
+    const uint64_t rows = r1 - r0, cols = c1 - c0;
+    if (st == Structure::DENSE && m.get_data_type() != DataType::BIT) return shared(m.windowed_clone(r0, rows, c0, cols));
+    // A principal window of a structured class is one of that class (a diagonal block of a
+    // triangle is a triangle; of a causal matrix, a causal matrix).
+    const bool principal = r0 == c0 && r1 == c1 && rows > 0;
+    if (principal && st == Structure::IDENTITY) {
+        auto id = ObjectFactory::create_matrix(rows, rows, m.get_data_type(), Structure::IDENTITY);
+        id->set_scalar(m.get_scalar());
+        id->set_conjugated(m.is_conjugated());
+        return shared(std::move(id));
+    }
+    std::vector<uint64_t> rs(rows);
+    for (uint64_t i = 0; i < rows; ++i) rs[i] = r0 + i;
+    std::unique_ptr<MatrixBase> dense = window_copy(m, rs, c0, cols);
+    if (!dense) {
+        std::vector<uint64_t> cs(cols);
+        for (uint64_t j = 0; j < cols; ++j) cs[j] = c0 + j;
+        dense = gather_rows(m, rs, cs);
+    }
+    const bool packs = (st == Structure::TRIANGULAR && !m.is_transposed()) || is_symmetric_family(st) ||
+                       st == Structure::DIAGONAL;
+    if (principal && packs) return shared(pack_as(*dense, st, cls::stored_diagonal(m)));
+    return shared(std::move(dense));
+}
+
+std::unique_ptr<MatrixBase> tilewise(const std::vector<const MatrixBase*>& operands, const TileFn& fn) {
+    if (!any_grid(operands)) return nullptr;
+    const uint64_t R = broadcast_axis(operands, true), C = broadcast_axis(operands, false);
+    std::vector<std::vector<uint64_t>> rparts, cparts;
+    for (const auto* m : operands)
+        if (grid_of(*m)) {
+            if (m->rows() == R) rparts.push_back(parts_of(*m, true));
+            if (m->cols() == C) cparts.push_back(parts_of(*m, false));
+        }
+    const auto rp = refine(rparts, R), cp = refine(cparts, C);
+    std::vector<BlockMatrix::Leaf> leaves;
+    std::vector<const MatrixBase*> args(operands.size());
+    std::vector<std::shared_ptr<MatrixBase>> tiles(operands.size());
+    for (uint64_t bi = 0; bi + 1 < rp.size(); ++bi)
+        for (uint64_t bj = 0; bj + 1 < cp.size(); ++bj) {
+            for (size_t k = 0; k < operands.size(); ++k) {
+                const MatrixBase& x = *operands[k];
+                const bool br = x.rows() != R, bc = x.cols() != C;  // broadcast along this axis
+                tiles[k] = tile_of(x, br ? 0 : rp[bi], br ? x.rows() : rp[bi + 1], bc ? 0 : cp[bj], bc ? x.cols() : cp[bj + 1]);
+                args[k] = tiles[k].get();
+            }
+            leaves.push_back(shared(fn(args)));
+        }
+    return result_grid(rp, cp, std::move(leaves));
+}
+
+std::unique_ptr<MatrixBase> tilewise(const MatrixBase& a, const std::function<std::unique_ptr<MatrixBase>(const MatrixBase&)>& fn) {
+    if (!grid_of(a)) return nullptr;
+    return tilewise(std::vector<const MatrixBase*>{&a}, [&](const std::vector<const MatrixBase*>& t) { return fn(*t[0]); });
+}
+
+std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
+    if (!grid_of(a) && !grid_of(b)) return nullptr;
+    if (a.cols() != b.rows()) throw std::invalid_argument("Dimension mismatch");
+    const auto rp = parts_of(a, true), cp = parts_of(b, false);
+    auto kp = refine({parts_of(a, false), parts_of(b, true)}, a.cols());
+    if (kp.size() < 2) kp = {0, 0};
+    std::vector<BlockMatrix::Leaf> leaves;
+    for (uint64_t bi = 0; bi + 1 < rp.size(); ++bi)
+        for (uint64_t bj = 0; bj + 1 < cp.size(); ++bj) {
+            // A fixed k order: the same sum on every call.
+            std::unique_ptr<MatrixBase> acc;
+            for (uint64_t k = 0; k + 1 < kp.size(); ++k) {
+                if (kp[k] == kp[k + 1] && a.cols() > 0) continue;  // an empty inner block adds nothing
+                const auto ta = tile_of(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
+                const auto tb = tile_of(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
+                auto p = dispatch_matmul(*ta, *tb);
+                acc = acc ? add(*acc, *p) : std::move(p);
+            }
+            leaves.push_back(shared(std::move(acc)));
+        }
+    return result_grid(rp, cp, std::move(leaves));
+}
+
+}  // namespace pycauset::block

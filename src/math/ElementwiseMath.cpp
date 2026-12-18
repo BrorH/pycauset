@@ -1,3 +1,4 @@
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
 
 #include <cmath>
@@ -544,6 +545,7 @@ std::optional<MathFn> math_fn_by_name(std::string_view name) {
 const char* math_fn_name(MathFn f) { return info(f).name; }
 
 std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s, bool reflected, bool operator_form) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return scalar_power(x, s, reflected, operator_form); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType d = a.get_data_type();
     if (s.beyond_64_bits && (d == DataType::BIT || is_int_dtype(d)))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(d)));
@@ -553,6 +555,7 @@ std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s
 }
 
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
+    if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return unary_math(x, f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType d = a.get_data_type();
     const bool cplx = is_complex_dtype(d);
     switch (f) {

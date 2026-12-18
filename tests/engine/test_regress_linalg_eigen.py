@@ -225,10 +225,9 @@ def test_3_8_C10_public_functions_take_the_same_array_likes():
         for x in (a, a.tolist()):
             np.testing.assert_allclose(np.asarray(f(x)), ref, err_msg=name)
     assert pc.sum([1, 2, 3]) == 6 and pc.norm([3.0, 4.0]) == 5.0
-    from pycauset._internal.blockmatrix import BlockMatrix
+    from pycauset import BlockMatrix
 
-    with pytest.raises(TypeError, match="BlockMatrix"):
-        pc.sum(BlockMatrix([[pc.matrix(a)]]))  # not densified behind the caller's back
+    assert pc.sum(BlockMatrix([[pc.matrix(a)]])) == a.sum()  # an engine matrix: read through the value reader
 
 
 def test_3_6_C17_triangular_solve_is_one_trsm():

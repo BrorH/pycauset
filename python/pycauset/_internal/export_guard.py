@@ -87,25 +87,10 @@ def _check_size(est: int, ceiling_bytes: int | None) -> None:
 export_count = 0
 
 
-def export_part(obj: Any) -> Any:
-    """A part of an export already checked as a whole (a grid's leaf, an evaluated tile, a
-    window): no size check and not counted as an export of its own."""
-    fast_export = getattr(obj, "_to_numpy_fast", None)
-    if callable(fast_export):
-        return fast_export(allow_huge=True)
-    if callable(getattr(obj, "_export_numpy", None)):
-        return obj._export_numpy()
-
-    return np.asarray(obj)
-
-
 def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool = True) -> Any:
     """One copy into a new NumPy array, natively (every class, dtype and view: the engine's
     exporter, bind_matrix.cpp export_numpy). `dtype` converts afterwards. No fallback: an
-    engine error is the answer. The Python classes (BlockMatrix, ThunkBlock, SubmatrixView)
-    give their values through `_export_numpy()` after one size check for the whole object;
-    their `__array__` comes here, so `allow_huge`, `copy` and `dtype` mean the same for every
-    object."""
+    engine error is the answer."""
     global export_count
     export_count += 1
 
@@ -137,11 +122,6 @@ def export_to_numpy(obj: Any, *, allow_huge: bool, dtype: Any = None, copy: bool
     fast_export = getattr(obj, "_to_numpy_fast", None)
     if callable(fast_export):
         arr = fast_export(allow_huge=allow_huge)  # the engine applies the guard (numpy_export_guard.hpp)
-    elif callable(getattr(obj, "_export_numpy", None)):
-        # One check for the whole object, then its parts without their own (a grid's leaves
-        # ignored allow_huge and were checked one by one against the ceiling).
-        ensure_export_allowed(obj, allow_huge=allow_huge, ceiling_bytes=_EXPORT_MAX_BYTES)
-        arr = obj._export_numpy()
     else:
         ensure_export_allowed(obj, allow_huge=allow_huge, ceiling_bytes=_EXPORT_MAX_BYTES)
         arr = np.asarray(obj)

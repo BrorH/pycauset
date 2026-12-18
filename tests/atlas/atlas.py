@@ -72,7 +72,9 @@ def is_int(d: str) -> bool:
 # --------------------------------------------------------------------------- operands
 
 STRUCTURES = ["dense", "triangular", "strict_triangular", "diagonal", "identity", "symmetric",
-              "antisymmetric", "hermitian", "skew_hermitian", "causal", "c_plus_ct", "vector", "unit_vector"]
+              "antisymmetric", "hermitian", "skew_hermitian", "causal", "c_plus_ct", "block", "vector", "unit_vector"]
+# A block matrix's grid: uneven partitions, so element-wise pairs with another grid or matrix refine.
+BLOCK_ROWS, BLOCK_COLS = (0, 5, N), (0, 9, 11, N)
 
 
 class Unavailable(Exception):
@@ -101,7 +103,7 @@ def _dominant(a: np.ndarray, dtype: str) -> np.ndarray:
 
 def reference(structure: str, dtype: str, seed: int) -> np.ndarray:
     a = _values(dtype, (N, N), seed)
-    if structure == "dense":
+    if structure in ("dense", "block"):
         return _dominant(a, dtype)
     if structure == "triangular":
         return np.triu(_dominant(a, dtype))
@@ -155,6 +157,12 @@ def build(structure: str, dtype: str, ref: np.ndarray, seed: int):
     try:
         if structure == "dense":
             return pc.matrix(ref, dtype=dtype)
+        if structure == "block":
+            # Each block its own matrix; one held transposed (a leaf with a view of its own).
+            grid = [[pc.matrix(ref[r0:r1, c0:c1], dtype=dtype) for c0, c1 in zip(BLOCK_COLS, BLOCK_COLS[1:])]
+                    for r0, r1 in zip(BLOCK_ROWS, BLOCK_ROWS[1:])]
+            grid[1][0] = pc.matrix(np.ascontiguousarray(ref[BLOCK_ROWS[1]:, :BLOCK_COLS[1]].T), dtype=dtype).T
+            return pc.BlockMatrix(grid)
         if structure == "vector":
             return pc.vector(ref, dtype=dtype)
         if structure == "unit_vector":

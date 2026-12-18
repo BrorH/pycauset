@@ -2,7 +2,7 @@
 
 R2.md §0 J (maintainer, 2026-12-16): a revamp of `BlockMatrix`, its scope and design after
 group A. The maintainer asked to start it on 2026-12-17. This page is the scope and the design;
-steps 1 and 2 (§5) are built, and nothing here touches the engine files group A is migrating.
+steps 1 and 2 (§5) and the engine class (§6, §8) are built.
 
 ## 1. Where we are (r2 at 9de28fd)
 
@@ -176,3 +176,23 @@ implementation that fits the C++ engine the best". Settled on that rule:
    NumPy on the assembled matrix.
 5. **The grid as an engine class (§6)**: yes, after group A. §3.3-§3.6 and §5's steps 3-5 are
    not built in Python; the next block work is §6, starting when group A is done.
+
+## 8. As built (§6, 2026-12-18)
+
+§6 is in: `BlockMatrix` is an engine class (`Structure::BLOCK`, `matrix/BlockMatrix.hpp`), and
+the Python orchestration (`blockmatrix.py`, `thunks.py`, `submatrix_view.py`,
+`block_persistence.py`, `ops._refuse_block`) is deleted. Where it differs from the sketch above:
+
+- **The reader reads a grid** (`values::Reader`), so reductions and whole-matrix linear algebra
+  take it with no block rule (decision 3).
+- **Element-wise operations and products** are lowered in one place, `math/BlockOps.cpp`
+  (`tilewise`, `matmul`): each tile is the operation's own entry on the leaves' tiles, so the
+  leaves' classes are kept by the engine's structure rules rather than by a grid pattern. A
+  pattern for the grid (skipping zero blocks) is not built; it is a faster route, added if a
+  workload asks.
+- **Results are eager**, like every other operation; `ThunkBlock` laziness is gone.
+- **Persistence**: one container file, each leaf a section of it (nested grids nested), no
+  sidecar directory.
+- **The atlas has block rows** (`tests/atlas`, structure `block`: a grid of mixed classes with a
+  transposed leaf), all equal to NumPy on the assembled matrix, so the experimental label is
+  dropped (decision 4).
