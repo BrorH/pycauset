@@ -49,7 +49,7 @@ def test_bit_dot_and_bit_products_count_exactly(n):
 @pytest.mark.parametrize("kmax", [0, 1, 3, 40])
 def test_bounded_interval_counts_stop_at_the_bound_and_stay_exact(kmax):
     # Long intervals (2D, n = 1500: the widest span about 23 words) cut at small kmax.
-    C = pc.CausalSet(n=1500, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=5).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1500, seed=5).C.copy()  # stored bits
     D = np.asarray(C).astype(np.int64)
     S = D @ D
     ref = np.bincount(S[D == 1], minlength=kmax + 1)[: kmax + 1]

@@ -41,10 +41,15 @@ def row(group: str, name: str, fn, repeat: int | None = None, **params) -> None:
     print(json.dumps({"group": group, "op": name, **params, "ms": round(t * 1e3, 3)}), flush=True)
 
 
+def stored(d: int, n: int, seed: int):
+    """A sprinkle as a causal set over stored bits (the bit kernels; a sprinkle keeps its points)."""
+    return pc.causet(pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=seed).C.copy(), validate=False)
+
+
 def popcount_rows() -> None:
-    d4 = pc.causet(n=40000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+    d4 = stored(4, 40000, 1)
     row("popcount", "interval_abundances(10)", lambda: d4.interval_abundances(10), d=4, n=40000)
-    d2 = pc.causet(n=20000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    d2 = stored(2, 20000, 1)
     row("popcount", "interval_abundances()", lambda: d2.interval_abundances(), d=2, n=20000)
     rng = np.random.default_rng(1)
     a, b = pc.vector(rng.random(10**8) < 0.5), pc.vector(rng.random(10**8) < 0.5)
