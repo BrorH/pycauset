@@ -35,7 +35,6 @@ namespace {
 
 using cpu_detail::gemm_panels;
 using cpu_detail::real_of_t;
-using cpu_detail::require_ram;
 
 template <typename T>
 inline constexpr bool kComplex = rules::Rules<T>::is_complex;
@@ -279,8 +278,6 @@ void expm_typed(const MatrixBase& in, MatrixBase& out, bool upper) {
     const int64_t n = static_cast<int64_t>(in.rows());
     debug_trace::set_last(upper ? "cpu.expm.pade_triangular" : "cpu.expm.pade");
     if (n == 0) return;
-    // A, its powers, U, V, the solution, |A| and a scratch matrix.
-    require_ram("expm", 9.0 * double(n) * double(n) * sizeof(T), false);
     Powers<T> p;
     p.n = n;
     p.a.assign(A.data(), A.data() + n * n);
@@ -764,8 +761,6 @@ SchurFunction schur_function_typed(const MatrixBase& in, bool log, bool upper) {
     const int64_t n = static_cast<int64_t>(in.rows());
     const size_t nn = static_cast<size_t>(n * n);
     SchurFunction res;
-    // The input, Z, their complex forms, the product's scratch and the result.
-    require_ram(op, 6.0 * double(n) * double(n) * sizeof(C), false);
     debug_trace::set_last(log ? (upper ? "cpu.logm.triangular" : "cpu.logm.schur")
                               : (upper ? "cpu.sqrtm.triangular" : "cpu.sqrtm.schur"));
     std::vector<T> t(nn);

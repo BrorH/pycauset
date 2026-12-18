@@ -323,6 +323,6 @@ def test_causal_matrix():
 
 
 def test_causet():
-    cs = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=3)
     e = pc.expm(cs.C)
     _close(e, _ref("expm", to_np(cs.C).astype(np.float64)), 1e-10)
