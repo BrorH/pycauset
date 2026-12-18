@@ -209,7 +209,7 @@ simplest of the classical sequential growth models, takes a probability and a se
 <CausalSet n=200 seed=1>
 ```
 
-The generators work on a dense array, so keep n in the thousands (`antichain` excepted).
+The engine builds the generators' orders as bits, so n can be in the tens of thousands.
 
 ## The causal matrix as a NumPy array
 
