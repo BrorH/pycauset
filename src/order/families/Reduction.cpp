@@ -29,9 +29,9 @@ namespace {
 // made from points, n pair tests). Oldest links first (the space tests eight at a time and stops
 // at the first hit): an early link has the largest future, so a j inside the cone is answered
 // after a few tests, and only the links themselves (and the pairs near the cone) are tested
-// against the whole list. No stored bits; measured in benchmarks/links_large.py. Exactly the walk's links. The transitivity
-// check needs the whole cover and stays with the bits route: a space's pair test is a partial
-// order by contract (Order Layer.md, "Spaces").
+// against the whole list. No stored bits; measured in benchmarks/links_large.py. Exactly the
+// walk's links. The transitivity check needs the whole cover and stays with the bits route: a
+// space's pair test is a partial order by contract (Order Layer.md, "Spaces").
 std::shared_ptr<const Edges> probe_links(const Relation& m) {
     debug_trace::log_only("order.links: probe");
     const uint64_t n = m.rows();
