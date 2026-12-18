@@ -23,7 +23,7 @@ def check_all(m, ref):
 
 def test_classes_views_and_dtypes():
     rng = np.random.default_rng(1)
-    C = pc.causet(300, seed=3).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=3).C
     c = to_np(C)
     cases = [C, C.T, C[5:200, 17:290], C.T[3:100, 0:250], C + C.T, C - C.T, 2 * C, C * 0.5]
     a = rng.integers(-2, 3, size=(130, 70))
@@ -71,7 +71,7 @@ def test_masks_of_any_class():
     rng = np.random.default_rng(4)
     a = rng.standard_normal((90, 90))
     m = pc.matrix(a)
-    C = pc.causet(90, seed=2).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(90, seed=2).C
     masks = [C, C.T, (C + C.T) > 0, pc.symmetric(np.ones((90, 90))) > 0.5, pc.identity(90) > 0,
              pc.matrix(a > 0).T]
     for mask in masks:
@@ -103,7 +103,7 @@ def test_masks_of_any_class():
 
 
 def test_tool_routes():
-    C = pc.causet(200, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1).C
     for m, kernel in ((C, "index.bit_triangle"), (C.T, "index.bit_words"),
                       (pc.matrix(np.eye(4)) > 0, "index.dense_bits"), (pc.matrix(np.eye(4)), "index.nonzero_rows")):
         pc._native._debug_kernel_log_start()
@@ -133,7 +133,7 @@ def test_file_backed_results():
     try:
         pc.set_memory_threshold(1024)
         live = set(pc._native._live_temp_files())
-        C = pc.causet(400, seed=5).C
+        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(400, seed=5).C
         rows, cols = pc.nonzero(C)
         aw = pc.argwhere(C)
         new = set(pc._native._live_temp_files()) - live
@@ -147,5 +147,5 @@ def test_file_backed_results():
 
 
 def test_count_matches_sum():
-    C = pc.causet(1000, seed=7).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=7).C
     assert pc._native._index_positions(C, "count") == pc.sum(C)

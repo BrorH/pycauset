@@ -15,8 +15,8 @@ from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
-from . import indexing as _indexing
 from . import binary as _binary
+from . import indexing as _indexing
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
