@@ -127,7 +127,7 @@ const std::array<std::array<int64_t, 8>, 256>& byte_masks() {
             if (b_hi < q0 + 64) bits &= (uint64_t{1} << (b_hi - q0)) - 1;                              \
             if (!bits) continue;                                                                       \
             if constexpr (S && W <= 2) {                                                               \
-                if (!xz && b_lo <= q0 && q0 + 64 <= b_hi && std::popcount(bits) >= 12) {               \
+                if (!xz && b_lo <= q0 && q0 + 64 <= b_hi && cpu_detail::popcount_word(bits) >= 12) {               \
                     /* a dense word: all 64 columns y += x & mask (vectorizes) */                      \
                     static const auto& masks = byte_masks();                                           \
                     int64_t* __restrict yq = yb + (f + q0 - lo) * W;                                   \
@@ -479,7 +479,7 @@ bool tables_pay(const BitRows& b) {
         for (uint64_t q = 0; q * 64 < nb; ++q) {
             uint64_t bits = w[q];
             if (nb - q * 64 < 64) bits &= (uint64_t{1} << (nb - q * 64)) - 1;
-            set += static_cast<uint64_t>(std::popcount(bits));
+            set += cpu_detail::popcount_word(bits);
         }
         total += nb;
     }

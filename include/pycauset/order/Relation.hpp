@@ -7,6 +7,7 @@
 // #10), edges (Edges.hpp, M5 #12). Cell tiles come later (#13).
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 
@@ -135,6 +136,13 @@ struct DominanceChart {
     double lo(double v) const { return v - delta; }
     // Sorts the orders; a and b and delta set.
     void build();
+
+    // The sweeps' plan (Sweeps.cpp): everything a pass needs that does not depend on x (the keys,
+    // queries and insertion ends of both sweeps, the near-cone pairs), made by the first pass and
+    // kept with the chart (a chart is immutable; the plan is a function of it and its relation).
+    struct SweepPlan;
+    mutable std::once_flag plan_once;
+    mutable std::shared_ptr<const SweepPlan> plan;
 };
 
 // Below ~2^20 bits one thread beats waking the pool.

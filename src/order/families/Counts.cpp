@@ -12,7 +12,6 @@
 
 namespace pycauset::order {
 
-using cpu_detail::cpu_has_popcnt;
 
 namespace {
 
@@ -28,24 +27,6 @@ inline uint64_t bits_at(const uint64_t* x, uint64_t nwords, uint64_t pos) {  // 
     if (s && k + 1 < nwords) w |= x[k + 1] << (64 - s);
     return w;
 }
-// popcount(r & x) over a row of nb bits, x aligned with the row; the POPCNT copy where the CPU
-// has it (the baseline build's std::popcount is a libgcc call per word).
-inline int64_t and_count_sw(const uint64_t* r, const uint64_t* x, uint64_t nb) {
-    const uint64_t full = nb / 64, rest = nb % 64;
-    int64_t c = 0;
-    for (uint64_t q = 0; q < full; ++q) c += std::popcount(r[q] & x[q]);
-    if (rest) c += std::popcount(r[full] & x[full] & ((uint64_t{1} << rest) - 1));
-    return c;
-}
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-__attribute__((target("popcnt"))) int64_t and_count_hw(const uint64_t* r, const uint64_t* x, uint64_t nb) {
-    const uint64_t full = nb / 64, rest = nb % 64;
-    int64_t c = 0;
-    for (uint64_t q = 0; q < full; ++q) c += __builtin_popcountll(r[q] & x[q]);
-    if (rest) c += __builtin_popcountll(r[full] & x[full] & ((uint64_t{1} << rest) - 1));
-    return c;
-}
-#endif
 // Worth the thread pool from n ~ 4096 (a pass is ~n^2 / 64 word operations).
 inline bool count_parallel(const BitRows& b) { return b.rows * b.cols >= (uint64_t{1} << 24); }
 
@@ -73,14 +54,10 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             for (uint64_t k = 0; k < 64; ++k)
                 for (uint64_t w = 0; w < xwords; ++w) shifted[k * xwords + w] = bits_at(x, xwords, w * 64 + k);
         }
-        auto count = and_count_sw;
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-        if (cpu_has_popcnt()) count = and_count_hw;
-#endif
         auto one_row = [&](uint64_t i) {
             const uint64_t f = b.first(i);
             const uint64_t* xs = b.triangle() ? shifted.data() + (f % 64) * xwords + f / 64 : x;
-            y[i] = count(b.words(i), xs, b.nbits(i));
+            y[i] = static_cast<int64_t>(cpu_detail::popcount_and_bits(b.words(i), xs, b.nbits(i)));
         };
         if (count_parallel(b)) ParallelFor(0, b.rows, one_row);
         else for (uint64_t i = 0; i < b.rows; ++i) one_row(i);
@@ -215,11 +192,7 @@ uint64_t relation_count(const Relation& m) {
             for (uint64_t i = r0; i < r1; ++i) {
                 const uint64_t len = blk.nbits(i);
                 if (len == 0) continue;
-                const uint64_t* w = blk.words(i);
-                const uint64_t words = (len + 63) / 64;
-                cnt += cpu_detail::popcount_words(w, words - 1);
-                const uint64_t tail = len % 64;
-                cnt += static_cast<uint64_t>(std::popcount(tail ? (w[words - 1] & ((uint64_t{1} << tail) - 1)) : w[words - 1]));
+                cnt += cpu_detail::popcount_bits(blk.words(i), len);
             }
         }
         partial[p] = cnt;
