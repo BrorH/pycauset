@@ -145,11 +145,16 @@ void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, 
         if (parallel) pycauset::ParallelFor(0, nt, tiles); else for (uint64_t t = 0; t < nt; ++t) tiles(t);
         return;
     }
-    auto row = [&](size_t i) {  // general strides
+    // General strides, in pieces of up to 16384 elements of a row: a vector (one row: v[::-1],
+    // v[::2]) was copied by one thread, at 0.5x NumPy's time for 10^6 float64.
+    constexpr uint64_t piece = 16384;
+    const uint64_t per_row = (cols + piece - 1) / piece;
+    auto run = [&](size_t t) {
+        const uint64_t i = t / per_row, j0 = (t % per_row) * piece, j1 = std::min(cols, j0 + piece);
         const E* p = src + static_cast<ptrdiff_t>(i) * s0;
-        for (uint64_t j = 0; j < cols; ++j) dst[i * cols + j] = p[static_cast<ptrdiff_t>(j) * s1];
+        for (uint64_t j = j0; j < j1; ++j) dst[i * cols + j] = p[static_cast<ptrdiff_t>(j) * s1];
     };
-    if (parallel) pycauset::ParallelFor(0, rows, row); else for (uint64_t i = 0; i < rows; ++i) row(i);
+    if (parallel) pycauset::ParallelFor(0, rows * per_row, run); else for (uint64_t t = 0; t < rows * per_row; ++t) run(t);
 }
 
 // From 1 MiB on without the GIL (other Python threads run meanwhile), watched (Ctrl-C, progress).

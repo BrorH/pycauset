@@ -372,7 +372,7 @@ def test_triangular_products_and_inverse_through_blas(dtype):
         R = X @ Y
         assert type(R).__name__ == "TriangularMatrix"
         np.testing.assert_allclose(to_np(R), x.astype(np.float64) @ y.astype(np.float64), rtol=tol, atol=tol * n)
-    C = pc.causet(n=n, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     c = to_np(C).astype(np.float64)
     np.testing.assert_allclose(to_np(C @ U), c @ u.astype(np.float64), rtol=tol, atol=tol * n)
     Ui = pc.inv(U)
@@ -389,7 +389,7 @@ def test_triangular_products_and_inverse_through_blas(dtype):
 def test_compute_k_by_one_triangular_inverse():
     # K = C (aI + C)^-1 = I - a (aI + C)^-1, so K is -a times the inverse's strict upper
     # part (one ?trtri; the column back substitution took 143 ms at n = 2000).
-    C = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=5).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(400, seed=5).C
     c = to_np(C).astype(np.float64)
     for a in (2.0, -6.5, 0.3):
         want = c @ np.linalg.inv(a * np.eye(400) + c)
@@ -408,7 +408,8 @@ def test_N1b_elementwise_operands_are_normalised_never_read_per_element():
     import operator as o
     n = 40
     rng = np.random.default_rng(11)
-    C, D = pc.causet(n=n, seed=1).C, pc.causet(n=n, seed=2).C
+    st = pc.spacetime.MinkowskiDiamond(2)
+    C, D = st.sprinkle(n, seed=1).C, st.sprinkle(n, seed=2).C
     f = rng.random((n, n))
     sym = np.triu(f) + np.triu(f, 1).T
     anti = np.triu(f, 1) - np.triu(f, 1).T
@@ -474,7 +475,8 @@ def test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs():
             for X, Y, x, y in ((A, B, vals[d1], vals[d2]), (A.T, B, vals[d1].T, vals[d2])):
                 for op in ops:
                     np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y), err_msg=f"{d1} {op.__name__} {d2}")
-    C, D = pc.causet(n=n, seed=1).C, pc.causet(n=n, seed=2).C
+    st = pc.spacetime.MinkowskiDiamond(2)
+    C, D = st.sprinkle(n, seed=1).C, st.sprinkle(n, seed=2).C
     c, d = to_np(C).astype(np.int64), to_np(D).astype(np.int64)
     s1 = np.triu(vals["float64"]) + np.triu(vals["float64"], 1).T
     s2 = np.triu(vals["int32"]).astype(np.float64)
@@ -487,8 +489,8 @@ def test_N1b_comparisons_normalise_mixed_dtypes_views_and_symmetric_pairs():
         for op in ops:
             np.testing.assert_array_equal(to_np(op(X, Y)), op(x, y))
     for m in (1, 2, 63, 64, 65, 130):  # two C + C.T closures: words of the bits, any size
-        E = pc.causet(n=m, seed=1).C if m > 1 else pc.causal_matrix(np.zeros((1, 1), bool))
-        F = pc.causet(n=m, seed=2).C if m > 1 else E
+        E = st.sprinkle(m, seed=1).C if m > 1 else pc.causal_matrix(np.zeros((1, 1), bool))
+        F = pc.spacetime.MinkowskiDiamond(2).sprinkle(m, seed=2).C if m > 1 else E
         e, f2 = to_np(E).astype(np.int64), to_np(F).astype(np.int64)
         cases = ((E + E.T, F + F.T, e + e.T, f2 + f2.T),
                  (0.5 * (E + E.T), -1 * (F + F.T), 0.5 * (e + e.T), -(f2 + f2.T)))
@@ -858,7 +860,7 @@ def test_a_scaled_causal_matrix_reads_its_empty_triangle_as_zero_under_an_infini
     # M[i, j] of its empty triangle and diagonal (the stored 0 times the factor) where export
     # gives 0, the structural zero of every triangle (+0.0: ViewValue.hpp's rule).
     n = 6
-    C = pc.causet(n, seed=3).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=3).C
     c = to_np(C).astype(np.float64)
     strict = np.triu(np.ones((n, n), dtype=bool), 1)
     for M, m, stored in ((0.5 * C, 0.5 * c, strict), ((0.5 * C).T, (0.5 * c).T, strict.T)):
@@ -934,7 +936,7 @@ def test_eigvals_arnoldi_zero_triangular_and_argument_checks():
             d = 0.5 * (c - c.T)
         w = to_np(pc.eigvals_arnoldi(d, 1))
         assert w.shape == (1,) and np.all(w == 0)
-    c = pc.causet(n=500, seed=2).C
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=2).C
     for a in (c, c.T):
         w = to_np(pc.eigvals_arnoldi(a, 2))
         assert w.shape == (2,) and np.all(w == 0)
@@ -1873,7 +1875,7 @@ def test_top_k_eigen_arguments_are_checked():
     with pytest.raises(ValueError, match="not exactly symmetric"):
         pc.eigh(G, k=3)
     with pytest.raises(ValueError, match="triangular"):
-        pc.eig(pc.causet(60, seed=1).C, k=3)
+        pc.eig(pc.spacetime.MinkowskiDiamond(2).sprinkle(60, seed=1).C, k=3)
     with pytest.raises(TypeError, match="complex"):
         pc.eigh(pc.matrix(np.eye(50) * (1 + 1j)), k=3)
     with pytest.raises(TypeError, match="pass k"):
@@ -1899,7 +1901,7 @@ def test_top_k_findings_of_the_first_sweep():
     w, V = pc.eigh(pc.pauli_jordan(empty), k=3)
     np.testing.assert_array_equal(np.asarray(w), [0, 0, 0])
     for n, k in ((8, 8), (13, 10), (100, 100)):
-        c = pc.causet(n, seed=4)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=4)
         A = np.asarray(pc.pauli_jordan(c))
         w, V = pc.eigh(pc.pauli_jordan(c).T, k=k)
         Vn = np.asarray(V)
@@ -1909,7 +1911,7 @@ def test_top_k_findings_of_the_first_sweep():
         for j in range(k):
             assert np.linalg.norm(A.T @ Vn[:, j] - wn[j] * Vn[:, j]) <= 1e-6 * abs(wn[j]) + 1e-12 * scale
         np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.pauli_jordan(c).T, k=k)), wn, rtol=0, atol=1e-12 * scale)
-    c = pc.causet(200, seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1)
     w3 = np.asarray(pc.eigvalsh(pc.pauli_jordan(c), k=3))
     assert w3[0] > 0 and w3[1] == -w3[0] and w3[2] > 0
     assert np.asarray(pc.eigvals(0.5 * (c.C - c.C.T), k=3))[2].imag > 0

@@ -110,8 +110,6 @@ def test_labels_are_checked_and_kept():
         pc.causet(C, labels=[1, 2])
     with pytest.raises(TypeError, match="integers"):
         pc.causet(C, labels=[0.5, 1.0, 2.0])
-    with pytest.raises(ValueError, match="labels apply to a set built from a matrix"):
-        pc.causet(n=3, seed=1, labels=[0, 1, 2])
     d = pickle.loads(pickle.dumps(c))
     assert d.labels.tolist() == [10, -4, 7]
 

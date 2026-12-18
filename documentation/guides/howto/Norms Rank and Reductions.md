@@ -71,12 +71,12 @@ DenseVector([4., 6.], dtype=float64)
 ```
 
 On a causal matrix the same calls count. The causal matrix of a causal set has a 1 at `(i, j)`
-when element `i` precedes element `j`; it comes from
-[`pc.causet`](../../docs/functions/pycauset.causet.md) as `c.C`. Its sum is the number of
+when element `i` precedes element `j`; a causal set
+([`CausalSet`](../../docs/classes/spacetime/pycauset.CausalSet.md)) gives it as `c.C`. Its sum is the number of
 related pairs, and its row sums are the sizes of the elements' futures:
 
 ```pycon
->>> c = pc.causet(5, seed=3)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=3)
 >>> C = c.C
 >>> C
 TriangularMatrix([[0, 0, 1, 1, 1],

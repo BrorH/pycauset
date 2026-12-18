@@ -10,6 +10,7 @@ that each route really ran.
 from __future__ import annotations
 
 import sys
+import warnings
 
 import pycauset as pc
 
@@ -72,6 +73,15 @@ def _routes(fn, reads_expected=True):
     return out[0][0], out[1][0], out[0][1], out[1][1]
 
 
+def _stored(n, seed):
+    """A causal set of stored bits (a sprinkle's, copied into a matrix): the explicit reads are
+    reads of bits, and a sprinkle answers chains, layers and products from its points."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=seed).C.copy()
+    return pc.causet(bits, validate=False)
+
+
 def _same(a, b):
     return all(np.array_equal(x, y, equal_nan=True) for x, y in zip(a, b, strict=True))
 
@@ -79,7 +89,7 @@ def _same(a, b):
 @pytest.mark.parametrize("n", [1, 2, 65, 4097, 33001])
 def test_explicit_and_mapped_routes_give_the_same_values(n):
     with _Explicit():
-        c = pc.causet(n, seed=n)
+        c = _stored(n, seed=n)
         C = c.C
         assert C.backing_file not in ("", ":memory:")
         v = pc.vector(np.random.default_rng(n).standard_normal(n))
@@ -97,7 +107,7 @@ def test_chains_and_layers_are_the_same_on_both_routes(n):
     # The chain-rank walk reads 256-row blocks through a RangeReader on the calling thread, the
     # next block read while the column tasks push the current one.
     with _Explicit():
-        c = pc.causet(n, seed=n + 1)
+        c = _stored(n, seed=n + 1)
 
         def order():
             return [np.asarray(c.longest_chain()), np.array([len(c.layers())]),
@@ -113,7 +123,7 @@ def test_the_closure_product_is_the_same_on_both_routes():
     # 0.5 * (C - C.T) @ v: the Pauli-Jordan product of eigvals_arnoldi, gather and scatter in one
     # pass over C's bits.
     with _Explicit():
-        C = pc.causet(33001, seed=3).C
+        C = _stored(33001, seed=3).C
         v = pc.vector(np.random.default_rng(3).standard_normal(33001))
         D = 0.5 * (C - C.T)
         on, off, log_on, _ = _routes(lambda: [np.asarray(D @ v), np.asarray(v @ D)])
@@ -143,7 +153,7 @@ def test_a_fresh_result_is_read_explicitly_right_after_it_was_written():
     # the mapping's dirty pages to the file (flush_for_reads) before its direct reads.
     with _Explicit():
         for seed in range(3):
-            c = pc.causet(33001, seed=seed)
+            c = _stored(33001, seed=seed)
             on, off, log_on, _ = _routes(lambda c=c: [np.asarray(pc.sum(c.C, axis=1)), np.array([int(pc.sum(c.C))])])
             assert _same(on, off) and log_on == ["io.explicit"]
 
@@ -174,7 +184,7 @@ def test_a_write_after_an_explicit_scan_is_seen_by_the_next_one():
 
 def test_a_loaded_file_is_read_explicitly_until_it_is_written(tmp_path):
     with _Explicit():
-        c = pc.causet(33001, seed=11)
+        c = _stored(33001, seed=11)
         path = tmp_path / "c.pycauset"
         pc.save(c.C, path)
         L = pc.load(path)
