@@ -87,7 +87,7 @@ void bind_core(py::module_& m) {
     // pycauset.set_backing_dir(...)
     m.def(
         "_set_storage_root",  // internal: pycauset.set_backing_dir keeps Python and the engine in step
-        [](const std::string& path) { pycauset::set_storage_root(std::filesystem::path(path)); },
+        [](const std::string& path) { pycauset::set_storage_root(pycauset::path_from_utf8(path)); },
         py::arg("path"));
     // Internal: this process's live temporary backing files (set_backing_dir's warning, tests).
     // On POSIX their names are removed from the directory once mapped.
