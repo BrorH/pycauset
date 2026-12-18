@@ -6,13 +6,13 @@ transitive percolation the engine's pair draws recomputed here (SplitMix64 in Py
 
 import math
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import synthetic
 from pycauset._internal.context import native
 from pycauset.causet import _stream_key
+
+import numpy as np
+import pytest
 
 M64 = (1 << 64) - 1
 GAMMA = 0x9E3779B97F4A7C15
