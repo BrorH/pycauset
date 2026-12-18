@@ -14,11 +14,12 @@ def _stderr(code):
     return r.stderr
 
 
-SETUP = "import numpy as np, pycauset as pc\nA = pc.matrix(np.random.default_rng(0).random((50, 50)) + 50 * np.eye(50))\n"
+SETUP = ("import numpy as np, pycauset as pc\n"
+         "A = pc.matrix(np.random.default_rng(0).random((50, 50)) + 50 * np.eye(50))\n")
 
 
 def test_events_name_the_routine_and_the_storage():
-    err = _stderr(SETUP + "pc.debug_mode = True\npc.solve(A, pc.vector(np.ones(50)))\npc.solve(A, pc.vector(np.ones(50)))\n"
+    err = _stderr(SETUP + "pc.debug_mode = True\nb = pc.vector(np.ones(50))\npc.solve(A, b)\npc.solve(A, b)\n"
                   "pc.zeros((300, 300), storage='disk')\n")
     kernels = [ln for ln in err.splitlines() if ln.startswith("[pycauset] kernel: ")]
     assert "[pycauset] kernel: cpu.solve.lu_trsm" in kernels
