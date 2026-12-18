@@ -24,7 +24,8 @@ _MAX_BODY = 32 << 20
 
 def _initial(c) -> dict | None:
     """The page's starting set for causal set `c`: its causal matrix, and its points when it
-    has 2D coordinates (they are drawn where they are, the order from the light cones)."""
+    was sprinkled into the 2D Minkowski diamond, the page's only spacetime (they are drawn
+    where they are, the order from the light cones). Any other set goes as its matrix."""
     if c is None:
         return None
     from ...causet import CausalSet
@@ -36,8 +37,10 @@ def _initial(c) -> dict | None:
     import pycauset as pc
 
     matrix = pc.to_numpy(c.C).astype(np.int8).tolist()
+    from ...spacetime import MinkowskiDiamond
+
     points = None
-    if c._embedded and c.spacetime.dimension() == 2:
+    if c._embedded and type(c.spacetime) is MinkowskiDiamond and c.spacetime.dimension() == 2:
         points = np.asarray(c.coordinates()).tolist()
     labels = None if c._labels is None else c._labels.tolist()
     return {"matrix": matrix, "points": points, "labels": labels}

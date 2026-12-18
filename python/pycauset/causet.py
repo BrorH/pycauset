@@ -26,6 +26,7 @@ import numpy as _np  # a dependency (pyproject)
 
 from ._internal.context import native as _native
 from .spacetime import MinkowskiDiamond as _DefaultDiamond
+from .spacetime import _Space
 
 
 def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
@@ -378,7 +379,7 @@ class CausalSet:
         # "incompatible function arguments".
         if isinstance(spacetime, type):  # the class: "missing 1 required positional argument: 'self'"
             raise TypeError(f"spacetime must be a spacetime, such as {spacetime.__name__}(4), not the class")
-        if spacetime is not None and not isinstance(spacetime, _DefaultDiamond):
+        if spacetime is not None and not isinstance(spacetime, _Space):
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
