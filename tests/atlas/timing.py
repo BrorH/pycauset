@@ -348,7 +348,7 @@ def _loop(f, reps):
 # (op, left, right, n): left / right are (dtype, structure); structure "dense", "causal" (a bit
 # triangle, pc.causal_matrix) or, for the right operand of matvec, "vector"; scalar operations take
 # a Python number as the right operand. Sizes are large enough for a whole-operand copy to show.
-N_PAIR_MATMUL, N_PAIR_MATVEC, N_PAIR_EIG = 1000, 3000, 2000
+N_PAIR_MATMUL, N_PAIR_MATVEC, N_PAIR_EIG, N_PAIR_CLOSURE = 1000, 3000, 2000, 4000
 PAIR_CELLS = (
     [("matmul", ("bool", s), (d, "dense"), N_PAIR_MATMUL)
      for s in ("dense", "causal") for d in ("float64", "float32", "int8", "complex128")]
@@ -364,6 +364,8 @@ PAIR_CELLS = (
     + [("scalar_mul", ("uint8", "dense"), 0.5, N_PAIR_MATVEC), ("scalar_mul", ("uint16", "dense"), 0.5, N_PAIR_MATVEC),
        ("scalar_mul", ("uint32", "dense"), 1.5, N_PAIR_MATVEC), ("scalar_add", ("uint64", "dense"), 1, N_PAIR_MATVEC)]
     + [("eigvalsh_k4", ("int8", "dense"), None, N_PAIR_EIG)]
+    + [("closure_matmul", (d, s), (x, "thin4"), N_PAIR_CLOSURE)
+       for d, s in (("complex128", "iD"), ("float64", "D")) for x in ("float64", "complex128")]
 )
 
 
@@ -450,6 +452,13 @@ def _nbytes_mb(r) -> float:
 def pair_cell(op, left, right, n, seed=0):
     """(run_pycauset, run_reference, reference name, dtype label, structure label) for one cell."""
     (dl, sl) = left
+    if op == "closure_matmul":  # a lazy closure (iD, D = (C - C^T) / 2) times a thin n x 4 X
+        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+        m = pc.pauli_jordan(c) if sl == "iD" else 0.5 * (c.C - c.C.T)
+        a = pc.to_numpy(m)
+        b = _pair_values(right[0], n, seed + 1, "vector")[:, None] * np.ones(4)
+        y = pc.matrix(b)
+        return (lambda: m @ y, lambda: a @ b, "numpy", f"{dl}x{right[0]}", f"{sl} @ (n x 4)")
     a = _pair_values(dl, n, seed, sl)
     x = _pair_build(dl, sl, a)
     if op == "eigvalsh_k4":  # no NumPy top-k: the same call on float64 storage is the reference

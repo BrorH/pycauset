@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import warnings
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 from tests.conftest import to_np
 
@@ -84,3 +84,32 @@ def test_unsigned_scalar_operations_read_the_operand_as_stored(dtype, op, k):
     assert "convert.map" not in kernels, kernels
     want = f(a.astype(np.int64)) if op == "sub" else f(a)  # (NumPy wraps uint32 - 7)
     np.testing.assert_array_equal(to_np(r), want.astype(to_np(r).dtype))
+
+
+def _closures(n=300):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+        iD, D = pc.pauli_jordan(c), 0.5 * (c.C - c.C.T)
+    Cn = to_np(c.C).astype(float)
+    return iD, to_np(iD), D, 0.5 * (Cn - Cn.T)
+
+
+@pytest.mark.parametrize("which", ["iD", "D"])
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("cplx", [False, True])
+def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(which, side, cplx):
+    # VERIFY 275 / 331: iD @ X wrote the lazy operator out dense (n = 20,000, 4 columns: 9-25 s).
+    iD, iDn, D, Dn = _closures()
+    M, Mn = (iD, iDn) if which == "iD" else (D, Dn)
+    rng = np.random.default_rng(1)
+    X = rng.standard_normal((300, 5)) + (1j * rng.standard_normal((300, 5)) if cplx else 0)
+    PX = pc.matrix(X)
+    f = (lambda: M @ PX) if side == "left" else (lambda: PX.T @ M)
+    r, kernels = _kernels(f)
+    assert "cpu.matmul.closure_block" in kernels and "convert.map" not in kernels, kernels
+    want = Mn @ X if side == "left" else X.T @ Mn
+    np.testing.assert_allclose(to_np(r), want, rtol=0, atol=1e-13 * np.abs(want).max())
+    # Exact sums: each column is the closure's matrix-vector product, bit for bit.
+    if side == "left":
+        np.testing.assert_array_equal(to_np(r)[:, 2], to_np(M @ pc.vector(X[:, 2])))

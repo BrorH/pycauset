@@ -783,6 +783,7 @@ std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBas
             return dispatch_matmul(wa ? *wa : a, wb ? *wb : b);
         }
     }
+    if (auto out = closure_block_product(a, b)) return out;
     if (auto out = nonfinite_matmul(a, b)) return out;
     if (auto out = reordered_product(a, b)) return out;
     if (auto out = lazy_product(a, b)) return out;
