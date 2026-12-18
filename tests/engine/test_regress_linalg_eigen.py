@@ -2006,3 +2006,42 @@ def test_verify_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
             x = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype == "complex128" else 0)
             a = (x @ x.conj().T + n * np.eye(n)).astype(dtype)
             np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))
+
+
+def test_topk_refuses_a_basis_past_ram_up_front():
+    # The top-k solvers allocated their Krylov basis (n x m, twice) unchecked: n = 10^5 and
+    # k = 20,000 raised "MemoryError: std::bad_alloc", and a basis between the overcommit limit and
+    # RAM was OOM-killed mid-run. Now refused up front, naming k, the basis and the sizes.
+    native = pc._native
+    previous = native._get_ram_safety_margin()
+    rng = np.random.default_rng(5)
+    a = rng.standard_normal((300, 300))
+    for m, hermitian in ((pc.symmetric(a + a.T), True), (pc.matrix(a), False)):
+        native._set_ram_safety_margin(1 << 62)  # no RAM above the reserve
+        try:
+            with pytest.raises(MemoryError, match=r"top-k solver \(k=4: a Krylov basis of m=\d+ vectors of length n=300"
+                               ):
+                (pc.eigh if hermitian else pc.eig)(m, k=4)
+        finally:
+            native._set_ram_safety_margin(previous)
+        assert len((pc.eigvalsh if hermitian else pc.eigvals)(m, k=4)) == 4  # and runs with the RAM
+
+
+def test_topk_basis_beyond_ram_names_k():
+    c = pc.causet(n=100000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    with pytest.raises(MemoryError, match=r"k=20000.*free above the memory reserve.*smaller k"):
+        pc.eigvalsh(pc.pauli_jordan(c), k=20000)
+
+
+def test_topk_tol_below_the_rounding_floor_warns():
+    # eigvalsh(iD, k=10, tol=1e-15) at n = 3000 returned silently, its residuals held to the
+    # solver's floor 64 eps sqrt(n) (7.8e-13 of the largest value) instead of tol.
+    rng = np.random.default_rng(6)
+    a = rng.standard_normal((400, 400))
+    S = pc.symmetric(a + a.T)
+    with pytest.warns(pc.PyCausetWarning, match=r"tol=1e-15 is below the solver's rounding floor for n=400"):
+        pc.eigvalsh(S, k=3, tol=1e-15)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pc.eigvalsh(S, k=3, tol=1e-10)
+        pc.eigvalsh(S, k=3)

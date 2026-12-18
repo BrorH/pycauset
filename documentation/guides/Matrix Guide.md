@@ -243,8 +243,13 @@ PyCauset implements NumPy's indexing for every class. A key that is not a tuple 
 * **Index arrays and masks**: 1-D integer arrays and 1-D boolean masks per axis, as in NumPy; two
   1-D index arrays pick elements pairwise (`M[rows, cols]`). A 2-D boolean mask of the matrix's
   shape (`M[M > 5]`) gives the selected elements as a vector, in row-major order.
-* Index arrays of two or more dimensions (`M[np.ix_(r, c)]`) raise `IndexError`: write
-  `M[r][:, c]`. `None` / `np.newaxis` raise `IndexError` too: matrices stay 2-D.
+* `M[np.ix_(r, c)]` is the grid of rows `r` and columns `c`, as in NumPy (the same values as
+  `M[r][:, c]`, and it can be assigned). With the same positions for rows and columns it is a
+  principal submatrix, which keeps a symmetric, antisymmetric, Hermitian or skew-Hermitian class
+  (the restriction of `pc.pauli_jordan(c)` to a region, `iD[np.ix_(idx, idx)]`, is not written out
+  dense), and a triangular or diagonal class when the positions increase. Other index arrays of
+  two or more dimensions raise `IndexError`. `None` / `np.newaxis` raise `IndexError` too:
+  matrices stay 2-D.
 
 ```pycon
 >>> M = pc.matrix([ [1.0, 2.0, 3.0], [4.0, 5.0, 6.0] ])

@@ -11,13 +11,6 @@ class VectorBase; // Forward declaration
 template <typename T>
 class TriangularMatrix;
 
-// LU pivots (U's diagonal) and permutation parity of a plain square matrix: det and slogdet
-// both come from these (math/Determinant.cpp). Exactly singular: an exact 0 pivot.
-struct LuPivots {
-    std::vector<std::complex<double>> pivots;
-    bool odd_permutation = false;
-};
-
 // The CPU kernels, which do all the work: the entry functions (math/) call them directly. Each
 // kernel's contract (operand classes and views it reads, result it writes) is at its definition.
 namespace cpu {
@@ -51,11 +44,20 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     double a,
     const std::string& output_path);
 
-LuPivots lu_pivots(const MatrixBase& m);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
-void lu(const MatrixBase& in, MatrixBase& P, MatrixBase& L, MatrixBase& U);
+// LU with partial pivoting (?getrf's), as SciPy's lu_factor: F (n x m, new dense) holds the
+// m x n factor column by column in its row-major buffer; piv (int32, min(m, n)) the 0-based
+// row interchanges.
+void lu_factor(const MatrixBase& in, MatrixBase& F, VectorBase& piv);
+// SciPy's lu (P, L, U) from lu_factor's F and piv.
+void lu_unpack(const MatrixBase& F, const VectorBase& piv, MatrixBase& P, MatrixBase& L, MatrixBase& U);
+// X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H. F and B plain
+// dense of one LAPACK dtype; `singular_raises`: an exact zero pivot raises LinAlgError.
+void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, MatrixBase& X, int trans,
+              bool singular_raises);
+// X = A^-1 B for A = L L^H (`lower`: C's lower triangle is L) or U^H U (C's upper triangle is U).
+void cho_solve(const MatrixBase& C, bool lower, const MatrixBase& B, MatrixBase& X);
 void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
-void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
 void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
