@@ -235,6 +235,7 @@ nav:
       - docs/functions/pycauset.get_num_threads.md
       - docs/functions/pycauset.hermitian.md
       - docs/functions/pycauset.identity.md
+      - docs/functions/pycauset.info.md
       - docs/functions/pycauset.inv.md
       - docs/functions/pycauset.invert.md
       - docs/functions/pycauset.last_io_trace.md

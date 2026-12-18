@@ -1,5 +1,6 @@
 #include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
@@ -74,8 +75,17 @@ void PersistentObject::ensure_unique() {
 constexpr uint64_t kAlwaysInRamBytes = uint64_t{1} << 20;
 
 static bool place_in_ram(uint64_t bytes) {
-    return bytes <= pycauset::placement_threshold() &&
-           (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes));
+    const uint64_t threshold = pycauset::placement_threshold();
+    if (bytes <= threshold &&
+        (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)))
+        return true;
+    if (pycauset::debug_trace::events_on()) {
+        pycauset::debug_trace::event(
+            "storage", std::to_string(bytes) + " bytes in a file in the backing directory (" +
+                           (bytes > threshold ? "over the memory threshold, " + std::to_string(threshold) + " bytes"
+                                              : std::string("not in the free RAM less the reserve")) + ")");
+    }
+    return false;
 }
 
 void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
