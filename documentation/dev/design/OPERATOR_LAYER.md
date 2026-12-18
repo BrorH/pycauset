@@ -253,7 +253,9 @@ reader, the declarations and the map family before any existing operation moves.
    exact integer lines; the column sums of causal bits keep the bit kernels' product with ones);
    the axis-sum kernels and the dense vector sums deleted. Then the Frobenius / L2 norm
    (`frobenius_norm`, SquareSum: BLAS ddot blocks for double, SSE2 lanes for single, bytes exact);
-   CpuSolver's norm paths and the closure norm deleted. (No `prod` reduction exists.)
+   CpuSolver's norm paths and the closure norm deleted. Then `any` / `all` of the whole operand
+   (`contains`, Seen: done at the first decisive value; every part stops once one is done), replacing
+   the Python `sum(a != 0)`. (No `prod` reduction exists.)
 6. Delete what §4 lists (done for the normaliser and the per-operation structure rules of the zip entries:
    + - * /, comparisons and & | ^ take their class from a declared `BinaryAlgebra`,
    StructureResolver.hpp, and share one set of entry steps, ZipEntry.hpp); split what is left of LinearAlgebra.cpp by family (CODE_REVIEW Part B,

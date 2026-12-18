@@ -121,6 +121,13 @@ void bind_core(py::module_& m) {
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
     }, py::arg("x"));
 
+    m.def("_contains", [](const pycauset::MatrixBase& mat, bool zero) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::contains(mat, zero); });
+    }, py::arg("x"), py::arg("zero"), "Internal: whether a logical value is zero (zero=True) or non-zero (pc.any / pc.all).");
+    m.def("_contains", [](const pycauset::VectorBase& v, bool zero) {
+        return ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::contains(v, zero); });
+    }, py::arg("x"), py::arg("zero"));
+
     // --- Internal / test-only helpers ---
     // The engine's BLAS: the scipy-openblas64 library it is linked against.
     m.def("_blas_info", [] {

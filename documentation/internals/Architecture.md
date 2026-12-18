@@ -64,7 +64,7 @@ the map family (`src/math/MapFamily.hpp`: element-wise math, powers, every `A op
 conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, the
 six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
 views over them read as two values picked by a bit, a comparison's bool result written as
-words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`; the reduction
+words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`, `any` / `all`; the reduction
 an accumulator, a symmetric operand read over its upper half) run on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `read_diagonal`)
 reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled

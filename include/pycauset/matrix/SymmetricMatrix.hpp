@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/core/Targets.hpp"
 #include <limits>
 #include "pycauset/math/DtypeRules.hpp"
 
@@ -135,40 +136,27 @@ public:
         if (i == j) check_diagonal(value);
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
-        ensure_unique();
-        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
-        check(i, j, value);
-        if (i > j) {
-            std::swap(i, j);
-            value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
-        }
-        T* ptr = reinterpret_cast<T*>(static_cast<uint8_t*>(this->require_mapper()->get_data()) + get_row_offset(i) +
-                                      (j - i) * sizeof(T));
-        *ptr = value;
-    }
+    void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write, and the storage is made unique once (a block write). Value k is
     // values[k * step] (step 0: one value for all).
-    void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
-        for (size_t k = 0; k < n; ++k) {
-            const auto [i, j] = targets[k];
+    void set_many(const Targets& targets, const T* values, size_t step) {
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
             check(i, j, values[k * step]);
-        }
-        if (n == 0) return;
+        });
+        if (targets.size() == 0) return;
         ensure_unique();
         uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
-        for (size_t k = 0; k < n; ++k) {
-            auto [i, j] = targets[k];
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
             T value = values[k * step];
             if (i > j) {
                 std::swap(i, j);
-                value = mirror(value);
+                value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
             }
             *reinterpret_cast<T*>(base + get_row_offset(i) + (j - i) * sizeof(T)) = value;
-        }
+        });
     }
 
     T get(uint64_t i, uint64_t j) const {

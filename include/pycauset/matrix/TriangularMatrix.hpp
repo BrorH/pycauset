@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Targets.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -118,54 +119,32 @@ public:
         init_layout(sizeof(T) * 8, 64, std::move(layout));
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
-        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
-        // A zero outside the triangle is what is there already: accepted, as the bit triangle
-        // and DiagonalMatrix do (`T[:, :] = 0` raised).
-        const bool outside = is_transposed() ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j);
-        if (outside) {
-            if (value == T{}) return;
-            throw std::invalid_argument(is_transposed() ? (has_diagonal_ ? "Lower triangular (transposed)" : "Strictly lower triangular (transposed)")
-                                                        : (has_diagonal_ ? "Upper triangular" : "Strictly upper triangular"));
-        }
-        ensure_unique();
-        if (is_transposed()) std::swap(i, j);  // lower view of the upper storage
-
-        uint64_t row_offset_bytes = get_row_offset(i);
-        // If strict: col_index = j - (i + 1)
-        // If diagonal: col_index = j - i
-        uint64_t col_index = has_diagonal_ ? (j - i) : (j - (i + 1));
-        
-        char* base_ptr = static_cast<char*>(require_mapper()->get_data());
-        T* row_ptr = reinterpret_cast<T*>(base_ptr + row_offset_bytes);
-        
-        row_ptr[col_index] = value;
-    }
+    // A zero outside the triangle is what is there already: accepted, as the bit triangle and
+    // DiagonalMatrix do (`T[:, :] = 0` raised).
+    void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write (a nonzero outside the triangle throws set's error), and the storage is made
     // unique once (a block write). Value k is values[k * step] (step 0: one for all).
-    void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
+    void set_many(const Targets& targets, const T* values, size_t step) {
         const bool t = is_transposed();
         auto outside = [&](uint64_t i, uint64_t j) { return t ? (has_diagonal_ ? i < j : i <= j) : (has_diagonal_ ? i > j : i >= j); };
         size_t inside = 0;
-        for (size_t k = 0; k < n; ++k) {
-            const auto [i, j] = targets[k];
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
             if (!outside(i, j)) ++inside;
             else if (!(values[k * step] == T{}))
                 throw std::invalid_argument(t ? (has_diagonal_ ? "Lower triangular (transposed)" : "Strictly lower triangular (transposed)")
                                               : (has_diagonal_ ? "Upper triangular" : "Strictly upper triangular"));
-        }
+        });
         if (inside == 0) return;
         ensure_unique();
         char* base = static_cast<char*>(require_mapper()->get_data());
-        for (size_t k = 0; k < n; ++k) {
-            auto [i, j] = targets[k];
-            if (outside(i, j)) continue;
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
+            if (outside(i, j)) return;
             if (t) std::swap(i, j);
             reinterpret_cast<T*>(base + get_row_offset(i))[has_diagonal_ ? (j - i) : (j - (i + 1))] = values[k * step];
-        }
+        });
     }
 
     void set_element_double(uint64_t i, uint64_t j, double value) override {

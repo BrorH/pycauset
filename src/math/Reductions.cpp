@@ -892,6 +892,27 @@ Extremes reduce_extremes(const MatrixBase& m) {
     return {lo, hi};
 }
 
+// Whether a wanted value (a zero, or a non-zero: nan is one) occurs: only which values occur, done
+// at the first.
+template <typename C>
+struct Seen {
+    static constexpr bool kCounts = false, kNegates = true;
+    using R = rules::Rules<C>;
+    bool zero = false, hit = false;
+    bool wanted(C v) const { return (v == C(0)) == zero; }
+    void values(const C* x, uint64_t len, Mirror) {
+        for (uint64_t q = 0; q < len && !hit; ++q) hit = wanted(x[q]);
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror) {
+        if constexpr (R::scaled_reads)
+            for (uint64_t q = 0; q < len && !hit; ++q) hit = wanted(R::scaled(x[q], k));
+    }
+    void repeat(C v, uint64_t count, Mirror) { hit = hit || (count && wanted(v)); }
+    bool covers(C v) const { return hit || !wanted(v); }
+    void merge(const Seen& o) { hit = hit || o.hit; }
+    bool done() const { return hit; }
+};
+
 }  // namespace
 
 static ReductionValue sum_compute(const MatrixBase& m) {
@@ -1174,6 +1195,29 @@ Extremes extremes(const VectorBase& v) {
     if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);
     return extremes(*row);
+}
+
+// Entry: contains (a.any(), not a.all()).
+//   result:  whether a logical value is zero (`zero`) or non-zero; false when empty
+//   kernel:  the reduce family with Seen: bits by words, a pattern's zero and a diagonal constant
+//            once, parts stop once any part has seen one (a.any() on 20000^2 bits ran a full
+//            comparison and its popcount: 3.4 ms)
+bool contains(const MatrixBase& m, bool zero) {
+    if (m.rows() == 0 || m.cols() == 0) return false;
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    bool hit = false;
+    with_reduce_compute(m, value_kind(m), [&](auto c) {
+        using C = decltype(c);
+        hit = reduce::run<C>(a, Seen<C>{.zero = zero}).hit;
+    });
+    debug_trace::set_last("reduce.contains");
+    return hit;
+}
+
+bool contains(const VectorBase& v, bool zero) {
+    if (auto p = unit_reduction_proxy(v)) return contains(*p, zero);
+    return contains(*as_row_matrix(v), zero);
 }
 
 }  // namespace pycauset
