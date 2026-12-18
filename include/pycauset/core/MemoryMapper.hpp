@@ -161,7 +161,12 @@ public:
         has_cache_.store(true, std::memory_order_release);
     }
 
+    // Bytes of new backing files made so far in the process (temporaries included), for the
+    // tests that check an operation writes no O(n^2) file (tests/scale/test_no_quadratic_ram.py).
+    static uint64_t files_created_bytes();
+
 private:
+    static std::atomic<uint64_t>& files_created_counter();
     // Out of line (MemoryMapper.cpp): one counter per process. An inline function's static is
     // one per DLL on Windows, and versions bumped in the bindings would repeat the core's.
     static uint64_t next_version();

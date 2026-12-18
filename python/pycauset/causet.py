@@ -15,6 +15,7 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 """
 
 
+import math
 import numbers
 import operator
 import os
@@ -322,6 +323,22 @@ def _resolve_seed(seed) -> int:
     return random.Random(seed).randint(0, 2**63 - 1)
 
 
+def _stream_seed(seed: int, n: int, spacetime) -> int:
+    """The sampler's seed for sprinkling `n` points into `spacetime` with the user's `seed`: a
+    hash of all three and the sampler version, so sprinkles of different sizes (or into
+    different spaces) are independent; with one stream for every n, `sprinkle(1000, seed=1)`
+    was the first 1000 points of `sprinkle(4000, seed=1)`. SHA-256 of a fixed text (the space's
+    class and arguments, floats as Python's shortest repr): the same on every platform."""
+    import hashlib
+    import json
+
+    from .spacetime import _sampler_version
+
+    args = json.dumps(spacetime._file_args(), sort_keys=True)
+    text = f"pycauset sprinkle v{_sampler_version(spacetime)}|{int(seed)}|{int(n)}|{type(spacetime).__name__}|{args}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
+
+
 class CausalSet:
     def __init__(self, order=None, *, matrix=None, spacetime=None, validate: bool = True, labels=None):
         """
@@ -424,7 +441,10 @@ class CausalSet:
                 raise TypeError(f"density must be a real number, not {type(density).__name__} ({density!r})")
             if not 0 < float(density) < float("inf"):
                 raise ValueError(f"density must be a positive finite number, got {density!r}")
-            mean = float(density) * spacetime.volume()
+            volume = spacetime.volume()
+            # In log space where the volume underflows (past d ~ 400 a density sprinkle gave n = 0).
+            mean = float(density) * volume if volume > 0.0 else math.exp(math.log(float(density)) +
+                                                                           spacetime.log_volume())
             # A mean past what a process can address: the documented MemoryError, not NumPy's
             # "lam value too large".
             if mean * d * 8 > sys.maxsize:
@@ -442,7 +462,7 @@ class CausalSet:
             raise MemoryError(f"sprinkling {n:.0f} elements needs {n * d * 8:.3g} bytes "
                               f"for the points, more than a process can address")
         try:
-            points = _native._sprinkle_points(spacetime._native_spacetime(), n, seed)
+            points = _native._sprinkle_points(spacetime._native_spacetime(), n, _stream_seed(seed, n, spacetime))
         except MemoryError as e:
             raise MemoryError(f"sprinkling {n} elements needs {n * d * 8:.3g} bytes for "
                               f"the points, more than this machine could allocate ({e})") from None
@@ -481,7 +501,15 @@ class CausalSet:
         diamond unless one was given), a number that says nothing about the order. A set made by
         `restrict` keeps the density of the set it came from."""
         density = getattr(self, "_density", None)
-        return self._n / self._spacetime.volume() if density is None else density
+        if density is not None:
+            return density
+        volume = self._spacetime.volume()
+        if volume > 0.0 or self._n == 0:
+            return self._n / volume if volume > 0.0 else 0.0
+        # In log space: the volume underflows past d ~ 400 (n / 0 raised ZeroDivisionError);
+        # inf where the density itself is past the double range.
+        log_density = math.log(self._n) - self._spacetime.log_volume()
+        return math.exp(log_density) if log_density < 709.0 else math.inf
 
     @property
     def rho(self):
@@ -499,9 +527,11 @@ class CausalSet:
     def seed(self):
         """The integer seed of the sprinkle (the one given, the one a string seed stands for,
         or the one drawn when none was given): `c.spacetime.sprinkle(c.n, seed=c.seed)` makes
-        the same set again. For a random synthetic order (`pycauset.synthetic`), its
-        generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
-        a set built from a matrix alone and for the other synthetic orders."""
+        the same set again, on every platform. A file saved by a PyCauset whose sampler drew
+        other points from the seed loads without it (None, with a warning). For a random
+        synthetic order (`pycauset.synthetic`), its generator's seed
+        (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for a set built from
+        a matrix alone and for the other synthetic orders."""
         return self._seed if self._seed_kept else None
 
     @property

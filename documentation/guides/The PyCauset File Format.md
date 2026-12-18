@@ -119,7 +119,7 @@ it, and that replaces it whole.
 | File | What it is |
 |---|---|
 | `name.pycauset` | a saved snapshot, written only by [`pc.save`](../docs/functions/pycauset.save.md) |
-| a hidden `.name.pycauset.<random>.part` | a save in progress; if a save was killed, it can be deleted |
+| a hidden `.name.pycauset.<machine>-<process>.<random>.part` | a save in progress; one a killed save left is deleted by the next save into that directory on the same machine |
 
 A save writes a new file next to the target and renames it over the target when it is complete,
 so a reader sees the old file or the new one, not a mixture. The temporary files of large working

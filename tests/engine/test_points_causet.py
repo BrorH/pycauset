@@ -13,6 +13,7 @@ import pickle
 import warnings
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 from pycauset.spacetime import MinkowskiDiamond
 
 import numpy as np
@@ -60,7 +61,8 @@ def test_a_sprinkle_stores_its_points_and_its_order_is_theirs(d, n):
     c, r = _pair(d, n)
     assert c.n == n and len(c) == n and c.seed == 7 and c.spacetime == MinkowskiDiamond(d)
     assert c.coordinates().shape == (n, d)
-    x = np.asarray(native._sprinkle_points(MinkowskiDiamond(d)._native_spacetime(), n, 7).coordinates)
+    stream = _stream_seed(7, n, MinkowskiDiamond(d))
+    x = np.asarray(native._sprinkle_points(MinkowskiDiamond(d)._native_spacetime(), n, stream).coordinates)
     _same(c.coordinates(), x.reshape(n, d))
     if n:
         _same(c.coordinates([0, -1]), x[[0, -1]])
@@ -108,12 +110,13 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
         assert c.relation_fraction() == r.relation_fraction()
         assert c.is_chain(list(c.longest_chain())) and c.is_antichain(list(c.layers()[0][:5]))
         assert c.C._pending
-        # The links ask for rows on demand (each row from the points costs n pair tests every time):
-        # the planner builds the bits first, as planned (no notice), and the links are lists.
+        # The links: in 2D the chart's sweep, from the points; otherwise they ask for rows on demand
+        # (each row from the points costs n pair tests every time), so the planner builds the bits
+        # first, as planned (no notice). Either way the links are lists.
         a, b = native._edges_lists(c.L), native._edges_lists(r.L)
         _same(a[0], b[0])
         _same(a[1], b[1])
-        assert not c.C._pending
+        assert c.C._pending == (d == 2)
     assert native._take_build_notices() == []
 
 

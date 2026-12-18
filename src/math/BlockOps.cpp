@@ -134,6 +134,23 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
     return shared(std::move(dense));
 }
 
+bool mirrored_tiles(const MatrixBase& a, const MirrorFn& f) {
+    if (!grid_of(a) || a.rows() != a.cols()) return false;
+    const auto p = refine({parts_of(a, true), parts_of(a, false)}, a.rows());
+    for (size_t I = 0; I + 1 < p.size(); ++I)
+        for (size_t J = I; J + 1 < p.size(); ++J) {
+            if (p[I] == p[I + 1] || p[J] == p[J + 1]) continue;  // (an empty block)
+            const auto x = cut(a, p[I], p[I + 1], p[J], p[J + 1]);
+            if (I == J) {
+                if (!f(*x, *x, true)) return true;
+                continue;
+            }
+            const auto y = cut(a, p[J], p[J + 1], p[I], p[I + 1]);
+            if (!f(*x, *y, false)) return true;
+        }
+    return true;
+}
+
 std::unique_ptr<MatrixBase> tilewise(const std::vector<const MatrixBase*>& operands, const TileFn& fn) {
     if (!any_grid(operands)) return nullptr;
     const uint64_t R = broadcast_axis(operands, true), C = broadcast_axis(operands, false);

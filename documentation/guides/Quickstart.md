@@ -65,11 +65,11 @@ Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You a
 ```pycon
 >>> C = c.C
 >>> C.sum()                              # related pairs
-47144
+48396
 >>> len(c.longest_chain())               # the longest chain of events
 10
 >>> round(c.myrheim_meyer_dimension(), 2)   # the dimension, estimated from the order alone
-4.07
+4.04
 ```
 
 The order recovers the dimension it was sprinkled into, to within the noise of 1000 points.
@@ -84,9 +84,9 @@ The product of the causal matrix with itself counts paths of length two: entry `
 ```pycon
 >>> paths = C.dot(C)
 >>> paths[3, 990]
-160
+128
 >>> len(c.interval(3, 990))
-160
+128
 ```
 
 One product gives every interval at once. Powers of `C` count longer chains in the same way.
@@ -166,7 +166,7 @@ copy:
 ```pycon
 >>> iD = c.pauli_jordan()
 >>> pc.eigvalsh(iD, k=4)
-DenseVector([ 237.80994914, -237.80994914,  140.23922561, -140.23922561], dtype=float64)
+DenseVector([ 246.83964342, -246.83964342,  133.98759832, -133.98759832], dtype=float64)
 ```
 
 They come in pairs `±λ`, as they must for `i` times a real antisymmetric matrix.

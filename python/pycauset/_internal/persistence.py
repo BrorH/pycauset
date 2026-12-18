@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import math
 import os
-import tempfile
+import re
+import secrets
+import socket
+import stat
+import time
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +72,8 @@ def _save_target(path: str | os.PathLike[str]) -> Path:
     replaces the file, not the link). Not `Path.resolve()` on every save: on Windows it opens the
     file to ask for its final name (0.25-0.4 ms, a tenth of a small save). A relative path stays
     relative: the staging file and the rename resolve it as `open` would, against the current
-    directory. A path with `..` is resolved: mkstemp collapses `..` by text (`os.path.abspath`)
-    and the rename by following the directories, so `lnk/../x` would stage beside `lnk` and land
+    directory. A path with `..` is resolved: `os.path.abspath` collapses `..` by text and the
+    rename by following the directories, so `lnk/../x` would stage beside `lnk` and land
     beside its target, and `missing/../x` would stage and then fail to rename."""
     p = Path(path)
     if ".." in p.parts or p.is_symlink():  # one lstat
@@ -76,18 +81,94 @@ def _save_target(path: str | os.PathLike[str]) -> Path:
     return p
 
 
-def _create_staging(path: Path) -> tuple[int, Path]:
-    """The staging file of a save: a new, uniquely named, hidden sibling of `path` (`.<name>.XXXX.part`),
-    open for writing. A missing directory is created (`save` creates the directories it needs); it is
-    looked for only when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows). A parent
-    that is a file fails the create too (NotADirectoryError on POSIX); mkdir then raises what it
-    raised before the create was tried first (FileExistsError)."""
+# A staging file's name: `.<target name>.<host>-<pid>.<random>.part`. The host and pid say who
+# wrote it, so a save can delete the files a killed save on this machine left behind (`_sweep`).
+_HOST = format(zlib.crc32(socket.gethostname().encode("utf-8", "replace")), "08x")
+_STAGING = re.compile(r"^\..+\.([0-9a-f]{8})-(\d+)\.[0-9a-f]{16}\.part$")
+_STARTED = time.time()  # (about) when this process started: the import
+_swept: set[str] = set()
+
+
+def _writer_alive(pid: int) -> bool:
+    """Whether process `pid` on this machine still runs (POSIX). On Windows the writer's open
+    handle refuses the delete instead (`_sweep`)."""
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        return False
     try:
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    except (FileNotFoundError, NotADirectoryError):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    return fd, Path(name)
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # another user's process
+        return True
+    return True
+
+
+def _sweep(directory: Path) -> None:
+    """Delete the staging files a killed save left in `directory` (kill -9, an OOM kill, a batch
+    system's time limit, a power cut: the save never reached its cleanup), once per directory and
+    process: only names of PyCauset's own pattern, written on this machine by a process that no
+    longer runs, and older than this process. A save in progress elsewhere (another machine on a
+    shared file system, a live process) is never touched."""
+    key = os.path.abspath(directory)
+    if key in _swept:
+        return
+    _swept.add(key)
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for e in entries:
+        m = _STAGING.match(e.name)
+        if not m or m.group(1) != _HOST or _writer_alive(int(m.group(2))):
+            continue
+        try:
+            if e.stat(follow_symlinks=False).st_mtime >= _STARTED:
+                continue
+            os.unlink(e.path)
+        except OSError:  # gone meanwhile, or still open (Windows), or not ours to delete
+            pass
+
+
+def _create_staging(path: Path) -> tuple[int, Path]:
+    """The staging file of a save: a new, uniquely named, hidden sibling of `path`
+    (`.<name>.<host>-<pid>.<random>.part`), open for writing. It gets the permissions a new file
+    gets there (mode 0666 less the umask, the directory's default ACL), or the file it will replace
+    keeps its mode and group (a save over a shared 0644 file left it 0600: `mkstemp`'s mode). A
+    missing directory is created (`save` creates the directories it needs); it is looked for only
+    when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows). A parent that is a
+    file fails the create too (NotADirectoryError on POSIX); mkdir then raises what it raised
+    before the create was tried first (FileExistsError)."""
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0) \
+        | getattr(os, "O_CLOEXEC", 0)
+    prefix = f".{path.name}.{_HOST}-{os.getpid()}."
+    while True:
+        part = path.parent / f"{prefix}{secrets.token_hex(8)}.part"
+        try:
+            fd = os.open(part, flags, 0o666)
+        except FileExistsError:
+            continue
+        except (FileNotFoundError, NotADirectoryError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(part, flags, 0o666)
+        break
+    try:
+        _sweep(path.parent)
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None and os.name != "nt":
+            os.fchmod(fd, stat.S_IMODE(st.st_mode))
+            try:
+                os.fchown(fd, -1, st.st_gid)
+            except OSError:  # not a member of that group
+                pass
+    except BaseException:
+        _abandon(fd, part)
+        raise
+    return fd, part
 
 
 def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> int:
@@ -267,6 +348,10 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
                 # "points": the payload is the n x d points; "points+bits": the payload is the
                 # bits and the points are a section (desc in meta["points"]).
                 meta["representation"] = "points+bits" if payload_obj is not points_obj else "points"
+                if causet_obj._seed_kept:  # the sampler that drew these points from the seed
+                    from ..spacetime import _sampler_version
+
+                    meta["sampler"] = _sampler_version(causet_obj.spacetime)
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = _native._structure_of(payload_obj)
@@ -689,6 +774,20 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
                 raise ValueError(f"invalid file: the points of {path} do not match their checksum")
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
+        if seed is not None:
+            from ..spacetime import _sampler_version
+
+            sampler = metadata.get("sampler", 1)  # files before the sampler was recorded: version 1
+            if sampler != _sampler_version(spacetime):
+                # The points are kept; the seed is not, since this PyCauset's sprinkle(n, seed)
+                # gives other points from it (c.seed would promise to make the set again).
+                from .warnings import PyCausetStorageWarning, warn
+
+                warn(f"{path}: its points were sprinkled with seed {seed} by sampler version {sampler}; this "
+                     f"PyCauset samples with version {_sampler_version(spacetime)}, where that seed gives other "
+                     f"points. "
+                     f"The points are loaded as saved, without the seed (c.seed is None)", PyCausetStorageWarning)
+                seed = None
         c = CausalSet._from_points(spacetime, P, seed, matrix=bits)
         _load_labels(c, metadata, path)
         return c

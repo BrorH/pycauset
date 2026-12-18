@@ -19,7 +19,7 @@ could travel from one to the other:
 >>> c
 <CausalSet n=1000 points in MinkowskiDiamond(dimension=2) seed=42>
 >>> round(c.relation_fraction(), 2)
-0.49
+0.5
 ```
 
 About half of all pairs of events are ordered
@@ -82,8 +82,8 @@ them:
 
 ```pycon
 >>> c4.coordinates([0, 1]).round(3)
-array([[ 0.069,  0.062,  0.003,  0.002],
-       [ 0.089, -0.024,  0.022,  0.019]])
+array([[ 0.091,  0.008, -0.046, -0.061],
+       [ 0.126, -0.069,  0.06 ,  0.069]])
 ```
 
 Use them to plot the set in its spacetime ([[guides/Visualization|Visualization]]), or to compare a count from the order with the value the positions predict, as
@@ -102,7 +102,7 @@ The order of a set of n events is an n x n matrix of zeros and ones, its causal 
 events:
 
 ```pycon
->>> small = diamond.sprinkle(6, seed=5)
+>>> small = diamond.sprinkle(6, seed=247)
 >>> C = small.C
 >>> C
 TriangularMatrix([[0, 1, 1, 1, 1, 1],

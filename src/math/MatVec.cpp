@@ -717,14 +717,17 @@ namespace {
 std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left);
 
 // float32 with float64 (or complex64 with a 64-bit operand) in a matrix-vector product: the
-// double operand rounded first (single_operand). Null: nothing to round.
+// double operand rounded first (single_operand; a dense matrix is rounded as its rows are read).
+// Null: nothing to round.
 std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
     auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
     if (!((single(dm) && dbl(dv)) || (dbl(dm) && single(dv)))) return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
-    const auto wm = single_operand(m, r);
+    // (A dense matrix is read in single precision a block of rows at a time by the matrix-vector
+    // kernel, its values rounded there: not written out whole first.)
+    const auto wm = m.get_structure() == Structure::DENSE ? nullptr : single_operand(m, r);
     auto wrow = single_operand(*as_row_matrix(v), r);
     if (!wm && !wrow) return nullptr;
     const auto wv = wrow ? as_vector(std::move(wrow), v.is_transposed()) : nullptr;
@@ -987,9 +990,18 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                             (st == Structure::TRIANGULAR || st == Structure::DIAGONAL ||
                              (is_symmetric_family(st) &&
                               !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed())));
-        if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single) &&
-            cls::closure(m) == nullptr) {
+        // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
+        // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
+        // in the result's type, not written out whole in it on every call.
+        // (Not yet real storage with a complex result: its rows read as complex were slower than
+        // the complex copy's ?gemv; real x complex products are real ?gemv's, still to come.)
+        const bool dense_other = st == Structure::DENSE && m.get_data_type() != rd &&
+                                 (rd == DataType::FLOAT64 || rd == DataType::FLOAT32 ||
+                                  ((rd == DataType::COMPLEX_FLOAT64 || rd == DataType::COMPLEX_FLOAT32) &&
+                                   is_complex_dtype(m.get_data_type())));
+        if (((st != Structure::DENSE && st != Structure::IDENTITY &&
+              (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single)) || dense_other) &&
+            m.rows() > 0 && cls::closure(m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());
@@ -1111,6 +1123,91 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
         read_rows(*as_row_matrix(*out), 0, 1, col.data());
         for (uint64_t i = 0; i < n; ++i) y[i * w + c] = col[i];
     }
+}
+
+// A lazy closure M = L (C +- C^T) (real: D = (C - C^T) / 2, or complex with zero cells: the
+// Pauli-Jordan operator iD) times a thin X (at most 64 columns), M @ X, or X @ M = s (M X^T)^T with
+// M^T = s M: the columns of X (their real and imaginary parts, side by side) through
+// matrix_block_multiply's one pass over the bits for up to 16 columns, exact sums (each column as
+// the closure's matrix-vector product gives it), then L. The general product wrote M out dense,
+// n^2 x 16 bytes (iD @ X at n = 20,000, four columns: 25 s; four matrix-vector products 0.26 s).
+// Null: not this case (a float64 / complex128 result, finite X, an untransposed closure).
+std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const MatrixBase& b) {
+    using Z = std::complex<double>;
+    const bool left = cls::lazy_closure(a) != nullptr;
+    const MatrixBase& m = left ? a : b;
+    const MatrixBase& x = left ? b : a;
+    const BitClosureMatrix* cl = cls::lazy_closure(m);
+    if (!cl || cls::closure(x) || m.is_subview() || m.is_transposed() || m.rows() != m.cols() || m.rows() == 0)
+        return nullptr;
+    const uint64_t n = m.rows(), w = left ? x.cols() : x.rows();
+    if (w == 0 || w > 64) return nullptr;
+    const DataType rd = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
+    if (rd != DataType::FLOAT64 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
+    // The closure as L times a unit closure U whose products matrix_block_multiply takes in one pass.
+    Z L(1.0, 0.0);
+    std::optional<BitClosure<double>> own;
+    const MatrixBase* unit = &m;
+    if (!closure_product_rule(m)) {
+        if (m.get_data_type() != DataType::COMPLEX_FLOAT64) return nullptr;
+        const BitView::Cells cells = cl->cells();
+        if (cells.zero != Z(0.0, 0.0)) return nullptr;
+        L = view_value(cells.one, cl->get_scalar(), cl->is_conjugated());
+        if (!std::isfinite(L.real()) || !std::isfinite(L.imag())) return nullptr;
+        own.emplace(cl->bits(), cl->sign(), 1.0, 0.0);
+        unit = &*own;
+        if (!closure_product_rule(*unit)) return nullptr;
+    }
+    // X as n x w (X^T for X @ M), its values.
+    std::vector<Z> xv(n * w);
+    if (left) read_rows(x, 0, n, xv.data());
+    else read_rows(*x.transpose(), 0, n, xv.data());
+    bool imag = false;
+    for (const Z& z : xv) {
+        if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return nullptr;  // (0 * inf: the general rules)
+        imag |= z.imag() != 0.0;
+    }
+    const uint64_t W = imag ? 2 * w : w;  // [re | im] a row
+    constexpr uint64_t kChunk = 16;
+    std::vector<double> y(n * W);
+    {
+        std::vector<double> xc(n * kChunk), yc(n * kChunk);
+        for (uint64_t c0 = 0; c0 < W; c0 += kChunk) {
+            const uint64_t cw = std::min(kChunk, W - c0);
+            for (uint64_t i = 0; i < n; ++i)
+                for (uint64_t c = 0; c < cw; ++c) {
+                    const uint64_t col = c0 + c;
+                    const Z& z = xv[i * w + (col < w ? col : col - w)];
+                    xc[i * cw + c] = col < w ? z.real() : z.imag();
+                }
+            matrix_block_multiply(*unit, xc.data(), cw, yc.data(), BlockSums::Exact);
+            for (uint64_t i = 0; i < n; ++i)
+                for (uint64_t c = 0; c < cw; ++c) y[i * W + c0 + c] = yc[i * cw + c];
+        }
+    }
+    // M @ X = L (U X); X @ M = s (M X^T)^T.
+    const double s = left ? 1.0 : static_cast<double>(cl->sign());
+    const uint64_t rows = left ? n : w, cols = left ? w : n;
+    auto at = [&](uint64_t i, uint64_t j) { return left ? i * W + j : j * W + i; };  // (i, j) of the result in y
+    std::unique_ptr<MatrixBase> out;
+    if (rd == DataType::FLOAT64) {
+        auto o = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
+        for (uint64_t i = 0; i < rows; ++i)
+            for (uint64_t j = 0; j < cols; ++j) o->data()[i * cols + j] = s * y[at(i, j)];
+        out = std::move(o);
+    } else {
+        auto o = std::make_unique<DenseMatrix<Z>>(rows, cols, std::string());
+        const bool unit_l = L == Z(1.0, 0.0);
+        for (uint64_t i = 0; i < rows; ++i)
+            for (uint64_t j = 0; j < cols; ++j) {
+                const uint64_t k = at(i, j);
+                const Z v(y[k], imag ? y[k + w] : 0.0);
+                o->data()[i * cols + j] = s * (unit_l ? v : scalar::multiply(L, v));
+            }
+        out = std::move(o);
+    }
+    debug_trace::set_last("cpu.matmul.closure_block");
+    return out;
 }
 
 std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const MatrixBase& m) {

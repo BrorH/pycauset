@@ -4,6 +4,7 @@ relation) and equal on every representation (stored bits, stored points, edges).
 from __future__ import annotations
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 from pycauset.spacetime import MinkowskiDiamond
 
 import numpy as np
@@ -31,7 +32,8 @@ def _lists(dense):
 
 def _points(d, n, seed):
     space = native._MinkowskiDiamond(d)
-    pts = np.asarray(native._sprinkle_points(space, n, seed).coordinates).reshape(n, d)
+    stream = _stream_seed(seed, n, pc.spacetime.MinkowskiDiamond(d))  # st.sprinkle(n, seed=seed)'s points
+    pts = np.asarray(native._sprinkle_points(space, n, stream).coordinates).reshape(n, d)
     return native._EmbeddedPoints(space, pts)
 
 

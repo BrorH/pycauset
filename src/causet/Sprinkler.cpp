@@ -11,8 +11,9 @@ namespace pycauset {
 
 namespace {
 
-// Deterministic per-block seed (identical to the original scheme, so the RNG
-// stream for a given (spacetime, seed) is unchanged).
+// Deterministic per-block seed (splitmix64 of the stream's seed and the block). The stream's
+// seed is the sprinkle's own (python/pycauset/causet.py: from the user's seed, n and the space,
+// so sprinkles of different sizes are independent).
 uint64_t block_seed(uint64_t seed, uint64_t block_idx) {
     uint64_t z = seed + block_idx * 0x9e3779b97f4a7c15;
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;

@@ -10,7 +10,7 @@ Six elements sprinkled into the 2D diamond are few enough to check every answer 
 
 ```pycon
 >>> import pycauset as pc
->>> s = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=3)
+>>> s = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=5617)
 >>> s.C
 TriangularMatrix([[0, 0, 1, 0, 1, 1],
                   [0, 0, 0, 0, 1, 1],
@@ -49,9 +49,9 @@ the elements between each pair (`C @ C` is the same product):
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=7)
 >>> I = c.interval(0, 999)
 >>> len(I)
-952
+936
 >>> c.C.dot(c.C)[0, 999]
-952
+936
 ```
 
 An interval is a causal set of its own. [`pc.causet`](../../docs/functions/pycauset.causet.md)
@@ -62,7 +62,7 @@ indexing `C` with it keeps that. First the sub-matrix of the interval:
 ```pycon
 >>> M = c.C[I][:, I]
 >>> M.shape
-(952, 952)
+(936, 936)
 ```
 
 Then the set built from it. The interval of a sprinkle into the 2D diamond is again a 2D
@@ -71,9 +71,9 @@ diamond, so the estimated dimension should be near 2:
 ```pycon
 >>> sub = pc.causet(M)
 >>> sub
-<CausalSet n=952>
+<CausalSet n=936>
 >>> round(sub.myrheim_meyer_dimension(), 2)
-1.99
+2.0
 ```
 
 ## Chains

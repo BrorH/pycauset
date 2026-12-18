@@ -12,21 +12,18 @@ matrix. `reshape`, `ravel` of a matrix and `flip` copy (NumPy returns a view whe
 `concatenate`, `hstack`, `vstack` and `block` of matrices return a `BlockMatrix`, a grid of the
 operands with no copy (`.copy()` assembles it); `float(M)`, `int(M)` and `complex(M)` of a
 one-element matrix or vector work, as in NumPy 1.x (NumPy 2.5 raises `TypeError`). NumPy's element-wise math functions (`np.sin(M)`, `np.abs(M)`,
-`abs(M)`) and powers with a scalar (`M ** 2`, `2 ** M`) work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
+`abs(M)`), the tests (`np.isnan(M)`, `np.signbit(M)`), powers, `//`, `%` and shifts work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
 accept PyCauset objects. Each of the following raises an error rather than doing something else, and
 the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M ** N`, `np.power(M, N)` (two matrices) | `TypeError` | `M ** k` and `k ** M` with a scalar work (see Element-wise Math) |
-| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
-| `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
 | `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
 | `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
 | `np.triu(v)` of a 1-D vector (a square built from it) | `ValueError` | `pc.triu(v.T)` for its 1 x n row |
-| `np.where`, `np.kron`, `np.fmod`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.where`, `np.kron`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc

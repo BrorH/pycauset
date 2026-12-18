@@ -580,14 +580,28 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
     them (the view's values are the `export` operation's question; a sign of zero NumPy's
     reference of the view computes otherwise moves a value across a branch cut)."""
     own = _to_np(OPERAND[0])
+    own2 = _to_np(OPERAND[1]) if op.arity == 2 else None
+    if own2 is not None and {own.dtype.kind, own2.dtype.kind} == {"i", "u"} and np.uint64 in (own.dtype, own2.dtype):
+        # Signed with uint64: NumPy's float64 (or no loop) is no integer answer; PyCauset takes
+        # the values (int64 where both fit it, as for `+`; DType System.md §5.1): the exact ones.
+        with np.errstate(all="ignore"):
+            exact = np.asarray(op.ref(own.astype(np.int64), own2.astype(np.int64)))
+        if cell.result_dtype != "int64":
+            cell.error = f"dtype {cell.result_dtype}, the values' int64"
+            return False
+        return bool(np.array_equal(np.asarray(got).reshape(exact.shape), exact))
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        ref = np.asarray(op.ref(own, None))
+        ref = np.asarray(op.ref(own, own2))
         # NumPy's single-precision loops are not all within an ulp (its complex64 power is off by
         # several): a result within 4 ulp of the double-precision value rounded once also passes.
         wide = None
         if ref.dtype.kind in "fc" and ref.dtype.itemsize < (16 if ref.dtype.kind == "c" else 8):
-            wide = np.asarray(op.ref(own.astype(np.complex128 if own.dtype.kind == "c" else np.float64), None))
+            def widen(v):
+                if v is None or v.dtype.kind not in "fc":
+                    return v
+                return v.astype(np.complex128 if v.dtype.kind == "c" else np.float64)
+            wide = np.asarray(op.ref(widen(own), widen(own2)))
     got = np.asarray(got)
     if got.shape != ref.shape and got.size == ref.size:  # a transposed vector is 1 x n
         got = got.reshape(ref.shape)
@@ -595,17 +609,36 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         cell.error = f"shape {got.shape}, NumPy {ref.shape}"
         return False
     want = _pc_name(str(ref.dtype))
-    if xdt == "complex_float16":  # NumPy computes complex32 as complex64; PyCauset keeps complex32
-        want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
     have = cell.result_dtype
+    if op.arity == 2 and ref.dtype.kind in "fc":
+        # Two float operands: PyCauset's promotion (float32 with float64 stays float32, complex32
+        # is kept; DType System.md), and NumPy's value rounded once to it.
+        want = pc._debug_resolve_promotion("mul" if op.name in ("power", "pow_matrix") else "add",
+                                           xdt, OPERAND_DT[1])["result_dtype"]
+        if ref.dtype.itemsize > np.dtype(np_dtype(want)).itemsize:
+            with np.errstate(all="ignore"):
+                ref = ref.astype(np_dtype(want))
+    elif xdt == "complex_float16":
+        # NumPy computes complex32 as complex64; PyCauset keeps complex32
+        want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
     if ref.dtype.kind in "iu" and have in DTYPES and kind(have) in "iu" and have != want:
         # Value bounds (DType System.md §2, §5.1): the exact values, in a wider dtype only where
         # NumPy's would wrap; a Python int with a bool operand takes part as int8 (rule 6), so
         # there the dtype is the one the values need, not NumPy's int64.
         with np.errstate(all="ignore"):
-            exact = np.asarray(op.ref(own.astype(object), None), dtype=object)
+            if op.arity == 2:  # (the atlas's integers are small: int64 holds the exact values)
+                wide_int = [v.astype(np.uint64 if v.dtype == np.uint64 else np.int64) for v in (own, own2)]
+                exact = np.asarray(op.ref(*wide_int), dtype=object)
+                # the bounds are the operands' ranges: every pair of their values counts
+                needed = np.asarray(op.ref(wide_int[0].reshape(-1, 1), wide_int[1].reshape(1, -1)))
+            elif op.group == "binary":  # a Python int operand: division by zero is 0 here
+                exact = np.asarray(op.ref(own.astype(np.int64), None), dtype=object)
+                needed = exact
+            else:
+                exact = np.asarray(op.ref(own.astype(object), None), dtype=object)
+                needed = exact
         info = np.iinfo(np_dtype(want))
-        fits = all(info.min <= int(v) <= info.max for v in exact.ravel())
+        fits = all(info.min <= int(v) <= info.max for v in np.ravel(needed))
         if fits and not (xdt == "bool" and np.dtype(np_dtype(have)).itemsize < info.bits // 8):
             cell.error = f"dtype {have}, NumPy {want} (the values fit it)"
             return False
@@ -615,12 +648,15 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         return False
     if ref.dtype.kind in "biu":
         return bool(np.array_equal(got, ref))
-    half = have in ("float16", "complex_float16") and xdt == "complex_float16"
+    half = have in ("float16", "complex_float16") and "complex_float16" in (xdt, OPERAND_DT[1] if op.arity == 2 else "")
     if _ulp_close(got, ref, half):
         return True
     if wide is not None and wide.dtype.kind == ref.dtype.kind:
         with np.errstate(all="ignore"):
-            return _ulp_close(got, wide.astype(ref.dtype), half)
+            wide = wide.astype(ref.dtype)
+        # element by element: each within reach of NumPy's value or of the rounded wide one
+        g, r, w = got.reshape(-1, 1), ref.reshape(-1, 1), wide.reshape(-1, 1)
+        return all(_ulp_close(g[i], r[i], half) or _ulp_close(g[i], w[i], half) for i in range(len(g)))
     return False
 
 
@@ -640,8 +676,7 @@ def _math_ops() -> list[Op]:
     from pycauset._internal.api import ufuncs
 
     ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x), lambda a, b, f=getattr(np, name): f(a),
-              vector=True, compare="ulp", cls=_math_class(keeps) if name not in ("isnan", "isinf", "isfinite", "square")
-              else None)
+              vector=True, compare="ulp", cls=_math_class(keeps) if name != "square" else None)
            for name, (_, keeps) in ufuncs.FUNCTIONS.items()]
     # x ** k by NumPy's operator (x * x for 2, sqrt for 0.5), the ufunc np.power, and k ** x.
     ops += [
@@ -659,6 +694,25 @@ def _math_ops() -> list[Op]:
            cls=_math_class(False)),
         Op("rpow_float", "math", lambda x, y: 0.5 ** x, lambda a, b: 0.5 ** a, vector=True, compare="ulp",
            cls=_math_class(False)),
+    ]
+    # Functions of two operands (BinaryFunctions.hpp): both matrices, and a scalar on either side.
+    # A shift keeps zeros (0 << k is 0): a triangle or diagonal keeps its class; the divisions only
+    # for integers, so their class is left open here.
+    two = [("floor_divide", np.floor_divide, None), ("remainder", np.remainder, None), ("fmod", np.fmod, None),
+           ("left_shift", np.left_shift, _math_class(True)), ("right_shift", np.right_shift, _math_class(True)),
+           ("power", np.power, None)]
+    ops += [Op(name, "binary", lambda x, y, f=getattr(pc, name): f(x, y), lambda a, b, f=f: f(a, b), 2, vector=True,
+               compare="ulp", cls=cls) for name, f, cls in two]
+    ops += [
+        Op("floordiv_scalar", "binary", lambda x, y: x // 3, lambda a, b: a // 3, vector=True, compare="ulp"),
+        Op("rfloordiv_scalar", "binary", lambda x, y: 7 // x, lambda a, b: 7 // a, vector=True, compare="ulp"),
+        Op("mod_scalar", "binary", lambda x, y: x % 3, lambda a, b: a % 3, vector=True, compare="ulp"),
+        Op("rmod_scalar", "binary", lambda x, y: 7.5 % x, lambda a, b: 7.5 % a, vector=True, compare="ulp"),
+        Op("lshift_scalar", "binary", lambda x, y: x << 2, lambda a, b: a << 2, vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("rshift_scalar", "binary", lambda x, y: x >> 1, lambda a, b: a >> 1, vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("pow_matrix", "binary", lambda x, y: x ** y, lambda a, b: a ** b, 2, vector=True, compare="ulp"),
     ]
     return ops
 
@@ -840,7 +894,8 @@ VEC: dict = {}
 VEC_REF: dict = {}
 DT: list = [""]
 VIEW: list = [""]  # the cell's view (read by _math_class)
-OPERAND: list = [None]  # the cell's first operand (read by _ulp_check)
+OPERAND: list = [None, None]  # the cell's operands (read by _ulp_check)
+OPERAND_DT: list = ["", ""]
 RHS: list = [None]
 RHS_REF: list = [None]
 
@@ -1050,7 +1105,8 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     # side operands for matvec / solve, in the operand's dtype
     DT[0] = xdt
     VIEW[0] = cell.view
-    OPERAND[0] = x
+    OPERAND[0], OPERAND[1] = x, y
+    OPERAND_DT[0], OPERAND_DT[1] = xdt, ydt
     vref = _values(xdt if xdt in DTYPES else "float64", (a.shape[-1],), seed + 7)
     try:
         VEC[x.dtype] = pc.vector(vref, dtype=xdt) if xdt in DTYPES else None
@@ -1152,6 +1208,8 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
+    if op.name in ("power", "pow_matrix") and cell.error.startswith("OverflowError"):
+        return True  # an integer power past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
 
@@ -1302,13 +1360,13 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
     # every dtype pair, dense/plain, for the binary element-wise ops and matmul
-    for name in ("add", "sub", "mul", "div", "matmul"):
+    for name in ("add", "sub", "mul", "div", "matmul", "floor_divide", "remainder", "left_shift", "power"):
         for d1, d2 in itertools.product(DTYPES, DTYPES):
             if d1 != d2:
                 cells.append(Cell(name, d1, "dense", "plain", dtype2=d2))
     # every structure pair, float64/plain
     mats = [s for s in STRUCTURES if s not in ("vector", "unit_vector", "causal", "c_plus_ct")]
-    for name in ("add", "sub", "mul", "matmul"):
+    for name in ("add", "sub", "mul", "matmul", "floor_divide", "left_shift"):
         for s1, s2 in itertools.product(mats, mats):
             if s1 != s2:
                 cells.append(Cell(name, "float64", s1, "plain", structure2=s2))

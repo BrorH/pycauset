@@ -24,6 +24,10 @@ namespace cpu {
 
 // Core Operations
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
+// An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
+// a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
+// reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
+bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
 // ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
@@ -50,6 +54,16 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     const TriangularMatrix<bool>& C,
     double a,
     const std::string& output_path);
+
+// The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
+enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq };
+// Refuses (pycauset::storage_error: MemoryError) when routine `w` on an m x n operand (with
+// nrhs right-hand sides for Solve / Lstsq) in LAPACK dtype `dt` needs more RAM than is free above
+// the memory reserve, instead of swapping the machine for hours or failing half-way. The entry
+// functions (math/) call it before they write anything for the call (a conversion of the operand,
+// an output, a right-hand side), so a refusal past RAM costs nothing; the kernels do not check
+// again. The eigen routines' message points to the top-k solvers, which work out of core.
+void require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
 
 LuPivots lu_pivots(const MatrixBase& m);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);

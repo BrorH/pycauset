@@ -15,6 +15,26 @@ namespace core {
  * 1. Prefetching data into RAM before it is needed (hiding latency).
  * 2. Advising the OS to discard data we are done with (preventing thrashing).
  */
+// Hints on a range of any memory a kernel reads (RAM or a mapped file; where the OS has no such
+// hint, or the memory is RAM, they do nothing).
+// While a ReadAroundOff is alive, a page fault in [p, p + bytes) reads that page only: a kernel
+// that reads a file-backed matrix down its columns (a strip of each row) would otherwise read
+// some 128 KB around every 4 KB it needs, most of it evicted unused when the file is larger than
+// the memory (Linux MADV_RANDOM; nothing elsewhere).
+class ReadAroundOff {
+public:
+    ReadAroundOff(const void* p, size_t bytes);
+    ~ReadAroundOff();
+    ReadAroundOff(const ReadAroundOff&) = delete;
+    ReadAroundOff& operator=(const ReadAroundOff&) = delete;
+
+private:
+    void* addr_ = nullptr;
+    size_t len_ = 0;
+};
+// Asks the OS to start reading [p, p + bytes) now (MADV_WILLNEED; PrefetchVirtualMemory).
+void read_soon(const void* p, size_t bytes);
+
 class IOAccelerator {
 public:
     explicit IOAccelerator(MemoryMapper* mapper);

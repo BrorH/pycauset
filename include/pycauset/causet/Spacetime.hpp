@@ -12,6 +12,14 @@
 
 namespace pycauset {
 
+// PyCauset's uniform numbers (the sampler, version in python/pycauset/spacetime.py
+// _SAMPLER_VERSION): the top 53 bits of one mt19937_64 draw times 2^-53, in [0, 1). The
+// engine and the standard fix every bit of it, so a seed gives the same points with every
+// standard library (std::uniform_real_distribution's mapping is the library's own).
+inline double uniform01(std::mt19937_64& rng) { return static_cast<double>(rng() >> 11) * 0x1.0p-53; }
+// a + (b - a) u: [a, b] (b only by rounding, which every region's strict inside test rejects).
+inline double uniform(std::mt19937_64& rng, double a, double b) { return a + (b - a) * uniform01(rng); }
+
 class CausalSpacetime {
 public:
     virtual ~CausalSpacetime() = default;
@@ -52,9 +60,13 @@ public:
 
 // The causal diamond I+(p) ∩ I-(q) in d-dimensional Minkowski space, p = (0, 0), q = (1, 0),
 // in coordinates (t, x_1, ..., x_{d-1}), c = 1: the points with |x| < min(t, 1 - t).
-// Sampling: uniform in the bounding box t in [0, 1], x_i in [-1/2, 1/2], rejecting points
-// outside the diamond (exactly uniform; acceptance 2 V_{d-1} / (d 2^d): 1/2 in d = 2, ~0.13
-// in d = 4). Causality: u < v iff (t_v - t_u)^2 > |x_v - x_u|^2 and t_v > t_u.
+// Sampling, exactly uniform either way: for d <= kRejectionMaxDim uniform in the bounding box
+// t in [0, 1], x_i in [-1/2, 1/2], rejecting points outside the diamond (acceptance
+// 2 V_{d-1} / (d 2^d): 1/2 in d = 2, ~0.13 in d = 4, 0.027 in d = 6; comparisons and products
+// only, so the same bits on every platform); above, directly (Spacetime.cpp: the half-height
+// h = min(t, 1 - t) from its density h^(d-1), then a point of the ball of radius h; O(d) a point
+// in any dimension, where the box's acceptance was 4e-9 at d = 20, but through pow, log and
+// cos, so the points can differ in the last bit between C libraries). Causality: u < v iff (t_v - t_u)^2 > |x_v - x_u|^2 and t_v > t_u.
 class MinkowskiDiamond : public CausalSpacetime {
 public:
     explicit MinkowskiDiamond(int dimension) : dim_(dimension) {
@@ -62,28 +74,26 @@ public:
     }
     int dimension() const override { return dim_; }
 
+    static constexpr int kRejectionMaxDim = 6;
+
     // Volume of the diamond: 2 * V_{d-1} * (1/2)^d / d, V_k = pi^(k/2) / Gamma(k/2 + 1) the unit
-    // k-ball (1/2 in d = 2).
+    // k-ball (1/2 in d = 2); exp(log_volume()) where that formula leaves the double range
+    // (Gamma overflows from d ~ 345; the true volume underflows from d ~ 400: then 0).
     double volume() const override {
         const double k = dim_ - 1;
         const double ball = std::pow(std::numbers::pi, k / 2.0) / std::tgamma(k / 2.0 + 1.0);
-        return 2.0 * ball * std::pow(0.5, dim_) / dim_;
+        const double v = 2.0 * ball * std::pow(0.5, dim_) / dim_;
+        return std::isnormal(v) ? v : std::exp(log_volume());
+    }
+    // log of the volume, finite in every dimension: log 2 + (k/2) log pi - lgamma(k/2 + 1)
+    // - d log 2 - log d.
+    double log_volume() const {
+        const double k = dim_ - 1;
+        return std::log(2.0) + k / 2.0 * std::log(std::numbers::pi) - std::lgamma(k / 2.0 + 1.0) -
+               dim_ * std::log(2.0) - std::log(static_cast<double>(dim_));
     }
 
-    std::vector<double> generate_point(std::mt19937_64& rng) const override {
-        std::uniform_real_distribution<double> t_dist(0.0, 1.0), x_dist(-0.5, 0.5);
-        std::vector<double> p(dim_);
-        for (;;) {
-            p[0] = t_dist(rng);
-            double r2 = 0.0;
-            for (int i = 1; i < dim_; ++i) {
-                p[i] = x_dist(rng);
-                r2 += p[i] * p[i];
-            }
-            const double h = std::min(p[0], 1.0 - p[0]);
-            if (r2 < h * h) return p;
-        }
-    }
+    std::vector<double> generate_point(std::mt19937_64& rng) const override;
 
     bool causality(const std::vector<double>& u, const std::vector<double>& v) const override {
         const double dt = v[0] - u[0];
@@ -126,7 +136,12 @@ public:
     double omega(double eta) const { return c_ * std::pow(std::fabs(eta), q_); }
 
 private:
-    double q_, c_, eta0_, eta1_, volume_, wmax_;  // wmax_: the largest Omega^d in the region
+    double q_, c_, eta0_, eta1_, volume_;
+    // Sampling eta: kSlabs slabs (edges_, geometric in |eta|, so equally fine near eta = 0 where
+    // Omega^d changes fastest), each with a bound of the eta density Omega^d r^(d-1) on it
+    // (bound_) and the cumulative masses of those bounds (mass_, kSlabs + 1 entries).
+    static constexpr int kSlabs = 1024;
+    std::vector<double> edges_, bound_, mass_;
 };
 
 // The dominance order on the unit cube [0, 1)^k (k >= 1): u precedes v when every coordinate of
@@ -142,9 +157,8 @@ public:
     int dimension() const override { return k_; }
     double volume() const override { return 1.0; }
     std::vector<double> generate_point(std::mt19937_64& rng) const override {
-        std::uniform_real_distribution<double> u(0.0, 1.0);
         std::vector<double> p(k_);
-        for (int c = 0; c < k_; ++c) p[c] = u(rng);
+        for (int c = 0; c < k_; ++c) p[c] = uniform01(rng);
         return p;
     }
     bool causality(const std::vector<double>& u, const std::vector<double>& v) const override {

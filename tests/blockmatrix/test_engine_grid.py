@@ -121,3 +121,28 @@ def test_a_grid_dtype_reads_its_leaves_in_it():
     np.testing.assert_array_equal(np.asarray(G * 2), np.array([[200, -200, 0.2, 0.4]], dtype=np.float32))
     with pytest.raises(ValueError, match="promote"):
         BlockMatrix([[f32]], dtype="int8")
+
+
+def test_a_grids_symmetry_is_read_from_its_tiles_for_the_top_k_solvers():
+    """blocks-ooc.md item 2: the exact (anti)symmetry question behind every top-k eigen call is
+    answered tile pair by tile pair. An antisymmetric grid was "not antisymmetric" (only dense
+    matrices were read), so it took general Arnoldi: eigenvalues with rounding in their real parts."""
+    rng = np.random.default_rng(5)
+    a, b, c = (rng.standard_normal((n, n)) for n in (40, 40, 40))
+    k1, k2 = a - a.T, c - c.T
+    G = pc.BlockMatrix([[pc.matrix(k1), pc.matrix(b)], [pc.matrix(-b.T), pc.matrix(k2)]])
+    w = np.asarray(pc.eigvals_arnoldi(G, 4))
+    assert np.all(w.real == 0.0)  # the antisymmetric solver: purely imaginary pairs
+    full = np.block([[k1, b], [-b.T, k2]])
+    ref = np.sort(np.abs(np.linalg.eigvals(full).imag))[::-1][:4]
+    np.testing.assert_allclose(np.sort(np.abs(w.imag))[::-1], ref, rtol=1e-8)
+    S = pc.BlockMatrix([[pc.matrix(a + a.T), pc.matrix(b)], [pc.matrix(b.T), pc.matrix(c + c.T)]])
+    sym = np.block([[a + a.T, b], [b.T, c + c.T]])
+    ref = np.sort(np.abs(np.linalg.eigvalsh(sym)))[::-1][:3]
+    np.testing.assert_allclose(np.sort(np.abs(np.asarray(pc.eigvalsh(S, k=3))))[::-1], ref, rtol=1e-8)
+    # A pair that differs only in the last bit is not symmetric (exact, no tolerance).
+    b2 = b.T.copy()
+    b2[3, 7] = np.nextafter(b2[3, 7], 1.0)
+    S2 = pc.BlockMatrix([[pc.matrix(a + a.T), pc.matrix(b)], [pc.matrix(b2), pc.matrix(c + c.T)]])
+    with pytest.raises(ValueError, match="symmetric"):
+        pc.eigvalsh(S2, k=3)

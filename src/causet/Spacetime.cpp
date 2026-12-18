@@ -248,6 +248,52 @@ double adaptive_gauss_legendre(const F& f, double a, double b) {
 
 }  // namespace
 
+std::vector<double> MinkowskiDiamond::generate_point(std::mt19937_64& rng) const {
+    std::vector<double> p(dim_);
+    if (dim_ <= kRejectionMaxDim) {  // the bounding box, rejecting points outside
+        for (;;) {
+            p[0] = uniform01(rng);
+            double r2 = 0.0;
+            for (int i = 1; i < dim_; ++i) {
+                p[i] = uniform01(rng) - 0.5;  // exact: [-1/2, 1/2)
+                r2 += p[i] * p[i];
+            }
+            const double h = std::min(p[0], 1.0 - p[0]);
+            if (r2 < h * h) return p;
+        }
+    }
+    // Directly: the slice at time t is a (d-1)-ball of radius h = min(t, 1 - t), so h has density
+    // proportional to h^(d-1) on (0, 1/2]: h = u^(1/d) / 2, on either side of t = 1/2. Then
+    // the radius h v^(1/(d-1)) and a direction from d - 1 normal numbers (Box-Muller). A point
+    // that rounding put on the boundary is drawn again (the inside test is strict).
+    const int k = dim_ - 1;
+    for (;;) {
+        const double h = 0.5 * std::pow(uniform01(rng), 1.0 / dim_);
+        p[0] = uniform01(rng) < 0.5 ? h : 1.0 - h;
+        const double r = h * std::pow(uniform01(rng), 1.0 / k);
+        double g2 = 0.0;
+        for (int i = 0; i < k; i += 2) {
+            const double rho = std::sqrt(-2.0 * std::log(1.0 - uniform01(rng)));  // 1 - u in (0, 1]
+            const double phi = 2.0 * std::numbers::pi * uniform01(rng);
+            p[1 + i] = rho * std::cos(phi);
+            g2 += p[1 + i] * p[1 + i];
+            if (i + 1 < k) {
+                p[2 + i] = rho * std::sin(phi);
+                g2 += p[2 + i] * p[2 + i];
+            }
+        }
+        if (!(g2 > 0.0)) continue;
+        const double scale = r / std::sqrt(g2);
+        double r2 = 0.0;
+        for (int i = 1; i < dim_; ++i) {
+            p[i] *= scale;
+            r2 += p[i] * p[i];
+        }
+        const double hh = std::min(p[0], 1.0 - p[0]);
+        if (r2 < hh * hh) return p;
+    }
+}
+
 ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta0, double eta1)
     : MinkowskiDiamond(dimension), q_(q), c_(c), eta0_(eta0), eta1_(eta1) {
     if (!(eta1 > eta0) || !std::isfinite(eta0) || !std::isfinite(eta1))
@@ -256,8 +302,8 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
     if (!(c > 0.0) || !std::isfinite(q)) throw std::invalid_argument("ConformalDiamond: needs c > 0 and a finite q");
     const int d = dimension;
     // Omega^d is monotonic in eta on a side of 0: its largest value is at an end.
-    wmax_ = std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d));
-    if (!std::isfinite(wmax_)) throw std::invalid_argument("ConformalDiamond: the volume element overflows");
+    if (!std::isfinite(std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d))))
+        throw std::invalid_argument("ConformalDiamond: the volume element overflows");
     // V = V_{d-1} * integral of Omega(eta)^d r(eta)^(d-1), r = min(eta - eta0, eta1 - eta): two
     // halves (the integrand is smooth on each), each by adaptive 20-point Gauss-Legendre: a panel
     // is accepted when its own estimate and its two halves' agree to a relative 1e-13 of the
@@ -275,25 +321,54 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
     const double kd = d - 1;
     const double ball = std::pow(std::numbers::pi, kd / 2.0) / std::tgamma(kd / 2.0 + 1.0);
     volume_ = ball * total;
+
+    // The sampler's slabs: edges geometric in |eta| from |eta0| to |eta1| (one side of 0), the
+    // ends exact. On a slab Omega^d is monotonic (its bound is at an end) and r is largest at an
+    // end or, on the slab holding mid, at mid: bound_ >= Omega^d r^(d-1) everywhere on it.
+    edges_.resize(kSlabs + 1);
+    bound_.resize(kSlabs);
+    mass_.assign(kSlabs + 1, 0.0);
+    const double sign = eta0 < 0.0 ? -1.0 : 1.0, a0 = std::fabs(eta0), a1 = std::fabs(eta1);
+    for (int k = 0; k <= kSlabs; ++k) edges_[k] = sign * a0 * std::pow(a1 / a0, double(k) / kSlabs);
+    edges_.front() = eta0;
+    edges_.back() = eta1;
+    auto r_at = [&](double eta) { return std::max(0.0, std::min(eta - eta0, eta1 - eta)); };
+    for (int k = 0; k < kSlabs; ++k) {
+        const double lo = edges_[k], hi = edges_[k + 1];
+        const double w = std::max(std::pow(omega(lo), d), std::pow(omega(hi), d));
+        const double r = (lo <= mid && mid <= hi) ? 0.5 * (eta1 - eta0) : std::max(r_at(lo), r_at(hi));
+        bound_[k] = w * std::pow(r, d - 1);
+        mass_[k + 1] = mass_[k] + bound_[k] * (hi - lo);
+    }
 }
 
-// Uniform in the conformal diamond, then kept with probability Omega(eta)^d / max: uniform in
-// the spacetime volume Omega^d d eta d^(d-1) x.
+// Uniform in the spacetime volume Omega^d d eta d^(d-1) x: eta from its density Omega(eta)^d
+// r(eta)^(d-1) (a slab by its bound's mass, eta uniform on it, kept with probability density /
+// bound: exact), then x uniform in the ball of radius r(eta). One rejection over the whole
+// diamond (kept with probability Omega^d / its maximum) accepted about one point in 10^5 for de
+// Sitter from eta = -10 to -0.1 in 4D: 100 points took 46 s. (std::pow is the C library's: a
+// last-bit difference between libraries can move a point accepted within one ulp of the bound;
+// the uniforms themselves are exact.)
 std::vector<double> ConformalDiamond::generate_point(std::mt19937_64& rng) const {
     const int d = dimension();
-    const double h = eta1_ - eta0_;
-    std::uniform_real_distribution<double> t_dist(eta0_, eta1_), x_dist(-0.5 * h, 0.5 * h), acc(0.0, 1.0);
     std::vector<double> p(d);
+    double r = 0.0;
     for (;;) {
-        p[0] = t_dist(rng);
+        const double m = uniform01(rng) * mass_.back();
+        const int k = std::clamp(static_cast<int>(std::upper_bound(mass_.begin() + 1, mass_.end(), m) - (mass_.begin() + 1)),
+                                 0, kSlabs - 1);
+        p[0] = uniform(rng, edges_[k], edges_[k + 1]);
+        r = std::min(p[0] - eta0_, eta1_ - p[0]);
+        if (!(r > 0.0)) continue;
+        if (uniform01(rng) * bound_[k] < std::pow(omega(p[0]), d) * std::pow(r, d - 1)) break;
+    }
+    for (;;) {
         double r2 = 0.0;
         for (int i = 1; i < d; ++i) {
-            p[i] = x_dist(rng);
+            p[i] = uniform(rng, -r, r);
             r2 += p[i] * p[i];
         }
-        const double r = std::min(p[0] - eta0_, eta1_ - p[0]);
-        if (!(r2 < r * r)) continue;
-        if (acc(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
+        if (r2 < r * r) return p;
     }
 }
 
