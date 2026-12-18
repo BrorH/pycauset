@@ -7,11 +7,11 @@ import subprocess
 import sys
 import textwrap
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset._internal import persistence
+
+import numpy as np
+import pytest
 
 posix = pytest.mark.skipif(os.name == "nt", reason="POSIX modes and signals")
 
