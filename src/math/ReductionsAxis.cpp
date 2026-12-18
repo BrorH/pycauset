@@ -86,16 +86,22 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
         if (op == "argmax" || op == "argmin") throw std::invalid_argument("attempt to get " + op + " of an empty sequence");
         throw std::invalid_argument("zero-size array to reduction operation " + op + " which has no identity");
     }
+    // A transpose is read as stored, its axis flipped: the lines of A.T along axis 0 are A's rows,
+    // each in the same order, so one front-to-back pass (through the view, column by column, a
+    // file past the memory was read once per readahead window: bug catalog 527, 300 s for 1 s).
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
     // A symmetric matrix's columns are its rows.
-    const bool by_rows = axis == 1 || (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
+                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);
         // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
         // (causal n = 4096: 0.5 ms, each_column's bit blocks 1.4) and for the sums of bits read
         // with explicit reads; those of the other reductions raise.
-        if (op == "sum" && ((!by_rows && reduce::two_valued<C>(m)) || !reduce::reads_lines<C>(m))) return;
-        out = axis_lines<C>(m, op, by_rows, axis);
+        if (op == "sum" && ((!by_rows && reduce::two_valued<C>(a)) || !reduce::reads_lines<C>(a))) return;
+        out = axis_lines<C>(a, op, by_rows, axis);
     });
     if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
     return out;
