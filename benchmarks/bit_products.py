@@ -44,7 +44,7 @@ def main():
     for d in args.d:
         st = pc.spacetime.MinkowskiDiamond(d)
         for n in args.n:
-            C = pc.causet(n=n, spacetime=st, seed=8).C
+            C = st.sprinkle(n, seed=8).C
             x = pc.vector(rng.standard_normal(n))
             P = C - C.T
             rows = [

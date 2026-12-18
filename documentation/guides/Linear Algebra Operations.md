@@ -448,7 +448,7 @@ Here the matrix is a 2000 x 2000 Hermitian matrix that comes from a causal set
 the same way. Its eigenvalues come in pairs of plus and minus:
 
 ```pycon
->>> c = pc.causet(2000, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1)
 >>> iD = pc.pauli_jordan(c)
 >>> pc.eigvalsh(iD, k=4)
 DenseVector([ 421.50..., -421.50...,  162.60..., -162.60...], dtype=float64)

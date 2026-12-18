@@ -117,9 +117,11 @@ Reserved namespaces:
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
-- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
-  has coordinates) and `seed_kept` (the seed still describes the stored order; false after a
-  write into the causal matrix)
+- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime` (`type` and `args`), `seed`,
+  `seed_kept` (the seed still describes the set: a sprinkle's, or a random synthetic order's
+  generator's; false after its points were moved) and, for a sprinkle, `representation`
+  (`"points"`: the payload is the n x d points; `"points+bits"`: the payload is the bits and the
+  points a section). A set without `representation` was built from a matrix: no coordinates
 - block matrices: `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
   section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),

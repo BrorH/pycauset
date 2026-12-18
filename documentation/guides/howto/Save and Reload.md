@@ -7,21 +7,21 @@ class and dtype, and for a causal set where it came from.
 
 [`pc.save`](../../docs/functions/pycauset.save.md) writes an object to a `.pycauset` file and
 [`pc.load`](../../docs/functions/pycauset.load.md) opens it again. Here the object is a small
-causal set, sprinkled by [`pc.causet`](../../docs/functions/pycauset.causet.md) into a
-two-dimensional diamond:
+causal set, sprinkled into a two-dimensional
+[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md):
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(100, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(100, seed=1)
 >>> pc.save(c, "diamond.pycauset")
 >>> d = pc.load("diamond.pycauset")
 >>> d
-<CausalSet n=100 spacetime=MinkowskiDiamond(dimension=2) seed=1>
+<CausalSet n=100 points in MinkowskiDiamond(dimension=2) seed=1>
 ```
 
-The file holds the causal matrix and the recipe of the sprinkle (spacetime and seed), not the
-coordinates. [`d.coordinates()`](../../docs/classes/spacetime/pycauset.CausalSet.md#coordinates)
-regenerates them from the seed, and they are the same points as before:
+The file holds the sprinkled points, with the spacetime and the seed.
+[`d.coordinates()`](../../docs/classes/spacetime/pycauset.CausalSet.md#coordinates) reads them
+back, the same points as before:
 
 ```pycon
 >>> d.coordinates()[0]

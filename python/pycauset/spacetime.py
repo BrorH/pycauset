@@ -12,8 +12,12 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from importlib import import_module
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from .causet import CausalSet
 
 _native = import_module("._pycauset", package=__package__)
 
@@ -58,10 +62,31 @@ class _Space:
     def volume(self) -> float:
         return self._native.volume()
 
-    def sprinkle(self, n: int, seed: int | str | None = None):
+    def sprinkle(self, n: int | None = None, seed: int | str | None = None, *,
+                 density: float | None = None) -> CausalSet:
+        """A causal set of `n` points sprinkled uniformly into the region (a Poisson sprinkling
+        conditioned on n), or of a Poisson number of points at `density` (mean density times
+        the volume), labelled in time order.
+
+        The set stores its points (n x d float64), not its causal matrix: `c.C` is computed from
+        them. Products with vectors, the closures `C - C.T` and `C + C.T`, sums, links, ranks
+        and the eigensolvers read the points; in 2D through a dominance chart, faster than the
+        matrix's bits. An operation that reads every element builds the bits once and keeps
+        them (with a `PyCausetPerformanceWarning` from 64 MiB of bits); the iterative
+        eigensolvers build them themselves in 3D and 4D, where they pay for themselves within a
+        few passes and fit in half the free memory. The points are the set's source, so `c.C` is
+        read-only: `c.C[i, j] = ...` raises, `c.C.copy()` is writable.
+
+        Args:
+            n: the number of points (or give `density`).
+            seed: an integer in [0, 2**64), a string, or None (a fresh random seed, kept as
+                `c.seed`).
+            density: the mean number of points per unit volume, instead of `n`: the number is
+                drawn from a Poisson distribution with mean density * volume().
+        """
         from .causet import CausalSet
 
-        return CausalSet._sprinkled(self, n, seed)
+        return CausalSet._sprinkled(self, n, seed, density)
 
     def is_causal(self, u: Sequence[float], v: Sequence[float]) -> bool:
         """True when point `u` precedes point `v`. Both are points of the region: `dimension()`
@@ -105,29 +130,6 @@ class MinkowskiDiamond(_Space):
     def volume(self) -> float:
         """Spacetime volume of the diamond (1/2 in d = 2)."""
         return self._native.volume()
-
-    def sprinkle(self, n: int, seed: int | str | None = None):
-        """A causal set of `n` points sprinkled uniformly into the diamond (a Poisson sprinkling
-        conditioned on n), labelled in time order.
-
-        The set stores its points (n x d float64), not its causal matrix: `c.C` is computed from
-        them. Products with vectors, the closures `C - C.T` and `C + C.T`, sums, links, ranks
-        and the eigensolvers read the points; in 2D through a dominance chart, faster than the
-        matrix's bits. An operation that reads every element builds the bits once and keeps
-        them (with a `PyCausetPerformanceWarning` from 64 MiB of bits); the iterative
-        eigensolvers build them themselves in 3D and 4D, where they pay for themselves within a
-        few passes and fit in half the free memory. The points are the set's source, so `c.C` is
-        read-only: `c.C[i, j] = ...` raises, `c.C.copy()` is writable.
-
-        Args:
-            n: the number of points.
-            seed: an integer in [0, 2**64), a string, or None (a fresh random seed, kept as
-                `c.seed`). The same spacetime, n and seed give the same points on every
-                platform.
-        """
-        from .causet import CausalSet
-
-        return CausalSet._sprinkled(self, n, seed)
 
     def _inside(self, points) -> np.ndarray:
         """Whether each row of `points` (k x d) lies inside the diamond: |x| < min(t, 1 - t)."""

@@ -9,7 +9,7 @@ of six events, small enough to read whole:
 
 ```pycon
 >>> import pycauset as pc
->>> small = pc.causet(6, seed=5)
+>>> small = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=5)
 >>> small.C
 TriangularMatrix([[0, 1, 1, 1, 1, 1],
                   [0, 0, 0, 0, 1, 1],
@@ -48,7 +48,7 @@ sprinkle of 120 events.
 The rest of this guide uses a 2D sprinkle of 500 events:
 
 ```pycon
->>> c = pc.causet(n=500, seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=42)
 >>> len(c.past(400)), len(c.future(10)), len(c.interval(10, 400))
 (224, 382, 140)
 ```
@@ -183,7 +183,7 @@ fraction:
 
 ```pycon
 >>> diamond = pc.spacetime.MinkowskiDiamond
->>> [round(pc.causet(n=300, spacetime=diamond(d), seed=42).myrheim_meyer_dimension(), 2) for d in (2, 3, 4)]
+>>> [round(diamond(d).sprinkle(300, seed=42).myrheim_meyer_dimension(), 2) for d in (2, 3, 4)]
 [2.1, 3.05, 3.97]
 ```
 

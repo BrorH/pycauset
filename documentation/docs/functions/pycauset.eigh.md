@@ -83,7 +83,7 @@ print(w)  # [1. 3.]
 print(v)                         # the eigenvectors are the columns
 # [ [-0.70710678  0.70710678]
 #   [ 0.70710678  0.70710678]]
-iD = pc.pauli_jordan(pc.causet(2000, seed=1))
+iD = pc.pauli_jordan(pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1))
 w, v = pc.eigh(iD, k=4)          # the 4 eigenvalues of largest magnitude, and their vectors
 print(w.shape, v.shape)  # (4,) (2000, 4)
 ```

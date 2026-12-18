@@ -40,7 +40,7 @@ def _initial(c) -> dict | None:
     from ...spacetime import MinkowskiDiamond
 
     points = None
-    if c._embedded and type(c.spacetime) is MinkowskiDiamond and c.spacetime.dimension() == 2:
+    if c._points is not None and type(c.spacetime) is MinkowskiDiamond and c.spacetime.dimension() == 2:
         points = np.asarray(c.coordinates()).tolist()
     labels = None if c._labels is None else c._labels.tolist()
     return {"matrix": matrix, "points": points, "labels": labels}

@@ -17,7 +17,7 @@ dimension of the set's spacetime:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(600, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(600, seed=1)
 >>> iD = c.pauli_jordan()
 >>> iD.shape
 (600, 600)
@@ -96,7 +96,7 @@ $\|i\Delta v - \lambda v\| \le \mathrm{tol}\,|\lambda|$.
 In 4D the link matrix takes the place of $C$, and the same calls give the spectrum:
 
 ```pycon
->>> c4 = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> iD4 = c4.pauli_jordan()
 >>> pc.eigvalsh(iD4, k=2)
 DenseVector([ 237.80994914, -237.80994914], dtype=float64)

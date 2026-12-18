@@ -25,7 +25,7 @@ def main():
     fig, ax = plt.subplots(figsize=(7, 4.2), facecolor="white")
     for d, color in COLORS.items():
         st = pc.spacetime.MinkowskiDiamond(d)
-        est = np.array([[pc.causet(n=n, spacetime=st, seed=s).myrheim_meyer_dimension() for s in SEEDS]
+        est = np.array([[st.sprinkle(n, seed=s).myrheim_meyer_dimension() for s in SEEDS]
                         for n in SIZES])
         mean, sd = est.mean(axis=1), est.std(axis=1)
         ax.axhline(d, color="#d0d0d0", lw=1, zorder=0)
