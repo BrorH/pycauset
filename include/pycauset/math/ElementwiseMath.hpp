@@ -21,6 +21,7 @@ enum class MathFn {
     Sin, Cos, Tan, Arcsin, Arccos, Arctan,
     Sinh, Cosh, Tanh, Arcsinh, Arccosh, Arctanh,
     Floor, Ceil, Trunc, Rint,
+    Reciprocal, Fabs, Deg2rad, Rad2deg, Real, Imag,
     // Predicates: a bool result (NumPy's isnan ... logical_not; isposinf, isneginf, isreal and
     // iscomplex are NumPy functions, not ufuncs).
     Isnan, Isinf, Isfinite, Signbit, Isposinf, Isneginf, LogicalNot, Isreal, Iscomplex,
@@ -34,6 +35,18 @@ const char* math_fn_name(MathFn f);
 // NumPy has no loop for the dtype (np.sign of bool, np.floor of complex, np.cbrt of complex,
 // np.signbit / isposinf / isneginf of complex).
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f);
+
+// Element-wise functions with parameters (ElementwiseParams.cpp), the map family too:
+// np.round(a, decimals): NumPy's (x * 10^d, rint, / 10^d in a's dtype; an integer's in float64 for
+// d < 0, its dtype widened where a value needs it, e.g. round(127, -1) is 130, where NumPy wraps);
+// np.clip(a, lo, hi) with scalar bounds (none: that side open), NumPy's minimum(maximum(a, lo), hi)
+// and its dtype, an integer one widened only where a bound outside it is reached;
+// np.nan_to_num(a, nan=, posinf=, neginf=) (none: the dtype's largest finite value);
+// np.angle(a, deg) (complex: arg z; real: 0 or pi).
+std::unique_ptr<MatrixBase> round_decimals(const MatrixBase& a, int decimals);
+std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<ScalarArg>& lo, const std::optional<ScalarArg>& hi);
+std::unique_ptr<MatrixBase> nan_to_num(const MatrixBase& a, double nan, std::optional<double> posinf, std::optional<double> neginf);
+std::unique_ptr<MatrixBase> angle(const MatrixBase& a, bool deg);
 
 // a ** s (s ** a when reflected), element-wise: NumPy's result dtype (bool ** int is int8) and
 // values (the C library's pow; NumPy's complex power, repeated products for an integer exponent

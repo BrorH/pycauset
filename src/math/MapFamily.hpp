@@ -139,9 +139,11 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         }
     };
     auto one = [&](C x) {
-        Out v{};
-        store(f, &x, 1, &v);
-        return v;
+        // (Room for a full vector store: GCC 15 sees the 8-wide half conversion of the chunk loop
+        // and warns, -Werror=array-bounds, on a one-element buffer, though n = 1 never takes it.)
+        Out v[8]{};
+        store(f, &x, 1, v);
+        return v[0];
     };
     // f of the operand's structural zero, for the columns its pattern does not store (a dense
     // result of a triangle or a diagonal: T + 1, D + 1).

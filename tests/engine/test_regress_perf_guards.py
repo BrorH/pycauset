@@ -101,29 +101,20 @@ def test_3_7_C12_one_numpy_importer_for_every_path():
 def test_synthetic_generators_do_not_loop_over_pairs_in_python():
     # The random orders drew pair by pair in Python and closed with Floyd-Warshall (n dense
     # n x n passes); product_order compared every pair in Python: percolation at n = 1500 took
-    # 2.4 s, product_order((40, 40)) 8 s, a 2,000-element poset chain 4 s. The draws are now row
-    # by row (the same values), the closure runs over the direct relations, the grid is compared
-    # a coordinate at a time.
+    # 2.4 s, product_order((40, 40)) 8 s, a 2,000-element poset chain 4 s. Later a dense NumPy
+    # array and a row closure: n = 30,000 needed 900 MB and minutes. The engine now draws and
+    # closes into the bits (the closure family; values: tests/order/test_order_closure.py).
     import time
 
     import pycauset.synthetic as synthetic
 
-    n, p, seed = 120, 0.05, 11
-    rng = np.random.default_rng(seed)
-    closed = np.zeros((n, n), bool)
-    for i in range(n):
-        for j in range(i + 1, n):
-            closed[i, j] = rng.random() < p
-    for k in range(n):
-        closed |= closed[:, k, None] & closed[None, k, :]
-    assert np.array_equal(to_np(synthetic.transitive_percolation(p, n, seed=seed).C).astype(bool), closed)
-
-    for make in (lambda: synthetic.transitive_percolation(0.02, 1500, seed=1),
-                 lambda: synthetic.product_order((40, 40)),
+    for make in (lambda: synthetic.transitive_percolation(0.001, 30000, seed=1),
+                 lambda: synthetic.transitive_percolation(0.1, 30000, seed=1),
+                 lambda: synthetic.product_order((150, 150)),
                  lambda: synthetic.poset([(i, i + 1) for i in range(1999)])):
         start = time.perf_counter()
         c = make()
-        assert time.perf_counter() - start < 1.5  # 2.4-8 s before; sanitized builds about 1 s
+        assert time.perf_counter() - start < 1.5  # about 0.15 s or less on 4 cores
     assert int(pc.sum(c.C)) == 2000 * 1999 // 2
 
 

@@ -8,6 +8,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -112,7 +113,29 @@ bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
     // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
     // "On entry to DGEMV parameter number 6 had an illegal value"; y is then 0.
     const blas_int ld = std::max<blas_int>(c, 1);
-    blas::gemv(order, op, rows, cols, rules::Rules<T>::from_complex(alpha), a, ld, x, 1, T(0), y, 1);
+    const T f = rules::Rules<T>::from_complex(alpha);
+    // A mapped file: panels of about 64 MB of stored rows, each read once in order. One ?gemv
+    // over the whole file walks it in strips (OpenBLAS ?gemv_t blocks the dot products' length,
+    // ?gemv_n splits the outputs among the threads): past the memory every product read the
+    // file 7-8 times. Untransposed, a panel is a range of outputs and each output's dot product
+    // is the one ?gemv computes, bit for bit; transposed, the panels' sums add into y.
+    const uint64_t row_bytes = static_cast<uint64_t>(ld) * sizeof(T);
+    const uint64_t panel = std::max<uint64_t>(1, (uint64_t{64} << 20) / row_bytes);
+    if (!m.is_file_backed() || static_cast<uint64_t>(r) <= panel) {
+        blas::gemv(order, op, rows, cols, f, a, ld, x, 1, T(0), y, 1);
+    } else {
+        for (uint64_t i0 = 0; i0 < static_cast<uint64_t>(r); i0 += panel) {
+            const blas_int k = static_cast<blas_int>(std::min<uint64_t>(panel, r - i0));
+            const T* ap = a + i0 * static_cast<uint64_t>(ld);
+            core::read_soon(ap, static_cast<uint64_t>(k) * row_bytes);
+            if (tr)  // y += S_p^T x_p (S_p^H with conj)
+                blas::gemv(order, op, k, cols, f, ap, ld, x + i0, 1, i0 ? T(1) : T(0), y, 1);
+            else if (order == CblasRowMajor)  // y_p = S_p x
+                blas::gemv(order, op, k, cols, f, ap, ld, x, 1, T(0), y + i0, 1);
+            else  // y_p = conj(S_p) x: columns i0.. of the column-major S^T
+                blas::gemv(order, op, rows, k, f, ap, ld, x, 1, T(0), y + i0, 1);
+        }
+    }
     Y->set_scalar(1.0);
     debug_trace::set_last("cpu.matvec.gemv");
     return true;

@@ -332,7 +332,6 @@ Causal sets built as orders, without a spacetime ([[docs/functions/pycauset.synt
 | `synthetic.chain(n)` | The total order. |
 | `synthetic.antichain(n)` | No relations. |
 | `synthetic.transitive_percolation(p, n, seed)` | Random relations with probability `p`, then transitively closed. |
-| `synthetic.random_dag_order(p, n, seed)` | Another name for `transitive_percolation`. |
 | `synthetic.product_order(dims)` | The grid poset, a product of chains. |
 | `synthetic.poset(relations, n)` | An order from explicit `(i, j)` pairs, transitively closed. |
 

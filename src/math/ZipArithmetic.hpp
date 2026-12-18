@@ -1,6 +1,6 @@
 // Internal to src/math: the operations on the zip family (ZipFamily.hpp): + - * / (ZipArithmetic.cpp),
 // comparisons (ZipCompare.cpp), & | ^ (ZipBitwise.cpp) and the functions of BinaryFunctions.hpp
-// (ZipDivision.cpp, ZipShiftPower.cpp).
+// (ZipDivision.cpp, ZipShiftPower.cpp, ZipExtremum.cpp, ZipFloatFunctions.cpp).
 #pragma once
 
 #include "pycauset/core/Types.hpp"
@@ -26,8 +26,12 @@ void zip_compare(CompareOp op, const MatrixBase& a, const MatrixBase& b, MatrixB
 void zip_bitwise(BitwiseOp op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
 
 // out = f(a, b) for the functions of BinaryFunctions.hpp, computed in `compute`: floor_divide,
-// remainder, fmod (ZipDivision.cpp); left_shift, right_shift, power (ZipShiftPower.cpp).
+// remainder, fmod (ZipDivision.cpp); left_shift, right_shift, power, float_power
+// (ZipShiftPower.cpp); maximum, minimum, fmax, fmin, gcd, lcm (ZipExtremum.cpp); hypot, arctan2,
+// copysign, logaddexp, logaddexp2, heaviside, nextafter, ldexp (ZipFloatFunctions.cpp).
 void zip_division(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
 void zip_shift_power(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
+void zip_extremum(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
+void zip_float_function(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
 
 }  // namespace pycauset::detail
