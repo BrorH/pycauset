@@ -30,7 +30,8 @@ def _same(a, b):
 
 
 def _causet(n=1200):
-    return pc.causet(n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    # Stored bits (a sprinkle keeps its points since pc.causet(n=, spacetime=) went: #145).
+    return pc.causet(pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=3).C.copy(), validate=False)
 
 
 @pytest.mark.parametrize("protocol", [4, 5])
