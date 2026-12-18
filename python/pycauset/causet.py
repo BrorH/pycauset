@@ -174,21 +174,6 @@ def _labels_array(labels, n: int, context: str):
     return a
 
 
-def _transitive_closure(C):
-    """Transitive closure of a strictly upper-triangular boolean matrix of direct relations.
-
-    Rows from the last up: row i's closure is its direct successors and their (already closed)
-    rows, O(n * relations) where Floyd-Warshall takes O(n^3).
-    """
-    C = _np.asarray(C, dtype=bool)
-    out = C.copy()
-    for i in range(C.shape[0] - 2, -1, -1):
-        succ = _np.flatnonzero(C[i])
-        if succ.size:
-            out[i] |= out[succ].any(axis=0)
-    return out
-
-
 _POSET_SYMBOLS = re.compile(r"(<=|>=|≤|≥|<|>|=)")
 
 
@@ -286,12 +271,12 @@ def _poset_string(text: str):
             labels[int(i)] for i in m.group(1).split(" < ")) + ")", str(e), count=1)
         raise ValueError(f"poset string: {message}".replace("natural_labelling: ", "")) from None
     perm = _np.asarray(perm)
-    closed = _transitive_closure(_pc.to_numpy(C))
+    closed = _native._closure(C)  # natural_labelling relabels; the relations implied are added here
     if labels is not None:
         labels = labels[perm]
     elif not _np.array_equal(perm, _np.arange(n)):
         labels = perm
-    return _pc.causal_matrix(closed), labels
+    return closed, labels
 
 
 def _check_seed(seed):
@@ -323,20 +308,28 @@ def _resolve_seed(seed) -> int:
     return random.Random(seed).randint(0, 2**63 - 1)
 
 
+def _stream_key(what: str, seed: int, n: int, args: str) -> int:
+    """A generator's stream key from the user's seed: SHA-256 of a fixed text naming the generator
+    and its version (`what`), the seed, n and the generator's other arguments (`args`, a fixed
+    text), so sets of different sizes or arguments are independent; the same on every platform."""
+    import hashlib
+
+    text = f"pycauset {what}|{int(seed)}|{int(n)}|{args}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
+
+
 def _stream_seed(seed: int, n: int, spacetime) -> int:
     """The sampler's seed for sprinkling `n` points into `spacetime` with the user's `seed`: a
     hash of all three and the sampler version, so sprinkles of different sizes (or into
     different spaces) are independent; with one stream for every n, `sprinkle(1000, seed=1)`
-    was the first 1000 points of `sprinkle(4000, seed=1)`. SHA-256 of a fixed text (the space's
-    class and arguments, floats as Python's shortest repr): the same on every platform."""
-    import hashlib
+    was the first 1000 points of `sprinkle(4000, seed=1)`. The space is its class and arguments,
+    floats as Python's shortest repr."""
     import json
 
     from .spacetime import _sampler_version
 
     args = json.dumps(spacetime._file_args(), sort_keys=True)
-    text = f"pycauset sprinkle v{_sampler_version(spacetime)}|{int(seed)}|{int(n)}|{type(spacetime).__name__}|{args}"
-    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
+    return _stream_key(f"sprinkle v{_sampler_version(spacetime)}", seed, n, f"{type(spacetime).__name__}|{args}")
 
 
 class CausalSet:

@@ -39,6 +39,11 @@ std::string PersistentObject::get_backing_file() const {
     return "";
 }
 
+bool PersistentObject::is_file_backed() const {
+    const std::string f = get_backing_file();
+    return !f.empty() && f != ":memory:";
+}
+
 void PersistentObject::close() {
     // The storage (and its temporary file, if any) goes with its last owner: other views of
     // it keep it alive.

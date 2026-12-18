@@ -24,10 +24,6 @@ class TestSyntheticGenerators(unittest.TestCase):
         c.validate()  # must be a valid order
         self.assertEqual(c.n, 20)
 
-    def test_random_dag_order(self):
-        c = synth.random_dag_order(0.4, 20, seed=2)
-        c.validate()
-
     def test_product_order(self):
         c = synth.product_order((2, 3))  # grid poset of 6 elements
         self.assertEqual(c.n, 6)

@@ -274,6 +274,30 @@ void bind_order(py::module_& m) {
         },
         py::arg("matrix"));
 
+    // The transitive closure of a causal matrix of direct relations (any representation: stored
+    // bits, edges), as stored bits (order/Families.hpp, closure).
+    m.def(
+        "_closure",
+        [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
+            if (!mat) throw std::invalid_argument("_closure: matrix must not be None");
+            const auto r = order::relation_of(*mat);
+            if (!r) throw std::invalid_argument("_closure: a causal matrix (strict upper bool triangle)");
+            return std::shared_ptr<MatrixBase>(
+                released_and_watched(static_cast<double>(mat->rows()) * static_cast<double>(mat->rows()),
+                                     [&] { return order::closure(*r); })
+                    .release());
+        },
+        py::arg("matrix"));
+    // Transitive percolation's order, from the generator's stream key (synthetic.py).
+    m.def(
+        "_percolation",
+        [](uint64_t n, double p, uint64_t key) -> std::shared_ptr<MatrixBase> {
+            return std::shared_ptr<MatrixBase>(
+                released_and_watched(static_cast<double>(n) * static_cast<double>(n),
+                                     [&] { return order::percolation(n, p, key); })
+                    .release());
+        },
+        py::arg("n"), py::arg("p"), py::arg("key"));
     m.def(
         "_is_order_matrix",
         [](const MatrixBase& c) {
@@ -352,6 +376,18 @@ void bind_order(py::module_& m) {
             return out;
         },
         py::arg("space"), py::arg("points"), py::arg("i"), py::arg("j0"), py::arg("j1"), py::arg("later"));
+
+    // The space's any_precedes (the conformance suite): whether a point of points[p0:p1] precedes v.
+    m.def(
+        "_any_precedes",
+        [](const std::shared_ptr<CausalSpacetime>& space, const F64& pts, uint64_t p0, uint64_t p1, const F64& v) {
+            const uint64_t d = static_cast<uint64_t>(space->dimension()), n = static_cast<uint64_t>(pts.shape(0));
+            if (p0 > p1 || p1 > n || static_cast<uint64_t>(v.size()) != d)
+                throw std::out_of_range("_any_precedes: indices or v out of range");
+            const std::vector<double> c = coordinate_major(pts, d);
+            return space->any_precedes(c.data(), n, p0, p1, v.data());
+        },
+        py::arg("space"), py::arg("points"), py::arg("p0"), py::arg("p1"), py::arg("v"));
 
     // One family on one representation. family: "product" (x: n or n x w float64; transposed;
     // one_digit), "closure" (x, sign, one_digit), "product_int" (x: int64), "count_product" (x:
