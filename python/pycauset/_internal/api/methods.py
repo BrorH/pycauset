@@ -15,6 +15,7 @@ from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
+from . import binary as _binary
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
@@ -163,6 +164,15 @@ def _value_bounds(self: Any) -> Any:
     return (lo, hi)
 
 
+def _array_power(native_pow: Any, reflected: bool) -> Any:
+    def power(self: Any, other: Any, modulo: Any = None) -> Any:
+        if modulo is None and _binary.array_exponent(other):
+            return _binary.apply("power", other, self) if reflected else _binary.apply("power", self, other)
+        return native_pow(self, other) if modulo is None else native_pow(self, other, modulo)
+
+    return power
+
+
 def _wrap_dtype(cls: Any) -> None:
     native = cls.__dict__["dtype"]
     cls.dtype = property(lambda self: _dtypes.DType(native.__get__(self)), doc=native.__doc__)
@@ -198,6 +208,12 @@ def install() -> None:
         _install_array_export_hook(cls)
         cls.__reduce_ex__ = _reduce_ex
     for cls in (matrix_base, vector_base):
+        # // % << >> divmod, and ** with an array exponent (math/BinaryFunctions.hpp); ** with a
+        # scalar exponent stays the native map (its own loops for 2 and 0.5).
+        for name, method in _binary.OPERATORS.items():
+            setattr(cls, name, method)
+        cls.__pow__ = _array_power(cls.__pow__, False)
+        cls.__rpow__ = _array_power(cls.__rpow__, True)
         cls.max = _method_max
         cls.min = _method_min
         cls.value_bounds = property(_value_bounds)

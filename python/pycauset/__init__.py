@@ -47,6 +47,18 @@ from ._internal.api.arithmetic import (
     subtract,
     vecdot,
 )
+from ._internal.api.binary import (
+    divmod_ as divmod,  # noqa: A004 (NumPy's name)
+)
+from ._internal.api.binary import (
+    floor_divide,
+    fmod,
+    left_shift,
+    mod,
+    power,
+    remainder,
+    right_shift,
+)
 from ._internal.api.build import build
 from ._internal.api.construct import (
     antisymmetric,
@@ -147,15 +159,21 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     exp2,
     expm1,
     floor,
+    iscomplex,
     isfinite,
     isinf,
     isnan,
+    isneginf,
+    isposinf,
+    isreal,
     log,
     log1p,
     log2,
     log10,
+    logical_not,
     rint,
     sign,
+    signbit,
     sin,
     sinh,
     sqrt,
@@ -282,6 +300,8 @@ __all__ = [
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "signbit", "isposinf", "isneginf", "logical_not", "isreal", "iscomplex",
+    "floor_divide", "remainder", "mod", "fmod", "left_shift", "right_shift", "power", "divmod",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the
