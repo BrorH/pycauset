@@ -1,6 +1,6 @@
 import unittest
 
-from pycauset import CausalSet, spacetime
+from pycauset import spacetime
 
 import numpy as np
 import pytest
@@ -14,8 +14,8 @@ from pycauset.vis import plot_embedding
 
 class TestVisualization(unittest.TestCase):
     def setUp(self):
-        self.c = CausalSet(n=100, spacetime=spacetime.MinkowskiDiamond(2))
-        self.c_large = CausalSet(n=1000, spacetime=spacetime.MinkowskiDiamond(3))
+        self.c = spacetime.MinkowskiDiamond(2).sprinkle(100)
+        self.c_large = spacetime.MinkowskiDiamond(3).sprinkle(1000)
 
     def test_coordinates_retrieval(self):
         # Test getting all coordinates

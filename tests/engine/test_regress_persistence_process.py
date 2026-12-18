@@ -15,6 +15,8 @@ import pytest
 from tests.conftest import requires_lazy, to_np
 from tests.engine._regress import native
 
+_d2 = pc.spacetime.MinkowskiDiamond(2)  # the region of the sprinkles here
+
 _BLAS_IN_A_THREAD = """
 import os, sys, threading, time
 import numpy as np
@@ -320,7 +322,7 @@ def test_3_8_C19_pickle_round_trips_values_and_class():
 def test_3_8_C19_causal_sets_pickle():
     import pickle
 
-    c = pc.causet(n=30, seed=3)
+    c = _d2.sprinkle(30, seed=3)
     d = pickle.loads(pickle.dumps(c))
     np.testing.assert_array_equal(np.asarray(d.C), np.asarray(c.C))
     assert d.n == c.n and d.spacetime.dimension() == c.spacetime.dimension()
@@ -664,9 +666,9 @@ def test_a_sprinkle_too_large_for_memory_says_how_large(monkeypatch):
     def refuse(*args):
         raise MemoryError("bad allocation")
 
-    monkeypatch.setattr(native, "_sprinkle", refuse)
+    monkeypatch.setattr(native, "_sprinkle_points", refuse)
     with pytest.raises(MemoryError, match=r"sprinkling 1000000 elements needs .* bytes"):
-        pc.causet(n=10**6, seed=1)
+        _d2.sprinkle(10**6, seed=1)
 
 
 def test_a_backing_file_the_disk_cannot_hold_says_so():
@@ -707,7 +709,7 @@ def test_load_checks_the_payload_against_its_checksum(tmp_path):
     # save writes a checksum of the payload, load checks it; verify=False opens it unchecked.
     from pycauset._internal import container
 
-    c = pc.causet(n=200, seed=4)
+    c = pc.causet(_d2.sprinkle(200, seed=4).C.copy())  # (a set of stored bits: a sprinkle stores points)
     p = tmp_path / "c.pycauset"
     c.save(p)
     ref = to_np(c.C)
@@ -732,7 +734,7 @@ def test_a_causal_set_is_not_exported_as_a_pickled_object(tmp_path):
     # .npy gave (or wrote) NumPy's 0-d object array, the pickled CausalSet, which np.load
     # refuses. They raise; np.asarray(c) stays NumPy's object array, as for any Python object,
     # so causal sets still fit in object arrays.
-    c = pc.causet(n=20, seed=1)
+    c = _d2.sprinkle(20, seed=1)
     exports = (pc.to_numpy, lambda x: pc.save_npy(x, tmp_path / "c.npy"),
                lambda x: pc.save_npz(x, tmp_path / "c.npz"))
     for export in exports:
@@ -745,7 +747,7 @@ def test_a_causal_set_is_not_exported_as_a_pickled_object(tmp_path):
     assert not any((tmp_path / f).exists() for f in ("c.npy", "c.npz", "c2.npy"))
     pc.convert_file(p, tmp_path / "c3.pycauset")  # .pycauset to .pycauset still copies it
     assert isinstance(pc.load(tmp_path / "c3.pycauset"), pc.CausalSet)
-    ensemble = np.array([c, pc.causet(n=5, seed=2)], dtype=object)
+    ensemble = np.array([c, _d2.sprinkle(5, seed=2)], dtype=object)
     assert ensemble.shape == (2,) and ensemble[0] is c
     pc.save_npy(c.C, tmp_path / "C.npy")
     np.testing.assert_array_equal(np.load(tmp_path / "C.npy"), to_np(c.C))
@@ -821,15 +823,18 @@ def test_complex_sum_along_an_axis_adds_and_does_not_depend_on_threads():
 def test_storage_past_the_backing_disk_raises_memory_error_at_once(tmp_path):
     # The backing file was sized sparse, so a file past the disk's free space died
     # with SIGBUS at the first write past it; causet(n=10**8) drew points for 68 s, then raised
-    # RuntimeError. Both are MemoryError now, before any work, and the file is removed.
+    # RuntimeError. Both are MemoryError now, before any work, and the file is removed. (A
+    # sprinkle's bits are built when read: 2 * 10**6 points, 250 GB of bits.)
     import time
 
+    big = _d2.sprinkle(2 * 10**6, seed=1)
     old_dir = pc._storage_root()
     pc.set_backing_dir(str(tmp_path))
     try:
-        for make in (lambda: pc.causet(n=10**8, seed=1), lambda: pc.ones((10**8, 10**8))):
+        for make in (lambda: big.C.copy(), lambda: pc.ones((10**8, 10**8))):
             t = time.perf_counter()
-            with pytest.raises(MemoryError, match="bytes"):
+            with pytest.raises(MemoryError, match="bytes"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)  # the build's notice
                 make()
             assert time.perf_counter() - t < 20
             assert not [p for p in os.listdir(tmp_path) if p.endswith(".pycauset-tmp")]
@@ -841,7 +846,7 @@ def test_a_triangular_inverse_has_no_negative_zeros_on_any_thread_count():
     # ?trtri wrote -0.0 for unrelated pairs of inv(I - C), a different number on 1 and 2
     # threads (n = 200: 18,120 / 11,910); NumPy's inverse has 0.0.
     threads = pc.get_num_threads()
-    c = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=204)
+    c = pc.spacetime.MinkowskiDiamond(4).sprinkle(300, seed=204)
     try:
         results = []
         for th in (1, 2):
@@ -1170,12 +1175,12 @@ def test_a_bool_matrix_pickles_as_bits():
     # A causal matrix (and a CausalSet) pickled its dense bool export, one byte an
     # element: 16x the saved file.
     import pickle
-    c = pc.causet(n=800, seed=3)
+    c = _d2.sprinkle(800, seed=3)
     b = pickle.dumps(c.C)
     assert len(b) < 800 * 800 / 8 + 4096
     back = pickle.loads(b)
     assert type(back) is type(c.C) and np.array_equal(pc.to_numpy(back), pc.to_numpy(c.C))
-    assert len(pickle.dumps(c)) < 800 * 800 / 8 + 8192
+    assert len(pickle.dumps(c)) < 800 * 800 / 8 + 800 * 2 * 8 + 8192  # its points, and the bits built above
     rng = np.random.default_rng(1)
     for x in (c.C.T, pc.matrix(rng.random((5, 7)) > 0.5), pc.vector(rng.random(9) > 0.5),
               pc.vector(rng.random(9) > 0.5).T, pc.matrix(np.zeros((0, 3), bool))):
@@ -1273,8 +1278,8 @@ def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory
     # N = 2**60 said "vector::_M_default_append", n = 2**64 named the internal binding
     # (TypeError), density 1e20 NumPy's "lam value too large".
     for kw in ({"n": 2**60}, {"n": 2**64}, {"density": 1e19}, {"density": 1e20}):
-        with pytest.raises(MemoryError, match="bytes of RAM for the coordinates"):
-            pc.causet(seed=1, **kw)
+        with pytest.raises(MemoryError, match="bytes for the points, more than a process can address"):
+            _d2.sprinkle(seed=1, **kw)
     with pytest.raises(ValueError, match="too big"):
         pc.causal_matrix(2**62, populate=False)
 
@@ -1317,7 +1322,7 @@ def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():
     import copy
     import pickle
 
-    c = pc.causet(n=50, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=4950)
+    c = pc.spacetime.MinkowskiDiamond(3).sprinkle(50, seed=4950)
     t = pc.synthetic.transitive_percolation(0.3, 40, seed=4974)
     for d in (copy.deepcopy(c), pickle.loads(pickle.dumps(c))):
         assert d.seed == 4950
@@ -1424,7 +1429,7 @@ def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
     # small call too, which with lazy results off took 45 s.)
     native._set_progress_after(0.0)
     try:
-        iD = pc.pauli_jordan(pc.causet(40000, seed=2))
+        iD = pc.pauli_jordan(_d2.sprinkle(40000, seed=2))
         capsys.readouterr()
         pc.eigh(iD, k=10)
         err = capsys.readouterr().err

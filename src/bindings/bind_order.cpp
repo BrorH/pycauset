@@ -209,7 +209,7 @@ void bind_order(py::module_& m) {
             return std::shared_ptr<MatrixBase>(order::relation_matrix(p).release());
         },
         py::arg("points"), "The causal matrix of embedded points, its bits built when an operation needs them.");
-    // A sprinkle as embedded points (the points Sprinkler::sprinkle relates, natural labelling).
+    // A sprinkle as embedded points (Sprinkler::sprinkle_points, natural labelling).
     m.def(
         "_sprinkle_points",
         [](const std::shared_ptr<CausalSpacetime>& space, uint64_t n, uint64_t seed) {

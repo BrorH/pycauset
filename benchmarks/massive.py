@@ -313,7 +313,7 @@ def main() -> int:
     if causal_ops:
         sp = pc.spacetime.MinkowskiDiamond(2)
         t0 = time.perf_counter()
-        C = pc.causet(n=nc, spacetime=sp, seed=2026).C
+        C = sp.sprinkle(nc, seed=2026).C
         print(f"{'  (causal matrix made)':<36} {time.perf_counter() - t0:9.2f}")
         CB = nc * (nc - 1) // 16
         vc = pc.vector(rng.standard_normal(nc))
@@ -323,7 +323,7 @@ def main() -> int:
             run("causal sum(C, axis=1)", lambda: pc.sum(C, axis=1), CB, "causal")
         q = nc // 4
         if any(o.startswith("grid.diag") for o in ops):
-            Cs = [pc.causet(n=q, spacetime=sp, seed=10 + i).C for i in range(4)]
+            Cs = [sp.sprinkle(q, seed=10 + i).C for i in range(4)]
             Z = 0 * pc.identity([q, q], dtype=pc.bool_)
             Gd = pc.BlockMatrix([[Cs[i] if i == j else Z for j in range(4)] for i in range(4)])
             vq = pc.vector(rng.standard_normal(4 * q))
@@ -339,8 +339,8 @@ def main() -> int:
             H = None
         if "grid.pj_k" in ops:
             h = nc // 2
-            P1 = pc.causet(n=h, spacetime=sp, seed=21).pauli_jordan()
-            P2 = pc.causet(n=nc - h, spacetime=sp, seed=22).pauli_jordan()
+            P1 = sp.sprinkle(h, seed=21).pauli_jordan()
+            P2 = sp.sprinkle(nc - h, seed=22).pauli_jordan()
             Gp = pc.BlockMatrix([[P1, 0 * pc.identity([h, nc - h], dtype=P1.dtype)],
                                  [0 * pc.identity([nc - h, h], dtype=P1.dtype), P2]])
             run(f"grid diag(iD1, iD2) eigvalsh k={k}", lambda: pc.eigvalsh(Gp, k=k), 2 * (h * h // 16), "grid")

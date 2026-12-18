@@ -301,12 +301,12 @@ def plot_hasse(
     _check_causet(causet, "plot_hasse")
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
-    embedded = causet._embedded
+    embedded = causet._points is not None
 
     if indices is not None:  # the Hasse diagram of the induced sub-order (the docs say so)
         from . import causal_matrix
 
-        sub_set = CausalSet(n=len(indices), matrix=causal_matrix(_engine_subset(causet, indices)), validate=False)
+        sub_set = CausalSet(matrix=causal_matrix(_engine_subset(causet, indices)), validate=False)
         coords = causet.coordinates(indices=indices) if embedded else _layered(sub_set)
         L = sub_set.links()
         node_ids = indices

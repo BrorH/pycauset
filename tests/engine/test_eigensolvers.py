@@ -104,7 +104,7 @@ def test_arnoldi_default_subspace_on_the_pauli_jordan_closure():
     # on the closure 0.5 (C - C^T) of a 4D sprinkle, a view over C's bits: the dense solver's
     # top 10 to the tolerance, as with m = 2k + 1. The eigenvalues are +-i mu pairs, compared as
     # sorted imaginary parts (the order within a pair rests on real parts that are rounding noise).
-    cs = pc.causet(n=1500, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=5)
+    cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(1500, seed=5)
     D = 0.5 * (cs.C - cs.C.T)
     c = to_np(cs.C).astype(np.float64)
     mu = np.linalg.eigvalsh(0.5j * (c - c.T))  # iD is Hermitian; D's eigenvalues are -i mu
@@ -145,7 +145,7 @@ _BLOCK_N = 33_000  # the closure's row pass (and so its block product) starts at
 
 @pytest.fixture(scope="module")
 def big_causet():
-    return pc.causet(n=_BLOCK_N, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=7)
+    return pc.spacetime.MinkowskiDiamond(4).sprinkle(_BLOCK_N, seed=7)
 
 
 def _closures(cs):
@@ -252,7 +252,7 @@ def test_pauli_jordan_top_k_with_block_products(big_causet):
 def test_antisymmetric_input_gives_exact_pairs(rng):
     # The Pauli-Jordan closure below the block size and a dense antisymmetric matrix: one vector
     # a pass, the dense solver's values, real parts exactly 0, +i mu before -i mu.
-    cs = pc.causet(n=1200, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
+    cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(1200, seed=3)
     c = to_np(cs.C).astype(np.float64)
     a = rng.standard_normal((300, 300))
     for m, dense in ((0.5 * (cs.C - cs.C.T), 0.5 * (c - c.T)), (pc.matrix(a - a.T), a - a.T)):
@@ -271,7 +271,7 @@ def test_closures_and_arnoldi_at_extreme_scales(scale):
     # non-symmetric matrix (Arnoldi: Spectra's norms underflowed, "a matrix-vector product is not
     # finite", or overflowed, "Schur decomposition failed"): the unscaled matrix's values times the
     # scale.
-    C = pc.causet(n=400, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(400, seed=1).C
     c = to_np(C).astype(np.float64)
     sym, skew = scale * (C + C.T), scale * (C - C.T)
     _assert_same_spectrum(to_np(pc.eigvals_arnoldi(sym, 3)) / scale, _top_k(np.linalg.eigvalsh(c + c.T), 3), 1e-8)
@@ -304,7 +304,7 @@ def test_low_rank_matrices_and_k_near_n_do_not_run_out_of_directions():
         np.testing.assert_allclose(ws[:2], [3j, -3j], atol=1e-12)
         np.testing.assert_allclose(ws[2:], 0, atol=1e-12)
     for seed in (81, 5, 12):
-        C = pc.causet(n=11, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=seed).C
+        C = pc.spacetime.MinkowskiDiamond(4).sprinkle(11, seed=seed).C
         c = to_np(C).astype(np.float64)
         for M, dense in ((C + C.T, c + c.T), (0.5 * (C - C.T), 0.5 * (c - c.T))):
             w = to_np(pc.eigvals_arnoldi(M, 9))
@@ -369,7 +369,7 @@ def test_the_real_closure_times_a_complex_vector_reads_the_bits():
     # D = 0.5 (C - C.T) times a complex vector read D's rows as complex values (the dense
     # route: n = 10,000 2-4 s and 3.2 GB): now its products with the real and the
     # imaginary part, each over C's bits, joined; v @ D too.
-    cs = pc.causet(n=2000, seed=3)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=3)
     D = 0.5 * (cs.C - cs.C.T)
     c = to_np(cs.C).astype(np.float64)
     d = 0.5 * (c - c.T)

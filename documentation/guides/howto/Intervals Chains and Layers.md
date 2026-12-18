@@ -10,7 +10,7 @@ Six elements sprinkled into the 2D diamond are few enough to check every answer 
 
 ```pycon
 >>> import pycauset as pc
->>> s = pc.causet(6, seed=3)
+>>> s = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=3)
 >>> s.C
 TriangularMatrix([[0, 0, 1, 0, 1, 1],
                   [0, 0, 0, 0, 1, 1],
@@ -46,7 +46,7 @@ Its size is also an entry of [`C.dot(C)`](../../docs/functions/pycauset.dot.md),
 the elements between each pair (`C @ C` is the same product):
 
 ```pycon
->>> c = pc.causet(1000, seed=7)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=7)
 >>> I = c.interval(0, 999)
 >>> len(I)
 952
@@ -55,7 +55,7 @@ the elements between each pair (`C @ C` is the same product):
 ```
 
 An interval is a causal set of its own. [`pc.causet`](../../docs/functions/pycauset.causet.md)
-also accepts a causal matrix instead of a number of points, and builds the set from it. The
+builds a set from a causal matrix. The
 matrix must be numbered by time, that is strictly upper triangular, and `I` is sorted, so
 indexing `C` with it keeps that. First the sub-matrix of the interval:
 

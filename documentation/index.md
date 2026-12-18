@@ -50,9 +50,9 @@ result some questions:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(500, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=1)
 >>> c
-<CausalSet n=500 spacetime=MinkowskiDiamond(dimension=2) seed=1>
+<CausalSet n=500 points in MinkowskiDiamond(dimension=2) seed=1>
 >>> C = c.C                      # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                      # related pairs
 64054

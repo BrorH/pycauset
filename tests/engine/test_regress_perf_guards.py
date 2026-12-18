@@ -697,7 +697,8 @@ def test_half_precision_and_diagonal_exports_cost_about_a_dense_export():
         assert best(lambda: np.asarray(identity)) < 6 * best(lambda: np.eye(n, dtype=dt)) + 0.002
     d = np.array([1.5, -0.0, np.inf], np.float16)
     assert np.asarray(pc.diag(d)).tobytes() == np.diag(d).tobytes()
-    assert np.array_equal(np.asarray(-pc.diag(d)), -np.diag(d)) and np.signbit(np.asarray(-pc.diag(d))[0, 1])
+    # Structural zeros are +0.0 under every view (#125), where NumPy's -np.diag(d) has -0.0.
+    assert np.array_equal(np.asarray(-pc.diag(d)), -np.diag(d)) and not np.signbit(np.asarray(-pc.diag(d))[0, 1])
 
 
 @pytest.mark.timed
@@ -736,7 +737,7 @@ def test_a_causal_interval_is_one_pass_over_a_row_and_a_column():
     past(y): 15-23x NumPy's `flatnonzero(C[x] & C[:, y])` at n = 1000."""
     import time
 
-    c = pc.causet(n=1000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4962)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=4962)
     C = np.asarray(c.C)
     rng = np.random.default_rng(4963)
     for x, y in zip(rng.integers(0, 1000, 50).tolist(), rng.integers(0, 1000, 50).tolist()):
@@ -926,7 +927,7 @@ def test_loading_a_causal_set_does_not_scan_its_matrix_element_by_element(tmp_pa
     check (added with pc.causet(C) the same day) read the bit matrix element by element (5 s at
     n = 30,000); a strictly upper bit-packed causal matrix needs no scan (n reads at most, for a
     stored diagonal)."""
-    c = pc.causet(30000, seed=2)
+    c = pc.causet(pc.spacetime.MinkowskiDiamond(2).sprinkle(30000, seed=2).C.copy(), validate=False)  # stored bits
     t = time.perf_counter()
     assert pc._native._causal_input_check(c.C) == (False, False)
     assert time.perf_counter() - t < 0.05
@@ -954,7 +955,7 @@ def test_ctrl_c_stops_a_path_count_product_between_rows(tmp_path):
     import _thread
     import threading
 
-    c = pc.causet(20000, seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1)
     A = c.C @ c.C  # lazy: computed by the save
     timer = threading.Timer(0.5, _thread.interrupt_main)
     timer.start()
@@ -982,7 +983,8 @@ def test_the_progress_line_names_the_phase_and_never_goes_back(tmp_path, capsys)
     native._set_progress_after(0.0)
     native._set_watch_from_elements(0.0)
     try:
-        c = pc.causet(16000, seed=1)  # each phase long enough to be drawn (the printer redraws every 0.4 s)
+        # each phase long enough to be drawn (the printer redraws every 0.4 s)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(16000, seed=1)
         capsys.readouterr()
         pc.save(c.C @ c.C, tmp_path / "cc.pycauset")
         err = capsys.readouterr().err
@@ -1025,3 +1027,27 @@ def test_solve_and_inv_keep_pace_with_numpy_at_large_n():
     theirs = time.perf_counter() - t
     assert np.abs(np.asarray(X) - ref).max() <= 1e-9 * np.abs(ref).max()
     assert ours < 1.3 * theirs, (ours, theirs)
+
+
+@pytest.mark.timed
+def test_strided_numpy_import_is_one_copy():
+    """pc.matrix(A.T) and pc.vector(v[::-1]) copied the array twice: np.ascontiguousarray in
+    Python (one thread), then the engine's copy, whose tiled parallel transpose never saw a
+    stride. 4.8 ms against NumPy's 4.5 for A.T at n = 1024, 1.2 against 0.6 for v[::-1]
+    (10^6); one copy: 0.5 and 0.3 ms."""
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((1024, 1024))
+    v = rng.standard_normal(10**6)
+
+    def best(f):
+        ts = []
+        for _ in range(9):
+            t = time.perf_counter()
+            f()
+            ts.append(time.perf_counter() - t)
+        return min(ts)
+
+    np.testing.assert_array_equal(to_np(pc.matrix(a.T)), a.T)
+    np.testing.assert_array_equal(to_np(pc.vector(v[::-1])), v[::-1])
+    assert best(lambda: pc.matrix(a.T)) < 0.5 * best(lambda: np.ascontiguousarray(a.T)) + 0.0005
+    assert best(lambda: pc.vector(v[::-1])) < 1.0 * best(lambda: np.array(v[::-1], copy=True)) + 0.0002

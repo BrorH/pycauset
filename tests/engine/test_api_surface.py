@@ -204,9 +204,14 @@ def test_matrix_of_existing_objects():
     assert pc.matrix([[1.0, 2.0]]).shape == (1, 2)
 
 
-def test_causet_takes_n_positionally():
-    assert pc.causet(40, seed=1).n == pc.CausalSet(40, seed=1).n == 40
-    assert np.array_equal(to_np(pc.causet(40, seed=1).C), to_np(pc.causet(n=40, seed=1).C))
+def test_sprinkle_takes_n_positionally():
+    st = pc.spacetime.MinkowskiDiamond(2)
+    assert st.sprinkle(40, seed=1).n == st.sprinkle(n=40, seed=1).n == 40
+    assert np.array_equal(to_np(st.sprinkle(40, seed=1).C), to_np(st.sprinkle(n=40, seed=1).C))
+    # A count is not an order: causet and CausalSet name the sprinkle instead.
+    for make in (pc.causet, pc.CausalSet):
+        with pytest.raises(TypeError, match=r"spacetime\.sprinkle\(n\)"):
+            make(40)
 
 
 def test_causal_matrix_of_a_size_without_population():

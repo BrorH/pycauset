@@ -33,7 +33,7 @@ def measure(n: int) -> tuple[float, float]:
     ts, te = [], []
     for _ in range(2):
         t0 = time.perf_counter()
-        c = pc.causet(n=n, seed=1)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
         t1 = time.perf_counter()
         pc.eigvalsh(pc.pauli_jordan(c), k=10)  # a fresh iD each time: no cached result
         t2 = time.perf_counter()
@@ -56,7 +56,7 @@ def main() -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), facecolor="white")
 
     ax1.loglog(SIZES, eig, "o-", color=BLUE, lw=2, label="top 10 eigenvalues, eigvalsh(iD, k=10)")
-    ax1.loglog(SIZES, sprinkle, "o-", color=ORANGE, lw=2, label="sprinkle, pc.causet(n)")
+    ax1.loglog(SIZES, sprinkle, "o-", color=ORANGE, lw=2, label="sprinkle, MinkowskiDiamond(2).sprinkle(n)")
     ax1.loglog([1e6], [344], "D", color=BLUE, ms=8, mfc="white", mew=2)
     ax1.annotate("n = 10^6 (4-D), out of core:\n62.5 GB file, 344 s\n(BENCHMARKS.md)", (1e6, 344),
                  xytext=(1.6e5, 0.6), fontsize=9, color=INK, arrowprops={"arrowstyle": "-", "color": INK2})

@@ -96,7 +96,7 @@ def env(tmp_path_factory):
     ops["S"] = pc.matrix(a + a.T)
     ops["I32"] = pc.matrix(rng.integers(-5, 5, (N, N)).astype(np.int32))
     del a
-    cs = pc.causet(n=N, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=3)
     ops["cs"], ops["C"] = cs, cs.C
     h = N // 2
     A = ops["A"]

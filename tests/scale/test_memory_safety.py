@@ -173,7 +173,8 @@ def _worker(args: list[str]) -> None:
     try:
         phase["name"] = "sprinkle"
         t = time.perf_counter()
-        cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=7)
+        cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(n, seed=7)
+        native._build_bits(cs.C)  # the file: the set stores points, its bits are written here
         result["t_sprinkle"] = time.perf_counter() - t
         C = cs.C
         phase["name"] = "sum"

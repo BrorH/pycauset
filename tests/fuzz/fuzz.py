@@ -327,6 +327,8 @@ def _signed_like_view(operand):
     def signed(*args):
         v, x, vdt = operand(*args)
         held = np.asarray(A._to_np(v))
+        if held.shape != x.shape and held.size == x.size:
+            held = held.reshape(x.shape)  # a row vector (v.T, v.H) exports as 1 x n
         if x.dtype.kind in "fc" and held.shape == x.shape:
             x = x.copy()
             for part in ("real", "imag") if x.dtype.kind == "c" else ("real",):

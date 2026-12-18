@@ -58,7 +58,7 @@ def main():
     print(f"{'n':>8} {'seed':>5} {'k':>3} {'w':>3} {'m':>4} {'passes':>7} {'seconds':>8} {'max diff':>9}")
     for n in a.n:
         for seed in a.seed:
-            cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(a.d), seed=seed)
+            cs = pc.spacetime.MinkowskiDiamond(a.d).sprinkle(n, seed=seed)
             D = 0.5 * (cs.C - cs.C.T)  # real antisymmetric, a view over C's bits
             for k in a.k:
                 runs = {}
