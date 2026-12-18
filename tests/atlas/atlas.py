@@ -535,11 +535,14 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
     reference of the view computes otherwise moves a value across a branch cut)."""
     own = _to_np(OPERAND[0])
     own2 = _to_np(OPERAND[1]) if op.arity == 2 else None
+    exact = None
     if own2 is not None and {own.dtype.kind, own2.dtype.kind} == {"i", "u"} and np.uint64 in (own.dtype, own2.dtype):
-        # Signed with uint64: NumPy's float64 (or no loop) is no integer answer; PyCauset takes
-        # the values (int64 where both fit it, as for `+`; DType System.md §5.1): the exact ones.
         with np.errstate(all="ignore"):
             exact = np.asarray(op.ref(own.astype(np.int64), own2.astype(np.int64)))
+    if exact is not None and exact.dtype.kind in "iu":
+        # Signed with uint64: NumPy's float64 (or no loop) is no integer answer; PyCauset takes
+        # the values (int64 where both fit it, as for `+`; DType System.md §5.1): the exact ones.
+        # (A function with a float or bool loop, hypot or logical_and, is NumPy's.)
         if cell.result_dtype != "int64":
             cell.error = f"dtype {cell.result_dtype}, the values' int64"
             return False
@@ -564,9 +567,12 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         return False
     want = _pc_name(str(ref.dtype))
     have = cell.result_dtype
-    if op.arity == 2 and ref.dtype.kind in "fc":
-        # Two float operands: PyCauset's promotion (float32 with float64 stays float32, complex32
-        # is kept; DType System.md), and NumPy's value rounded once to it.
+    if (op.arity == 2 and ref.dtype.kind in "fc" and op.name != "float_power"
+            and not (is_int(xdt) and is_int(OPERAND_DT[1]))
+            and ref.dtype == np.result_type(np.dtype(np_dtype(xdt)), np.dtype(np_dtype(OPERAND_DT[1])))):
+        # A float result of the operands' promotion: PyCauset's (float32 with float64 stays float32,
+        # complex32 is kept; DType System.md), and NumPy's value rounded once to it. (A function's
+        # own loop is NumPy's: hypot of two int8 is float16, float_power float64 always.)
         want = pc._debug_resolve_promotion("mul" if op.name in ("power", "pow_matrix") else "add",
                                            xdt, OPERAND_DT[1])["result_dtype"]
         if ref.dtype.itemsize > np.dtype(np_dtype(want)).itemsize:
@@ -626,11 +632,32 @@ def _math_class(keeps_zero: bool):
     return cls
 
 
+def _pair_class(keeps_zero: bool):
+    """_math_class for f(x, y) of two operands: where both are of one class (a structure pair is
+    left open here: the structure rule's own tests)."""
+    one = _math_class(keeps_zero)
+
+    def cls(x, a):
+        return one(x, a) if type(OPERAND[1]) is type(x) else None
+    return cls
+
+
+def _int_reciprocal(a, b):
+    """NumPy's reciprocal, but 0 for an integer 0 (NumPy casts 1.0 / 0 to the integer type: INT_MIN
+    for int32 and int64 on x86, 0 for the narrower ones; PyCauset gives 0, as for x // 0)."""
+    r = np.reciprocal(a)
+    return np.where(a == 0, 0, r).astype(r.dtype) if a.dtype.kind in "iu" else r
+
+
+_REFS = {"reciprocal": _int_reciprocal}
+
+
 def _math_ops() -> list[Op]:
     from pycauset._internal.api import ufuncs
 
-    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x), lambda a, b, f=getattr(np, name): f(a),
-              vector=True, compare="ulp", cls=_math_class(keeps) if name != "square" else None)
+    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x),
+              _REFS.get(name, lambda a, b, f=getattr(np, name): f(a)), vector=True, compare="ulp",
+              cls=_math_class(keeps) if name != "square" else None)
            for name, (_, keeps) in ufuncs.FUNCTIONS.items()]
     # x ** k by NumPy's operator (x * x for 2, sqrt for 0.5), the ufunc np.power, and k ** x.
     ops += [
@@ -653,8 +680,19 @@ def _math_ops() -> list[Op]:
     # A shift keeps zeros (0 << k is 0): a triangle or diagonal keeps its class; the divisions only
     # for integers, so their class is left open here.
     two = [("floor_divide", np.floor_divide, None), ("remainder", np.remainder, None), ("fmod", np.fmod, None),
-           ("left_shift", np.left_shift, _math_class(True)), ("right_shift", np.right_shift, _math_class(True)),
-           ("power", np.power, None)]
+           ("left_shift", np.left_shift, _pair_class(True)), ("right_shift", np.right_shift, _pair_class(True)),
+           ("power", np.power, None),
+           # B4: zeros kept where f(0, 0) = 0 (a triangle or diagonal with itself; f(D, D) of a
+           # function without f(0, 0) = 0 is symmetric, so left open)
+           ("float_power", np.float_power, None), ("maximum", np.maximum, _pair_class(True)),
+           ("minimum", np.minimum, _pair_class(True)), ("fmax", np.fmax, _pair_class(True)),
+           ("fmin", np.fmin, _pair_class(True)), ("gcd", np.gcd, _pair_class(True)),
+           ("lcm", np.lcm, _pair_class(True)), ("logical_and", np.logical_and, None),
+           ("logical_or", np.logical_or, None), ("logical_xor", np.logical_xor, None),
+           ("hypot", np.hypot, _pair_class(True)), ("arctan2", np.arctan2, _pair_class(True)),
+           ("copysign", np.copysign, _pair_class(True)), ("logaddexp", np.logaddexp, None),
+           ("logaddexp2", np.logaddexp2, None), ("heaviside", np.heaviside, _pair_class(True)),
+           ("nextafter", np.nextafter, _pair_class(True)), ("ldexp", np.ldexp, _pair_class(True))]
     ops += [Op(name, "binary", lambda x, y, f=getattr(pc, name): f(x, y), lambda a, b, f=f: f(a, b), 2, vector=True,
                compare="ulp", cls=cls) for name, f, cls in two]
     ops += [
@@ -667,6 +705,43 @@ def _math_ops() -> list[Op]:
         Op("rshift_scalar", "binary", lambda x, y: x >> 1, lambda a, b: a >> 1, vector=True, compare="ulp",
            cls=_math_class(True)),
         Op("pow_matrix", "binary", lambda x, y: x ** y, lambda a, b: a ** b, 2, vector=True, compare="ulp"),
+        Op("maximum_scalar", "binary", lambda x, y: pc.maximum(x, 0.5), lambda a, b: np.maximum(a, 0.5), vector=True,
+           compare="ulp"),
+        Op("fmin_scalar", "binary", lambda x, y: pc.fmin(2, x), lambda a, b: np.fmin(2, a), vector=True, compare="ulp"),
+        Op("logical_or_scalar", "binary", lambda x, y: pc.logical_or(x, 0), lambda a, b: np.logical_or(a, 0),
+           vector=True, compare="ulp"),
+        Op("arctan2_scalar", "binary", lambda x, y: pc.arctan2(1.0, x), lambda a, b: np.arctan2(1.0, a), vector=True,
+           compare="ulp"),
+        Op("heaviside_scalar", "binary", lambda x, y: pc.heaviside(x, 0.5), lambda a, b: np.heaviside(a, 0.5),
+           vector=True, compare="ulp"),
+        Op("ldexp_scalar", "binary", lambda x, y: pc.ldexp(x, 3), lambda a, b: np.ldexp(a, 3), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        # B5: functions with parameters (math/ElementwiseMath.hpp), parts and the conjugate
+        Op("round", "math", lambda x, y: pc.round(x), lambda a, b: np.round(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_2", "math", lambda x, y: np.round(x, 2), lambda a, b: np.round(a, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_neg", "math", lambda x, y: x.round(-1), lambda a, b: np.round(a, -1), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip", "math", lambda x, y: np.clip(x, 0, 2), lambda a, b: np.clip(a, 0, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip_float", "math", lambda x, y: pc.clip(x, -0.5, 2.5), lambda a, b: np.clip(a, -0.5, 2.5), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("clip_low", "math", lambda x, y: x.clip(1), lambda a, b: np.clip(a, 1, None), vector=True, compare="ulp",
+           cls=_math_class(False)),
+        Op("nan_to_num", "math", lambda x, y: pc.nan_to_num(x), lambda a, b: np.nan_to_num(a), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("angle", "math", lambda x, y: pc.angle(x), lambda a, b: np.angle(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("angle_deg", "math", lambda x, y: pc.angle(x, deg=True), lambda a, b: np.angle(a, deg=True), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("real", "math", lambda x, y: np.real(x), lambda a, b: np.real(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("imag", "math", lambda x, y: x.imag, lambda a, b: np.imag(a), vector=True, compare="ulp"),
+        Op("conjugate", "math", lambda x, y: np.conjugate(x), lambda a, b: np.conjugate(a), vector=True,
+           compare="ulp"),
+        Op("gcd_scalar", "binary", lambda x, y: pc.gcd(x, 6), lambda a, b: np.gcd(a, 6), vector=True, compare="ulp",
+           cls=_math_class(False)),
     ]
     return ops
 
@@ -1313,13 +1388,14 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
     # every dtype pair, dense/plain, for the binary element-wise ops and matmul
-    for name in ("add", "sub", "mul", "div", "matmul", "floor_divide", "remainder", "left_shift", "power"):
+    for name in ("add", "sub", "mul", "div", "matmul", "floor_divide", "remainder", "left_shift", "power",
+                 "float_power", "maximum", "gcd", "logical_and", "hypot", "ldexp"):
         for d1, d2 in itertools.product(DTYPES, DTYPES):
             if d1 != d2:
                 cells.append(Cell(name, d1, "dense", "plain", dtype2=d2))
     # every structure pair, float64/plain
     mats = [s for s in STRUCTURES if s not in ("vector", "unit_vector", "causal", "c_plus_ct")]
-    for name in ("add", "sub", "mul", "matmul", "floor_divide", "left_shift"):
+    for name in ("add", "sub", "mul", "matmul", "floor_divide", "left_shift", "maximum", "logical_and", "hypot"):
         for s1, s2 in itertools.product(mats, mats):
             if s1 != s2:
                 cells.append(Cell(name, "float64", s1, "plain", structure2=s2))

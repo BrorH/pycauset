@@ -16,6 +16,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * **writeable** (*bool*): `False` for a read-only matrix (the causal matrix of a set made from a
   sprinkle or a random generator): writing into it raises `ValueError`. Its views and copies are
   writable (`c.C.copy()`), as NumPy's `flags.writeable`.
+* **real**, **imag**: the real and imaginary parts ([[docs/functions/pycauset.real.md|pycauset.real]],
+  [[docs/functions/pycauset.imag.md|pycauset.imag]]); `np.real(A)` and `np.imag(A)` read them.
 * **value_bounds** (*tuple or None*): `(lo, hi)`, the exact smallest and largest element (the
   implicit zeros of a structured class included; `(False, True)` for a causal matrix with a
   relation). Kept with the matrix until it changes and saved with it; computed once by a scan
@@ -39,7 +41,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `A.astype(dtype)` (the class kept where the target dtype has it: an antisymmetric matrix to an
   unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); an
   `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
-  dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)`, `A.tolist()`, `A.round(decimals=0)`
+  ([[docs/functions/pycauset.round.md|pycauset.round]]; `round(A)` too) and `A.clip(min, max)`
+  ([[docs/functions/pycauset.clip.md|pycauset.clip]]), each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 
