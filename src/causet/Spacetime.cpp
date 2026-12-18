@@ -7,6 +7,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <numbers>
+#include <stdexcept>
+#include <vector>
 
 namespace pycauset {
 
@@ -149,6 +152,149 @@ bool MinkowskiDiamond::dominance_chart(const double* coords, uint64_t n, double*
     if (m > std::ldexp(1.0, 400)) return false;
     delta = std::max(64.0 * std::ldexp(m, -53), std::ldexp(1.0, -450));
     return true;
+}
+
+// The dominance cube: v[c] > u[c] for every c, 64 points a word (bytes ANDed over the
+// coordinates, packed as in row_body). Comparisons only: exact, the same bits as causality().
+void DominanceCube::row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
+                             uint64_t* bits) const {
+    if (j1 <= j0) return;
+    const uint64_t len = j1 - j0;
+    for (uint64_t w = 0, k0 = 0; k0 < len; ++w, k0 += 64) {
+        const uint64_t jb = j0 + k0, m = std::min<uint64_t>(64, len - k0);
+        alignas(8) uint8_t hit[64];
+        for (uint64_t b = 0; b < 64; ++b) hit[b] = b < m ? 1 : 0;
+        for (int c = 0; c < k_; ++c) {
+            const double* __restrict x = coords + static_cast<uint64_t>(c) * n + jb;
+            const double xi = coords[static_cast<uint64_t>(c) * n + i];
+            if (later)
+                for (uint64_t b = 0; b < m; ++b) hit[b] &= static_cast<uint8_t>(xi > x[b]);
+            else
+                for (uint64_t b = 0; b < m; ++b) hit[b] &= static_cast<uint8_t>(x[b] > xi);
+        }
+        uint64_t word = 0;
+        for (int k = 0; k < 8; ++k) {
+            uint64_t v;
+            std::memcpy(&v, hit + 8 * k, 8);
+            word |= ((v * 0x0102040810204080ULL) >> 56) << (8 * k);
+        }
+        bits[w] = word;
+    }
+}
+
+bool DominanceCube::dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const {
+    if (k_ != 2) return false;
+    for (uint64_t k = 0; k < n; ++k) {
+        if (!std::isfinite(coords[k]) || !std::isfinite(coords[n + k])) return false;
+        a[k] = coords[k];
+        b[k] = coords[n + k];
+    }
+    delta = 0.0;  // the chart's comparisons are the pair test's own
+    return true;
+}
+
+namespace {
+
+// 20-point Gauss-Legendre on [a, b].
+template <class F>
+double gauss_legendre_20(const F& f, double a, double b) {
+    static const double xg[10] = {0.0765265211334973, 0.2277858511416451, 0.3737060887154195, 0.5108670019508271,
+                                  0.6360536807265150, 0.7463319064601508, 0.8391169718222188, 0.9122344282513259,
+                                  0.9639719272779138, 0.9931285991850949};
+    static const double wg[10] = {0.1527533871307258, 0.1491729864726037, 0.1420961093183820, 0.1316886384491766,
+                                  0.1181945319615184, 0.1019301198172404, 0.0832767415767048, 0.0626720483341091,
+                                  0.0406014298003869, 0.0176140071391521};
+    const double c = 0.5 * (a + b), h = 0.5 * (b - a);
+    double s = 0.0;
+    for (int k = 0; k < 10; ++k) s += wg[k] * (f(c - h * xg[k]) + f(c + h * xg[k]));
+    return s * h;
+}
+
+// The integral of a smooth, positive f over [a, b] to a relative 1e-13: panels are split until a
+// panel's estimate and its halves' agree to 1e-13 of the integral times the panel's share of the
+// interval. The integral's size is taken from a first pass and the pass repeated while it was
+// off by more than a factor 2 (a sharply peaked f: the interval's one-panel estimate is not its
+// size). Throws when a panel will not converge.
+template <class F>
+double adaptive_gauss_legendre(const F& f, double a, double b) {
+    struct Panel {
+        double a, b, est;
+        int depth;
+    };
+    const double whole = gauss_legendre_20(f, a, b);
+    double scale = std::fabs(whole) > 0.0 ? std::fabs(whole) : 1.0;
+    for (int pass = 0;; ++pass) {
+        std::vector<Panel> stack{{a, b, whole, 0}};
+        double total = 0.0;
+        while (!stack.empty()) {
+            const Panel p = stack.back();
+            stack.pop_back();
+            const double m = 0.5 * (p.a + p.b);
+            const double left = gauss_legendre_20(f, p.a, m), right = gauss_legendre_20(f, m, p.b);
+            const double tol = 1e-13 * scale * std::max((p.b - p.a) / (b - a), 1e-9);
+            if (std::fabs(left + right - p.est) <= tol) {
+                total += left + right;
+                continue;
+            }
+            if (p.depth >= 60)
+                throw std::runtime_error("ConformalDiamond: the volume integral does not converge (adaptive quadrature)");
+            stack.push_back({p.a, m, left, p.depth + 1});
+            stack.push_back({m, p.b, right, p.depth + 1});
+        }
+        if (!(total > 0.0) || (total <= 2.0 * scale && scale <= 2.0 * total) || pass == 3) return total;
+        scale = total;
+    }
+}
+
+}  // namespace
+
+ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta0, double eta1)
+    : MinkowskiDiamond(dimension), q_(q), c_(c), eta0_(eta0), eta1_(eta1) {
+    if (!(eta1 > eta0) || !std::isfinite(eta0) || !std::isfinite(eta1))
+        throw std::invalid_argument("ConformalDiamond: needs finite eta0 < eta1");
+    if (eta0 <= 0.0 && eta1 >= 0.0) throw std::invalid_argument("ConformalDiamond: the region must not reach eta = 0");
+    if (!(c > 0.0) || !std::isfinite(q)) throw std::invalid_argument("ConformalDiamond: needs c > 0 and a finite q");
+    const int d = dimension;
+    // Omega^d is monotonic in eta on a side of 0: its largest value is at an end.
+    wmax_ = std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d));
+    if (!std::isfinite(wmax_)) throw std::invalid_argument("ConformalDiamond: the volume element overflows");
+    // V = V_{d-1} * integral of Omega(eta)^d r(eta)^(d-1), r = min(eta - eta0, eta1 - eta): two
+    // halves (the integrand is smooth on each), each by adaptive 20-point Gauss-Legendre: a panel
+    // is accepted when its own estimate and its two halves' agree to a relative 1e-13 of the
+    // running total, otherwise it is split. A fixed rule was silently wrong when Omega^d is
+    // sharply peaked (de Sitter with eta1 near 0); a panel that has not converged after 48
+    // halvings is an error, never a guess.
+    const double mid = 0.5 * (eta0 + eta1);
+    auto integrand = [&](double eta) {
+        const double r = std::min(eta - eta0, eta1 - eta);
+        return std::pow(omega(eta), d) * std::pow(r, d - 1);
+    };
+    const double total = adaptive_gauss_legendre(integrand, eta0, mid) + adaptive_gauss_legendre(integrand, mid, eta1);
+    if (!std::isfinite(total) || !(total > 0.0))
+        throw std::invalid_argument("ConformalDiamond: the volume is not a positive finite number");
+    const double kd = d - 1;
+    const double ball = std::pow(std::numbers::pi, kd / 2.0) / std::tgamma(kd / 2.0 + 1.0);
+    volume_ = ball * total;
+}
+
+// Uniform in the conformal diamond, then kept with probability Omega(eta)^d / max: uniform in
+// the spacetime volume Omega^d d eta d^(d-1) x.
+std::vector<double> ConformalDiamond::generate_point(std::mt19937_64& rng) const {
+    const int d = dimension();
+    const double h = eta1_ - eta0_;
+    std::uniform_real_distribution<double> t_dist(eta0_, eta1_), x_dist(-0.5 * h, 0.5 * h), acc(0.0, 1.0);
+    std::vector<double> p(d);
+    for (;;) {
+        p[0] = t_dist(rng);
+        double r2 = 0.0;
+        for (int i = 1; i < d; ++i) {
+            p[i] = x_dist(rng);
+            r2 += p[i] * p[i];
+        }
+        const double r = std::min(p[0] - eta0_, eta1_ - p[0]);
+        if (!(r2 < r * r)) continue;
+        if (acc(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
+    }
 }
 
 }  // namespace pycauset

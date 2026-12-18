@@ -102,6 +102,8 @@ inline const void* arg(const std::complex<double>& x) { return &x; }
     inline lapack_int trtri(int l, char uplo, char diag, lapack_int n, T* a, lapack_int lda) { \
         return LAPACKE_##p##trtri(l, uplo, diag, n, a, lda); } \
     inline lapack_int potrf(int l, char uplo, lapack_int n, T* a, lapack_int lda) { return LAPACKE_##p##potrf(l, uplo, n, a, lda); } \
+    inline lapack_int getrf(int l, lapack_int m, lapack_int n, T* a, lapack_int lda, lapack_int* ipiv) { \
+        return LAPACKE_##p##getrf_work(l, m, n, a, lda, ipiv); } \
     inline lapack_int geqrf(int l, lapack_int m, lapack_int n, T* a, lapack_int lda, T* tau) { \
         return LAPACKE_##p##geqrf(l, m, n, a, lda, tau); } \
     inline lapack_int laswp(int l, lapack_int n, T* a, lapack_int lda, lapack_int k1, lapack_int k2, const lapack_int* ipiv, \
