@@ -36,6 +36,7 @@ namespace pycauset::order {
 namespace {
 
 using cpu_detail::cpu_has_avx2;
+using cpu_detail::cpu_has_avx512f;
 
 // ---- lanes: W int64 values added at once -------------------------------------------------------
 // The kernels' only arithmetic. SSE2 (every x64 CPU, every compiler) two lanes an instruction;
@@ -66,6 +67,7 @@ using BaseLanes = Sse2Lanes;
 using BaseLanes = ScalarLanes;
 #endif
 #ifdef PYCAUSET_BITPROD_AVX2
+#define PYCAUSET_TARGET_AVX512 __attribute__((target("avx512f")))
 struct Avx2Lanes {
     template <int W>
     __attribute__((target("avx2"))) static inline void add(int64_t* __restrict a, const int64_t* __restrict b) {
@@ -78,6 +80,16 @@ struct Avx2Lanes {
                 _mm256_storeu_si256(reinterpret_cast<__m256i*>(a + c), s);
             }
         }
+    }
+};
+// Eight lanes an instruction, for W >= 8 (one operation a set bit where AVX2 takes W / 4; 2-9%
+// a pass at W = 8 and 16: the loop is bound by its instructions per set bit, not their width).
+struct Avx512Lanes {
+    template <int W>
+    PYCAUSET_TARGET_AVX512 static inline void add(int64_t* __restrict a, const int64_t* __restrict b) {
+        static_assert(W >= 8);
+        for (int c = 0; c < W; c += 8)
+            _mm512_storeu_si512(a + c, _mm512_add_epi64(_mm512_loadu_si512(a + c), _mm512_loadu_si512(b + c)));
     }
 };
 #endif
@@ -102,6 +114,14 @@ const std::array<std::array<int64_t, 8>, 256>& byte_masks() {
     }();
     return table;
 }
+
+// The compiler keeps a pointer as computed (GCC otherwise folds a word's base back into every set
+// bit's address: 4 more instructions a bit in the kernels' innermost loop).
+#if defined(__GNUC__) || defined(__clang__)
+#define PYCAUSET_OPAQUE(p) __asm__("" : "+r"(p))
+#else
+#define PYCAUSET_OPAQUE(p) ((void)0)
+#endif
 
 // ---- the row tile: rows [s0, s1) of one block over the column tile [c0, c1) --------------------
 // acc holds the block's gathered sums (W per row); yb is the range's scatter buffer, which starts
@@ -144,10 +164,15 @@ const std::array<std::array<int64_t, 8>, 256>& byte_masks() {
                     continue;                                                                          \
                 }                                                                                      \
             }                                                                                          \
+            /* the word's rows of x and of the buffer, then one offset a set bit */                   \
+            const int64_t* __restrict xq = x + (f + q0) * W;                                           \
+            int64_t* __restrict yq = S ? yb + (f + q0 - lo) * W : nullptr;                             \
+            PYCAUSET_OPAQUE(xq);                                                                       \
+            PYCAUSET_OPAQUE(yq);                                                                       \
             while (bits) {                                                                             \
-                const uint64_t j = f + q0 + static_cast<uint64_t>(std::countr_zero(bits));             \
-                if constexpr (G) Lanes::template add<W>(a, x + j * W);                                 \
-                if constexpr (S) Lanes::template add<W>(yb + (j - lo) * W, xi);                        \
+                const uint64_t t = uint64_t{static_cast<unsigned>(std::countr_zero(bits))} * W;        \
+                if constexpr (G) Lanes::template add<W>(a, xq + t);                                    \
+                if constexpr (S) Lanes::template add<W>(yq + t, xi);                                   \
                 bits &= bits - 1;                                                                      \
             }                                                                                          \
         }                                                                                              \
@@ -166,6 +191,12 @@ void tile_base(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_
 }
 #ifdef PYCAUSET_BITPROD_AVX2
 template <bool G, bool S, int W>
+PYCAUSET_TARGET_AVX512 void tile_avx512(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1,
+                                        const int64_t* x, int64_t* yb, uint64_t lo, int64_t* acc) {
+    using Lanes = Avx512Lanes;
+    PYCAUSET_BITPROD_TILE_BODY
+}
+template <bool G, bool S, int W>
 __attribute__((target("avx2"))) void tile_avx2(const BitRows& bp, uint64_t s0, uint64_t s1, uint64_t c0, uint64_t c1,
                                                const int64_t* x, int64_t* yb, uint64_t lo, int64_t* acc) {
     using Lanes = Avx2Lanes;
@@ -178,6 +209,8 @@ TileFn pick_tile(uint64_t w) {
     auto pick = [](auto wc) -> TileFn {
         constexpr int W = decltype(wc)::value;
 #ifdef PYCAUSET_BITPROD_AVX2
+        if constexpr (W >= 8)  // (W = 4 is one AVX2 operation a set bit already)
+            if (cpu_has_avx512f()) return &tile_avx512<G, S, W>;
         if (W >= 4 && cpu_has_avx2()) return &tile_avx2<G, S, W>;
 #endif
         return &tile_base<G, S, W>;

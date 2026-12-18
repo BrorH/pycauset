@@ -222,3 +222,18 @@ def test_eigenvalues_with_one_digit_products_match_dense_lapack():
     dense = np.linalg.eigvalsh(to_np(PJ))
     want = np.sort(dense[np.argsort(-np.abs(dense))[:20]])
     np.testing.assert_allclose(w, want, rtol=0, atol=1e-12 * np.abs(dense).max())
+
+
+@pytest.mark.parametrize("w", [4, 8, 16, 32])
+@pytest.mark.parametrize("d", [2, 4])
+def test_every_lane_width_sums_exactly(w, d):
+    # The row tile at every padded width (AVX2 copy from 4 lanes, AVX-512 from 8; perf.md P4):
+    # small integers, so every product is an exact integer NumPy computes too.
+    n = 3000
+    C = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=w + d).C.copy()
+    D = np.asarray(C).astype(np.int64)
+    X = np.random.default_rng(w).integers(-1000, 1000, (n, w)).astype(np.float64)
+    Y = pc._native._matrix_block_multiply(C - C.T, X, exact=True)
+    np.testing.assert_array_equal(Y, (D - D.T) @ X.astype(np.int64))
+    Z = pc._native._matrix_block_multiply(C, X, exact=True)
+    np.testing.assert_array_equal(Z, D @ X.astype(np.int64))

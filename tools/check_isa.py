@@ -33,6 +33,7 @@ REQUIRED: list[tuple[str, str]] = [
     ("count_vpopcnt<", "vpopcntq"),  # Popcount.cpp: AVX-512 VPOPCNTDQ copy
     ("count_popcnt<", "popcnt"),  # Popcount.cpp: POPCNT copy
     ("tile_avx2<", "ymm"),  # order/families/Products.cpp: the bit block product's AVX2 tile
+    ("tile_avx512<", "zmm"),  # and its AVX-512 tile (W >= 8)
 ]
 
 FORBIDDEN_CALLS = ("__popcountdi2",)

@@ -11,6 +11,8 @@ Groups (``--only``):
   matrix (n = 40,000).
 * ``sweep``: the dominance sweeps of 2D points (n = 10^5, 10^6): a 4-wide block-product pass,
   ``C @ x`` and the top-10 Pauli-Jordan eigenvalues.
+* ``bitprod``: the bit block product on stored bits (4D n = 10^5, 2D n = 10^5 and 20,000):
+  ``C - C.T`` at widths 4, 8, 16 and ``C`` at width 4.
 
 Compare two builds on one machine with nothing else running:
 ``python benchmarks/benchdb.py compare OLD NEW``.
@@ -76,7 +78,20 @@ def sweep_rows() -> None:
         row("sweep", "eigvalsh(iD, k=10)", lambda: pc.eigvalsh(iD, k=10), repeat=1, d=2, n=n)
 
 
-GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows}
+def bitprod_rows() -> None:
+    # The bit block product (stored bits): the eigensolvers' pass, widths 4 / 8 / 16.
+    rng = np.random.default_rng(3)
+    for d, n in ((4, 100_000), (2, 100_000), (2, 20_000)):
+        C = stored(d, n, 3).C
+        P = C - C.T
+        for w in (4, 8, 16):
+            X = rng.standard_normal((n, w))
+            row("bitprod", "block(C-C.T) bits", lambda: pc._native._matrix_block_multiply(P, X), d=d, n=n, w=w)
+        X = rng.standard_normal((n, 4))
+        row("bitprod", "C @ X bits", lambda: pc._native._matrix_block_multiply(C, X), d=d, n=n, w=4)
+
+
+GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "bitprod": bitprod_rows}
 
 
 def main() -> None:
