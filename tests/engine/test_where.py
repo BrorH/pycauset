@@ -3,10 +3,10 @@
 NumPy is the oracle for values and dtypes; the classes follow the N-operand structure rule.
 """
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 DTYPES = ("bool", "int8", "uint8", "int16", "int32", "int64", "uint64", "float16", "float32", "float64",
           "complex64", "complex128")
@@ -78,7 +78,8 @@ def test_where_on_a_causal_matrix_picks_two_values_and_keeps_its_triangle():
     assert type(r).__name__ == "DenseMatrix"
     _same(r, np.where(bits, 1.0, -1.0))
     _same(pc.where(C, True, False), np.where(bits, True, False))
-    _same(pc.where(C.T, 3, pc.matrix(np.ones((n, n), np.int16))), np.where(bits.T, np.int16(3), np.ones((n, n), np.int16)))
+    ones = np.ones((n, n), np.int16)
+    _same(pc.where(C.T, 3, pc.matrix(ones)), np.where(bits.T, np.int16(3), ones))
     _same(pc.where(C, C.T, C), np.where(bits, bits.T, bits))  # bits picking bits: a bool result
 
 
