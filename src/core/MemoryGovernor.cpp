@@ -304,10 +304,11 @@ PressureReading MemoryGovernor::read_pressure() const {
             r.system_dirty = static_cast<uint64_t>(v.largeValue);
     }
     PROCESS_MEMORY_COUNTERS_EX pmc;
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+    // (process_file_resident stays 0 here: the working set above the private commit read 0 with
+    // 128 MB of a mapped file resident, the commit counting reserved, unresident pages. So the
+    // write-behind still counts its mappings whole on Windows, as before entry 521's fix.)
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
         r.process_private = pmc.PrivateUsage;
-        r.process_file_resident = pmc.WorkingSetSize - std::min<SIZE_T>(pmc.WorkingSetSize, pmc.PrivateUsage);
-    }
 #elif !defined(__APPLE__)
     if (!st.psi_tried) {
         st.psi_tried = true;

@@ -308,7 +308,7 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         native._set_io_hints(True, True, True)
 
 
-@pytest.mark.skipif(not sys.platform.startswith(("linux", "win")), reason="Linux statm / Windows working set")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux statm (Windows and macOS: no reading, 0)")
 def test_the_reading_counts_the_mapped_file_pages_in_memory():
     # The write-behind counts only the part of its mappings not yet in memory against the
     # available memory, which already excludes the resident part (bug catalog 521: counted

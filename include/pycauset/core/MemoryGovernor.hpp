@@ -50,7 +50,7 @@ struct PressureReading {
                                    // (Windows: its private commit)
     uint64_t process_file_resident = 0;  // PyCauset's process: resident pages of mapped files (they
                                          // are already outside `available`; Linux statm's shared
-                                         // pages, Windows the working set above the private commit)
+                                         // pages; 0 on Windows and macOS, no reading yet)
 };
 
 // Parses one PSI file ("some avg10=.. avg60=.. avg300=.. total=N" and a "full" line): the two
