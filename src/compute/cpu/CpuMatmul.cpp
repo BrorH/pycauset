@@ -125,6 +125,20 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
 }
 }  // namespace
 
+namespace cpu_detail {
+template <typename T>
+void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, const T* a, int64_t lda, const T* b, int64_t ldb, T* c,
+                 int64_t ldc) {
+    gemm_watched<T>(static_cast<CBLAS_TRANSPOSE>(ta), static_cast<CBLAS_TRANSPOSE>(tb), M, N, K, a, lda, b, ldb, c, ldc);
+}
+template void gemm_panels<float>(int, int, int64_t, int64_t, int64_t, const float*, int64_t, const float*, int64_t, float*, int64_t);
+template void gemm_panels<double>(int, int, int64_t, int64_t, int64_t, const double*, int64_t, const double*, int64_t, double*, int64_t);
+template void gemm_panels<std::complex<float>>(int, int, int64_t, int64_t, int64_t, const std::complex<float>*, int64_t,
+                                               const std::complex<float>*, int64_t, std::complex<float>*, int64_t);
+template void gemm_panels<std::complex<double>>(int, int, int64_t, int64_t, int64_t, const std::complex<double>*, int64_t,
+                                                const std::complex<double>*, int64_t, std::complex<double>*, int64_t);
+}  // namespace cpu_detail
+
 using namespace cpu_detail;
 
 namespace {

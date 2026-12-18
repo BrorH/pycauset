@@ -62,6 +62,26 @@ void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);
 
+// Matrix functions (CpuMatrixFunctions.cpp; the entries are math/MatrixFunctions.cpp).
+// e^A by Pade approximation with scaling and squaring (Al-Mohy & Higham 2009, as scipy.linalg's
+// expm). Contract: `a` a plain square DenseMatrix<T> (T float32 / float64 / complex64 /
+// complex128), `out` a DenseMatrix<T> of its size. `upper`: a's class is an upper triangle
+// (products and the solve triangular, the diagonal and superdiagonal formed directly at each
+// squaring); the result is then upper triangular too.
+void expm(const MatrixBase& a, MatrixBase& out, bool upper);
+// The principal square root (log = false) or logarithm (log = true) through a Schur form A =
+// Z T Z^H (?gees; `upper`: a is upper triangular and is its own Schur form), as scipy.linalg's
+// sqrtm / logm. Contract: `a` a plain square DenseMatrix<T> of a LAPACK dtype, finite (else
+// std::invalid_argument). The value is dense, of a's dtype when real input has a real result (no
+// eigenvalue on the negative real axis; logm's imaginary rounding is dropped then), else of its
+// complex dtype; upper triangular when `upper`. logm of a singular matrix raises linalg_error.
+struct SchurFunction {
+    std::unique_ptr<MatrixBase> value;
+    bool singular = false;         // an eigenvalue is exactly 0 (sqrtm: the root may not exist)
+    bool ill_conditioned = false;  // a Sylvester solve was perturbed (sqrtm)
+};
+SchurFunction schur_function(const MatrixBase& a, bool log, bool upper);
+
 // Eigen Solvers
 // Hermitian/Symmetric (Real eigenvalues)
 void eigh(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvectors);  // reads the lower triangle

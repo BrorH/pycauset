@@ -11,6 +11,13 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.expm`, `pc.sqrtm`, `pc.logm`: the matrix exponential, principal square root and principal
+  logarithm (SciPy's names and values: Pade scaling and squaring, the recursive Schur square root,
+  inverse scaling and squaring; LAPACK `?gees` / `?trsyl3` from the engine's OpenBLAS). Every dtype,
+  structure and view; a diagonal, identity, real symmetric, Hermitian or triangular matrix keeps its
+  class, and e^C of a causal matrix is the finite series of C^k / k!. Differences from SciPy: `logm`
+  of a singular matrix raises; `sqrtm` / `logm` of a matrix with inf or nan raise `ValueError`;
+  `sqrtm`'s warning is `pc.PyCausetLinAlgWarning`.
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of

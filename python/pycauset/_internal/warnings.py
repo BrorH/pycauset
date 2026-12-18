@@ -40,5 +40,10 @@ class PyCausetPerformanceWarning(PyCausetWarning):
     """Warnings about likely performance pitfalls (e.g., a result that is large to compute or export)."""
 
 
+class PyCausetLinAlgWarning(PyCausetWarning):
+    """A linear-algebra result that may be inaccurate (SciPy's LinAlgWarning: sqrtm of a singular
+    matrix)."""
+
+
 class PyCausetStorageWarning(PyCausetWarning):
     """Warnings about storage and memory semantics (files, mmap, caches)."""
