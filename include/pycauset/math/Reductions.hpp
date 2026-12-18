@@ -50,6 +50,11 @@ struct Extremes {
 };
 Extremes extremes(const MatrixBase& m);
 Extremes extremes(const VectorBase& v);
+// Whether some logical value is non-zero (NumPy's a.any()) or, with `zero`, is zero (not a.all()):
+// on the reduce family, stopping at the first decisive value (bits a word at a time). False for
+// an empty operand.
+bool contains(const MatrixBase& m, bool zero);
+bool contains(const VectorBase& v, bool zero);
 // Keep known extremes with m (a writer that knows them: a conversion keeps its source's values).
 void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).

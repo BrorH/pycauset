@@ -799,7 +799,7 @@ void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::obje
 // writing it (Symmetric's and Triangular's set_many) checks every one first; the others get
 // their old values back.
 // False (nothing written) for the cases the general loop keeps: Python lists, half types.
-inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pair<uint64_t, uint64_t>>& targets,
+inline bool setitem_elementwise_typed(MatrixBase& mat, const pycauset::Targets& targets,
                                       const py::tuple& shape, const py::array& values, bool python_value) {
     if (python_value && values.ndim() != 0) return false;
     bool done = false;
@@ -825,11 +825,11 @@ inline bool setitem_elementwise_typed(MatrixBase& mat, const std::vector<std::pa
                 step = 1;
             }
             const size_t n = targets.size();
-            if constexpr (requires { typed.set_many(targets.data(), n, vals, step); }) {
-                typed.set_many(targets.data(), n, vals, step);  // checks all, then writes
+            if constexpr (requires { typed.set_many(targets, vals, step); }) {
+                typed.set_many(targets, vals, step);  // checks all, then writes
             } else {
                 std::vector<E> old(n);
-                for (size_t k = 0; k < n; ++k) old[k] = typed.get(targets[k].first, targets[k].second);
+                targets.each([&](size_t k, uint64_t i, uint64_t j) { old[k] = typed.get(i, j); });
                 size_t k = 0;
                 try {
                     for (; k < n; ++k) typed.set(targets[k].first, targets[k].second, vals[k * step]);
@@ -864,18 +864,14 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     const py::object value = zero_d ? block_scalar_value(mat, value_in) : value_in;
     const auto rows = slice_positions(parsed.rows);
     const auto cols = slice_positions(parsed.cols);
-    std::vector<std::pair<uint64_t, uint64_t>> targets;
+    const pycauset::Targets targets{rows, cols, parsed.rows.is_array && parsed.cols.is_array};
     // The selection's shape, NumPy's: two index arrays pair up into one axis (a length-1 array
     // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy
     // (`T[0:2, :] = np.zeros(4)`, `T[[0, 1], [3]] = 0`).
     py::tuple shape;
-    if (parsed.rows.is_array && parsed.cols.is_array) {
-        const uint64_t len = paired_length(rows.size(), cols.size());
-        for (uint64_t k = 0; k < len; ++k) targets.emplace_back(rows[rows.size() == 1 ? 0 : k], cols[cols.size() == 1 ? 0 : k]);
-        shape = py::make_tuple(len);
+    if (targets.paired) {
+        shape = py::make_tuple(paired_length(rows.size(), cols.size()));
     } else {
-        targets.reserve(rows.size() * cols.size());
-        for (uint64_t i : rows) for (uint64_t j : cols) targets.emplace_back(i, j);
         if (parsed.rows.is_scalar && parsed.cols.is_scalar) shape = py::make_tuple();
         else if (parsed.rows.is_scalar) shape = py::make_tuple(cols.size());
         else if (parsed.cols.is_scalar) shape = py::make_tuple(rows.size());
@@ -921,7 +917,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     // The written elements get their old values back before the error goes on.
     std::vector<py::object> old;
     old.reserve(targets.size());
-    for (const auto& [i, j] : targets) old.push_back(element_get(mat, i, j));
+    targets.each([&](size_t, uint64_t i, uint64_t j) { old.push_back(element_get(mat, i, j)); });
     size_t k = 0;
     try {
         for (; k < targets.size(); ++k) element_set(mat, targets[k].first, targets[k].second, flat[nvals == 1 ? 0 : k]);
