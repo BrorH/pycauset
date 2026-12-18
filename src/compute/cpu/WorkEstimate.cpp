@@ -26,6 +26,7 @@ constexpr double kFirstFactor[] = {
     0.011,   // EigVectors (3000: 10 s)
     0.014,   // Lstsq (9000 x 6000: 95 s)
     0.3,     // Triangular
+    0.011,   // Schur (as EigVectors until measured)
 };
 static_assert(sizeof(kFirstFactor) / sizeof(double) == static_cast<size_t>(Work::Count),
               "one first factor per kind of Work, in the enum's order");
