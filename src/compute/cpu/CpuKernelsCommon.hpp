@@ -50,6 +50,14 @@ namespace pycauset::cpu_detail {
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
+    // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
+    // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
+    // double, std::complex<float> or std::complex<double>; `ta` / `tb` are CBLAS_TRANSPOSE values
+    // (CblasConjNoTrans too).
+    template <typename T>
+    void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, const T* a, int64_t lda, const T* b, int64_t ldb,
+                     T* c, int64_t ldc);
+
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
     // contract does not hold (the caller goes on to the next route): a square triangular,
     // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,

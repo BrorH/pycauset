@@ -1,5 +1,5 @@
 """Linear algebra: inv, solve, lstsq, solve_triangular, slogdet, determinant, cond, pinv, qr,
-lu, svd, svdvals, cholesky, matrix_rank, matrix_power."""
+lu, svd, svdvals, cholesky, matrix_rank, matrix_power; the matrix functions expm, sqrtm, logm."""
 from __future__ import annotations
 
 from typing import Any
@@ -70,6 +70,190 @@ def inv(a: Any) -> Any:
         _debug(f"inv {_matrix_desc(a)}")
     with _debug_time("inv"):
         return _ops.inv(a)
+
+
+def expm(a: Any) -> Any:
+    """The matrix exponential e^A (SciPy's `scipy.linalg.expm`). `exp` is element-wise.
+
+    SciPy's algorithm: Pade approximation with scaling and squaring (Al-Mohy & Higham 2009), its
+    degree and the number of squarings chosen from norms of powers of A as SciPy chooses them.
+    Every dtype, structure and view, in NumPy's LAPACK dtype (as SciPy): integers and bool in
+    float64, float16 / float32 in float32, complex_float16 / complex_float32 in complex64,
+    complex128 as is.
+    Structure is kept: a diagonal matrix gives the diagonal of `exp` of its diagonal, an identity
+    `s I` gives `e^s I`; a real symmetric or a Hermitian matrix gives `V diag(e^w) V^H` by `eigh`,
+    of its own class; a triangular matrix gives a `TriangularMatrix` (a lower view a lower one),
+    and a strictly triangular one, such as a causal matrix, the finite series `I + C + C^2 / 2! +
+    ...` up to the first power that is zero (exact arithmetic would end it at the longest chain).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square.
+
+    Returns
+    -------
+    matrix
+        e^A, in the LAPACK dtype.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square.
+    MemoryError
+        The dense computation (about 9 n^2 values) does not fit the free RAM.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [0.0, 1.0], [-1.0, 0.0] ])  # a rotation generator
+    print(pc.expm(A))
+    # [ [ 0.54030231  0.84147098]
+    #   [-0.84147098  0.54030231]]
+    C = pc.causal_matrix([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ])
+    E = pc.expm(C)  # I + C + C^2 / 2: a unit upper triangle
+    print(type(E).__name__)  # TriangularMatrix
+    print(E)
+    # [ [1.  1.  1.5]
+    #   [0.  1.  1. ]
+    #   [0.  0.  1. ]]
+
+    See Also
+    --------
+    logm : the matrix logarithm (its inverse)
+    sqrtm : the principal square root
+    exp : the element-wise exponential, not the matrix one
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops._ctx.native._expm(_ops._linalg_matrix(a))
+
+
+def sqrtm(a: Any) -> Any:
+    """The principal matrix square root X, X @ X = A (SciPy's `scipy.linalg.sqrtm`). `sqrt` is
+    element-wise.
+
+    SciPy's algorithm: a Schur form A = Z T Z^H (LAPACK `?gees`), the square root of T by the
+    recursive blocked method of Deadman, Higham & Ralha (real 2 x 2 blocks by Higham's formula),
+    then Z sqrt(T) Z^H. Every dtype, structure and view, in NumPy's LAPACK dtype (as SciPy). A real
+    matrix has a real result unless an eigenvalue is a negative real number; then the result is
+    complex (complex64 / complex128), the principal root.
+    Structure is kept: a diagonal or identity matrix maps its diagonal (as `sqrt`, complex for a
+    negative entry), a real symmetric or Hermitian matrix is `V diag(sqrt(w)) V^H` by `eigh` (its
+    class; with a negative eigenvalue a real symmetric one gives a complex `SymmetricMatrix`, a
+    Hermitian one a dense matrix), a triangular matrix gives a `TriangularMatrix`.
+    A singular matrix (an eigenvalue exactly 0) or a perturbed Sylvester solve warns with
+    `PyCausetLinAlgWarning`, as SciPy's `LinAlgWarning`: the root may then be inaccurate or not
+    exist (a nonzero nilpotent matrix, such as a causal matrix, has none: inf appears).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square, finite.
+
+    Returns
+    -------
+    matrix
+        The principal square root.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square, or the Schur decomposition did not converge.
+    ValueError
+        `a` holds inf or nan (SciPy returns nan there).
+    MemoryError
+        The dense computation does not fit the free RAM.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1.0, 3.0], [1.0, 4.0] ])
+    X = pc.sqrtm(A)
+    print(X)
+    # [ [0.75592895 1.13389342]
+    #   [0.37796447 1.88982237]]
+    print(pc.norm(X @ X - A) < 1e-12)  # True
+    print(pc.sqrtm(pc.diag([4.0, -1.0])))  # a negative eigenvalue: complex
+    # [ [2.+0.j 0.+0.j]
+    #   [0.+0.j 0.+1.j]]
+
+    See Also
+    --------
+    expm : the matrix exponential
+    logm : the matrix logarithm
+    sqrt : the element-wise square root, not the matrix one
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    value, singular, ill_conditioned = _ops._ctx.native._sqrtm(_ops._linalg_matrix(a))
+    if singular or ill_conditioned:
+        from ..warnings import PyCausetLinAlgWarning, warn
+
+        warn("Matrix is singular. The result might be inaccurate or the array might not have a square root."
+             if singular else
+             "Matrix is ill-conditioned. The result might be inaccurate or the array might not have a square root.",
+             PyCausetLinAlgWarning)
+    return value
+
+
+def logm(a: Any) -> Any:
+    """The principal matrix logarithm L, expm(L) = A (SciPy's `scipy.linalg.logm`). `log` is
+    element-wise.
+
+    SciPy's algorithm: a Schur form A = Z T Z^H (LAPACK `?gees`, made complex), the logarithm of T
+    by inverse scaling and squaring (Al-Mohy & Higham 2012: square roots of T until it is near I,
+    then a Pade approximant in partial fractions, the diagonal and superdiagonal formed directly),
+    then Z log(T) Z^H. Computed in double precision for every dtype, as SciPy: float64, or
+    complex128 for complex input and for a real matrix with an eigenvalue that is a negative real
+    number (the principal branch). A real matrix with no such eigenvalue has a real logarithm: the
+    imaginary rounding of the complex computation is dropped (SciPy drops it when it is below a
+    tolerance).
+    Structure is kept: a diagonal or identity matrix maps its diagonal (as `log`), a real symmetric
+    or Hermitian matrix is `V diag(log(w)) V^H` by `eigh` (its class, as for `sqrtm`), a triangular
+    matrix gives a `TriangularMatrix`.
+    Difference from SciPy: a singular matrix raises (SciPy replaces each zero of the triangular
+    factor's diagonal by 1e-20, warns, and returns a finite result).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square, finite, nonsingular.
+
+    Returns
+    -------
+    matrix
+        The principal logarithm, float64 or complex128.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not square, singular (an eigenvalue exactly 0; every strictly triangular matrix, such as a
+        causal matrix), or the Schur decomposition did not converge.
+    ValueError
+        `a` holds inf or nan (as SciPy).
+    MemoryError
+        The dense computation does not fit the free RAM.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1.0, 3.0], [1.0, 4.0] ])
+    L = pc.logm(A)
+    print(L)
+    # [ [-1.02571087  2.05142174]
+    #   [ 0.68380725  1.02571087]]
+    print(pc.norm(pc.expm(L) - A) < 1e-12)  # True
+
+    See Also
+    --------
+    expm : the matrix exponential (its inverse)
+    sqrtm : the principal square root
+    log : the element-wise logarithm, not the matrix one
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops._ctx.native._logm(_ops._linalg_matrix(a))
 
 
 def lstsq(a: Any, b: Any) -> Any:

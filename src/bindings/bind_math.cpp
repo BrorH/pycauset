@@ -11,6 +11,7 @@
 #include <optional>
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/MatrixFunctions.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "numpy_import.hpp"
@@ -378,6 +379,20 @@ void bind_math_ops(py::module_& m) {
     // .invert() / .inverse() method.
     m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
           py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
+
+    // Matrix functions (math/MatrixFunctions.cpp): pycauset.expm / sqrtm / logm. _sqrtm returns
+    // (value, singular, ill_conditioned); the Python layer warns as scipy does.
+    m.def("_expm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil({&a}, [&] { return pycauset::expm(a); }).release()); },
+          py::arg("a").none(false));
+    m.def("_logm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil({&a}, [&] { return pycauset::logm(a); }).release()); },
+          py::arg("a").none(false));
+    m.def(
+        "_sqrtm",
+        [](const MatrixBase& a) {
+            auto r = without_gil({&a}, [&] { return pycauset::sqrtm(a); });
+            return py::make_tuple(std::shared_ptr<MatrixBase>(r.value.release()), r.singular, r.ill_conditioned);
+        },
+        py::arg("a").none(false));
 
     m.def(
         "_compute_k_matrix",

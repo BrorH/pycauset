@@ -11,6 +11,13 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- `pc.expm`, `pc.sqrtm`, `pc.logm`: the matrix exponential, principal square root and principal
+  logarithm (SciPy's names and values: Pade scaling and squaring, the recursive Schur square root,
+  inverse scaling and squaring; LAPACK `?gees` / `?trsyl3` from the engine's OpenBLAS). Every dtype,
+  structure and view; a diagonal, identity, real symmetric, Hermitian or triangular matrix keeps its
+  class, and e^C of a causal matrix is the finite series of C^k / k!. Differences from SciPy: `logm`
+  of a singular matrix raises; `sqrtm` / `logm` of a matrix with inf or nan raise `ValueError`;
+  `sqrtm`'s warning is `pc.PyCausetLinAlgWarning`.
 - `M // N`, `M % N`, `divmod(M, N)`, `M << N`, `M >> N` and `M ** N` between two matrices or
   vectors (broadcast) and with a scalar on either side, and `pc.floor_divide`, `pc.remainder`
   (`pc.mod`), `pc.fmod`, `pc.left_shift`, `pc.right_shift`, `pc.power`, `pc.divmod` (and the NumPy
