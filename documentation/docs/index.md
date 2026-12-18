@@ -28,7 +28,7 @@ DiagonalMatrix([[0.5 , 0.  ],
                 [0.  , 0.25]], dtype=float64)
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=42)
 >>> round(c.myrheim_meyer_dimension(), 2)
-2.04
+2.0
 ```
 
 ```mermaid

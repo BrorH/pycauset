@@ -125,20 +125,46 @@ operation's entry function lists its structure rules
 `st.sprinkle(n, seed=...)` for a region `st` of `pycauset.spacetime` (`src/causet/Sprinkler.cpp`,
 bound as `_sprinkle_points`):
 
-1. Points are drawn in blocks of 10,000; block `b` has its own generator seeded by a hash
-   of `(seed, b)` (SplitMix64), so the points depend only on `(spacetime, n, seed)`.
-   Each point is drawn uniformly in the region by rejection from its bounding box.
+1. The user's seed (an integer, or a string hashed to one) becomes the stream's 64-bit seed
+   (`_stream_seed` in `causet.py`): the first 8 bytes, little-endian, of the SHA-256 of the
+   text `pycauset sprinkle v{version}|{seed}|{n}|{class}|{args}`, with the sampler version
+   (`_SAMPLER_VERSION` in `spacetime.py`), `n`, the space's class name and its constructor
+   arguments as sorted JSON. So sprinkles of different sizes, or into different spaces, are
+   independent: `sprinkle(1000, seed=1)` is not the first 1000 points of
+   `sprinkle(4000, seed=1)`, and one seed serves every `n` of a finite-size scaling run.
    `density=` first draws `n` from a Poisson distribution with mean density times volume
-   (NumPy's `default_rng(seed)`).
-2. The points are sorted by time (stable), which labels the elements so that every
+   (NumPy's `default_rng(seed)`, from the user's seed).
+2. Points are drawn in blocks of 10,000; block `b` has its own `std::mt19937_64` seeded by
+   SplitMix64 of the stream's seed and `b` (`block_seed` in `Sprinkler.cpp`). Each point is
+   drawn uniformly in the region by rejection from its bounding box, except
+   `MinkowskiDiamond` from d = 7 (acceptance 1% there, 4e-9 at d = 20): there the slice's
+   radius h = min(t, 1 - t) is drawn from its density h^(d-1) (h = u^(1/d) / 2, either side of
+   t = 1/2), then a point of that (d-1)-ball (radius h v^(1/(d-1)), a Box-Muller direction),
+   O(d) a point. A uniform is the top 53
+   bits of one draw times 2^-53 (`uniform01` in `Spacetime.hpp`), not
+   `std::uniform_real_distribution`, whose mapping is the standard library's own: the same
+   `(space, n, seed)` gives the same points with every standard library and platform. The
+   exceptions call the C library: the conformal spaces (`DeSitter`, `FLRW`), whose rejection
+   test compares with `std::pow`, so a last-bit difference can move a point accepted within an
+   ulp of the bound, and the direct diamond sampler (`pow`, `log`, `cos`), whose points can
+   differ in their last bits. The volume is `log_volume()` in log space where it leaves the
+   double range (past d ~ 400), and the density and a density sprinkle use it there.
+3. The points are sorted by time (stable), which labels the elements so that every
    relation lands in the upper triangle.
-3. The set stores the sorted points, coordinate-major, as embedded points
+4. The set stores the sorted points, coordinate-major, as embedded points
    (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
    points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
    2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
    Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
 `coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.
+
+Any change to the points a seed gives raises `_SAMPLER_VERSION` (version 1, to 2026-12: one
+stream for every `n`, `std::uniform_real_distribution`; version 2: the above), and
+`tests/engine/test_sampler.py` holds version 2's points. A saved sprinkle whose seed is kept
+records the version in its metadata (`sampler`; absent means 1). Loading a file whose seed was
+drawn by another version keeps its points but not its seed (`c.seed` is `None`), with a
+`PyCausetStorageWarning`, since this version's `sprinkle(n, seed)` would give other points.
 
 ## Chain ranks, layers and a longest chain
 
