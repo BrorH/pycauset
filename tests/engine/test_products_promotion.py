@@ -50,7 +50,11 @@ def test_dense_matvec_of_another_dtype_reads_rows_and_gives_numpys_bits(md, vd, 
     # No whole-matrix conversion: the blocked row reader, in the result's type.
     assert "convert.map" not in kernels and not any(k.startswith("cpu.matmul") for k in kernels), kernels
     assert any(k.startswith("cpu.matvec.rows_") for k in kernels), kernels
-    np.testing.assert_array_equal(to_np(y), a.astype(rd) @ v.astype(rd))
+    # The bits of one ?gemv over the converted matrix (the same-dtype product), which are NumPy's
+    # where both use as many BLAS threads (OpenBLAS splits a gemv's rows by its thread count).
+    np.testing.assert_array_equal(to_np(y), to_np(pc.matrix(a.astype(rd)) @ pc.vector(v.astype(rd))))
+    rtol = 1e-5 if rd in ("float32", "complex64") else 1e-12
+    np.testing.assert_allclose(to_np(y), a.astype(rd) @ v.astype(rd), rtol=rtol)
 
 
 def test_dense_matvec_of_another_dtype_applies_the_view_factor():
