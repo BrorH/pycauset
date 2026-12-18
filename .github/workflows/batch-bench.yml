@@ -124,6 +124,7 @@ jobs:
         continue-on-error: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}  # (no checkout here: gh issue / label need the repository named)
           PREV: ${{ needs.gate.outputs.prev }}
           CI: ${{ needs.ci.result }}
           STATUS: ${{ needs.bench.outputs.status }}
