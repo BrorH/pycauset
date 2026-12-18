@@ -28,7 +28,7 @@ vectors.
 
 ## Returns
 
-* **DenseVector**: Real, ascending (float32 or float64). With `k`: float64, by descending magnitude.
+* **DenseVector**: Real, ascending (float32 or float64). With `k`: float64, by descending magnitude, a different order (`w[-1]` is then the smallest in magnitude of the k; see `eigh`).
 
 ## Raises
 

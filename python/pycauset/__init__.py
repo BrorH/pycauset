@@ -120,6 +120,7 @@ from ._internal.api.elementwise import (
 )
 from ._internal.api.io import (
     convert_file,
+    info,
     load,
     load_npy,
     load_npz,
@@ -270,10 +271,16 @@ complex64 = "complex_float32"
 complex128 = "complex_float64"
 
 
-# When True, pycauset prints one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
-# load (not for operators such as A @ B), and
-# per change of the memory threshold or backing directory (_internal/debug.py, debug_mode.md).
-debug_mode: bool = False
+# `pc.debug_mode = True`: one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
+# load (not for operators such as A @ B), per change of the memory threshold or backing directory
+# (_internal/debug.py, debug_mode.md), and the engine's own decisions as it makes them: the
+# routine each call chose, an object placed in a file instead of RAM (DebugTrace.hpp's events).
+# A property of the module, so that setting it switches the engine's events too.
+import sys as _sys  # noqa: E402
+
+from ._internal.debug import PycausetModule as _PycausetModule  # noqa: E402
+
+_sys.modules[__name__].__class__ = _PycausetModule
 
 BlockMatrix = _native.BlockMatrix
 DenseMatrix = _native.DenseMatrix
@@ -301,6 +308,10 @@ rank = matrix_rank
 def __getattr__(name):
     if name == "bool":
         return "bool"
+    if name == "vis":  # the plots' module, imported on first use (it imports plotly)
+        import importlib
+
+        return importlib.import_module(".vis", __name__)
     try:
         return getattr(_native, name)
     except AttributeError:
@@ -324,7 +335,7 @@ __all__ = [
     "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
     "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
-    "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",
+    "synthetic", "save", "load", "info", "to_numpy", "set_export_max_bytes", "set_backing_dir",
     "last_io_trace", "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool",
     "set_memory_reserve", "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve",
     "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
