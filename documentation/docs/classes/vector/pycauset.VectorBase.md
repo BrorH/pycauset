@@ -18,7 +18,7 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 
 `v.max()`, `v.min()`, `v.value_bounds`, `v.sum()`, `v.prod()`, `v.mean()`, `v.std()`, `v.var()`,
 `v.argmax()`, `v.argmin()`, `v.ptp()`, `v.any()`, `v.all()`, `v.astype(dtype)`, `v.copy()`,
-`v.tolist()`, `v.round(decimals)`, `v.clip(min, max)`, `v.real` and `v.imag`, as the matrices'
+`v.tolist()`, `v.round(decimals)`, `v.clip(min, max)`, `v.real`, `v.imag` and `v.nonzero()`, as the matrices'
 (see MatrixBase); NumPy's `np.sum(v)` / `np.std(v)` use them.
 
 ## Elements and size

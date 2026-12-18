@@ -117,6 +117,7 @@ from ._internal.api.elementwise import (
     real,
     round,  # noqa: A004 (NumPy's name)
 )
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.io import (
     convert_file,
     info,
@@ -366,6 +367,7 @@ __all__ = [
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "nonzero", "argwhere", "flatnonzero", "where",
     "signbit", "isposinf", "isneginf", "logical_not", "isreal", "iscomplex",
     "floor_divide", "remainder", "mod", "fmod", "left_shift", "right_shift", "power", "divmod",
     "float_power", "maximum", "minimum", "fmax", "fmin", "gcd", "lcm", "logical_and", "logical_or",
