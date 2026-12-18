@@ -10,6 +10,7 @@
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -92,6 +93,17 @@ void python_progress(const char* name, double fraction, double elapsed, double r
     if (!held) PyGILState_Release(st);
 }
 
+// pycauset.debug_mode's engine events (DebugTrace.hpp): one "[pycauset] kind: text" line each on
+// stderr, from whichever thread decided (it takes the GIL to write, as the progress line).
+void python_event(const char* kind, const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    PySys_WriteStderr("[pycauset] %.40s: %.900s\n", kind, text);
+    if (!held) PyGILState_Release(st);
+}
+
 void python_notice(const char* text) {
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;
@@ -128,6 +140,9 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    m.def("_set_debug_events", [](bool on) {
+        pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
+    }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
     m.def("_set_progress_log", [](bool log) { return g_progress_log.exchange(log); }, py::arg("log"),
           "Internal: progress as a plain line a minute (True: stderr is a log file) or the bar "
           "rewritten in place; returns the previous style.");
