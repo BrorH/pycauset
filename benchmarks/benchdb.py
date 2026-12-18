@@ -171,6 +171,10 @@ def software_info() -> dict:
                 else "installed"
             info = pc._native._blas_info()
             out["blas"] = {"config": info.get("config"), "threads": info.get("threads")}
+            # The record every saved .pycauset file carries (pc.info's `writer`): one definition.
+            from pycauset._internal.provenance import writer
+
+            out["writer"] = writer()
             out["engine_threads"] = pc.get_num_threads()
         except Exception as e:  # noqa: BLE001
             out["blas"] = {"error": repr(e)}

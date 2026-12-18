@@ -452,11 +452,6 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 throw std::runtime_error("Invalid file format (bad magic): " + filename_);
             }
-            if (header.version != 1) {
-                CloseHandle(hFile_);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
-            
             // Check if it's a Simple Header (all reserved bytes are 0)
             // But only if offset is 0! If caller provided an offset (e.g. 4096 for a snapshot),
             // we trust them and do not skip another header.
@@ -466,6 +461,11 @@ void MemoryMapper::open_file(bool create_new) {
                     is_simple_header = false;
                     break;
                 }
+            }
+            // A container's version is its format revision, checked by container.py.
+            if (is_simple_header && header.version != 1) {
+                CloseHandle(hFile_);
+                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
             }
             
             if (is_simple_header && offset_ == 0) {
@@ -727,17 +727,17 @@ void MemoryMapper::open_file(bool create_new) {
                 close(fd);
                 throw std::runtime_error("Invalid file format (bad magic): " + filename_);
             }
-            if (header.version != 1) {
-                close(fd);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
-            
             bool is_simple_header = true;
             for (int i = 0; i < 52; ++i) {
                 if (header.reserved[i] != 0) {
                     is_simple_header = false;
                     break;
                 }
+            }
+            // A container's version is its format revision, checked by container.py.
+            if (is_simple_header && header.version != 1) {
+                close(fd);
+                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
             }
             
             if (is_simple_header && offset_ == 0) {
