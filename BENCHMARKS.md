@@ -246,7 +246,11 @@ i9-10850K, 2026-12-11; one run):
 | `A[i, j] = x`, 10,000 writes | 0.9 ms | 1.0 ms | 0.9x |
 | `for x in v` (10^6 elements) | 54 ms | 53 ms | 1.0x |
 | `A[ix][:, ix]` (every third row and column) | 1.0 ms | 0.4 ms | 2.8x |
-| import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy) |
+| import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy; NumPy's side was `np.array(x, copy=True)`, which keeps `A.T`'s Fortran order: a plain copy) |
+
+Against the same C-contiguous copy (`np.ascontiguousarray`, `parity.py` from 2026-12-18), on the
+4-vCPU Linux VM (run `20261218T134705Z_874b553b_parity` in the database): `A.T` 9.1 / 10.0 ms,
+0.91x; `v[::-1]` 0.6 / 1.2 ms, 0.51x, a real gap.
 
 Across the whole operation atlas (`documentation/dev/atlas/TIMING.md`: every op x dtype x structure x
 view on the same machine; 14,356 cells timed) 2,191 cells are below 0.9x. Every fast-tier
