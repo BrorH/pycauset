@@ -14,12 +14,16 @@
 
 #include <complex>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
 class MatrixBase;
 class VectorBase;
+
+struct Extremes;
 
 struct ReductionValue {
     enum class Kind { Int, Real, Complex };
@@ -30,12 +34,39 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
-// NumPy's a.sum(axis) (axis 0: column sums, 1: row sums) on the reduce family. Integers exact,
-// as int64 (bool and signed) or uint64 (unsigned), uint64 for a signed matrix whose sums pass
-// int64 but are not negative, else std::overflow_error; floats in double / complex128, rounded
-// once to the dtype, in an order fixed by the shape. nullptr for a pending product and for the
-// column sums of causal bits and the views over them (the product route reads those).
-std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis);
+// NumPy's reduction `op` along an axis (0: each column, 1: each row) on the reduce family:
+// "sum", "nansum", "prod" (integers exact, as int64 (bool and signed) or uint64 (unsigned),
+// uint64 for a signed matrix whose results pass int64 but are not negative, else
+// std::overflow_error; floats in double / complex128, rounded once to the dtype, in an order fixed
+// by the shape), "max", "min", "nanmax", "nanmin", "ptp" (in the compute type; integer ptp exact,
+// std::overflow_error past the dtype), "any", "all" (bool), "argmax", "argmin", "count_nonzero",
+// "count_notnan" (int64), "sqdev" (the sum of |x - mean|^2 of each line, float64).
+// std::invalid_argument for an empty line where the reduction has no identity. nullptr for the
+// sums of a pending product, the column sums of bits (and the views over them) and the sums of
+// bits read with explicit reads: the caller's product route (ones @ A) reads those.
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis);
+// The product of every element (NumPy's prod): integers exact (std::overflow_error past int64
+// for signed and bool, uint64 for unsigned: PyCauset does not wrap), floats in double, complex in
+// complex128; 1 when empty.
+ReductionValue prod(const MatrixBase& m);
+ReductionValue prod(const VectorBase& v);
+// How many elements are non-zero (count_nonzero), or with `not_nan` are not nan.
+uint64_t count(const MatrixBase& m, bool not_nan);
+uint64_t count(const VectorBase& v, bool not_nan);
+// The sum with nan as 0 (NumPy's nansum; integers: sum).
+ReductionValue nansum(const MatrixBase& m);
+ReductionValue nansum(const VectorBase& v);
+// The extremes with nan passed over (nanmin / nanmax): nan where every element is nan.
+// std::invalid_argument when empty.
+Extremes nanextremes(const MatrixBase& m);
+Extremes nanextremes(const VectorBase& v);
+// The sum of |x - mean|^2 over every element, in double (var and std divide it by n - ddof).
+double sq_deviations(const MatrixBase& m);
+double sq_deviations(const VectorBase& v);
+// The flat (C order) position of the first largest (max) or least element, the first nan if any
+// (NumPy's argmax / argmin; complex in lexicographic order). std::invalid_argument when empty.
+uint64_t arg_extreme(const MatrixBase& m, bool max);
+uint64_t arg_extreme(const VectorBase& v, bool max);
 // The Frobenius norm of the view's values (NumPy's norm), summed in double on the reduce family.
 double frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds

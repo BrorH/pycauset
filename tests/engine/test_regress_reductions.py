@@ -121,7 +121,7 @@ def test_sum_along_an_axis_as_numpy():
             np.testing.assert_allclose(got, want, rtol=1e-6)
     native._debug_clear_kernel_trace()
     pc.sum(c, axis=1)
-    assert native._debug_last_kernel_trace() == "reduce.sum_rows"
+    assert native._debug_last_kernel_trace() == "reduce.rows"
     v = pc.vector([1.0, 2.0])
     assert pc.sum(v, axis=0) == 3.0
     with pytest.raises(np.exceptions.AxisError):
@@ -236,8 +236,7 @@ def test_max_min_and_value_bounds_as_numpy():
     assert np.isnan(pc.max(f)) and np.isnan(pc.min(f)) and f.value_bounds is None
     with pytest.raises(ValueError):
         pc.max(pc.matrix(np.zeros((0, 3))))
-    with pytest.raises(TypeError):
-        pc.max(pc.matrix(np.eye(2)), axis=0)
+    assert np.asarray(pc.max(pc.matrix(np.eye(2)), axis=0)).tolist() == [1.0, 1.0]
     # A write drops the cached bounds: the next answer is the new data's.
     m = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int32))
     assert m.value_bounds == (1, 4)
