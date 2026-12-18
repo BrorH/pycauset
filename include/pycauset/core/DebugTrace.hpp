@@ -24,6 +24,16 @@ std::vector<std::string> stop_log();
 void* current_state();
 void use_state(void* state);
 
+// Debug-mode events (`pycauset.debug_mode`): what the engine decides while it works, one line
+// each, sent to a sink (the bindings write it to stderr; none: off, the default, and an event
+// costs one atomic load). Kinds: "kernel" (each set_last() that differs from this thread's
+// previous one: the routine a call chose, e.g. cpu.solve.lu_trsm) and "storage" (an object
+// placed in a file instead of RAM, and why).
+using EventSink = void (*)(const char* kind, const char* text);
+void set_event_sink(EventSink sink);
+bool events_on();
+void event(const char* kind, const std::string& text);
+
 // Separate IO accelerator trace channel so IO hints don't clobber kernel traces.
 void set_last_io(const char* value);
 void clear_io();

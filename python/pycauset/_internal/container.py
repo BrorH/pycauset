@@ -11,7 +11,11 @@ from typing import Any
 from .fs import open_for_read as _open_for_read
 
 _MAGIC = b"PYCAUSET"  # 8 bytes
-_FORMAT_VERSION = 1
+# The file format's revision. 2 (R2): block matrices as one grid of sections (#133), the writer
+# record (`writer`, `created`) and user `attrs`. Revision 1 files (0.8) load, except block
+# matrices, whose layout changed (a clear error instead of "invalid file").
+_FORMAT_VERSION = 2
+_READABLE_VERSIONS = (1, 2)
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -268,8 +272,9 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         magic, version, endian, header_bytes, reserved = struct.unpack("<8sIBHB", preamble)
         if magic != _MAGIC:
             raise ValueError("invalid file: magic mismatch")
-        if version != _FORMAT_VERSION:
-            raise ValueError(f"unsupported format version: {version}")
+        if version not in _READABLE_VERSIONS:
+            raise ValueError(f"this file has format revision {version}, written by a newer PyCauset; this one reads "
+                             f"revisions {_READABLE_VERSIONS[0]}-{_READABLE_VERSIONS[-1]}: upgrade PyCauset to load it")
         if endian != _ENDIAN_LITTLE:
             raise ValueError("unsupported endian marker")
         if header_bytes != _HEADER_BYTES:
@@ -339,6 +344,7 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         raise ValueError("invalid file: metadata payload checksum failed")
 
     typed_meta = _decode_metadata_top_map(payload)
+    active = dict(active, format=version)
     return active, active_name, typed_meta
 
 

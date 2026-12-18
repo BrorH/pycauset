@@ -122,7 +122,7 @@ def to_numpy(obj: Any, *, allow_huge: bool = False, dtype: Any = None, copy: boo
                         "(pc.to_numpy(c.C), pc.save_npy(c.C, path), np.asarray(c.C))")
     return _export_guard.export_to_numpy(obj, allow_huge=allow_huge, dtype=dtype, copy=copy)
 
-def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
+def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict | None = None) -> None:
     """Save a matrix, vector, block matrix or causal set to a `.pycauset` file.
 
     The file is a snapshot: the values (the engine writes the storage straight into the
@@ -146,9 +146,17 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
         holds the points, the spacetime, the seed and the derived values computed so far
         (eigenvalues, counts), and the bits take n / (8 d) times the points' bytes (62.5 GB
         against 32 MB at a million 4D points). No effect for other objects.
+    attrs : dict, optional
+        Your own metadata, kept in the file and read back by [`info`](pycauset.info.md) (the run's
+        parameters, a description): string keys; values bool, int, float, complex, str, bytes, and
+        lists and dicts of them. Checked before anything is written.
 
     Notes
     -----
+    Every file also records where it comes from: the PyCauset version that wrote it (and its git
+    commit in a source checkout), the date, the platform, NumPy, the BLAS and the sampler's
+    revision ([`info`](pycauset.info.md)).
+
     A block matrix is one file like any other: each block a section of it, kept in its own class
     and dtype (never assembled), and `load` gives back the same grid. See
     [[internals/Block Matrices.md|Block Matrices]].
@@ -160,10 +168,12 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     pc.save(pc.matrix([ [1.0, 2.0], [3.0, 4.0] ]), "data.pycauset")
     A = pc.matrix(((1.0, 0.0), (0.0, 1.0)))
     pc.save(pc.matrix(((A, A), (A, A))), "bm.pycauset")  # one file, a section per block
+    pc.save(A, "run.pycauset", attrs={"n": 2, "note": "identity test"})
 
     See Also
     --------
     load : open a .pycauset file
+    info : what a file holds, where it comes from and its attrs
     convert_file : convert between .pycauset, .npy and .npz
     save_npy : export to a .npy file
     materialize : compute a lazy result and store it
@@ -176,7 +186,53 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
     if _debug_enabled():
         _debug(f"save {_matrix_desc(obj)} -> {path}")
     with _debug_time(f"save -> {path}"):
-        return _persistence.save(obj, path, keep_matrix=bool(keep_matrix))
+        return _persistence.save(obj, path, keep_matrix=bool(keep_matrix), attrs=attrs)
+
+
+def info(path: str | Path) -> dict:
+    """What a `.pycauset` file holds and where it comes from, without loading it.
+
+    Reads the file's header and metadata only (no values are read or mapped: instant for a file
+    of any size).
+
+    Parameters
+    ----------
+    path : str or Path
+        A file written by [`save`](pycauset.save.md).
+
+    Returns
+    -------
+    dict
+        `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`,
+        `structure`, `format` (the file format's revision), `bytes` (the file's size), `created`
+        (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout,
+        platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs`
+        (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and
+        `representation` (`"points"`, `"points+bits"` or `"bits"`). Files written before format
+        revision 2 have `created` and `writer` None.
+
+    Raises
+    ------
+    FileNotFoundError
+        `path` does not exist.
+    ValueError
+        `path` is not a `.pycauset` file, or is damaged.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    pc.save(pc.identity(3), "eye.pycauset", attrs={"purpose": "example"})
+    meta = pc.info("eye.pycauset")
+    assert meta["shape"] == (3, 3) and meta["attrs"] == {"purpose": "example"}
+
+    See Also
+    --------
+    save : write a .pycauset file (with `attrs=`)
+    load : open a .pycauset file
+    [[guides/The PyCauset File Format.md|The PyCauset File Format]]
+    """
+    return _persistence.info(path)
 
 
 def load(path: str | Path, *, verify: bool = False) -> Any:
