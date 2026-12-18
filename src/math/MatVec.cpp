@@ -717,14 +717,17 @@ namespace {
 std::unique_ptr<VectorBase> rect_identity_product(const MatrixBase& m, const VectorBase& v, bool left);
 
 // float32 with float64 (or complex64 with a 64-bit operand) in a matrix-vector product: the
-// double operand rounded first (single_operand). Null: nothing to round.
+// double operand rounded first (single_operand; a dense matrix is rounded as its rows are read).
+// Null: nothing to round.
 std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType dm = m.get_data_type(), dv = v.get_data_type();
     auto single = [](DataType d) { return d == DataType::FLOAT32 || d == DataType::COMPLEX_FLOAT32; };
     auto dbl = [](DataType d) { return d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT64; };
     if (!((single(dm) && dbl(dv)) || (dbl(dm) && single(dv)))) return nullptr;
     const DataType r = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dm, dv).result_dtype;
-    const auto wm = single_operand(m, r);
+    // (A dense matrix is read in single precision a block of rows at a time by the matrix-vector
+    // kernel, its values rounded there: not written out whole first.)
+    const auto wm = m.get_structure() == Structure::DENSE ? nullptr : single_operand(m, r);
     auto wrow = single_operand(*as_row_matrix(v), r);
     if (!wm && !wrow) return nullptr;
     const auto wv = wrow ? as_vector(std::move(wrow), v.is_transposed()) : nullptr;
@@ -987,9 +990,18 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                             (st == Structure::TRIANGULAR || st == Structure::DIAGONAL ||
                              (is_symmetric_family(st) &&
                               !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed())));
-        if (st != Structure::DENSE && st != Structure::IDENTITY && m.rows() > 0 &&
-            (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single) &&
-            cls::closure(m) == nullptr) {
+        // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
+        // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
+        // in the result's type, not written out whole in it on every call.
+        // (Not yet real storage with a complex result: its rows read as complex were slower than
+        // the complex copy's ?gemv; real x complex products are real ?gemv's, still to come.)
+        const bool dense_other = st == Structure::DENSE && m.get_data_type() != rd &&
+                                 (rd == DataType::FLOAT64 || rd == DataType::FLOAT32 ||
+                                  ((rd == DataType::COMPLEX_FLOAT64 || rd == DataType::COMPLEX_FLOAT32) &&
+                                   is_complex_dtype(m.get_data_type())));
+        if (((st != Structure::DENSE && st != Structure::IDENTITY &&
+              (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || single)) || dense_other) &&
+            m.rows() > 0 && cls::closure(m) == nullptr) {
             std::unique_ptr<VectorBase> out;
             if (rd == DataType::FLOAT64) out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
             else if (rd == DataType::FLOAT32) out = std::make_unique<DenseVector<float>>(m.rows(), std::string());

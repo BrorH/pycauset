@@ -209,6 +209,33 @@ bool diagonal_matvec_wide(const MatrixBase& m, const VectorBase& v, VectorBase& 
 }
 }  // namespace
 
+namespace {
+// The row blocks of a blocked row-major ?gemv (rows x cols) whose sums are the bits of one ?gemv
+// call over the whole matrix, NumPy's M @ x of the same values. OpenBLAS's row-major no-transpose
+// gemv (interface/gemv.c, driver/level2/gemv_thread.c) runs single-threaded below
+// 115200 x GEMM_MULTITHREAD_THRESHOLD (4) elements, else splits the rows into one range a BLAS
+// thread, each ceil(rows left / threads left) (at least 4), and its kernel takes a range's rows
+// in groups (4, 8 or 16 by CPU) from the range's start, the last few singly, each group's sums
+// in another order. So blocks start at those ranges and at multiples of 16 rows from a range's
+// start; each block is small enough (at most 8K elements) to run single-threaded itself, and its
+// buffer comes back from the pool. tests/engine/test_matmul_rules.py checks the bits against
+// NumPy (a BLAS update that changes these rules fails there).
+std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols) {
+    std::vector<uint64_t> ranges{0};
+    const uint64_t threads = rows * cols < 115200 * 4 ? 1 : std::max<uint64_t>(blas_threads(), 1);
+    for (uint64_t left = rows, t = 0; left > 0; ++t) {
+        const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
+        ranges.push_back(ranges.back() + w);
+        left -= w;
+    }
+    const uint64_t k = 16 * std::clamp<uint64_t>((uint64_t{1} << 13) / std::max<uint64_t>(cols, 1) / 16, 1, 4);
+    std::vector<uint64_t> starts{0};
+    for (size_t r = 0; r + 1 < ranges.size(); ++r)
+        for (uint64_t i = ranges[r] + k; i < ranges[r + 1] + k; i += k) starts.push_back(std::min(i, ranges[r + 1]));
+    return starts;
+}
+}  // namespace
+
 void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
@@ -277,9 +304,10 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             bits_done = bit_matvec<R>(m, v, result);
     });
     if (bits_done) return;
-    // A structured (non-dense) matrix with a float64 / complex128 result: a block of rows at a
-    // time through the typed row reader (every view rule), each block times x with BLAS gemv.
-    // The general path wrote the whole n x n matrix out first (2-4 ms at n = 1024).
+    // A matrix with a float32 / float64 / complex result: a block of rows at a time through the
+    // typed row reader in the result's type (every view rule, any storage dtype), each block times
+    // x with BLAS ?gemv. The general path wrote the whole n x n matrix out first (2-4 ms at
+    // n = 1024; an int8 matrix as float64 on every product of an eigensolver).
     auto blocked = [&](auto zero) -> bool {
         using W = decltype(zero);
         auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
@@ -287,37 +315,32 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
         read_rows(*as_row_matrix(v), 0, 1, x.data());
-        // Blocks of at most 8K elements: their buffers come back from the heap (a 32-row block of
-        // a 1024-column float64 matrix is 256 KB, past malloc's mmap threshold: fresh pages, 8 MB
-        // of page faults per product), and at least 32 of them where there are rows
-        // (ParallelFor runs fewer inline).
-        const uint64_t kRows = std::clamp<uint64_t>(std::min<uint64_t>(rows / 32, (uint64_t{1} << 13) / std::max<uint64_t>(cols, 1)), 1, 64);
         W* y = out->data();
-        const uint64_t blocks = (rows + kRows - 1) / kRows;
-        ParallelFor(0, blocks, [&](size_t blk) {
-            const uint64_t i0 = blk * kRows, i1 = std::min(rows, i0 + kRows);
-            std::vector<W> buf((i1 - i0) * cols);
-            read_rows(m, i0, i1, buf.data());
+        const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols);
+        ParallelFor(0, starts.size() - 1, [&](size_t blk) {
+            const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
+            const core::PoolScratch<W> buf((i1 - i0) * cols);
+            read_rows(m, i0, i1, buf.get());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
-            blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.data(), ld, x.data(), 1, W(0), y + i0, 1);
+            blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
         });
         out->set_scalar(1.0);
-        debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64" : "cpu.matvec.rows_c128");
+        debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
+                              : std::is_same_v<W, float> ? "cpu.matvec.rows_f32"
+                              : std::is_same_v<W, std::complex<float>> ? "cpu.matvec.rows_c64" : "cpu.matvec.rows_c128");
         return true;
     };
     if (diagonal_matvec_wide<double>(m, v, result) || diagonal_matvec_wide<std::complex<double>>(m, v, result)) return;
     if (half_matvec(m, v, result)) return;
-    auto is_half = [](DataType d) { return d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16; };
-    const bool int_m = is_integer_or_bit(m.get_data_type());
-    if (m.get_structure() != Structure::DENSE || is_half(m.get_data_type()) || is_half(v.get_data_type()) ||
-        (int_m && result.get_data_type() == DataType::FLOAT64)) {
-        // (Dense integer storage into float64 too: the entry's exact integer rule.)
-        // (Dense operands of a half-precision result too: the entry's half rule. Half storage
-        // took half_matvec above; other storage takes the blocked reader.)
-        // float32 / complex64 results (the entry routes them here only for storage the packed
-        // kernel reads; they were written out to an n x n dense matrix first).
+    // Every matrix the entry sends here but dense storage already of the result's dtype (that is
+    // ?gemv on the storage, dense_gemv): structured classes, and dense storage of another dtype
+    // (int8 / float16 / float64 / bits with a float32, float64 or complex result), read a block
+    // of rows at a time in the result's type, never written out whole.
+    if (m.get_structure() != Structure::DENSE || m.get_data_type() != result.get_data_type()) {
         if (packed_matvec(m, v, result)) return;
-        if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0))) return;
+        if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0)) || blocked(0.0f) ||
+            blocked(std::complex<float>(0.0f, 0.0f)))
+            return;
     }
     throw std::invalid_argument("matrix_vector_multiply: kernel contract is a bit closure, a bit matrix, a "
                                 "structured matrix or half-precision storage");
