@@ -49,6 +49,8 @@ for dt in DTYPES:
     CASES[f"{dt} A+1"] = (f"({m},)", "o[0] + 1")
     CASES[f"{dt} A<B"] = (f"({m}, {m})", "o[0] < o[1]")
     CASES[f"{dt} sum"] = (f"({m},)", "pc.sum(o[0])")
+    CASES[f"{dt} sum axis0"] = (f"({m},)", "pc.sum(o[0], axis=0)")
+    CASES[f"{dt} sum axis1"] = (f"({m},)", "pc.sum(o[0], axis=1)")
     CASES[f"{dt} max"] = (f"({m},)", "pc.max(o[0])")
     CASES[f"{dt} A.T+1"] = (f"({m},)", "o[0].T + 1")
     CASES[f"{dt} astype f64"] = (f"({m},)", "o[0].astype('float64')")
@@ -65,6 +67,8 @@ CASES.update({
     "bits 2.5*C+1": (f"({BITS},)", "2.5 * o[0] + 1"),
     "bits C-C.T": (f"({BITS},)", "o[0] - o[0].T"),
     "bits sum": (f"({BITS},)", "pc.sum(o[0])"),
+    "bits sum axis0": (f"({BITS},)", "pc.sum(o[0], axis=0)"),
+    "bits sum axis1": (f"({BITS},)", "pc.sum(o[0], axis=1)"),
     "bits C@x": (f"({BITS}, pc.vector(rng.random(N)))", "o[0] @ o[1]"),
     "bits asarray": (f"({BITS},)", "np.asarray(o[0])"),
     "diag D+D": ("(pc.matrix(np.diag(rng.random(N))),) * 2", "o[0] + o[1]"),

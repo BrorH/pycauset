@@ -1,0 +1,809 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "08e7d7f056133de888df7f6a54f9db48c4827d83",
+  "time": "2026-12-18T15:53:08+00:00",
+  "author_time": "2026-12-18T15:53:08+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/b6-reductions",
+  "subject": "WIP: B6/B7 reductions (prod, count_nonzero, var/std, argmax/argmin, nan-reductions, each_column)"
+ },
+ "benchmarks": [
+  {
+   "group": "instructions",
+   "name": "int8 sum axis0",
+   "fullname": "speed_gate::instructions::int8 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4611687.166666667,
+    "max": 4611687.166666667,
+    "mean": 4611687.166666667,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4611687.166666667,
+    "iqr": 0.0,
+    "q1": 4611687.166666667,
+    "q3": 4611687.166666667,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4611687.166666667,
+    "hd15iqr": 4611687.166666667,
+    "ops": 2.1684038050716289e-07,
+    "total": 4611687.166666667,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int8 sum axis1",
+   "fullname": "speed_gate::instructions::int8 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 796872.3333333334,
+    "max": 796872.3333333334,
+    "mean": 796872.3333333334,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 796872.3333333334,
+    "iqr": 0.0,
+    "q1": 796872.3333333334,
+    "q3": 796872.3333333334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 796872.3333333334,
+    "hd15iqr": 796872.3333333334,
+    "ops": 1.2549061602088497e-06,
+    "total": 796872.3333333334,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int16 sum axis0",
+   "fullname": "speed_gate::instructions::int16 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4545114.833333333,
+    "max": 4545114.833333333,
+    "mean": 4545114.833333333,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4545114.833333333,
+    "iqr": 0.0,
+    "q1": 4545114.833333333,
+    "q3": 4545114.833333333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4545114.833333333,
+    "hd15iqr": 4545114.833333333,
+    "ops": 2.200164432955838e-07,
+    "total": 4545114.833333333,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int16 sum axis1",
+   "fullname": "speed_gate::instructions::int16 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1843617.8333333333,
+    "max": 1843617.8333333333,
+    "mean": 1843617.8333333333,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1843617.8333333333,
+    "iqr": 0.0,
+    "q1": 1843617.8333333333,
+    "q3": 1843617.8333333333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1843617.8333333333,
+    "hd15iqr": 1843617.8333333333,
+    "ops": 5.424117633923951e-07,
+    "total": 1843617.8333333333,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int32 sum axis0",
+   "fullname": "speed_gate::instructions::int32 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4544624.833333333,
+    "max": 4544624.833333333,
+    "mean": 4544624.833333333,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4544624.833333333,
+    "iqr": 0.0,
+    "q1": 4544624.833333333,
+    "q3": 4544624.833333333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4544624.833333333,
+    "hd15iqr": 4544624.833333333,
+    "ops": 2.200401653983246e-07,
+    "total": 4544624.833333333,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int32 sum axis1",
+   "fullname": "speed_gate::instructions::int32 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3280071.8333333335,
+    "max": 3280071.8333333335,
+    "mean": 3280071.8333333335,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3280071.8333333335,
+    "iqr": 0.0,
+    "q1": 3280071.8333333335,
+    "q3": 3280071.8333333335,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3280071.8333333335,
+    "hd15iqr": 3280071.8333333335,
+    "ops": 3.048713719735101e-07,
+    "total": 3280071.8333333335,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int64 sum axis0",
+   "fullname": "speed_gate::instructions::int64 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 9812486.833333334,
+    "max": 9812486.833333334,
+    "mean": 9812486.833333334,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9812486.833333334,
+    "iqr": 0.0,
+    "q1": 9812486.833333334,
+    "q3": 9812486.833333334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9812486.833333334,
+    "hd15iqr": 9812486.833333334,
+    "ops": 1.0191096477224996e-07,
+    "total": 9812486.833333334,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "int64 sum axis1",
+   "fullname": "speed_gate::instructions::int64 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 6695320.0,
+    "max": 6695320.0,
+    "mean": 6695320.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6695320.0,
+    "iqr": 0.0,
+    "q1": 6695320.0,
+    "q3": 6695320.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6695320.0,
+    "hd15iqr": 6695320.0,
+    "ops": 1.4935805906215087e-07,
+    "total": 6695320.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint8 sum axis0",
+   "fullname": "speed_gate::instructions::uint8 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3688694.0,
+    "max": 3688694.0,
+    "mean": 3688694.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3688694.0,
+    "iqr": 0.0,
+    "q1": 3688694.0,
+    "q3": 3688694.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3688694.0,
+    "hd15iqr": 3688694.0,
+    "ops": 2.710986598508849e-07,
+    "total": 3688694.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint8 sum axis1",
+   "fullname": "speed_gate::instructions::uint8 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 690311.5,
+    "max": 690311.5,
+    "mean": 690311.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 690311.5,
+    "iqr": 0.0,
+    "q1": 690311.5,
+    "q3": 690311.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 690311.5,
+    "hd15iqr": 690311.5,
+    "ops": 1.4486213832451002e-06,
+    "total": 690311.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint16 sum axis0",
+   "fullname": "speed_gate::instructions::uint16 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3756534.1666666665,
+    "max": 3756534.1666666665,
+    "mean": 3756534.1666666665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3756534.1666666665,
+    "iqr": 0.0,
+    "q1": 3756534.1666666665,
+    "q3": 3756534.1666666665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3756534.1666666665,
+    "hd15iqr": 3756534.1666666665,
+    "ops": 2.662028230365712e-07,
+    "total": 3756534.1666666665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint16 sum axis1",
+   "fullname": "speed_gate::instructions::uint16 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1578432.5,
+    "max": 1578432.5,
+    "mean": 1578432.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1578432.5,
+    "iqr": 0.0,
+    "q1": 1578432.5,
+    "q3": 1578432.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1578432.5,
+    "hd15iqr": 1578432.5,
+    "ops": 6.335399201422931e-07,
+    "total": 1578432.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint32 sum axis0",
+   "fullname": "speed_gate::instructions::uint32 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4018383.3333333335,
+    "max": 4018383.3333333335,
+    "mean": 4018383.3333333335,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4018383.3333333335,
+    "iqr": 0.0,
+    "q1": 4018383.3333333335,
+    "q3": 4018383.3333333335,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4018383.3333333335,
+    "hd15iqr": 4018383.3333333335,
+    "ops": 2.4885629793075986e-07,
+    "total": 4018383.3333333335,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "uint32 sum axis1",
+   "fullname": "speed_gate::instructions::uint32 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2752876.5,
+    "max": 2752876.5,
+    "mean": 2752876.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2752876.5,
+    "iqr": 0.0,
+    "q1": 2752876.5,
+    "q3": 2752876.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2752876.5,
+    "hd15iqr": 2752876.5,
+    "ops": 3.6325639744463654e-07,
+    "total": 2752876.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float32 sum axis0",
+   "fullname": "speed_gate::instructions::float32 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3908402.5,
+    "max": 3908402.5,
+    "mean": 3908402.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3908402.5,
+    "iqr": 0.0,
+    "q1": 3908402.5,
+    "q3": 3908402.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3908402.5,
+    "hd15iqr": 3908402.5,
+    "ops": 2.558590114503304e-07,
+    "total": 3908402.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float32 sum axis1",
+   "fullname": "speed_gate::instructions::float32 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3019153.1666666665,
+    "max": 3019153.1666666665,
+    "mean": 3019153.1666666665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3019153.1666666665,
+    "iqr": 0.0,
+    "q1": 3019153.1666666665,
+    "q3": 3019153.1666666665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3019153.1666666665,
+    "hd15iqr": 3019153.1666666665,
+    "ops": 3.312187043176953e-07,
+    "total": 3019153.1666666665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float64 sum axis0",
+   "fullname": "speed_gate::instructions::float64 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3909297.6666666665,
+    "max": 3909297.6666666665,
+    "mean": 3909297.6666666665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3909297.6666666665,
+    "iqr": 0.0,
+    "q1": 3909297.6666666665,
+    "q3": 3909297.6666666665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3909297.6666666665,
+    "hd15iqr": 3909297.6666666665,
+    "ops": 2.558004238271956e-07,
+    "total": 3909297.6666666665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float64 sum axis1",
+   "fullname": "speed_gate::instructions::float64 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2215306.1666666665,
+    "max": 2215306.1666666665,
+    "mean": 2215306.1666666665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2215306.1666666665,
+    "iqr": 0.0,
+    "q1": 2215306.1666666665,
+    "q3": 2215306.1666666665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2215306.1666666665,
+    "hd15iqr": 2215306.1666666665,
+    "ops": 4.514048735325298e-07,
+    "total": 2215306.1666666665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "complex64 sum axis0",
+   "fullname": "speed_gate::instructions::complex64 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 8991268.333333334,
+    "max": 8991268.333333334,
+    "mean": 8991268.333333334,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8991268.333333334,
+    "iqr": 0.0,
+    "q1": 8991268.333333334,
+    "q3": 8991268.333333334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8991268.333333334,
+    "hd15iqr": 8991268.333333334,
+    "ops": 1.1121901415095126e-07,
+    "total": 8991268.333333334,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "complex64 sum axis1",
+   "fullname": "speed_gate::instructions::complex64 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 4244974.5,
+    "max": 4244974.5,
+    "mean": 4244974.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4244974.5,
+    "iqr": 0.0,
+    "q1": 4244974.5,
+    "q3": 4244974.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4244974.5,
+    "hd15iqr": 4244974.5,
+    "ops": 2.3557267540711964e-07,
+    "total": 4244974.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "complex128 sum axis0",
+   "fullname": "speed_gate::instructions::complex128 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7939171.5,
+    "max": 7939171.5,
+    "mean": 7939171.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7939171.5,
+    "iqr": 0.0,
+    "q1": 7939171.5,
+    "q3": 7939171.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7939171.5,
+    "hd15iqr": 7939171.5,
+    "ops": 1.259577274530472e-07,
+    "total": 7939171.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "complex128 sum axis1",
+   "fullname": "speed_gate::instructions::complex128 sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 3215925.8333333335,
+    "max": 3215925.8333333335,
+    "mean": 3215925.8333333335,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3215925.8333333335,
+    "iqr": 0.0,
+    "q1": 3215925.8333333335,
+    "q3": 3215925.8333333335,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3215925.8333333335,
+    "hd15iqr": 3215925.8333333335,
+    "ops": 3.1095244474698966e-07,
+    "total": 3215925.8333333335,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "bits sum axis0",
+   "fullname": "speed_gate::instructions::bits sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2265388.6666666665,
+    "max": 2265388.6666666665,
+    "mean": 2265388.6666666665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2265388.6666666665,
+    "iqr": 0.0,
+    "q1": 2265388.6666666665,
+    "q3": 2265388.6666666665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2265388.6666666665,
+    "hd15iqr": 2265388.6666666665,
+    "ops": 4.4142535659076016e-07,
+    "total": 2265388.6666666665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "bits sum axis1",
+   "fullname": "speed_gate::instructions::bits sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 377577.8333333333,
+    "max": 377577.8333333333,
+    "mean": 377577.8333333333,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 377577.8333333333,
+    "iqr": 0.0,
+    "q1": 377577.8333333333,
+    "q3": 377577.8333333333,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 377577.8333333333,
+    "hd15iqr": 377577.8333333333,
+    "ops": 2.6484605602288626e-06,
+    "total": 377577.8333333333,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-18T16:44:56.171874+00:00",
+ "version": "5.1.0",
+ "suite": "speed_gate",
+ "argv": [
+  "/home/user/pycauset/python",
+  "/tmp/snap/python",
+  "--cases",
+  "sum axis",
+  "--jobs",
+  "2"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tool": "valgrind callgrind",
+  "threads": 1,
+  "n": 1024,
+  "reps": 6,
+  "build": "/tmp/snap/python",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.092
+}

@@ -18,8 +18,10 @@ the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
-| `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `M.cumsum()`, `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `np.ptp(M)` (NumPy 2 reduces with `np.maximum`) | `TypeError` | [`pc.ptp(M)`](../docs/functions/pycauset.ptp.md) or `M.ptp()` |
+| a reduction of the whole matrix with `keepdims=True` | `TypeError` | the scalar; `keepdims` works with an `axis` |
+| `out=`, `dtype=`, `where=`, `initial=` of a reduction | `TypeError` | the result, then `astype` |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
 | `np.triu(v)` of a 1-D vector (a square built from it) | `ValueError` | `pc.triu(v.T)` for its 1 x n row |
@@ -53,7 +55,10 @@ NumPy wraps around when an integer result does not fit; PyCauset widens the resu
 DenseVector([200,   2], dtype=int16)
 ```
 
-NumPy gives -56 for the first element. The dtype of a result can therefore depend on the
+NumPy gives -56 for the first element. Reductions do the same: `sum` and `prod` of integers
+are exact (an `int` for the whole matrix; along an axis `int64`, or `uint64` for non-negative
+results past `int64`), and a product past 64 bits raises `OverflowError` where NumPy's wraps;
+`ptp` along an axis raises where the range does not fit the dtype. The dtype of a result can therefore depend on the
 values, not only on the operand types; past 64 bits PyCauset raises `OverflowError`.
 [[guides/Value Bounds|Value Bounds]] has the rules.
 

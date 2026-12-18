@@ -148,11 +148,23 @@ from ._internal.api.linalg import (
 )
 from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.reductions import (  # noqa: A004 (NumPy's names: sum, max, min)
+    argmax,
+    argmin,
+    count_nonzero,
     max,
+    mean,
     min,
+    nanmax,
+    nanmean,
+    nanmin,
+    nansum,
     norm,
+    prod,
+    ptp,
+    std,
     sum,
     trace,
+    var,
 )
 from ._internal.api.settings import (
     clear_io_traces,
@@ -350,6 +362,8 @@ __all__ = [
     "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
     "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
     "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
+    "prod", "mean", "std", "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum", "nanmax", "nanmin",
+    "nanmean",
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
     "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "info", "to_numpy", "set_export_max_bytes", "set_backing_dir",

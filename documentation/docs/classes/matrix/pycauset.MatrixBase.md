@@ -36,8 +36,10 @@ Base class of every matrix. Not constructed directly; its methods are available 
   either one does not change the other; see the [[guides/Matrix Guide|Matrix Guide]]), everything
   else a copy; a principal window of a structured matrix (`T[2:5, 2:5]`) keeps its structure.
 * `A.fill(v)`: set every element (`DenseMatrix` only; the other classes raise `TypeError`).
-* NumPy's `A.max()` and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.diagonal(offset=0)`,
-  `A.sum(axis=None)`, `A.mean(axis=None)`, `A.any(axis=None)`, `A.all(axis=None)`,
+* NumPy's reductions, each with `axis` (None, 0 or 1) and `keepdims` (with an axis): `A.max()`
+  and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.sum()`, `A.prod()`,
+  `A.mean()`, `A.std(ddof=0)`, `A.var(ddof=0)`, `A.argmax()`, `A.argmin()`, `A.ptp()`, `A.any()`,
+  `A.all()`; and `A.diagonal(offset=0)`,
   `A.astype(dtype)` (the class kept where the target dtype has it: an antisymmetric matrix to an
   unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); an
   `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
@@ -46,7 +48,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
   ([[docs/functions/pycauset.clip.md|pycauset.clip]]), `A.reshape(shape)`
   ([[docs/functions/pycauset.reshape.md|pycauset.reshape]]), `A.ravel()`, `A.flatten()` (always a copy), `A.item(*index)` and
   `float(A)` / `int(A)` / `complex(A)` of a one-element matrix, each the module function or one engine call. NumPy's
-  functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
+  functions use them (`np.sum(A, axis=1)`, `np.std(A)`, `np.argmax(A)`); their `dtype`, `out`,
   `initial` and `where` keywords are not supported (TypeError when given).
 
 ## Storage and views
