@@ -20,6 +20,15 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   / `pc.flipud` / `pc.fliplr` (copies), and `pc.concatenate` / `pc.hstack` / `pc.vstack` /
   `pc.block`, which return a `BlockMatrix` grid of the operands (O(1), no copy; `.copy()`
   assembles it; joined vectors give a new vector), with NumPy's shape checks and messages.
+- `pc.nonzero(A)` / `A.nonzero()`, `pc.argwhere(A)`, `pc.flatnonzero(A)` and the one-argument
+  `pc.where(c)` (= `nonzero(c)`; the three-argument form raises `NotImplementedError` for now):
+  int64 PyCauset vectors (argwhere: an n x 2 int64 matrix), NumPy's row-major order, file-backed
+  when large. One index tool (`index_positions`, math/Gather.hpp) reads any class and view: a
+  causal or dense bool matrix in its own bits, other bool operands through `values::bit_words`,
+  other dtypes as `!= 0` of their rows (no temporary mask). `A[mask]` and `A[mask] = x` take a
+  mask of any class or view through it (a causal matrix, a transpose, a closure: no longer
+  written out first), and so does a PyCauset bool vector as an index (it went through NumPy);
+  `A[mask]` of a structured class reads each selected row once (no n^2 write-out).
 - `pc.expm`, `pc.sqrtm`, `pc.logm`: the matrix exponential, principal square root and principal
   logarithm (SciPy's names and values: Pade scaling and squaring, the recursive Schur square root,
   inverse scaling and squaring; LAPACK `?gees` / `?trsyl3` from the engine's OpenBLAS). Every dtype,

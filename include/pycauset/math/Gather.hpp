@@ -66,6 +66,9 @@ std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixe
 // engine objects, so this runs on the calling thread's terms (no LoopRunner: the GIL stays held).
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols);
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols);
+// Any class: the logical values at the paired positions (rows[k], cols[k]) as a vector of a's
+// dtype, each run of equal rows read once by the row reader (A[mask] of a structured class).
+std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions rows, Positions cols);
 
 // Shapes (NumPy's ravel, reshape, triu / tril, flip), any class, the view folded in, through the
 // row reader: new dense results of a's dtype, placed in RAM or on disk like any new object.
@@ -85,29 +88,41 @@ std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool 
 std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
                                         uint64_t width);
 
-// A 2-D boolean mask, rows x cols, row-major: bit-packed rows (`words`, `word_stride` words a
-// row: a plain DenseMatrix<bool>'s storage) or one byte per element (`bytes`, `byte_stride`
-// bytes a row: a NumPy bool array). Exactly one of the two is set. The caller keeps it alive.
+// A NumPy bool array as a 2-D mask: one byte per element, rows x cols, `byte_stride` bytes a row.
+// The caller keeps it alive.
 struct MaskRows {
-    const uint64_t* words = nullptr;
-    uint64_t word_stride = 0;
     const uint8_t* bytes = nullptr;
     uint64_t byte_stride = 0;
     uint64_t rows = 0;
     uint64_t cols = 0;
 };
 
-// The set positions of a mask in row-major order (NumPy's a[mask] order): a byte mask packed into
-// words without a branch, a popcount per row, then each row's positions by count-trailing-zeros
-// into its slice (rows in parallel for a large mask). Uninitialised pooled storage, 16 bytes a
-// position: no zero fill of what is written next.
-struct MaskPositions {
-    std::unique_ptr<core::PoolScratch<uint64_t>> row_buf, col_buf;
-    uint64_t count = 0;
-    Positions rows() const { return {row_buf->get(), count}; }
-    Positions cols() const { return {col_buf->get(), count}; }
+// Index results: the positions of the non-zero logical values of a matrix (view folded in), in
+// row-major order (NumPy's nonzero / argwhere / flatnonzero order, and A[mask]'s). The one tool for
+// every index result: a bool operand of any class or view is read as bit words (a plain dense
+// or causal matrix in its own storage, any other through values::bit_words, a band of rows at a
+// time), any other dtype as `!= 0` of its logical rows (read_rows, a band at a time: no n^2
+// temporary mask), a NumPy mask's bytes packed a band at a time. Two passes: a popcount per row,
+// the prefix sum, then each row writes its slice (rows in parallel); a band is read once per pass
+// (once for both when the whole mask fits one band). The results are int64 engine objects made by
+// ObjectFactory, so a large one is file-backed like any object.
+enum class IndexForm {
+    Count,      // the count alone
+    Pairs,      // rows and cols: two int64 vectors (nonzero, A[mask])
+    Flat,       // flat: one int64 vector of i * cols + j (flatnonzero)
+    FlatColumn, // matrix: count x 1 of i * cols + j (argwhere of a vector)
+    Argwhere,   // matrix: count x 2, row k = (i, j)
 };
-MaskPositions mask_positions(const MaskRows& mask, LoopRunner run = nullptr);
+struct IndexResult {
+    uint64_t count = 0;
+    std::unique_ptr<VectorBase> rows, cols, flat;
+    std::unique_ptr<MatrixBase> matrix;
+    // The Pairs form's positions as the gathers and scatters take them.
+    Positions row_positions() const;
+    Positions col_positions() const;
+};
+IndexResult index_positions(const MatrixBase& a, IndexForm form);
+IndexResult index_positions(const MaskRows& mask, IndexForm form);
 
 // The right-hand side of a scatter: a plain DenseMatrix of the target's dtype (broadcast as
 // NumPy: an axis of length 1 repeats; `as_column`: a 1 x n value runs down a column target,

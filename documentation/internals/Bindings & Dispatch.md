@@ -60,7 +60,7 @@ kernel) is [[internals/Compute Architecture]].
   in that file catches it).
 - **Fancy indexing is one pass over the storage.** `B[idx]`, `B[:, idx]`, `B[i, idx]`, paired
   arrays, `B[mask]` and their assignments of a dense matrix go to the kernels of
-  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `mask_positions`, `scatter_dense`);
+  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `index_positions`, `scatter_dense`);
   other classes read whole rows through the typed row reader (`gather_rows`) when the selection
   takes a sixteenth of each row or more, else the selected elements, and write element by element
   (all or nothing, their structural rules). They went through `get()` / `set()` per element (a

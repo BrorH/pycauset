@@ -284,7 +284,7 @@ class Op:
     o_n2: bool = True  # O(n^2): a write-out is a cost worth flagging
     exact_dtype: bool = False  # result dtype must equal the resolver's (binary element-wise)
     resolver: str = ""
-    # values | own (NumPy on the operands as they are) | ulp | wide (double precision) | sorted | invariant
+    # values | own (NumPy on the operands as they are) | ulp | wide (double precision) | sorted | invariant | index
     compare: str = "values"
     ints_ok: bool = True
     bool_ok: bool = True
@@ -1078,6 +1078,14 @@ OPS: list[Op] = [
         lambda a, b: [a[i, (i * 5) % a.shape[1]] for i in range(a.shape[0])],
         per_element=1,
     ),
+    # index results (math/Gather.hpp index_positions): compare="index", exact int64 positions
+    Op("nonzero", "index", lambda x, y: pc.nonzero(x), lambda a, b: np.nonzero(a), vector=True, compare="index"),
+    Op("argwhere", "index", lambda x, y: pc.argwhere(x), lambda a, b: np.argwhere(a), vector=True, compare="index"),
+    Op("flatnonzero", "index", lambda x, y: pc.flatnonzero(x), lambda a, b: np.flatnonzero(a), vector=True,
+       compare="index"),
+    Op("where1", "index", lambda x, y: pc.where(x), lambda a, b: np.where(a), vector=True, compare="index"),
+    # A[mask] with a mask of the operand's own class and view (a bool operand is its own mask)
+    Op("mask_getitem", "index", lambda x, y: x[_mask_of(x)], lambda a, b: a[a != 0], vector=True, compare="own"),
     Op("save_load", "io", lambda x, y: _save_load(x), lambda a, b: a, vector=True),
     # casts (the comment above _np_astype)
     *_astype_ops(),
@@ -1100,6 +1108,29 @@ OPERAND: list = [None, None]  # the cell's operands (read by _ulp_check)
 OPERAND_DT: list = ["", ""]
 RHS: list = [None]
 RHS_REF: list = [None]
+
+
+def _mask_of(x):
+    """x itself when bool (its class and view are the mask's), else x != 0."""
+    return x if str(x.dtype) == "bool" else x != 0
+
+
+def _index_equal(got, ref) -> bool:
+    """Index results exactly: int64, NumPy's positions in NumPy's order. A transposed vector is a
+    (1, n) row in PyCauset (NumPy's .T of a 1-D array is itself): its row axis is all zeros."""
+    got = got if isinstance(got, tuple) else (got,)
+    ref = ref if isinstance(ref, tuple) else (ref,)
+    got = tuple(np.asarray(g) for g in got)
+    ref = tuple(np.asarray(r) for r in ref)
+    if len(got) == 2 and len(ref) == 1 and not got[0].any():  # nonzero of a (1, n) row
+        got = got[1:]
+    if len(got) == 1 and len(ref) == 1 and got[0].ndim == 2 and ref[0].ndim == 2 and got[0].shape[1] == 2 \
+            and ref[0].shape[1] == 1:  # argwhere of a (1, n) row
+        if got[0][:, 0].any():
+            return False
+        got = (got[0][:, 1:],)
+    return len(got) == len(ref) and all(
+        g.dtype == np.int64 and g.shape == r.shape and np.array_equal(g, r) for g, r in zip(got, ref))
 
 
 def _save_load(x):
@@ -1452,6 +1483,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         return _close(np.asarray(ld), np.asarray(rld), tol_dt, True) and _close(
             np.asarray(s), np.asarray(rs), tol_dt, True
         )
+    if op.compare == "index":
+        return _index_equal(got, op.ref(a, None))
     if op.compare == "first":
         got = got[0] if isinstance(got, tuple) else got
     if op.compare == "cast":  # NumPy's cast of the view's own values, exactly

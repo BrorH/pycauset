@@ -117,6 +117,7 @@ from ._internal.api.elementwise import (
     real,
     round,  # noqa: A004 (NumPy's name)
 )
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.io import (
     convert_file,
     info,
@@ -386,7 +387,8 @@ __all__ = [
     "mod", "fmod", "left_shift", "right_shift", "power", "divmod", "float_power", "maximum", "minimum", "fmax",
     "fmin", "gcd", "lcm", "logical_and", "logical_or", "logical_xor", "hypot", "arctan2", "copysign", "logaddexp",
     "logaddexp2", "heaviside", "nextafter", "ldexp", "reciprocal", "fabs", "deg2rad", "rad2deg", "radians", "degrees",
-    "round", "around", "clip", "nan_to_num", "angle", "real", "imag", "conjugate", "conj",
+    "round", "around", "clip", "nan_to_num", "angle", "real", "imag", "conjugate", "conj", "nonzero", "argwhere",
+    "flatnonzero", "where",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

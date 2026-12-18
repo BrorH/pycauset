@@ -19,6 +19,7 @@ from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from . import binary as _binary
 from . import elementwise as _elementwise
+from . import indexing as _indexing
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
@@ -277,6 +278,7 @@ def install() -> None:
         cls.__float__ = _method_float
         cls.__int__ = _method_int
         cls.__complex__ = _method_complex
+        cls.nonzero = _indexing._method_nonzero
         # `.dtype` is a DType: the PyCauset name, equal to NumPy's dtype too (dtypes.DType). The
         # bases define the native property; the structure classes inherit the wrapped one.
         _wrap_dtype(cls)
