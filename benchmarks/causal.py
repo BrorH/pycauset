@@ -5,10 +5,12 @@
     python benchmarks/causal.py --only links eigvalsh
     python benchmarks/causal.py --routes points-rows
 
-Two groups:
+Three groups:
 
 * order and counting on a causal set sprinkled into the d-dimensional Minkowski diamond, at
   the sizes `--n`;
+* the synthetic orders (`pc.synthetic`: transitive percolation, a grid, a chain) at the sizes
+  `--n`;
 * the Pauli-Jordan matrix iD = (i/2)(C - C^T) (the 2D convention; other dimensions differ by
   the scale and use the links) and its spectrum, at the sizes `--eig-n`.
 
@@ -132,6 +134,43 @@ def order_rows(n, d, repeat, only):
             max(1, repeat // 2), "np: loop of vector ops")
 
 
+def np_closure(D):
+    """The transitive closure of a strict upper triangle of direct relations, rows from the last
+    up (row i: its successors' rows ORed), O(n x relations)."""
+    out = D.copy()
+    for i in range(D.shape[0] - 2, -1, -1):
+        succ = np.flatnonzero(D[i])
+        if succ.size:
+            out[i] |= out[succ].any(axis=0)
+    return out
+
+
+def np_percolation(n, p, rng):
+    return np_closure(np.triu(rng.random((n, n)) < p, 1))
+
+
+def np_grid(dims):
+    n = math.prod(dims)
+    C = np.ones((n, n), dtype=bool)
+    for x in np.unravel_index(np.arange(n), dims):
+        C &= x[:, None] <= x[None, :]
+    np.fill_diagonal(C, False)
+    return C
+
+
+def synthetic_rows(n, repeat):
+    """The synthetic orders (pc.synthetic), built in the engine; NumPy: dense draws or a dense
+    comparison, and the closure above."""
+    for p in (0.001, 0.01, 0.1):
+        row("synth", f"transitive percolation (p = {p})", n, lambda: pc.synthetic.transitive_percolation(p, n, seed=1),
+            lambda: np_percolation(n, p, np.random.default_rng(1)), repeat, "np: dense draws + row closure")
+    side = math.isqrt(n)
+    row("synth", f"product order ({side} x {side})", side * side, lambda: pc.synthetic.product_order((side, side)),
+        lambda: np_grid((side, side)), repeat, "np: dense comparison")
+    row("synth", "chain", n, lambda: pc.synthetic.chain(n), lambda: np.triu(np.ones((n, n), bool), 1), repeat,
+        "np: np.triu")
+
+
 def pauli_jordan_rows(n, repeat, only, k):
     sp = pc.spacetime.MinkowskiDiamond(2)
     cs = sp.sprinkle(n, seed=1234)
@@ -181,7 +220,7 @@ def main():
     ap.add_argument("--k", type=int, default=20, help="eigenvalues for the Krylov row")
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--only", nargs="*", default=[], help="row keys: sprinkle relations links paths2 paths3 "
-                    "future chain pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
+                    "future chain synthetic pj_build pj_matvec eigvalsh eigh eigvals_skew topk")
     ap.add_argument("--routes", nargs="+", default=["auto", "points-rows"],
                     choices=["auto", "points", "points-rows", "bits"],
                     help="order routes of the PyCauset rows (pc.set_order_route)")
@@ -195,13 +234,15 @@ def main():
     print(f"{platform.system()} {platform.machine()}, {platform.python_version()}, NumPy {np.__version__}, "
           f"OpenBLAS threads {info.get('threads')}, pycauset {pc.__version__}")
     print(f"{'group':<8} {'operation':<48} {'n':>7} {'pycauset ms':>11} {'numpy ms':>11} {'np/pc':>8}")
-    order_keys = {"sprinkle", "relations", "links", "paths2", "paths3", "future", "chain"}
+    order_keys = {"sprinkle", "relations", "links", "paths2", "paths3", "future", "chain", "synthetic"}
     for ROUTE in a.routes:
         previous = pc.set_order_route(ROUTE)
         try:
             if not only or only & order_keys:
                 for n in a.n:
                     order_rows(n, a.d, a.repeat, only)
+                    if (not only or "synthetic" in only) and ROUTE == "auto":  # no order route
+                        synthetic_rows(n, a.repeat)
             if not only or only - order_keys:
                 for n in a.eig_n:
                     pauli_jordan_rows(n, a.repeat, only, a.k)

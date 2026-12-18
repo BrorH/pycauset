@@ -235,6 +235,7 @@ set(PYCAUSET_SOURCES
     src/order/families/Materialise.cpp
     src/order/families/Intervals.cpp
     src/order/families/Restriction.cpp
+    src/order/families/Closure.cpp
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp

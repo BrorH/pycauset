@@ -48,13 +48,13 @@ Each generator applies the transitive closure internally and returns a validated
 
 ## Cost
 
-Every generator but `antichain` builds its order as a dense `n x n` NumPy bool array (`n²`
-bytes: 100 MB at `n = 10,000`, 10 GB at `n = 100,000`) before the engine stores it as bits, and
-the result is validated (its length-2 paths counted, a product of the order with itself). The
-transitive closure takes `O(n · relations drawn)` steps (`transitive_percolation(0.01, 5000)`:
-about 0.6 s; with `p = 0.3`: about 6 s, on a Windows PC). The generators are meant for orders of up to some
-thousands of elements; larger causal sets come from sprinkling
-([[docs/functions/pycauset.causet.md|pycauset.causet]]).
+The engine builds each order as its bits (`n² / 16` bytes: 6 MB at `n = 10,000`, 625 MB at
+`n = 100,000`), adding the relations that follow from the direct ones in one pass from the last
+element back: element `i`'s relations are its direct successors and theirs, taking only the
+successors not already reached (about `links x n / 64` word operations). No dense `n x n` array
+is made and the result is transitive by construction (not validated again). Transitive
+percolation draws its pairs in the engine, only those the pass still needs: a seed gives the
+same set on every machine. `p` is used rounded down to a multiple of `2⁻⁶⁴`.
 
 ## See also
 
