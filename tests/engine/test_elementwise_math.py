@@ -1,144 +1,17 @@
-"""Element-wise math functions (np.exp(M), pc.sqrt(M), abs(M), ...): every function x dtype x
-structure x view of the atlas's operands against NumPy on the same logical values.
+"""Element-wise math functions (np.exp(M), pc.sqrt(M), abs(M), ...): what the atlas cannot see.
 
-Values: exact for integer and bool results, within 4 units in the last place of NumPy's for
-floats (exp, log, sin, ... come from the platform's C library: OPERATOR_LAYER.md §7), nan and inf
-where NumPy has them. Dtypes: NumPy's (complex_float16, which NumPy lacks, keeps its precision;
-abs and square of integers widen past their dtype instead of wrapping). Classes: kept by the
-function's algebra (math/ElementwiseMath.cpp)."""
+Every function x dtype x structure x view x storage against NumPy (values within 4 units in the
+last place, NumPy's dtypes, the classes a triangle or a diagonal keeps) is the atlas's
+(tests/atlas/atlas.py, compare="ulp"). Here: the ufunc protocol, the symmetric family's
+classes, value bounds at the most negative integer and the special values found by the fuzz
+run."""
 
 import sys
-import warnings
 
 import pycauset as pc
-from pycauset._internal.api import ufuncs as _ufuncs  # noqa: E402
 
 import numpy as np
 import pytest
-
-from tests.atlas import atlas as A
-
-FNS = list(_ufuncs.FUNCTIONS)
-STRUCTURES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
-VIEWS = [v for v in A.VIEWS if v != "vwindow"]
-NP_NAME = {"complex_float32": "complex64", "complex_float64": "complex128", "complex_float16": "complex32"}
-
-
-def _expected_dtype(fn, xdt, ref, got_dt):
-    exp_dt = str(ref.dtype)
-    if xdt == "complex_float16":  # NumPy computes complex32 as complex64; PyCauset keeps complex32
-        return {"complex64": "complex32", "float32": "float16"}.get(exp_dt, exp_dt)
-    return exp_dt
-
-
-def _ulp_close(got, ref, low_precision, factor=1.0):
-    """Within 4 * factor units in the last place of ref (factor: a scalar or one per element)."""
-    gg = got.astype(np.complex128)
-    rr = ref.astype(np.complex128)
-    base = np.float16 if low_precision else (ref.real.dtype if ref.dtype.kind == "c" else ref.dtype)
-    if low_precision:  # the reference rounded to complex32's parts (overflow to inf included)
-        with np.errstate(all="ignore"):
-            parts = np.empty(rr.shape, np.complex128)
-            parts.real = rr.real.astype(np.float16)
-            parts.imag = rr.imag.astype(np.float16)
-            rr = parts
-    nan_g = np.isnan(gg.real) | np.isnan(gg.imag)
-    nan_r = np.isnan(rr.real) | np.isnan(rr.imag)
-    if not np.array_equal(nan_g, nan_r):
-        return False
-    inf_r = ~np.isfinite(rr) & ~nan_r
-    # An infinite part matches exactly; the other part of such an element only has to be finite
-    # where NumPy's is (its value is the rounding noise of a part past the range). Where the
-    # factor widens the tolerance (an ill-conditioned element), a part whose noise overflowed in
-    # one result and not the other is accepted when the element overflowed in both.
-    loose = np.broadcast_to(np.asarray(factor) > 1, rr.shape)[inf_r]
-    g_inf = ~np.isfinite(gg[inf_r])
-    if not (g_inf | ~loose).all():
-        return False
-    for part in (np.real, np.imag):
-        gp, rp = part(gg[inf_r]), part(rr[inf_r])
-        strict = np.isinf(rp) & ~(loose & np.isfinite(gp))
-        if not np.array_equal(gp[strict], rp[strict]):
-            return False
-        if not (np.isfinite(gp) | ~np.isfinite(rp) | loose).all():
-            return False
-    fin = np.isfinite(rr)
-    g, r = gg[fin], rr[fin]
-    k = np.broadcast_to(factor, rr.shape)[fin]
-
-    def spacing(v):
-        with np.errstate(all="ignore"):  # |z| past the dtype's range: its largest spacing
-            return np.spacing(np.minimum(np.abs(v), np.finfo(base).max).astype(base)).astype(np.float64)
-
-    scale = spacing(np.abs(r)) if ref.dtype.kind == "c" else 0.0
-    tol_re = 4 * k * np.maximum(np.maximum(spacing(r.real), scale), np.finfo(base).smallest_subnormal)
-    tol_im = 4 * k * np.maximum(np.maximum(spacing(r.imag), scale), np.finfo(base).smallest_subnormal)
-    return bool((np.abs(g.real - r.real) <= tol_re).all() and (np.abs(g.imag - r.imag) <= tol_im).all())
-
-
-def _expected_class(fn, structure, view, got):
-    """The class a structured operand keeps under fn (None: any)."""
-    keeps_zero = _ufuncs.FUNCTIONS[fn][1]
-    if view.startswith(("window", "rect")) or structure in ("dense", "c_plus_ct"):
-        return None
-    if structure in ("triangular", "strict_triangular", "causal", "diagonal") and view in ("plain", "scaled_float"):
-        if fn in ("isnan", "isinf", "isfinite", "square"):
-            return None
-        want = {"diagonal": "DiagonalMatrix"}.get(structure, "TriangularMatrix")
-        return want if keeps_zero else "DenseMatrix"
-    return None
-
-
-@pytest.mark.parametrize("fn", FNS)
-def test_function_matches_numpy_in_every_cell(fn):
-    failures = []
-    for st in STRUCTURES:
-        for dt in A.DTYPES:
-            for view in VIEWS:
-                try:
-                    x, _, xdt = A._operand(st, dt, view, 7, False)
-                except Exception:
-                    continue  # not offered (structure x dtype x view)
-                a = np.asarray(x)  # the logical values, as PyCauset's export gives them
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    try:
-                        ref = getattr(np, fn)(a)
-                    except TypeError:
-                        ref = None
-                    try:
-                        got = getattr(pc, fn)(x)
-                    except TypeError:
-                        got = None
-                cell = (st, dt, view)
-                if (ref is None) != (got is None):
-                    failures.append((cell, "raises" if got is None else "answers where NumPy raises"))
-                    continue
-                if ref is None:
-                    continue
-                g = np.asarray(got)
-                gdt = NP_NAME.get(A._pc_dtype_of(got), A._pc_dtype_of(got))
-                want = _expected_dtype(fn, xdt, ref, gdt)
-                int_result = ref.dtype.kind in "iu" and gdt != "complex32" and np.dtype(gdt).kind in "iu"
-                if int_result and np.dtype(gdt).itemsize > ref.dtype.itemsize:
-                    # value bounds: abs / square of integers widen instead of wrapping
-                    exact = np.abs(a.astype(object)) if fn == "absolute" else a.astype(object) ** 2
-                    ref, want = exact.astype(np.dtype(gdt)), gdt
-                if gdt != want:
-                    failures.append((cell, f"dtype {gdt}, NumPy {want}"))
-                    continue
-                if ref.dtype.kind in "biu":
-                    ok = np.array_equal(g, ref)
-                else:
-                    half = A._pc_dtype_of(got) in ("float16", "complex_float16") and xdt == "complex_float16"
-                    ok = _ulp_close(g, ref, half)
-                if not ok:
-                    failures.append((cell, "values"))
-                    continue
-                cls = _expected_class(fn, st, view, got)
-                if cls is not None and type(got).__name__ != cls:
-                    failures.append((cell, f"class {type(got).__name__}, expected {cls}"))
-    assert not failures, failures[:20]
 
 
 def test_numpy_ufuncs_and_abs_reach_the_engine():

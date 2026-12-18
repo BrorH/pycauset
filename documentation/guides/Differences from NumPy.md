@@ -130,12 +130,12 @@ DenseMatrix([[2., 4.],
 ### No floating-point warnings
 
 Division by zero, overflow and invalid operations give NumPy's values (`inf`, `nan`) without
-NumPy's `RuntimeWarning`; `np.errstate` and `np.seterr` have no effect on PyCauset. There is
-no `isfinite` in PyCauset, so check a result in NumPy:
+NumPy's `RuntimeWarning`; `np.errstate` and `np.seterr` have no effect on PyCauset. Check a
+result with `pc.isfinite` (or `np.isfinite`, which calls it):
 
 ```pycon
 >>> M = A / 0.0
->>> bool(np.isfinite(np.asarray(M)).all())
+>>> bool(pc.isfinite(M).all())
 False
 ```
 
