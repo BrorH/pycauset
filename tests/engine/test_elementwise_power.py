@@ -152,8 +152,7 @@ def test_numpy_power_and_vectors():
     assert isinstance(v**2, pc.VectorBase)
     assert np.array_equal(np.asarray(v**2), [1.0, 4.0, 9.0])
     assert np.array_equal(np.asarray(2**v), [2.0, 4.0, 8.0])
-    with pytest.raises(TypeError):
-        M**M  # two matrices: not offered yet
+    assert np.allclose(np.asarray(M**M), A_**A_)  # two matrices: the binary power
     with pytest.raises(TypeError):
         pow(M, 2, 5)
 

@@ -66,6 +66,19 @@ inline void unpack_bits(const uint64_t* __restrict words, uint64_t b0, uint64_t 
     }
     for (; k < len; ++k) out[k] = ((words[(b0 + k) / 64] >> ((b0 + k) % 64)) & 1u) != 0;
 }
+// m <= 64 0 / 1 bytes packed into a word: eight bytes into eight bits by one multiply (byte i
+// lands in bit 56 + i of x * 0x0102040810204080; little-endian).
+inline uint64_t pack_bytes(const bool* x, uint64_t m) {
+    uint64_t v = 0, t = 0;
+    for (; t + 8 <= m; t += 8) {
+        uint64_t bytes;
+        std::memcpy(&bytes, x + t, 8);
+        v |= ((bytes * 0x0102040810204080ULL) >> 56) << t;
+    }
+    for (; t < m; ++t) v |= static_cast<uint64_t>(x[t]) << t;
+    return v;
+}
+
 inline bool bit_at(const uint64_t* words, uint64_t b) { return ((words[b / 64] >> (b % 64)) & 1u) != 0; }
 // out[k] = x[k] ? one : zero for 0 / 1 bytes, by masks on the two values' bit patterns (all ones
 // where x[k] is set): vectorizes, and no arithmetic on the values (exact for every T). A `?:`

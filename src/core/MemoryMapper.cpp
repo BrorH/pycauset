@@ -59,7 +59,15 @@ MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t
 #endif
       private_(private_writes && !create_new && filename != ":memory:") {
     open_file(create_new);
+    if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
+
+std::atomic<uint64_t>& MemoryMapper::files_created_counter() {
+    static std::atomic<uint64_t> bytes{0};
+    return bytes;
+}
+
+uint64_t MemoryMapper::files_created_bytes() { return files_created_counter().load(std::memory_order_relaxed); }
 
 namespace {
 long mapper_process_id() {

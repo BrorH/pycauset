@@ -173,7 +173,7 @@ which is slow, so such a sprinkle builds stored bits once and says so. Fast spac
 | products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n) (built); box bounds: cell tiles |
 | counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: the products' sweep with x = 1 (built); box bounds: full tiles counted untested |
 | ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: divide and conquer over the labels with sweeps of maxima, O(n log² n) (built; exact with the near-cone pairs) |
-| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: edges out, `order::links`) | *dominance chart: 2D sweeps* |
+| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: edges out, `order::links`) | dominance chart: the minimal elements of each quadrant, a staircase swept over a with a tree over b's ranks, O((n + links) log n), no rows (built: `Sweeps.cpp`, `dominance_links`; exact where the chart's order is the pair test's on every near-cone pair, else the rows) |
 | intervals | interval abundances up to a bound, the layer relations (edges) | rows and columns | the columns made once from the rows (n²/16 bytes); then, 64 rows at a time, popcount(row i AND column j) for each related pair from the middle of (i, j) out, stopping past the bound (built: `order::intervals`) | *dominance chart: 2D range counting* |
 | materialise | stored bits of any relation | any order (rows written in place) | the row blocks written out (built: `order::materialise`, as fast as the sprinkler) | written while another pass reads the same tiles |
 | restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset, a row on demand per element (built: `order::restriction`) | points: the subset of the points (built, in `CausalSet.restrict`) |
@@ -269,7 +269,9 @@ samples).
   128 times their memory.
 - *Rows on demand* (`order::build_for_rows_on_demand`): the reduction and intervals families ask
   for rows (and columns) many times; a row made from points costs n pair tests each time, and the
-  dominance chart does not help one row. So a pending relation of points builds its bits first,
+  dominance chart does not help one row. The links of points with a chart come from its sweep
+  first (`order::links_without_rows`: 2D, n = 10^6 in 2 s on 4 threads, 4 x 10^6 in 20 s, where
+  the bits would take 62.5 GB and 1 TB). Otherwise a pending relation of points builds its bits first,
   as planned, when they take at most half the free memory (links at n = 20,000: 3x faster in 2D,
   11x in 4D than walking the points). Edges expand a row from their lists and are never built for.
 - *Everything else that reads the storage* builds the bits once, unplanned, and announces it (see

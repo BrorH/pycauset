@@ -21,7 +21,9 @@ enum class MathFn {
     Sin, Cos, Tan, Arcsin, Arccos, Arctan,
     Sinh, Cosh, Tanh, Arcsinh, Arccosh, Arctanh,
     Floor, Ceil, Trunc, Rint,
-    Isnan, Isinf, Isfinite,
+    // Predicates: a bool result (NumPy's isnan ... logical_not; isposinf, isneginf, isreal and
+    // iscomplex are NumPy functions, not ufuncs).
+    Isnan, Isinf, Isfinite, Signbit, Isposinf, Isneginf, LogicalNot, Isreal, Iscomplex,
 };
 
 // The function named as NumPy names it ("exp", "absolute" / "abs", ...); none for others.
@@ -29,7 +31,8 @@ std::optional<MathFn> math_fn_by_name(std::string_view name);
 const char* math_fn_name(MathFn f);
 
 // f applied to every element of a (its logical values: view applied). Raises dtype_error where
-// NumPy has no loop for the dtype (np.sign of bool, np.floor of complex, np.cbrt of complex).
+// NumPy has no loop for the dtype (np.sign of bool, np.floor of complex, np.cbrt of complex,
+// np.signbit / isposinf / isneginf of complex).
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f);
 
 // a ** s (s ** a when reflected), element-wise: NumPy's result dtype (bool ** int is int8) and

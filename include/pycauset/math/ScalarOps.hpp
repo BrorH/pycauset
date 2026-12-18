@@ -57,11 +57,19 @@ bool view_rounds_values(const MatrixBase& a);
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal = false);
 
 // Whether a (view applied) has structure s (SYMMETRIC: A == A.T, ANTISYMMETRIC: A == -A.T with a
-// zero diagonal, HERMITIAN: A == conj(A).T), read a block of rows and columns at a time. Exact for
+// zero diagonal, HERMITIAN: A == conj(A).T), read in tiles (a grid's tile pair by tile pair). Exact for
 // integer and bool dtypes (in the dtype's wrapping arithmetic, as NumPy's -A); NumPy's
 // isclose(rtol, atol) element by element for float and complex. Raises for a non-square matrix
 // and for antisymmetric with an unsigned or bool dtype.
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
+
+// Whether a (view applied) has structure s exactly, with no tolerance: every mirrored pair equal
+// (opposite, with a zero diagonal; conjugate) in a's dtype, integers exactly, NaN equal to nothing,
+// an unsigned or bool matrix antisymmetric only when zero; false for a non-square matrix. The
+// question that picks a solver (eigh with k: symmetric or antisymmetric), where a guess may not
+// decide. Read in tiles (each element once, page by page out of core); a grid tile pair by tile
+// pair (math/BlockOps.hpp's mirrored_tiles).
+bool has_exact_structure(const MatrixBase& a, Structure s);
 
 // For pc.causal_matrix(data): (some value is neither 0 nor 1, some non-zero value is on or below
 // the diagonal), read a block of rows at a time.
