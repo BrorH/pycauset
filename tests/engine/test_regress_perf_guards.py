@@ -697,7 +697,8 @@ def test_half_precision_and_diagonal_exports_cost_about_a_dense_export():
         assert best(lambda: np.asarray(identity)) < 6 * best(lambda: np.eye(n, dtype=dt)) + 0.002
     d = np.array([1.5, -0.0, np.inf], np.float16)
     assert np.asarray(pc.diag(d)).tobytes() == np.diag(d).tobytes()
-    assert np.array_equal(np.asarray(-pc.diag(d)), -np.diag(d)) and np.signbit(np.asarray(-pc.diag(d))[0, 1])
+    # Structural zeros are +0.0 under every view (#125), where NumPy's -np.diag(d) has -0.0.
+    assert np.array_equal(np.asarray(-pc.diag(d)), -np.diag(d)) and not np.signbit(np.asarray(-pc.diag(d))[0, 1])
 
 
 @pytest.mark.timed
@@ -1025,3 +1026,27 @@ def test_solve_and_inv_keep_pace_with_numpy_at_large_n():
     theirs = time.perf_counter() - t
     assert np.abs(np.asarray(X) - ref).max() <= 1e-9 * np.abs(ref).max()
     assert ours < 1.3 * theirs, (ours, theirs)
+
+
+@pytest.mark.timed
+def test_strided_numpy_import_is_one_copy():
+    """pc.matrix(A.T) and pc.vector(v[::-1]) copied the array twice: np.ascontiguousarray in
+    Python (one thread), then the engine's copy, whose tiled parallel transpose never saw a
+    stride. 4.8 ms against NumPy's 4.5 for A.T at n = 1024, 1.2 against 0.6 for v[::-1]
+    (10^6); one copy: 0.5 and 0.3 ms."""
+    rng = np.random.default_rng(0)
+    a = rng.standard_normal((1024, 1024))
+    v = rng.standard_normal(10**6)
+
+    def best(f):
+        ts = []
+        for _ in range(9):
+            t = time.perf_counter()
+            f()
+            ts.append(time.perf_counter() - t)
+        return min(ts)
+
+    np.testing.assert_array_equal(to_np(pc.matrix(a.T)), a.T)
+    np.testing.assert_array_equal(to_np(pc.vector(v[::-1])), v[::-1])
+    assert best(lambda: pc.matrix(a.T)) < 0.5 * best(lambda: np.ascontiguousarray(a.T)) + 0.0005
+    assert best(lambda: pc.vector(v[::-1])) < 1.0 * best(lambda: np.array(v[::-1], copy=True)) + 0.0002
