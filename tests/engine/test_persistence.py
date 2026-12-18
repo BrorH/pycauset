@@ -286,8 +286,8 @@ def test_a_dense_bool_file_with_a_short_payload_raises_value_error(tmp_path):
         pc.load(src)
 
 
-@pytest.mark.parametrize("dtype", ["float64", "float32", "float16", "complex128", "complex64", "int8", "int64", "uint16",
-                                   "uint64", "bool"])
+@pytest.mark.parametrize("dtype", ["float64", "float32", "float16", "complex128", "complex64", "int8", "int64",
+                                   "uint16", "uint64", "bool"])
 @pytest.mark.parametrize("order", ["C", "F"])
 def test_load_npy_mmap_mode_c_maps_the_file_copy_on_write(tmp_path, dtype, order):
     # Bug catalog 525: the import copied the whole file. mmap_mode="c" maps it (bool: packed
