@@ -24,7 +24,7 @@ the right column is the way round it:
 | `np.arange(n)` | no `arange` | [`pc.vector(np.arange(n))`](../docs/functions/pycauset.vector.md) |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
 | `np.where(c, x, y)` on PyCauset objects | NumPy's own, on the exported values | [`pc.where(c, x, y)`](../docs/functions/pycauset.where.md) |
-| `np.where(c)`, `np.concatenate`, `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.concatenate`, `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc

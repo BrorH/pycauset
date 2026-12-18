@@ -1,6 +1,6 @@
 """Element-wise functions with parameters and parts: `pc.round(M, 2)`, `pc.clip(M, 0, 1)`,
 `pc.nan_to_num(M)`, `pc.angle(M)`, `pc.real(M)`, `pc.imag(M)`, `pc.conjugate(M)`, and the
-functions of three operands `pc.where(c, x, y)` and `pc.clip` with matrix bounds.
+functions of three operands `where(c, x, y)` (pc.where, indexing.py) and `pc.clip` with matrix bounds.
 
 The engine's map family (math/ElementwiseMath.hpp) and the zip family's N operands
 (math/Select.cpp); `np.round(M)`, `np.clip(M, ...)`, `M.round()`, `M.clip()`, `round(M)`, `M.real`
@@ -142,44 +142,9 @@ def _ternary(name: str, *operands: Any) -> Any:
     return out
 
 
-def where(condition: Any, x: Any = None, y: Any = None) -> Any:
-    """Elements of `x` where `condition` is true, else of `y`: `np.where(c, x, y)` on PyCauset objects.
-
-    The three operands broadcast as NumPy's (a scalar, a row, a column, a matrix); one pass of
-    the engine over them, out of core included. `condition` of any dtype counts by its truth value
-    (nonzero, NaN true). The dtype is NumPy's promotion of `x` and `y` (a Python scalar takes the
-    other operand's kind; two Python scalars their NumPy dtypes). The class is kept where it holds
-    for every condition: `where(c, T, 0)` of a triangle or diagonal `T` stays one, as does
-    `where(C, a, 0)` of a causal matrix `C`; `x` and `y` symmetric under a symmetric condition
-    give a symmetric result. A causal matrix as the condition with scalar `x` and `y` picks
-    between two values per bit.
-
-    Parameters
-    ----------
-    condition : matrix, vector, array-like or scalar
-        Where to take `x`.
-    x : matrix, vector, array-like or scalar
-        The values where `condition` is true.
-    y : matrix, vector, array-like or scalar
-        The values where it is false.
-
-    Returns
-    -------
-    matrix or vector
-        The selected values.
-
-    Raises
-    ------
-    TypeError
-        Only one of `x` and `y` given, or the one-argument form (`np.nonzero`'s; not yet in
-        PyCauset), or no matrix or vector among the operands.
-    ValueError
-        Shapes that do not broadcast.
-    """
-    if x is None or y is None:
-        if x is None and y is None:
-            raise TypeError("where(condition) (the indices of nonzero elements) is not supported yet")
-        raise TypeError("where: either both or neither of x and y should be given")
+def where3(condition: Any, x: Any, y: Any) -> Any:
+    """`where(condition, x, y)`, NumPy's three-argument form (indexing.where documents it): one
+    pass of the zip family's N operands (math/Select.cpp)."""
     if _binary._is_scalar(x) and _binary._is_scalar(y):
         # Two scalars: NumPy's dtype of the strong one (a NumPy scalar's own, else x's default
         # array dtype), the other one weak against it.

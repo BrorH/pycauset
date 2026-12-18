@@ -68,8 +68,8 @@ TriangularMatrix([[0. , 0.5, 0.5],
 
 A triangle or diagonal shared by `x` and `y` stays one (`where(c, T, 0)`), and symmetric `x` and
 `y` under a symmetric `c` give a symmetric result. `clip` with matrix bounds is the same kind of
-pass over three operands. The one-argument form `np.where(c)` (the indices of the nonzero
-elements) is not in PyCauset yet.
+pass over three operands. The one-argument form `pc.where(c)` is `pc.nonzero(c)`, the indices of
+the nonzero elements.
 
 ## Values and dtypes
 

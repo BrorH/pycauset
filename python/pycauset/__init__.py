@@ -116,8 +116,8 @@ from ._internal.api.elementwise import (
     nan_to_num,
     real,
     round,  # noqa: A004 (NumPy's name)
-    where,
 )
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.io import (
     convert_file,
     info,
@@ -367,12 +367,13 @@ __all__ = [
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "nonzero", "argwhere", "flatnonzero", "where",
     "signbit", "isposinf", "isneginf", "logical_not", "isreal", "iscomplex",
     "floor_divide", "remainder", "mod", "fmod", "left_shift", "right_shift", "power", "divmod",
     "float_power", "maximum", "minimum", "fmax", "fmin", "gcd", "lcm", "logical_and", "logical_or",
     "logical_xor", "hypot", "arctan2", "copysign", "logaddexp", "logaddexp2", "heaviside", "nextafter", "ldexp",
     "reciprocal", "fabs", "deg2rad", "rad2deg", "radians", "degrees", "round", "around", "clip", "nan_to_num",
-    "angle", "real", "imag", "conjugate", "conj", "where",
+    "angle", "real", "imag", "conjugate", "conj",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

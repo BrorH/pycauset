@@ -255,7 +255,12 @@ void run(State& s) {
         // (Getting short by unwritten data or stalls alone, with the memory itself plentiful, is
         // left to the kernel's own writeback until it is high: a pass then made a product that
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
-        const bool short_now = mapped + reserve > r.available || r.available < 2 * reserve || r.os_low;
+        // Only the part of the mappings not yet in memory can still fill it: the resident pages
+        // are already outside `available` (a cgroup's usage, MemAvailable, Windows' available
+        // list). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
+        const uint64_t to_come = mapped - std::min(mapped, r.process_file_resident);
+        const bool short_now = to_come + reserve > r.available || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&
                           (short_now || high || (rising && r.available < 3 * reserve) ||
                            reported_now >= s.budget.load() / 2);

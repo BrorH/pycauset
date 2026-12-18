@@ -56,7 +56,7 @@ def test_where_broadcasts_and_takes_scalars():
     assert np.array_equal(np.asarray(v), [1.0, 6.0, 1.0])
     with pytest.raises(ValueError, match="broadcast"):
         pc.where(pc.matrix(np.ones((3, 4), bool)), pc.matrix(np.ones((3, 5))), 0)
-    with pytest.raises(TypeError):
+    with pytest.raises(ValueError, match="both or neither"):
         pc.where(pc.matrix(c), pc.matrix(x))
 
 
