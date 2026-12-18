@@ -97,11 +97,11 @@ per pair of events, about n(n-1)/16 bytes, 250 KB for 2,000 events and 62.5 GB f
 At 2,000 events it is in RAM:
 
 ```pycon
->>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(2000, seed=1)
 >>> c.C.backing_file
 ':memory:'
 >>> len(c.longest_chain())
-13
+12
 ```
 
 At a million events the same lines put the matrix in a file, and each method reads the file
@@ -165,8 +165,10 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-For a large structured matrix, [`pc.save`](../docs/functions/pycauset.save.md) to a file and
-loading it in the worker is smaller than a pickle. On Linux, workers started with `fork` share
+A pickle holds the storage as it is stored, the size of the saved file: a diagonal matrix
+pickles its diagonal, a causal matrix its bits, and the lazy Pauli-Jordan operator
+`c.pauli_jordan()` its causal matrix's bits. With pickle protocol 5 the storage is passed out of
+band, without a copy. On Linux, workers started with `fork` share
 the parent's file-backed matrices: in such a worker, write only into its own copies
 (`A.copy()`), or start the workers with `spawn`.
 

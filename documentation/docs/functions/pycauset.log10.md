@@ -26,7 +26,3 @@ symmetric).
 ## Returns
 
 * **matrix or vector**: f of every element.
-
-## Raises
-
-* **TypeError**: For a dtype NumPy has no loop for (np.log10 of complex for floor, ceil, trunc and cbrt; sign of bool).

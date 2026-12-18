@@ -2,7 +2,9 @@
 #include "pycauset/math/VectorOps.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
+#include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
+#include "scalar_args.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/MatrixFunctions.hpp"
@@ -70,6 +72,35 @@ void bind_math_ops(py::module_& m) {
         });
         return std::shared_ptr<pycauset::VectorBase>(r.release());
     }, py::arg("v").none(false), py::arg("name"), "Internal: an element-wise math function of a vector (NumPy's name).");
+
+    // Element-wise functions of two operands (math/BinaryFunctions.hpp): x // y, np.fmod(x, y), ...
+    // An operand is a matrix or a scalar (one of them a matrix): the scalar becomes the 1 x 1
+    // operand of NumPy's dtype for it against the matrix. Vectors come as their rows (python side).
+    m.def("_binary_function", [](const std::string& name, const py::object& x, const py::object& y) {
+        const auto f = pycauset::binary_fn_by_name(name);
+        if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
+        pycauset::core::OperationName op(pycauset::binary_fn_name(*f));
+        std::shared_ptr<pycauset::MatrixBase> a, b;
+        if (py::isinstance<pycauset::MatrixBase>(x)) a = x.cast<std::shared_ptr<pycauset::MatrixBase>>();
+        if (py::isinstance<pycauset::MatrixBase>(y)) b = y.cast<std::shared_ptr<pycauset::MatrixBase>>();
+        const auto scalar = [&](const py::object& o, const pycauset::MatrixBase& other) {
+            pycauset::ScalarArg s;
+            if (!to_scalar_arg(o, s))
+                throw py::type_error("unsupported operand of type " + std::string(py::str(o.get_type().attr("__name__"))) +
+                                     " for " + name);
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other, s).release());
+        };
+        if (!a && !b) throw py::type_error(name + ": needs a matrix or vector operand");
+        if (!a) a = scalar(x, *b);
+        if (!b) b = scalar(y, *a);
+        const double work = std::max(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
+                                     static_cast<double>(b->rows()) * static_cast<double>(b->cols()));
+        auto r = released_and_watched(work, [&] { return pycauset::binary_function(*a, *b, *f); });
+        return std::shared_ptr<pycauset::MatrixBase>(r.release());
+    }, py::arg("name"), py::arg("x"), py::arg("y"), "Internal: an element-wise function of two operands (NumPy's name).");
+    m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m, bool transposed) {
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), transposed).release());
+    }, py::arg("m"), py::arg("transposed"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");
 
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))

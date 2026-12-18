@@ -712,7 +712,8 @@ def test_unary_plus_of_a_vector():
 
 def test_numpy_integer_seeds_are_integers():
     # seed=np.int64(4) raised random.Random's "The only supported seed types are ...".
-    a, b = pc.causet(n=30, seed=np.int64(4)), pc.causet(n=30, seed=4)
+    st = pc.spacetime.MinkowskiDiamond(2)
+    a, b = st.sprinkle(30, seed=np.int64(4)), st.sprinkle(30, seed=4)
     assert a.seed == 4 and np.array_equal(to_np(a.C), to_np(b.C))
 
 
@@ -721,7 +722,7 @@ def test_a_float_or_bool_seed_is_refused():
     # kept as the seed (repr "seed=True").
     for bad in (1.0, True, np.True_, b"ab"):
         with pytest.raises(TypeError, match="seed must be an integer or a string"):
-            pc.causet(n=3, seed=bad)
+            pc.spacetime.MinkowskiDiamond(2).sprinkle(3, seed=bad)
 
 
 def test_bool_arguments_are_bools():
@@ -1019,7 +1020,8 @@ def test_an_integer_matmul_by_split_dgemms_is_exact_at_its_digit_bounds():
             got = pc.to_numpy(pc.matrix(a) @ pc.matrix(b))
         finally:
             log = pc._native._debug_kernel_log_stop()
-        assert "cpu.matmul.int_split_dgemm" in log, (a.shape, log)
+        # (k-panels of exact float64 sums take the products whose digits fit one panel.)
+        assert "cpu.matmul.int_split_dgemm" in log or "cpu.matmul.int_panels_f64" in log, (a.shape, log)
         assert np.array_equal(np.array(got.tolist(), dtype=object), want), a.shape
 
     # Digits at the edge of the exact range: k = 2^kb - 1 products of 2^j, one of them odd.
@@ -1088,7 +1090,7 @@ def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits()
     # under a temporary-storage bound of its operands' size alone (no share of the free memory)
     # it still runs.
     n = 5000
-    C = pc.causet(n=n, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     xa = np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64)
     x = pc.vector(xa)
     base = [int(t) for t in to_np(C @ x)]
@@ -1116,7 +1118,7 @@ def test_integer_matvec_past_2_53_is_exact_without_writing_the_matrix_out():
     # exact kernel over the stored rows: no temporary of the matrix's size (with no share of the
     # free memory for temporaries it would be refused), every value exact.
     n = 3000
-    C = pc.causet(n=n, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     Cn = to_np(C).astype(np.int64)
     xn = np.random.default_rng(0).integers(2**40, 2**41, n).astype(np.int64)
     x = pc.vector(xn)
@@ -1142,7 +1144,7 @@ def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
     # for temporaries the old route was refused with MemoryError; now OverflowError, found by the
     # exact 128-bit sums. Every orientation, and the sums that fit still exact.
     n = 5001
-    C = pc.causet(n=n, seed=1).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     big = pc.vector(np.full(n, 2**61, dtype=np.int64))
     old = pc._native._set_temp_budget_ram_fraction(0.0)
     try:
@@ -1370,7 +1372,7 @@ def test_printing_shows_numpys_values_and_reads_only_what_it_shows():
     with np.printoptions(precision=4):
         assert str(pc.matrix(want)).split()[:3] == str(want).split()[:3]
     assert s.split()[0] == str(want).split()[0]
-    C = pc.causet(n=3000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=4).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=4).C
     assert repr(C).startswith("TriangularMatrix([[0, 0,") and repr(C).endswith("dtype=bool)")
 
 

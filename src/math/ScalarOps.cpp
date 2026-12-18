@@ -448,18 +448,14 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         const int64_t k = s.negative ? s.i : static_cast<int64_t>(s.u);  // mod 2^64 is exact here
         if (auto view = int_scale_view(a, k)) return view;
     }
-    // An unsigned operand whose result fits `target`: one pass from the operand as it is (exact
-    // modulo 2^bits), as bounded_scalar does for the signed ones. An identity stays one through
-    // the widened path below.
-    if (bounded && is_unsigned_int_dtype(in) && in != DataType::UINT64 && target != DataType::UINT64 &&
-        a.get_structure() != Structure::IDENTITY)
+    // An unsigned operand: one pass from the operand as it is, read in the compute type of the
+    // result (the map family reads every storage dtype), never widened whole first. Exact: an
+    // integer result fits `target` (bounded; uint64 below 2^63 above), a float / complex one is
+    // the op on the values read. An identity stays one through the widened path below.
+    if (is_unsigned_int_dtype(in) && (bounded || !is_int_dtype(target)) && a.get_structure() != Structure::IDENTITY)
         return run_exact(a, target, op, s);
     std::unique_ptr<MatrixBase> held;
     if (is_storage_tier(in)) {
-        // uint64 from 2^63 into a float or complex result: read as NumPy converts it, in the class
-        // the op keeps (a diagonal times 0.5 is one).
-        if (in == DataType::UINT64)
-            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) return run_exact(a, target, op, s);
         held = widened_operand(a, "scalar operation");
     }
     ScalarArg s2 = s;

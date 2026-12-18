@@ -132,7 +132,7 @@ def test_closures_are_correctly_rounded(n, density, sign):
 @pytest.fixture(scope="module")
 def wide_causet():
     """A causal matrix past the row pass's 32,768 columns (the eigensolver's block product too)."""
-    return pc.causet(n=33000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=5).C
+    return pc.spacetime.MinkowskiDiamond(2).sprinkle(33000, seed=5).C
 
 
 def test_wide_products_match_exact_sums_and_every_thread_count(wide_causet):
@@ -216,7 +216,7 @@ def test_block_products_exact_and_one_digit(n, wide_causet):
 
 @requires_lazy
 def test_eigenvalues_with_one_digit_products_match_dense_lapack():
-    c = pc.causet(n=3000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=9)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=9)
     PJ = c.pauli_jordan()
     w = np.sort(to_np(pc.eigvalsh(PJ, k=20)).real)
     dense = np.linalg.eigvalsh(to_np(PJ))

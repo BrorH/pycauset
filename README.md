@@ -23,14 +23,15 @@ kept in a file, and the same code runs on ten events or a million.
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(500, seed=1)       # 500 events sprinkled into 2D flat spacetime
+>>> st = pc.spacetime.MinkowskiDiamond(2)    # a region of 2D flat spacetime
+>>> c = st.sprinkle(500, seed=1)      # 500 events sprinkled into it
 >>> C = c.C                          # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                          # related pairs
-64054
+62047
 >>> len(c.interval(10, 450))         # events between event 10 and event 450
-251
+220
 >>> C.dot(C)[10, 450]                # the same count, from a matrix product
-251
+220
 ```
 
 The matrices underneath are general: [`pc.matrix`](https://brorh.github.io/pycauset/docs/functions/pycauset.matrix/), [`pc.solve`](https://brorh.github.io/pycauset/docs/functions/pycauset.solve/), [`pc.eigh`](https://brorh.github.io/pycauset/docs/functions/pycauset.eigh/) and the rest work as

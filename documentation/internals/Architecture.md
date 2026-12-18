@@ -9,7 +9,7 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
 ## The stack
 
 ```
- user code     pc.matrix(...), A @ B, pc.solve(A, b), pc.causet(n=...), pc.save(...)
+ user code     pc.matrix(...), A @ B, pc.solve(A, b), st.sprinkle(n), pc.save(...)
  ──────────────────────────────────────────────────────────────────────────────────
  Python        __init__.py (facade) -> _internal/api/ (public functions) -> _internal/
                (glue, persistence, block matrices); causet.py, spacetime.py, ... on top
@@ -60,9 +60,9 @@ integer result).
 transposition and conjugation combine with a stored element). Every reader uses it;
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
 its compute type a row segment at a time (the storage itself where it already is that segment);
-the map family (`src/math/MapFamily.hpp`: element-wise math, powers, every `A op s` and the
-conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, the
-six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
+the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (written as words
+where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
+(`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
 views over them read as two values picked by a bit, a comparison's bool result written as
 words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`, `any` / `all`; the reduction
 an accumulator, a symmetric operand read over its upper half) run on it, and the

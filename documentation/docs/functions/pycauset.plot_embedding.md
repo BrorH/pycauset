@@ -26,7 +26,7 @@ The same as `CausalSet.plot_embedding` (Plotly is imported on first use).
 ```python
 import pycauset as pc
 
-fig = pc.plot_embedding(pc.causet(n=200, seed=1))
+fig = pc.plot_embedding(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 ```
 
 ## See also

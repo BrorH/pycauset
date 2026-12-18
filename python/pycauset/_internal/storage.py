@@ -117,6 +117,10 @@ class Runtime:
         self._storage_roots_seen.add(self._storage_root_cache)
         return self._storage_root_cache
 
+    def set_default_root(self, root: Path) -> None:
+        """The backing directory before any is used (`PYCAUSET_BACKING_DIR`): resolved, not created."""
+        self._storage_root_cache = root.expanduser().resolve()
+
     def set_storage_root(self, root: Path) -> Path:
         """Set the directory used for auto-created backing files. Every root used is swept at
         exit (objects made before the switch keep their files in the old one)."""

@@ -80,13 +80,13 @@ it was sprinkled into and its seed, so it comes back with the coordinates of its
 [`pc.save(c, path)`](../docs/functions/pycauset.save.md):
 
 ```pycon
->>> c = pc.causet(200, seed=7)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=7)
 >>> c.save("c.pycauset")
 >>> c2 = pc.load("c.pycauset")
 >>> c2
-<CausalSet n=200 spacetime=MinkowskiDiamond(dimension=2) seed=7>
+<CausalSet n=200 points in MinkowskiDiamond(dimension=2) seed=7>
 >>> c2.coordinates([0])
-array([[0.03721181, 0.02690298]])
+array([[0.02547155, 0.00926721]])
 ```
 
 The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.

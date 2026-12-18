@@ -30,6 +30,10 @@ float64 first, which the atlas verifies once per operation").
 1. **Correctness** against an oracle: NumPy on the same logical values (dtype and values;
    exact for integers, tolerance tiers per LAZY.md for floats), and the same exception type
    where NumPy raises. Unsupported cells must raise a clear error, never return a result.
+   Element-wise math functions (`exp`, `isnan`, `x ** k`, ...) compare in units in the last
+   place (`compare="ulp"`): NumPy's ufunc on the operand's exported values, its result dtype
+   (an integer result wider only where an exact value needs it), floats within 4 ulp of NumPy's
+   or of the double-precision value rounded once, and the class a triangle or diagonal keeps.
 2. **Path**, i.e. how the result was computed, classified automatically:
    * `fast`: a typed kernel (BLAS/LAPACK, word-level bit kernel, contiguous typed loop);
    * `written-out`: the input was copied to plain storage first, then a fast kernel (fine for
@@ -41,6 +45,9 @@ float64 first, which the atlas verifies once per operation").
      antisymmetric @ X at n = 384: 17.5 ms vs NumPy 0.28 ms). Conversions must be typed;
    * `fast` is a path class, not a speed: the timing pass (`tests/atlas/timing.py`,
      `documentation/dev/atlas/TIMING.md`) measures speed against NumPy per cell (target ≥ 0.9×);
+     its `pairs` pass (`TIMING_PAIRS.md`, no gate) times the products whose operands differ in
+     dtype or are packed bits, integer products and storage-tier scalar operations, with each
+     call's peak memory against its result's size;
    * `numpy-fallback`: the Python layer called NumPy;
    * `unsupported`: raises.
    Detection is objective, not hand-tagged: (a) the kernel trace (`debug_trace` names,

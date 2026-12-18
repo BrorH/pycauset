@@ -6,7 +6,7 @@ Plotly method. The first one puts each element at its spacetime coordinates:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(3000, seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=42)
 >>> fig = c.plot_embedding()
 ```
 
@@ -39,7 +39,7 @@ coordinates, time up, and draws the outline of the region:
 how much of the diamond each element can reach:
 
 ```pycon
->>> small = pc.causet(150, seed=7)
+>>> small = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=7)
 >>> fig = small.plot_embedding(show_relations=True)
 ```
 
@@ -47,7 +47,7 @@ A 3D diamond is drawn in three dimensions. A 4D one cannot be, so the plot shows
 three axes, $t$, $x$ and $y$, and warns that it left out $z$:
 
 ```pycon
->>> c4 = pc.causet(500, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(500, seed=1)
 >>> fig = c4.plot_embedding()
 ```
 
@@ -64,7 +64,7 @@ with nothing in between, so the skeleton of the order shows instead of a solid m
 any causal set:
 
 ```pycon
->>> fig = pc.plot(pc.causet(80, seed=7))
+>>> fig = pc.plot(pc.spacetime.MinkowskiDiamond(2).sprinkle(80, seed=7))
 ```
 
 ![Hasse diagram of an 80-element sprinkle](../docs/assets/gallery/diamond_hasse.png)
@@ -87,7 +87,7 @@ dimension: in 2D about half of all pairs are related, in 4D about a tenth
 ([[guides/Analyzing a Causal Set|Analyzing a Causal Set]]).
 
 ```pycon
->>> fig = pc.causet(120, seed=7).plot_causal_matrix()
+>>> fig = pc.spacetime.MinkowskiDiamond(2).sprinkle(120, seed=7).plot_causal_matrix()
 ```
 
 ![Causal matrix heatmap](../docs/assets/gallery/causal_matrix.png)
@@ -102,7 +102,7 @@ grid instead, a filled cell for 1 and a dot for 0:
 
 ```pycon
 >>> previous = pc.set_bool_print("blocks")
->>> print(pc.causet(6, seed=5).C)
+>>> print(pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=247).C)
 · ██████████
 · · · · ████
 · · · ██████
@@ -129,7 +129,7 @@ draws a random sample, the same one every time for the same set, and warns that 
 `max_points=` sets another limit, and `force=True` draws everything:
 
 ```pycon
->>> big = pc.causet(5000, seed=12345)
+>>> big = pc.spacetime.MinkowskiDiamond(2).sprinkle(5000, seed=12345)
 >>> fig = big.plot_hasse(max_points=200)
 ```
 
@@ -155,7 +155,7 @@ For example, with matplotlib, the links of a sprinkle with a longest chain in or
 import numpy as np
 from matplotlib.figure import Figure
 
-c = pc.causet(120, seed=4)
+c = pc.spacetime.MinkowskiDiamond(2).sprinkle(120, seed=4)
 t, x = c.coordinates().T
 fig = Figure(figsize=(4, 4))
 ax = fig.subplots()

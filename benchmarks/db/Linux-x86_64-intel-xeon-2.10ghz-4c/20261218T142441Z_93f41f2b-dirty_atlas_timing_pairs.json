@@ -1,0 +1,2484 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "93f41f2bc980a68d68e883dc36ac8c3b0a4d21c2",
+  "time": "2026-12-18T14:06:21+00:00",
+  "author_time": "2026-12-18T15:06:21+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-wu84k4",
+  "subject": "Benchmark database: every run kept, with machine, commit, date and profile (#135)"
+ },
+ "benchmarks": [
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxfloat64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxfloat64,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,boolxfloat64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 8.1875,
+    "result_mb": 7.62939453125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03907550600001741,
+    "max": 0.03907550600001741,
+    "mean": 0.03907550600001741,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03907550600001741,
+    "iqr": 0.0,
+    "q1": 0.03907550600001741,
+    "q3": 0.03907550600001741,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03907550600001741,
+    "hd15iqr": 0.03907550600001741,
+    "ops": 25.59147922485135,
+    "total": 0.03907550600001741,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxfloat64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxfloat64,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,boolxfloat64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009631847000036942,
+    "max": 0.009631847000036942,
+    "mean": 0.009631847000036942,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009631847000036942,
+    "iqr": 0.0,
+    "q1": 0.009631847000036942,
+    "q3": 0.009631847000036942,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009631847000036942,
+    "hd15iqr": 0.009631847000036942,
+    "ops": 103.82224717607792,
+    "total": 0.009631847000036942,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxfloat32,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxfloat32,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat32",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,boolxfloat32,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 4.421875,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.018813875999967422,
+    "max": 0.018813875999967422,
+    "mean": 0.018813875999967422,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.018813875999967422,
+    "iqr": 0.0,
+    "q1": 0.018813875999967422,
+    "q3": 0.018813875999967422,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.018813875999967422,
+    "hd15iqr": 0.018813875999967422,
+    "ops": 53.15225847144584,
+    "total": 0.018813875999967422,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxfloat32,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxfloat32,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat32",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,boolxfloat32,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038581989999784128,
+    "max": 0.0038581989999784128,
+    "mean": 0.0038581989999784128,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0038581989999784128,
+    "iqr": 0.0,
+    "q1": 0.0038581989999784128,
+    "q3": 0.0038581989999784128,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0038581989999784128,
+    "hd15iqr": 0.0038581989999784128,
+    "ops": 259.18828966717246,
+    "total": 0.0038581989999784128,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,boolxint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 9.515625,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09790121999992607,
+    "max": 0.09790121999992607,
+    "mean": 0.09790121999992607,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.09790121999992607,
+    "iqr": 0.0,
+    "q1": 0.09790121999992607,
+    "q3": 0.09790121999992607,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.09790121999992607,
+    "hd15iqr": 0.09790121999992607,
+    "ops": 10.214377308073946,
+    "total": 0.09790121999992607,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,boolxint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6675050579999606,
+    "max": 0.6675050579999606,
+    "mean": 0.6675050579999606,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6675050579999606,
+    "iqr": 0.0,
+    "q1": 0.6675050579999606,
+    "q3": 0.6675050579999606,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6675050579999606,
+    "hd15iqr": 0.6675050579999606,
+    "ops": 1.4981159888080713,
+    "total": 0.6675050579999606,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxcomplex128,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxcomplex128,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxcomplex128",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,boolxcomplex128,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 36.02734375,
+    "result_mb": 15.2587890625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.028327720999982375,
+    "max": 0.028327720999982375,
+    "mean": 0.028327720999982375,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.028327720999982375,
+    "iqr": 0.0,
+    "q1": 0.028327720999982375,
+    "q3": 0.028327720999982375,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.028327720999982375,
+    "hd15iqr": 0.028327720999982375,
+    "ops": 35.30111017404549,
+    "total": 0.028327720999982375,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxcomplex128,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxcomplex128,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxcomplex128",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,boolxcomplex128,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03118314799996824,
+    "max": 0.03118314799996824,
+    "mean": 0.03118314799996824,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03118314799996824,
+    "iqr": 0.0,
+    "q1": 0.03118314799996824,
+    "q3": 0.03118314799996824,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03118314799996824,
+    "hd15iqr": 0.03118314799996824,
+    "ops": 32.06860320840662,
+    "total": 0.03118314799996824,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxfloat64,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxfloat64,structure=causal,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat64",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "pycauset,boolxfloat64,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 22.21484375,
+    "result_mb": 7.62939453125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008016369999950257,
+    "max": 0.008016369999950257,
+    "mean": 0.008016369999950257,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008016369999950257,
+    "iqr": 0.0,
+    "q1": 0.008016369999950257,
+    "q3": 0.008016369999950257,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008016369999950257,
+    "hd15iqr": 0.008016369999950257,
+    "ops": 124.74474107435226,
+    "total": 0.008016369999950257,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxfloat64,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxfloat64,structure=causal,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat64",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "numpy,boolxfloat64,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008148883999979262,
+    "max": 0.008148883999979262,
+    "mean": 0.008148883999979262,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.008148883999979262,
+    "iqr": 0.0,
+    "q1": 0.008148883999979262,
+    "q3": 0.008148883999979262,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.008148883999979262,
+    "hd15iqr": 0.008148883999979262,
+    "ops": 122.71619033999562,
+    "total": 0.008148883999979262,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxfloat32,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxfloat32,structure=causal,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat32",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "pycauset,boolxfloat32,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 13.02734375,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004185086000006777,
+    "max": 0.004185086000006777,
+    "mean": 0.004185086000006777,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.004185086000006777,
+    "iqr": 0.0,
+    "q1": 0.004185086000006777,
+    "q3": 0.004185086000006777,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.004185086000006777,
+    "hd15iqr": 0.004185086000006777,
+    "ops": 238.9437158515693,
+    "total": 0.004185086000006777,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxfloat32,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxfloat32,structure=causal,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat32",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "numpy,boolxfloat32,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0038522680000596665,
+    "max": 0.0038522680000596665,
+    "mean": 0.0038522680000596665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0038522680000596665,
+    "iqr": 0.0,
+    "q1": 0.0038522680000596665,
+    "q3": 0.0038522680000596665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0038522680000596665,
+    "hd15iqr": 0.0038522680000596665,
+    "ops": 259.58733919460207,
+    "total": 0.0038522680000596665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxint8,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxint8,structure=causal,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxint8",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "pycauset,boolxint8,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 41.6171875,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010291353999946296,
+    "max": 0.010291353999946296,
+    "mean": 0.010291353999946296,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.010291353999946296,
+    "iqr": 0.0,
+    "q1": 0.010291353999946296,
+    "q3": 0.010291353999946296,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.010291353999946296,
+    "hd15iqr": 0.010291353999946296,
+    "ops": 97.16894395093381,
+    "total": 0.010291353999946296,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxint8,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxint8,structure=causal,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxint8",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "numpy,boolxint8,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5815436450000107,
+    "max": 0.5815436450000107,
+    "mean": 0.5815436450000107,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5815436450000107,
+    "iqr": 0.0,
+    "q1": 0.5815436450000107,
+    "q3": 0.5815436450000107,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5815436450000107,
+    "hd15iqr": 0.5815436450000107,
+    "ops": 1.7195613925073185,
+    "total": 0.5815436450000107,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=boolxcomplex128,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=boolxcomplex128,structure=causal,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxcomplex128",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "pycauset,boolxcomplex128,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 35.97265625,
+    "result_mb": 15.2587890625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.028667360999975244,
+    "max": 0.028667360999975244,
+    "mean": 0.028667360999975244,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.028667360999975244,
+    "iqr": 0.0,
+    "q1": 0.028667360999975244,
+    "q3": 0.028667360999975244,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.028667360999975244,
+    "hd15iqr": 0.028667360999975244,
+    "ops": 34.882876034555935,
+    "total": 0.028667360999975244,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=boolxcomplex128,structure=causal,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=boolxcomplex128,structure=causal,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxcomplex128",
+    "structure": "causal",
+    "n": 1000
+   },
+   "param": "numpy,boolxcomplex128,causal,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03007379400003174,
+    "max": 0.03007379400003174,
+    "mean": 0.03007379400003174,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03007379400003174,
+    "iqr": 0.0,
+    "q1": 0.03007379400003174,
+    "q3": 0.03007379400003174,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03007379400003174,
+    "hd15iqr": 0.03007379400003174,
+    "ops": 33.2515411922734,
+    "total": 0.03007379400003174,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=int8xint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=int8xint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int8xint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,int8xint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 41.734375,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010524806000034914,
+    "max": 0.010524806000034914,
+    "mean": 0.010524806000034914,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.010524806000034914,
+    "iqr": 0.0,
+    "q1": 0.010524806000034914,
+    "q3": 0.010524806000034914,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.010524806000034914,
+    "hd15iqr": 0.010524806000034914,
+    "ops": 95.01362780432083,
+    "total": 0.010524806000034914,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=int8xint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=int8xint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int8xint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,int8xint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6447266090000312,
+    "max": 0.6447266090000312,
+    "mean": 0.6447266090000312,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6447266090000312,
+    "iqr": 0.0,
+    "q1": 0.6447266090000312,
+    "q3": 0.6447266090000312,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6447266090000312,
+    "hd15iqr": 0.6447266090000312,
+    "ops": 1.5510450259699946,
+    "total": 0.6447266090000312,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=int16xint16,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=int16xint16,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int16xint16",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,int16xint16,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 41.80859375,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00995421000004626,
+    "max": 0.00995421000004626,
+    "mean": 0.00995421000004626,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00995421000004626,
+    "iqr": 0.0,
+    "q1": 0.00995421000004626,
+    "q3": 0.00995421000004626,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00995421000004626,
+    "hd15iqr": 0.00995421000004626,
+    "ops": 100.46000636869753,
+    "total": 0.00995421000004626,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=int16xint16,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=int16xint16,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int16xint16",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,int16xint16,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7219656810000288,
+    "max": 0.7219656810000288,
+    "mean": 0.7219656810000288,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7219656810000288,
+    "iqr": 0.0,
+    "q1": 0.7219656810000288,
+    "q3": 0.7219656810000288,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7219656810000288,
+    "hd15iqr": 0.7219656810000288,
+    "ops": 1.385107389889853,
+    "total": 0.7219656810000288,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=uint8xuint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=uint8xuint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "uint8xuint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,uint8xuint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 41.765625,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013015579000011712,
+    "max": 0.013015579000011712,
+    "mean": 0.013015579000011712,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.013015579000011712,
+    "iqr": 0.0,
+    "q1": 0.013015579000011712,
+    "q3": 0.013015579000011712,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.013015579000011712,
+    "hd15iqr": 0.013015579000011712,
+    "ops": 76.83100383003324,
+    "total": 0.013015579000011712,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=uint8xuint8,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=uint8xuint8,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "uint8xuint8",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,uint8xuint8,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6284925689999454,
+    "max": 0.6284925689999454,
+    "mean": 0.6284925689999454,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.6284925689999454,
+    "iqr": 0.0,
+    "q1": 0.6284925689999454,
+    "q3": 0.6284925689999454,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.6284925689999454,
+    "hd15iqr": 0.6284925689999454,
+    "ops": 1.5911087088765354,
+    "total": 0.6284925689999454,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=int8xfloat32,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=int8xfloat32,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int8xfloat32",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,int8xfloat32,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 12.82421875,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007589256999949612,
+    "max": 0.007589256999949612,
+    "mean": 0.007589256999949612,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007589256999949612,
+    "iqr": 0.0,
+    "q1": 0.007589256999949612,
+    "q3": 0.007589256999949612,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007589256999949612,
+    "hd15iqr": 0.007589256999949612,
+    "ops": 131.76520442075415,
+    "total": 0.007589256999949612,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=int8xfloat32,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=int8xfloat32,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int8xfloat32",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,int8xfloat32,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003971709999973427,
+    "max": 0.003971709999973427,
+    "mean": 0.003971709999973427,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.003971709999973427,
+    "iqr": 0.0,
+    "q1": 0.003971709999973427,
+    "q3": 0.003971709999973427,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.003971709999973427,
+    "hd15iqr": 0.003971709999973427,
+    "ops": 251.78071913777453,
+    "total": 0.003971709999973427,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=float32xfloat64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=float32xfloat64,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float32xfloat64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,float32xfloat64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 12.82421875,
+    "result_mb": 3.814697265625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007982724000044072,
+    "max": 0.007982724000044072,
+    "mean": 0.007982724000044072,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007982724000044072,
+    "iqr": 0.0,
+    "q1": 0.007982724000044072,
+    "q3": 0.007982724000044072,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007982724000044072,
+    "hd15iqr": 0.007982724000044072,
+    "ops": 125.27052169090138,
+    "total": 0.007982724000044072,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=float32xfloat64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=float32xfloat64,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float32xfloat64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,float32xfloat64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007983907999914663,
+    "max": 0.007983907999914663,
+    "mean": 0.007983907999914663,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007983907999914663,
+    "iqr": 0.0,
+    "q1": 0.007983907999914663,
+    "q3": 0.007983907999914663,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007983907999914663,
+    "hd15iqr": 0.007983907999914663,
+    "ops": 125.25194428726992,
+    "total": 0.007983907999914663,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=float16xfloat16,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=float16xfloat16,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float16xfloat16",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,float16xfloat16,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 18.76171875,
+    "result_mb": 1.9073486328125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004316173000006529,
+    "max": 0.004316173000006529,
+    "mean": 0.004316173000006529,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.004316173000006529,
+    "iqr": 0.0,
+    "q1": 0.004316173000006529,
+    "q3": 0.004316173000006529,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.004316173000006529,
+    "hd15iqr": 0.004316173000006529,
+    "ops": 231.68672803395214,
+    "total": 0.004316173000006529,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=float16xfloat16,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=float16xfloat16,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float16xfloat16",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,float16xfloat16,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.508728158999929,
+    "max": 4.508728158999929,
+    "mean": 4.508728158999929,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.508728158999929,
+    "iqr": 0.0,
+    "q1": 4.508728158999929,
+    "q3": 4.508728158999929,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.508728158999929,
+    "hd15iqr": 4.508728158999929,
+    "ops": 0.22179203640917836,
+    "total": 4.508728158999929,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=float64xcomplex128,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=float64xcomplex128,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float64xcomplex128",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,float64xcomplex128,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 36.0234375,
+    "result_mb": 15.2587890625
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02884977099995467,
+    "max": 0.02884977099995467,
+    "mean": 0.02884977099995467,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.02884977099995467,
+    "iqr": 0.0,
+    "q1": 0.02884977099995467,
+    "q3": 0.02884977099995467,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.02884977099995467,
+    "hd15iqr": 0.02884977099995467,
+    "ops": 34.662320196634184,
+    "total": 0.02884977099995467,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=float64xcomplex128,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=float64xcomplex128,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64xcomplex128",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,float64xcomplex128,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03187883199996122,
+    "max": 0.03187883199996122,
+    "mean": 0.03187883199996122,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.03187883199996122,
+    "iqr": 0.0,
+    "q1": 0.03187883199996122,
+    "q3": 0.03187883199996122,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.03187883199996122,
+    "hd15iqr": 0.03187883199996122,
+    "ops": 31.368777877471057,
+    "total": 0.03187883199996122,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=pycauset,dtype=float32xcomplex64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=pycauset,dtype=float32xcomplex64,structure=dense,n=1000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float32xcomplex64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "pycauset,float32xcomplex64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 19.8203125,
+    "result_mb": 7.62939453125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014262681999980487,
+    "max": 0.014262681999980487,
+    "mean": 0.014262681999980487,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.014262681999980487,
+    "iqr": 0.0,
+    "q1": 0.014262681999980487,
+    "q3": 0.014262681999980487,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.014262681999980487,
+    "hd15iqr": 0.014262681999980487,
+    "ops": 70.11304045069281,
+    "total": 0.014262681999980487,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matmul[impl=numpy,dtype=float32xcomplex64,structure=dense,n=1000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matmul[impl=numpy,dtype=float32xcomplex64,structure=dense,n=1000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float32xcomplex64",
+    "structure": "dense",
+    "n": 1000
+   },
+   "param": "numpy,float32xcomplex64,dense,1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014906936999977916,
+    "max": 0.014906936999977916,
+    "mean": 0.014906936999977916,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.014906936999977916,
+    "iqr": 0.0,
+    "q1": 0.014906936999977916,
+    "q3": 0.014906936999977916,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.014906936999977916,
+    "hd15iqr": 0.014906936999977916,
+    "ops": 67.08286216017962,
+    "total": 0.014906936999977916,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=int8xfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=int8xfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int8xfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,int8xfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 70.5078125,
+    "result_mb": 0.02288818359375
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002170701999943958,
+    "max": 0.002170701999943958,
+    "mean": 0.002170701999943958,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.002170701999943958,
+    "iqr": 0.0,
+    "q1": 0.002170701999943958,
+    "q3": 0.002170701999943958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.002170701999943958,
+    "hd15iqr": 0.002170701999943958,
+    "ops": 460.6804619085519,
+    "total": 0.002170701999943958,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=int8xfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=int8xfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int8xfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,int8xfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011617209999940314,
+    "max": 0.011617209999940314,
+    "mean": 0.011617209999940314,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.011617209999940314,
+    "iqr": 0.0,
+    "q1": 0.011617209999940314,
+    "q3": 0.011617209999940314,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.011617209999940314,
+    "hd15iqr": 0.011617209999940314,
+    "ops": 86.07918768836387,
+    "total": 0.011617209999940314,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=int16xfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=int16xfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int16xfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,int16xfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 70.5078125,
+    "result_mb": 0.02288818359375
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019763970000212794,
+    "max": 0.0019763970000212794,
+    "mean": 0.0019763970000212794,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0019763970000212794,
+    "iqr": 0.0,
+    "q1": 0.0019763970000212794,
+    "q3": 0.0019763970000212794,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0019763970000212794,
+    "hd15iqr": 0.0019763970000212794,
+    "ops": 505.97121933965354,
+    "total": 0.0019763970000212794,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=int16xfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=int16xfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int16xfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,int16xfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011915607999981148,
+    "max": 0.011915607999981148,
+    "mean": 0.011915607999981148,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.011915607999981148,
+    "iqr": 0.0,
+    "q1": 0.011915607999981148,
+    "q3": 0.011915607999981148,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.011915607999981148,
+    "hd15iqr": 0.011915607999981148,
+    "ops": 83.92353961305055,
+    "total": 0.011915607999981148,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=int8xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=int8xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int8xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,int8xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 36.1953125,
+    "result_mb": 0.011444091796875
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001121384999919428,
+    "max": 0.001121384999919428,
+    "mean": 0.001121384999919428,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.001121384999919428,
+    "iqr": 0.0,
+    "q1": 0.001121384999919428,
+    "q3": 0.001121384999919428,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.001121384999919428,
+    "hd15iqr": 0.001121384999919428,
+    "ops": 891.7543930691514,
+    "total": 0.001121384999919428,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=int8xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=int8xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "int8xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,int8xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004758412999990469,
+    "max": 0.004758412999990469,
+    "mean": 0.004758412999990469,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.004758412999990469,
+    "iqr": 0.0,
+    "q1": 0.004758412999990469,
+    "q3": 0.004758412999990469,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.004758412999990469,
+    "hd15iqr": 0.004758412999990469,
+    "ops": 210.15409969710552,
+    "total": 0.004758412999990469,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=float16xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=float16xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float16xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,float16xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 36.09375,
+    "result_mb": 0.011444091796875
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0015853659999720549,
+    "max": 0.0015853659999720549,
+    "mean": 0.0015853659999720549,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0015853659999720549,
+    "iqr": 0.0,
+    "q1": 0.0015853659999720549,
+    "q3": 0.0015853659999720549,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0015853659999720549,
+    "hd15iqr": 0.0015853659999720549,
+    "ops": 630.7691725555026,
+    "total": 0.0015853659999720549,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=float16xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=float16xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float16xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,float16xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.018354305999991993,
+    "max": 0.018354305999991993,
+    "mean": 0.018354305999991993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.018354305999991993,
+    "iqr": 0.0,
+    "q1": 0.018354305999991993,
+    "q3": 0.018354305999991993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.018354305999991993,
+    "hd15iqr": 0.018354305999991993,
+    "ops": 54.483127828447245,
+    "total": 0.018354305999991993,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=float64xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=float64xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float64xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,float64xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 35.6328125,
+    "result_mb": 0.011444091796875
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016223809999473815,
+    "max": 0.0016223809999473815,
+    "mean": 0.0016223809999473815,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0016223809999473815,
+    "iqr": 0.0,
+    "q1": 0.0016223809999473815,
+    "q3": 0.0016223809999473815,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0016223809999473815,
+    "hd15iqr": 0.0016223809999473815,
+    "ops": 616.3780271295293,
+    "total": 0.0016223809999473815,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=float64xfloat32,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=float64xfloat32,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64xfloat32",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,float64xfloat32,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00067640300005678,
+    "max": 0.00067640300005678,
+    "mean": 0.00067640300005678,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.00067640300005678,
+    "iqr": 0.0,
+    "q1": 0.00067640300005678,
+    "q3": 0.00067640300005678,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.00067640300005678,
+    "hd15iqr": 0.00067640300005678,
+    "ops": 1478.4085817420325,
+    "total": 0.00067640300005678,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=float64xcomplex128,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=float64xcomplex128,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float64xcomplex128",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,float64xcomplex128,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 138.5546875,
+    "result_mb": 0.0457763671875
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014648580999960359,
+    "max": 0.014648580999960359,
+    "mean": 0.014648580999960359,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.014648580999960359,
+    "iqr": 0.0,
+    "q1": 0.014648580999960359,
+    "q3": 0.014648580999960359,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.014648580999960359,
+    "hd15iqr": 0.014648580999960359,
+    "ops": 68.26599791493156,
+    "total": 0.014648580999960359,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=float64xcomplex128,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=float64xcomplex128,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float64xcomplex128",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,float64xcomplex128,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.031736846000057994,
+    "max": 0.031736846000057994,
+    "mean": 0.031736846000057994,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.031736846000057994,
+    "iqr": 0.0,
+    "q1": 0.031736846000057994,
+    "q3": 0.031736846000057994,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.031736846000057994,
+    "hd15iqr": 0.031736846000057994,
+    "ops": 31.509117194511788,
+    "total": 0.031736846000057994,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=float32xcomplex128,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=float32xcomplex128,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "float32xcomplex128",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,float32xcomplex128,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 70.5078125,
+    "result_mb": 0.02288818359375
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0031844559999854027,
+    "max": 0.0031844559999854027,
+    "mean": 0.0031844559999854027,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0031844559999854027,
+    "iqr": 0.0,
+    "q1": 0.0031844559999854027,
+    "q3": 0.0031844559999854027,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0031844559999854027,
+    "hd15iqr": 0.0031844559999854027,
+    "ops": 314.02537827641015,
+    "total": 0.0031844559999854027,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=float32xcomplex128,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=float32xcomplex128,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "float32xcomplex128",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,float32xcomplex128,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030085680999945907,
+    "max": 0.030085680999945907,
+    "mean": 0.030085680999945907,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.030085680999945907,
+    "iqr": 0.0,
+    "q1": 0.030085680999945907,
+    "q3": 0.030085680999945907,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.030085680999945907,
+    "hd15iqr": 0.030085680999945907,
+    "ops": 33.23840334549176,
+    "total": 0.030085680999945907,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=boolxfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=boolxfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,boolxfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 2.3125,
+    "result_mb": 0.02288818359375
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008493650000218622,
+    "max": 0.0008493650000218622,
+    "mean": 0.0008493650000218622,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0008493650000218622,
+    "iqr": 0.0,
+    "q1": 0.0008493650000218622,
+    "q3": 0.0008493650000218622,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0008493650000218622,
+    "hd15iqr": 0.0008493650000218622,
+    "ops": 1177.3501380139994,
+    "total": 0.0008493650000218622,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=boolxfloat64,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=boolxfloat64,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat64",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,boolxfloat64,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009946219000084966,
+    "max": 0.009946219000084966,
+    "mean": 0.009946219000084966,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.009946219000084966,
+    "iqr": 0.0,
+    "q1": 0.009946219000084966,
+    "q3": 0.009946219000084966,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.009946219000084966,
+    "hd15iqr": 0.009946219000084966,
+    "ops": 100.54071803480875,
+    "total": 0.009946219000084966,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=boolxfloat64,structure=causal,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=boolxfloat64,structure=causal,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxfloat64",
+    "structure": "causal",
+    "n": 3000
+   },
+   "param": "pycauset,boolxfloat64,causal,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 2.25390625,
+    "result_mb": 0.02288818359375
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007311669999126025,
+    "max": 0.0007311669999126025,
+    "mean": 0.0007311669999126025,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0007311669999126025,
+    "iqr": 0.0,
+    "q1": 0.0007311669999126025,
+    "q3": 0.0007311669999126025,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0007311669999126025,
+    "hd15iqr": 0.0007311669999126025,
+    "ops": 1367.676604824249,
+    "total": 0.0007311669999126025,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=boolxfloat64,structure=causal,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=boolxfloat64,structure=causal,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxfloat64",
+    "structure": "causal",
+    "n": 3000
+   },
+   "param": "numpy,boolxfloat64,causal,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011563006999949721,
+    "max": 0.011563006999949721,
+    "mean": 0.011563006999949721,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.011563006999949721,
+    "iqr": 0.0,
+    "q1": 0.011563006999949721,
+    "q3": 0.011563006999949721,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.011563006999949721,
+    "hd15iqr": 0.011563006999949721,
+    "ops": 86.48269433758436,
+    "total": 0.011563006999949721,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=pycauset,dtype=boolxcomplex128,structure=causal,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=pycauset,dtype=boolxcomplex128,structure=causal,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "boolxcomplex128",
+    "structure": "causal",
+    "n": 3000
+   },
+   "param": "pycauset,boolxcomplex128,causal,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 2.47265625,
+    "result_mb": 0.0457763671875
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001573212000039348,
+    "max": 0.001573212000039348,
+    "mean": 0.001573212000039348,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.001573212000039348,
+    "iqr": 0.0,
+    "q1": 0.001573212000039348,
+    "q3": 0.001573212000039348,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.001573212000039348,
+    "hd15iqr": 0.001573212000039348,
+    "ops": 635.6422401907619,
+    "total": 0.001573212000039348,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "matvec[impl=numpy,dtype=boolxcomplex128,structure=causal,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::matvec[impl=numpy,dtype=boolxcomplex128,structure=causal,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "boolxcomplex128",
+    "structure": "causal",
+    "n": 3000
+   },
+   "param": "numpy,boolxcomplex128,causal,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.027609045999952286,
+    "max": 0.027609045999952286,
+    "mean": 0.027609045999952286,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.027609045999952286,
+    "iqr": 0.0,
+    "q1": 0.027609045999952286,
+    "q3": 0.027609045999952286,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.027609045999952286,
+    "hd15iqr": 0.027609045999952286,
+    "ops": 36.22001281760073,
+    "total": 0.027609045999952286,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=pycauset,dtype=uint8xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=pycauset,dtype=uint8xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "uint8xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,uint8xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 87.19140625,
+    "result_mb": 68.66455078125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016700859999900786,
+    "max": 0.0016700859999900786,
+    "mean": 0.0016700859999900786,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0016700859999900786,
+    "iqr": 0.0,
+    "q1": 0.0016700859999900786,
+    "q3": 0.0016700859999900786,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0016700859999900786,
+    "hd15iqr": 0.0016700859999900786,
+    "ops": 598.7715602705134,
+    "total": 0.0016700859999900786,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=numpy,dtype=uint8xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=numpy,dtype=uint8xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "uint8xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,uint8xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.015500785999961408,
+    "max": 0.015500785999961408,
+    "mean": 0.015500785999961408,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.015500785999961408,
+    "iqr": 0.0,
+    "q1": 0.015500785999961408,
+    "q3": 0.015500785999961408,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.015500785999961408,
+    "hd15iqr": 0.015500785999961408,
+    "ops": 64.51285760622008,
+    "total": 0.015500785999961408,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=pycauset,dtype=uint16xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=pycauset,dtype=uint16xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "uint16xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,uint16xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 104.44921875,
+    "result_mb": 68.66455078125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0033503139999311315,
+    "max": 0.0033503139999311315,
+    "mean": 0.0033503139999311315,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0033503139999311315,
+    "iqr": 0.0,
+    "q1": 0.0033503139999311315,
+    "q3": 0.0033503139999311315,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0033503139999311315,
+    "hd15iqr": 0.0033503139999311315,
+    "ops": 298.4794858095557,
+    "total": 0.0033503139999311315,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=numpy,dtype=uint16xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=numpy,dtype=uint16xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "uint16xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,uint16xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.017495359999998072,
+    "max": 0.017495359999998072,
+    "mean": 0.017495359999998072,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.017495359999998072,
+    "iqr": 0.0,
+    "q1": 0.017495359999998072,
+    "q3": 0.017495359999998072,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.017495359999998072,
+    "hd15iqr": 0.017495359999998072,
+    "ops": 57.158012181521855,
+    "total": 0.017495359999998072,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=pycauset,dtype=uint32xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=pycauset,dtype=uint32xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "uint32xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,uint32xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 138.71484375,
+    "result_mb": 68.66455078125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007103110000002744,
+    "max": 0.007103110000002744,
+    "mean": 0.007103110000002744,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.007103110000002744,
+    "iqr": 0.0,
+    "q1": 0.007103110000002744,
+    "q3": 0.007103110000002744,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.007103110000002744,
+    "hd15iqr": 0.007103110000002744,
+    "ops": 140.78340332609432,
+    "total": 0.007103110000002744,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_mul[impl=numpy,dtype=uint32xfloat,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_mul[impl=numpy,dtype=uint32xfloat,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "uint32xfloat",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,uint32xfloat,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.020403987999998208,
+    "max": 0.020403987999998208,
+    "mean": 0.020403987999998208,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.020403987999998208,
+    "iqr": 0.0,
+    "q1": 0.020403987999998208,
+    "q3": 0.020403987999998208,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.020403987999998208,
+    "hd15iqr": 0.020403987999998208,
+    "ops": 49.01002686338023,
+    "total": 0.020403987999998208,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_add[impl=pycauset,dtype=uint64xint,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_add[impl=pycauset,dtype=uint64xint,structure=dense,n=3000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "uint64xint",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "pycauset,uint64xint,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 208.09375,
+    "result_mb": 68.66455078125
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011968946000024516,
+    "max": 0.011968946000024516,
+    "mean": 0.011968946000024516,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.011968946000024516,
+    "iqr": 0.0,
+    "q1": 0.011968946000024516,
+    "q3": 0.011968946000024516,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.011968946000024516,
+    "hd15iqr": 0.011968946000024516,
+    "ops": 83.54954563233485,
+    "total": 0.011968946000024516,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "scalar_add[impl=numpy,dtype=uint64xint,structure=dense,n=3000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::scalar_add[impl=numpy,dtype=uint64xint,structure=dense,n=3000]",
+   "params": {
+    "impl": "numpy",
+    "dtype": "uint64xint",
+    "structure": "dense",
+    "n": 3000
+   },
+   "param": "numpy,uint64xint,dense,3000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014437739999948462,
+    "max": 0.014437739999948462,
+    "mean": 0.014437739999948462,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.014437739999948462,
+    "iqr": 0.0,
+    "q1": 0.014437739999948462,
+    "q3": 0.014437739999948462,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.014437739999948462,
+    "hd15iqr": 0.014437739999948462,
+    "ops": 69.26291788074654,
+    "total": 0.014437739999948462,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "eigvalsh_k4[impl=pycauset,dtype=int8,structure=dense,n=2000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::eigvalsh_k4[impl=pycauset,dtype=int8,structure=dense,n=2000]",
+   "params": {
+    "impl": "pycauset",
+    "dtype": "int8",
+    "structure": "dense",
+    "n": 2000
+   },
+   "param": "pycauset,int8,dense,2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_mb": 3.78125,
+    "result_mb": 3.0517578125e-05
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2426020640000388,
+    "max": 0.2426020640000388,
+    "mean": 0.2426020640000388,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2426020640000388,
+    "iqr": 0.0,
+    "q1": 0.2426020640000388,
+    "q3": 0.2426020640000388,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2426020640000388,
+    "hd15iqr": 0.2426020640000388,
+    "ops": 4.121976472549055,
+    "total": 0.2426020640000388,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "atlas_pairs",
+   "name": "eigvalsh_k4[impl=float64_storage,dtype=int8,structure=dense,n=2000]",
+   "fullname": "atlas_timing_pairs::atlas_pairs::eigvalsh_k4[impl=float64_storage,dtype=int8,structure=dense,n=2000]",
+   "params": {
+    "impl": "float64_storage",
+    "dtype": "int8",
+    "structure": "dense",
+    "n": 2000
+   },
+   "param": "float64_storage,int8,dense,2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11042862099998274,
+    "max": 0.11042862099998274,
+    "mean": 0.11042862099998274,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11042862099998274,
+    "iqr": 0.0,
+    "q1": 0.11042862099998274,
+    "q3": 0.11042862099998274,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11042862099998274,
+    "hd15iqr": 0.11042862099998274,
+    "ops": 9.055623360543063,
+    "total": 0.11042862099998274,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-18T14:24:41.830413+00:00",
+ "version": "5.1.0",
+ "suite": "atlas_timing_pairs",
+ "argv": [
+  "pairs"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "tag": null,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 0.103
+}

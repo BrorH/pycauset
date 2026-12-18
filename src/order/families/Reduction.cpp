@@ -9,6 +9,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
+#include "Sweeps.hpp"
 
 namespace pycauset::order {
 
@@ -20,10 +21,16 @@ namespace pycauset::order {
 // A relation that is not transitive raises: the walk gave neither the links nor C & ~(C @ C > 0)
 // for it. The check is a by-product: the futures of row i's links must lie inside future(i), n/64
 // words a row.
+std::shared_ptr<const Edges> links_without_rows(const Relation& m) {
+    const DominanceChart* ch = m.dominance();  // the chart's staircase sweep (Sweeps.hpp)
+    return ch ? dominance_links(m, *ch) : nullptr;
+}
+
 std::shared_ptr<const Edges> links(const Relation& m) {
     const BitRows& L = m.layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("links: a strict upper triangle (natural labelling) only");
+    if (auto e = links_without_rows(m)) return e;
     const uint64_t n = L.rows;
     EdgesBuilder out(n);
     if (n < 2) {

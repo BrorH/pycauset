@@ -109,6 +109,42 @@ IntRange range_scale(IntRange a, uint64_t k) {
     return range_mul(a, IntRange{kk, kk});  // k terms each in [lo, hi]: [k lo, k hi]
 }
 
+namespace {
+
+int128 ipow_sat(int128 b, uint64_t k) {
+    int128 r = 1;
+    while (k) {
+        if (k & 1) r = range_mul({r, r}, {b, b}).lo;
+        k >>= 1;
+        if (k) b = range_mul({b, b}, {b, b}).lo;
+    }
+    return r;
+}
+
+// The exact range of x^k for x in r (k >= 0), saturated.
+IntRange pow_range(IntRange r, uint64_t k) {
+    if (k == 0) return {1, 1};
+    if (k & 1) return {ipow_sat(r.lo, k), ipow_sat(r.hi, k)};
+    const int128 alo = r.lo < 0 ? -r.lo : r.lo, ahi = r.hi < 0 ? -r.hi : r.hi;
+    const int128 small_mag = (r.lo <= 0 && r.hi >= 0) ? int128(0) : std::min(alo, ahi);
+    return {ipow_sat(small_mag, k), ipow_sat(std::max(alo, ahi), k)};
+}
+
+}  // namespace
+
+IntRange range_power(IntRange base, IntRange exponent) {
+    IntRange out{};
+    bool first = true;
+    const int128 es[4] = {exponent.lo, exponent.lo + 1, exponent.hi - 1, exponent.hi};
+    for (const int128 e : es) {
+        if (e < exponent.lo || e > exponent.hi) continue;
+        const IntRange v = pow_range(base, static_cast<uint64_t>(e));
+        out = first ? v : IntRange{std::min(out.lo, v.lo), std::max(out.hi, v.hi)};
+        first = false;
+    }
+    return out;
+}
+
 IntRange dtype_range(DataType dt) {
     const IntType* t = type_of(dt);
     return t ? IntRange{t->lo, t->hi} : IntRange{};

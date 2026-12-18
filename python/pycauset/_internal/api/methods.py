@@ -6,18 +6,19 @@ x.diagonal(), x.value_bounds. NumPy's functions call them (np.sum(x), np.mean(x)
 dispatch to the object's method with NumPy's keywords), so they take NumPy's signature."""
 from __future__ import annotations
 
+import pickle as _pickle
+import typing
 from typing import Any
-
-import numpy as _np
 
 from .. import dtypes as _dtypes
 from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
+from . import binary as _binary
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
-from .construct import asarray, diagonal
+from .construct import diagonal
 from .io import save, to_numpy
 from .reductions import _method_all, _method_any, _method_max, _method_mean, _method_min, _method_sum
 
@@ -48,59 +49,56 @@ def _install_array_export_hook(native_type: Any) -> None:
     setattr(native_type, "__pycauset_array_wrapped__", True)
 
 
-def _unpickle(arr: Any, structure: str, has_diagonal: bool, transposed: bool, dtype: str,
-              factor: Any = 1, conj: bool = False) -> Any:
-    """Rebuild a pickled matrix or vector: its values (in `dtype`: complex_float16 exports as
-    complex64, NumPy has no complex32), then its structure class. An identity or unit vector
-    stores nothing: its factor and conjugation are pickled as they are (its value, rounded to the
-    dtype, times the unit again is not the value: (1e40 * I) of complex64 is inf + 0j, and
-    (inf + 0j) * 1 comes back inf + nan j)."""
-    if isinstance(arr, tuple) and arr[0] == "bits":
-        arr = _np.unpackbits(arr[1], axis=-1, count=arr[2][-1]).astype(_np.bool_).reshape(arr[2])
-    if structure in ("unit_vector", "identity"):
-        if structure == "unit_vector":
-            k = int(_np.flatnonzero(arr)[0]) if _np.any(arr) else 0
-            out = UnitVector(arr.shape[0], k, dtype=dtype)
-        else:
-            out = IdentityMatrix(arr.shape[0], arr.shape[1], dtype=dtype)
-        if factor != 1:
-            out = out * factor
-        if conj:
-            out = out.conj()
-    else:
-        out = asarray(arr, dtype=dtype)
-        if structure not in ("dense", "vector"):
-            out = _native._pack_as(out, structure, has_diagonal)
-    return out.T if transposed else out
+def _unpickle(structure: str, dtype: str, rows: int, cols: int, data: Any, seed: int, scalar: complex,
+              transposed: bool, conjugated: bool, has_diagonal: bool) -> Any:
+    """Rebuild a pickled matrix or vector: new storage holding the pickled storage bytes, with
+    its view (factor, transpose, conjugation) as it was."""
+    return _native._storage_from(structure, dtype, rows, cols, data, seed, scalar, transposed, conjugated,
+                                 has_diagonal)
 
 
-def _reduce(self: Any) -> Any:
-    """Pickling (multiprocessing, joblib, copy.deepcopy): the values (an explicit copy, so the
-    export ceiling does not apply) and the structure class; a block matrix as its grid of blocks."""
+def _unpickle_bit_view(bits: Any, sign: int, one: complex, zero: complex, diag: Any, dtype: str,
+                       scalar: complex, transposed: bool, conjugated: bool) -> Any:
+    """Rebuild a pickled view over a causal matrix's bits (C +- C.T, k * C) over its bits."""
+    return _native._bit_view_from(bits, sign, one, zero, diag, dtype, scalar, transposed, conjugated)
+
+
+def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
+    """Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
+    logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
+    dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
+    causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
+    own elements (as `save`); a block matrix its grid of blocks."""
     if isinstance(self, _native.BlockMatrix):
         return (_native.BlockMatrix, ([[self.get_block(r, c) for c in range(self.block_cols)]
                                        for r in range(self.block_rows)], str(self.dtype)))
+    is_vector = isinstance(self, _native.VectorBase)
+    if not is_vector:
+        parts = _native._bit_view_parts(self)
+        if parts is not None:
+            return (_unpickle_bit_view, (*parts, str(self.dtype), complex(self.scalar), self.is_transposed(),
+                                         self.is_conjugated()))
+        self = _native._materialize_for_save(self)
+    transposed = bool(self.is_transposed())
+    if is_vector:
+        rows, cols = self.size, 1
+    else:
+        rows, cols = (self.cols(), self.rows()) if transposed else (self.rows(), self.cols())
     structure = _native._structure_of(self)
     hd = getattr(self, "has_diagonal", False)
     has_diagonal = bool(hd() if callable(hd) else hd)
-    # A lower (transposed) triangle is pickled as its upper storage and transposed back: its
-    # logical values packed as "triangular" kept the empty upper part and lost every value.
-    transposed = self.is_transposed() and (isinstance(self, _native.VectorBase) or structure == "triangular")
-    arr = to_numpy(self.T if transposed else self, allow_huge=True)
-    if arr.dtype == _np.bool_ and structure not in ("identity", "unit_vector"):
-        # Bits, as stored: a causal matrix (or CausalSet) pickled one byte an element, 16x its
-        # saved file.
-        arr = ("bits", _np.packbits(arr, axis=-1), arr.shape)
-    if structure in ("identity", "unit_vector"):
-        factor = complex(self.scalar)
-        if factor.imag == 0 and not str(self.dtype).startswith("complex"):
-            factor = factor.real
-            # An integer identity's factor is an integer: as a float, int32 3 * I would come back
-            # a float64 diagonal.
-            if not str(self.dtype).startswith("float") and float(factor).is_integer():
-                factor = int(factor)
-        return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype), factor, self.is_conjugated()))
-    return (_unpickle, (arr, structure, has_diagonal, transposed, str(self.dtype)))
+    buf = _native._storage_buffer(self)
+    data = _pickle.PickleBuffer(buf) if int(protocol) >= 5 else buf.tobytes()
+    return (_unpickle, (structure, str(self.dtype), int(rows), int(cols), data, int(getattr(self, "seed", 0)),
+                        complex(getattr(self, "scalar", 1.0)), transposed, bool(self.is_conjugated()), has_diagonal))
+
+
+def _method_iter(self: Any) -> Any:
+    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
+    not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
+    object (`pd.Series(v)` was one cell holding the vector)."""
+    for i in range(len(self)):
+        yield self[i]
 
 
 def _method_contains(self: Any, x: Any) -> bool:
@@ -174,6 +172,15 @@ def _value_bounds(self: Any) -> Any:
     return (lo, hi)
 
 
+def _array_power(native_pow: Any, reflected: bool) -> Any:
+    def power(self: Any, other: Any, modulo: Any = None) -> Any:
+        if modulo is None and _binary.array_exponent(other):
+            return _binary.apply("power", other, self) if reflected else _binary.apply("power", self, other)
+        return native_pow(self, other) if modulo is None else native_pow(self, other, modulo)
+
+    return power
+
+
 def _wrap_dtype(cls: Any) -> None:
     native = cls.__dict__["dtype"]
     cls.dtype = property(lambda self: _dtypes.DType(native.__get__(self)), doc=native.__doc__)
@@ -207,8 +214,14 @@ def install() -> None:
     # and tripled its cost.
     for cls in (matrix_base, vector_base, *MATRIX_CLASSES, *VECTOR_CLASSES):
         _install_array_export_hook(cls)
-        cls.__reduce__ = _reduce
+        cls.__reduce_ex__ = _reduce_ex
     for cls in (matrix_base, vector_base):
+        # // % << >> divmod, and ** with an array exponent (math/BinaryFunctions.hpp); ** with a
+        # scalar exponent stays the native map (its own loops for 2 and 0.5).
+        for name, method in _binary.OPERATORS.items():
+            setattr(cls, name, method)
+        cls.__pow__ = _array_power(cls.__pow__, False)
+        cls.__rpow__ = _array_power(cls.__rpow__, True)
         cls.max = _method_max
         cls.min = _method_min
         cls.value_bounds = property(_value_bounds)
@@ -216,6 +229,7 @@ def install() -> None:
         cls.mean = _method_mean
         cls.any = _method_any
         cls.__contains__ = _method_contains
+        cls.__iter__ = _method_iter
         cls.all = _method_all
         cls.astype = _method_astype
         cls.copy = _method_copy

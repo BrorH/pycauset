@@ -42,6 +42,10 @@ IntRange range_mul(IntRange a, IntRange b);
 IntRange range_neg(IntRange a);
 // k copies of a summed (the inner dimension of a product; k >= 0); saturates at +-2^126.
 IntRange range_scale(IntRange a, uint64_t k);
+// x ** e for x in base and e in exponent (0 <= exponent.lo), saturated at +-2^126: the extremes lie
+// at the exponent range's two ends and next to them (|x| >= 2 grows with e, a negative x alternates
+// sign; x in -1..1 takes at most two values).
+IntRange range_power(IntRange base, IntRange exponent);
 
 // The values an integer dtype holds ({0, 0} for the other dtypes).
 IntRange dtype_range(DataType dt);

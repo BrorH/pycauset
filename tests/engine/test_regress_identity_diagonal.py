@@ -785,7 +785,7 @@ def test_tester_h_antisymmetric_from_triangular_diagonal_and_seed_and_size_check
         with pytest.raises(TypeError, match="seed"):
             pc.synthetic.transitive_percolation(0.5, 4, seed=seed)
     with pytest.raises(TypeError, match="bool"):
-        pc.causet(n=True)
+        pc.spacetime.MinkowskiDiamond(2).sprinkle(True)
 
 
 @pytest.mark.parametrize("make", [lambda: pc.zeros((2**61,)), lambda: pc.zeros((2**60, 2)),

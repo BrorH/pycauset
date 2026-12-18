@@ -18,7 +18,6 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -63,6 +62,10 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     const bool ca = ta == CblasConjNoTrans || ta == CblasConjTrans, cb = tb == CblasConjNoTrans || tb == CblasConjTrans;
     // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
     const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
+    if (K == 0) {  // an empty inner dimension: zeros (?syrk's xerbla rejects its leading dimension 0)
+        for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
+        return;
+    }
     if (K == 1) {
         auto x = [&](blas_int i) { const T v = a[a_rows ? i * lda : i]; return ca ? rules::Rules<T>::conj(v) : v; };
         auto y = [&](blas_int j) { const T v = b[b_rows ? j : j * ldb]; return cb ? rules::Rules<T>::conj(v) : v; };
@@ -475,68 +478,6 @@ namespace {
 }  // namespace
 
 namespace {
-// Exact integer matmul through float64 BLAS. If every |a| <= A, |b| <= B and
-// k * A * B < 2^53, every product and partial sum is an integer that double represents
-// exactly, so dgemm returns the exact result in any summation order. The bound is MEASURED
-// on the operands (an O(n^2) pass next to the O(n^3) product), never estimated. Returns
-// false (nothing written) when not applicable; overflow of the output dtype raises as in the
-// integer kernels.
-template <typename R>
-bool int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<R>& c) {
-    const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
-    if (m == 0 || n == 0 || k == 0) return false;
-    const size_t bytes = static_cast<size_t>((m * k + k * n + m * n) * sizeof(double));
-    if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) return false;
-    StridedReader<double> ra, rb;
-    if (!make_strided_reader(a, m, k, ra) || !make_strided_reader(b, k, n, rb)) return false;
-    // Work buffers are storage, placed like any new object (protocol §7: no operand-size heap
-    // copies). Each is written in full before it is read.
-    std::unique_ptr<DenseMatrix<double>> Abuf, Bbuf, Cbuf;
-    {
-        UninitializedStorage u;
-        Abuf = std::make_unique<DenseMatrix<double>>(m, k, std::string());
-        Bbuf = std::make_unique<DenseMatrix<double>>(k, n, std::string());
-        Cbuf = std::make_unique<DenseMatrix<double>>(m, n, std::string());
-    }
-    double* const A = Abuf->data();
-    double* const B = Bbuf->data();
-    const double* const C = Cbuf->data();
-    std::vector<double> amax(m, 0.0), bmax(k, 0.0);
-    ParallelFor(0, m, [&](size_t i) {
-        ra.row(i, 0, k, A + i * k);
-        double mx = 0.0;
-        for (uint64_t q = 0; q < k; ++q) mx = std::max(mx, std::abs(A[i * k + q]));
-        amax[i] = mx;
-    });
-    ParallelFor(0, k, [&](size_t i) {
-        rb.row(i, 0, n, B + i * n);
-        double mx = 0.0;
-        for (uint64_t q = 0; q < n; ++q) mx = std::max(mx, std::abs(B[i * n + q]));
-        bmax[i] = mx;
-    });
-    double ma = 0.0, mb = 0.0;
-    for (double v : amax) ma = std::max(ma, v);
-    for (double v : bmax) mb = std::max(mb, v);
-    // Integer-valued doubles: products of exact integers below 2^53 are exact; the bound
-    // covers the largest partial sum.
-    if (static_cast<long double>(k) * ma * mb >= 9007199254740992.0L) return false;
-    gemm_watched<double>(CblasNoTrans, CblasNoTrans, static_cast<blas_int>(m), static_cast<blas_int>(n),
-                         static_cast<blas_int>(k), A, static_cast<blas_int>(k), B, static_cast<blas_int>(n), Cbuf->data(),
-                         static_cast<blas_int>(n));
-    const double lo = static_cast<double>((std::numeric_limits<R>::lowest)());
-    const double hi = static_cast<double>((std::numeric_limits<R>::max)());
-    R* dst = c.data();
-    std::atomic<bool> overflow{false};
-    ParallelFor(0, m * n, [&](size_t idx) {
-        const double v = C[idx];
-        if (v < lo || v > hi) overflow.store(true, std::memory_order_relaxed);
-        else dst[idx] = static_cast<R>(v);
-    });
-    if (overflow.load()) throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
-    c.set_scalar(1.0);
-    return true;
-}
-
 // Exact integer matmul past one dgemm's 2^53 bound (values from 2^22 at n = 1000 would otherwise take the
 // 128-bit loop, 7.1 s; int64 at n = 1537 52 s). Each operand is split into balanced base-2^w
 // digits, v = sum_t d_t 2^(w t) with -2^(w-1) <= d_t < 2^(w-1), and k 2^(2w - 2) < 2^53, so every
@@ -569,8 +510,8 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     };
     const int bits = std::max(std::bit_width(magnitude(a)), std::bit_width(magnitude(b)));
     const int p = (bits + w - 1) / w + 1;
-    const uint64_t bytes = static_cast<uint64_t>(p) * (m * k + k * n) * sizeof(double) + m * n * (sizeof(double) + sizeof(int128));
-    if (!pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)) return false;
+    // (No RAM check: its buffers are storage, on disk past RAM. Declining here ran the 128-bit loop,
+    // hours instead of minutes, on the memory state of the moment.)
     // Digit matrices, row-major m x k and k x n; flags: which digits are not all zero.
     auto split = [&](const DenseMatrix<R>& x, uint64_t rows, uint64_t cols, std::vector<std::unique_ptr<DenseMatrix<double>>>& out,
                      std::vector<char>& nonzero) {
@@ -656,11 +597,6 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
     return true;
 }
 
-template <typename R>
-bool try_int_matmul_via_dgemm(const MatrixBase& a, const MatrixBase& b, DenseMatrix<R>& c) {
-    if (c.is_transposed() || c.is_subview() || c.rows() != c.base_rows() || c.cols() != c.base_cols()) return false;
-    return int_matmul_via_dgemm<R>(a, b, c);
-}
 }  // namespace
 
 namespace {
@@ -677,10 +613,8 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) 
     auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* C = &cls::expect<DenseMatrix<T>>(result);
     if constexpr (!rules::Rules<T>::is_float) {
-        if (try_int_matmul_via_dgemm<T>(a, b, *C)) {
-            debug_trace::set_last("cpu.matmul.int_via_dgemm");
-            return;
-        }
+        // (Values whose products fit an exact float64 panel took cpu::int_product_panels: the
+        // entry's R5i. These are larger: digits, then the 128-bit loop.)
         if (int_matmul_via_split_dgemm<T>(*A, *B, *C)) {
             debug_trace::set_last("cpu.matmul.int_split_dgemm");
             return;

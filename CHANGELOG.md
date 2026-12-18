@@ -18,6 +18,15 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   class, and e^C of a causal matrix is the finite series of C^k / k!. Differences from SciPy: `logm`
   of a singular matrix raises; `sqrtm` / `logm` of a matrix with inf or nan raise `ValueError`;
   `sqrtm`'s warning is `pc.PyCausetLinAlgWarning`.
+- `M // N`, `M % N`, `divmod(M, N)`, `M << N`, `M >> N` and `M ** N` between two matrices or
+  vectors (broadcast) and with a scalar on either side, and `pc.floor_divide`, `pc.remainder`
+  (`pc.mod`), `pc.fmod`, `pc.left_shift`, `pc.right_shift`, `pc.power`, `pc.divmod` (and the NumPy
+  ufuncs): NumPy's values (an integer divided by zero is 0, a shift past the bits is 0 or -1),
+  exact integers (`INT_MIN // -1` and `int8 << 4` widen instead of wrapping), triangles and
+  diagonals kept where zeros are.
+- `pc.signbit`, `pc.isposinf`, `pc.isneginf`, `pc.isreal`, `pc.iscomplex`, `pc.logical_not` (and
+  `np.signbit`, `np.logical_not`): bool results in one pass, as `isnan`, `isinf` and `isfinite`
+  now are (bit-packed rows written directly, no intermediate matrices).
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of

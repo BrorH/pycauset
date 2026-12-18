@@ -1,0 +1,332 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "57b940386f5c50571f2ef076968eec9fdd6185fd",
+  "time": "2026-12-18T16:37:00+00:00",
+  "author_time": "2026-12-18T16:37:00+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "hunt-local",
+  "subject": "Conformal spacetimes: eta from its own density, not one rejection over the diamond"
+ },
+ "benchmarks": [
+  {
+   "group": "order",
+   "name": "sprinkle (4D)[impl=pycauset,n=200,route=auto]",
+   "fullname": "causal::order::sprinkle (4D)[impl=pycauset,n=200,route=auto]",
+   "params": {
+    "impl": "pycauset",
+    "n": 200,
+    "route": "auto"
+   },
+   "param": "pycauset,200,auto",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.509400034497958e-05,
+    "max": 0.00017826800012699096,
+    "mean": 0.00010197233359576785,
+    "stddev": 6.66482796370159e-05,
+    "rounds": 3,
+    "median": 7.255500031533302e-05,
+    "iqr": 6.158699989100569e-05,
+    "q1": 6.38245003301563e-05,
+    "q3": 0.000125411500221162,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 5.509400034497958e-05,
+    "hd15iqr": 0.00017826800012699096,
+    "ops": 9806.581498508562,
+    "total": 0.00030591700078730355,
+    "iterations": 1,
+    "data": [
+     0.00017826800012699096,
+     7.255500031533302e-05,
+     5.509400034497958e-05
+    ]
+   }
+  },
+  {
+   "group": "order",
+   "name": "sprinkle (4D)[impl=numpy,n=200]",
+   "fullname": "causal::order::sprinkle (4D)[impl=numpy,n=200]",
+   "params": {
+    "impl": "numpy",
+    "n": 200
+   },
+   "param": "numpy,200",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": ""
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0017875510002340889,
+    "max": 0.0034630489999472047,
+    "mean": 0.0025800383333868617,
+    "stddev": 0.0008414090813504907,
+    "rounds": 3,
+    "median": 0.002489514999979292,
+    "iqr": 0.0008377489998565579,
+    "q1": 0.0021385330001066905,
+    "q3": 0.0029762819999632484,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0017875510002340889,
+    "hd15iqr": 0.0034630489999472047,
+    "ops": 387.5911404336704,
+    "total": 0.007740115000160586,
+    "iterations": 1,
+    "data": [
+     0.0034630489999472047,
+     0.002489514999979292,
+     0.0017875510002340889
+    ]
+   }
+  },
+  {
+   "group": "order",
+   "name": "sprinkle de Sitter (4D, eta -10 to -0.1)[impl=pycauset,n=200,route=auto]",
+   "fullname": "causal::order::sprinkle de Sitter (4D, eta -10 to -0.1)[impl=pycauset,n=200,route=auto]",
+   "params": {
+    "impl": "pycauset",
+    "n": 200,
+    "route": "auto"
+   },
+   "param": "pycauset,200,auto",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.311199988180306e-05,
+    "max": 0.00014352300013342756,
+    "mean": 0.00010897666667612309,
+    "stddev": 3.522400802292637e-05,
+    "rounds": 3,
+    "median": 0.00011029500001313863,
+    "iqr": 3.520550012581225e-05,
+    "q1": 9.170349994747085e-05,
+    "q3": 0.0001269090000732831,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 7.311199988180306e-05,
+    "hd15iqr": 0.00014352300013342756,
+    "ops": 9176.276266294546,
+    "total": 0.00032693000002836925,
+    "iterations": 1,
+    "data": [
+     0.00014352300013342756,
+     0.00011029500001313863,
+     7.311199988180306e-05
+    ]
+   }
+  },
+  {
+   "group": "order",
+   "name": "sprinkle (4D)[impl=pycauset,n=2000,route=auto]",
+   "fullname": "causal::order::sprinkle (4D)[impl=pycauset,n=2000,route=auto]",
+   "params": {
+    "impl": "pycauset",
+    "n": 2000,
+    "route": "auto"
+   },
+   "param": "pycauset,2000,auto",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005153059996700904,
+    "max": 0.000671195999984775,
+    "mean": 0.0005723926665268664,
+    "stddev": 8.591061199735821e-05,
+    "rounds": 3,
+    "median": 0.0005306759999257338,
+    "iqr": 7.794500015734229e-05,
+    "q1": 0.0005229909997979121,
+    "q3": 0.0006009359999552544,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0005153059996700904,
+    "hd15iqr": 0.000671195999984775,
+    "ops": 1747.0524317995662,
+    "total": 0.0017171779995805991,
+    "iterations": 1,
+    "data": [
+     0.000671195999984775,
+     0.0005153059996700904,
+     0.0005306759999257338
+    ]
+   }
+  },
+  {
+   "group": "order",
+   "name": "sprinkle (4D)[impl=numpy,n=2000]",
+   "fullname": "causal::order::sprinkle (4D)[impl=numpy,n=2000]",
+   "params": {
+    "impl": "numpy",
+    "n": 2000
+   },
+   "param": "numpy,2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": ""
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17057873699968695,
+    "max": 0.18999404699980005,
+    "mean": 0.18005266233315828,
+    "stddev": 0.009716092541307385,
+    "rounds": 3,
+    "median": 0.17958520299998781,
+    "iqr": 0.009707655000056548,
+    "q1": 0.17508196999983738,
+    "q3": 0.18478962499989393,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17057873699968695,
+    "hd15iqr": 0.18999404699980005,
+    "ops": 5.5539306502986445,
+    "total": 0.5401579869994748,
+    "iterations": 1,
+    "data": [
+     0.18999404699980005,
+     0.17958520299998781,
+     0.17057873699968695
+    ]
+   }
+  },
+  {
+   "group": "order",
+   "name": "sprinkle de Sitter (4D, eta -10 to -0.1)[impl=pycauset,n=2000,route=auto]",
+   "fullname": "causal::order::sprinkle de Sitter (4D, eta -10 to -0.1)[impl=pycauset,n=2000,route=auto]",
+   "params": {
+    "impl": "pycauset",
+    "n": 2000,
+    "route": "auto"
+   },
+   "param": "pycauset,2000,auto",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006711999999424734,
+    "max": 0.0008482140001433436,
+    "mean": 0.0007372823333753331,
+    "stddev": 9.665446752341052e-05,
+    "rounds": 3,
+    "median": 0.0006924330000401824,
+    "iqr": 8.850700010043511e-05,
+    "q1": 0.0006818164999913279,
+    "q3": 0.000770323500091763,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0006711999999424734,
+    "hd15iqr": 0.0008482140001433436,
+    "ops": 1356.3325129763057,
+    "total": 0.0022118470001259993,
+    "iterations": 1,
+    "data": [
+     0.0008482140001433436,
+     0.0006924330000401824,
+     0.0006711999999424734
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-18T16:37:00.944572+00:00",
+ "version": "5.1.0",
+ "suite": "causal",
+ "argv": [
+  "--n",
+  "200",
+  "2000",
+  "--repeat",
+  "3",
+  "--only",
+  "sprinkle",
+  "--routes",
+  "auto"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "d": 4,
+  "k": 20,
+  "repeat": 3,
+  "routes": [
+   "auto"
+  ],
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 0.717
+}

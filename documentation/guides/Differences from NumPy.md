@@ -9,22 +9,19 @@ deliberate, and ends with edge cases that matter only to the last digit.
 
 PyCauset has matrices and vectors, nothing of three or more dimensions, and no `reshape`. A
 vector is not a 1 x n matrix. NumPy's element-wise math functions (`np.sin(M)`, `np.abs(M)`,
-`abs(M)`) and powers with a scalar (`M ** 2`, `2 ** M`) work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
+`abs(M)`), the tests (`np.isnan(M)`, `np.signbit(M)`), powers, `//`, `%` and shifts work ([[guides/Element-wise Math.md|Element-wise Math]]); its other ufuncs do not
 accept PyCauset objects. Each of the following raises an error rather than doing something else, and
 the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M ** N`, `np.power(M, N)` (two matrices) | `TypeError` | `M ** k` and `k ** M` with a scalar work (see Element-wise Math) |
-| `M // k`, `M % k` | `TypeError` | through NumPy: `np.asarray(M) // k` |
-| `M << k`, `M >> k` | `TypeError` | through NumPy: `np.asarray(M) << k` |
 | `M.max(axis=0)`, `M.min(axis=1)`, [`pc.max(M, axis=0)`](../docs/functions/pycauset.max.md) | `TypeError` | `M.max()` (the whole matrix); `sum` and `mean` take `axis` |
 | `M.std()`, `var`, `cumsum`, `prod`, `argmax`, `sort`, `clip`, `round` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `M.flatten()`, `ravel`, `reshape` | `AttributeError` | `np.asarray(M).ravel()` |
 | `np.eye(n)` | no `eye` | [`pc.identity(n)`](../docs/functions/pycauset.identity.md) (`dtype=` as usual) |
 | `np.arange(n)` | no `arange` | [`pc.vector(np.arange(n))`](../docs/functions/pycauset.vector.md) |
 | `np.random` (random matrices) | no `random` module | [`pc.matrix(np.random.random((3, 3)))`](../docs/functions/pycauset.matrix.md) |
-| `np.where`, `np.concatenate`, `np.kron`, `np.fmod`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.where`, `np.concatenate`, `np.kron`, `np.hypot`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc
@@ -130,12 +127,12 @@ DenseMatrix([[2., 4.],
 ### No floating-point warnings
 
 Division by zero, overflow and invalid operations give NumPy's values (`inf`, `nan`) without
-NumPy's `RuntimeWarning`; `np.errstate` and `np.seterr` have no effect on PyCauset. There is
-no `isfinite` in PyCauset, so check a result in NumPy:
+NumPy's `RuntimeWarning`; `np.errstate` and `np.seterr` have no effect on PyCauset. Check a
+result with `pc.isfinite` (or `np.isfinite`, which calls it):
 
 ```pycon
 >>> M = A / 0.0
->>> bool(np.isfinite(np.asarray(M)).all())
+>>> bool(pc.isfinite(M).all())
 False
 ```
 

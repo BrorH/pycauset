@@ -50,14 +50,14 @@ DenseVector([200,   2], dtype=int16)
 
 A causal set is a set of events in which some pairs are ordered, one before the other, just as
 one event in spacetime comes before another when it can influence it. Causal set theory uses them as a
-discrete model of spacetime. [`pc.causet`](../docs/functions/pycauset.causet.md) makes one by
-scattering ("sprinkling") events at random through a region of spacetime, here a
-four-dimensional Minkowski diamond, and ordering them by causality:
+discrete model of spacetime. A region of [`pc.spacetime`](../docs/classes/spacetime/pycauset.spacetime.md),
+here a four-dimensional Minkowski diamond, makes one with `sprinkle`: it scatters
+("sprinkles") events at random through the region and orders them by causality:
 
 ```pycon
->>> c = pc.causet(1000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> c
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You ask questions about the order through this matrix or through methods of the set:
@@ -65,11 +65,11 @@ Its causal matrix `C` has `C[i, j] = 1` when event `i` precedes event `j`. You a
 ```pycon
 >>> C = c.C
 >>> C.sum()                              # related pairs
-47144
+48396
 >>> len(c.longest_chain())               # the longest chain of events
 10
 >>> round(c.myrheim_meyer_dimension(), 2)   # the dimension, estimated from the order alone
-4.07
+4.04
 ```
 
 The order recovers the dimension it was sprinkled into, to within the noise of 1000 points.
@@ -84,9 +84,9 @@ The product of the causal matrix with itself counts paths of length two: entry `
 ```pycon
 >>> paths = C.dot(C)
 >>> paths[3, 990]
-160
+128
 >>> len(c.interval(3, 990))
-160
+128
 ```
 
 One product gives every interval at once. Powers of `C` count longer chains in the same way.
@@ -147,7 +147,7 @@ os.chdir(tempfile.mkdtemp())
 ```pycon
 >>> pc.save(c, "diamond.pycauset")
 >>> pc.load("diamond.pycauset")
-<CausalSet n=1000 spacetime=MinkowskiDiamond(dimension=4) seed=1>
+<CausalSet n=1000 points in MinkowskiDiamond(dimension=4) seed=1>
 ```
 
 Opening a file does not read it: values are read as they are used, so a file far larger than
@@ -166,7 +166,7 @@ copy:
 ```pycon
 >>> iD = c.pauli_jordan()
 >>> pc.eigvalsh(iD, k=4)
-DenseVector([ 237.80994914, -237.80994914,  140.23922561, -140.23922561], dtype=float64)
+DenseVector([ 246.83964342, -246.83964342,  133.98759832, -133.98759832], dtype=float64)
 ```
 
 They come in pairs `±λ`, as they must for `i` times a real antisymmetric matrix.
