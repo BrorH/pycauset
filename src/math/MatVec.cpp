@@ -1137,17 +1137,31 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
 // and 30x C @ v). Null: not this case (a float64 / complex128 result, finite X, no window).
 std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const MatrixBase& b) {
     using Z = std::complex<double>;
-    // Plain bits: a bool matrix whose relation the order layer has (stored or pending bits).
-    auto bits_of = [](const MatrixBase& m) -> std::shared_ptr<const order::Relation> {
-        if (m.get_data_type() != DataType::BIT || m.is_subview() || cls::closure(m)) return nullptr;
-        return order::relation_of(m);
+    // Bits: a bool matrix whose relation the order layer has (stored or pending bits), or a cast
+    // view L C over one (k * C, C cast to a grid's dtype; not materialized, no diagonal shift),
+    // with its value L where a bit is set.
+    struct Bits {
+        std::shared_ptr<const order::Relation> rel;
+        Z L{1.0, 0.0};
     };
-    const bool left = cls::lazy_closure(a) != nullptr || (!cls::lazy_closure(b) && bits_of(a));
+    auto bits_of = [](const MatrixBase& m) -> Bits {
+        if (m.is_subview() || cls::closure(m)) return {};
+        if (m.get_data_type() == DataType::BIT)
+            return m.get_scalar() == Z(1.0, 0.0) ? Bits{order::relation_of(m)} : Bits{};  // (a bool view holds no other factor)
+        const BitView* bv = cls::bit_view(m);
+        if (!bv || bv->is_materialized()) return {};
+        const BitView::Cells cells = bv->cells();
+        const Z L = view_value(cells.one, m.get_scalar(), m.is_conjugated());
+        if (cells.zero != Z(0.0, 0.0) || cells.diag || !std::isfinite(L.real()) || !std::isfinite(L.imag())) return {};
+        return Bits{order::relation_of(bv->bits()), L};
+    };
+    const bool left = cls::lazy_closure(a) != nullptr || (!cls::lazy_closure(b) && bits_of(a).rel);
     const MatrixBase& m = left ? a : b;
     const MatrixBase& x = left ? b : a;
     const BitClosureMatrix* cl = cls::lazy_closure(m);
-    const auto rel = cl ? nullptr : bits_of(m);
-    if ((!cl && !rel) || cls::closure(x) || bits_of(x) || m.is_subview() || (cl && m.is_transposed()) || m.rows() == 0 ||
+    const Bits bm = cl ? Bits{} : bits_of(m);
+    const auto& rel = bm.rel;
+    if ((!cl && !rel) || cls::closure(x) || bits_of(x).rel || m.is_subview() || (cl && m.is_transposed()) || m.rows() == 0 ||
         m.cols() == 0)
         return nullptr;
     if (cl && m.rows() != m.cols()) return nullptr;
@@ -1160,9 +1174,11 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     std::optional<BitClosure<double>> own;
     const MatrixBase* unit = &m;
     if (rel) {
-        // (A bool view holds no other factor. A structured X keeps the general rules, whose
-        // result keeps the implied structure: C @ U is triangular.)
-        if (m.get_scalar() != Z(1.0, 0.0) || x.get_structure() != Structure::DENSE) return nullptr;
+        // (A structured X keeps the general rules, whose result keeps the implied structure:
+        // C @ U is triangular.)
+        if (x.get_structure() != Structure::DENSE) return nullptr;
+        L = bm.L;
+        if (rd == DataType::FLOAT64 && L.imag() != 0.0) return nullptr;
     } else if (!closure_product_rule(m)) {
         if (m.get_data_type() != DataType::COMPLEX_FLOAT64) return nullptr;
         const BitView::Cells cells = cl->cells();
@@ -1210,7 +1226,7 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     if (rd == DataType::FLOAT64) {
         auto o = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
         for (uint64_t i = 0; i < rows; ++i)
-            for (uint64_t j = 0; j < cols; ++j) o->data()[i * cols + j] = s * y[at(i, j)];
+            for (uint64_t j = 0; j < cols; ++j) o->data()[i * cols + j] = s * L.real() * y[at(i, j)];
         out = std::move(o);
     } else {
         auto o = std::make_unique<DenseMatrix<Z>>(rows, cols, std::string());
