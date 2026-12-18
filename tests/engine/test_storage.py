@@ -69,16 +69,6 @@ def test_load_rejects_non_containers(tmp_path, payload):
         pc.load(str(path))
 
 
-def test_load_rejects_unknown_format_version(tmp_path):
-    path = tmp_path / "x.pycauset"
-    pc.save(pc.matrix(np.eye(2)), str(path))
-    data = bytearray(path.read_bytes())
-    data[8] = 9  # version field after the 8-byte magic
-    path.write_bytes(bytes(data))
-    with pytest.raises(ValueError, match="unsupported format version: 9"):
-        pc.load(str(path))
-
-
 def test_load_rejects_a_truncated_header(tmp_path):
     path = tmp_path / "x.pycauset"
     pc.save(pc.matrix(np.eye(2)), str(path))

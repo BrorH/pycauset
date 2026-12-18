@@ -12,6 +12,12 @@ namespace pycauset {
 
 class Sprinkler {
 public:
+    // The sampler's revision: which points a (spacetime, n, seed) gives. Bump it with any change
+    // to the points a seed draws (the random stream, the draw order, the seed's mixing): saved
+    // files record it (pc.info's writer.sampler), and a set saved by seed is only the same set
+    // under the same revision.
+    static constexpr int kVersion = 1;
+
     // Ctrl-C: both functions poll core::long_run_check_interrupt() while the points are drawn
     // and between rounds of rows, and throw pycauset::interrupted (the bindings translate it
     // into KeyboardInterrupt). Called inside a watched operation the poll reads its stop flag.

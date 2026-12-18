@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ..causet import CausalSet
+from . import provenance as _provenance
 from .container import (
     _ELEMENT_BITS,
     _HEADER_BYTES,
@@ -245,13 +246,24 @@ def _open_section(desc: dict[str, Any], path: Path) -> Any:
     return o
 
 
-def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
+def _stamp(meta: dict[str, Any], attrs: dict[str, Any] | None) -> dict[str, Any]:
+    """Every file's provenance: the writer record, the time and the user's attrs (`pc.info`)."""
+    meta["writer"] = _provenance.writer()
+    meta["created"] = _provenance.created()
+    if attrs:
+        meta["attrs"] = attrs
+    return meta
+
+
+def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[str, Any] | None = None) -> None:
     """Save a matrix or vector to a file (one file: the .pycauset container). A causal set of
     stored points saves its points (and the derived values of its causal matrix), its bits only
-    with `keep_matrix` (the points then as a section of the same file)."""
+    with `keep_matrix` (the points then as a section of the same file). `attrs`: the user's
+    metadata, checked before anything is written."""
+    attrs = None if attrs is None else _provenance.user_attrs(attrs)
     path = _save_target(path)
     if isinstance(obj, _native.BlockMatrix):
-        _save_grid(obj, path)
+        _save_grid(obj, path, attrs)
         return
 
     causet_obj: Any | None = None
@@ -305,14 +317,14 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
         else:
             view["scalar"] = float(scalar)
 
-        meta: dict[str, Any] = {
+        meta: dict[str, Any] = _stamp({
             "rows": int(rows),
             "cols": int(cols),
             "seed": int(getattr(payload_obj, "seed", 0)),
             "payload_uuid": uuid.uuid4().hex,
             "view": view,
             "payload_layout": {"kind": "raw_native", "params": {}},
-        }
+        }, attrs)
 
         # Derived values (determinant, sums, norms, ...) of the
         # storage being saved, keyed by view: the payload is that storage's bytes as they are.
@@ -482,7 +494,7 @@ def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
     return desc
 
 
-def _save_grid(grid: Any, path: Path) -> None:
+def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
     """A block matrix: no payload of its own, one section per leaf (a nested grid's leaves
     too), and the grid (partitions, each leaf's section) in the metadata."""
     fd, part = _create_staging(path)
@@ -505,8 +517,8 @@ def _save_grid(grid: Any, path: Path) -> None:
             return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
                     "dtype": str(g.dtype), "leaves": leaves}
 
-        meta = {"matrix_type": "BLOCK", "rows": int(grid.rows()), "cols": int(grid.cols()), "dtype": str(grid.dtype),
-                "payload_uuid": uuid.uuid4().hex, "block": describe(grid)}
+        meta = _stamp({"matrix_type": "BLOCK", "rows": int(grid.rows()), "cols": int(grid.cols()),
+                       "dtype": str(grid.dtype), "payload_uuid": uuid.uuid4().hex, "block": describe(grid)}, attrs)
         staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
         _commit(staged, staging, path, meta, _HEADER_BYTES, 0, end)
     finally:
@@ -535,6 +547,41 @@ def _load_grid(desc: Any, path: Path, dtype: Any = None) -> Any:
             or list(grid.col_partitions) != list(desc["col_partitions"])):
         raise ValueError("invalid file: the blocks' shapes do not match the grid's partitions")
     return grid
+
+
+def info(path: str | Path) -> dict[str, Any]:
+    """What a `.pycauset` file holds and where it comes from, from its header and metadata only
+    (no payload is read or mapped): `pc.info`."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"File not found: {path}")
+    if not _is_container(path):
+        raise ValueError("unsupported file format (expected a .pycauset container)")
+    slot, _, meta = _read_active_slot_and_typed_metadata(path)
+    if meta.get("matrix_type") == "BLOCK":
+        kind, structure = "block matrix", "block"
+    elif meta.get("object_type") == "CausalSet":
+        kind, structure = "causal set", meta.get("structure")
+    else:
+        structure = meta.get("structure")
+        kind = "vector" if structure in ("vector", "unit_vector") else "matrix"
+    rows, cols = meta.get("rows"), meta.get("cols")
+    out: dict[str, Any] = {
+        "kind": kind,
+        "shape": (meta.get("n"), meta.get("n")) if kind == "causal set"
+        else (rows,) if kind == "vector" else (rows, cols),
+        "dtype": "bool" if kind == "causal set" else meta.get("dtype"),
+        "structure": structure,
+        "format": int(slot["format"]),
+        "bytes": path.stat().st_size,
+        "created": meta.get("created"),
+        "writer": meta.get("writer"),
+        "attrs": _provenance.restore_attrs(meta.get("attrs", {})),
+    }
+    if kind == "causal set":
+        out["spacetime"] = meta.get("spacetime")
+        out["representation"] = meta.get("representation", "bits")
+    return out
 
 
 def _file_identity(path: Path) -> tuple[int, ...]:
@@ -581,6 +628,10 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
+        if active_slot["format"] == 1:
+            raise ValueError(f"{path} is a block matrix saved by PyCauset 0.8 (file format revision 1), whose "
+                             "block layout this version does not read: load it with 0.8 and save its blocks "
+                             "one by one, or save_npy the assembled matrix")
         return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
     if "rows" not in metadata or "cols" not in metadata:
