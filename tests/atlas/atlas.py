@@ -453,6 +453,52 @@ def _pack_ops() -> list[Op]:
     return ops
 
 
+def _square_class(name: str):
+    """The class of triu / tril with k = 0 (or the strict k): a triangle of a square matrix."""
+    return lambda x, a: name if a.ndim == 2 and a.shape[0] == a.shape[1] else "DenseMatrix"
+
+
+def _shape_ops() -> list[Op]:
+    """Shapes and joins (shapes.py): exact copies of the view's values, in its dtype."""
+    def as_held(a):  # a transposed vector is the 1 x n matrix to NumPy (NumPy's a.T of 1-D is 1-D)
+        x = OPERAND[0]
+        return a.reshape(1, -1) if a.ndim == 1 and isinstance(x, pc.VectorBase) and x.is_transposed() else a
+
+    def op(name, run, ref, vector=True, cls=None):
+        return Op(name, "shape", run, lambda a, b: ref(as_held(a), b), vector=vector, compare="cast",
+                  dtype=lambda xdt: xdt, cls=cls)
+
+    def one_d(x):  # NumPy's ndim of the operand as PyCauset holds it (a transposed vector is 1 x n)
+        return isinstance(x, pc.VectorBase) and not x.is_transposed()
+
+    tri = _square_class("TriangularMatrix")
+    same = lambda x, a: "DenseVector" if isinstance(x, pc.VectorBase) else "DenseMatrix"  # noqa: E731 (orientation kept)
+    grid = lambda x, a: "DenseVector" if one_d(x) else "BlockMatrix"  # noqa: E731
+    return [
+        op("reshape", lambda x, y: pc.reshape(x, (2, -1)), lambda a, b: np.reshape(a, (2, -1)),
+           cls=lambda x, a: "DenseMatrix"),
+        op("ravel", lambda x, y: pc.ravel(x), lambda a, b: np.ravel(a), vector=False),
+        op("flatten", lambda x, y: x.flatten(), lambda a, b: a.flatten()),
+        op("triu", lambda x, y: pc.triu(x), lambda a, b: np.triu(a), vector=False, cls=tri),
+        op("triu_strict", lambda x, y: pc.triu(x, 1), lambda a, b: np.triu(a, 1), vector=False, cls=tri),
+        op("triu_k", lambda x, y: pc.triu(x, -2), lambda a, b: np.triu(a, -2), vector=False,
+           cls=lambda x, a: "DenseMatrix"),
+        op("tril", lambda x, y: pc.tril(x), lambda a, b: np.tril(a), vector=False, cls=tri),
+        op("tril_strict", lambda x, y: pc.tril(x, -1), lambda a, b: np.tril(a, -1), vector=False, cls=tri),
+        op("tril_k", lambda x, y: pc.tril(x, 3), lambda a, b: np.tril(a, 3), vector=False,
+           cls=lambda x, a: "DenseMatrix"),
+        op("flip", lambda x, y: pc.flip(x), lambda a, b: np.flip(a), cls=same),
+        op("flipud", lambda x, y: pc.flipud(x), lambda a, b: np.flipud(a), cls=same),
+        op("fliplr", lambda x, y: pc.fliplr(x), lambda a, b: np.fliplr(a), cls=same),
+        op("concatenate", lambda x, y: pc.concatenate([x, x]), lambda a, b: np.concatenate([a, a]), cls=grid),
+        op("hstack", lambda x, y: pc.hstack([x, x]), lambda a, b: np.hstack([a, a]), cls=grid),
+        op("vstack", lambda x, y: pc.vstack([x, x]), lambda a, b: np.vstack([a, a]),
+           cls=lambda x, a: "BlockMatrix"),
+        op("block", lambda x, y: pc.block([[x, x], [x, x]]), lambda a, b: np.block([[a, a], [a, a]]),
+           cls=lambda x, a: "BlockMatrix"),
+    ]
+
+
 def _astype_ops() -> list[Op]:
     ops = []
     for t in DTYPES:
@@ -784,6 +830,7 @@ OPS: list[Op] = [
     Op("materialize", "cast", lambda x, y: pc.materialize(x), lambda a, b: a, vector=True, compare="cast",
        dtype=lambda xdt: xdt, cls=_materialize_class),
     *_pack_ops(),
+    *_shape_ops(),
     *_math_ops(),
 ]
 OP_BY_NAME = {o.name: o for o in OPS}

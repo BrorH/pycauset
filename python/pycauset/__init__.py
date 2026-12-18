@@ -130,6 +130,24 @@ from ._internal.api.settings import (
     set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
+from ._internal.api.shapes import (
+    arange,
+    block,
+    concatenate,
+    eye,
+    flip,
+    fliplr,
+    flipud,
+    full,
+    hstack,
+    linspace,
+    ravel,
+    reshape,
+    tri,
+    tril,
+    triu,
+    vstack,
+)
 from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     abs,
     absolute,
@@ -282,6 +300,8 @@ __all__ = [
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
     "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "reshape", "ravel", "triu", "tril", "tri", "eye", "full", "arange", "linspace", "flip", "flipud", "fliplr",
+    "concatenate", "hstack", "vstack", "block",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

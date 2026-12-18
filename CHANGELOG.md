@@ -11,6 +11,15 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
+  `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
+  `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,
+  dtype and view, on disk when large); `pc.triu` / `pc.tril` (a square matrix with k = 0, or the
+  strict k, gives a `TriangularMatrix`; other k a dense copy), `pc.tri`, `pc.eye` (k = 0 an
+  `IdentityMatrix`), `pc.full`, `pc.arange` and `pc.linspace` (NumPy's dtypes and values), `pc.flip`
+  / `pc.flipud` / `pc.fliplr` (copies), and `pc.concatenate` / `pc.hstack` / `pc.vstack` /
+  `pc.block`, which return a `BlockMatrix` grid of the operands (O(1), no copy; `.copy()`
+  assembles it; joined vectors give a new vector), with NumPy's shape checks and messages.
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of

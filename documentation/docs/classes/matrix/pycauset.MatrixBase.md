@@ -39,7 +39,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `A.astype(dtype)` (the class kept where the target dtype has it: an antisymmetric matrix to an
   unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); an
   `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
-  dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)` and `A.tolist()`, each the module function or one engine call. NumPy's
+  dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)`, `A.tolist()`, `A.reshape(shape)`
+  ([[docs/functions/pycauset.reshape.md|pycauset.reshape]]), `A.ravel()`, `A.flatten()` (always a copy), `A.item(*index)` and
+  `float(A)` / `int(A)` / `complex(A)` of a one-element matrix, each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.mean(A)`); their `dtype`, `out`, `keepdims`,
   `initial` and `where` keywords are not supported (TypeError when given).
 
