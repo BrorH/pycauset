@@ -39,7 +39,6 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/ViewRead.hpp"

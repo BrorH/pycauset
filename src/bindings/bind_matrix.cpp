@@ -33,7 +33,6 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 #include "numpy_export_guard.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 

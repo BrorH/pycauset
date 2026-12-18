@@ -7,7 +7,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -345,10 +345,11 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // chart: 3D and 4D, or 2D far from its chart's range), each pass costs 1.6-3.2 passes over
     // stored bits (n = 40,000, 2D-4D) and building them about one, so from four passes the
     // bits pay (the first basis alone takes mcap / w passes); they are built now when they take
-    // at most half the free memory. With a chart the points are faster than bits (2D: ~8x).
+    // at most the budget's share for derived storage (half the room, MemoryBudget.hpp). With a
+    // chart the points are faster than bits (2D: ~8x).
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1),
-                                core::MemoryGovernor::instance().get_available_system_ram() / 2);
+                                core::budget::derived_share());
     BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const double eps23 = std::pow(eps, 2.0 / 3.0);

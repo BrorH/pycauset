@@ -9,7 +9,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 
@@ -78,8 +78,7 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
-    } else if (mode == ExplicitReads::Auto &&
-               r.size + MemoryGovernor::instance().get_safety_margin() <= MemoryGovernor::instance().get_available_system_ram()) {
+    } else if (mode == ExplicitReads::Auto && budget::fits(r.size)) {
         // It stays in memory: the mapping reads it from the file cache at memory speed.
         r.reason = "mapped: fits in memory";
     } else {

@@ -26,7 +26,7 @@
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/compute/cpu/WorkEstimate.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -151,11 +151,8 @@ void cpu::require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
     const char* op = kName[static_cast<int>(w)];
-    auto& g = core::MemoryGovernor::instance();
-    const double avail = static_cast<double>(g.get_available_system_ram());
-    const double reserve = static_cast<double>(g.get_safety_margin());
-    const double room = avail > reserve ? avail - reserve : 0.0;
-    if (avail <= 0.0 || bytes <= room) return;  // (no figure from the OS: no check)
+    const double room = static_cast<double>(core::budget::room());
+    if (!core::budget::known() || bytes <= room) return;  // (no figure from the OS: no check)
     // The call's own name where there is one (inv runs solve's kernel: "inverse", not "solve").
     if (const char* name = core::operation_name()) op = name;
     auto human = [](double b, char* out, size_t size) {

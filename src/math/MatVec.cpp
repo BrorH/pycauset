@@ -750,7 +750,7 @@ uint64_t matvec_temp_budget(const MatrixBase& m, const VectorBase& v) {
     if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) ms = mp->get_data_size();
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
     const uint64_t own = 2 * (ms + vs) + (uint64_t{64} << 20);
-    const double ram = static_cast<double>(core::MemoryGovernor::instance().get_available_system_ram());
+    const double ram = static_cast<double>(core::budget::room());
     return std::max<uint64_t>(own, static_cast<uint64_t>(ram * core::temp_budget_ram_fraction()));
 }
 

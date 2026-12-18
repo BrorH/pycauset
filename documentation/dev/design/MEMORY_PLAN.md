@@ -1,4 +1,4 @@
-# R2: one memory plan (design, for the maintainer's approval)
+# R2: one memory plan (design; approved 2026-12-18)
 
 The week's speed and memory hunt (bug catalog 468-502, 520-534; VERIFY.md, "The week's speed and
 memory hunt") and the residency audit (RESIDENCY_AUDIT.md, #173) found the same two root causes
@@ -6,7 +6,7 @@ behind most of their entries. This page proposes the revamp that removes them: o
 that every placement and kernel draws from, a plan made at the operation's entry that knows the
 cost before any work starts, and a small set of shared out-of-core routines that every operation
 uses once its data is past the memory. Nothing in it is built yet; the rewrite starts after the
-maintainer's review (§9).
+maintainer's review (§9). **Approved 2026-12-18** (the maintainer: "I trust our design choices. You decide"): every §9 decision takes its recommended option, and the migration (§6) has started.
 
 ## 1. Where we are (r2 at dc79a54)
 
@@ -291,6 +291,12 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 1. **The budget, readings only.** MemoryBudget with claims; `check_memory.py` and its baseline.
    The seven kernels' fractions and the two export guards take claims; RangeReader's
    "fits in memory" asks `room()`. Deletes the direct reads. (472's half.)
+   *As built:* `budget::room()`, `fits(bytes, Margin)`, `derived_share()` (bits built only to
+   speed the passes after: half the room, one rule for the three sites that had it) and `Claim`
+   (the order layer's product waves, the one site that sizes working memory from the free
+   memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
+   baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.
+   `require_lapack_ram` and `matvec_temp_budget` read `room()` until step 3 deletes them.
 2. **Placement from the budget.** `place_in_ram` asks the budget; the threshold, its setter,
    environment variable, per-thread override and LongRun's hand-over are deleted, the block
    layer's `storage=` becomes a placement request. (520, 529's files, 530's first write while
@@ -345,23 +351,23 @@ per step rather than promise a number.
   and `det` past the memory keep refusing, with exact numbers.
 - The lazy algebra of 488, 491, 492, 497, 498 and the GPU question.
 
-## 9. Decisions for the maintainer
+## 9. Decisions (maintainer, 2026-12-18: the recommended option of each)
 
 1. **`set_memory_threshold`.** (a) Delete it: the budget decides, `storage="disk"` and
    `set_memory_reserve` remain the user's controls. (b) Keep it as a cap on the budget
-   (`set_memory_limit(bytes)`), for sharing a machine. **Recommended: (b), renamed**, since a cap
+   (`set_memory_limit(bytes)`), for sharing a machine. **Decided: (b), renamed `set_memory_limit`**, since a cap
    is a real need on shared machines and costs one line in the budget; the absolute placement
    rule itself goes either way.
 2. **`load_npy`'s default.** Mapping is 700x faster and uses no disk, but a `np.save` over the
    same file while it is mapped kills the process with SIGBUS (525). (a) Map by default, document
    the hazard (NumPy's `mmap_mode` has the same one). (b) Keep the copy by default, streamed in one
-   pass. **Recommended: (a)**, since out-of-core users load large `.npy` files and the copy doubles
+   pass. **Decided: (a)**, since out-of-core users load large `.npy` files and the copy doubles
    their disk.
 3. **How much of the budget one call may take.** (a) All of the room (a top-level call claims what
    it wants; nested calls share it). (b) A fixed share (e.g. 3/4), leaving room for the Python
-   side. **Recommended: (a)** with the reserve as the margin, since the reserve already exists
+   side. **Decided: (a)** with the reserve as the margin, since the reserve already exists
    for exactly that.
 4. **`lu`'s permutation (529).** (a) Keep a dense `P` (SciPy's default) but place it by the budget.
    (b) Return the permutation as indices (a permutation class or `p_indices`, as SciPy's
-   `permute_l` / `p_indices`). **Recommended: (b)**: 1.15 GB for 12,000 indices is not worth
+   `permute_l` / `p_indices`). **Decided: (b)**: 1.15 GB for 12,000 indices is not worth
    keeping, and pre-alpha allows the change.
