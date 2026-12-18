@@ -406,6 +406,7 @@ class MatrixBase:
 
     def nonzero(self) -> tuple:
         ...
+
     def prod(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The product of all elements, or along an axis: `pycauset.prod(self, axis)` (NumPy's ndarray.prod).
@@ -904,6 +905,7 @@ class VectorBase:
 
     def nonzero(self) -> tuple:
         ...
+
     def prod(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The product of all elements, or along an axis: `pycauset.prod(self, axis)` (NumPy's ndarray.prod).
