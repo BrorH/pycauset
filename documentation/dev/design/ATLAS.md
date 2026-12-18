@@ -41,6 +41,9 @@ float64 first, which the atlas verifies once per operation").
      antisymmetric @ X at n = 384: 17.5 ms vs NumPy 0.28 ms). Conversions must be typed;
    * `fast` is a path class, not a speed: the timing pass (`tests/atlas/timing.py`,
      `documentation/dev/atlas/TIMING.md`) measures speed against NumPy per cell (target ≥ 0.9×);
+     its `pairs` pass (`TIMING_PAIRS.md`, no gate) times the products whose operands differ in
+     dtype or are packed bits, integer products and storage-tier scalar operations, with each
+     call's peak memory against its result's size;
    * `numpy-fallback`: the Python layer called NumPy;
    * `unsupported`: raises.
    Detection is objective, not hand-tagged: (a) the kernel trace (`debug_trace` names,
