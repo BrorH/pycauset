@@ -1,8 +1,10 @@
 // Internal to src/math: the operations on the zip family (ZipFamily.hpp): + - * / (ZipArithmetic.cpp),
-// comparisons (ZipCompare.cpp) and & | ^ (ZipBitwise.cpp), one unit each.
+// comparisons (ZipCompare.cpp), & | ^ (ZipBitwise.cpp) and the functions of BinaryFunctions.hpp
+// (ZipDivision.cpp, ZipShiftPower.cpp).
 #pragma once
 
 #include "pycauset/core/Types.hpp"
+#include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/Compare.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -22,5 +24,10 @@ void zip_compare(CompareOp op, const MatrixBase& a, const MatrixBase& b, MatrixB
 // out = a op b: integers computed in `compute` and stored as out's dtype; a bool out (dense bits,
 // an upper bit triangle or a bool diagonal) from bool operands computed in int8; ZipBitwise.cpp.
 void zip_bitwise(BitwiseOp op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
+
+// out = f(a, b) for the functions of BinaryFunctions.hpp, computed in `compute`: floor_divide,
+// remainder, fmod (ZipDivision.cpp); left_shift, right_shift, power (ZipShiftPower.cpp).
+void zip_division(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
+void zip_shift_power(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
 
 }  // namespace pycauset::detail

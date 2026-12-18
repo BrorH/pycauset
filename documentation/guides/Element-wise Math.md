@@ -26,7 +26,7 @@ DenseMatrix([[0.        , 1.38629436],
 | trigonometric | `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan` |
 | hyperbolic | `sinh`, `cosh`, `tanh`, `arcsinh`, `arccosh`, `arctanh` |
 | rounding | `floor`, `ceil`, `trunc`, `rint` |
-| tests (bool results) | `isnan`, `isinf`, `isfinite` |
+| tests (bool results) | `isnan`, `isinf`, `isfinite`, `signbit`, `isposinf`, `isneginf`, `isreal`, `iscomplex`, `logical_not` |
 
 ## Values and dtypes
 
@@ -86,5 +86,32 @@ whose single-precision `cpow` differs between platforms.
 
 `M ** 2` of a triangle or a diagonal keeps its class, and so does any positive exponent.
 `M ** 0` and `k ** M` are dense. An antisymmetric matrix becomes symmetric under an even integer
-exponent and stays antisymmetric under an odd one. Two matrices (`M ** N`) are not offered yet
-and raise `TypeError`.
+exponent and stays antisymmetric under an odd one. `M ** N` of two matrices (or a matrix and an
+array) raises element by element, with the same dtype and overflow rules.
+
+## Division, remainder and shifts
+
+`M // N`, `M % N`, `divmod(M, N)`, `M << N`, `M >> N` and `M ** N` work between two matrices or
+vectors (broadcast as NumPy's) and between a matrix and a scalar on either side, and so do their
+functions `pc.floor_divide`, `pc.remainder` (`pc.mod`), `pc.fmod`, `pc.left_shift`,
+`pc.right_shift`, `pc.power` and `pc.divmod`, and NumPy's (`np.floor_divide(M, N)`, ...).
+
+```pycon
+>>> A = pc.matrix(np.array([ [7, -7], [5, -128] ], dtype=np.int8))
+>>> B = pc.matrix(np.array([ [2, 2], [0, -1] ], dtype=np.int8))
+>>> A // B
+DenseMatrix([[  3,  -4],
+             [  0, 128]], dtype=int16)
+>>> A % 3
+DenseMatrix([[1, 2],
+             [2, 1]], dtype=int8)
+```
+
+Values follow NumPy: `//` rounds down and `%` takes the divisor's sign (`fmod` the dividend's),
+an integer divided by zero gives 0, a float divided by zero gives inf or nan, and a shift by a
+count outside the dtype's bits gives 0 (or -1 for a negative value shifted right). An integer
+result never wraps: `-128 // -1` is 128 in int16 above, and `int8 << 4` widens where a value
+needs it ([[guides/Value Bounds.md|Value Bounds]]). The divisions refuse complex input and the
+shifts refuse floats, as NumPy's do. A triangle, a diagonal or a symmetric operand keeps its
+class where the function keeps zeros (`T // T`, `T << k`); a float division of two triangles is
+dense, because 0 / 0 is nan.

@@ -246,6 +246,8 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
+    src/math/ElementwisePredicates.cpp
+    src/math/BinaryFunctions.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp
     src/math/ValuesReal.cpp
@@ -260,6 +262,8 @@ set(PYCAUSET_SOURCES
     src/math/ZipArithmetic.cpp
     src/math/ZipCompare.cpp
     src/math/ZipBitwise.cpp
+    src/math/ZipDivision.cpp
+    src/math/ZipShiftPower.cpp
     src/math/Conversions.cpp
     src/math/StructureChecks.cpp
     src/math/Gather.cpp
