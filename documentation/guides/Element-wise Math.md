@@ -115,3 +115,33 @@ needs it ([[guides/Value Bounds.md|Value Bounds]]). The divisions refuse complex
 shifts refuse floats, as NumPy's do. A triangle, a diagonal or a symmetric operand keeps its
 class where the function keeps zeros (`T // T`, `T << k`); a float division of two triangles is
 dense, because 0 / 0 is nan.
+
+## Other functions of two operands
+
+| kind | functions |
+|---|---|
+| larger and smaller | `maximum`, `minimum` (a NaN wins), `fmax`, `fmin` (a NaN loses) |
+| integers | `gcd`, `lcm` |
+| logic (bool results) | `logical_and`, `logical_or`, `logical_xor` |
+| floats | `hypot`, `arctan2`, `copysign`, `logaddexp`, `logaddexp2`, `heaviside`, `nextafter`, `ldexp`, `float_power` |
+
+Each is `pc.<name>(x, y)` and NumPy's `np.<name>(x, y)` on PyCauset objects, between two
+matrices or vectors (broadcast as NumPy's) or a matrix and a scalar on either side.
+
+```pycon
+>>> X = pc.matrix([ [3.0, -1.0], [np.nan, 0.5] ])
+>>> np.maximum(X, 0)
+DenseMatrix([[3. , 0. ],
+             [nan, 0.5]], dtype=float64)
+>>> pc.hypot(X, 4)
+DenseMatrix([[5.        , 4.12310563],
+             [       nan, 4.03112887]], dtype=float64)
+```
+
+Dtypes are NumPy's: the float functions give a float for integer input (float16 for int8 and
+uint8, as `np.hypot` does) and refuse complex input; `float_power` is float64 (complex128 for
+complex input); `gcd` and `lcm` take integers only; `ldexp(x, k)` needs an integer `k`; the
+logical functions give bool for any input, `maximum` and `minimum` keep the operands' promoted
+dtype. `gcd` and `lcm` never wrap: `gcd(-128, 0)` of two int8 matrices is 128 in int16, where
+NumPy's is -128 ([[guides/Value Bounds.md|Value Bounds]]). A triangle or diagonal keeps its class
+where f(0, 0) is 0 (`maximum`, `gcd`, `hypot`, `logical_and`, ...).

@@ -48,16 +48,34 @@ from ._internal.api.arithmetic import (
     vecdot,
 )
 from ._internal.api.binary import (
-    divmod_ as divmod,  # noqa: A004 (NumPy's name)
-)
-from ._internal.api.binary import (
+    arctan2,
+    copysign,
+    float_power,
     floor_divide,
+    fmax,
+    fmin,
     fmod,
+    gcd,
+    heaviside,
+    hypot,
+    lcm,
+    ldexp,
     left_shift,
+    logaddexp,
+    logaddexp2,
+    logical_and,
+    logical_or,
+    logical_xor,
+    maximum,
+    minimum,
     mod,
+    nextafter,
     power,
     remainder,
     right_shift,
+)
+from ._internal.api.binary import (
+    divmod_ as divmod,  # noqa: A004 (NumPy's name)
 )
 from ._internal.api.build import build
 from ._internal.api.construct import (
@@ -302,6 +320,8 @@ __all__ = [
     "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
     "signbit", "isposinf", "isneginf", "logical_not", "isreal", "iscomplex",
     "floor_divide", "remainder", "mod", "fmod", "left_shift", "right_shift", "power", "divmod",
+    "float_power", "maximum", "minimum", "fmax", "fmin", "gcd", "lcm", "logical_and", "logical_or",
+    "logical_xor", "hypot", "arctan2", "copysign", "logaddexp", "logaddexp2", "heaviside", "nextafter", "ldexp",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the
