@@ -532,6 +532,22 @@ void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrh
     }
 }
 
+// trsm_right for B's rows, except one row (a vector b), solved as op(F)^T x = b on the left:
+// OpenBLAS's right-sided ?trsm of a single row ran at a third of the left-sided speed (lu_solve
+// of one vector at n = 2000: 9 ms, SciPy's getrs 3). conj(F) x = b is F conj(x) = conj(b).
+template <typename T>
+void trsm_rows(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
+    if (nrhs != 1) return trsm_right<T>(uplo, trans, diag, nrhs, n, f, b);
+    const bool conj = !std::is_floating_point_v<T> && trans == CblasConjTrans;
+    auto conjugate = [&] {
+        if constexpr (!std::is_floating_point_v<T>)
+            for (int i = 0; i < n; ++i) b[i] = std::conj(b[i]);
+    };
+    if (conj) conjugate();
+    blas::trsm(CblasColMajor, CblasLeft, uplo, trans == CblasNoTrans ? CblasTrans : CblasNoTrans, diag, n, 1, T(1), f, n, b, n);
+    if (conj) conjugate();
+}
+
 // X = op(A)^-1 B from lu_factor_t's factor F (A = P L U column by column in F's row-major
 // buffer) and its 0-based interchanges: trans 0 A, 1 A^T, 2 A^H (SciPy's lu_solve). The row-major
 // B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
@@ -565,13 +581,13 @@ void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const Matr
     };
     if (trans == 0) {
         for (uint64_t j = 0; j < n; ++j) swap_row(j);
-        trsm_right<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
-        trsm_right<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+        trsm_rows<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
+        trsm_rows<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
         return;
     }
     if (trans == 2) conjugate();
-    trsm_right<T>(CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
-    trsm_right<T>(CblasLower, CblasNoTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(CblasLower, CblasNoTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
     for (uint64_t j = n; j-- > 0;) swap_row(j);
     if (trans == 2) conjugate();
 }
@@ -591,8 +607,8 @@ void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBas
     std::copy(bp, bp + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return;
     const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
-    trsm_right<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
-    trsm_right<T>(uplo, lower ? CblasConjTrans : CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(uplo, lower ? CblasConjTrans : CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
 }
 }  // namespace
 
@@ -663,7 +679,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
-    trsm_right<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
+    trsm_rows<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
     return true;
 }
 }  // namespace
