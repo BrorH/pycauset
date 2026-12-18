@@ -7,11 +7,11 @@ from __future__ import annotations
 import copy
 import pickle
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import BlockMatrix
+
+import numpy as np
+import pytest
 
 
 def _causal(n: int, seed: int = 0) -> tuple[object, np.ndarray]:

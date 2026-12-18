@@ -106,13 +106,6 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-def _staging_file(directory: Path, prefix: str, suffix: str) -> Path:
-    """A new, uniquely named file in `directory` (two saves never share one)."""
-    fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
-    os.close(fd)
-    return Path(name)
-
-
 def _fsync_dir(directory: Path) -> None:
     """Make a rename in `directory` durable (POSIX; Windows has no directory handles)."""
     if os.name == "nt":
@@ -448,12 +441,16 @@ def _load_grid(desc: Any, path: Path, dtype: Any = None) -> Any:
         raise ValueError("invalid file: the block grid does not match its partitions")
     out = []
     for d in leaves:
-        leaf = _load_grid(d["block"], path, d["block"].get("dtype")) if isinstance(d, dict) and "block" in d else _open_section(d, path)
+        if isinstance(d, dict) and "block" in d:
+            leaf = _load_grid(d["block"], path, d["block"].get("dtype"))
+        else:
+            leaf = _open_section(d, path)
         if leaf is None:
             raise ValueError("invalid file: a block's payload does not match its checksum")
         out.append(leaf)
     grid = _native.BlockMatrix([out[r * nc:(r + 1) * nc] for r in range(nr)], dtype)
-    if list(grid.row_partitions) != list(desc["row_partitions"]) or list(grid.col_partitions) != list(desc["col_partitions"]):
+    if (list(grid.row_partitions) != list(desc["row_partitions"])
+            or list(grid.col_partitions) != list(desc["col_partitions"])):
         raise ValueError("invalid file: the blocks' shapes do not match the grid's partitions")
     return grid
 

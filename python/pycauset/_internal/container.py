@@ -342,14 +342,6 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
     return active, active_name, typed_meta
 
 
-def _read_new_container_metadata_and_offset(path: Path) -> tuple[dict[str, Any], int]:
-    """The active slot's metadata and payload offset (one header reader, used by load)."""
-    active, _, typed_meta = _read_active_slot_and_typed_metadata(path)
-    if not isinstance(typed_meta, dict):
-        raise ValueError("invalid file: metadata top-level is not a map")
-    return typed_meta, int(active["payload_offset"])
-
-
 def _metadata_block(meta: dict[str, Any]) -> bytes:
     """The metadata block: its 32-byte header (magic, versions, length, CRC) and the encoded map."""
     meta_payload = _encode_metadata_top_map(meta)

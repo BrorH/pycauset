@@ -9,8 +9,8 @@ from __future__ import annotations
 import os
 
 import pycauset as pc
-from pycauset._internal import fs
 from pycauset import BlockMatrix
+from pycauset._internal import fs
 
 import numpy as np
 import pytest
