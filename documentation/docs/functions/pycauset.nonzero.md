@@ -33,7 +33,7 @@ import pycauset as pc
 A = pc.matrix([ [0, 2], [3, 0] ])
 rows, cols = pc.nonzero(A)
 print(rows, cols)  # [0 1] [1 0]
-C = pc.causet(100, seed=1).C
+C = pc.spacetime.MinkowskiDiamond(2).sprinkle(100, seed=1).C
 i, j = C.nonzero()
 assert len(i) == pc.sum(C)
 ```
