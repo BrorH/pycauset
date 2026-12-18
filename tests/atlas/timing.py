@@ -453,7 +453,7 @@ def pair_cell(op, left, right, n, seed=0):
     """(run_pycauset, run_reference, reference name, dtype label, structure label) for one cell."""
     (dl, sl) = left
     if op == "closure_matmul":  # a lazy closure (iD, D = (C - C^T) / 2) times a thin n x 4 X
-        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
         m = pc.pauli_jordan(c) if sl == "iD" else 0.5 * (c.C - c.C.T)
         a = pc.to_numpy(m)
         b = _pair_values(right[0], n, seed + 1, "vector")[:, None] * np.ones(4)

@@ -94,7 +94,7 @@ def test_unsigned_scalar_operations_read_the_operand_as_stored(dtype, op, k):
 def _closures(n=300):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
         iD, D = pc.pauli_jordan(c), 0.5 * (c.C - c.C.T)
     Cn = to_np(c.C).astype(float)
     return iD, to_np(iD), D, 0.5 * (Cn - Cn.T)
