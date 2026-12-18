@@ -347,7 +347,7 @@ class CausalSet:
 
         1. a causal matrix, as the first argument or as `matrix`;
         2. a poset string, as the first argument (`"a < b, b < c"`; the rules are in
-           `pycauset.causet`'s Notes).
+           the Notes of the function `pc.causet`).
 
         Natural ordering (core invariant): elements are labelled by time, so the causal matrix
         is strictly upper-triangular (``i < j`` only when ``i < j``); a supplied matrix must
@@ -480,8 +480,8 @@ class CausalSet:
 
     @property
     def L(self):
-        """The link matrix, `links()`: computed on each access (bit work on C: about 5 s at
-        n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once."""
+        """The link matrix, `links()`: computed on the first access (bit work on C) and kept with
+        the set, so later accesses return it at once."""
         return self.links()
 
     @property

@@ -33,13 +33,13 @@ This page is the developer-facing hub for how storage works in Release 1. User-f
 - Block matrices are one file like any other, so the same rename commits them.
 
 Load picks the highest-generation valid slot, validates pointers and CRCs, reads the metadata and
-maps the payload at `payload_offset`. By default (`verify=True`) it also reads the payload once
-and checks it against the saved checksum; `verify=False` skips that read, except for a file that
+maps the payload at `payload_offset`. With `verify=True` it also reads the payload once and
+checks it against the saved checksum; by default (`verify=False`) it skips that read, except for a file that
 carries derived values, whose payload is always checked before they are trusted
 ([[internals/PyCauset Container Format]]).
 
 ## Debugging checklist
-- Confirm magic/version/endian in the preamble (`PYCAUSET`, version 1, little-endian).
+- Confirm magic/version/endian in the preamble (`PYCAUSET`, format revision 2 (1 for 0.8 files), little-endian).
 - Validate header slots: CRC, pointer ranges, alignment (payload 4096-aligned, metadata 16-aligned), choose highest valid generation.
 - Validate metadata framing: `PCMB`, versions supported, payload length within file, CRC32 matches.
 - Validate payload pointer: `payload_offset + payload_length` within file; payload is mmap-friendly at that offset.

@@ -248,6 +248,10 @@ rank = matrix_rank
 def __getattr__(name):
     if name == "bool":
         return "bool"
+    if name == "vis":  # the plots' module, imported on first use (it imports plotly)
+        import importlib
+
+        return importlib.import_module(".vis", __name__)
     try:
         return getattr(_native, name)
     except AttributeError:

@@ -31,7 +31,7 @@ def debug_time(label: str) -> Any:
             self._t0 = time.perf_counter()
             return self
 
-        def __exit__(self, *exc_info: Any) -> bool:
+        def __exit__(self, *_exc_info: Any) -> bool:
             debug(f"{label}: {time.perf_counter() - self._t0:.3f}s")
             return False
 
