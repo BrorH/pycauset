@@ -575,7 +575,7 @@ struct ComplexSum {
 // precision: (3e19, 4e19, 0...) gave inf), in SSE2 lanes. Complex: the interleaved parts, re . re + im . im (zdotc
 // mixes inf - inf into an infinite element's square). Bytes exactly in 32-bit blocks.
 static constexpr uint64_t kSquaresBlock = 8192;
-static double real_squares(const double* x, uint64_t len) {
+[[maybe_unused]] static double real_squares(const double* x, uint64_t len) {
     double s = 0.0;
     for (uint64_t o = 0; o < len; o += kSquaresBlock) {
         const int c = static_cast<int>(std::min(kSquaresBlock, len - o));
@@ -583,7 +583,7 @@ static double real_squares(const double* x, uint64_t len) {
     }
     return s;
 }
-static double real_squares(const float* x, uint64_t len) {
+[[maybe_unused]] static double real_squares(const float* x, uint64_t len) {
     double s = 0.0;
     uint64_t q = 0;
 #if defined(__SSE2__) || defined(_M_X64)
