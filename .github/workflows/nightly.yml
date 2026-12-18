@@ -1,0 +1,24 @@
+name: Nightly
+
+# GitHub runs scheduled workflows from the default branch (main) only, and the fuzz harness
+# (.github/workflows/fuzz.yml, tests/fuzz/) lives on r2, where the work happens. This file starts
+# r2's fuzz run every night: a workflow_dispatch made with GITHUB_TOKEN starts a run, unlike
+# other events it raises. When r2 is merged into main, fuzz.yml's own schedule takes over and
+# this file goes.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the fuzz run on r2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/fuzz.yml/dispatches" -f ref=r2 -f "inputs[minutes]=60"
