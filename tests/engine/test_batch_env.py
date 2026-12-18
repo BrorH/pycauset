@@ -16,7 +16,8 @@ def _run(code, tmp_path, **env):
     with open(err, "w") as f:  # stderr a file, as `2> job.log`
         r = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=full, stdout=subprocess.PIPE,
                            stderr=f, text=True)
-    return r, err.read_bytes().decode("utf-8", "replace")  # (read_text turns a carriage return into a newline)
+    # read_text would turn a carriage return into a newline; Windows' text-mode stderr ends lines with \r\n
+    return r, err.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def test_the_environment_sets_the_backing_dir_and_threshold(tmp_path):
