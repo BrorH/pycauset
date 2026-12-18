@@ -50,7 +50,6 @@ namespace {
 
 using cpu_detail::real_of_t;  // the kernels' element traits (CpuKernelsCommon.hpp)
 using cpu_detail::require_blas_dims;
-using cpu_detail::require_ram;
 
 [[noreturn]] void contract(const char* op) {
     throw std::invalid_argument(std::string(op) +
@@ -58,12 +57,10 @@ using cpu_detail::require_ram;
 }
 
 // The kernels' input, a plain dense matrix of T (with_lapack_input checked it), copied into a
-// row-major buffer (LAPACK overwrites it).
+// row-major buffer (LAPACK overwrites it). Its RAM was checked by the entry (require_lapack_ram).
 template <typename T>
-void copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
+void copy_input(const MatrixBase& in, std::vector<T>& buf) {
     const auto& m = cls::expect<DenseMatrix<T>>(in);
-    // `factor` copies of the operand: the copy itself and the routine's workspace in RAM.
-    cpu_detail::require_ram(op, factor * static_cast<double>(in.rows()) * static_cast<double>(in.cols()) * sizeof(T), eigen);
     buf.assign(m.data(), m.data() + in.rows() * in.cols());
 }
 
@@ -95,8 +92,33 @@ void with_lapack_input(const char* op, std::initializer_list<const MatrixBase*> 
 
 }  // namespace
 
-namespace cpu_detail {
-void require_ram(const char* op, double bytes, bool eigen) {
+void cpu::require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt) {
+    // Copies of the m x n operand each routine holds in RAM: the copy itself and its workspace
+    // (?heevd with vectors: lwork n^2 and lrwork 2 n^2 besides the copy, measured peak of
+    // eigvalsh about 2.1-2.3x its input; ?gesdd with vectors about 4 n^2 with the factors).
+    // Solve: A and the right-hand sides; lstsq: both copied, column-major, B padded to max(m, n).
+    const double mn = static_cast<double>(m) * static_cast<double>(n);
+    double copies = 1.1;
+    switch (w) {
+        case LapackWork::Eigh: copies = 3.0; break;
+        case LapackWork::Eig: copies = 2.2; break;
+        case LapackWork::Qr: case LapackWork::Lu: copies = 2.0; break;
+        case LapackWork::Svd: copies = 4.0; break;
+        default: break;
+    }
+    double bytes = copies * mn;
+    if (w == LapackWork::Solve) bytes = 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs);
+    if (w == LapackWork::Lstsq) bytes = 2.0 * (mn + static_cast<double>(std::max(m, n)) * static_cast<double>(nrhs));
+    double width = 0.0;
+    if (!visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(
+            dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
+        throw std::logic_error("require_lapack_ram: not a LAPACK dtype");
+    bytes *= width;
+    static constexpr const char* kName[] = {"det", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
+                                            "svdvals", "svd", "solve", "lstsq"};
+    const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
+                       w == LapackWork::Eig;
+    const char* op = kName[static_cast<int>(w)];
     auto& g = core::MemoryGovernor::instance();
     const double avail = static_cast<double>(g.get_available_system_ram());
     const double reserve = static_cast<double>(g.get_safety_margin());
@@ -122,7 +144,6 @@ void require_ram(const char* op, double bytes, bool eigen) {
                         : "");
     throw pycauset::storage_error(msg);
 }
-}  // namespace cpu_detail
 
 namespace {
 
@@ -165,7 +186,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
     // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
-    copy_input<T>(in, a, v ? "eigh" : "eigvalsh", v ? 3.0 : 1.1, true);
+    copy_input<T>(in, a);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w);
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
@@ -194,7 +215,7 @@ template <typename T>
 void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     using C = std::complex<real_of_t<T>>;
     std::vector<T> a;
-    copy_input<T>(in, a, v ? "eig" : "eigvals", v ? 2.2 : 1.1, true);
+    copy_input<T>(in, a);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<C>(w);
     if (n == 0) return;  // empty results, as NumPy (geev rejected ldvr = 0: RuntimeError)
@@ -242,7 +263,7 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
 template <typename T>
 void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     std::vector<T> a;
-    copy_input<T>(in, a, "cholesky", 1.1);
+    copy_input<T>(in, a);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     lapack_int info = 0;
     debug_trace::set_last("cpu.cholesky.potrf");
@@ -279,7 +300,7 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
 template <typename T>
 void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     std::vector<T> a;
-    copy_input<T>(in, a, "qr", 2.0);
+    copy_input<T>(in, a);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     const lapack_int qc = static_cast<lapack_int>(qm.cols()), rr = static_cast<lapack_int>(rm.rows());
@@ -324,7 +345,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 template <typename T>
 void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
     std::vector<T> a;
-    copy_input<T>(in, a, "lu", 2.0);
+    copy_input<T>(in, a);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
@@ -360,7 +381,7 @@ void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
 template <typename T>
 void pivots_t(const MatrixBase& in, LuPivots& out) {
     std::vector<T> a;
-    copy_input<T>(in, a, "det", 1.1);
+    copy_input<T>(in, a);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
     lapack_int info = 0;
@@ -461,9 +482,6 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
         if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
         return true;
     }
-    // gesdd with vectors: about 4 n^2 of workspace and the factors besides the copy.
-    require_ram(U.cols() == 0 ? "svdvals" : "svd",
-                (U.cols() == 0 ? 1.1 : 4.0) * static_cast<double>(m) * static_cast<double>(n) * sizeof(T), false);
     std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
     // A non-finite element: refused with NumPy's error. gesdd
     // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
@@ -560,7 +578,6 @@ bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     debug_trace::set_last("cpu.solve.lu_trsm");
     const uint64_t n = a.rows(), nrhs = b.cols();
     // A in column-major (the LU overwrites it with its factors).
-    require_ram("solve", 1.1 * static_cast<double>(n) * static_cast<double>(n + nrhs) * sizeof(T), false);
     std::vector<T> wa(n * n);
     {
         const T* ap = A->data();
@@ -601,7 +618,6 @@ bool lstsq_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
     std::fill(xp, xp + n * k, T(0));
     if (m == 0 || n == 0 || k == 0) return true;
     const uint64_t ldb = std::max(m, n);
-    require_ram("lstsq", 2.0 * (static_cast<double>(m) * n + static_cast<double>(ldb) * k) * sizeof(T), false);
     std::vector<T> ac(m * n), bc(ldb * k, T(0));
     const T* ap = A->data();
     const T* bp = B->data();

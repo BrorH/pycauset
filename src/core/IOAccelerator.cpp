@@ -73,19 +73,21 @@ typedef enum _VM_OFFER_PRIORITY {
 typedef BOOL (WINAPI *PPrefetchVirtualMemory)(HANDLE, ULONG_PTR, PWIN32_MEMORY_RANGE_ENTRY, ULONG);
 typedef DWORD (WINAPI *POfferVirtualMemory)(PVOID, SIZE_T, VM_OFFER_PRIORITY);
 
-void IOAccelerator::prefetch_impl(void* addr, size_t len) {
+void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
+
+void read_soon(const void* p, size_t bytes) {
     static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
-    
-    if (pPrefetch) {
+    if (pPrefetch && bytes) {
         WIN32_MEMORY_RANGE_ENTRY entry;
-        entry.VirtualAddress = addr;
-        entry.NumberOfBytes = len;
-        
-        if (!pPrefetch(GetCurrentProcess(), 1, &entry, 0)) {
-            // Failed
-        }
+        entry.VirtualAddress = const_cast<void*>(p);
+        entry.NumberOfBytes = bytes;
+        pPrefetch(GetCurrentProcess(), 1, &entry, 0);  // a hint: a failure only means no read-ahead
     }
 }
+
+// (Windows reads a small cluster around a fault of a mapped data file: nothing to turn off.)
+ReadAroundOff::ReadAroundOff(const void*, size_t) {}
+ReadAroundOff::~ReadAroundOff() {}
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {
     // Flush first, so the file holds the data, then offer the pages to the OS: it may drop
@@ -104,9 +106,25 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 
 #else
 
-void IOAccelerator::prefetch_impl(void* addr, size_t len) {
-    const auto r = pages_covering(addr, len);
+void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
+
+void read_soon(const void* p, size_t bytes) {
+    if (!bytes) return;
+    const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
+}
+
+ReadAroundOff::ReadAroundOff(const void* p, size_t bytes) {
+    if (!bytes) return;
+    const auto r = pages_covering(const_cast<void*>(p), bytes);
+    if (madvise(r.addr, r.len, MADV_RANDOM) == 0) {
+        addr_ = r.addr;
+        len_ = r.len;
+    }
+}
+
+ReadAroundOff::~ReadAroundOff() {
+    if (len_) madvise(addr_, len_, MADV_NORMAL);
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {
