@@ -7,10 +7,12 @@ difference divided by `reps` is the operation's cost. Two builds are compared ca
 
     python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH [--cases substr,...] [--jobs 4]
 
-    python tools/speed_gate.py --base-json OLD.json NEW_PYTHONPATH --json NEW.json
+    python tools/speed_gate.py --base-run latest NEW_PYTHONPATH
 
-The second form compares against counts saved by an earlier run (`--json` saves them): the batch
-benchmark (.github/workflows/batch-bench.yml) keeps each run's counts for the next one.
+The second form compares against counts an earlier run recorded in the benchmark database
+(benchmarks/benchdb.py; `latest`: the newest `speed_gate` run there, or a run's file or name).
+Every run records the new build's counts there (`--no-record`, `--db`, `--profile` as in
+benchdb): the batch benchmark (.github/workflows/batch-bench.yml) commits them for the next one.
 
 Fails (exit 1) when a case costs more than 2% more instructions in the new build. A case over the
 limit is measured again, alone, and each build keeps its lower count: the engine's idle threads
@@ -22,13 +24,15 @@ interleaved runs and list what is waved through as noise on the re-check list.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benchmarks"))
+import benchdb  # noqa: E402
 
 N = 1024
 REPS = 6
@@ -138,20 +142,33 @@ def per_call(pythonpath: str, case: str) -> float:
     return (instructions(pythonpath, setup, op, REPS) - instructions(pythonpath, setup, op, 0)) / REPS
 
 
+def base_counts(spec: str, db, profile: str) -> dict[str, float]:
+    if spec == "latest":  # the newest speed_gate run made under this run's profile
+        found = [p for p in benchdb.runs(db) if p.name.endswith("_speed_gate.json")
+                 and benchdb.load(p).get("profile", {}).get("name") == profile]  # (benchdb.py latest)
+        if not found:
+            print(f"no speed_gate run of profile {profile} in the database: nothing to compare with", file=sys.stderr)
+            return {}
+        spec = str(found[-1])
+    run = benchdb.load(benchdb.find(spec, db))
+    print(f"base: {run['commit_info']['id'][:8]} ({run['datetime'][:19]})\n")
+    return {b["name"]: b["stats"]["min"] for b in run["benchmarks"]}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("paths", nargs="+", help="BASE_PYTHONPATH NEW_PYTHONPATH, or NEW_PYTHONPATH with --base-json")
-    ap.add_argument("--base-json", help="base counts saved by an earlier --json run")
-    ap.add_argument("--json", help="save the new build's counts here")
+    ap.add_argument("paths", nargs="+", help="BASE_PYTHONPATH NEW_PYTHONPATH, or NEW_PYTHONPATH with --base-run")
+    ap.add_argument("--base-run", help="base counts from the benchmark database: `latest` or a run")
     ap.add_argument("--cases", default="")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     ap.add_argument("--limit", type=float, default=1.02)
+    benchdb.add_arguments(ap)
     args = ap.parse_args()
-    if len(args.paths) != (1 if args.base_json else 2):
-        ap.error("give BASE_PYTHONPATH NEW_PYTHONPATH, or --base-json OLD.json NEW_PYTHONPATH")
+    if len(args.paths) != (1 if args.base_run else 2):
+        ap.error("give BASE_PYTHONPATH NEW_PYTHONPATH, or --base-run latest NEW_PYTHONPATH")
     new_path = args.paths[-1]
     names = [c for c in CASES if not args.cases or any(s in c for s in args.cases.split(","))]
-    saved = json.load(open(args.base_json)) if args.base_json else None
+    saved = base_counts(args.base_run, args.db or benchdb.DB, args.profile) if args.base_run else None
     with ThreadPoolExecutor(args.jobs) as pool:
         new = dict(zip(names, pool.map(lambda c: per_call(new_path, c), names)))
         if saved is None:
@@ -163,9 +180,11 @@ def main() -> int:
         if saved is None:
             base[c] = min(base[c], per_call(args.paths[0], c))
         new[c] = min(new[c], per_call(new_path, c))
-    if args.json:
-        with open(args.json, "w") as f:
-            json.dump(new, f, indent=1)
+    rec = benchdb.Run("speed_gate", args, settings={"tool": "valgrind callgrind", "threads": 1, "n": N, "reps": REPS,
+                                                     "build": new_path or "installed"})
+    for c in new:
+        rec.add(c, new[c], group="instructions", unit="instructions")
+    rec.save()
     bad = []
     print("| case | base | new | new / base |\n|---|---|---|---|")
     for c in names:

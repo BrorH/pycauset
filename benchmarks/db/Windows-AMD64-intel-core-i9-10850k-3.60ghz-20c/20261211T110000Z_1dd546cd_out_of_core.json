@@ -1,0 +1,126 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "",
+  "python_implementation": "CPython",
+  "python_version": "",
+  "python_compiler": "MSVC",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": [
+    "avx2",
+    "fma"
+   ]
+  },
+  "ram_bytes": 34359738368,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1dd546cd8f0a9e6adb3042c4fddfb67b933a357b",
+  "time": "2026-12-11T16:43:05+01:00",
+  "author_time": "2026-12-11T16:43:05+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Documentation pass, the maintainer's Windows notes, top-k hardening, checksum off by default (VERIFY 463-465)"
+ },
+ "benchmarks": [
+  {
+   "group": "out_of_core",
+   "name": "eigvalsh(iD, k=10)[n=300000,d=2]",
+   "fullname": "out_of_core::out_of_core::eigvalsh(iD, k=10)[n=300000,d=2]",
+   "params": {
+    "n": 300000,
+    "d": 2
+   },
+   "param": "300000,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 75.0,
+    "max": 75.0,
+    "mean": 75.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 75.0,
+    "iqr": 0.0,
+    "q1": 75.0,
+    "q3": 75.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 75.0,
+    "hd15iqr": 75.0,
+    "ops": 0.013333333333333334,
+    "total": 75.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "eigh(iD, k=10)[n=300000,d=2]",
+   "fullname": "out_of_core::out_of_core::eigh(iD, k=10)[n=300000,d=2]",
+   "params": {
+    "n": 300000,
+    "d": 2
+   },
+   "param": "300000,2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 78.0,
+    "max": 78.0,
+    "mean": 78.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 78.0,
+    "iqr": 0.0,
+    "q1": 78.0,
+    "q3": 78.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 78.0,
+    "hd15iqr": 78.0,
+    "ops": 0.01282051282051282,
+    "total": 78.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-11T12:00:00+01:00",
+ "version": "5.1.0",
+ "suite": "out_of_core",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 300000,
+  "d": 2,
+  "k": 10,
+  "env": {},
+  "disk": "Samsung 970 EVO NVMe"
+ },
+ "software": {
+  "build": "MSVC"
+ },
+ "duration_s": null,
+ "backfill": {
+  "source": "BENCHMARKS.md (as of 1dd546cd), 'Top-k eigenpairs from a file (2026-12-11)' (2D, 5.6 GB file)",
+  "note": "reconstructed on 2026-12-18 from a record made before the database; commit_info is the commit that holds the record, not necessarily the build measured"
+ }
+}

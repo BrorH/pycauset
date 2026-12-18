@@ -1,0 +1,90 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "",
+  "python_implementation": "CPython",
+  "python_version": "",
+  "python_compiler": "MSVC",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": [
+    "avx2",
+    "fma"
+   ]
+  },
+  "ram_bytes": 34359738368,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1dd546cd8f0a9e6adb3042c4fddfb67b933a357b",
+  "time": "2026-12-11T16:43:05+01:00",
+  "author_time": "2026-12-11T16:43:05+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Documentation pass, the maintainer's Windows notes, top-k hardening, checksum off by default (VERIFY 463-465)"
+ },
+ "benchmarks": [
+  {
+   "group": "out_of_core",
+   "name": "topk (block solver, eigvals_arnoldi(0.5 * (C - C.T), 10))[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::topk (block solver, eigvals_arnoldi(0.5 * (C - C.T), 10))[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 344.0,
+    "max": 344.0,
+    "mean": 344.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 344.0,
+    "iqr": 0.0,
+    "q1": 344.0,
+    "q3": 344.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 344.0,
+    "hd15iqr": 344.0,
+    "ops": 0.0029069767441860465,
+    "total": 344.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-07T12:00:00+01:00",
+ "version": "5.1.0",
+ "suite": "out_of_core",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 1000000,
+  "d": 4,
+  "k": 10,
+  "env": {},
+  "disk": "Samsung 970 EVO NVMe"
+ },
+ "software": {
+  "build": "MSVC"
+ },
+ "duration_s": null,
+ "backfill": {
+  "source": "BENCHMARKS.md (as of 1dd546cd), 'With the block eigensolver (2026-12-07)'",
+  "note": "reconstructed on 2026-12-18 from a record made before the database; commit_info is the commit that holds the record, not necessarily the build measured"
+ }
+}

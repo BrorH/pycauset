@@ -19,24 +19,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import time
 import warnings
 
 import pycauset as pc  # noqa: I001 (before NumPy)
+
+from benchdb import Run, add_arguments
 
 pc._native._set_derived_cache(False)
 warnings.simplefilter("ignore")
 
 import numpy as np  # noqa: E402
-
-
-def best(f, repeat):
-    out = []
-    for _ in range(repeat):
-        s = time.perf_counter()
-        f()
-        out.append(time.perf_counter() - s)
-    return min(out)
 
 
 def main():
@@ -45,7 +37,9 @@ def main():
     ap.add_argument("--d", type=int, nargs="+", default=[2, 4])
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--widths", type=int, nargs="+", default=[4, 8, 16])
+    add_arguments(ap)
     args = ap.parse_args()
+    rec = Run("bit_products", args, settings={"repeat": args.repeat})
     rng = np.random.default_rng(8)
     for d in args.d:
         st = pc.spacetime.MinkowskiDiamond(d)
@@ -63,8 +57,9 @@ def main():
                 rows.append(("block(C-C.T)", w, lambda X=X: pc._native._matrix_block_multiply(P, X)))
             for name, w, f in rows:
                 f()  # warm: pages, pools
-                t = best(f, args.repeat)
+                t = min(rec.time(f, args.repeat, name, group="bits", params={"d": d, "n": n, "w": w}))
                 print(json.dumps({"d": d, "n": n, "op": name, "w": w, "s": round(t, 6)}), flush=True)
+    rec.save()
 
 
 if __name__ == "__main__":
