@@ -1,14 +1,18 @@
-"""Reductions: max, min, sum, norm, trace, and the ndarray methods built on them (x.sum(axis),
-x.mean(axis), x.any(axis), x.all(axis), x.max(), x.min()), which take NumPy's keyword signatures."""
+"""Reductions: sum, prod, max, min, ptp, mean, std, var, argmax, argmin, count_nonzero, the nan*
+forms, norm, trace, and the ndarray methods built on them (x.sum(axis), x.mean(axis), x.std(),
+x.argmax(), ...), which take NumPy's keyword signatures. Every one is an engine call on the reduce
+family, whole or along an axis (keepdims: a 1 x n / n x 1 matrix)."""
 from __future__ import annotations
 
 import builtins
+import math
 from typing import Any
 
 import numpy as _np
 
 from .. import ops as _ops
 from ..context import native as _native
+from ..warnings import warn as _warn
 from .construct import vector
 
 # NumPy's keyword signatures (np.sum(x), np.max(x) call the methods with them): a keyword with a
@@ -23,11 +27,62 @@ def _unsupported(name: str, **given: Any) -> None:
             raise TypeError(f"{name}: {key}={value!r} is not supported")
 
 
-def _extreme(x: Any, which: int, name: str, axis: Any, out: Any, keepdims: Any, initial: Any, where: Any) -> Any:
-    _unsupported(name, axis=axis, out=out, keepdims=keepdims, initial=initial, where=where)
+def _keep(name: str, keepdims: Any) -> bool:
+    if keepdims is _NO_VALUE or keepdims is None:
+        return False
+    if not isinstance(keepdims, (bool, _np.bool_)):
+        raise TypeError(f"{name}: keepdims must be a bool, not {type(keepdims).__name__}")
+    return bool(keepdims)
+
+
+def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | None, post: Any = None) -> Any:
+    """NumPy's reduction `name` of x: whole(a) with axis None, else the engine's `op` of each line
+    (post(result, matrix, axis) applied; op None: post(None, ...) is the result), a 1 x n / n x 1
+    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one);
+    a transposed vector is its 1 x n row."""
     a = _ops._import_operand(x)
-    v = _native._extremes(a)[which]
-    return bool(v) if str(a.dtype) == "bool" else v
+    keep = _keep(name, keepdims)
+    if axis is None:
+        if keep:
+            raise TypeError(f"{name}: keepdims=True is supported with an axis only")
+        return whole(a)
+    axis = _axis_of(a, axis, name)
+    m = a
+    if isinstance(a, _native.VectorBase):
+        if not a.is_transposed():
+            if not keep:
+                return whole(a)
+            m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
+        else:
+            m = _native._row_matrix(a)
+    r = _native._reduce_axis(m, op, axis) if op else None
+    if post is not None:
+        r = post(r, m, axis)
+    if keep:
+        row = _native._row_matrix(r)
+        return row if axis == 0 else row.T
+    return r
+
+
+def _as_dtype(v: Any, dt: str) -> Any:
+    """v in dtype dt (exact values: the compute type's results of max, min, ptp)."""
+    if str(v.dtype) == dt:
+        return v
+    return v != 0 if dt == "bool" else _native._cast(v, dt)
+
+
+def _keeps_dtype(r: Any, m: Any, axis: int) -> Any:
+    return _as_dtype(r, str(m.dtype))
+
+
+def _extreme(x: Any, which: int, name: str, axis: Any, out: Any, keepdims: Any, initial: Any, where: Any) -> Any:
+    _unsupported(name, out=out, initial=initial, where=where)
+
+    def whole(a: Any) -> Any:
+        v = _native._extremes(a)[which]
+        return bool(v) if str(a.dtype) == "bool" else v
+
+    return _along(x, axis, keepdims, name, whole, name, _keeps_dtype)
 
 
 def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,  # noqa: A001
@@ -44,12 +99,12 @@ def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     ----------
     a : matrix, vector or array-like
         The operand.
-    axis : None
-        Only None (the whole array).
+    axis : int or None
+        `None`: the whole array; `0` each column, `1` (or `-1`) each row (a vector in the dtype).
     out : None
         Not supported.
     keepdims : bool
-        Only False.
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
     initial : <no value>
         Not supported.
     where : bool
@@ -57,13 +112,13 @@ def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
 
     Returns
     -------
-    int, bool, float or complex
-        The largest element.
+    int, bool, float, complex or DenseVector
+        The largest element (along an axis: a vector of the operand's dtype).
 
     Raises
     ------
     ValueError
-        Empty input.
+        Empty input (along an axis: an empty line).
     TypeError
         A keyword other than its default.
 
@@ -73,6 +128,7 @@ def max(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
 
     A = pc.matrix([ [1, -7], [3, 2] ])
     assert pc.max(A) == 3 and A.min() == -7
+    print(pc.max(A, axis=0))  # [3 2]
     assert A.value_bounds == (-7, 3)
 
     See Also
@@ -99,12 +155,12 @@ def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
     ----------
     a : matrix, vector or array-like
         The operand.
-    axis : None
-        Only None (the whole array).
+    axis : int or None
+        `None`: the whole array; `0` each column, `1` (or `-1`) each row (a vector in the dtype).
     out : None
         Not supported.
     keepdims : bool
-        Only False.
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
     initial : <no value>
         Not supported.
     where : bool
@@ -112,8 +168,8 @@ def min(a: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, in
 
     Returns
     -------
-    int, bool, float or complex
-        The smallest element.
+    int, bool, float, complex or DenseVector
+        The smallest element (along an axis: a vector of the operand's dtype).
 
     Raises
     ------
@@ -212,7 +268,7 @@ _SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int6
               "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
 
 
-def sum(x: Any, axis: int | None = None) -> Any:
+def sum(x: Any, axis: int | None = None, keepdims: bool = False) -> Any:
     """The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
 
     Every structure and view is read in place (a causal matrix's sum is its bit count; `C - C.T` is
@@ -225,6 +281,8 @@ def sum(x: Any, axis: int | None = None) -> Any:
     axis : int or None
         `None` sums everything; `0` each column, `1` (or `-1`) each row. For a vector, `0` is the
         whole sum.
+    keepdims : bool
+        With an axis: the sums as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
 
     Returns
     -------
@@ -266,70 +324,29 @@ def sum(x: Any, axis: int | None = None) -> Any:
     trace : the sum of the diagonal
     norm : vector and matrix norms
     """
-    a = _ops._import_operand(x)
-    if axis is None:
-        return _native.sum(a)
-    axis = _axis_of(a, axis, "sum")
-    if isinstance(a, _native.VectorBase):
-        dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
-        if not a.is_transposed():
-            return _native.sum(a)  # a vector's only axis: NumPy's sum is the scalar
-        # v.T is (1, n), as NumPy's row (its axes are a matrix's, not a vector's).
-        if axis == 0:
-            return _native._cast(a.T, dt)  # each column's one element
-        total = _native.sum(a)
-        # An exact integer sum past the dtype: the matrices' message (it was "int too big to
-        # convert" from building the vector).
-        if isinstance(total, int) and dt.startswith(("int", "uint")):
-            info = _np.iinfo(dt)
-            if not info.min <= total <= info.max:
-                raise OverflowError(f"sum: a row sum does not fit {dt} (PyCauset does not wrap; NumPy would)")
-        return vector([total], dtype=dt)
-    if isinstance(a, _native.MatrixBase) and not a._pending:
-        # The reduce family: exact integer sums, float sums in an order fixed by the shape (any
-        # thread count, the same bits). None: a pending product ((ones @ A) @ B, two
-        # matrix-vector products), the column sums of causal bits (their bit kernels), or bits in a
-        # file read with explicit reads (the bit row pass reads those).
-        out = _native._sum_axis(a, axis % 2)
-        if out is not None:
-            return out
+    return _along(x, axis, keepdims, "sum", _native.sum, "sum", _sum_post)
+
+
+def _sum_post(out: Any, a: Any, axis: int) -> Any:
+    """The engine's sums, or (None) the product route's: ones @ A (a pending product's as
+    (ones @ A) @ B, two matrix-vector products; the column sums of bits and the views over them
+    through the bit kernels; the sums of bits in a file read with explicit reads, Windows)."""
+    if out is not None:
+        return out
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
     dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
     rows, cols = a.shape
-    try:
-        if axis % 2 == 1:
-            out = a @ vector(_np.ones(cols), dtype=dt)
-        else:
-            out = vector(_np.ones(rows), dtype=dt) @ a
-        # The product's value bounds give uint64 when the bound passes int64 and no value is
-        # negative; sums of a signed matrix that all fit int64 are int64 as NumPy's
-        # (a sum of [[2**62, 1]] * 2 rows is int64). A sum past int64 stays exact in uint64.
-        if dt == "int64" and str(out.dtype) == "uint64":
-            if not len(out) or int(out.max()) <= _np.iinfo(_np.int64).max:
-                out = out.astype("int64")
-        return out
-    except OverflowError:
-        if dt not in ("int64", "uint64"):
-            raise
-    # The product's range rule refused: its bound needs a sign and passes int64, though the sums
-    # themselves may not ([[2**62] * 3, [1, 2, -3]] summed along rows is [3 * 2**62, 0], uint64).
-    # Each sum exactly (an exact int each), then the documented choice: int64 when
-    # they fit it, uint64 when non-negative, else the error.
-    # Blocks of lines exported as exact Python ints (a line at a time took 4.6 us a row).
-    t = a if axis % 2 == 1 else a.T
-    n_lines, width = (rows, cols) if axis % 2 == 1 else (cols, rows)
-    step = builtins.max(1, (1 << 20) // builtins.max(1, width))
-    sums = [int(builtins.sum(line)) for i0 in range(0, n_lines, step)
-            for line in t[i0:builtins.min(n_lines, i0 + step), :].tolist()]
-    if dt == "int64" and all(-(2**63) <= v < 2**63 for v in sums):
-        return vector(_np.array(sums, dtype=_np.int64))
-    if all(0 <= v < 2**64 for v in sums):
-        return vector(_np.array(sums, dtype=_np.uint64))
-    # The message names sum, not the matmul it is computed with.
-    fits = "uint64" if dt == "uint64" else "int64 / uint64"
-    raise OverflowError(f"sum: a {'row' if axis % 2 == 1 else 'column'} sum does not fit {fits} "
-                        "(PyCauset does not wrap; NumPy would)")
+    if axis == 1:
+        out = a @ vector(_np.ones(cols), dtype=dt)
+    else:
+        out = vector(_np.ones(rows), dtype=dt) @ a
+    # The product's value bounds give uint64 when the bound passes int64 and no value is
+    # negative; sums of a signed matrix that all fit int64 are int64 as NumPy's.
+    if dt == "int64" and str(out.dtype) == "uint64":
+        if not len(out) or int(out.max()) <= _np.iinfo(_np.int64).max:
+            out = out.astype("int64")
+    return out
 
 
 def trace(a: Any) -> Any:
@@ -367,61 +384,657 @@ def trace(a: Any) -> Any:
     return _ops.trace(a)
 
 
+_NAN = float("nan")
+
+
+def _nan_warn(message: str) -> None:
+    _warn(message, RuntimeWarning)
+
+
+def prod(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The product of all elements, or of each row or column (NumPy's `prod`). Also the method
+    `x.prod(axis)`.
+
+    Every structure and view is read in place: a triangle's structural zeros make its product 0, a
+    repeated value (bits, a constant) is a power. Integers are exact and never wrap: past int64
+    (signed and bool input) or uint64 (unsigned input) it raises `OverflowError` where NumPy wraps.
+    Floats are multiplied in double precision, complex numbers in complex128 (NumPy's
+    `(ac - bd) + (ad + bc)i`), in an order fixed by the shape.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int, float, complex or DenseVector
+        With `axis=None` an exact `int` (integer and bool input), `float` or `complex`; along an
+        axis a vector of NumPy's dtype (int64 / uint64 for integers and bool, else the input's).
+
+    Raises
+    ------
+    OverflowError
+        An integer product past int64 (uint64 for unsigned input).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1, 2], [3, 4] ])
+    print(pc.prod(A))          # 24
+    print(pc.prod(A, axis=0))  # [3 8]
+
+    See Also
+    --------
+    sum : the sum of all elements, or along an axis
+    """
+    return _along(a, axis, keepdims, "prod", _native._prod, "prod")
+
+
+def count_nonzero(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
+    """The number of non-zero elements, or of each row or column (NumPy's `count_nonzero`).
+
+    A causal matrix is counted by its set bits (popcounts), a structured class's implicit zeros in
+    O(1) a row; nan counts as non-zero.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the counts as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int or DenseVector
+        The count (along an axis an int64 vector).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    C = pc.causal_matrix(4)
+    print(pc.count_nonzero(C))  # 0
+    print(pc.count_nonzero(pc.matrix([ [0, 1], [2, 0] ]), axis=0))  # [1 1]
+
+    See Also
+    --------
+    sum : the sum of all elements, or along an axis
+    """
+    return _along(a, axis, keepdims, "count_nonzero", lambda m: _native._count(m, False), "count_nonzero")
+
+
+def ptp(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The range, `max - min`, of all elements or of each row or column (NumPy's `ptp`). Also the
+    method `x.ptp(axis)`.
+
+    From the extremes (`pc.max` / `pc.min`, kept with the object). Integers are exact: the whole
+    range is a Python `int` (NumPy wraps it in the dtype: int8 `[-100, 100]` gives -56 there,
+    200 here); along an axis a range past the dtype raises `OverflowError`. bool raises TypeError,
+    as NumPy (no boolean subtraction).
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int, float, complex or DenseVector
+        The range (along an axis: a vector of the operand's dtype).
+
+    Raises
+    ------
+    TypeError
+        bool input.
+    ValueError
+        Empty input.
+    OverflowError
+        Along an axis, an integer range past the dtype.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1, 5], [3, 2] ])
+    print(pc.ptp(A))          # 4
+    print(pc.ptp(A, axis=1))  # [4 1]
+
+    See Also
+    --------
+    max : the largest element
+    min : the smallest element
+    """
+    x = _ops._import_operand(a)
+    if str(x.dtype) == "bool":
+        raise TypeError("ptp: numpy boolean subtract, the `-` operator, is not supported (bool input)")
+
+    def whole(m: Any) -> Any:
+        lo, hi = _native._extremes(m)
+        return hi - lo
+
+    return _along(x, axis, keepdims, "ptp", whole, "ptp", _keeps_dtype)
+
+
+def _argextreme(a: Any, axis: Any, keepdims: Any, name: str, high: bool) -> Any:
+    return _along(a, axis, keepdims, name, lambda m: _native._arg_extreme(m, high), name)
+
+
+def argmax(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
+    """The position of the largest element: in the flattened (row-major) order, or along each row
+    or column (NumPy's `argmax`). Also the method `x.argmax(axis)`.
+
+    The first occurrence wins; a nan is larger than everything (the first nan); complex numbers in
+    NumPy's lexicographic order. Every structure and view is read in place (a causal matrix by its
+    first set bit, a transpose in its own row-major order).
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: the flat index; `0` the row of each column's maximum, `1` (or `-1`) the column of
+        each row's.
+    keepdims : bool
+        With an axis: the positions as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int or DenseVector
+        The position (along an axis an int64 vector).
+
+    Raises
+    ------
+    ValueError
+        Empty input (along an axis: an empty line).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1, 7], [7, 2] ])
+    print(pc.argmax(A))          # 1
+    print(pc.argmax(A, axis=0))  # [1 0]
+
+    See Also
+    --------
+    argmin : the position of the smallest element
+    max : the largest element
+    """
+    return _argextreme(a, axis, keepdims, "argmax", True)
+
+
+def argmin(a: Any, axis: int | None = None, *, keepdims: bool = False) -> Any:
+    """The position of the smallest element: in the flattened (row-major) order, or along each row
+    or column (NumPy's `argmin`). Also the method `x.argmin(axis)`.
+
+    The first occurrence wins; a nan is smaller than everything (the first nan); complex numbers in
+    NumPy's lexicographic order.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: the flat index; `0` the row of each column's minimum, `1` (or `-1`) the column of
+        each row's.
+    keepdims : bool
+        With an axis: the positions as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int or DenseVector
+        The position (along an axis an int64 vector).
+
+    Raises
+    ------
+    ValueError
+        Empty input (along an axis: an empty line).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    C = pc.causal_matrix(3)
+    print(pc.argmin(C))  # 0
+
+    See Also
+    --------
+    argmax : the position of the largest element
+    min : the smallest element
+    """
+    return _argextreme(a, axis, keepdims, "argmin", False)
+
+
+# NumPy's dtype of var / std along an axis: a float input's own precision (complex: its real
+# part's), float64 otherwise.
+_VAR_DTYPE = {"float16": "float16", "float32": "float32", "complex_float16": "float16", "complex_float32": "float32"}
+
+
+def _variance(a: Any, axis: Any, ddof: Any, keepdims: Any, name: str, root: bool) -> Any:
+    if isinstance(ddof, (bool, _np.bool_)) or not isinstance(ddof, (int, float, _np.integer, _np.floating)):
+        raise TypeError(f"{name}: ddof must be a number, not {type(ddof).__name__}")
+
+    def divisor(n: int) -> Any:  # n - ddof, with NumPy's warning
+        d = builtins.max(n - ddof, 0)
+        if d <= 0:
+            _nan_warn("Degrees of freedom <= 0 for slice")
+        return d
+
+    def whole(m: Any) -> Any:
+        n = m.size if isinstance(m, _native.VectorBase) else m.rows() * m.cols()
+        s, d = _native._sq_deviations(m), divisor(n)
+        v = s / d if d > 0 else (_NAN if s == 0 or s != s else math.inf)
+        return math.sqrt(v) if root else v
+
+    def post(s: Any, m: Any, ax: int) -> Any:
+        d = divisor(m.shape[ax])
+        v = s / float(d) if d > 0 else s * math.inf  # (0 * inf: nan, as NumPy's 0 / 0)
+        if root:
+            from .ufuncs import sqrt
+
+            v = sqrt(v)
+        return _as_dtype(v, _VAR_DTYPE.get(str(m.dtype), "float64"))
+
+    return _along(a, axis, keepdims, name, whole, "sqdev", post)
+
+
+def var(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False) -> Any:
+    """The variance of all elements, or of each row or column (NumPy's `var`). Also the method
+    `x.var(axis, ddof=...)`.
+
+    NumPy's two passes: the mean, then `sum(|x - mean|**2) / (n - ddof)`, in double precision
+    (a complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
+    ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    ddof : int or float
+        Delta degrees of freedom: the divisor is `n - ddof`.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    float or DenseVector
+        The variance (along an axis a vector: float16 / float32 for that precision of float or
+        complex input, float64 otherwise).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    print(pc.var(A))          # 1.25
+    print(pc.var(A, axis=0, ddof=1))  # [2. 2.]
+
+    See Also
+    --------
+    std : the standard deviation
+    """
+    return _variance(a, axis, ddof, keepdims, "var", False)
+
+
+def std(a: Any, axis: int | None = None, ddof: float = 0, keepdims: bool = False) -> Any:
+    """The standard deviation of all elements, or of each row or column (NumPy's `std`): the
+    square root of `var`. Also the method `x.std(axis, ddof=...)`, so `np.std(M)` runs here.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    ddof : int or float
+        Delta degrees of freedom: the variance's divisor is `n - ddof`.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    float or DenseVector
+        The standard deviation (along an axis a vector, as `var`).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.std(pc.vector([1.0, 3.0])))  # 1.0
+
+    See Also
+    --------
+    var : the variance
+    """
+    return _variance(a, axis, ddof, keepdims, "std", True)
+
+
+def nansum(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The sum with every nan counted as zero (NumPy's `nansum`): of all elements, or of each row
+    or column. All nan (or empty) sums to 0. Integers have no nan: `sum`.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int, float, complex or DenseVector
+        As `sum`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.nansum(pc.vector([1.0, float("nan"), 2.0])))  # 3.0
+
+    See Also
+    --------
+    sum : the sum, nan included
+    nanmean : the mean of the values that are not nan
+    """
+    return _along(a, axis, keepdims, "nansum", _native._nansum, "nansum")
+
+
+def _nan_extreme(a: Any, axis: Any, keepdims: Any, name: str, which: int) -> Any:
+    def whole(m: Any) -> Any:
+        v = _native._nanextremes(m)[which]
+        if str(m.dtype) == "bool":
+            return bool(v)
+        if v != v:
+            _nan_warn("All-NaN slice encountered")
+        return v
+
+    def post(r: Any, m: Any, ax: int) -> Any:
+        if _native._count(r, True) < len(r):
+            _nan_warn("All-NaN slice encountered")
+        return _as_dtype(r, str(m.dtype))
+
+    return _along(a, axis, keepdims, name, whole, name, post)
+
+
+def nanmax(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The largest element with nan passed over (NumPy's `nanmax`): of all elements, or of each row
+    or column. Where every element is nan: nan, with NumPy's RuntimeWarning ("All-NaN slice
+    encountered").
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int, bool, float, complex or DenseVector
+        As `max`.
+
+    Raises
+    ------
+    ValueError
+        Empty input.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.nanmax(pc.vector([1.0, float("nan"), 2.0])))  # 2.0
+
+    See Also
+    --------
+    max : the largest element, nan if any is
+    nanmin : the smallest element with nan passed over
+    """
+    return _nan_extreme(a, axis, keepdims, "nanmax", 1)
+
+
+def nanmin(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The smallest element with nan passed over (NumPy's `nanmin`): of all elements, or of each
+    row or column. Where every element is nan: nan, with NumPy's RuntimeWarning ("All-NaN slice
+    encountered").
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    int, bool, float, complex or DenseVector
+        As `min`.
+
+    Raises
+    ------
+    ValueError
+        Empty input.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.nanmin(pc.vector([1.0, float("nan"), 2.0])))  # 1.0
+
+    See Also
+    --------
+    min : the smallest element, nan if any is
+    nanmax : the largest element with nan passed over
+    """
+    return _nan_extreme(a, axis, keepdims, "nanmin", 0)
+
+
+def _is_int(dt: str) -> bool:
+    return dt == "bool" or dt.startswith(("int", "uint"))
+
+
+def mean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The mean of all elements, or of each row or column (NumPy's `mean`): the sum over the count.
+    Also the method `x.mean(axis)`.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    float, complex or DenseVector
+        The mean (NumPy's dtype along an axis: float64 for integers and bool, else the input's).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.mean(pc.matrix([ [1, 2], [3, 4] ]), axis=0))  # [2. 3.]
+
+    See Also
+    --------
+    sum : the sum of all elements, or along an axis
+    nanmean : the mean of the values that are not nan
+    """
+
+    def whole(m: Any) -> Any:
+        n = m.size if isinstance(m, _native.VectorBase) else m.rows() * m.cols()
+        if n == 0:
+            _nan_warn("Mean of empty slice")
+            return _NAN  # NumPy's mean of nothing (not a ZeroDivisionError)
+        return _native.sum(m) / n
+
+    def post(_: Any, m: Any, ax: int) -> Any:
+        n = m.shape[ax]
+        if n == 0:
+            _nan_warn("Mean of empty slice")
+        half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(m.dtype))
+        if half and n > 0:
+            # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean,
+            # 60000, is not); complex_float16 likewise in complex64. The means rounded once.
+            s = _native._reduce_axis(_native._cast(m, half), "sum", ax)
+            return _native._cast(s / n, str(m.dtype))
+        try:
+            s = _sum_post(_native._reduce_axis(m, "sum", ax), m, ax)
+        except OverflowError:
+            # Integer sums past 64 bits have no integer dtype; the mean is a float anyway
+            # (NumPy's is float64 too).
+            s = _native._reduce_axis(_native._cast(m, "float64"), "sum", ax)
+        return s / n if n else s * _NAN
+
+    return _along(a, axis, keepdims, "mean", whole, None, post)
+
+
+def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
+    """The mean of the elements that are not nan (NumPy's `nanmean`): of all elements, or of each
+    row or column. Where every element is nan: nan, with NumPy's RuntimeWarning ("Mean of empty
+    slice"). Integers have no nan: `mean`.
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: every element; `0` each column, `1` (or `-1`) each row.
+    keepdims : bool
+        With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
+
+    Returns
+    -------
+    float, complex or DenseVector
+        As `mean`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    print(pc.nanmean(pc.vector([1.0, float("nan"), 2.0])))  # 1.5
+
+    See Also
+    --------
+    mean : the mean, nan included
+    nansum : the sum with nan as 0
+    """
+    x = _ops._import_operand(a)
+    if _is_int(str(x.dtype)):
+        return mean(x, axis=axis, keepdims=keepdims)
+
+    def whole(m: Any) -> Any:
+        c = _native._count(m, True)
+        if c == 0:
+            _nan_warn("Mean of empty slice")
+            return complex(_NAN, _NAN) if str(m.dtype).startswith("complex") else _NAN
+        return _native._nansum(m) / c
+
+    def post(s: Any, m: Any, ax: int) -> Any:
+        c = _native._reduce_axis(m, "count_notnan", ax)
+        if _native._contains(c, True):
+            _nan_warn("Mean of empty slice")
+        return _as_dtype(s / c, str(m.dtype))
+
+    return _along(x, axis, keepdims, "nanmean", whole, "nansum", post)
+
+
 def _method_sum(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
                 initial: Any = _NO_VALUE, where: Any = _NO_VALUE) -> Any:
     """The sum of all elements, or along an axis: `pycauset.sum(self, axis)` (NumPy's ndarray.sum)."""
-    _unsupported("sum", dtype=dtype, out=out, keepdims=keepdims, initial=initial, where=where)
-    return sum(self, axis=axis)
+    _unsupported("sum", dtype=dtype, out=out, initial=initial, where=where)
+    return sum(self, axis=axis, keepdims=keepdims)
+
+
+def _method_prod(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
+                 initial: Any = _NO_VALUE, where: Any = _NO_VALUE) -> Any:
+    """The product of all elements, or along an axis: `pycauset.prod(self, axis)` (NumPy's ndarray.prod)."""
+    _unsupported("prod", dtype=dtype, out=out, initial=initial, where=where)
+    return prod(self, axis=axis, keepdims=keepdims)
 
 
 def _method_mean(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,
                  where: Any = _NO_VALUE) -> Any:
-    """The mean of all elements, or along an axis (NumPy's ndarray.mean): the sum over the count."""
-    _unsupported("mean", dtype=dtype, out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
-        if n == 0:
-            return float("nan")  # NumPy's mean of nothing (not a ZeroDivisionError)
-        return sum(self) / n
-    axis = _axis_of(self, axis, "mean")
-    half = {"float16": "float32", "complex_float16": "complex_float32"}.get(str(self.dtype))
-    if half and isinstance(self, _native.MatrixBase) and self.shape[axis] > 0:
-        # NumPy adds a float16 mean in float32 (60000 + 60000 is inf in float16; their mean, 60000,
-        # is not); complex_float16 likewise in complex64 (a row of 66 x 1000 is
-        # inf + nan j in complex_float16). The sums of the cast (additions only: a product with ones made 0 * inf
-        # parts nan, and BLAS's last bits followed the thread count), the means rounded once.
-        s = sum(_native._cast(self, half), axis=axis)
-        return _native._cast(s / self.shape[axis], str(self.dtype))
-    try:
-        s = sum(self, axis=axis)
-    except OverflowError:
-        # Integer column sums past 64 bits have no integer dtype; the mean is a float anyway
-        # (NumPy's is float64 too).
-        s = sum(_native._cast(self, "float64"), axis=axis)
-    n = self.shape[axis]
-    if n == 0 and not isinstance(s, (_native.MatrixBase, _native.VectorBase)):
-        return float("nan")  # NumPy's mean of nothing (an empty vector's raised ZeroDivisionError)
-    return s / n
+    """The mean of all elements, or along an axis: `pycauset.mean(self, axis)` (NumPy's ndarray.mean)."""
+    _unsupported("mean", dtype=dtype, out=out, where=where)
+    return mean(self, axis=axis, keepdims=keepdims)
+
+
+def _ddof(name: str, ddof: Any, correction: Any) -> Any:
+    if correction is not _NO_VALUE:
+        if ddof != 0:
+            raise ValueError(f"{name}: ddof and correction can't be provided simultaneously.")
+        return correction
+    return ddof
+
+
+def _method_var(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, ddof: Any = 0,
+                keepdims: Any = _NO_VALUE, *, where: Any = _NO_VALUE, mean: Any = _NO_VALUE,
+                correction: Any = _NO_VALUE) -> Any:
+    """The variance, or along an axis: `pycauset.var(self, axis, ddof)` (NumPy's ndarray.var)."""
+    _unsupported("var", dtype=dtype, out=out, where=where, mean=mean)
+    return var(self, axis=axis, ddof=_ddof("var", ddof, correction), keepdims=keepdims)
+
+
+def _method_std(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, ddof: Any = 0,
+                keepdims: Any = _NO_VALUE, *, where: Any = _NO_VALUE, mean: Any = _NO_VALUE,
+                correction: Any = _NO_VALUE) -> Any:
+    """The standard deviation, or along an axis: `pycauset.std(self, axis, ddof)` (NumPy's ndarray.std)."""
+    _unsupported("std", dtype=dtype, out=out, where=where, mean=mean)
+    return std(self, axis=axis, ddof=_ddof("std", ddof, correction), keepdims=keepdims)
+
+
+def _method_argmax(self: Any, axis: int | None = None, out: Any = None, *, keepdims: Any = _NO_VALUE) -> Any:
+    """The position of the largest element: `pycauset.argmax(self, axis)` (NumPy's ndarray.argmax)."""
+    _unsupported("argmax", out=out)
+    return argmax(self, axis=axis, keepdims=keepdims)
+
+
+def _method_argmin(self: Any, axis: int | None = None, out: Any = None, *, keepdims: Any = _NO_VALUE) -> Any:
+    """The position of the smallest element: `pycauset.argmin(self, axis)` (NumPy's ndarray.argmin)."""
+    _unsupported("argmin", out=out)
+    return argmin(self, axis=axis, keepdims=keepdims)
+
+
+def _method_ptp(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE) -> Any:
+    """The range max - min: `pycauset.ptp(self, axis)` (NumPy's ptp)."""
+    _unsupported("ptp", out=out)
+    return ptp(self, axis=axis, keepdims=keepdims)
 
 
 def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
                 where: Any = _NO_VALUE) -> Any:
     """Whether any element is non-zero, or each column / row's (NumPy's ndarray.any)."""
-    _unsupported("any", out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        return _native._contains(self, False)
-    return sum(self != 0, axis=_axis_of(self, axis, "any")) > 0
+    _unsupported("any", out=out, where=where)
+    return _along(self, axis, keepdims, "any", lambda m: _native._contains(m, False), "any")
 
 
 def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: Any = _NO_VALUE,
                 where: Any = _NO_VALUE) -> Any:
     """Whether every element is non-zero, or each column / row's (NumPy's ndarray.all)."""
-    _unsupported("all", out=out, keepdims=keepdims, where=where)
-    if axis is None:
-        return not _native._contains(self, True)
-    axis = _axis_of(self, axis, "all")
-    nz = sum(self != 0, axis=axis)
-    return nz == self.shape[axis]
+    _unsupported("all", out=out, where=where)
+    return _along(self, axis, keepdims, "all", lambda m: not _native._contains(m, True), "all")
 
 
 def _method_max(self: Any, axis: Any = None, out: Any = None, keepdims: Any = _NO_VALUE, initial: Any = _NO_VALUE,
