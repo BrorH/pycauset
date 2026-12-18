@@ -279,7 +279,7 @@ deletes their private code.
 | 533 | open | §3.5: checksum in the copy |
 | 534 | open | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
 
-Of the 48 entries: 27 are removed or kept removed by this design alone, 6 need it together with
+Of the 50 entries: 29 are removed or kept removed by this design alone, 6 need it together with
 another layer's consumer (486, 489, 499, 501, 523, 524), 15 are not memory questions.
 
 ## 6. Migration (PR-sized; each deletes what it replaces and reports its net line delta)
