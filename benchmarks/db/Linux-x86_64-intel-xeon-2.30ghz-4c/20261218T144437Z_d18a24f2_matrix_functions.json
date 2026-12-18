@@ -1,0 +1,1097 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d18a24f291e39ffcbe2280380569de78bbc03a05",
+  "time": "2026-12-18T14:44:34+00:00",
+  "author_time": "2026-12-18T14:44:34+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/b17-matrix-functions",
+  "subject": "Matrix functions pc.expm, pc.sqrtm, pc.logm (B17)"
+ },
+ "benchmarks": [
+  {
+   "group": "expm-dense",
+   "name": "expm[op=expm,operand=dense,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::expm-dense::expm[op=expm,operand=dense,n=500,impl=pycauset]",
+   "params": {
+    "op": "expm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "expm,dense,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.02209101399989777,
+    "max": 0.040395644000000175,
+    "mean": 0.02952457799998835,
+    "stddev": 0.00962430178557173,
+    "rounds": 3,
+    "median": 0.0260870760000671,
+    "iqr": 0.009152315000051203,
+    "q1": 0.024089044999982434,
+    "q3": 0.03324136000003364,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.02209101399989777,
+    "hd15iqr": 0.040395644000000175,
+    "ops": 33.870086136384224,
+    "total": 0.08857373399996504,
+    "iterations": 1,
+    "data": [
+     0.040395644000000175,
+     0.0260870760000671,
+     0.02209101399989777
+    ]
+   }
+  },
+  {
+   "group": "expm-dense",
+   "name": "expm[op=expm,operand=dense,n=500,impl=scipy]",
+   "fullname": "matrix_functions::expm-dense::expm[op=expm,operand=dense,n=500,impl=scipy]",
+   "params": {
+    "op": "expm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "expm,dense,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01969634500005668,
+    "max": 0.024875967000070887,
+    "mean": 0.02234940066667453,
+    "stddev": 0.002592126671156698,
+    "rounds": 3,
+    "median": 0.022475889999896026,
+    "iqr": 0.002589811000007103,
+    "q1": 0.021086117499976353,
+    "q3": 0.023675928499983456,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01969634500005668,
+    "hd15iqr": 0.024875967000070887,
+    "ops": 44.74392915113435,
+    "total": 0.0670482020000236,
+    "iterations": 1,
+    "data": [
+     0.024875967000070887,
+     0.022475889999896026,
+     0.01969634500005668
+    ]
+   }
+  },
+  {
+   "group": "expm-symmetric",
+   "name": "expm[op=expm,operand=symmetric,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::expm-symmetric::expm[op=expm,operand=symmetric,n=500,impl=pycauset]",
+   "params": {
+    "op": "expm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "expm,symmetric,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01698281600010887,
+    "max": 0.018030631000101494,
+    "mean": 0.017509124666730713,
+    "stddev": 0.0005239240072337559,
+    "rounds": 3,
+    "median": 0.017513926999981777,
+    "iqr": 0.0005239074999963123,
+    "q1": 0.017248371500045323,
+    "q3": 0.017772279000041635,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01698281600010887,
+    "hd15iqr": 0.018030631000101494,
+    "ops": 57.11307783992831,
+    "total": 0.05252737400019214,
+    "iterations": 1,
+    "data": [
+     0.018030631000101494,
+     0.017513926999981777,
+     0.01698281600010887
+    ]
+   }
+  },
+  {
+   "group": "expm-symmetric",
+   "name": "expm[op=expm,operand=symmetric,n=500,impl=scipy]",
+   "fullname": "matrix_functions::expm-symmetric::expm[op=expm,operand=symmetric,n=500,impl=scipy]",
+   "params": {
+    "op": "expm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "expm,symmetric,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.019517450999956054,
+    "max": 0.019840299999941635,
+    "mean": 0.019686911333337775,
+    "stddev": 0.00016202343365293302,
+    "rounds": 3,
+    "median": 0.019702983000115637,
+    "iqr": 0.00016142449999279052,
+    "q1": 0.019610217000035846,
+    "q3": 0.019771641500028636,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.019517450999956054,
+    "hd15iqr": 0.019840299999941635,
+    "ops": 50.795169596086005,
+    "total": 0.059060734000013326,
+    "iterations": 1,
+    "data": [
+     0.019517450999956054,
+     0.019840299999941635,
+     0.019702983000115637
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-dense",
+   "name": "sqrtm[op=sqrtm,operand=dense,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::sqrtm-dense::sqrtm[op=sqrtm,operand=dense,n=500,impl=pycauset]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "sqrtm,dense,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11212362700007361,
+    "max": 0.11441329099989161,
+    "mean": 0.11305500066669083,
+    "stddev": 0.0012030518227286646,
+    "rounds": 3,
+    "median": 0.11262808400010726,
+    "iqr": 0.0011448319999090018,
+    "q1": 0.11237585550009044,
+    "q3": 0.11352068749999944,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.11212362700007361,
+    "hd15iqr": 0.11441329099989161,
+    "ops": 8.845252258661283,
+    "total": 0.3391650020000725,
+    "iterations": 1,
+    "data": [
+     0.11441329099989161,
+     0.11262808400010726,
+     0.11212362700007361
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-dense",
+   "name": "sqrtm[op=sqrtm,operand=dense,n=500,impl=scipy]",
+   "fullname": "matrix_functions::sqrtm-dense::sqrtm[op=sqrtm,operand=dense,n=500,impl=scipy]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "sqrtm,dense,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10981330900017383,
+    "max": 0.11663030199997593,
+    "mean": 0.11370002433341142,
+    "stddev": 0.0035076955608363426,
+    "rounds": 3,
+    "median": 0.1146564620000845,
+    "iqr": 0.003408496499901048,
+    "q1": 0.11223488550012917,
+    "q3": 0.11564338200003021,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.10981330900017383,
+    "hd15iqr": 0.11663030199997593,
+    "ops": 8.7950728758652,
+    "total": 0.34110007300023426,
+    "iterations": 1,
+    "data": [
+     0.10981330900017383,
+     0.1146564620000845,
+     0.11663030199997593
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-symmetric",
+   "name": "sqrtm[op=sqrtm,operand=symmetric,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::sqrtm-symmetric::sqrtm[op=sqrtm,operand=symmetric,n=500,impl=pycauset]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "sqrtm,symmetric,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.016764910000119926,
+    "max": 0.032038323000051605,
+    "mean": 0.021898960333373907,
+    "stddev": 0.008781181573852301,
+    "rounds": 3,
+    "median": 0.01689364799995019,
+    "iqr": 0.00763670649996584,
+    "q1": 0.016829279000035058,
+    "q3": 0.024465985500000897,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.016764910000119926,
+    "hd15iqr": 0.032038323000051605,
+    "ops": 45.664268292956585,
+    "total": 0.06569688100012172,
+    "iterations": 1,
+    "data": [
+     0.032038323000051605,
+     0.016764910000119926,
+     0.01689364799995019
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-symmetric",
+   "name": "sqrtm[op=sqrtm,operand=symmetric,n=500,impl=scipy]",
+   "fullname": "matrix_functions::sqrtm-symmetric::sqrtm[op=sqrtm,operand=symmetric,n=500,impl=scipy]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "sqrtm,symmetric,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0797992709999562,
+    "max": 0.08163869700001669,
+    "mean": 0.08072323666662366,
+    "stddev": 0.0009197424954546844,
+    "rounds": 3,
+    "median": 0.08073174199989808,
+    "iqr": 0.0009197130000302423,
+    "q1": 0.08026550649992714,
+    "q3": 0.08118521949995738,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0797992709999562,
+    "hd15iqr": 0.08163869700001669,
+    "ops": 12.388006741229521,
+    "total": 0.24216970999987097,
+    "iterations": 1,
+    "data": [
+     0.08163869700001669,
+     0.08073174199989808,
+     0.0797992709999562
+    ]
+   }
+  },
+  {
+   "group": "logm-dense",
+   "name": "logm[op=logm,operand=dense,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::logm-dense::logm[op=logm,operand=dense,n=500,impl=pycauset]",
+   "params": {
+    "op": "logm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "logm,dense,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.22228686399989783,
+    "max": 0.23409101200013538,
+    "mean": 0.2262716850000288,
+    "stddev": 0.006772152885217863,
+    "rounds": 3,
+    "median": 0.22243717900005322,
+    "iqr": 0.005902074000118773,
+    "q1": 0.22236202149997553,
+    "q3": 0.2282640955000943,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.22228686399989783,
+    "hd15iqr": 0.23409101200013538,
+    "ops": 4.419465917708054,
+    "total": 0.6788150550000864,
+    "iterations": 1,
+    "data": [
+     0.22228686399989783,
+     0.22243717900005322,
+     0.23409101200013538
+    ]
+   }
+  },
+  {
+   "group": "logm-dense",
+   "name": "logm[op=logm,operand=dense,n=500,impl=scipy]",
+   "fullname": "matrix_functions::logm-dense::logm[op=logm,operand=dense,n=500,impl=scipy]",
+   "params": {
+    "op": "logm",
+    "operand": "dense",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "logm,dense,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2354566500000601,
+    "max": 0.28723631700017904,
+    "mean": 0.2527722523333675,
+    "stddev": 0.029846872515617302,
+    "rounds": 3,
+    "median": 0.23562378999986322,
+    "iqr": 0.025889833500059467,
+    "q1": 0.23554021999996166,
+    "q3": 0.26143005350002113,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2354566500000601,
+    "hd15iqr": 0.28723631700017904,
+    "ops": 3.9561304327072846,
+    "total": 0.7583167570001024,
+    "iterations": 1,
+    "data": [
+     0.28723631700017904,
+     0.2354566500000601,
+     0.23562378999986322
+    ]
+   }
+  },
+  {
+   "group": "logm-symmetric",
+   "name": "logm[op=logm,operand=symmetric,n=500,impl=pycauset]",
+   "fullname": "matrix_functions::logm-symmetric::logm[op=logm,operand=symmetric,n=500,impl=pycauset]",
+   "params": {
+    "op": "logm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "pycauset"
+   },
+   "param": "logm,symmetric,500,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.016401646000076653,
+    "max": 0.017524766000178715,
+    "mean": 0.016969449000043824,
+    "stddev": 0.0005616640978388889,
+    "rounds": 3,
+    "median": 0.016981934999876103,
+    "iqr": 0.0005615600000510312,
+    "q1": 0.016691790499976378,
+    "q3": 0.01725335050002741,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.016401646000076653,
+    "hd15iqr": 0.017524766000178715,
+    "ops": 58.92943253475216,
+    "total": 0.05090834700013147,
+    "iterations": 1,
+    "data": [
+     0.017524766000178715,
+     0.016401646000076653,
+     0.016981934999876103
+    ]
+   }
+  },
+  {
+   "group": "logm-symmetric",
+   "name": "logm[op=logm,operand=symmetric,n=500,impl=scipy]",
+   "fullname": "matrix_functions::logm-symmetric::logm[op=logm,operand=symmetric,n=500,impl=scipy]",
+   "params": {
+    "op": "logm",
+    "operand": "symmetric",
+    "n": 500,
+    "impl": "scipy"
+   },
+   "param": "logm,symmetric,500,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.13647595400016144,
+    "max": 0.14847925499998382,
+    "mean": 0.14192880366673913,
+    "stddev": 0.00607645914880425,
+    "rounds": 3,
+    "median": 0.14083120200007215,
+    "iqr": 0.006001650499911193,
+    "q1": 0.1386535780001168,
+    "q3": 0.144655228500028,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.13647595400016144,
+    "hd15iqr": 0.14847925499998382,
+    "ops": 7.045786155910148,
+    "total": 0.4257864110002174,
+    "iterations": 1,
+    "data": [
+     0.14083120200007215,
+     0.14847925499998382,
+     0.13647595400016144
+    ]
+   }
+  },
+  {
+   "group": "expm-dense",
+   "name": "expm[op=expm,operand=dense,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::expm-dense::expm[op=expm,operand=dense,n=1000,impl=pycauset]",
+   "params": {
+    "op": "expm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "expm,dense,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10944316999984949,
+    "max": 0.13996670699998504,
+    "mean": 0.12687734099995396,
+    "stddev": 0.015718765079234375,
+    "rounds": 3,
+    "median": 0.13122214600002735,
+    "iqr": 0.015261768500067774,
+    "q1": 0.12033265799993842,
+    "q3": 0.1355944265000062,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.10944316999984949,
+    "hd15iqr": 0.13996670699998504,
+    "ops": 7.881627973275093,
+    "total": 0.3806320229998619,
+    "iterations": 1,
+    "data": [
+     0.13996670699998504,
+     0.10944316999984949,
+     0.13122214600002735
+    ]
+   }
+  },
+  {
+   "group": "expm-dense",
+   "name": "expm[op=expm,operand=dense,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::expm-dense::expm[op=expm,operand=dense,n=1000,impl=scipy]",
+   "params": {
+    "op": "expm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "expm,dense,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10865645099988797,
+    "max": 0.11486982399992485,
+    "mean": 0.11253740133323238,
+    "stddev": 0.003383778134007422,
+    "rounds": 3,
+    "median": 0.11408592899988435,
+    "iqr": 0.0031066865000184407,
+    "q1": 0.11137118999988616,
+    "q3": 0.1144778764999046,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.10865645099988797,
+    "hd15iqr": 0.11486982399992485,
+    "ops": 8.885934703956055,
+    "total": 0.33761220399969716,
+    "iterations": 1,
+    "data": [
+     0.11486982399992485,
+     0.10865645099988797,
+     0.11408592899988435
+    ]
+   }
+  },
+  {
+   "group": "expm-symmetric",
+   "name": "expm[op=expm,operand=symmetric,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::expm-symmetric::expm[op=expm,operand=symmetric,n=1000,impl=pycauset]",
+   "params": {
+    "op": "expm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "expm,symmetric,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07798160399988774,
+    "max": 0.07970597899998211,
+    "mean": 0.07864856933330582,
+    "stddev": 0.0009261222210203733,
+    "rounds": 3,
+    "median": 0.07825812500004758,
+    "iqr": 0.0008621875000471846,
+    "q1": 0.07811986449996766,
+    "q3": 0.07898205200001485,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.07798160399988774,
+    "hd15iqr": 0.07970597899998211,
+    "ops": 12.714789454873447,
+    "total": 0.23594570799991743,
+    "iterations": 1,
+    "data": [
+     0.07970597899998211,
+     0.07798160399988774,
+     0.07825812500004758
+    ]
+   }
+  },
+  {
+   "group": "expm-symmetric",
+   "name": "expm[op=expm,operand=symmetric,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::expm-symmetric::expm[op=expm,operand=symmetric,n=1000,impl=scipy]",
+   "params": {
+    "op": "expm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "expm,symmetric,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.10920607299999574,
+    "max": 0.11426918600000135,
+    "mean": 0.11205434833330703,
+    "stddev": 0.0025903109409534863,
+    "rounds": 3,
+    "median": 0.11268778599992402,
+    "iqr": 0.0025315565000028073,
+    "q1": 0.11094692949995988,
+    "q3": 0.11347848599996269,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.10920607299999574,
+    "hd15iqr": 0.11426918600000135,
+    "ops": 8.924240914109712,
+    "total": 0.3361630449999211,
+    "iterations": 1,
+    "data": [
+     0.11426918600000135,
+     0.10920607299999574,
+     0.11268778599992402
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-dense",
+   "name": "sqrtm[op=sqrtm,operand=dense,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::sqrtm-dense::sqrtm[op=sqrtm,operand=dense,n=1000,impl=pycauset]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "sqrtm,dense,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4699462690000473,
+    "max": 0.4794243329999972,
+    "mean": 0.47585581899996515,
+    "stddev": 0.005154489447205952,
+    "rounds": 3,
+    "median": 0.478196854999851,
+    "iqr": 0.004739031999974941,
+    "q1": 0.47407156199994915,
+    "q3": 0.4788105939999241,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.4699462690000473,
+    "hd15iqr": 0.4794243329999972,
+    "ops": 2.1014768761293077,
+    "total": 1.4275674569998955,
+    "iterations": 1,
+    "data": [
+     0.4794243329999972,
+     0.4699462690000473,
+     0.478196854999851
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-dense",
+   "name": "sqrtm[op=sqrtm,operand=dense,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::sqrtm-dense::sqrtm[op=sqrtm,operand=dense,n=1000,impl=scipy]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "sqrtm,dense,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5717449050000596,
+    "max": 0.5805083260001993,
+    "mean": 0.5756392626667548,
+    "stddev": 0.00446227803470574,
+    "rounds": 3,
+    "median": 0.5746645570000055,
+    "iqr": 0.0043817105000698575,
+    "q1": 0.5732047310000326,
+    "q3": 0.5775864415001024,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.5717449050000596,
+    "hd15iqr": 0.5805083260001993,
+    "ops": 1.7371990843142213,
+    "total": 1.7269177880002644,
+    "iterations": 1,
+    "data": [
+     0.5805083260001993,
+     0.5717449050000596,
+     0.5746645570000055
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-symmetric",
+   "name": "sqrtm[op=sqrtm,operand=symmetric,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::sqrtm-symmetric::sqrtm[op=sqrtm,operand=symmetric,n=1000,impl=pycauset]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "sqrtm,symmetric,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07385755300015262,
+    "max": 0.07826324300003762,
+    "mean": 0.07636561066677434,
+    "stddev": 0.0022653896815947603,
+    "rounds": 3,
+    "median": 0.07697603600013281,
+    "iqr": 0.0022028449999424993,
+    "q1": 0.07541679450014271,
+    "q3": 0.07761963950008521,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.07385755300015262,
+    "hd15iqr": 0.07826324300003762,
+    "ops": 13.094899540102633,
+    "total": 0.22909683200032305,
+    "iterations": 1,
+    "data": [
+     0.07826324300003762,
+     0.07697603600013281,
+     0.07385755300015262
+    ]
+   }
+  },
+  {
+   "group": "sqrtm-symmetric",
+   "name": "sqrtm[op=sqrtm,operand=symmetric,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::sqrtm-symmetric::sqrtm[op=sqrtm,operand=symmetric,n=1000,impl=scipy]",
+   "params": {
+    "op": "sqrtm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "sqrtm,symmetric,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4483814790000906,
+    "max": 0.4550601180001195,
+    "mean": 0.4515289333333688,
+    "stddev": 0.0033558145732141935,
+    "rounds": 3,
+    "median": 0.45114520299989636,
+    "iqr": 0.003339319500014426,
+    "q1": 0.4497633409999935,
+    "q3": 0.4531026605000079,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.4483814790000906,
+    "hd15iqr": 0.4550601180001195,
+    "ops": 2.21469750037411,
+    "total": 1.3545868000001065,
+    "iterations": 1,
+    "data": [
+     0.4483814790000906,
+     0.4550601180001195,
+     0.45114520299989636
+    ]
+   }
+  },
+  {
+   "group": "logm-dense",
+   "name": "logm[op=logm,operand=dense,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::logm-dense::logm[op=logm,operand=dense,n=1000,impl=pycauset]",
+   "params": {
+    "op": "logm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "logm,dense,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1065645419998873,
+    "max": 1.2385660049999387,
+    "mean": 1.155743424666601,
+    "stddev": 0.07214582699679092,
+    "rounds": 3,
+    "median": 1.122099726999977,
+    "iqr": 0.06600073150002572,
+    "q1": 1.1143321344999322,
+    "q3": 1.180332865999958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.1065645419998873,
+    "hd15iqr": 1.2385660049999387,
+    "ops": 0.8652439448560753,
+    "total": 3.467230273999803,
+    "iterations": 1,
+    "data": [
+     1.1065645419998873,
+     1.122099726999977,
+     1.2385660049999387
+    ]
+   }
+  },
+  {
+   "group": "logm-dense",
+   "name": "logm[op=logm,operand=dense,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::logm-dense::logm[op=logm,operand=dense,n=1000,impl=scipy]",
+   "params": {
+    "op": "logm",
+    "operand": "dense",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "logm,dense,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.3641320870001437,
+    "max": 1.4115877920000912,
+    "mean": 1.3909295200000997,
+    "stddev": 0.02431620771415902,
+    "rounds": 3,
+    "median": 1.3970686810000643,
+    "iqr": 0.02372785249997378,
+    "q1": 1.380600384000104,
+    "q3": 1.4043282365000778,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.3641320870001437,
+    "hd15iqr": 1.4115877920000912,
+    "ops": 0.7189436888217947,
+    "total": 4.172788560000299,
+    "iterations": 1,
+    "data": [
+     1.4115877920000912,
+     1.3970686810000643,
+     1.3641320870001437
+    ]
+   }
+  },
+  {
+   "group": "logm-symmetric",
+   "name": "logm[op=logm,operand=symmetric,n=1000,impl=pycauset]",
+   "fullname": "matrix_functions::logm-symmetric::logm[op=logm,operand=symmetric,n=1000,impl=pycauset]",
+   "params": {
+    "op": "logm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "pycauset"
+   },
+   "param": "logm,symmetric,1000,pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.07810247099996559,
+    "max": 0.08226864700009173,
+    "mean": 0.08011244366669719,
+    "stddev": 0.0020869339165175502,
+    "rounds": 3,
+    "median": 0.07996621300003426,
+    "iqr": 0.0020830880000630714,
+    "q1": 0.07903434199999992,
+    "q3": 0.081117430000063,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.07810247099996559,
+    "hd15iqr": 0.08226864700009173,
+    "ops": 12.482455336906678,
+    "total": 0.24033733100009158,
+    "iterations": 1,
+    "data": [
+     0.08226864700009173,
+     0.07996621300003426,
+     0.07810247099996559
+    ]
+   }
+  },
+  {
+   "group": "logm-symmetric",
+   "name": "logm[op=logm,operand=symmetric,n=1000,impl=scipy]",
+   "fullname": "matrix_functions::logm-symmetric::logm[op=logm,operand=symmetric,n=1000,impl=scipy]",
+   "params": {
+    "op": "logm",
+    "operand": "symmetric",
+    "n": 1000,
+    "impl": "scipy"
+   },
+   "param": "logm,symmetric,1000,scipy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.752730190000193,
+    "max": 0.7720773429998644,
+    "mean": 0.7600586956666575,
+    "stddev": 0.010491718350144476,
+    "rounds": 3,
+    "median": 0.7553685539999151,
+    "iqr": 0.00967357649983569,
+    "q1": 0.7540493720000541,
+    "q3": 0.7637229484998898,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.752730190000193,
+    "hd15iqr": 0.7720773429998644,
+    "ops": 1.3156878616103285,
+    "total": 2.2801760869999725,
+    "iterations": 1,
+    "data": [
+     0.752730190000193,
+     0.7553685539999151,
+     0.7720773429998644
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-18T14:44:37.021462+00:00",
+ "version": "5.1.0",
+ "suite": "matrix_functions",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "repeat": 3,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 19.491
+}

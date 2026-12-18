@@ -131,6 +131,11 @@ void cpu::require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs
         case LapackWork::Eig: copies = 2.2; break;
         case LapackWork::Qr: case LapackWork::Lu: copies = 2.0; break;
         case LapackWork::Svd: copies = 4.0; break;
+        // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
+        // input, Z, their complex forms, the product's scratch and the result, in complex (a
+        // real operand's Schur form is taken in complex: twice its width).
+        case LapackWork::Expm: copies = 9.0; break;
+        case LapackWork::Sqrtm: case LapackWork::Logm: copies = is_complex_dtype(dt) ? 6.0 : 12.0; break;
         default: break;
     }
     double bytes = copies * mn;
@@ -142,7 +147,7 @@ void cpu::require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs
         throw std::logic_error("require_lapack_ram: not a LAPACK dtype");
     bytes *= width;
     static constexpr const char* kName[] = {"det", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
-                                            "svdvals", "svd", "solve", "lstsq"};
+                                            "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
     const char* op = kName[static_cast<int>(w)];

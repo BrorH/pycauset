@@ -303,6 +303,89 @@ def _svals(x):
     return np.linalg.svd(np.asarray(x, dtype=np.complex128), compute_uv=False)
 
 
+# --------------------------------------------------------------------------- matrix functions
+# References for pc.expm / sqrtm / logm: scipy.linalg where it is installed, else NumPy: expm by
+# a Taylor series with scaling and squaring, sqrtm / logm by eigendecomposition (the atlas's
+# operands are well conditioned; an eigenvalue within rounding of the real axis is put on it, so
+# the principal branch is the one PyCauset's real-axis rule takes).
+try:
+    import scipy.linalg as _scipy_linalg
+except ImportError:  # pragma: no cover (the CI image has no SciPy)
+    _scipy_linalg = None
+
+
+def _expm_ref(a):
+    if _scipy_linalg is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return _scipy_linalg.expm(a)
+    a = np.asarray(a)
+    norm = np.abs(a).sum(axis=0).max() if a.size else 0.0
+    s = max(0, int(np.ceil(np.log2(norm))) + 1) if norm > 0 else 0
+    x = a / 2.0**s
+    out, term = np.eye(a.shape[0], dtype=x.dtype), np.eye(a.shape[0], dtype=x.dtype)
+    for k in range(1, 30):
+        term = term @ x / k
+        out = out + term
+    for _ in range(s):
+        out = out @ out
+    return out
+
+
+def _triangular_sqrt(t):
+    """The principal square root of an upper triangle (Bjorck-Hammarling's recurrence)."""
+    n = t.shape[0]
+    u = np.zeros_like(t, dtype=np.complex128)
+    for j in range(n):
+        u[j, j] = np.sqrt(complex(t[j, j]))
+        for i in range(j - 1, -1, -1):
+            u[i, j] = (t[i, j] - u[i, i + 1:j] @ u[i + 1:j, j]) / (u[i, i] + u[j, j])
+    return u
+
+
+def _triangular_log(t):
+    """The principal logarithm of an upper triangle: square roots until it is near I, then the
+    series of log(I + X), times 2^k."""
+    x, k = t.astype(np.complex128), 0
+    while np.abs(x - np.eye(len(x))).sum(axis=0).max() > 0.2 and k < 60:
+        x, k = _triangular_sqrt(x), k + 1
+    x = x - np.eye(len(x))
+    out, power = np.zeros_like(x), np.eye(len(x), dtype=x.dtype)
+    for j in range(1, 80):
+        power = power @ x
+        out = out + (-1) ** (j + 1) * power / j
+    return out * 2.0**k
+
+
+def _spectral_ref(a, f, name):
+    if _scipy_linalg is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return getattr(_scipy_linalg, name)(a)
+    a = np.asarray(a)
+    tri = _triangular_sqrt if name == "sqrtm" else _triangular_log
+    if np.array_equal(a, np.triu(a)):
+        r = tri(a)
+    elif np.array_equal(a, np.tril(a)):
+        r = tri(a.T).T
+    else:
+        w, v = np.linalg.eig(a)
+        w = np.where(np.abs(w.imag) <= 1e-9 * np.maximum(np.abs(w), 1e-300), w.real + 0j, w)
+        r = v @ np.diag(f(w.astype(np.complex128))) @ np.linalg.inv(v)
+    w = np.linalg.eigvals(a)
+    if not np.iscomplexobj(a) and not ((np.abs(w.imag) <= 1e-9 * np.abs(w)) & (w.real < 0)).any():
+        r = r.real
+    return r
+
+
+def _sqrtm_ref(a):
+    return _spectral_ref(a, np.sqrt, "sqrtm")
+
+
+def _logm_ref(a):
+    return _spectral_ref(np.asarray(a).astype(np.complex128 if np.iscomplexobj(a) else np.float64), np.log, "logm")
+
+
 # --------------------------------------------------------------------------- casts
 #
 # `astype` is one operation per target dtype (astype_<target>), so every source dtype x target
@@ -966,6 +1049,10 @@ OPS: list[Op] = [
         compare="cholesky",
     ),
     Op("pinv", "linalg", lambda x, y: pc.pinv(x), lambda a, b: np.linalg.pinv(a), linalg=True, o_n2=False),
+    # matrix functions (math/MatrixFunctions.cpp)
+    Op("expm", "linalg", lambda x, y: pc.expm(x), lambda a, b: _expm_ref(a), linalg=True, o_n2=False),
+    Op("sqrtm", "linalg", lambda x, y: pc.sqrtm(x), lambda a, b: _sqrtm_ref(a), linalg=True, o_n2=False),
+    Op("logm", "linalg", lambda x, y: pc.logm(x), lambda a, b: _logm_ref(a), linalg=True, o_n2=False),
     Op(
         "matrix_power",
         "linalg",
@@ -1461,6 +1548,12 @@ def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(structure, dtype):
         return False  # defined for Hermitian input only (NumPy reads one triangle and trusts it)
     if op.name == "cholesky" and view == "lazy_sum" and dtype == "bool":
+        return False
+    if op.name in ("sqrtm", "logm") and structure in ("strict_triangular", "causal"):
+        return False  # nilpotent: no square root, no logarithm (logm raises, sqrtm warns: inf / nan)
+    if op.name in ("sqrtm", "logm") and view == "conj_cscale" and structure in ("antisymmetric", "skew_hermitian"):
+        # 2j * conj(A) is Hermitian with negative eigenvalues, on the branch cut: a dense Schur
+        # form gives them imaginary parts of either sign at rounding level (SciPy alike)
         return False
     return True
 
