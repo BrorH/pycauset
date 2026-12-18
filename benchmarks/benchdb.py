@@ -287,6 +287,40 @@ def write(doc: dict, db: Path | str = DB) -> Path:
     return path
 
 
+# --- checking (tools/check_pr_rules.py) ------------------------------------------------------
+
+RUN_NAME = re.compile(r"^\d{8}T\d{6}Z_([0-9a-f]{8}|unversio)(-dirty)?_[a-z0-9_]+\.json(\.gz)?$")
+
+
+def validate(path: Path) -> list[str]:
+    """What is wrong with a run file (nothing: an empty list)."""
+    path = Path(path)
+    if not RUN_NAME.match(path.name):
+        return [f"{path}: name is not <UTC time>_<commit>[-dirty]_<suite>.json"]
+    try:
+        d = load(path)
+    except (OSError, ValueError) as e:
+        return [f"{path}: unreadable ({e})"]
+    bad = [f"{path}: no `{k}`" for k in ("machine_info", "commit_info", "datetime", "version", "suite",
+                                          "profile", "benchmarks") if k not in d]
+    if bad:
+        return bad
+    if not d["benchmarks"]:
+        bad.append(f"{path}: no benchmarks")
+    if not d["commit_info"].get("id"):
+        bad.append(f"{path}: no commit id")
+    if path.parent.name != machine_id(d["machine_info"]):
+        bad.append(f"{path}: in {path.parent.name}/, its machine is {machine_id(d['machine_info'])}")
+    if not path.name.endswith(f"_{d['suite']}.json" + (".gz" if path.suffix == ".gz" else "")):
+        bad.append(f"{path}: name does not end with its suite, {d['suite']}")
+    for b in d["benchmarks"]:
+        if not {"name", "fullname", "stats", "extra_info"} <= b.keys() or "min" not in b["stats"] \
+                or "unit" not in b["extra_info"]:
+            bad.append(f"{path}: benchmark {b.get('fullname', '?')} lacks name / stats.min / extra_info.unit")
+            break
+    return bad
+
+
 # --- reading -----------------------------------------------------------------------------
 
 def runs(db: Path | str = DB) -> list[Path]:

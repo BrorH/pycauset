@@ -16,8 +16,8 @@ environment variables that change the engine), `software` (Python, NumPy, SciPy,
 its BLAS), the script (`suite`) and its arguments. The machine is named by its hardware and OS
 (`Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c`), never by host name.
 
-- **Recording is the default.** `parity.py`, `causal.py`, `bit_products.py`, `out_of_core.py`,
-  `python -m tests.atlas.timing` and `tools/speed_gate.py` each save their run when they
+- **Recording is the default.** Every script in `benchmarks/`, `python -m tests.atlas.timing`
+  and `tools/speed_gate.py` save their run when they
   finish; `--no-record` skips it, `--db DIR` (or `PYCAUSET_BENCH_DB`) puts it elsewhere,
   `--profile NAME` (or `PYCAUSET_BENCH_PROFILE`) names the conditions. Commit the files with the
   work they measure. A new script records through `benchmarks/benchdb.py` (`Run.time` /
@@ -29,6 +29,18 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 - **Reading it:** `python benchmarks/benchdb.py list | show RUN | compare OLD NEW | history NAME`
   (RUN: a file, or a unique part of its name such as a commit). Compare runs of one machine and
   profile; `extra_info.unit` says what a number is (`s`, `instructions`, `ratio`).
+- **What is kept, and the rule.** Every run of a benchmark script is kept, including the quick
+  and the exploratory ones: a script run is deliberate, seconds to minutes long, and a few kilobytes
+  once git compresses it, and the runs nobody thought mattered are the history a later regression
+  is traced through. Commit the runs with the PR they measure (a run made on uncommitted work is
+  named `-dirty` and is kept too). `--no-record` is for a run whose numbers are quoted nowhere
+  (a smoke test of a script); a number in this page, in TIMING*.md, in a PR description or a
+  handoff comes from a committed run. Test-suite runs (pytest, ctest) are not benchmarks: their
+  timings are not kept, and CI's per-PR `parity.py` on shared runners is report-only
+  (`--no-record`; the batch benchmark records). `tools/check_pr_rules.py` (every PR) enforces
+  what a diff can show: the database is append-only, every added run is valid, a PR that changes
+  the numbers of this page or TIMING*.md adds runs (label `no-benchmark-run` for a wording
+  change), and every benchmark script records through `benchdb.py`.
 - **Backfilled runs** (made before the database, reconstructed on 2026-12-18) carry a `backfill`
   field naming their source: the six speed-gate counts that were still kept as CI artifacts
   (2026-12-16 to 12-18), the Windows atlas timing of 2026-12-08 (14,356 cells), and the tables

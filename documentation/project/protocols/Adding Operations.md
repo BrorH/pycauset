@@ -171,7 +171,7 @@ a flag.
 | Gate | Command | Requirement |
 |---|---|---|
 | Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `documentation/dev/atlas/atlas.json.gz` |
-| Speed | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list |
+| Speed | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
 | Suites | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
 | Dispatch | `python tools/check_dispatch.py` (CI) | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family |
 | Regressions | `tests/engine/test_regress_<subject>.py` | a test per bug fixed |

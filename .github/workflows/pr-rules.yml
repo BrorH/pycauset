@@ -4,7 +4,8 @@ name: PR rules
 # switch, class question (dynamic_cast, cls::as) or type branch outside the shared operator layer (tools/check_dispatch.py;
 # the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), and no
 # net-positive engine delta in a migration PR without the `net-positive-ok` label
-# (tools/check_pr_rules.py). It diagnoses and alerts, never fixes: a failure fails this check and
+# (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
+# BENCHMARKS.md, "The database"). It diagnoses and alerts, never fixes: a failure fails this check and
 # opens (or comments on) an issue labelled `rule-violation` that names the PR.
 
 on:
