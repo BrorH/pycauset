@@ -17,7 +17,7 @@ def test_iteration_is_numpys():
     rows = list(m)
     assert len(rows) == 2
     np.testing.assert_array_equal(np.asarray(rows[1]), [3.0, 4.0, 5.0])
-    c = pc.causet(5, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1).C
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=1).C
     np.testing.assert_array_equal(np.array([np.asarray(r) for r in c]), np.asarray(c))
 
 

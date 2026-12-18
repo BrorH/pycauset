@@ -30,7 +30,7 @@ def _same(a, b):
 
 
 def _causet(n=1200):
-    return pc.causet(n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=3)
+    return pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=3)
 
 
 @pytest.mark.parametrize("protocol", [4, 5])
