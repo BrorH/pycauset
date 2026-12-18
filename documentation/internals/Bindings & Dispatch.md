@@ -14,7 +14,7 @@ kernel) is [[internals/Compute Architecture]].
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, the memory pool and thresholds, `sum` and the extremes, casts, the promotion resolver, the lazy switch, the `MemoryGovernor` class |
+| `bind_core.cpp` | threads, the memory pool and the memory budget, `sum` and the extremes, casts, the promotion resolver, the lazy switch, the `MemoryGovernor` class |
 | `bind_persistence.cpp` | save and load's helpers: the derived-value cache's export and import, storage versions, `_payload_checksum`, `_write_payload` |
 | `bind_diagnostics.cpp` | test and measurement switches: the RAM margin and memory pressure, write-behind, explicit reads, IO hints, kernel / IO / access traces |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant |

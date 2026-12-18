@@ -1,6 +1,6 @@
 """``pycauset.debug_mode``: when True, one line to stderr per matmul, inverse, solve, save and
 load (the operands: class, shape, dtype, RAM or file; and the wall-clock time), and per change
-of the memory threshold or backing directory (debug_mode.md). Every line is prefixed with
+of the memory limit or backing directory (debug_mode.md). Every line is prefixed with
 ``[pycauset]``. The flag is the package attribute, read at each call."""
 from __future__ import annotations
 

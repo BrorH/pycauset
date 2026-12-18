@@ -128,9 +128,9 @@ def test_band_by_band():
 
 
 def test_file_backed_results():
-    threshold = pc.get_memory_threshold()
+    threshold = pc._native._set_thread_placement(-1)
     try:
-        pc.set_memory_threshold(1024)
+        pc._native._set_thread_placement(1024)
         live = set(pc._native._live_temp_files())
         C = pc.spacetime.MinkowskiDiamond(2).sprinkle(400, seed=5).C
         rows, cols = pc.nonzero(C)
@@ -142,7 +142,7 @@ def test_file_backed_results():
         np.testing.assert_array_equal(to_np(cols), np.nonzero(c)[1])
         np.testing.assert_array_equal(to_np(aw), np.argwhere(c))
     finally:
-        pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+        pc._native._set_thread_placement(threshold)
 
 
 def test_count_matches_sum():

@@ -5,7 +5,7 @@ or claims the working memory it will allocate (`budget::Claim`), so no kernel ta
 of the free memory and every claim is seen by the others.
 
 Counted: calls of the governor's figures (`get_available_system_ram`, `get_total_system_ram`,
-`get_safety_margin`, `can_fit_in_ram`, `read_pressure`) in src/, include/ and python/pycauset
+`get_safety_margin`, `read_pressure`) in src/, include/ and python/pycauset
 (`MemoryGovernor.instance()` from Python), outside core/ and the bindings that expose the governor
 for diagnostics. There is no baseline: the count is 0."""
 
@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("src", "include", "python/pycauset")
 FIGURES = re.compile(
-    r"\b(get_available_system_ram|get_total_system_ram|get_safety_margin|can_fit_in_ram|read_pressure)\s*\(|"
+    r"\b(get_available_system_ram|get_total_system_ram|get_safety_margin|read_pressure)\s*\(|"
     r"\bMemoryGovernor\.instance\s*\("
 )
 ALLOWED_DIRS = ("src/core/", "include/pycauset/core/")

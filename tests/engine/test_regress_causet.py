@@ -855,15 +855,14 @@ def test_pc_plot_draws_a_set_without_coordinates_in_layers():
 def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     """eigh(iD, k): real values, complex unit eigenvectors, the same values as eigvalsh(iD, k), the
     causal matrix in a file (it is read through products only)."""
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1 << 16)
+    previous = pc._native._set_thread_placement(1 << 16)
     try:
         c = _d2.sprinkle(2000, seed=5)
         assert c.C.is_file_backed() if hasattr(c.C, "is_file_backed") else True
         iD = pc.pauli_jordan(c)
         w, V = pc.eigh(iD, k=8)
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
     A = np.asarray(iD)
     assert w.dtype == "float64" and V.dtype == "complex_float64"
     # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)

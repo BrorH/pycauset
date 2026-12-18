@@ -101,13 +101,12 @@ def test_random_compositions_match_numpy(seed):
 
 
 def test_random_compositions_match_numpy_file_backed():
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(64)  # every 5 x 5 result in a file (force_disk's 1 KiB is above them)
+    previous = pc._native._set_thread_placement(64)  # every 5 x 5 result in a file (force_disk's 1 KiB is above them)
     try:
         assert pc.matrix(np.ones((5, 5))).backing_file != ":memory:"
         bad = _sweep(17, 600)
     finally:
-        pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
+        pc._native._set_thread_placement(previous)
     assert not bad, bad[:10]
 
 
@@ -287,9 +286,9 @@ def test_vector_compositions_match_numpy(seed, threshold):
     """Values, dtypes and reductions of random vector expressions against NumPy, including
     infinities and nans from division by zero (found: the norm of a complex vector with an
     infinite element was nan; complex views multiplied infinities as std::complex does)."""
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     if threshold is not None:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)
     rng = random.Random(seed)
     bad = []
     try:
@@ -333,7 +332,7 @@ def test_vector_compositions_match_numpy(seed, threshold):
                         equal_nan=True):
                     bad.append((rname, name))
     finally:
-        pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
+        pc._native._set_thread_placement(previous)
     assert not bad, bad[:10]
 
 

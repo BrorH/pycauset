@@ -182,7 +182,7 @@ void MemoryGovernor::refresh_system_stats() const {
 #else
     // Linux: sysinfo().freeram reports MemFree, which excludes reclaimable page
     // cache and reads artificially low right after a build (most RAM sits in
-    // cache), causing can_fit_in_ram() to wrongly route small and
+    // cache), causing the budget's placement to wrongly route small and
     // bit-matrix operations to disk/streaming. Use MemAvailable from
     // /proc/meminfo (the kernel's "memory available without swapping" estimate)
     // instead. Fall back to sysinfo() if /proc/meminfo is unavailable.
@@ -391,24 +391,6 @@ uint64_t MemoryGovernor::get_safety_margin() const {
 
 void MemoryGovernor::set_safety_margin(uint64_t bytes) {
     safety_margin_ = bytes;
-}
-
-bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
-    refresh_system_stats();
-    const uint64_t available = cached_available_ram_;
-    // The reserve and the working memory running calls have claimed (MemoryBudget.hpp).
-    const uint64_t margin = safety_margin_ + budget::claimed();
-    // The OS's pressure (MEMORY_SAFETY.md 3.6): while memory is getting short a new object needs
-    // twice the margin above it; while it is short only objects up to 64 MB go to RAM (a file's
-    // pages are the OS's to reclaim, private memory is not). A reading at most 50 ms old.
-    switch (read_pressure().level) {
-        case MemoryPressure::high:
-            return size_bytes <= (uint64_t{64} << 20) && available > size_bytes + margin;
-        case MemoryPressure::rising:
-            return available > size_bytes + 2 * margin;
-        default:
-            return available > size_bytes + margin;
-    }
 }
 
 } // namespace core

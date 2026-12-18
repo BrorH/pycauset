@@ -1,5 +1,5 @@
 // Bindings of the engine's settings and small helpers: threads, the buffer pool, memory
-// thresholds, sums and extremes, casts, the promotion resolver, lazy results, the memory governor.
+// budget, sums and extremes, casts, the promotion resolver, lazy results, the memory governor.
 #include "pycauset/compute/cpu/Blas.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -89,9 +89,10 @@ void bind_core(py::module_& m) {
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
     });
-    m.def("set_memory_threshold", &pycauset::set_memory_threshold, py::arg("bytes"));
-    m.def("get_memory_threshold", &pycauset::get_memory_threshold);
-    m.def("_set_thread_memory_threshold", &pycauset::set_thread_memory_threshold, py::arg("bytes"));
+    m.def("_set_memory_limit", &pycauset::core::budget::set_limit, py::arg("bytes"));
+    m.def("_memory_limit", &pycauset::core::budget::limit);
+    // The calling thread's placement request: files above `bytes` (0: every object; -1: none).
+    m.def("_set_thread_placement", &pycauset::core::budget::set_thread_request, py::arg("bytes"));
 
     // Storage root for auto-created backing files (.pycauset-tmp). Public API lives in Python:
     // pycauset.set_backing_dir(...)

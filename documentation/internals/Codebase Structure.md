@@ -51,7 +51,7 @@ Where things live and how a call flows through them.
    and 4 then run at the first read of its elements, or never, when the reader works from
    the operands ([[internals/Architecture]], "Evaluation").
 3. Otherwise it normalises views (they are read in place, not copied) and allocates the
-   result through `ObjectFactory` (RAM or file-backed by the memory threshold).
+   result through `ObjectFactory` (RAM or file-backed, as the memory budget decides).
 4. It calls the kernel (`pycauset::cpu`, src/compute/cpu), which runs on the operands'
    storage (RAM or mapped file).
 5. The result returns as the Python object of its structure class.

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
 using namespace pycauset::core;
@@ -21,16 +22,28 @@ TEST_F(MemoryGovernorTest, SystemStats) {
     EXPECT_LE(avail, total);
 }
 
-TEST_F(MemoryGovernorTest, CanFitInRam) {
-    MemoryGovernor& gov = MemoryGovernor::instance();
-    
-    // Request a small amount, should succeed
-    EXPECT_TRUE(gov.can_fit_in_ram(1024));
+TEST_F(MemoryGovernorTest, PlaceInRam) {
+    namespace b = pycauset::core::budget;
+    EXPECT_TRUE(b::place_in_ram(1024));
+    // An impossible amount (total RAM + 1 TB) goes to a file.
+    const uint64_t impossible = MemoryGovernor::instance().get_total_system_ram() + (uint64_t{1} << 40);
+    EXPECT_FALSE(b::place_in_ram(impossible));
+    // The thread's request: files above it, small objects included; -1 lifts it.
+    const int64_t before = b::set_thread_request(0);
+    EXPECT_FALSE(b::place_in_ram(1024));
+    b::set_thread_request(4096);
+    EXPECT_TRUE(b::place_in_ram(1024));
+    EXPECT_EQ(b::set_thread_request(before), 4096);
+}
 
-    // Request an impossible amount (Total RAM + 1TB), should fail
-    // Note: This assumes the system doesn't have exabytes of RAM
-    uint64_t impossible = gov.get_total_system_ram() + 1024ULL * 1024 * 1024 * 1024; 
-    EXPECT_FALSE(gov.can_fit_in_ram(impossible));
+TEST_F(MemoryGovernorTest, TheLimitCapsTheRoom) {
+    namespace b = pycauset::core::budget;
+    const uint64_t before = b::limit();
+    b::set_limit(1);  // below what the process already holds: no room
+    EXPECT_LE(b::room(), 1u);  // (1 where the OS gives no private figure)
+    EXPECT_FALSE(b::place_in_ram(uint64_t{2} << 20));
+    EXPECT_TRUE(b::place_in_ram(1024));  // below 1 MiB: RAM whatever the room
+    b::set_limit(before);
 }
 
 #ifdef __linux__
@@ -131,7 +144,6 @@ TEST(MemoryPressure, PsiTotalsParsed) {
 // The memory budget (core/MemoryBudget.hpp): a claim is counted while it lives, a claim above
 // the room refuses before anything is allocated, and placement sees the claims.
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
 
 TEST(MemoryBudget, ClaimsAreCountedWhileTheyLive) {
     namespace b = pycauset::core::budget;
@@ -155,11 +167,10 @@ TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
 
 TEST(MemoryBudget, PlacementSeesTheClaims) {
     namespace b = pycauset::core::budget;
-    auto& gov = MemoryGovernor::instance();
     const uint64_t room = b::room();
     if (room < (uint64_t{64} << 20)) GTEST_SKIP() << "too little free memory";
     const uint64_t probe = room / 4;
-    ASSERT_TRUE(gov.can_fit_in_ram(probe));
+    ASSERT_TRUE(b::place_in_ram(probe));
     const b::Claim c(room - probe / 2, room - probe / 2, "test");  // leaves less than probe
-    EXPECT_FALSE(gov.can_fit_in_ram(probe));
+    EXPECT_FALSE(b::place_in_ram(probe));
 }

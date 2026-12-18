@@ -104,8 +104,7 @@ def test_scalar_conversions_of_one_element():
 
 
 def test_reshape_file_backed():
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(1024)
+    threshold = pc._native._set_thread_placement(1024)
     try:
         A = pc.asarray(np.arange(4096.0).reshape(64, 64))
         r = A.reshape(32, 128)
@@ -115,7 +114,7 @@ def test_reshape_file_backed():
         np.testing.assert_array_equal(_np(v), np.arange(4096.0))
         np.testing.assert_array_equal(_np(pc.triu(A, 3)), np.triu(np.arange(4096.0).reshape(64, 64), 3))
     finally:
-        pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+        pc._native._set_thread_placement(threshold)
 
 
 # ---------------------------------------------------------------- triangles, eye, full

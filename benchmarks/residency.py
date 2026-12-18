@@ -1,7 +1,7 @@
 """Residency: what PyCauset's choice of RAM or file costs (the memory audit, 2026-12-18).
 
     python benchmarks/residency.py                       # every case but matmul_ooc
-    python benchmarks/residency.py --cases threshold lazy
+    python benchmarks/residency.py --cases placement lazy
     python benchmarks/residency.py --cases matmul_ooc    # A @ B past a 3 GB limit (minutes)
 
 Each measurement runs in a fresh process (optionally inside a memory cgroup of its own, as
@@ -12,10 +12,11 @@ the disk), the device's own sectors written and read during the call (machine-wi
 temporary files alive at the peak and the write-behind's passes. Linux only.
 
 Cases (documentation/dev/design/RESIDENCY_AUDIT.md; bug catalog entries 520-527):
-- `threshold`: element-wise results of 1.1 GB (n = 12,000 float64) with the memory free, at the
-  default 1 GiB threshold (a file) and with the threshold above them (RAM);
-- `writebehind`: `A @ B` at n = 16,000 (three 1.95 GB matrices) inside a 12 GB limit: files with
-  the write-behind on, files with it off, RAM;
+- `placement`: element-wise results of 1.1 GB (n = 12,000 float64) with the memory free, sent to
+  files by a placement request (files above 1 MiB; until memory plan step 2 the default 1 GiB
+  threshold did this) and placed by the memory budget (RAM, the default);
+- `writebehind`: `A @ B` at n = 16,000 (three 1.95 GB matrices) inside a 12 GB limit: files (by
+  request) with the write-behind on, files with it off, RAM (the budget's choice);
 - `matmul_ooc`: the same product inside a 3 GB limit;
 - `causal_axis`: row sums of a sprinkled 2D set (n = 150,000) by `sum(axis=1)` and by `C @ ones`;
 - `lazy`: lazy results consumed whole at n = 8,000 (`(A+B) @ v`, `sum(A*B)`, `trace(A@B)`,
@@ -30,8 +31,8 @@ read bytes over 1.95 GB are the passes):
   reductions of a sprinkled causal set (n = 150,000);
 - `chain`: lazy chains at n = 8,000 in RAM (`(A@B)@v`, `A@B@A@v`, `matrix_power(A, 3)@v`,
   `eigvals_arnoldi(2*(A+B), 4)`);
-- `linalg`: `solve`, `det`, `slogdet`, `lu`, `qr` at n = 12,000 (1.15 GB: a file at the
-  threshold, RAM above it), and `eigvalsh(S, k=4)` of a file-backed symmetric n = 16,000
+- `linalg`: `solve`, `det`, `slogdet`, `lu`, `qr` at n = 12,000 (1.15 GB: files by request, and
+  the budget's choice), and `eigvalsh(S, k=4)` of a file-backed symmetric n = 16,000
   (1.02 GB packed; also in 512 MB);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
   `load_npz`, `pickle`.
@@ -170,33 +171,33 @@ def make_npy(path: Path, n: int, seed: int) -> None:
 
 
 def cases(work: Path) -> dict:
-    big = 64 * GiB
+    files = "pc._native._set_thread_placement(1 << 20)\n"  # a placement request: files above 1 MiB
     m12 = "N = 12000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
     m8 = ("N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
           "v = pc.vector(rng.random(N))\n")
     ab16 = "A = pc.load_npy('a16k.npy'); B = pc.load_npy('b16k.npy'); A[0, 0]; B[0, 0]\n"
     out = {}
     th = {}
-    for where, pre in (("file", ""), ("ram", f"pc.set_memory_threshold({big})\n")):
+    for where, pre in (("file", files), ("ram", "")):
         th[f"from_numpy[{where}]"] = (pre + "N = 12000\na = rng.random((N, N))\n", "A = pc.matrix(a)", None)
         th[f"add[{where}]"] = (pre + m12, "C = A + B", None)
         th[f"multiply[{where}]"] = (pre + m12, "C = A * B", None)
         th[f"copy[{where}]"] = (pre + m12, "C = A.copy()", None)
         th[f"transpose_copy[{where}]"] = (pre + m12, "C = A.T.copy()", None)
         th[f"inv[{where}]"] = (pre + m12, "C = pc.inv(A)", None)
-    out["threshold"] = (th, 3)
+    out["placement"] = (th, 3)
     out["writebehind"] = ({
-        "matmul[file]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[file,write_behind_off]": (ab16 + "pc._native._set_io_hints(False, True, True)\n",
+        "matmul[file]": (files + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[file,write_behind_off]": (files + ab16 + "pc._native._set_io_hints(False, True, True)\n",
                                           "C = A @ B; C[0, 0]", 12 * GiB),
-        "matmul[ram]": (f"pc.set_memory_threshold({big})\n" + ab16, "C = A @ B; C[0, 0]", 12 * GiB),
+        "matmul[ram]": (ab16, "C = A @ B; C[0, 0]", 12 * GiB),
     }, 1)
-    out["matmul_ooc"] = ({"matmul[file,3GB]": (ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
+    out["matmul_ooc"] = ({"matmul[file,3GB]": (files + ab16, "C = A @ B; C[0, 0]", 3 * GiB)}, 1)
     sprinkle = ("N = 150000\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
                 "ones = pc.vector(np.ones(N))\n")
     out["causal_axis"] = ({
-        "sum_axis1[file]": (sprinkle, "s = pc.sum(C, axis=1)", None),
-        "sum_axis1[ram]": (f"pc.set_memory_threshold({big})\n" + sprinkle, "s = pc.sum(C, axis=1)", None),
+        "sum_axis1[file]": (files + sprinkle, "s = pc.sum(C, axis=1)", None),
+        "sum_axis1[ram]": (sprinkle, "s = pc.sum(C, axis=1)", None),
         "C@ones": (sprinkle, "s = C @ ones", None),
     }, 1)
     out["lazy"] = ({
@@ -241,7 +242,7 @@ def cases(work: Path) -> dict:
     }, 1)
     lin = {}
     m12v = m12 + "b = pc.vector(rng.random(N))\n"
-    for where, pre in (("file", ""), ("ram", f"pc.set_memory_threshold({big})\n")):
+    for where, pre in (("file", files), ("ram", "")):
         lin[f"solve[{where}]"] = (pre + m12v, "x = pc.solve(A, b)", None)
         lin[f"det[{where}]"] = (pre + m12, "d = pc.det(A)", None)
         lin[f"slogdet[{where}]"] = (pre + m12, "d = pc.slogdet(A)", None)

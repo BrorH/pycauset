@@ -9,11 +9,12 @@ namespace pycauset {
 namespace core {
 
 /**
- * @brief The RAM budget and the memory pressure: whether a new object fits in RAM (available
- * RAM minus a safety margin) and how short of memory the machine is.
+ * @brief The machine's memory readings and the memory pressure: available RAM, the safety
+ * margin (the reserve) and how short of memory the machine is. The memory budget
+ * (MemoryBudget.hpp) turns them into the one figure placement and kernels ask.
  *
- * A new object is placed in RAM when it is under the memory threshold and fits, otherwise
- * in a memory-mapped file. Objects are never moved to disk later: kernels hold raw pointers
+ * A new object is placed in RAM while the budget has room for it, otherwise in a
+ * memory-mapped file. Objects are never moved to disk later: kernels hold raw pointers
  * into their operands' storage. No registry: the OS's available-RAM figure already
  * counts what PyCauset holds.
  */
@@ -65,13 +66,6 @@ public:
     // Delete copy/move
     MemoryGovernor(const MemoryGovernor&) = delete;
     MemoryGovernor& operator=(const MemoryGovernor&) = delete;
-
-    /**
-     * @brief Whether size_bytes fits in RAM: available RAM (from the OS, which already counts
-     * PyCauset's own allocations) minus the safety margin. Placement of a new object and the
-     * direct-path checks of kernels ask this; nothing is reserved and nothing is moved.
-     */
-    bool can_fit_in_ram(size_t size_bytes) const;
 
     // --- Statistics & Diagnostics ---
 

@@ -31,9 +31,9 @@ class _Explicit:
     relation count would not read the file again)."""
 
     def __enter__(self):
-        self.threshold = pc.get_memory_threshold()
+        self.threshold = pc._native._set_thread_placement(-1)
         self.explicit = native._explicit_reads()
-        pc.set_memory_threshold(0)
+        pc._native._set_thread_placement(0)
         native._set_explicit_reads(2, 0)
         native._set_io_hints(True, True, False)
         native._set_derived_cache(False)
@@ -42,7 +42,7 @@ class _Explicit:
     def __exit__(self, *exc):
         native._set_explicit_reads(*self.explicit)
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         native._set_derived_cache(True)  # (on by default; no getter)
         return False
 

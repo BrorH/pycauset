@@ -7,14 +7,14 @@ pycauset.debug_mode = True
 When `True`, PyCauset prints diagnostic lines to stderr, prefixed with
 `[pycauset]`: the functions `pycauset.matmul`, `inv`, `solve`, `save` and `load` with their
 operands (shape, dtype, RAM or file) and, on a second line, the wall time; and changes to the
-memory threshold, the buffer pool, the memory reserve and the backing directory. Operators (`A @ B`, `A + B`) write no line of that kind: they run natively with no Python
+memory limit, the buffer pool, the memory reserve and the backing directory. Operators (`A @ B`, `A + B`) write no line of that kind: they run natively with no Python
 layer in between. Off by default.
 
 The engine also reports its own decisions as it makes them, for every call, operators
 included: `kernel:` the routine a call chose (for example `cpu.solve.lu_trsm`, LU then
 triangular solves; a repeat of the same routine is not printed again), and `storage:` an object
-placed in a file in the backing directory instead of RAM, with the reason (over the memory
-threshold, or not fitting in the free RAM).
+placed in a file in the backing directory instead of RAM, with the reason (a placement request
+such as `storage="disk"`, or not fitting in the memory budget).
 
 For a record you can inspect from code, use [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]].
 

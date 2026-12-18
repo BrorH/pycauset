@@ -6,8 +6,9 @@ kernels run on it; the operating system pages data in and out.
 ## Placement
 
 Each object is placed once, when it is made ([[internals/Memory and Data|Memory and Data]]): in
-RAM when it is below the memory threshold and fits the free RAM (minus a safety margin; the
-container's or batch job's cgroup limit counts), otherwise in a memory-mapped temporary file.
+RAM when it fits the memory budget (the free RAM less the reserve and the working memory of
+running calls, within the memory limit if one is set; the container's or batch job's cgroup
+limit counts), otherwise in a memory-mapped temporary file.
 Nothing is moved later.
 
 ## Execution

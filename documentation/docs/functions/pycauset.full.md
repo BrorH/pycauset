@@ -17,7 +17,7 @@ NumPy's `full`: a new vector (`shape` an int) or dense matrix (`shape` a pair), 
 * **shape** (*int or tuple*): `n` for a vector, `(rows, cols)` for a matrix.
 * **fill_value** (*scalar*): The value (a Python or NumPy scalar).
 * **dtype** (*str, type or None*): The element type; by default NumPy's for the value (a Python int is int64, a float float64, a complex complex128, a bool bool).
-* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does not fit in free RAM.
+* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
 * **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
 
 ## Returns

@@ -25,13 +25,12 @@ class _NoRam:
     def __enter__(self):
         self.previous = native._get_ram_safety_margin()
         native._set_ram_safety_margin(1 << 62)
-        self.threshold = pc.get_memory_threshold()
-        pc.set_memory_threshold(0)
+        self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
         native._set_ram_safety_margin(self.previous)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         return False
 
 

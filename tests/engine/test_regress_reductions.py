@@ -48,19 +48,21 @@ def test_3_6_C6_integer_conj_sums_exactly():
 
 def test_3_8_C16_setters_validate_before_changing_anything():
     """Review 3.8 C-16: set_export_max_bytes(1.5) / ("10") changed the Python ceiling, then the
-    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0."""
+    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0 (now set_memory_limit)."""
     from pycauset._internal import export_guard
 
-    before_t, before_e = pc.get_memory_threshold(), export_guard.get_max_bytes()
+    before_t, before_e = pc.get_memory_limit(), export_guard.get_max_bytes()
     for bad, exc in ((1.5, TypeError), ("10", TypeError), (-5, ValueError), (2**70, ValueError)):
         with pytest.raises(exc):
             pc.set_export_max_bytes(bad)
         with pytest.raises(exc):
-            pc.set_memory_threshold(bad)
-    assert pc.get_memory_threshold() == before_t and export_guard.get_max_bytes() == before_e
-    pc.set_memory_threshold(np.int64(1 << 20))
-    assert pc.get_memory_threshold() == 1 << 20
-    pc.set_memory_threshold(before_t)
+            pc.set_memory_limit(bad)
+    with pytest.raises(ValueError):
+        pc.set_memory_limit(0)  # (None lifts the limit)
+    assert pc.get_memory_limit() == before_t and export_guard.get_max_bytes() == before_e
+    assert pc.set_memory_limit(np.int64(1 << 40)) == 1 << 40
+    assert pc.get_memory_limit() == 1 << 40
+    pc.set_memory_limit(before_t)
 
 
 @pytest.mark.parametrize("n", [5, 64, 130, 1100])

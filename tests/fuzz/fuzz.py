@@ -296,7 +296,7 @@ def _attempt(case: Case, op: A.Op, **relaxations) -> A.Cell:
     """The case through the atlas's oracle; each relaxation wraps the atlas function it is
     passed as (`_operand=`, `_close=`) for this attempt."""
     cell = case.cell()
-    threshold = pc.get_memory_threshold()
+    threshold = pc._native._set_thread_placement(-1)
     _DTYPE_SEEN[0] = ""
     originals = {name: getattr(A, name) for name in relaxations}
     for name, relax in relaxations.items():
@@ -304,14 +304,14 @@ def _attempt(case: Case, op: A.Op, **relaxations) -> A.Cell:
     with atlas_set_to(case), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         if case.storage == "file":
-            pc.set_memory_threshold(1024)
+            pc._native._set_thread_placement(1024)
         try:
             A._run_cell(cell, op, case.seed * 7919 + case.index, A.VIEWS[case.view][0])
         except Exception as e:  # noqa: BLE001 - an oracle bug: reported, never silent
             cell.outcome, cell.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
         finally:
             if case.storage == "file":
-                pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+                pc._native._set_thread_placement(threshold)
             for name, f in originals.items():
                 setattr(A, name, f)
     return cell

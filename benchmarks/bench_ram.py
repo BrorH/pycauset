@@ -4,7 +4,7 @@ Shows the key difference between NumPy and PyCauset on large matrices:
 
 - NumPy must hold the whole array in RAM, so the maximum square float64 matrix on a
   16 GB machine is about 45000 x 45000 (16.2 GB). Beyond that, NumPy raises MemoryError.
-- PyCauset memory-maps to disk beyond a RAM budget (`set_memory_threshold`): the matrix's pages
+- PyCauset memory-maps to disk beyond its memory budget (here capped by `set_memory_limit`): the matrix's pages
   are file pages, which the OS can drop and re-read, not anonymous memory. The demonstration
   measures both (RssAnon / RssFile); a "used memory" meter counts the file pages too, but they
   are reclaimable page cache.
@@ -66,8 +66,7 @@ def main() -> None:
     size_gb = n * n * 8 / 1024 ** 3
     budget_mb = 256  # only 256 MB of RAM allowed
 
-    orig = pc.get_memory_threshold()
-    pc.set_memory_threshold(budget_mb * 1024 * 1024)
+    pc.set_memory_limit(budget_mb * 1024 * 1024)
 
     print(f"Creating a {n} x {n} float64 matrix ({size_gb:.2f} GB) with a {budget_mb} MB RAM budget...")
     anon0, file0 = _rss_mb()
@@ -87,7 +86,7 @@ def main() -> None:
     print("  (the file pages are page cache of the backing file: the OS drops them under pressure")
     print("   and reads them back, so the matrix is not bounded by RAM; anonymous memory stays small)")
 
-    pc.set_memory_threshold(orig)
+    pc.set_memory_limit(None)
     p = {"n": n, "budget_mb": budget_mb}
     rec.add("anonymous memory added", anon1 - anon0, group="memory", params=p, unit="MiB")
     rec.add("file pages resident added", file1 - file0, group="memory", params=p, unit="MiB")

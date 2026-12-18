@@ -9,7 +9,7 @@
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/TempBudget.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 
@@ -872,7 +872,7 @@ void MemoryMapper::open_file(bool create_new) {
     // A new file is about to be written: pre-fault it, if it fits in RAM. A file larger than
     // RAM would be faulted in whole and push the operands out before the first tile is
     // computed.
-    if (create_new && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(map_size)) {
+    if (create_new && pycauset::core::budget::fits(map_size)) {
         map_flags |= MAP_POPULATE;
     }
 #endif

@@ -301,6 +301,14 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    environment variable, per-thread override and LongRun's hand-over are deleted, the block
    layer's `storage=` becomes a placement request. (520, 529's files, 530's first write while
    memory is free.)
+   *As built:* `budget::place_in_ram(bytes)` is the one placement rule (the thread's request,
+   then below 1 MiB always RAM, then the room with the pressure rules that were
+   `MemoryGovernor::can_fit_in_ram`, which is deleted; its two other callers, the pre-fault of a
+   new file, ask `budget::fits`). `budget::set_limit` is decision 1's cap (`pc.set_memory_limit`,
+   `PYCAUSET_MEMORY_LIMIT`): the room is also at most the limit less `process_private` less the
+   claims. The per-thread override became `budget::set_thread_request` (`storage="disk"`,
+   `max_in_ram_bytes`, and the tests' way to force files: `_native._set_thread_placement`),
+   still handed to LongRun's watched thread.
 3. **The plan at the entry.** `Cost` / `Route` / `plan()`; the shared entries (ZipEntry.hpp, the
    map and reduce entries, MatVec, the LAPACK entries) declare costs; TempBudget and
    `require_lapack_ram` are deleted into it; `plan` in the trace. (471 kept, 472, 485 kept.)

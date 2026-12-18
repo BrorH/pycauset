@@ -15,8 +15,8 @@ in one of two places:
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
   persisted `.pycauset` snapshot.
 
-Each object is placed once, at creation: in RAM when it is below the memory threshold and
-the `MemoryGovernor` has room, otherwise in a file (or when you ask, `storage="disk"`). It
+Each object is placed once, at creation: in RAM when it fits the memory budget, otherwise in
+a file (or when you ask, `storage="disk"` or `max_in_ram_bytes`). It
 is never moved later: kernels hold raw pointers into their operands (F-120).
 
 ## PersistentObject
@@ -83,25 +83,25 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
   "Keeping the machine responsive"); the write-behind and placement use it.
-- **Placement.** A new object (or a copy-on-write copy) goes to RAM when it is below the
-  memory threshold and `can_fit_in_ram(size)` (`available > size + margin`; twice the margin
-  while the pressure is rising; while it is high only objects up to 64 MB), otherwise
-  to a temporary file. There is no registry: the OS's figure already counts PyCauset's
-  own memory. Nothing already allocated is spilled: a running kernel holds raw pointers
-  into its operands, and spilling one under it crashed (F-120).
+- **Placement.** A new object (or a copy-on-write copy) goes to RAM when
+  `budget::place_in_ram(size)` says so (`core/MemoryBudget.hpp`), otherwise to an auto-named
+  temporary file in the backing directory. The rule, in order: the calling thread's placement
+  request (below); below 1 MiB, RAM always (a file would free next to nothing and cost its
+  creation and removal); otherwise the size must fit the budget's `room()`: the available
+  figure less the reserve, less the working memory running calls have claimed, and, when a
+  memory limit is set (`pycauset.set_memory_limit`, `PYCAUSET_MEMORY_LIMIT`), at most the
+  limit less the process's private memory less those claims. While the pressure is rising
+  twice the reserve is kept free; while it is high only objects up to 64 MB go to RAM. There
+  is no registry: the OS's figure already counts PyCauset's own memory. Nothing already
+  allocated is spilled: a running kernel holds raw pointers into its operands, and spilling
+  one under it crashed (F-120).
 
-```cpp
-// PersistentObject.cpp
-static bool place_in_ram(uint64_t bytes) {
-    return bytes <= placement_threshold() && MemoryGovernor::instance().can_fit_in_ram(bytes);
-}
-```
-
-`placement_threshold()` (`core/StorageUtils.cpp`) is the process-wide memory threshold
-(`pycauset.set_memory_threshold`, 1 GiB by default) unless the calling thread has an
-override (`_native._set_thread_memory_threshold`; Python's
-`temporary_native_memory_threshold`, which `storage="ram"` /
-`"disk"` use for one call without changing the setting under other threads).
+The placement request is per thread (`budget::set_thread_request(ram_up_to)`: a new storage
+of more than `ram_up_to` bytes goes to a file, 0 sends every one, -1 is none and the default;
+it returns the previous request). `storage="disk"` and `max_in_ram_bytes` set it for one call
+through Python's `matrix_api.files_above(bytes)` (native `_native._set_thread_placement`),
+without touching other threads; an operation's worker thread takes on its caller's request
+(`run_step_watched`, `LongRun.cpp`).
 
 ## The RAM buffer pool
 

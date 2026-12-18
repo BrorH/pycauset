@@ -478,7 +478,7 @@ def full(shape: Any, fill_value: Any, dtype: Any = None, *, storage: Any = None,
         float64, a complex complex128, a bool bool).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 

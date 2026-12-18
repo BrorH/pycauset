@@ -163,10 +163,12 @@ the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 ## Storage
 
-Objects up to the memory threshold (default 1 GiB) live in RAM, larger ones in temporary
-files in the backing directory; a new object also goes to a file when it would not fit the
-`MemoryGovernor`'s RAM figure less the reserve and the working memory running calls have
-claimed. That figure is the memory budget (`core/MemoryBudget.hpp`): code outside core/ never reads
+A new object lives in RAM while it fits the memory budget (`core/MemoryBudget.hpp`,
+`budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
+working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
+less the process's private memory. Otherwise it goes to a temporary file in the backing
+directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
+a per-thread placement request (`budget::set_thread_request`). Code outside core/ never reads
 the free memory itself, it asks the budget whether something fits or claims its working memory for
 the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels
 hold raw pointers into their storage, F-120). A temporary file goes with its storage's last
@@ -181,7 +183,7 @@ re-exports the public functions, the classes, the dtype tokens and `__all__`; ev
 native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches users through
 its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
-engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
+engine), by area: `settings.py` (backing directory, memory limit and reserve, IO traces), `construct.py`
 (constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
 `reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
 `shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,

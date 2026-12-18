@@ -28,6 +28,26 @@ uint64_t claimed();
 enum class Margin { reserve, none };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
+// A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
+// With a cap, room() is also at most the cap less PyCauset's own private memory (the governor's
+// process_private: Linux resident less shared, Windows private commit), less the claims.
+void set_limit(uint64_t bytes);
+uint64_t limit();
+
+// The calling thread's placement request (storage="disk", max_in_ram_bytes): a new storage of
+// more than `ram_up_to` bytes goes to a file (0: every one); -1, the default: no request, the
+// budget decides alone. Returns the previous request, to restore. An operation's worker thread
+// takes on its caller's (LongRun's run_step_watched).
+int64_t set_thread_request(int64_t ram_up_to);
+int64_t thread_request();
+
+// Where a new storage of `bytes` goes: true for RAM. The thread's request first; below 1 MiB RAM
+// whatever the room (as a file it frees next to nothing and costs a file's creation and
+// removal); otherwise the room, and the pressure: while rising, twice the reserve kept free
+// above it; while high, only up to 64 MB (a file's pages are the OS's to reclaim, private
+// memory is not).
+bool place_in_ram(uint64_t bytes);
+
 // Storage built only to make the passes that follow faster (bits built from points, from a
 // closure's pairs) takes at most this: half the room, the rest left to the work itself.
 uint64_t derived_share();

@@ -52,28 +52,28 @@ def check_storage(storage: Any) -> None:
 
 
 @contextmanager
-def _thread_threshold(limit_bytes: int) -> Iterator[None]:
-    """Objects created on this thread inside the block are placed by `limit_bytes` (0: in a
-    file). Other threads and the global threshold are not affected: the override is the
-    engine's per-thread one."""
-    previous = _native._set_thread_memory_threshold(int(limit_bytes))
+def files_above(limit_bytes: int) -> Iterator[None]:
+    """A placement request: objects created on this thread inside the block (and on the worker
+    threads of its operations) that are larger than `limit_bytes` go to files (0: every one).
+    Other threads are not affected: the request is the engine's per-thread one (MemoryBudget.hpp)."""
+    previous = _native._set_thread_placement(int(limit_bytes))
     try:
         yield
     finally:
-        _native._set_thread_memory_threshold(int(previous))
+        _native._set_thread_placement(int(previous))
 
 
 def _placement(storage: Any, max_in_ram_bytes: int | None, nbytes: int | None) -> Any:
     """Where a new object goes: `storage="disk"` forces a file; `max_in_ram_bytes` sends an
-    object larger than it to a file. Otherwise the global threshold decides."""
+    object larger than it to a file. Otherwise the memory budget decides."""
     if storage == "disk":
-        return _thread_threshold(0)
+        return files_above(0)
     if max_in_ram_bytes is not None and nbytes is not None and nbytes > max_in_ram_bytes:
-        return _thread_threshold(int(max_in_ram_bytes))
-    return _GLOBAL_THRESHOLD
+        return files_above(int(max_in_ram_bytes))
+    return _BUDGET
 
 
-_GLOBAL_THRESHOLD = nullcontext()  # (reusable: one object for every call that keeps the threshold)
+_BUDGET = nullcontext()  # (reusable: one object for every call the budget alone places)
 
 
 def allocate(shape: tuple[int, ...], dtype: Any, *, storage: Any = None,
@@ -122,7 +122,7 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
     if "backing_file" in kwargs:
         raise TypeError(
             "matrix() does not accept 'backing_file'. For persistent storage use save()/load(); "
-            "for placement in a file use storage='disk' or set_memory_threshold()."
+            "for placement in a file use storage='disk'."
         )
     if kwargs:
         raise TypeError(f"matrix() got unexpected keyword arguments: {sorted(kwargs)}")
