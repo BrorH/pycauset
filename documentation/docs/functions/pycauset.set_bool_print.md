@@ -41,7 +41,7 @@ need a terminal that shows Unicode (VS Code's, Windows Terminal, any Linux termi
 import pycauset as pc
 
 previous = pc.set_bool_print("blocks")
-print(pc.causet(12, seed=1).C)        # a grid of blocks and dots
+print(pc.spacetime.MinkowskiDiamond(2).sprinkle(12, seed=1).C)        # a grid of blocks and dots
 pc.set_bool_print("blocks", one="#", zero=".")
 pc.set_bool_print(**previous)          # back to 1 / 0
 ```

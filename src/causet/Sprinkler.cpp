@@ -1,8 +1,6 @@
 #include "pycauset/causet/Sprinkler.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/ParallelUtils.hpp"
-#include "pycauset/core/WriteBehind.hpp"
-#include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/core/LongRun.hpp"
 #include <vector>
 #include <random>
 #include <algorithm>
@@ -65,7 +63,7 @@ std::vector<uint64_t> generate_time_sorted(
 std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime, uint64_t n, uint64_t seed) {
     std::vector<std::vector<double>> coords;
     const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
-    // The time-sorted points, coordinate-major (the layout causal_row and EmbeddedPoints read).
+    // The time-sorted points, coordinate-major (the layout EmbeddedPoints reads).
     const uint64_t d = static_cast<uint64_t>(spacetime.dimension());
     std::vector<double> pts(n * d);
     for (uint64_t k = 0; k < n; ++k) {
@@ -73,65 +71,6 @@ std::vector<double> Sprinkler::sprinkle_points(const CausalSpacetime& spacetime,
         for (uint64_t c = 0; c < d; ++c) pts[c * n + k] = p[c];
     }
     return pts;
-}
-
-std::unique_ptr<TriangularBitMatrix> Sprinkler::sprinkle(
-    const CausalSpacetime& spacetime,
-    uint64_t n,
-    uint64_t seed
-) {
-    // The matrix's storage first: a sprinkle too large for the RAM or the backing disk fails
-    // before the points are drawn (n = 10^8 failed after 68 s of drawing).
-    auto matrix = std::make_unique<TriangularMatrix<bool>>(n);
-    uint64_t* const words = matrix->data();
-    const TriangularMatrix<bool>& m = *matrix;
-
-    const std::vector<double> pts = sprinkle_points(spacetime, n, seed);
-
-    // Rows in parallel, each written whole (its own words, so no two threads share one). Row i
-    // costs n - i - 1 pairs: the visiting order i = 0, n-1, 1, n-2, ... gives every run of
-    // consecutive slots about the same work. Rounds of ~2^25 pairs keep Ctrl-C responsive: the
-    // interrupt check runs between rounds.
-    const auto row_of = [n](uint64_t r) { return (r & 1) ? n - 1 - r / 2 : r / 2; };
-    // Into a file: each row's bytes are reported to the write-behind's dirty-data budget, so
-    // unwritten rows stay at a few seconds of the disk's writing however many threads write
-    // (a round of the 2,000,000-element sprinkle wrote ~15 GB between two checks).
-    const bool to_file = core::write_behind_tracks(words);
-    const uint64_t round = std::max<uint64_t>(256, (uint64_t{1} << 25) / std::max<uint64_t>(n, 1));
-    for (uint64_t r0 = 0; r0 < n; r0 += round) {
-        core::long_run_check_interrupt();
-        const uint64_t r1 = std::min(n, r0 + round);
-        ParallelFor(r0, r1, [&](size_t r) {
-            const uint64_t i = row_of(r);
-            if (i + 1 < n) {
-                spacetime.causal_row(pts.data(), n, i, words + m.get_row_offset(i) / 8);
-                if (to_file) core::write_behind_account(words + m.get_row_offset(i) / 8, (n - i - 1 + 63) / 64 * 8);
-            }
-        });
-    }
-    return matrix;
-}
-
-std::vector<std::vector<double>> Sprinkler::make_coordinates(
-    const CausalSpacetime& spacetime,
-    uint64_t n,
-    uint64_t seed,
-    std::vector<uint64_t> indices
-) {
-    std::vector<std::vector<double>> coords;
-    const std::vector<uint64_t> order = generate_time_sorted(spacetime, n, seed, coords);
-
-    std::vector<std::vector<double>> results;
-    results.reserve(indices.size());
-    for (const uint64_t idx : indices) {
-        // An index out of range was dropped silently (three asked, two rows returned).
-        if (idx >= n) {
-            throw std::out_of_range("element " + std::to_string(idx) + " is out of range for a causal set of " +
-                                    std::to_string(n) + " elements");
-        }
-        results.push_back(coords[order[idx]]);
-    }
-    return results;
 }
 
 } // namespace pycauset

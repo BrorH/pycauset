@@ -31,7 +31,7 @@ def test_the_row_test_is_the_pair_test_in_both_directions(k, kind):
     space = native._DominanceCube(k)
     n = 300
     if kind == "sprinkled":
-        P = np.array(native._make_coordinates(space, n, 7, list(range(n))), dtype=np.float64).reshape(n, k)
+        P = np.array(native._sprinkle_points(space, n, 7).coordinates, dtype=np.float64).reshape(n, k)
     else:
         P = _tied_points(k, n, k)
     ref = _pair_reference(P)
@@ -65,7 +65,7 @@ def test_every_family_gives_the_same_values_on_points_and_on_stored_bits(k, ties
     if ties:
         P = _tied_points(k, n, 3)
     else:
-        P = np.array(native._make_coordinates(space, n, 2, list(range(n))), dtype=np.float64).reshape(n, k)
+        P = np.array(native._sprinkle_points(space, n, 2).coordinates, dtype=np.float64).reshape(n, k)
     ref = np.triu(_pair_reference(P), 1)
     S = pc.causal_matrix(ref)
     E = native._EmbeddedPoints(space, np.ascontiguousarray(P))

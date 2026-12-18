@@ -17,7 +17,7 @@ native = pc._native
 
 
 def _causal(n):
-    return pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=11).C
+    return pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=11).C
 
 
 @functools.cache

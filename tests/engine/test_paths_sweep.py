@@ -31,7 +31,8 @@ def values(rng, n, dt):
 
 
 def causal_operand(rng, n, kind):
-    C = pc.causet(n=n, seed=int(rng.integers(0, 1 << 30))).C if n > 1 else pc.causal_matrix(np.zeros((1, 1), bool))
+    seed = int(rng.integers(0, 1 << 30))
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=seed).C if n > 1 else pc.causal_matrix(np.zeros((1, 1), bool))
     if kind == "causal":
         return C
     if kind == "cpc":

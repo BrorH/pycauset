@@ -568,7 +568,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
         With a size: True fills each relation with probability 0.5, False leaves the matrix
         empty. Ignored for data. The random fill is not transitively closed, so it is not a
         partial order (`pc.causet(matrix=...)` refuses it): for a random causal set use
-        `pc.causet(n)` (sprinkling) or `pycauset.synthetic.transitive_percolation`.
+        `spacetime.sprinkle(n)` or `pycauset.synthetic.transitive_percolation`.
     seed : int, str or None
         The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a
         string, hashed to one as `causet` does.
@@ -685,7 +685,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     import numpy as np
     import pycauset as pc
 
-    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1)
     iD = pc.pauli_jordan(c)
     C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
     assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
@@ -732,54 +732,41 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
 
 
 def causet(
-    n: Any = None,
+    order: Any = None,
     *,
-    density: float | None = None,
-    spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
-    seed: int | str | None = None,
     matrix=None,
+    spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
     validate: bool = True,
     labels=None,
 ) -> CausalSet:
-    """A causal set: sprinkled into a spacetime region, or built from a causal matrix or a poset string.
+    """A causal set built from a causal matrix or a poset string.
 
-    The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisson number at
-    `density`) uniformly in the region and relates them by the causal order. `pc.causet(C)` builds
-    the set from a causal matrix `C` instead (the same as `matrix=C`), and
-    `pc.causet("a < b, b < c")` from relations written by hand (a poset string; the rules are in
-    Notes).
+    The same as `pycauset.CausalSet(...)`. `pc.causet(C)` builds the set from a causal matrix `C`
+    (the same as `matrix=C`), and `pc.causet("a < b, b < c")` from relations written by hand (a
+    poset string; the rules are in Notes). A sprinkled set is made by its spacetime:
+    `pc.spacetime.MinkowskiDiamond(4).sprinkle(n, seed=1)`.
 
     Parameters
     ----------
-    n : int, causal matrix, str or None
-        The number of elements (exactly n), a causal matrix (see `matrix`), or a poset string
-        (Notes: a string with at least one relation symbol), given alone: it sets the order and
-        the labels.
-    density : float or None
-        The mean number of elements per unit volume (a Poisson number), instead of `n`.
-    spacetime : MinkowskiDiamond or None
-        The region; the 2-D causal diamond by default. With `matrix` and no `seed` it is only
-        recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the set has
-        no coordinates.
-    seed : int, str or None
-        The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
-        With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
+    order : causal matrix or str
+        A causal matrix (see `matrix`), or a poset string (Notes: a string with at least one
+        relation symbol), which sets the order and the labels.
     matrix : causal matrix or None
-        Build the set from this causal matrix instead (no coordinates): a square PyCauset matrix
-        or 2-D array (NumPy, nested lists) of 0 and 1, 1 where element i precedes element j.
-        It must be naturally labelled: relations above the diagonal only (`natural_labelling`
-        relabels one that is not). PyCauset uses the strict relation (x < y): set diagonal entries (the
-        reflexive x <= x) are dropped with a `PyCausetWarning`. Its size is the set's; `density`
-        does not apply.
+        The order as a causal matrix: a square PyCauset matrix or 2-D array (NumPy, nested
+        lists) of 0 and 1, 1 where element i precedes element j. It must be naturally
+        labelled: relations above the diagonal only (`natural_labelling` relabels one that is
+        not). PyCauset uses the strict relation (x < y): set diagonal entries (the reflexive
+        x <= x) are dropped with a `PyCausetWarning`.
+    spacetime : a region from pycauset.spacetime, or None
+        Only recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the
+        set has no coordinates. The 2-D causal diamond by default.
     validate : bool
-        With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
-        transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their
-        sprinkle (the coordinates are regenerated from them; O(n^2)). False trusts it: on a
-        matrix that is not an order the results are not defined (`longest_chain` and `layers`
-        assume transitivity and can return a chain `is_chain` rejects; `links` raises
-        ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
+        Check that the matrix is a strict partial order (reflexive-free, antisymmetric,
+        transitive; O(n^3) bit operations). False trusts it: on a matrix that is not an order
+        the results are not defined (`longest_chain` and `layers` assume transitivity and can
+        return a chain `is_chain` rejects; `links` raises ValueError).
     labels : sequence of int or str, or None
-        With `matrix`: the elements' labels by index (n distinct integers or n distinct
+        With a matrix: the elements' labels by index (n distinct integers or n distinct
         strings), kept as `c.labels`; for example the labels `natural_labelling` returns.
         `range(n)` by default.
 
@@ -791,18 +778,14 @@ def causet(
     Raises
     ------
     TypeError
-        `n`, `density`, `seed` or `spacetime` of another type; `matrix` not 2-D data.
+        An integer for `order` (a sprinkle is `spacetime.sprinkle(n)`), `spacetime` of another
+        type, `matrix` not 2-D data.
     ValueError
-        Neither `n` nor `density`, a negative `n`, `n` and `density` together, a density not
-        positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, an
-        `n` other than the matrix's size, a `matrix` that is not square or has values other
-        than 0 / 1, relations below the diagonal, or one that is not a partial order
-        (transitive: every relation of a relation's relation), or one given with a `spacetime`
-        and `seed` it is not the sprinkle of. A poset string with a claim that is not
+        No order, the order given twice, a `matrix` that is not square or has values other than
+        0 / 1, relations below the diagonal, or one that is not a partial order (transitive:
+        every relation of a relation's relation). A poset string with a claim that is not
         `A < B` (an empty claim, a missing name), with a cycle (`a < b, b < a` or `a < a`: the
-        message names it), or given with `matrix`, `labels` or `density`.
-    MemoryError
-        A sprinkle too large for the machine (the message gives the bytes it needs).
+        message names it), or given with `labels`.
 
     Notes
     -----
@@ -835,9 +818,6 @@ def causet(
     --------
     import pycauset as pc
 
-    c = pc.causet(n=1000, seed=42)
-    assert len(c) == 1000
-
     # From a causal matrix: 0 < 1 < 2 and 0 < 3 (the strict relation: a zero diagonal)
     d = pc.causet([ [0, 1, 1, 1],
                     [0, 0, 1, 0],
@@ -858,8 +838,7 @@ def causet(
     [[guides/Causal Sets.md|Causal Sets]]
     [[guides/Causal Sets from a Poset.md|Causal Sets from a Poset]]
     """
-    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix, validate=validate,
-                     labels=labels)
+    return CausalSet(order, matrix=matrix, spacetime=spacetime, validate=validate, labels=labels)
 
 
 def natural_labelling(matrix: Any) -> tuple[Any, Any]:

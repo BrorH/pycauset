@@ -158,7 +158,7 @@ def test_numpy_power_and_vectors():
 
 
 def test_structure_follows_the_exponent():
-    c = pc.causet(n=40, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(40, seed=1)
     C = c.C
     assert type(C**2).__name__ == "TriangularMatrix"
     assert type(C**0).__name__ == "DenseMatrix"  # 0 ** 0 is 1
