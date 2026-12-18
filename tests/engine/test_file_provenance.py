@@ -32,7 +32,7 @@ def test_info_reads_the_writer_the_date_and_the_attrs(tmp_path):
 
 
 def test_info_of_every_kind(tmp_path):
-    c = pc.causet(40, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(40, seed=1)
     A = pc.matrix(np.eye(2))
     for obj, kind, shape in ((pc.vector([1.0, 2.0]), "vector", (2,)), (c, "causal set", (40, 40)),
                              (pc.matrix(((A, A), (A, A))), "block matrix", (4, 4))):

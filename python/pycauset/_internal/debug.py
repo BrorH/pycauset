@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import time
+import types
 from typing import Any
 
 
@@ -52,3 +53,22 @@ def matrix_desc(matrix: Any) -> str:
         backing = "RAM" if bf == ":memory:" else f"disk ({bf})"
 
     return " ".join(part for part in (name, shape, dtype, backing) if part)
+
+
+class PycausetModule(types.ModuleType):
+    """The package's module class: `pycauset.debug_mode` is a property, so that setting it switches
+    the engine's own events too (DebugTrace.hpp: the routine a call chose, an object placed in a
+    file)."""
+
+    @property
+    def debug_mode(self) -> bool:
+        return bool(self.__dict__.get("_debug_mode", False))
+
+    @debug_mode.setter
+    def debug_mode(self, on: bool) -> None:
+        if not isinstance(on, bool):
+            raise TypeError(f"debug_mode: expected a bool, got {type(on).__name__}")
+        from .context import native
+
+        self.__dict__["_debug_mode"] = on
+        native._set_debug_events(on)

@@ -223,21 +223,8 @@ complex128 = "complex_float64"
 # routine each call chose, an object placed in a file instead of RAM (DebugTrace.hpp's events).
 # A property of the module, so that setting it switches the engine's events too.
 import sys as _sys  # noqa: E402
-import types as _types  # noqa: E402
 
-
-class _PycausetModule(_types.ModuleType):
-    @property
-    def debug_mode(self) -> bool:
-        return bool(self.__dict__.get("_debug_mode", False))
-
-    @debug_mode.setter
-    def debug_mode(self, on: bool) -> None:
-        if not isinstance(on, bool):
-            raise TypeError(f"debug_mode: expected a bool, got {type(on).__name__}")
-        self.__dict__["_debug_mode"] = on
-        _native._set_debug_events(on)
-
+from ._internal.debug import PycausetModule as _PycausetModule  # noqa: E402
 
 _sys.modules[__name__].__class__ = _PycausetModule
 

@@ -1,6 +1,7 @@
 #include "bindings_common.hpp"
 
 #include "pycauset/causet/Spacetime.hpp"
+#include "pycauset/causet/Sprinkler.hpp"
 
 #include <cstdint>
 #include <cstdio>
