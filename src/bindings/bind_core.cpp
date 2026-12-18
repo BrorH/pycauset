@@ -106,12 +106,44 @@ void bind_core(py::module_& m) {
     },
           py::arg("x"));
 
-    m.def("_sum_axis", [](const pycauset::MatrixBase& mat, int axis) -> py::object {
-        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum_axis(mat, axis); });
+    m.def("_reduce_axis", [](const pycauset::MatrixBase& mat, const std::string& op, int axis) -> py::object {
+        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::reduce_axis(mat, op, axis); });
         if (!out) return py::none();
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
-    }, py::arg("x").none(false), py::arg("axis"),
-          "Internal: a matrix's sum along an axis (pc.sum); None where the product route reads it.");
+    }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
+          "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
+    // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
+    // without the GIL, to_py converts with it.
+    const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {
+        m.def(name, [f, to_py](const pycauset::MatrixBase& mat) {
+            return to_py(::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return f(mat); }));
+        }, py::arg("x"), doc);
+        m.def(name, [f, to_py](const pycauset::VectorBase& v) {
+            return to_py(::maybe_without_gil(v.size(), {&v}, [&] { return f(v); }));
+        }, py::arg("x"));
+    };
+    const auto value_to_py = [](const pycauset::ReductionValue& r) { return pycauset_bindings::reduction_to_py(r); };
+    const auto pair_to_py = [](const pycauset::Extremes& e) {
+        return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
+    };
+    whole("_prod", [](const auto& x) { return pycauset::prod(x); }, value_to_py, "Internal: the product of the elements (pc.prod).");
+    whole("_nansum", [](const auto& x) { return pycauset::nansum(x); }, value_to_py, "Internal: the sum with nan as 0 (pc.nansum).");
+    whole("_nanextremes", [](const auto& x) { return pycauset::nanextremes(x); }, pair_to_py,
+          "Internal: (min, max) with nan passed over (pc.nanmin / pc.nanmax).");
+    whole("_sq_deviations", [](const auto& x) { return pycauset::sq_deviations(x); }, [](double s) { return py::float_(s); },
+          "Internal: the sum of |x - mean|^2 (pc.var / pc.std).");
+    m.def("_count", [](const pycauset::MatrixBase& mat, bool not_nan) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::count(mat, not_nan); });
+    }, py::arg("x"), py::arg("not_nan"), "Internal: the non-zero elements (pc.count_nonzero), or those not nan.");
+    m.def("_count", [](const pycauset::VectorBase& v, bool not_nan) {
+        return ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::count(v, not_nan); });
+    }, py::arg("x"), py::arg("not_nan"));
+    m.def("_arg_extreme", [](const pycauset::MatrixBase& mat, bool max) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::arg_extreme(mat, max); });
+    }, py::arg("x"), py::arg("max"), "Internal: the flat position of the first largest / least element (pc.argmax / pc.argmin).");
+    m.def("_arg_extreme", [](const pycauset::VectorBase& v, bool max) {
+        return ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::arg_extreme(v, max); });
+    }, py::arg("x"), py::arg("max"));
     m.def("_extremes", [](const pycauset::MatrixBase& mat) {
         const auto e = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::extremes(mat); });
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
