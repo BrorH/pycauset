@@ -116,6 +116,7 @@ from ._internal.api.elementwise import (
     nan_to_num,
     real,
     round,  # noqa: A004 (NumPy's name)
+    where,
 )
 from ._internal.api.io import (
     convert_file,
@@ -340,7 +341,7 @@ __all__ = [
     "float_power", "maximum", "minimum", "fmax", "fmin", "gcd", "lcm", "logical_and", "logical_or",
     "logical_xor", "hypot", "arctan2", "copysign", "logaddexp", "logaddexp2", "heaviside", "nextafter", "ldexp",
     "reciprocal", "fabs", "deg2rad", "rad2deg", "radians", "degrees", "round", "around", "clip", "nan_to_num",
-    "angle", "real", "imag", "conjugate", "conj",
+    "angle", "real", "imag", "conjugate", "conj", "where",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

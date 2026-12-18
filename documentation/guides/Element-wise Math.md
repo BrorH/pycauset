@@ -49,6 +49,28 @@ it (`round(127, -1)` of int8 is 130 in int16, where NumPy wraps). `clip` takes s
 bounds (None leaves a side open), and a NaN in the input or a bound gives NaN, as NumPy's.
 `real` of a real matrix is the matrix itself; `imag` of one is zeros of its dtype.
 
+## Choosing values: `where`
+
+[`pc.where(c, x, y)`](../docs/functions/pycauset.where.md) takes `x` where `c` is true and `y`
+elsewhere, as `np.where(c, x, y)`: the three broadcast (a scalar, a row, a column, a matrix), and
+one pass of the engine reads them, out of core too. `c` counts by its truth value (nonzero, NaN
+true). The dtype is that of `x` and `y` together (a Python scalar takes the other operand's
+kind). A causal matrix choosing between two numbers picks one of two values per bit, and keeps
+its triangle where the second number is 0:
+
+```pycon
+>>> C = pc.causal_matrix(np.triu(np.ones((3, 3), bool), 1))
+>>> pc.where(C, 0.5, 0.0)
+TriangularMatrix([[0. , 0.5, 0.5],
+                  [0. , 0. , 0.5],
+                  [0. , 0. , 0. ]], dtype=float64)
+```
+
+A triangle or diagonal shared by `x` and `y` stays one (`where(c, T, 0)`), and symmetric `x` and
+`y` under a symmetric `c` give a symmetric result. `clip` with matrix bounds is the same kind of
+pass over three operands. The one-argument form `np.where(c)` (the indices of the nonzero
+elements) is not in PyCauset yet.
+
 ## Values and dtypes
 
 Results have NumPy's dtype. An integer or bool input gives a float: float16 from bool, int8 and

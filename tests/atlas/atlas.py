@@ -742,6 +742,18 @@ def _math_ops() -> list[Op]:
            compare="ulp"),
         Op("gcd_scalar", "binary", lambda x, y: pc.gcd(x, 6), lambda a, b: np.gcd(a, 6), vector=True, compare="ulp",
            cls=_math_class(False)),
+        # B9: functions of three operands (Select.cpp): y's truth value picking x or y, a causal
+        # condition picking between two scalars, clip with a matrix bound
+        Op("where", "binary", lambda x, y: pc.where(y, x, y), lambda a, b: np.where(b, a, b), 2, vector=True,
+           compare="ulp"),
+        Op("where_scalars", "binary", lambda x, y: pc.where(x, 2.5, 0.0), lambda a, b: np.where(a, 2.5, 0.0),
+           vector=True, compare="ulp"),
+        Op("where_scalar", "binary", lambda x, y: pc.where(y, x, 1), lambda a, b: np.where(b, a, 1), 2, vector=True,
+           compare="ulp"),
+        Op("clip_matrix", "binary", lambda x, y: pc.clip(x, y, 3), lambda a, b: np.clip(a, b, 3), 2, vector=True,
+           compare="ulp"),
+        Op("clip_matrix_hi", "binary", lambda x, y: pc.clip(x, 0, y), lambda a, b: np.clip(a, 0, b), 2, vector=True,
+           compare="ulp"),
     ]
     return ops
 
