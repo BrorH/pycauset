@@ -1052,6 +1052,8 @@ def test_strided_numpy_import_is_one_copy():
     assert best(lambda: pc.vector(v[::-1])) < 1.0 * best(lambda: np.array(v[::-1], copy=True)) + 0.0002
 
 
+@pytest.mark.timed
+@requires_lazy  # (eager: C - C.T written out, n^2 bytes)
 def test_P3a_the_sweep_plan_is_made_once_per_chart():
     """perf.md P3a: every pass of a 2D product from points redid the chart's binary searches and
     near-cone pair tests (37% of a pass at 10^6). The plan is kept with the chart: later passes
