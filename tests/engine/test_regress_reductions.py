@@ -1091,3 +1091,36 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+
+
+# A transposed view's axis sums are the stored matrix's along the other axis, read row by row
+# (catalog 495: the view's row sums of a file past the memory read it by strided segments,
+# 9.9 passes at n = 12,000 under 1 GB). Values as NumPy's for every kind of view.
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex128"])
+@pytest.mark.parametrize("view", ["T", "2T", "conjT", "triT", "symT"])
+def test_axis_sums_of_a_transposed_view_read_the_stored_rows(dtype, view, rng):
+    a = rng.standard_normal((70, 70)) * 9
+    if dtype == "complex128":
+        a = a + 1j * rng.standard_normal((70, 70))
+    a = a.astype(dtype)
+    if view == "triT":
+        m, ref = pc.matrix(np.triu(a)).T, np.triu(a).T
+    elif view == "symT":
+        s = a + a.T
+        m, ref = pc.matrix(s).T, s.T
+    elif view == "conjT":
+        m, ref = pc.matrix(a).conj().T, a.conj().T
+    elif view == "2T":
+        m, ref = (2 * pc.matrix(a)).T, (2 * a).T
+    else:
+        m, ref = pc.matrix(a).T, a.T
+    for axis in (0, 1):
+        native._debug_kernel_log_start()
+        got = pc.sum(m, axis=axis)
+        log = native._debug_kernel_log_stop()
+        want = ref.sum(axis=axis)
+        got_np = to_np(got)
+        np.testing.assert_allclose(got_np, want, rtol=1e-12, atol=1e-3 if dtype == "float32" else 1e-9)
+        assert got_np.dtype == want.dtype
+        if view in ("T", "2T", "conjT") and axis == 1:
+            assert "reduce.sum_columns" in log, log
