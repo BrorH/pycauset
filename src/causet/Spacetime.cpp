@@ -96,7 +96,6 @@ __attribute__((target("avx2"))) void minkowski_row_avx2(const double* __restrict
 }
 #define PYCAUSET_HAVE_AVX2_ROW 1
 #endif
-#undef PYCAUSET_FORCE_INLINE
 
 using RowKernel = void (*)(const double*, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t*, int);
 
@@ -117,7 +116,65 @@ RowKernels pick_all() {
     return {pick<2, L>(), pick<3, L>(), pick<4, L>(), pick<0, L>()};
 }
 
+// One block of eight list points [k0, k0 + 8) against v, per pair exactly causality(list k, v):
+// dt = t_v - t_k, dx2 summed over (x_v - x_k)^2 in coordinate order, dt > 0 and dt^2 > dx2.
+// List points [p0, p1) against v, per pair exactly causality(list k, v): dt = t_v - t_k, dx2
+// summed over (x_v - x_k)^2 in coordinate order, dt > 0 and dt^2 > dx2. Eight at a time (one
+// vectorised block), stopping after the first block with a hit.
+template <int D>
+PYCAUSET_FORCE_INLINE bool any_body(const double* __restrict list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                    const double* __restrict v, int dim) {
+    const int d = D ? D : dim;
+    const double vt = v[0];
+    for (uint64_t k0 = p0; k0 < p1; k0 += 8) {
+        const uint64_t k1 = k0 + 8 < p1 ? k0 + 8 : p1;
+        int hit = 0;
+#pragma omp simd reduction(| : hit)
+        for (uint64_t k = k0; k < k1; ++k) {
+            double dx2 = 0.0;
+            for (int c = 1; c < d; ++c) {
+                const double e = v[c] - list[c * stride + k];
+                dx2 += e * e;
+            }
+            const double dt = vt - list[k];
+            hit |= (dt > 0.0) & (dt * dt > dx2);
+        }
+        if (hit) return true;
+    }
+    return false;
+}
+
+template <int D>
+bool any_generic(const double* list, uint64_t stride, uint64_t p0, uint64_t p1, const double* v, int dim) {
+    return any_body<D>(list, stride, p0, p1, v, dim);
+}
+#ifdef PYCAUSET_HAVE_AVX2_ROW
+template <int D>
+__attribute__((target("avx2"))) bool any_avx2(const double* list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                              const double* v, int dim) {
+    return any_body<D>(list, stride, p0, p1, v, dim);
+}
+#endif
+
+using AnyKernel = bool (*)(const double*, uint64_t, uint64_t, uint64_t, const double*, int);
+template <int D>
+AnyKernel pick_any() {
+#ifdef PYCAUSET_HAVE_AVX2_ROW
+    if (cpu_detail::cpu_has_avx2()) return any_avx2<D>;
+#endif
+    return any_generic<D>;
+}
+
+#undef PYCAUSET_FORCE_INLINE
+
 }  // namespace
+
+bool MinkowskiDiamond::any_precedes(const double* list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                    const double* v) const {
+    static const AnyKernel k2 = pick_any<2>(), k3 = pick_any<3>(), k4 = pick_any<4>(), kd = pick_any<0>();
+    const AnyKernel k = dim_ == 2 ? k2 : dim_ == 3 ? k3 : dim_ == 4 ? k4 : kd;
+    return k(list, stride, p0, p1, v, dim_);
+}
 
 void MinkowskiDiamond::row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
                                 uint64_t* bits) const {

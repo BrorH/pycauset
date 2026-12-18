@@ -66,6 +66,15 @@ std::shared_ptr<const Edges> links(const Relation& m);
 // The same links from a shortcut that reads no rows (a dominance chart's sweep), or null where
 // none applies: links() tries it first; a caller that would build the bits for the walk asks first.
 std::shared_ptr<const Edges> links_without_rows(const Relation& m);
+// The same links for a relation that makes its rows on demand and has a probe (points, any
+// dimension), with no stored bits: each row made once, the cover asked of the pair test; null
+// otherwise. links() takes it rather than the rows on demand; the planner (CausalMatrix.cpp)
+// takes it rather than building the bits from kProbeLinksFrom elements.
+std::shared_ptr<const Edges> links_by_probe(const Relation& m);
+// Measured (benchmarks/links_large.py): against bits built and walked, the probe is level at
+// n = 50,000 in 4D and 2.5x faster (5x less memory) at 200,000; in 3D slower to n ~ 10^5, 1.5x
+// faster at 200,000. 2D sets use their chart.
+inline constexpr uint64_t kProbeLinksFrom = uint64_t{1} << 16;
 
 // ---- intervals (rows and columns): src/order/families/Intervals.cpp -----------------------------
 // For every related pair i < j of a strict upper triangle, the interval size |I(i, j)|: the k with

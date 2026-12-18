@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/order/Families.hpp"
@@ -21,9 +22,58 @@ namespace pycauset::order {
 // A relation that is not transitive raises: the walk gave neither the links nor C & ~(C @ C > 0)
 // for it. The check is a by-product: the futures of row i's links must lie inside future(i), n/64
 // words a row.
+namespace {
+
+// The same walk where the relation has a probe (points): row i made once, and whether a link
+// found so far precedes j asked of the pair test instead of ORing the links' rows (each a row
+// made from points, n pair tests). Oldest links first (the space tests eight at a time and stops
+// at the first hit): an early link has the largest future, so a j inside the cone is answered
+// after a few tests, and only the links themselves (and the pairs near the cone) are tested
+// against the whole list. No stored bits; measured in benchmarks/links_large.py. Exactly the walk's links. The transitivity
+// check needs the whole cover and stays with the bits route: a space's pair test is a partial
+// order by contract (Order Layer.md, "Spaces").
+std::shared_ptr<const Edges> probe_links(const Relation& m) {
+    debug_trace::log_only("order.links: probe");
+    const uint64_t n = m.rows();
+    EdgesBuilder out(n);
+    ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+        const std::unique_ptr<RowCursor> rows = m.cursor();
+        const std::unique_ptr<PairProbe> found = m.probe();
+        EdgesBuilder::Range range;
+        range.i0 = i0;
+        range.counts.reserve(i1 - i0);
+        for (size_t i = i0; i < i1; ++i) {
+            const uint64_t nbits = n - 1 - i, before = range.cols.size();
+            found->clear();
+            const uint64_t* row = nbits ? rows->words(i) : nullptr;
+            for (uint64_t q = 0; q * 64 < nbits; ++q) {
+                uint64_t bits = row[q];
+                const uint64_t rem = nbits - q * 64;
+                if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
+                while (bits) {
+                    const uint64_t j = i + 1 + q * 64 + static_cast<uint64_t>(std::countr_zero(bits));
+                    bits &= bits - 1;
+                    if (found->any_precedes(0, found->size(), j)) continue;
+                    range.cols.push_back(static_cast<uint32_t>(j));
+                    found->add(j);
+                }
+            }
+            range.counts.push_back(static_cast<uint32_t>(range.cols.size() - before));
+        }
+        out.add(std::move(range));
+    }, 16);
+    return out.finish();
+}
+
+}  // namespace
+
 std::shared_ptr<const Edges> links_without_rows(const Relation& m) {
     const DominanceChart* ch = m.dominance();  // the chart's staircase sweep (Sweeps.hpp)
     return ch ? dominance_links(m, *ch) : nullptr;
+}
+
+std::shared_ptr<const Edges> links_by_probe(const Relation& m) {
+    return !m.resident() && m.rows() >= 2 && m.probe() ? probe_links(m) : nullptr;
 }
 
 std::shared_ptr<const Edges> links(const Relation& m) {
@@ -31,6 +81,7 @@ std::shared_ptr<const Edges> links(const Relation& m) {
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::logic_error("links: a strict upper triangle (natural labelling) only");
     if (auto e = links_without_rows(m)) return e;
+    if (auto e = links_by_probe(m)) return e;  // rows on demand from points: never their whole rows
     const uint64_t n = L.rows;
     EdgesBuilder out(n);
     if (n < 2) {
