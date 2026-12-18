@@ -1,0 +1,104 @@
+// Reductions along an axis (R2 B7): reduce::each_row / each_column with the accumulators of
+// ReduceAccumulators.hpp; the sums, products, counts and squared deviations here, the extremes and
+// positions in ReductionsAxisOrder.cpp (one unit took 2.7 GB to compile).
+#include "pycauset/math/Reductions.hpp"
+
+#include <complex>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "pycauset/core/DebugTrace.hpp"
+#include "ReduceAccumulators.hpp"
+
+namespace pycauset {
+
+// Entry: a reduction along an axis (B7; protocol: Adding Operations).
+//   result:  a vector, one value a line (axis 1: each row, axis 0: each column), NumPy's dtype:
+//            sum / nansum / prod as Acc::lines (exact integers in int64 / uint64, else
+//            OverflowError); max / min / nan* / ptp in the compute type (the caller casts to
+//            the view's dtype; ptp of integers exact, OverflowError past the dtype); any / all
+//            bool; argmax / argmin / count_nonzero / count_notnan int64; sqdev (var's sum of
+//            squared deviations from each line's mean) float64
+//   kernel:  reduce::each_row / reduce::each_column with the whole-matrix accumulators; a
+//            symmetric matrix's columns are its rows
+namespace {
+
+template <typename C>
+struct WithMean {  // SqDev about each line's mean
+    const std::vector<std::complex<double>>* mean;
+    SqDev<C> operator()(uint64_t q) const {
+        SqDev<C> a;
+        a.mu[0] = (*mean)[q].real(), a.mu[1] = (*mean)[q].imag();
+        return a;
+    }
+};
+
+template <typename Acc>
+std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const char* name, int axis) {
+    std::vector<typename Acc::Line> v;
+    v.reserve(acc.size());
+    for (const auto& a : acc) v.push_back(a.line());
+    return Acc::lines(v, dt, name, axis);
+}
+
+template <typename C>
+std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows) {
+    const auto sums = lines_of<C, SumOf<C>>(m, by_rows);
+    const uint64_t len = by_rows ? m.cols() : m.rows();
+    std::vector<std::complex<double>> mean(sums.size());
+    for (size_t q = 0; q < sums.size(); ++q) {
+        ReductionValue v;
+        v.kind = value_kind(m);
+        sums[q].store(v);
+        mean[q] = mean_of(v, len);
+    }
+    const auto acc = lines_of<C, SqDev<C>>(m, by_rows, WithMean<C>{&mean});
+    return vector_of<double>(acc.size(), [&](uint64_t q) { return acc[q].s; });
+}
+
+template <typename C>
+std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& op, bool by_rows, int axis) {
+    const DataType dt = m.get_data_type();
+    if (op == "sum") return line_results(lines_of<C, SumOf<C>>(m, by_rows), dt, "sum", axis);
+    if (op == "nansum") return line_results(lines_of<C, SumOf<C, true>>(m, by_rows), dt, "nansum", axis);
+    if (op == "prod") return line_results(lines_of<C, ProdOf<C>>(m, by_rows), dt, "prod", axis);
+    if (op == "count_nonzero" || op == "count_notnan") {
+        const auto acc = op == "count_nonzero" ? lines_of<C, Count<C>>(m, by_rows) : std::vector<Count<C>>{};
+        const auto nn = op == "count_notnan" ? lines_of<C, Count<C, true>>(m, by_rows) : std::vector<Count<C, true>>{};
+        const uint64_t lines = by_rows ? m.rows() : m.cols();
+        return vector_of<int64_t>(lines, [&](uint64_t q) { return static_cast<int64_t>(acc.empty() ? nn[q].c : acc[q].c); });
+    }
+    if (op == "sqdev") return sqdev_lines<C>(m, by_rows);
+    return reduce_axis_order(m, op, by_rows);
+}
+
+}  // namespace
+
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis) {
+    if (axis != 0 && axis != 1) throw std::invalid_argument("reduce_axis: axis must be 0 or 1");
+    // (A pending product's sums: (ones @ A) @ B, two matrix-vector products, on the caller's route.)
+    if (op == "sum" && pending_product_view(m)) return nullptr;
+    const uint64_t len = axis == 1 ? m.cols() : m.rows();
+    const bool identity = op == "sum" || op == "nansum" || op == "prod" || op == "any" || op == "all" ||
+                          op == "count_nonzero" || op == "count_notnan" || op == "sqdev";
+    if (len == 0 && !identity) {  // (NumPy: whatever the number of lines)
+        if (op == "argmax" || op == "argmin") throw std::invalid_argument("attempt to get " + op + " of an empty sequence");
+        throw std::invalid_argument("zero-size array to reduction operation " + op + " which has no identity");
+    }
+    // A symmetric matrix's columns are its rows.
+    const bool by_rows = axis == 1 || (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    std::unique_ptr<VectorBase> out;
+    with_reduce_compute(m, value_kind(m), [&](auto c) {
+        using C = decltype(c);
+        // The caller's product route (ones @ A: the bit kernels) for the column sums of bits
+        // (causal n = 4096: 0.5 ms, each_column's bit blocks 1.4) and for the sums of bits read
+        // with explicit reads; those of the other reductions raise.
+        if (op == "sum" && ((!by_rows && reduce::two_valued<C>(m)) || !reduce::reads_lines<C>(m))) return;
+        out = axis_lines<C>(m, op, by_rows, axis);
+    });
+    if (out) debug_trace::set_last(by_rows ? "reduce.rows" : "reduce.columns");
+    return out;
+}
+
+}  // namespace pycauset

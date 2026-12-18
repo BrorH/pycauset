@@ -29,6 +29,15 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - `pc.signbit`, `pc.isposinf`, `pc.isneginf`, `pc.isreal`, `pc.iscomplex`, `pc.logical_not` (and
   `np.signbit`, `np.logical_not`): bool results in one pass, as `isnan`, `isinf` and `isfinite`
   now are (bit-packed rows written directly, no intermediate matrices).
+- Reductions (R2 B6 / B7): `pc.prod` (exact integers, `OverflowError` past 64 bits: PyCauset
+  never wraps), `pc.count_nonzero` (bits by popcount), `pc.std` / `pc.var` with `ddof` (NumPy's
+  two passes; complex input gives a real result), `pc.ptp`, `pc.argmax` / `pc.argmin` (the first
+  occurrence in C order, the first nan wins, complex in lexicographic order), `pc.nansum`,
+  `pc.nanmax`, `pc.nanmin`, `pc.nanmean` (NumPy's all-nan warnings), and `pc.mean` as a
+  function; methods `.prod`, `.std`, `.var`, `.argmax`, `.argmin`, `.ptp`, so `np.std(M)`,
+  `np.argmax(M)` and the others reach the engine. Every reduction (with `max`, `min`, `any`,
+  `all`) takes `axis=0 / 1` and `keepdims` (a 1 x n / n x 1 matrix), in NumPy's result dtypes,
+  for every structure, view and dtype, causal matrices from their bits.
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of
