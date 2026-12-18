@@ -642,11 +642,22 @@ def _pair_class(keeps_zero: bool):
     return cls
 
 
+def _int_reciprocal(a, b):
+    """NumPy's reciprocal, but 0 for an integer 0 (NumPy casts 1.0 / 0 to the integer type: INT_MIN
+    for int32 and int64 on x86, 0 for the narrower ones; PyCauset gives 0, as for x // 0)."""
+    r = np.reciprocal(a)
+    return np.where(a == 0, 0, r).astype(r.dtype) if a.dtype.kind in "iu" else r
+
+
+_REFS = {"reciprocal": _int_reciprocal}
+
+
 def _math_ops() -> list[Op]:
     from pycauset._internal.api import ufuncs
 
-    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x), lambda a, b, f=getattr(np, name): f(a),
-              vector=True, compare="ulp", cls=_math_class(keeps) if name != "square" else None)
+    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x),
+              _REFS.get(name, lambda a, b, f=getattr(np, name): f(a)), vector=True, compare="ulp",
+              cls=_math_class(keeps) if name != "square" else None)
            for name, (_, keeps) in ufuncs.FUNCTIONS.items()]
     # x ** k by NumPy's operator (x * x for 2, sqrt for 0.5), the ufunc np.power, and k ** x.
     ops += [
@@ -705,6 +716,30 @@ def _math_ops() -> list[Op]:
            vector=True, compare="ulp"),
         Op("ldexp_scalar", "binary", lambda x, y: pc.ldexp(x, 3), lambda a, b: np.ldexp(a, 3), vector=True,
            compare="ulp", cls=_math_class(True)),
+        # B5: functions with parameters (math/ElementwiseMath.hpp), parts and the conjugate
+        Op("round", "math", lambda x, y: pc.round(x), lambda a, b: np.round(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_2", "math", lambda x, y: np.round(x, 2), lambda a, b: np.round(a, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_neg", "math", lambda x, y: x.round(-1), lambda a, b: np.round(a, -1), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip", "math", lambda x, y: np.clip(x, 0, 2), lambda a, b: np.clip(a, 0, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip_float", "math", lambda x, y: pc.clip(x, -0.5, 2.5), lambda a, b: np.clip(a, -0.5, 2.5), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("clip_low", "math", lambda x, y: x.clip(1), lambda a, b: np.clip(a, 1, None), vector=True, compare="ulp",
+           cls=_math_class(False)),
+        Op("nan_to_num", "math", lambda x, y: pc.nan_to_num(x), lambda a, b: np.nan_to_num(a), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("angle", "math", lambda x, y: pc.angle(x), lambda a, b: np.angle(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("angle_deg", "math", lambda x, y: pc.angle(x, deg=True), lambda a, b: np.angle(a, deg=True), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("real", "math", lambda x, y: np.real(x), lambda a, b: np.real(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("imag", "math", lambda x, y: x.imag, lambda a, b: np.imag(a), vector=True, compare="ulp"),
+        Op("conjugate", "math", lambda x, y: np.conjugate(x), lambda a, b: np.conjugate(a), vector=True,
+           compare="ulp"),
         Op("gcd_scalar", "binary", lambda x, y: pc.gcd(x, 6), lambda a, b: np.gcd(a, 6), vector=True, compare="ulp",
            cls=_math_class(False)),
     ]

@@ -7,37 +7,13 @@
 #include <type_traits>
 #include <utility>
 
+#include "Extremum.hpp"
 #include "ZipArithmetic.hpp"
 #include "ZipFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 
 namespace pycauset::detail {
 namespace {
-
-template <BinaryFn F>
-struct ExtremumFn {
-    static constexpr bool kMax = F == BinaryFn::Maximum || F == BinaryFn::Fmax;
-    static constexpr bool kIgnoreNan = F == BinaryFn::Fmax || F == BinaryFn::Fmin;
-    template <typename C>
-    static constexpr bool accepts = !rules::Rules<C>::is_bool;
-    template <typename C>
-    PYCAUSET_SCALAR_INLINE C operator()(C x, C y) const {
-        using R = rules::Rules<C>;
-        if constexpr (R::is_complex) {
-            const auto xr = x.real(), xi = x.imag(), yr = y.real(), yi = y.imag();
-            auto nan = [](auto r, auto i) { return std::isnan(r) || std::isnan(i); };
-            // NumPy's CGE / CLE: x before y in its order, a NaN part comparing false.
-            const bool before = kMax ? (xr > yr && !std::isnan(xi) && !std::isnan(yi)) || (xr == yr && xi >= yi)
-                                     : (xr < yr && !std::isnan(xi) && !std::isnan(yi)) || (xr == yr && xi <= yi);
-            return before || (kIgnoreNan ? nan(yr, yi) : nan(xr, xi)) ? x : y;
-        } else if constexpr (R::is_real) {
-            const bool before = kMax ? x >= y : x <= y;
-            return before || (kIgnoreNan ? y != y : x != x) ? x : y;
-        } else {
-            return (kMax ? x >= y : x <= y) ? x : y;
-        }
-    }
-};
 
 template <BinaryFn F>
 struct GcdFn {
@@ -72,10 +48,10 @@ struct GcdFn {
 
 void zip_extremum(BinaryFn f, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute) {
     switch (f) {
-        case BinaryFn::Maximum: return zip::binary(a, b, out, compute, ExtremumFn<BinaryFn::Maximum>{}, "zip.maximum");
-        case BinaryFn::Minimum: return zip::binary(a, b, out, compute, ExtremumFn<BinaryFn::Minimum>{}, "zip.minimum");
-        case BinaryFn::Fmax: return zip::binary(a, b, out, compute, ExtremumFn<BinaryFn::Fmax>{}, "zip.fmax");
-        case BinaryFn::Fmin: return zip::binary(a, b, out, compute, ExtremumFn<BinaryFn::Fmin>{}, "zip.fmin");
+        case BinaryFn::Maximum: return zip::binary(a, b, out, compute, Extremum<BinaryFn::Maximum>{}, "zip.maximum");
+        case BinaryFn::Minimum: return zip::binary(a, b, out, compute, Extremum<BinaryFn::Minimum>{}, "zip.minimum");
+        case BinaryFn::Fmax: return zip::binary(a, b, out, compute, Extremum<BinaryFn::Fmax>{}, "zip.fmax");
+        case BinaryFn::Fmin: return zip::binary(a, b, out, compute, Extremum<BinaryFn::Fmin>{}, "zip.fmin");
         case BinaryFn::Gcd: return zip::binary(a, b, out, compute, GcdFn<BinaryFn::Gcd>{}, "zip.gcd");
         case BinaryFn::Lcm: return zip::binary(a, b, out, compute, GcdFn<BinaryFn::Lcm>{}, "zip.lcm");
         default: throw std::logic_error("zip_extremum: not an extremum, gcd or lcm");

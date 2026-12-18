@@ -266,6 +266,7 @@ set(PYCAUSET_SOURCES
     src/math/ZipShiftPower.cpp
     src/math/ZipExtremum.cpp
     src/math/ZipFloatFunctions.cpp
+    src/math/ElementwiseParams.cpp
     src/math/Conversions.cpp
     src/math/StructureChecks.cpp
     src/math/Gather.cpp

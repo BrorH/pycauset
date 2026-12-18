@@ -106,6 +106,17 @@ from ._internal.api.eigen import (
     eigvals_skew,
     eigvalsh,
 )
+from ._internal.api.elementwise import (
+    angle,
+    around,
+    clip,
+    conj,
+    conjugate,
+    imag,
+    nan_to_num,
+    real,
+    round,  # noqa: A004 (NumPy's name)
+)
 from ._internal.api.io import (
     convert_file,
     load,
@@ -173,9 +184,12 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     ceil,
     cos,
     cosh,
+    deg2rad,
+    degrees,
     exp,
     exp2,
     expm1,
+    fabs,
     floor,
     iscomplex,
     isfinite,
@@ -189,6 +203,9 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     log2,
     log10,
     logical_not,
+    rad2deg,
+    radians,
+    reciprocal,
     rint,
     sign,
     signbit,
@@ -322,6 +339,8 @@ __all__ = [
     "floor_divide", "remainder", "mod", "fmod", "left_shift", "right_shift", "power", "divmod",
     "float_power", "maximum", "minimum", "fmax", "fmin", "gcd", "lcm", "logical_and", "logical_or",
     "logical_xor", "hypot", "arctan2", "copysign", "logaddexp", "logaddexp2", "heaviside", "nextafter", "ldexp",
+    "reciprocal", "fabs", "deg2rad", "rad2deg", "radians", "degrees", "round", "around", "clip", "nan_to_num",
+    "angle", "real", "imag", "conjugate", "conj",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

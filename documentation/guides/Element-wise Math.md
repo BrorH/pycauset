@@ -25,8 +25,29 @@ DenseMatrix([[0.        , 1.38629436],
 | exponentials and logarithms | `exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p` |
 | trigonometric | `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan` |
 | hyperbolic | `sinh`, `cosh`, `tanh`, `arcsinh`, `arccosh`, `arctanh` |
-| rounding | `floor`, `ceil`, `trunc`, `rint` |
+| rounding | `floor`, `ceil`, `trunc`, `rint`, `round` (`around`, `decimals=`) |
+| more | `reciprocal`, `fabs`, `deg2rad` (`radians`), `rad2deg` (`degrees`), `clip`, `nan_to_num` |
+| complex parts | `real`, `imag`, `angle`, `conjugate` (`conj`) |
 | tests (bool results) | `isnan`, `isinf`, `isfinite`, `signbit`, `isposinf`, `isneginf`, `isreal`, `iscomplex`, `logical_not` |
+
+`np.round(M, 2)`, `M.round(2)`, `round(M)`, `np.clip(M, 0, 1)`, `M.clip(0, 1)`, `np.real(M)`
+and `M.real`, `M.imag` reach the engine too.
+
+```pycon
+>>> X = pc.matrix([ [1.256, -7.5], [np.nan, 2.5] ])
+>>> X.round(1)
+DenseMatrix([[ 1.3, -7.5],
+             [ nan,  2.5]], dtype=float64)
+>>> np.clip(X, 0, 2)
+DenseMatrix([[1.256, 0.   ],
+             [  nan, 2.   ]], dtype=float64)
+```
+
+`round` rounds halves to even and computes as NumPy does (`x * 10**d`, rounded, `/ 10**d`), so
+its values are NumPy's bit for bit; an integer matrix rounded to tens widens where a value needs
+it (`round(127, -1)` of int8 is 130 in int16, where NumPy wraps). `clip` takes scalar or matrix
+bounds (None leaves a side open), and a NaN in the input or a bound gives NaN, as NumPy's.
+`real` of a real matrix is the matrix itself; `imag` of one is zeros of its dtype.
 
 ## Values and dtypes
 

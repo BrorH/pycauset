@@ -65,6 +65,9 @@ constexpr FnInfo kFns[] = {
     {MathFn::Isposinf, "isposinf", true, 0, false},   {MathFn::Isneginf, "isneginf", true, 0, false},
     {MathFn::LogicalNot, "logical_not", false, 2, true}, {MathFn::Isreal, "isreal", false, 2, true},
     {MathFn::Iscomplex, "iscomplex", true, 2, true},
+    {MathFn::Reciprocal, "reciprocal", false, 1, true}, {MathFn::Fabs, "fabs", true, 2, true},
+    {MathFn::Deg2rad, "deg2rad", true, 1, true},  {MathFn::Rad2deg, "rad2deg", true, 1, true},
+    {MathFn::Real, "real", true, 1, true},        {MathFn::Imag, "imag", true, 1, false},
 };
 
 const FnInfo& info(MathFn f) {
@@ -104,6 +107,11 @@ inline T real_fn(T x) {
     else if constexpr (F == MathFn::Ceil) return std::ceil(x);
     else if constexpr (F == MathFn::Trunc) return std::trunc(x);
     else if constexpr (F == MathFn::Rint) return std::nearbyint(x);
+    else if constexpr (F == MathFn::Reciprocal) return T(1) / x;
+    else if constexpr (F == MathFn::Fabs) return std::fabs(x);
+    // npy_deg2rad / npy_rad2deg: one product by the constant in T
+    else if constexpr (F == MathFn::Deg2rad) return x * T(0.017453292519943295769236907684886127);
+    else if constexpr (F == MathFn::Rad2deg) return x * T(57.295779513082320876798154814105170);
     else static_assert(F == MathFn::Abs, "not a real map");
 }
 
@@ -151,13 +159,26 @@ inline C complex_fn(C z) {
     else if constexpr (F == MathFn::Arccosh) return std::acosh(z);
     else if constexpr (F == MathFn::Arctanh) return std::atanh(z);
     else if constexpr (F == MathFn::Rint) return C(std::nearbyint(z.real()), std::nearbyint(z.imag()));
-    else static_assert(F == MathFn::Sign, "not a complex map");
+    else if constexpr (F == MathFn::Reciprocal) {
+        // NumPy's (Smith's): no overflow in |z|^2.
+        const P re = z.real(), im = z.imag();
+        if (std::fabs(im) <= std::fabs(re)) {
+            const P r = im / re, d = re + im * r;
+            return C(P(1) / d, -r / d);
+        }
+        const P r = re / im, d = re * r + im;
+        return C(r / d, P(-1) / d);
+    } else static_assert(F == MathFn::Sign, "not a complex map");
 }
 
-// Integer maps (abs, sign) in a type that holds the result.
+// Integer maps (abs, sign, reciprocal) in a type that holds the result.
 template <MathFn F, typename T>
 inline T int_fn(T x) {
-    if constexpr (F == MathFn::Sign) {
+    if constexpr (F == MathFn::Reciprocal) {
+        // NumPy's 1 / x in integers: 1 and -1 are their own, 0 for every other x (0 included).
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) return x == T(1) || x == T(-1) ? x : T(0);
+        else return x == T(1) ? T(1) : T(0);
+    } else if constexpr (F == MathFn::Sign) {
         if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) return x > 0 ? T(1) : T(0);
         else return static_cast<T>((x > 0) - (x < 0));
     } else if constexpr (F == MathFn::Abs) {
@@ -197,19 +218,23 @@ constexpr bool is_predicate(MathFn f) {
 constexpr bool real_only(MathFn f) { return f == MathFn::Signbit || f == MathFn::Isposinf || f == MathFn::Isneginf; }
 
 // Which functions have a loop for which compute types (NumPy's: no complex floor or cbrt, no
-// integer exp; the integer maps are abs and sign).
+// integer exp; the integer maps are abs, sign and reciprocal; real and imag of a complex number
+// are the ComplexPart functor's).
 constexpr bool complex_loop(MathFn f) {
     return f != MathFn::Abs && f != MathFn::Cbrt && f != MathFn::Floor && f != MathFn::Ceil && f != MathFn::Trunc &&
-           f != MathFn::Square && !is_predicate(f);
+           f != MathFn::Square && f != MathFn::Fabs && f != MathFn::Deg2rad && f != MathFn::Rad2deg &&
+           f != MathFn::Real && f != MathFn::Imag && !is_predicate(f);
 }
-constexpr bool real_loop(MathFn f) { return f != MathFn::Square && !is_predicate(f); }
+constexpr bool real_loop(MathFn f) {
+    return f != MathFn::Square && f != MathFn::Real && f != MathFn::Imag && !is_predicate(f);
+}
 
 template <MathFn F>
 struct Math {
     template <typename C>
     static constexpr bool accepts = values::is_complex_v<C> ? complex_loop(F)
                                     : std::is_floating_point_v<C> ? real_loop(F)
-                                                                  : (F == MathFn::Abs || F == MathFn::Sign);
+                                                                  : (F == MathFn::Abs || F == MathFn::Sign || F == MathFn::Reciprocal);
     template <typename C>
     C operator()(C x) const {
         if constexpr (rules::Rules<C>::is_complex) return complex_fn<F>(x);
@@ -226,6 +251,15 @@ struct ComplexAbs {
     auto operator()(C z) const { return std::abs(z); }
 };
 
+// The real or the imaginary part of a complex number: a real result.
+template <bool Imag>
+struct ComplexPart {
+    template <typename C>
+    static constexpr bool accepts = values::is_complex_v<C>;
+    template <typename C>
+    auto operator()(C z) const { return Imag ? z.imag() : z.real(); }
+};
+
 // g(Math<F>{}) for the function f: the one place a function's name becomes its loop.
 template <typename G>
 std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
@@ -236,7 +270,8 @@ std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
         PYC_MATH_CASE(Log1p) PYC_MATH_CASE(Sin) PYC_MATH_CASE(Cos) PYC_MATH_CASE(Tan) PYC_MATH_CASE(Arcsin)
         PYC_MATH_CASE(Arccos) PYC_MATH_CASE(Arctan) PYC_MATH_CASE(Sinh) PYC_MATH_CASE(Cosh) PYC_MATH_CASE(Tanh)
         PYC_MATH_CASE(Arcsinh) PYC_MATH_CASE(Arccosh) PYC_MATH_CASE(Arctanh) PYC_MATH_CASE(Floor)
-        PYC_MATH_CASE(Ceil) PYC_MATH_CASE(Trunc) PYC_MATH_CASE(Rint)
+        PYC_MATH_CASE(Ceil) PYC_MATH_CASE(Trunc) PYC_MATH_CASE(Rint) PYC_MATH_CASE(Reciprocal)
+        PYC_MATH_CASE(Fabs) PYC_MATH_CASE(Deg2rad) PYC_MATH_CASE(Rad2deg)
 #undef PYC_MATH_CASE
         default: break;
     }
@@ -269,6 +304,10 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
     if (f == MathFn::Sign) {
         if (d == DataType::BIT) no_loop(f, d);
         return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Arithmetic), d, Math<MathFn::Sign>{}, "map.int");
+    }
+    if (f == MathFn::Reciprocal) {  // (bool: NumPy's int8 loop)
+        const DataType r = d == DataType::BIT ? DataType::INT8 : d;
+        return map::unary(a, algebra_of(f), promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic), r, Math<MathFn::Reciprocal>{}, "map.int");
     }
     // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps).
     const auto r = int_range(a);
@@ -440,7 +479,22 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
                 return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Math), real_of_complex(d), ComplexAbs{}, "map.complex_abs");
             if (cplx && f != MathFn::Sign) no_loop(f, d);
             return float_map(a, f, d);
-        case MathFn::Cbrt:
+        case MathFn::Reciprocal:
+            if (d == DataType::BIT || is_int_dtype(d)) return int_route(a, f);
+            return float_map(a, f, d);
+        case MathFn::Real: case MathFn::Imag: {
+            // A real matrix is its own real part (NumPy's np.real returns it) and has zeros as
+            // its imaginary part, in its dtype.
+            if (!cplx) {
+                if (f == MathFn::Real) return convert(a, d, Keep::Structure);
+                debug_trace::set_last("map.imag");
+                return ObjectFactory::create_matrix(a.rows(), a.cols(), d, Structure::DENSE, std::string());
+            }
+            const DataType c = promotion::compute_dtype_for(d, d, promotion::Compute::Math);
+            if (f == MathFn::Real) return map::unary(a, algebra_of(f), c, real_of_complex(d), ComplexPart<false>{}, "map.real");
+            return map::unary(a, algebra_of(f), c, real_of_complex(d), ComplexPart<true>{}, "map.imag");
+        }
+        case MathFn::Cbrt: case MathFn::Fabs: case MathFn::Deg2rad: case MathFn::Rad2deg:
             if (cplx) no_loop(f, d);
             return float_map(a, f, promotion::resolve_float(d));
         default: return float_map(a, f, promotion::resolve_float(d));
