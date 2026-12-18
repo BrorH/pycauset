@@ -17,7 +17,7 @@ dimension of the set's spacetime:
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(600, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(600, seed=6)
 >>> iD = c.pauli_jordan()
 >>> iD.shape
 (600, 600)
@@ -40,7 +40,7 @@ them:
 ```pycon
 >>> w = pc.eigvalsh(iD)
 >>> w[0], w[-1]
-(-131.97..., 131.97...)
+(-131.29..., 131.29...)
 >>> w, V = pc.eigh(iD)
 >>> V.shape
 (600, 600)
@@ -69,7 +69,7 @@ given `k`:
 ```pycon
 >>> w, V = pc.eigh(iD, k=4)
 >>> w
-DenseVector([ 131.97028064, -131.97028064,   45.65335217,  -45.65335217], dtype=float64)
+DenseVector([ 131.29391051, -131.29391051,   45.62088015,  -45.62088015], dtype=float64)
 >>> V.shape
 (600, 4)
 ```
@@ -99,7 +99,7 @@ In 4D the link matrix takes the place of $C$, and the same calls give the spectr
 >>> c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(1000, seed=1)
 >>> iD4 = c4.pauli_jordan()
 >>> pc.eigvalsh(iD4, k=2)
-DenseVector([ 237.80994914, -237.80994914], dtype=float64)
+DenseVector([ 246.83964342, -246.83964342], dtype=float64)
 ```
 
 A set built from a causal matrix has no spacetime to read the dimension from: give it, and in
@@ -119,7 +119,7 @@ correct to about 1e-6 of the largest.
 
 ```pycon
 >>> pc.eigvalsh(iD.astype("complex64"))[-1]
-131.97...
+131.29...
 ```
 
 The [[guides/Performance Guide|Performance Guide]] has timings against NumPy and SciPy.

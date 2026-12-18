@@ -16,16 +16,18 @@ implementation does both.
 
 *   **dimension** (*int*): $d \ge 2$ (one time and $d - 1$ space dimensions). An integer (NumPy's too): a float, a string or a bool raises `TypeError`, $d < 2$ `ValueError`.
 
-    Sprinkling samples the box around the diamond and keeps the points inside it, so its cost
-    grows about threefold per dimension: 1,000 points take 0.01 s in $d = 8$, about 0.6 s in
-    $d = 12$ and 1.9 s in $d = 13$ (a Windows PC); from $d \approx 14$ it is impractical. Dimensions up to
-    about 12 are what this release supports for sprinkling.
+    Sprinkling costs O($d$) a point in any dimension (2,000 points take about 0.03 s in $d = 400$).
+    Up to $d = 6$ the points are drawn from the box around the diamond (only comparisons and
+    products: the same bits on every machine); above, directly, through `pow`, `log` and `cos`,
+    so their last bits can differ between C libraries.
 
 ## Methods
 
 *   **dimension()** → *int*
 *   **volume()** → *float*: $2 V_{d-1} (1/2)^d / d$, with $V_k$ the volume of the unit $k$-ball
     ($1/2$ in $d = 2$). A sprinkle at density $\rho$ has $\rho \cdot$ `volume()` points on average.
+    Below the smallest double (0.0) past $d \approx 400$.
+*   **log_volume()** → *float*: the natural log of the volume, finite in every dimension.
 *   **is_causal(u, v)** → *bool*: whether point `u` is in the causal past of point `v`.
 *   **sprinkle(n, seed=None, \*, density=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
     points drawn uniformly in the diamond, labelled in time order, stored as points (n × d

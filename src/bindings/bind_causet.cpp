@@ -19,6 +19,7 @@ void bind_causet_classes(py::module_& m) {
         .def(py::init<int>(), py::arg("dimension"))
         .def("dimension", &MinkowskiDiamond::dimension)
         .def("volume", &MinkowskiDiamond::volume)
+        .def("log_volume", &MinkowskiDiamond::log_volume)
         .def("causality", &MinkowskiDiamond::causality, py::arg("u"), py::arg("v"),
              "True when u is in the causal past of v.");
 

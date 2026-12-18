@@ -248,6 +248,52 @@ double adaptive_gauss_legendre(const F& f, double a, double b) {
 
 }  // namespace
 
+std::vector<double> MinkowskiDiamond::generate_point(std::mt19937_64& rng) const {
+    std::vector<double> p(dim_);
+    if (dim_ <= kRejectionMaxDim) {  // the bounding box, rejecting points outside
+        for (;;) {
+            p[0] = uniform01(rng);
+            double r2 = 0.0;
+            for (int i = 1; i < dim_; ++i) {
+                p[i] = uniform01(rng) - 0.5;  // exact: [-1/2, 1/2)
+                r2 += p[i] * p[i];
+            }
+            const double h = std::min(p[0], 1.0 - p[0]);
+            if (r2 < h * h) return p;
+        }
+    }
+    // Directly: the slice at time t is a (d-1)-ball of radius h = min(t, 1 - t), so h has density
+    // proportional to h^(d-1) on (0, 1/2]: h = u^(1/d) / 2, on either side of t = 1/2. Then
+    // the radius h v^(1/(d-1)) and a direction from d - 1 normal numbers (Box-Muller). A point
+    // that rounding put on the boundary is drawn again (the inside test is strict).
+    const int k = dim_ - 1;
+    for (;;) {
+        const double h = 0.5 * std::pow(uniform01(rng), 1.0 / dim_);
+        p[0] = uniform01(rng) < 0.5 ? h : 1.0 - h;
+        const double r = h * std::pow(uniform01(rng), 1.0 / k);
+        double g2 = 0.0;
+        for (int i = 0; i < k; i += 2) {
+            const double rho = std::sqrt(-2.0 * std::log(1.0 - uniform01(rng)));  // 1 - u in (0, 1]
+            const double phi = 2.0 * std::numbers::pi * uniform01(rng);
+            p[1 + i] = rho * std::cos(phi);
+            g2 += p[1 + i] * p[1 + i];
+            if (i + 1 < k) {
+                p[2 + i] = rho * std::sin(phi);
+                g2 += p[2 + i] * p[2 + i];
+            }
+        }
+        if (!(g2 > 0.0)) continue;
+        const double scale = r / std::sqrt(g2);
+        double r2 = 0.0;
+        for (int i = 1; i < dim_; ++i) {
+            p[i] *= scale;
+            r2 += p[i] * p[i];
+        }
+        const double hh = std::min(p[0], 1.0 - p[0]);
+        if (r2 < hh * hh) return p;
+    }
+}
+
 ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta0, double eta1)
     : MinkowskiDiamond(dimension), q_(q), c_(c), eta0_(eta0), eta1_(eta1) {
     if (!(eta1 > eta0) || !std::isfinite(eta0) || !std::isfinite(eta1))
@@ -282,18 +328,19 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
 std::vector<double> ConformalDiamond::generate_point(std::mt19937_64& rng) const {
     const int d = dimension();
     const double h = eta1_ - eta0_;
-    std::uniform_real_distribution<double> t_dist(eta0_, eta1_), x_dist(-0.5 * h, 0.5 * h), acc(0.0, 1.0);
     std::vector<double> p(d);
     for (;;) {
-        p[0] = t_dist(rng);
+        p[0] = uniform(rng, eta0_, eta1_);
         double r2 = 0.0;
         for (int i = 1; i < d; ++i) {
-            p[i] = x_dist(rng);
+            p[i] = uniform(rng, -0.5 * h, 0.5 * h);
             r2 += p[i] * p[i];
         }
         const double r = std::min(p[0] - eta0_, eta1_ - p[0]);
         if (!(r2 < r * r)) continue;
-        if (acc(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
+        // (std::pow is the C library's: a last-bit difference between libraries can move a
+        // point accepted within one ulp of the bound; the uniforms themselves are exact.)
+        if (uniform01(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
     }
 }
 

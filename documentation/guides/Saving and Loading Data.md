@@ -86,7 +86,7 @@ it was sprinkled into and its seed, so it comes back with the coordinates of its
 >>> c2
 <CausalSet n=200 points in MinkowskiDiamond(dimension=2) seed=7>
 >>> c2.coordinates([0])
-array([[0.03721181, 0.02690298]])
+array([[0.02547155, 0.00926721]])
 ```
 
 The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.
