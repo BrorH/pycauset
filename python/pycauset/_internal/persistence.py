@@ -268,9 +268,9 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
                 # bits and the points are a section (desc in meta["points"]).
                 meta["representation"] = "points+bits" if payload_obj is not points_obj else "points"
                 if causet_obj._seed_kept:  # the sampler that drew these points from the seed
-                    from ..spacetime import _SAMPLER_VERSION
+                    from ..spacetime import _sampler_version
 
-                    meta["sampler"] = _SAMPLER_VERSION
+                    meta["sampler"] = _sampler_version(causet_obj.spacetime)
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = _native._structure_of(payload_obj)
@@ -694,16 +694,17 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
-            from ..spacetime import _SAMPLER_VERSION
+            from ..spacetime import _sampler_version
 
             sampler = metadata.get("sampler", 1)  # files before the sampler was recorded: version 1
-            if sampler != _SAMPLER_VERSION:
+            if sampler != _sampler_version(spacetime):
                 # The points are kept; the seed is not, since this PyCauset's sprinkle(n, seed)
                 # gives other points from it (c.seed would promise to make the set again).
                 from .warnings import PyCausetStorageWarning, warn
 
                 warn(f"{path}: its points were sprinkled with seed {seed} by sampler version {sampler}; this "
-                     f"PyCauset samples with version {_SAMPLER_VERSION}, where that seed gives other points. "
+                     f"PyCauset samples with version {_sampler_version(spacetime)}, where that seed gives other "
+                     f"points. "
                      f"The points are loaded as saved, without the seed (c.seed is None)", PyCausetStorageWarning)
                 seed = None
         c = CausalSet._from_points(spacetime, P, seed, matrix=bits)

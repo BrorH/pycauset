@@ -136,7 +136,12 @@ public:
     double omega(double eta) const { return c_ * std::pow(std::fabs(eta), q_); }
 
 private:
-    double q_, c_, eta0_, eta1_, volume_, wmax_;  // wmax_: the largest Omega^d in the region
+    double q_, c_, eta0_, eta1_, volume_;
+    // Sampling eta: kSlabs slabs (edges_, geometric in |eta|, so equally fine near eta = 0 where
+    // Omega^d changes fastest), each with a bound of the eta density Omega^d r^(d-1) on it
+    // (bound_) and the cumulative masses of those bounds (mass_, kSlabs + 1 entries).
+    static constexpr int kSlabs = 1024;
+    std::vector<double> edges_, bound_, mass_;
 };
 
 // The dominance order on the unit cube [0, 1)^k (k >= 1): u precedes v when every coordinate of
