@@ -144,3 +144,19 @@ def test_the_volume_and_its_log_in_every_dimension(d):
         assert st.volume() == 0.0
     c = st.sprinkle(3, seed=1)
     assert c.density > 0 and not math.isnan(c.density)
+
+
+def test_a_conformal_space_has_its_own_sampler_version(tmp_path):
+    # DeSitter and FLRW changed their sampling alone (eta from its density, 2026-12-18): their
+    # files say 3, and the other spaces keep the shared version (their seeds still hold).
+    import pycauset.spacetime as spacetime
+
+    assert spacetime._sampler_version(MinkowskiDiamond(2)) == _SAMPLER_VERSION == 2
+    assert spacetime._sampler_version(DeSitter(2)) == 3
+    c = DeSitter(3, eta0=-10.0, eta1=-0.1).sprinkle(40, seed=5)
+    path = tmp_path / "ds.pycauset"
+    pc.save(c, path)
+    assert container._read_active_slot_and_typed_metadata(path)[2]["sampler"] == 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert pc.load(path).seed == 5

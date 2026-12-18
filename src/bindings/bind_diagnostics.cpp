@@ -5,6 +5,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -81,6 +82,8 @@ void bind_diagnostics(py::module_& m) {
     m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
           "Internal (tests): explicit reads issued so far in the process.");
 
+    m.def("_files_created_bytes", []() { return MemoryMapper::files_created_bytes(); },
+          "Internal (tests): bytes of new backing files made so far in the process, temporaries included.");
     m.def("_debug_last_kernel_trace", []() { return pycauset::debug_trace::get_last(); });
     m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });
     m.def("_debug_kernel_log_start", []() { pycauset::debug_trace::start_log(); });

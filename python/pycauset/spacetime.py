@@ -30,7 +30,15 @@ _SPACES: dict = {}  # a saved set's space by its class name (persistence)
 # ("sampler"); tests/engine/test_sampler.py holds the points of version 2 and fails on any change.
 # 1: std::uniform_real_distribution, one stream for every n (to 2026-12); 2: n and the space in
 # the seed, PyCauset's own uniform mapping, MinkowskiDiamond sampled directly from d = 7.
+# A change to one space's generate_point alone is that space's version (its _SAMPLER, the
+# larger of the two counts): 3 for DeSitter and FLRW, whose eta is drawn from its density by
+# slabs, not by one rejection over the diamond (2026-12-18).
 _SAMPLER_VERSION = 2
+
+
+def _sampler_version(space) -> int:
+    """The sampler version of `space`'s points: the shared one, or the space's own if newer."""
+    return max(_SAMPLER_VERSION, type(space)._SAMPLER)
 
 
 def _rebuild(name: str, args: dict):
@@ -43,6 +51,7 @@ class _Space:
     for equality, pickling and files), sprinkling and the pair test."""
 
     _native = None
+    _SAMPLER = 0  # this space's own sampler version (_sampler_version), when newer than the shared one
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
@@ -184,6 +193,8 @@ class MinkowskiDiamond(_Space):
 class _ConformalDiamond(_Space):
     """A conformally flat spacetime on the causal diamond of its conformal chart (the native
     ConformalDiamond): the order is Minkowski's in (eta, x), the volume element Omega(eta)^d."""
+
+    _SAMPLER = 3  # eta from its density by slabs (Spacetime.cpp)
 
     def _make(self, dimension, q, c, eta0, eta1, name):
         from ._internal.coercion import as_count
