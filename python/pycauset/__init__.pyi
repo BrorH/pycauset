@@ -430,14 +430,6 @@ class MatrixBase:
         The smallest element, or along an axis: `pycauset.min(self, axis)` (NumPy's ndarray.min).
 """
 
-    def ravel(self, order: str='C') -> typing.Any:
-        """
-        `pycauset.ravel(self)` (NumPy's ndarray.ravel).
-"""
-
-    def reshape(self, *shape: typing.Any, order: str='C', copy: typing.Any=None) -> typing.Any:
-        """
-        `pycauset.reshape(self, shape)`; the shape as one tuple or as separate ints (NumPy's method).
     def prod(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The product of all elements, or along an axis: `pycauset.prod(self, axis)` (NumPy's ndarray.prod).
@@ -446,6 +438,16 @@ class MatrixBase:
     def ptp(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=...) -> typing.Any:
         """
         The range max - min: `pycauset.ptp(self, axis)` (NumPy's ptp).
+"""
+
+    def ravel(self, order: str='C') -> typing.Any:
+        """
+        `pycauset.ravel(self)` (NumPy's ndarray.ravel).
+"""
+
+    def reshape(self, *shape: typing.Any, order: str='C', copy: typing.Any=None) -> typing.Any:
+        """
+        `pycauset.reshape(self, shape)`; the shape as one tuple or as separate ints (NumPy's method).
 """
 
     def round(self, decimals: int=0, out: typing.Any=None) -> typing.Any:
@@ -960,14 +962,6 @@ class VectorBase:
         The smallest element, or along an axis: `pycauset.min(self, axis)` (NumPy's ndarray.min).
 """
 
-    def ravel(self, order: str='C') -> typing.Any:
-        """
-        `pycauset.ravel(self)` (NumPy's ndarray.ravel).
-"""
-
-    def reshape(self, *shape: typing.Any, order: str='C', copy: typing.Any=None) -> typing.Any:
-        """
-        `pycauset.reshape(self, shape)`; the shape as one tuple or as separate ints (NumPy's method).
     def prod(self, axis: int | None=None, dtype: typing.Any=None, out: typing.Any=None, keepdims: typing.Any=..., initial: typing.Any=..., where: typing.Any=...) -> typing.Any:
         """
         The product of all elements, or along an axis: `pycauset.prod(self, axis)` (NumPy's ndarray.prod).
@@ -976,6 +970,16 @@ class VectorBase:
     def ptp(self, axis: int | None=None, out: typing.Any=None, keepdims: typing.Any=...) -> typing.Any:
         """
         The range max - min: `pycauset.ptp(self, axis)` (NumPy's ptp).
+"""
+
+    def ravel(self, order: str='C') -> typing.Any:
+        """
+        `pycauset.ravel(self)` (NumPy's ndarray.ravel).
+"""
+
+    def reshape(self, *shape: typing.Any, order: str='C', copy: typing.Any=None) -> typing.Any:
+        """
+        `pycauset.reshape(self, shape)`; the shape as one tuple or as separate ints (NumPy's method).
 """
 
     def round(self, decimals: int=0, out: typing.Any=None) -> typing.Any:
