@@ -6,34 +6,38 @@ Products whose operands differ in dtype or are packed bits, integer products and
 
 | op | dtypes | structure | n | result | PyCauset ms | reference ms | speed | peak+ MB | result MB |
 |---|---|---|---|---|---|---|---|---|---|
-| matmul | boolxfloat64 | dense | 1000 | float64 | 41.5 | 8.5 (numpy) | 0.21 | 8 | 7.6 |
-| matmul | boolxfloat32 | dense | 1000 | float32 | 25.4 | 4.0 (numpy) | 0.16 | 5 | 3.8 |
-| matmul | boolxint8 | dense | 1000 | int32 | 102.8 | 598.1 (numpy) | 5.82 | 10 | 3.8 |
-| matmul | boolxcomplex128 | dense | 1000 | complex_float64 | 32.8 | 32.5 (numpy) | 0.99 | 36 | 15.3 |
-| matmul | boolxfloat64 | causal | 1000 | float64 | 8.5 | 9.1 (numpy) | 1.08 | 23 | 7.6 |
-| matmul | boolxfloat32 | causal | 1000 | float32 | 4.2 | 4.9 (numpy) | 1.17 | 13 | 3.8 |
-| matmul | boolxint8 | causal | 1000 | int32 | 13.7 | 743.2 (numpy) | 54.24 | 42 | 3.8 |
-| matmul | boolxcomplex128 | causal | 1000 | complex_float64 | 32.4 | 35.4 (numpy) | 1.09 | 36 | 15.3 |
-| matmul | int8xint8 | dense | 1000 | int32 | 10.8 | 615.2 (numpy) | 57.05 | 42 | 3.8 |
-| matmul | int16xint16 | dense | 1000 | int32 | 10.3 | 678.4 (numpy) | 65.77 | 42 | 3.8 |
-| matmul | uint8xuint8 | dense | 1000 | uint32 | 12.6 | 593.9 (numpy) | 47.05 | 42 | 3.8 |
-| matmul | int8xfloat32 | dense | 1000 | float32 | 4.4 | 4.2 (numpy) | 0.95 | 13 | 3.8 |
-| matmul | float32xfloat64 | dense | 1000 | float32 | 6.0 | 10.4 (numpy) | 1.74 | 13 | 3.8 |
-| matmul | float16xfloat16 | dense | 1000 | float16 | 4.9 | 4650.5 (numpy) | 949.51 | 19 | 1.9 |
-| matmul | float64xcomplex128 | dense | 1000 | complex_float64 | 32.0 | 32.8 (numpy) | 1.02 | 36 | 15.3 |
-| matmul | float32xcomplex64 | dense | 1000 | complex_float32 | 15.3 | 15.7 (numpy) | 1.02 | 22 | 7.6 |
-| matvec | int8xfloat64 | dense | 3000 | float64 | 1.3 | 13.0 (numpy) | 10.04 | 3 | 0.0 |
-| matvec | int16xfloat64 | dense | 3000 | float64 | 1.3 | 14.3 (numpy) | 10.87 | 3 | 0.0 |
-| matvec | int8xfloat32 | dense | 3000 | float32 | 0.9 | 7.6 (numpy) | 8.60 | 2 | 0.0 |
-| matvec | float16xfloat32 | dense | 3000 | float32 | 1.1 | 17.7 (numpy) | 16.48 | 2 | 0.0 |
+| matmul | boolxfloat64 | dense | 1000 | float64 | 44.9 | 8.9 (numpy) | 0.20 | 8 | 7.6 |
+| matmul | boolxfloat32 | dense | 1000 | float32 | 21.7 | 4.0 (numpy) | 0.19 | 5 | 3.8 |
+| matmul | boolxint8 | dense | 1000 | int32 | 96.7 | 578.2 (numpy) | 5.98 | 10 | 3.8 |
+| matmul | boolxcomplex128 | dense | 1000 | complex_float64 | 29.2 | 31.5 (numpy) | 1.08 | 38 | 15.3 |
+| matmul | boolxfloat64 | causal | 1000 | float64 | 8.0 | 8.6 (numpy) | 1.08 | 23 | 7.6 |
+| matmul | boolxfloat32 | causal | 1000 | float32 | 5.8 | 4.0 (numpy) | 0.69 | 13 | 3.8 |
+| matmul | boolxint8 | causal | 1000 | int32 | 11.5 | 659.5 (numpy) | 57.58 | 42 | 3.8 |
+| matmul | boolxcomplex128 | causal | 1000 | complex_float64 | 30.5 | 31.7 (numpy) | 1.04 | 36 | 15.3 |
+| matmul | int8xint8 | dense | 1000 | int32 | 11.6 | 630.7 (numpy) | 54.40 | 43 | 3.8 |
+| matmul | int16xint16 | dense | 1000 | int32 | 11.5 | 626.7 (numpy) | 54.53 | 42 | 3.8 |
+| matmul | uint8xuint8 | dense | 1000 | uint32 | 10.8 | 613.3 (numpy) | 56.68 | 42 | 3.8 |
+| matmul | int8xfloat32 | dense | 1000 | float32 | 4.0 | 4.1 (numpy) | 1.01 | 13 | 3.8 |
+| matmul | float32xfloat64 | dense | 1000 | float32 | 4.2 | 8.7 (numpy) | 2.07 | 13 | 3.8 |
+| matmul | float16xfloat16 | dense | 1000 | float16 | 8.3 | 4694.4 (numpy) | 565.63 | 19 | 1.9 |
+| matmul | float64xcomplex128 | dense | 1000 | complex_float64 | 29.6 | 30.3 (numpy) | 1.03 | 36 | 15.3 |
+| matmul | float32xcomplex64 | dense | 1000 | complex_float32 | 14.9 | 16.2 (numpy) | 1.09 | 20 | 7.6 |
+| matvec | int8xfloat64 | dense | 3000 | float64 | 1.3 | 14.9 (numpy) | 11.86 | 3 | 0.0 |
+| matvec | int16xfloat64 | dense | 3000 | float64 | 1.2 | 15.3 (numpy) | 12.32 | 3 | 0.0 |
+| matvec | int8xfloat32 | dense | 3000 | float32 | 0.9 | 6.8 (numpy) | 7.67 | 2 | 0.0 |
+| matvec | float16xfloat32 | dense | 3000 | float32 | 1.1 | 19.6 (numpy) | 17.66 | 2 | 0.0 |
 | matvec | float64xfloat32 | dense | 3000 | float32 | 1.7 | 0.7 (numpy) | 0.41 | 2 | 0.0 |
-| matvec | float64xcomplex128 | dense | 3000 | complex_float64 | 17.2 | 36.0 (numpy) | 2.09 | 139 | 0.0 |
-| matvec | float32xcomplex128 | dense | 3000 | complex_float32 | 5.7 | 33.9 (numpy) | 6.00 | 71 | 0.0 |
-| matvec | boolxfloat64 | dense | 3000 | float64 | 0.8 | 14.0 (numpy) | 16.51 | 2 | 0.0 |
-| matvec | boolxfloat64 | causal | 3000 | float64 | 0.8 | 15.6 (numpy) | 20.36 | 2 | 0.0 |
-| matvec | boolxcomplex128 | causal | 3000 | complex_float64 | 1.6 | 33.5 (numpy) | 20.69 | 3 | 0.0 |
-| scalar_mul | uint8xfloat | dense | 3000 | float64 | 1.6 | 19.2 (numpy) | 12.00 | 70 | 68.7 |
-| scalar_mul | uint16xfloat | dense | 3000 | float64 | 2.4 | 23.5 (numpy) | 9.86 | 70 | 68.7 |
-| scalar_mul | uint32xfloat | dense | 3000 | float64 | 4.7 | 25.0 (numpy) | 5.35 | 70 | 68.7 |
-| scalar_add | uint64xint | dense | 3000 | uint64 | 2.2 | 20.1 (numpy) | 9.01 | 70 | 68.7 |
-| eigvalsh_k4 | int8 | dense | 2000 | float64 | 191.7 | 131.7 (float64 storage) | 0.69 | 4 | 0.0 |
+| matvec | float64xcomplex128 | dense | 3000 | complex_float64 | 15.0 | 36.8 (numpy) | 2.45 | 139 | 0.0 |
+| matvec | float32xcomplex128 | dense | 3000 | complex_float32 | 3.9 | 34.7 (numpy) | 8.85 | 71 | 0.0 |
+| matvec | boolxfloat64 | dense | 3000 | float64 | 0.9 | 13.9 (numpy) | 16.17 | 2 | 0.0 |
+| matvec | boolxfloat64 | causal | 3000 | float64 | 0.7 | 12.6 (numpy) | 16.98 | 2 | 0.0 |
+| matvec | boolxcomplex128 | causal | 3000 | complex_float64 | 1.6 | 31.3 (numpy) | 19.11 | 3 | 0.0 |
+| scalar_mul | uint8xfloat | dense | 3000 | float64 | 1.4 | 19.1 (numpy) | 13.69 | 70 | 68.7 |
+| scalar_mul | uint16xfloat | dense | 3000 | float64 | 2.8 | 19.5 (numpy) | 7.06 | 70 | 68.7 |
+| scalar_mul | uint32xfloat | dense | 3000 | float64 | 2.3 | 21.4 (numpy) | 9.24 | 70 | 68.7 |
+| scalar_add | uint64xint | dense | 3000 | uint64 | 1.7 | 17.5 (numpy) | 10.27 | 70 | 68.7 |
+| eigvalsh_k4 | int8 | dense | 2000 | float64 | 179.4 | 114.7 (float64 storage) | 0.64 | 4 | 0.0 |
+| closure_matmul | complex128xfloat64 | iD @ (n x 4) | 4000 | complex_float64 | 5.2 | 9.2 (numpy) | 1.78 | 13 | 0.2 |
+| closure_matmul | complex128xcomplex128 | iD @ (n x 4) | 4000 | complex_float64 | 10.4 | 9.3 (numpy) | 0.90 | 24 | 0.2 |
+| closure_matmul | float64xfloat64 | D @ (n x 4) | 4000 | float64 | 5.4 | 4.5 (numpy) | 0.84 | 13 | 0.1 |
+| closure_matmul | float64xcomplex128 | D @ (n x 4) | 4000 | complex_float64 | 10.8 | 73.1 (numpy) | 6.78 | 24 | 0.2 |
