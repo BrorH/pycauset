@@ -244,6 +244,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
+    src/compute/cpu/CpuMatrixFunctions.cpp
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
@@ -259,6 +260,7 @@ set(PYCAUSET_SOURCES
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
     src/math/Decompositions.cpp
+    src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp
     src/math/ZipCompare.cpp
@@ -275,6 +277,8 @@ set(PYCAUSET_SOURCES
     src/math/Compare.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
+    src/math/ReductionsAxis.cpp
+    src/math/ReductionsAxisOrder.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
     src/causet/Spacetime.cpp

@@ -20,7 +20,8 @@ Cases (documentation/dev/design/RESIDENCY_AUDIT.md; bug catalog entries 520-527)
 - `causal_axis`: row sums of a sprinkled 2D set (n = 150,000) by `sum(axis=1)` and by `C @ ones`;
 - `lazy`: lazy results consumed whole at n = 8,000 (`(A+B) @ v`, `sum(A*B)`, `trace(A@B)`,
   `A+B+A`, a column window @ v; `A @ v` for scale);
-- `load_npy`: importing a 1.95 GB `.npy` against opening the same matrix as `.pycauset`;
+- `load_npy`: importing a 1.95 GB `.npy` (copied, and mapped with `mmap_mode="c"`) against
+  opening the same matrix as `.pycauset`;
 - `iadd`: `A += 1.0` at n = 8,000.
 Round 2 (entries 527-539): every case on a file-backed 1.95 GB matrix (n = 16,000, opened from
 `.pycauset`) runs with the memory free and inside a 1 GiB limit (the file does not fit: the
@@ -208,6 +209,8 @@ def cases(work: Path) -> dict:
     }, 3)
     out["load_npy"] = ({
         "load_npy": ("", "A = pc.load_npy('a16k.npy'); A[5, 5]", None),
+        "load_npy[mmap_mode=c]": ("", "A = pc.load_npy('a16k.npy', mmap_mode='c'); A[5, 5]", None),
+        "load_npy[mmap_mode=c]+sum": ("", "A = pc.load_npy('a16k.npy', mmap_mode='c'); s = pc.sum(A)", None),
         "load[.pycauset]": ("", "A = pc.load('a16k.pycauset'); A[5, 5]", None),
     }, 1)
     out["iadd"] = ({

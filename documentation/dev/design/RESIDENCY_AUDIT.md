@@ -120,5 +120,6 @@ The findings look conclusive enough to start on without waiting for Tuesday:
    file once per four products (528).
 
 Round 2 does not change the recommendation; it widens items 2 and 3 and adds 4 and 5. The
-write-behind double count (521), `load_npy` (525) and the transposed axis sum (527) are small, local fixes that do not
-need to wait for the revamp.
+write-behind double count (521) is fixed, `load_npy` (525) maps the file on request
+(`mmap_mode="c"`), and the transposed axis reductions (527) read the transpose as stored; all
+three are local and did not need to wait for the revamp.

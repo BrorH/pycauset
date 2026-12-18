@@ -133,7 +133,9 @@ from ._internal.api.linalg import (
     cholesky,
     cond,
     determinant,
+    expm,
     inv,
+    logm,
     lstsq,
     lu,
     matrix_power,
@@ -143,16 +145,29 @@ from ._internal.api.linalg import (
     slogdet,
     solve,
     solve_triangular,
+    sqrtm,
     svd,
     svdvals,
 )
 from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.reductions import (  # noqa: A004 (NumPy's names: sum, max, min)
+    argmax,
+    argmin,
+    count_nonzero,
     max,
+    mean,
     min,
+    nanmax,
+    nanmean,
+    nanmin,
+    nansum,
     norm,
+    prod,
+    ptp,
+    std,
     sum,
     trace,
+    var,
 )
 from ._internal.api.settings import (
     clear_io_traces,
@@ -220,6 +235,9 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
 )
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
+)
+from ._internal.warnings import (
+    PyCausetLinAlgWarning as PyCausetLinAlgWarning,
 )
 from ._internal.warnings import (
     PyCausetOverflowRiskWarning as PyCausetOverflowRiskWarning,
@@ -332,6 +350,8 @@ __all__ = [
     "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
     "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
     "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
+    "prod", "mean", "std", "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum", "nanmax", "nanmin",
+    "nanmean",
     "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
     "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "info", "to_numpy", "set_export_max_bytes", "set_backing_dir",
@@ -340,7 +360,7 @@ __all__ = [
     "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
     "convert_file", "causal_matrix", "natural_labelling", "matmul", "dot", "array", "asarray", "add", "subtract",
     "multiply", "divide", "compute_k", "bitwise_not", "bitwise_and", "bitwise_or", "bitwise_xor",
-    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
+    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "expm", "sqrtm", "logm", "invert", "slogdet", "cond",
     "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
     "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
     "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",

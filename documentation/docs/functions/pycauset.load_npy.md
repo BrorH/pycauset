@@ -6,16 +6,23 @@ search:
 # pycauset.load_npy
 
 ```python
-pycauset.load_npy(path)
+pycauset.load_npy(path, *, mmap_mode=None)
 ```
 
 Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
-The file is memory-mapped while it is read, so it need not fit in RAM twice.
+By default the values are copied (through a memory map of the file, so it need not fit in
+RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
+mapped instead, as `load` maps a `.pycauset` file: nothing is read or copied until it is
+used, and writes go to private copies of the pages they touch (the file never changes).
+The file must then stay unchanged while the result is in use: overwriting it (`np.save` to
+the same path) makes later reads crash the process, as with NumPy's own memory maps. A bool
+array (stored as packed bits) is always copied.
 
 ## Parameters
 
 * **path** (*str or Path*): The `.npy` file.
+* **mmap_mode** (*None or "c"*): None copies the values; "c" maps the file copy-on-write (above).
 
 ## Returns
 
@@ -23,7 +30,7 @@ The file is memory-mapped while it is read, so it need not fit in RAM twice.
 
 ## Raises
 
-* **ValueError**: The array is not 1-D or 2-D.
+* **ValueError**: The array is not 1-D or 2-D, or `mmap_mode` is neither None nor "c".
 
 ## Examples
 

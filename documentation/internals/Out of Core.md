@@ -91,8 +91,8 @@ floor: high below it, rising below twice it) and PyCauset's own share (private m
 its writers reported, the resident parts). A background thread reads it every 200-500 ms and:
 
 - runs a **pass** (write every registered mapping's dirty pages to disk, slice by slice, and
-  release them from the process) while the mapped files could fill the memory left above the
-  reserve, while memory is rising or high, and whenever the writers reported half their budget;
+  release them from the process) while the part of the mapped files not yet in memory could fill
+  the memory left above the reserve (the resident part is already outside the available figure), while memory is rising or high, and whenever the writers reported half their budget;
   under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
   programs find free memory instead of waiting for reclaim;
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
