@@ -46,6 +46,15 @@ std::unique_ptr<MatrixBase> tilewise(const std::vector<const MatrixBase*>& opera
 // The same for an operation of one matrix (a scalar operation, a map, a cast): null when a is not a grid.
 std::unique_ptr<MatrixBase> tilewise(const MatrixBase& a, const std::function<std::unique_ptr<MatrixBase>(const MatrixBase&)>& fn);
 
+// For a square grid a: f(x, y, diagonal) on each pair of mirrored tiles x = a[I, J], y = a[J, I]
+// (I <= J, the rows and columns cut at the union of the grid's row and column partitions, so
+// every tile lies in one leaf: a leaf or a window of it, no copy), until f returns false. False
+// when a is not a square grid (f not called); true otherwise. A mirror question (symmetry,
+// antisymmetry) is then answered tile pair by tile pair: a diagonal tile by its own class, an
+// off-diagonal pair without reading the rest of the grid.
+using MirrorFn = std::function<bool(const MatrixBase& x, const MatrixBase& y, bool diagonal)>;
+bool mirrored_tiles(const MatrixBase& a, const MirrorFn& f);
+
 // a @ b where either is a grid; null when neither is.
 std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b);
 

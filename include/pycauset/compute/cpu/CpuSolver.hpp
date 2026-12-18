@@ -55,6 +55,16 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     double a,
     const std::string& output_path);
 
+// The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
+enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq };
+// Refuses (pycauset::storage_error: MemoryError) when routine `w` on an m x n operand (with
+// nrhs right-hand sides for Solve / Lstsq) in LAPACK dtype `dt` needs more RAM than is free above
+// the memory reserve, instead of swapping the machine for hours or failing half-way. The entry
+// functions (math/) call it before they write anything for the call (a conversion of the operand,
+// an output, a right-hand side), so a refusal past RAM costs nothing; the kernels do not check
+// again. The eigen routines' message points to the top-k solvers, which work out of core.
+void require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
+
 LuPivots lu_pivots(const MatrixBase& m);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
 void lu(const MatrixBase& in, MatrixBase& P, MatrixBase& L, MatrixBase& U);
