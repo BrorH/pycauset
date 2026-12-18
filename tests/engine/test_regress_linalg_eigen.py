@@ -2022,17 +2022,11 @@ def test_topk_refuses_a_basis_past_ram_up_front():
         native._set_ram_safety_margin(1 << 62)  # no RAM above the reserve
         try:
             with pytest.raises(MemoryError, match=r"top-k solver \(k=4: a Krylov basis of m=\d+ vectors of length n=300"
-                               ):
+                               r".*free above the memory reserve.*smaller k"):
                 (pc.eigh if hermitian else pc.eig)(m, k=4)
         finally:
             native._set_ram_safety_margin(previous)
         assert len((pc.eigvalsh if hermitian else pc.eigvals)(m, k=4)) == 4  # and runs with the RAM
-
-
-def test_topk_basis_beyond_ram_names_k():
-    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(100000, seed=1)
-    with pytest.raises(MemoryError, match=r"k=20000.*free above the memory reserve.*smaller k"):
-        pc.eigvalsh(pc.pauli_jordan(c), k=20000)
 
 
 def test_topk_tol_below_the_rounding_floor_warns():
