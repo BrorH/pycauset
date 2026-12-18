@@ -76,6 +76,7 @@ from ._internal.api.eigen import (
     eigvals_skew,
     eigvalsh,
 )
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.io import (
     convert_file,
     load,
@@ -87,7 +88,6 @@ from ._internal.api.io import (
     set_export_max_bytes,
     to_numpy,
 )
-from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.linalg import (
     cholesky,
     cond,

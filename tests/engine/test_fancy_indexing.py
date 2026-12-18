@@ -426,8 +426,8 @@ def test_review_point_2_concurrent_threads_on_one_matrix():
 
 def test_review_point_3_plain_masks_and_bit_paths():
     """One definition of 'plain' (is_plain): a plain bit matrix or causal matrix is read in its own
-    storage as a mask, any other (transposed) through values::bit_words, never written out; bit gathers of contiguous columns go to
-    the word copy (values::bit_words) only for a plain bit matrix."""
+    storage as a mask, any other (transposed) through values::bit_words, never written out; bit
+    gathers of contiguous columns go to the word copy (values::bit_words) only for a plain bit matrix."""
     rng = np.random.default_rng(2)
     a = rng.standard_normal((80, 80))
     mb = rng.integers(0, 2, size=(80, 80)).astype(bool)

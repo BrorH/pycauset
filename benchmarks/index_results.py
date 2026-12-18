@@ -13,9 +13,8 @@ import time
 
 import pycauset as pc
 
-from benchdb import Run, add_arguments
-
 import numpy as np  # noqa: E402 (after pycauset)
+from benchdb import Run, add_arguments
 
 
 def _time(fn, repeat: int) -> tuple[list[float], object]:
@@ -42,16 +41,16 @@ def main() -> None:
         C = pc.causet(n, seed=1).C
         pairs = pc._native._index_positions(C, "count")
         params = {"n": n, "pairs": pairs}
-        t, _ = _time(lambda: pc._native._index_positions(C, "count"), args.repeat)
+        t, _ = _time(lambda C=C: pc._native._index_positions(C, "count"), args.repeat)
         rec.add("count", t, group="causal", params=params, impl="pycauset")
         print(f"n={n} pairs={pairs:.3e} count {min(t):.3f}s")
         if n in args.count_only:
             continue
-        t, r = _time(lambda: pc.nonzero(C), args.repeat)
+        t, r = _time(lambda C=C: pc.nonzero(C), args.repeat)
         rec.add("nonzero", t, group="causal", params=params, impl="pycauset")
         print(f"n={n} pc.nonzero {min(t):.3f}s ({16 * pairs / min(t) / 1e9:.2f} GB/s of results)")
         del r
-        t, r = _time(lambda: pc.argwhere(C), args.repeat)
+        t, r = _time(lambda C=C: pc.argwhere(C), args.repeat)
         rec.add("argwhere", t, group="causal", params=params, impl="pycauset")
         print(f"n={n} pc.argwhere {min(t):.3f}s")
         del r

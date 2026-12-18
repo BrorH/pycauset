@@ -1,9 +1,9 @@
 """Index results (math/Gather.hpp index_positions): nonzero, argwhere, flatnonzero, where(c) and
 A[mask] for masks of any class, against NumPy; empty results, vectors, views, file-backed results."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 def to_np(x):
@@ -104,8 +104,8 @@ def test_masks_of_any_class():
 
 def test_tool_routes():
     C = pc.causet(200, seed=1).C
-    for m, kernel in ((C, "index.bit_triangle"), (C.T, "index.bit_words"), (pc.matrix(np.eye(4)) > 0, "index.dense_bits"),
-                      (pc.matrix(np.eye(4)), "index.nonzero_rows")):
+    for m, kernel in ((C, "index.bit_triangle"), (C.T, "index.bit_words"),
+                      (pc.matrix(np.eye(4)) > 0, "index.dense_bits"), (pc.matrix(np.eye(4)), "index.nonzero_rows")):
         pc._native._debug_kernel_log_start()
         pc.nonzero(m)
         assert kernel in pc._native._debug_kernel_log_stop(), kernel
