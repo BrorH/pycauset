@@ -23,9 +23,13 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     32,768 elements, max(30, 2k + 2) otherwise), the n x k result, and for a file-backed matrix the read buffers of the
     passes (up to a quarter of the free memory): n = 10^6, k = 10: about 1 GB plus the
     buffers. Order: descending magnitude, ties (magnitudes equal to rounding) positive first.
-    Accepted: a real matrix that is exactly symmetric, the Pauli-Jordan matrix iD = i times a
-    real antisymmetric one (complex eigenvectors), and complex matrices whose values are all
-    real or all imaginary with that structure (read once into a real copy). The
+    This is not the full spectrum's order (ascending, as NumPy's): `w[-1]` is the largest
+    eigenvalue without `k` and the k-th largest in magnitude with it, so read `w[0]` for the
+    largest in magnitude of a top-k result, or sort it. For the Pauli-Jordan matrix, whose
+    eigenvalues come in pairs ±λ, an odd `k` returns one member of the last pair only: ask
+    for an even `k` to get whole pairs. Accepted: a real matrix that is exactly symmetric, the
+    Pauli-Jordan matrix iD = i times a real antisymmetric one (complex eigenvectors), and complex
+    matrices whose values are all real or all imaginary with that structure (read once into a real copy). The
     values are float64, the vectors float64 (real input) or complex128 (iD). An eigenvector's
     error is about its residual divided by the gap to the nearest other eigenvalue; within a
     repeated eigenvalue any orthonormal basis of its eigenspace is returned. Without `k` the
@@ -143,7 +147,8 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     Returns
     -------
     DenseVector
-        Real, ascending (float32 or float64). With `k`: float64, by descending magnitude.
+        Real, ascending (float32 or float64). With `k`: float64, by descending magnitude, a
+        different order (`w[-1]` is then the smallest in magnitude of the k; see `eigh`).
 
     Raises
     ------
