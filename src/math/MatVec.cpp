@@ -1167,6 +1167,8 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     if (cl && m.rows() != m.cols()) return nullptr;
     const uint64_t n = left ? m.rows() : m.cols(), nx = left ? m.cols() : m.rows(), w = left ? x.cols() : x.rows();
     if (w == 0 || w > 64) return nullptr;
+    // (Two integer or bit operands have an integer product, and some pairs none: int8 and uint64.)
+    if (is_integer_or_bit(a.get_data_type()) && is_integer_or_bit(b.get_data_type())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
     if (rd != DataType::FLOAT64 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
     // M as L times a unit operator U whose products take one pass over the bits.
