@@ -16,7 +16,7 @@ can be larger than RAM. An object also goes to a file when it does not fit in fr
 
 ## Parameters
 
-* **limit** (*int or None*): The threshold in bytes; `None` restores the one in effect at import (1 GiB).
+* **limit** (*int or None*): The threshold in bytes; `None` restores the one in effect at import (1 GiB, or `PYCAUSET_MEMORY_THRESHOLD`).
 
 ## Returns
 

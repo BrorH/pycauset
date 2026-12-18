@@ -24,6 +24,10 @@ namespace cpu {
 
 // Core Operations
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
+// An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
+// a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
+// reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
+bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
 // ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 

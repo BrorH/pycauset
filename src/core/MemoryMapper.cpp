@@ -11,6 +11,7 @@
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/StorageUtils.hpp"
 
 uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
     static std::atomic<uint64_t> counter{0};
@@ -74,7 +75,7 @@ long mapper_process_id() {
 // pycauset::storage_error (MemoryError in Python); anything else a runtime_error.
 [[noreturn]] void backing_size_failed(const std::string& filename, size_t bytes, bool no_room, const std::string& why) {
     std::error_code ec;
-    std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename.c_str())), ec);
+    std::filesystem::remove(pycauset::path_from_utf8(filename), ec);
     const std::string msg = "Could not size the backing file " + filename + " to " + std::to_string(bytes) + " bytes (" +
                             why + "); set_backing_dir can put the files on a disk with more room";
     if (no_room) throw pycauset::storage_error(msg);
@@ -93,7 +94,7 @@ bool fits_free_space(int fd, size_t bytes) {
     std::string why = std::strerror(err);
     if (err == ENOSPC) {
         struct statvfs v;
-        if (statvfs(std::filesystem::path(filename).parent_path().c_str(), &v) == 0)
+        if (statvfs(pycauset::path_from_utf8(filename).parent_path().c_str(), &v) == 0)
             why += ": " + std::to_string(static_cast<unsigned long long>(v.f_bavail) * v.f_frsize) + " bytes free";
     }
     backing_size_failed(filename, bytes, err == ENOSPC || err == EDQUOT || err == EFBIG, why);
@@ -166,7 +167,7 @@ MemoryMapper::~MemoryMapper() {
             // A destructor cannot throw: a file another process holds open stays (the exit
             // sweep of the storage directory gets it).
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())), ec);
+            std::filesystem::remove(pycauset::path_from_utf8(filename_), ec);
         }
     }
 }
@@ -390,8 +391,7 @@ void MemoryMapper::open_file(bool create_new) {
         offset_ = 0; // Ignore offset for memory-only
     } else {
         // Ensure directory exists
-        // Use char8_t cast for UTF-8 string
-        std::filesystem::path path(reinterpret_cast<const char8_t*>(filename_.c_str()));
+        const std::filesystem::path path = pycauset::path_from_utf8(filename_);
         if (path.has_parent_path()) {
             std::filesystem::create_directories(path.parent_path());
         }
@@ -485,7 +485,7 @@ void MemoryMapper::open_file(bool create_new) {
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
             ULARGE_INTEGER avail{};
             const std::filesystem::path dir =
-                std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())).parent_path();
+                pycauset::path_from_utf8(filename_).parent_path();
             auto too_little = [&] {
                 return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
                        static_cast<unsigned long long>(total_required_size) > avail.QuadPart;
@@ -685,7 +685,7 @@ void MemoryMapper::open_file(bool create_new) {
         // result took 23 ms (NumPy ~8 ms), dominating element-wise ops.
         offset_ = 0;
     } else {
-        std::filesystem::path path(filename_);
+        const std::filesystem::path path = pycauset::path_from_utf8(filename_);
         if (path.has_parent_path()) {
             std::filesystem::create_directories(path.parent_path());
         }

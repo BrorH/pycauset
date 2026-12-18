@@ -150,8 +150,9 @@ Readers ignore unknown keys.
 
 ## How a file is written
 
-Every save writes a whole new file: a uniquely named hidden sibling (`.<name>.XXXX.part`)
-with the header, payload, metadata block and both slots (identical but for the generation,
+Every save writes a whole new file: a uniquely named hidden sibling
+(`.<name>.<host>-<pid>.<random>.part`, created with mode 0666 less the umask, or the replaced
+file's mode and group) with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
 sections after it), then Python writes the metadata block and the 4096-byte header, one write
