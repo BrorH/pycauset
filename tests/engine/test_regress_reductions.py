@@ -1090,3 +1090,38 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+
+
+# Bug catalog 527: an axis reduction of a transpose reads it as stored, its axis flipped (column by
+# column through the view, a file past the memory was read once per 16 columns: 300 s for 1 s).
+@pytest.mark.parametrize("dt", ["float64", "float32", "int8", "uint16", "complex128", "bool"])
+def test_axis_reductions_of_a_transpose_read_it_as_stored(dt, rng):
+    x = rng.integers(0, 7, (37, 53)).astype(dt)
+    if dt == "complex128":
+        x = x + 1j * rng.integers(0, 7, x.shape)
+    m = pc.matrix(x)
+    # (view, its untransposed form, NumPy's values): the dtype is the untransposed view's along
+    # the other axis (bool * 3 is int8 here, int64 in NumPy: dtype-exceptions), the values NumPy's
+    views = [(m.T, m, x.T), (m.T * 3, m * 3, x.T * 3)]
+    if dt == "complex128":
+        views.append((m.conj().T, m.conj(), x.conj().T))
+    ops = ["sum", "prod", "count_nonzero"]
+    if dt != "complex128":
+        ops += ["max", "min", "argmax", "argmin"] + ([] if dt == "bool" else ["ptp"])
+    if dt != "bool":
+        ops += ["std"]
+    for v, plain, want_of in views:
+        for axis in (0, 1):
+            for op in ops:
+                got = to_np(getattr(pc, op)(v, axis=axis))
+                want = getattr(np, op)(want_of, axis=axis)
+                ref = to_np(getattr(pc, op)(plain, axis=1 - axis))
+                assert got.dtype == ref.dtype, (dt, op, axis, got.dtype, ref.dtype)
+                np.testing.assert_allclose(got, want, rtol=1e-6, err_msg=f"{dt} {op} {axis}")
+    if dt == "bool":
+        return  # (bits: column sums are the bit kernels' products with ones)
+    native._debug_clear_kernel_trace()
+    pc.sum(m.T, axis=0)
+    assert native._debug_last_kernel_trace() == "reduce.rows"
+    pc.sum(m.T, axis=1)
+    assert native._debug_last_kernel_trace() == "reduce.columns"

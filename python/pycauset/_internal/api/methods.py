@@ -3,7 +3,8 @@ export (`__array__`), pickling, the `.dtype` wrapper, `save`, and a few ndarray 
 the module function or one engine call (no NumPy computation): x.sum(axis), x.prod(axis),
 x.mean(axis), x.std(axis), x.var(axis), x.argmax(axis), x.argmin(axis), x.ptp(axis), x.any(axis),
 x.all(axis), x.max(axis), x.min(axis), x.astype(dtype), x.copy(), x.dot(y), x.tolist(),
-x.diagonal(), x.value_bounds. NumPy's functions call them (np.sum(x), np.std(x), np.argmax(x)
+x.diagonal(), x.value_bounds, x.reshape(), x.ravel(), x.flatten(), x.item() and float / int /
+complex of a one-element object. NumPy's functions call them (np.sum(x), np.std(x), np.argmax(x)
 dispatch to the object's method with NumPy's keywords), so they take NumPy's signature."""
 from __future__ import annotations
 
@@ -36,6 +37,15 @@ from .reductions import (
     _method_std,
     _method_sum,
     _method_var,
+)
+from .shapes import (
+    _method_complex,
+    _method_flatten,
+    _method_float,
+    _method_int,
+    _method_item,
+    _method_ravel,
+    _method_reshape,
 )
 
 UnitVector = _native.UnitVector
@@ -261,6 +271,13 @@ def install() -> None:
         cls.copy = _method_copy
         cls.dot = _method_dot if cls is matrix_base else cls.dot
         cls.tolist = _method_tolist
+        cls.reshape = _method_reshape
+        cls.ravel = _method_ravel
+        cls.flatten = _method_flatten
+        cls.item = _method_item
+        cls.__float__ = _method_float
+        cls.__int__ = _method_int
+        cls.__complex__ = _method_complex
         cls.nonzero = _indexing._method_nonzero
         # `.dtype` is a DType: the PyCauset name, equal to NumPy's dtype too (dtypes.DType). The
         # bases define the native property; the structure classes inherit the wrapped one.

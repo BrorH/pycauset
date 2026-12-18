@@ -426,8 +426,10 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
 }
 
 // The same for bits: output (r, c) is bit c of word row r (`stride` words a row), or with stride 0
-// bit r * cols.size() + c (a vector; one thread: rows share words).
-void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_t* words, uint64_t stride) {
+// bit f = r * cols.size() + c (a vector; one thread: rows share words); with `flat_cols` as well,
+// flat position f of a matrix flat_cols wide, `flat_stride` words a row (a reshape).
+void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_t* words, uint64_t stride,
+                    uint64_t flat_cols = 0, uint64_t flat_stride = 0) {
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
     auto body = [&](size_t r0, size_t r1) {
@@ -438,7 +440,8 @@ void rows_into_bits(const MatrixBase& a, Positions rows, Positions cols, uint64_
             uint64_t* w = stride ? words + r * stride : words;
             for (uint64_t c = 0; c < nc; ++c) {
                 if (s[cp[c]] == 0) continue;
-                const uint64_t b = stride ? c : r * nc + c;
+                const uint64_t f = r * nc + c;
+                const uint64_t b = stride ? c : flat_cols ? (f / flat_cols) * flat_stride * 64 + f % flat_cols : f;
                 w[b >> 6] |= uint64_t{1} << (b & 63);
             }
         }
@@ -645,7 +648,7 @@ void bits_into(const MatrixBase& a, Positions rows, Positions cols, DenseMatrix<
 }
 
 template <typename T>
-std::unique_ptr<MatrixBase> rows_matrix(const MatrixBase& a, Positions rows, Positions cols) {
+std::unique_ptr<DenseMatrix<T>> rows_matrix(const MatrixBase& a, Positions rows, Positions cols) {
     const uint64_t nr = rows.size(), nc = cols.size();
     if constexpr (rules::Rules<T>::is_bool) {
         auto out = std::make_unique<DenseMatrix<bool>>(nr, nc, std::string());  // zeroed
@@ -1212,6 +1215,70 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     return true;
 }
 
+// ---------------------------------------------------------------- shapes
+
+// 0, 1, ..., n - 1 (or reversed).
+std::unique_ptr<core::PoolScratch<uint64_t>> positions(uint64_t n, bool reversed = false) {
+    auto p = std::make_unique<core::PoolScratch<uint64_t>>(n);
+    for (uint64_t k = 0; k < n; ++k) p->get()[k] = reversed ? n - 1 - k : k;
+    return p;
+}
+
+// a's values in C order (every row of a, in turn) as a new dense p x q matrix.
+template <typename T>
+std::unique_ptr<MatrixBase> reshaped(const MatrixBase& a, Positions rows, Positions cols, uint64_t p, uint64_t q) {
+    if constexpr (rules::Rules<T>::is_bool) {
+        auto out = std::make_unique<DenseMatrix<bool>>(p, q, std::string());  // zeroed
+        if (p && q) rows_into_bits(a, rows, cols, out->data(), 0, q, out->stride_bytes() / 8);
+        return out;
+    } else {
+        std::unique_ptr<DenseMatrix<T>> out;
+        {
+            UninitializedStorage u;  // every element is written below
+            out = std::make_unique<DenseMatrix<T>>(p, q, std::string());
+        }
+        if (p && q) rows_into<T>(a, rows, cols, out->data());  // row-major: the flat order
+        return out;
+    }
+}
+
+// a's values with the elements outside lo <= j - i <= hi set to zero (lo, hi already clamped to
+// [-rows - 1, cols + 1]), as a new dense matrix: the copy, then each row's two outer runs zeroed.
+template <typename T>
+std::unique_ptr<MatrixBase> banded(const MatrixBase& a, Positions rows, Positions cols, int64_t lo, int64_t hi) {
+    auto out = rows_matrix<T>(a, rows, cols);
+    const int64_t nc = static_cast<int64_t>(cols.size());
+    auto kept = [=](size_t i, uint64_t& b, uint64_t& e) {
+        const int64_t first = std::clamp<int64_t>(static_cast<int64_t>(i) + lo, 0, nc);
+        b = static_cast<uint64_t>(first);
+        e = static_cast<uint64_t>(std::clamp<int64_t>(static_cast<int64_t>(i) + hi + 1, first, nc));
+    };
+    const uint64_t n = cols.size();
+    if constexpr (rules::Rules<T>::is_bool) {
+        uint64_t* w = out->data();
+        const uint64_t stride = out->stride_bytes() / 8;
+        ParallelBlocks(rows.size(), n / 64 + 1, [&](size_t r0, size_t r1) {
+            for (size_t i = r0; i < r1; ++i) {
+                uint64_t b = 0, e = 0;
+                kept(i, b, e);
+                fill_bit_run(w + i * stride, 0, b, false);
+                fill_bit_run(w + i * stride, e, n - e, false);
+            }
+        });
+    } else {
+        T* d = out->data();
+        ParallelBlocks(rows.size(), n, [&](size_t r0, size_t r1) {
+            for (size_t i = r0; i < r1; ++i) {
+                uint64_t b = 0, e = 0;
+                kept(i, b, e);
+                std::memset(static_cast<void*>(d + i * n), 0, b * sizeof(T));  // zero bits: 0 in every dtype
+                std::memset(static_cast<void*>(d + i * n + e), 0, (n - e) * sizeof(T));
+            }
+        });
+    }
+    return out;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- entry points
@@ -1357,6 +1424,42 @@ bool scatter_dense_run(MatrixBase& a, Positions rows, uint64_t col_start, uint64
         done = scatter_t<typename decltype(tag)::type>(a, rows, Positions(), false, values, col_start, col_count);
     });
     return done;
+}
+
+std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, uint64_t cols) {
+    if (rows * cols != a.rows() * a.cols() || (rows != 0 && cols > UINT64_MAX / rows))
+        throw std::invalid_argument("gather_reshaped: the new shape must hold as many elements");
+    const auto r = positions(a.rows()), c = positions(a.cols());
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(a.get_data_type(), [&](auto tag) {
+        debug_trace::set_last("gather_reshaped");
+        out = reshaped<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()), rows,
+                                                     cols);
+    });
+    return out;
+}
+
+std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t hi) {
+    const int64_t nr = static_cast<int64_t>(a.rows()), nc = static_cast<int64_t>(a.cols());
+    lo = std::clamp<int64_t>(lo, -nr - 1, nc + 1);
+    hi = std::clamp<int64_t>(hi, -nr - 1, nc + 1);
+    const auto r = positions(a.rows()), c = positions(a.cols());
+    std::unique_ptr<MatrixBase> out;
+    visit_dtype(a.get_data_type(), [&](auto tag) {
+        debug_trace::set_last("gather_band");
+        out = banded<typename decltype(tag)::type>(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()), lo, hi);
+    });
+    return out;
+}
+
+std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool cols) {
+    const auto r = positions(a.rows(), rows), c = positions(a.cols(), cols);
+    return gather_rows(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()));
+}
+
+std::unique_ptr<VectorBase> gather_flat(const MatrixBase& a) {
+    const auto r = positions(a.rows()), c = positions(a.cols());
+    return gather_rows_flat(a, Positions(r->get(), a.rows()), Positions(c->get(), a.cols()));
 }
 
 std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,

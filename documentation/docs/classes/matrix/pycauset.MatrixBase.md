@@ -45,7 +45,9 @@ Base class of every matrix. Not constructed directly; its methods are available 
   `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
   dtypes and shape; to bool is `A != 0`), `A.copy()` (an independent copy, the class kept), `A.dot(B)`, `A.tolist()`, `A.round(decimals=0)`
   ([[docs/functions/pycauset.round.md|pycauset.round]]; `round(A)` too), `A.clip(min, max)`
-  ([[docs/functions/pycauset.clip.md|pycauset.clip]]) and `A.nonzero()` ([[docs/functions/pycauset.nonzero.md|nonzero]]), each the module function or one engine call. NumPy's
+  ([[docs/functions/pycauset.clip.md|pycauset.clip]]), `A.reshape(shape)`
+  ([[docs/functions/pycauset.reshape.md|pycauset.reshape]]), `A.ravel()`, `A.flatten()` (always a copy), `A.item(*index)` and
+  `float(A)` / `int(A)` / `complex(A)` of a one-element matrix and `A.nonzero()` ([[docs/functions/pycauset.nonzero.md|nonzero]]), each the module function or one engine call. NumPy's
   functions use them (`np.sum(A, axis=1)`, `np.std(A)`, `np.argmax(A)`); their `dtype`, `out`,
   `initial` and `where` keywords are not supported (TypeError when given).
 

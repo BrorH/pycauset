@@ -180,6 +180,8 @@ its `__getattr__`. The functions live in
 engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
 (constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
 `reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
+`shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,
+`math/Gather.hpp`; concatenate / stack / block: `BlockMatrix` grids of the operands),
 `io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared

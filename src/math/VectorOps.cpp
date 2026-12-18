@@ -262,6 +262,42 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //               complex128; complex64 for complex64, its own values)
 //   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16 and
 //               complex_float16 round once from the double they came from)
+namespace {
+// a + i * d for i < n, in the compute type C (NumPy's fill: `start + i * delta`).
+template <typename C>
+std::unique_ptr<VectorBase> linear_of(const MatrixBase& seed, uint64_t n, bool difference) {
+    using R = rules::Rules<C>;
+    C ab[2];
+    read_rows(seed, 0, 1, ab);
+    const C a = ab[0], d = difference ? R::sub(ab[1], ab[0]) : ab[1];
+    std::unique_ptr<DenseVector<C>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseVector<C>>(n, std::string());
+    }
+    C* p = out->data();
+    ParallelBlocks(n, 1, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) p[i] = R::add(a, R::mul(static_cast<C>(i), d));
+    });
+    return out;
+}
+}  // namespace
+
+std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bool difference) {
+    const DataType dt = seed.get_data_type();
+    if (seed.size() != 2 || dt == DataType::BIT) throw std::invalid_argument("linear_vector: two values of a numeric dtype");
+    const DataType dc = rules::float_part_bits(dt) == 16 ? rules::compute_dtype(dt) : dt;
+    const auto row = as_row_matrix(seed);
+    std::unique_ptr<VectorBase> out;
+    debug_trace::set_last("linear_vector");
+    visit_dtype_in<int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, float, double,
+                   std::complex<float>, std::complex<double>>(dc, [&](auto tag) {
+        out = linear_of<typename decltype(tag)::type>(*row, n, difference);
+    });
+    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt), false);  // rounded once
+    return out;
+}
+
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const DataType dt = a.get_data_type();
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);

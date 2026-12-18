@@ -70,6 +70,17 @@ std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows
 // dtype, each run of equal rows read once by the row reader (A[mask] of a structured class).
 std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions rows, Positions cols);
 
+// Shapes (NumPy's ravel, reshape, triu / tril, flip), any class, the view folded in, through the
+// row reader: new dense results of a's dtype, placed in RAM or on disk like any new object.
+// gather_flat: a's values in C order (row after row) as a vector. gather_reshaped: the same values
+// as a rows x cols matrix (rows * cols elements, as a's). gather_band: a's values where
+// lo <= j - i <= hi, zero elsewhere (triu(a, k): lo = k, hi = cols; tril(a, k): lo = -rows,
+// hi = k). gather_flipped: the rows (`rows`) and / or the columns (`cols`) in reverse order.
+std::unique_ptr<VectorBase> gather_flat(const MatrixBase& a);
+std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, uint64_t cols);
+std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t hi);
+std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool cols);
+
 // Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
 // new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
 // a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
