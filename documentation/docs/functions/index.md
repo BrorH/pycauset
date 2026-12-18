@@ -48,6 +48,7 @@ Every function page, A to Z. The [[docs/index.md|API Reference]] groups the same
 | [[docs/functions/pycauset.hermitian.md|hermitian]] | A `HermitianMatrix` (A = A.conj().T; the upper triangle stored) of a complex dtype. |
 | [[docs/functions/pycauset.I.md|I]] | The `IdentityMatrix` class under a short name. |
 | [[docs/functions/pycauset.identity.md|identity]] | An identity matrix (`IdentityMatrix`: no stored elements), square or rectangular. |
+| [[docs/functions/pycauset.info.md|info]] | What a `.pycauset` file holds and where it comes from (writer, date, platform, `attrs`), without loading it. |
 | [[docs/functions/pycauset.inv.md|inv]] | The inverse of a square matrix (NumPy's `linalg.inv`). `invert` is element-wise NOT. |
 | [[docs/functions/pycauset.invert.md|invert]] | Element-wise NOT (NumPy's `invert`, the `~` operator): logical for bool, two's complement for integers. |
 | [[docs/functions/pycauset.last_io_trace.md|last_io_trace]] | The record of the most recent traced call, or of the most recent call of one operation. |

@@ -97,7 +97,7 @@ class _Trace:
         self.stamp = time.time()
         return None
 
-    def __exit__(self, *exc: Any) -> bool:
+    def __exit__(self, *_exc: Any) -> bool:
         if self.facts is None:
             return False
         obs = self.obs
