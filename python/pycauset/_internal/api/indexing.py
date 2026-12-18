@@ -109,31 +109,37 @@ def flatnonzero(a: Any) -> Any:
 
 
 def where(condition: Any, x: Any = _NO_VALUE, y: Any = _NO_VALUE) -> Any:
-    """NumPy's `where`. With one argument, `where(condition)` is `nonzero(condition)`.
+    """NumPy's `where`: `x` where `condition` is true, else `y`; with one argument, `nonzero(condition)`.
 
-    The three-argument form (`x` where `condition`, `y` elsewhere) is not implemented yet: it
-    raises `NotImplementedError` (NumPy's own `where` on PyCauset operands is not called for it).
+    The three operands broadcast as NumPy's (a scalar, a row, a column, a matrix); one pass of
+    the engine over them, out of core included. `condition` of any dtype counts by its truth
+    value (nonzero, NaN true). The dtype is NumPy's promotion of `x` and `y` (a Python scalar
+    takes the other operand's kind; two Python scalars their NumPy dtypes). The class is kept
+    where it holds for every condition: `where(c, T, 0)` of a triangle or diagonal `T` stays one,
+    as does `where(C, a, 0)` of a causal matrix `C`; `x` and `y` symmetric under a symmetric
+    condition give a symmetric result. A causal matrix as the condition with scalar `x` and `y`
+    picks between two values per bit.
 
     Parameters
     ----------
-    condition : matrix, vector or array-like
-        The operand; non-zero counts as True.
-    x : not supported yet
-        The three-argument form's values where `condition` holds.
-    y : not supported yet
-        Its values elsewhere. Giving one of `x` and `y` without the other is NumPy's `ValueError`.
+    condition : matrix, vector, array-like or scalar
+        Where to take `x` (one argument: the operand of `nonzero`; non-zero counts as True).
+    x : matrix, vector, array-like or scalar
+        The values where `condition` is true.
+    y : matrix, vector, array-like or scalar
+        The values where it is false.
 
     Returns
     -------
-    tuple of DenseVector
-        As `nonzero`.
+    matrix, vector or tuple of DenseVector
+        The selected values; with one argument, as `nonzero`.
 
     Raises
     ------
     ValueError
-        Only one of `x` and `y` given.
-    NotImplementedError
-        Both `x` and `y` given.
+        Only one of `x` and `y` given, or shapes that do not broadcast.
+    TypeError
+        No matrix or vector among the operands.
 
     Examples
     --------
@@ -142,6 +148,7 @@ def where(condition: Any, x: Any = _NO_VALUE, y: Any = _NO_VALUE) -> Any:
     v = pc.vector([0, 5, 0, 7])
     (k,) = pc.where(v > 1)
     print(k)  # [1 3]
+    print(pc.where(v > 1, v, -1))  # [-1  5 -1  7]
 
     See Also
     --------
@@ -151,8 +158,9 @@ def where(condition: Any, x: Any = _NO_VALUE, y: Any = _NO_VALUE) -> Any:
         return nonzero(condition)
     if x is _NO_VALUE or y is _NO_VALUE:
         raise ValueError("either both or neither of x and y should be given")
-    raise NotImplementedError("where(condition, x, y): the three-argument form is not implemented yet; "
-                              "where(condition) is nonzero(condition)")
+    from .elementwise import where3
+
+    return where3(condition, x, y)
 
 
 def _method_nonzero(self: Any) -> tuple:

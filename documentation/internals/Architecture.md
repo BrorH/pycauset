@@ -64,7 +64,8 @@ the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (wri
 where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
 (`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
 views over them read as two values picked by a bit, a comparison's bool result written as
-words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `prod`, `min` / `max`, `any` / `all`,
+words; `zip::nary` the same pieces over N operands: `where`, `clip` with matrix bounds in
+`src/math/Select.cpp`) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `prod`, `min` / `max`, `any` / `all`,
 `count_nonzero`, `var` / `std`, `argmax` / `argmin`, the nan forms; the reduction an
 accumulator, a symmetric operand read over its upper half; along an axis `each_row` and
 `each_column`, one accumulator a line) run on it, and the

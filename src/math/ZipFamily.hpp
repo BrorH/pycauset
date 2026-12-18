@@ -28,6 +28,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <type_traits>
 #include <vector>
 
@@ -340,14 +341,16 @@ struct Side {
 template <typename T>
 class Lazy {
 public:
+    Lazy() = default;
     explicit Lazy(uint64_t n) : n_(n) {}
+    void resize(uint64_t n) { n_ = n; }  // (before the first get)
     T* get() {
         if (!buf_) buf_.emplace(n_);
         return buf_->get();
     }
 
 private:
-    uint64_t n_;
+    uint64_t n_ = 0;
     std::optional<core::PoolScratch<T>> buf_;
 };
 
@@ -410,11 +413,68 @@ const C* values_of(const Side<C>& s, const Piece<C>& p, uint64_t i, uint64_t j0,
     }
 }
 
+// Operand values at (i, i) for i in [i0, i1): a diagonal's storage, or element by element.
+template <typename C>
+const C* diagonal_of(const Side<C>& s, uint64_t i0, uint64_t i1, C* span, Lazy<C>& buf, Lazy<C>& one) {
+    if (!s.row_bc && !s.col_bc && s.r.reads_diagonal()) return s.r.diagonal(i0, i1, span);
+    for (uint64_t i = i0; i < i1; ++i)
+        span[i - i0] = *values_of(s, piece_of(s, i, i, i + 1, buf), i, i, i + 1, buf, one, static_cast<const C*>(nullptr));
+    return span;
+}
+
+// How the general loop splits a result: tiles of `tile` rows, each row in `spans` column spans of
+// `span` columns. Tiles of rows (about 128 KB of values, at most 32 rows, at least 64 tiles where
+// there are rows for them) or, for a few long rows (a vector), column spans. A dense result reads
+// an operand read row by row anyway (transposed, closures) a tile of rows at a time (`bulk`).
+struct Tiling {
+    uint64_t tile, spans, span;
+};
+template <typename C, typename Out>
+Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span) {
+    uint64_t tile, spans;
+    if (rows < 32 && rows * n >= (uint64_t{1} << 15)) {
+        tile = 1;
+        spans = std::clamp<uint64_t>(n >> 14, 1, 64);
+        if (bulk) spans = 1;
+        if constexpr (rules::Rules<Out>::is_bool) spans = std::max<uint64_t>(1, std::min(spans, n / 64));
+    } else {
+        // (A bool result: tiles of 32 rows where there are rows for them. Its rows are short, and
+        // per-task costs dominated a diagonal's D != 1 at 4 rows a task.)
+        constexpr uint64_t kWidth = std::is_same_v<Out, bool> ? 1 : std::max(sizeof(C), sizeof(Out));
+        tile = std::clamp<uint64_t>((uint64_t{1} << 17) / (kWidth * n), 1, std::clamp<uint64_t>(rows / 64, 1, 32));
+        tile = std::max<uint64_t>(tile, (uint64_t{1} << 12) / n);
+        // A bulk read gathers columns of a transposed operand: 16 rows read 16 values of each
+        // storage row (4 read half a cache line: A.T < B ran at 1.9x r2).
+        if (bulk) tile = std::max<uint64_t>(tile, std::min<uint64_t>(16, rows));
+        spans = 1;
+    }
+    if (one_span) spans = 1;
+    uint64_t span = (n + spans - 1) / spans;
+    if constexpr (rules::Rules<Out>::is_bool) span = (span + 63) / 64 * 64;  // (tasks own whole words)
+    return {tile, (n + span - 1) / span, span};
+}
+
 // A bool result's row: column j is bit j - c0 of `words`.
 struct BitSink {
     uint64_t* words;
     uint64_t c0;
 };
+
+// Row i's bits in a bool result stored as bits (dense, or an upper triangle; its stored columns c),
+// for a task writing its columns up to je: the row's last word and its padding zeroed first where
+// the task owns them (the storage is not zeroed; a triangle's rows are whole words, and it has no
+// column spans: it is square).
+inline BitSink bit_sink(MatrixBase& out, uint64_t i, pattern::Columns c, uint64_t je) {
+    const BitSink sink{map::out_bits(out, i), c.j0};
+    const uint64_t n = out.cols();
+    if (out.get_structure() == Structure::DENSE) {
+        const uint64_t stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
+        if (je == n) std::fill(sink.words + (n - 1) / 64, sink.words + stride, uint64_t{0});
+    } else {
+        sink.words[(c.j1 - c.j0 - 1) / 64] = 0;
+    }
+    return sink;
+}
 
 // f over row i's columns [j0, j1), written to o[j] (o is the result row, indexed by column), or for
 // a bool result with a sink to its bits (o then a byte buffer for the computed pieces).
@@ -555,12 +615,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         constexpr uint64_t kChunk = uint64_t{1} << 12;
         const uint64_t tasks = (rows + kChunk - 1) / kChunk;
         Bounds<Out> bounds(0);  // (structured: not kept)
-        auto diag = [&](const Side<C>& s, uint64_t i0, uint64_t i1, C* span, Lazy<C>& buf, Lazy<C>& one) -> const C* {
-            if (!s.row_bc && !s.col_bc && s.r.reads_diagonal()) return s.r.diagonal(i0, i1, span);
-            for (uint64_t i = i0; i < i1; ++i)
-                span[i - i0] = *values_of(s, piece_of(s, i, i, i + 1, buf), i, i, i + 1, buf, one, static_cast<const C*>(nullptr));
-            return span;
-        };
+        const auto diag = diagonal_of<C>;
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
             Scratch<C> sc(1, a.cols(), b.cols());
@@ -629,34 +684,12 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
         return;
     }
 
-    // Tiles of rows (about 128 KB of values, at most 32 rows, at least 64 tiles where there are
-    // rows for them) or, for a few long rows (a vector), column spans. A dense result reads an
-    // operand read row by row anyway (transposed, closures) a tile of rows at a time.
     const auto row_cols = [&](uint64_t i) { return pattern::stored_columns(st, has_diagonal, i, n); };
     const bool dense = st == Structure::DENSE;
     auto bulk = [&](const Side<C>& s) { return dense && !s.row_bc && !s.col_bc && !s.bits && s.r.reads_rows(); };
     const bool bulk_a = bulk(A), bulk_b = bulk(B);
-    uint64_t tile, spans;
-    if (rows < 32 && rows * n >= (uint64_t{1} << 15)) {
-        tile = 1;
-        spans = std::clamp<uint64_t>(n >> 14, 1, 64);
-        if (bulk_a || bulk_b) spans = 1;
-        if constexpr (rules::Rules<Out>::is_bool) spans = std::max<uint64_t>(1, std::min(spans, n / 64));
-    } else {
-        // (A bool result: tiles of 32 rows where there are rows for them. Its rows are short, and
-        // per-task costs dominated a diagonal's D != 1 at 4 rows a task.)
-        constexpr uint64_t kWidth = std::is_same_v<Out, bool> ? 1 : std::max(sizeof(C), sizeof(Out));
-        tile = std::clamp<uint64_t>((uint64_t{1} << 17) / (kWidth * n), 1, std::clamp<uint64_t>(rows / 64, 1, 32));
-        tile = std::max<uint64_t>(tile, (uint64_t{1} << 12) / n);
-        // A bulk read gathers columns of a transposed operand: 16 rows read 16 values of each
-        // storage row (4 read half a cache line: A.T < B ran at 1.9x r2).
-        if (bulk_a || bulk_b) tile = std::max<uint64_t>(tile, std::min<uint64_t>(16, rows));
-        spans = 1;
-    }
-    if (mirror) spans = 1;
-    uint64_t span = (n + spans - 1) / spans;
-    if constexpr (rules::Rules<Out>::is_bool) span = (span + 63) / 64 * 64;  // (tasks own whole words)
-    spans = (n + span - 1) / span;
+    const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror);
+    const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
@@ -676,15 +709,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
                 // A bool symmetric result: bytes.
                 zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb);
             } else if constexpr (rules::Rules<Out>::is_bool) {
-                const BitSink sink{map::out_bits(out, i), c.j0};
-                // The row's last word and its padding (the storage is not zeroed; a triangle's rows
-                // are whole words, and it has no column spans: it is square).
-                if (dense && je == n) {
-                    const uint64_t stride = static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8;
-                    std::fill(sink.words + (n - 1) / 64, sink.words + stride, uint64_t{0});
-                } else if (!dense) {
-                    sink.words[(c.j1 - c.j0 - 1) / 64] = 0;
-                }
+                const BitSink sink = bit_sink(out, i, c, je);
                 if (mirror) std::fill(sink.words, sink.words + i / 64 + 1, uint64_t{0});  // (the lower part: mirrored below)
                 zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, &sink);
             } else {
@@ -712,31 +737,294 @@ template <> struct stored_as<std::complex<float>> { using types = std::tuple<std
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 
-template <typename C, typename F, typename... Outs>
-void run_stored(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, std::tuple<Outs...>*) {
-    const DataType d = out.get_data_type();
-    const bool done = ((d == MatrixTraits<Outs>::data_type ? (run<C, Outs>(a, b, out, f), true) : false) || ...);
+// go<C, Out>() for the stored type Out of a result of dtype d among Outs.
+template <typename C, typename Go, typename... Outs>
+void run_stored(DataType d, const Go& go, std::tuple<Outs...>*) {
+    const bool done = ((d == MatrixTraits<Outs>::data_type ? (go.template operator()<C, Outs>(), true) : false) || ...);
     if (!done) throw std::logic_error(std::string("zip: no result type ") + dtype_name(d) + " for this compute type");
 }
 
-// The family's one entry: f(a, b) computed in `compute`, written into `out`.
-template <typename F>
-void binary(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute, const F& f, const char* trace) {
+// The compute type C (`compute`) and the stored type Out (`out`'s dtype) of functor F's loop:
+// go<C, Out>(). A predicate (F::kPredicate: a comparison) gives a bool result; the rest store C.
+template <typename F, typename Go>
+void dispatch(DataType compute, const MatrixBase& out, const Go& go, const char* trace) {
     visit_dtype(compute, [&](auto ct) {
         using C = typename decltype(ct)::type;
         if constexpr (!values::is_compute_v<C>) {
             throw std::logic_error(std::string("zip: ") + dtype_name(compute) + " is not a compute type");
         } else if constexpr (!F::template accepts<C>) {
             throw std::logic_error(std::string("zip: the operation has no loop for ") + dtype_name(compute));
+        } else if constexpr (requires { F::kPredicate; }) {
+            run_stored<C>(out.get_data_type(), go, static_cast<std::tuple<bool>*>(nullptr));
         } else {
-            // A predicate (F::kPredicate: a comparison) gives a bool result; the rest store C.
-            if constexpr (requires { F::kPredicate; })
-                run_stored<C>(a, b, out, f, static_cast<std::tuple<bool>*>(nullptr));
-            else
-                run_stored<C>(a, b, out, f, static_cast<typename stored_as<C>::types*>(nullptr));
+            run_stored<C>(out.get_data_type(), go, static_cast<typename stored_as<C>::types*>(nullptr));
         }
     });
     debug_trace::set_last(trace);
+}
+
+// The family's entry for two operands: f(a, b) computed in `compute`, written into `out`.
+template <typename F>
+void binary(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute, const F& f, const char* trace) {
+    dispatch<F>(compute, out, [&]<typename C, typename Out>() { run<C, Out>(a, b, out, f); }, trace);
+}
+
+// ---- N operands -----------------------------------------------------------------------------------
+//
+// f(x_0, ..., x_{N-1}) element by element (pc.where, clip with matrix bounds): the same operands
+// (Side), pieces (piece_of) and result classes as two, each row cut where the nearest operand's
+// piece ends. A functor of N operands is a struct with `accepts<C>` and
+//     template <typename C> C operator()(C x0, ..., C xN) const;   // or bool, with kPredicate
+// Where no operand is values and at most one is bits (where(C, 1.0, 0.0): a causal matrix picking
+// between two constants), f runs once or twice per piece and its values are picked by the bits;
+// else every operand is a span (bits picked into values) or a constant, and f runs on each element.
+// The two-operand loop (run) keeps its own word-at-a-time paths for bits against bits.
+
+// go.template operator()<M>() for the constant mask M == mask (M < 2^N).
+template <unsigned M, unsigned Last, typename Go>
+void with_mask(unsigned mask, const Go& go) {
+    if constexpr (M < Last) {
+        if (mask != M) return with_mask<M + 1, Last>(mask, go);
+    }
+    go.template operator()<M>();
+}
+
+// o[k] = g(x_0[k], ..., x_{N-1}[k]) for k < len, as Out; operand q is the constant kv[q] where bit q
+// of Consts is set, else the span p[q] (a template argument per operand: the loop vectorizes).
+template <unsigned Consts, typename C, typename Out, typename F, size_t N, size_t... Q>
+void nary_span_k(const std::array<const C*, N>& p, const std::array<C, N>& kv, Out* __restrict o, uint64_t len, const F& f,
+                 std::index_sequence<Q...>) {
+    const F g = f;  // (a local copy: see zip_span_k)
+    const std::array<const C*, N> x = p;
+    const std::array<C, N> c = kv;
+    if constexpr (is_half_v<Out>) {
+        constexpr uint64_t kChunk = 512, per = values::is_complex_v<C> ? 2 : 1;
+        C tmp[kChunk];
+        for (uint64_t k0 = 0; k0 < len; k0 += kChunk) {
+            const uint64_t m = std::min(kChunk, len - k0);
+            for (uint64_t k = 0; k < m; ++k)
+                tmp[k] = g(operand_at<((Consts >> Q) & 1u) ? Operand::Const : Operand::Span>(x[Q], c[Q], 1.0, k0 + k)...);
+            cpu_detail::floats_to_halves(reinterpret_cast<const float*>(tmp), reinterpret_cast<uint16_t*>(o + k0), per * m);
+        }
+    } else {
+        for (uint64_t k = 0; k < len; ++k)
+            o[k] = static_cast<Out>(g(operand_at<((Consts >> Q) & 1u) ? Operand::Const : Operand::Span>(x[Q], c[Q], 1.0, k)...));
+    }
+}
+// The same, operand q a constant where p[q] is null.
+template <typename C, typename Out, typename F, size_t N>
+void nary_span(const std::array<const C*, N>& p, const std::array<C, N>& kv, Out* o, uint64_t len, const F& f) {
+    unsigned mask = 0;
+    for (size_t q = 0; q < N; ++q) mask |= p[q] ? 0u : 1u << q;
+    with_mask<0, (1u << N) - 1>(mask, [&]<unsigned M>() { nary_span_k<M>(p, kv, o, len, f, std::make_index_sequence<N>{}); });
+}
+
+template <typename F, typename C, size_t N>
+PYCAUSET_SCALAR_INLINE auto apply_n(const F& f, const std::array<C, N>& v) {
+    return std::apply([&](auto... x) { return f(x...); }, v);
+}
+
+// Per-task scratch of N operands: each one's row buffer and a span made from another mode.
+template <typename C, size_t N>
+struct ScratchN {
+    std::array<Lazy<C>, N> row, span;
+    Lazy<bool> bytes;  // a bool result's computed values before they are packed
+};
+
+// f over row i's columns [j0, j1), written to o[j] (o the result row, indexed by column), or for a
+// bool result with a sink to its bits. Returns false when a piece was picked or filled (its values
+// were not measured).
+template <typename C, typename Out, size_t N, typename F>
+bool nary_row(const std::array<Side<C>, N>& S, uint64_t i, uint64_t j0, uint64_t j1, Out* o, const F& f, ScratchN<C, N>& sc,
+              const std::array<const C*, N>& blocks, const BitSink* sink) {
+    bool measured = true;
+    for (uint64_t j = j0; j < j1;) {
+        std::array<Piece<C>, N> p;
+        uint64_t e = j1;
+        size_t bits = 0, values = 0, b = 0;
+        for (size_t q = 0; q < N; ++q) {
+            p[q] = piece_of(S[q], i, j, j1, sc.row[q]);
+            e = std::min(e, p[q].end);
+            if (p[q].mode == Mode::Bits) ++bits, b = q;
+            else if (p[q].mode == Mode::Values) ++values;
+        }
+        const uint64_t len = e - j;
+        if (values == 0 && bits <= 1) {
+            measured = false;
+            std::array<C, N> v0, v1;
+            for (size_t q = 0; q < N; ++q) {
+                const bool bq = p[q].mode == Mode::Bits;
+                v0[q] = bq ? p[q].run.v0 : p[q].value;
+                v1[q] = bq ? p[q].run.v1 : p[q].value;
+            }
+            const Out y0 = narrow1<Out>(apply_n(f, v0)), y1 = narrow1<Out>(apply_n(f, v1));
+            const uint64_t* w = bits ? p[b].run.words : nullptr;
+            const uint64_t w0 = bits ? p[b].run.bit0 : 0;
+            if constexpr (rules::Rules<Out>::is_bool) {
+                if (sink) {
+                    for (uint64_t k = j; k < e;) {
+                        const uint64_t ob = k - sink->c0, m = std::min(e - k, 64 - ob % 64);
+                        const uint64_t x = w ? load_bits(w, w0 + (k - j), m) : 0;
+                        store_bits(sink->words, ob, m, (y0 ? ~x : 0) | (y1 ? x : 0));
+                        k += m;
+                    }
+                    j = e;
+                    continue;
+                }
+            }
+            if (w) select_words(w, w0, len, y0, y1, o + j);
+            else std::fill(o + j, o + e, y0);
+        } else {
+            std::array<const C*, N> x;
+            std::array<C, N> kv;
+            for (size_t q = 0; q < N; ++q) {
+                kv[q] = p[q].value;
+                x[q] = p[q].mode == Mode::Const ? nullptr : values_of(S[q], p[q], i, j, e, sc.row[q], sc.span[q], blocks[q]);
+            }
+            if constexpr (rules::Rules<Out>::is_bool) {
+                if (sink) {
+                    bool* by = sc.bytes.get();
+                    nary_span(x, kv, by, len, f);
+                    for (uint64_t k = j; k < e;) {
+                        const uint64_t ob = k - sink->c0, m = std::min(e - k, 64 - ob % 64);
+                        store_bits(sink->words, ob, m, pack_bytes(by + (k - j), m));
+                        k += m;
+                    }
+                    j = e;
+                    continue;
+                }
+            }
+            nary_span(x, kv, o + j, len, f);
+        }
+        j = e;
+    }
+    return measured;
+}
+
+// f(in...) into `out`, a result the caller created (any class the two-operand loop writes) of
+// element type Out, computed in C.
+template <typename C, typename Out, size_t N, typename F>
+void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F& f) {
+    const uint64_t rows = out.rows(), n = out.cols();
+    const Structure st = out.get_structure();
+    if (rows == 0 || n == 0) return;
+    std::array<Side<C>, N> S = [&]<size_t... Q>(std::index_sequence<Q...>) {
+        return std::array<Side<C>, N>{Side<C>(*in[Q], rows, n)...};
+    }(std::make_index_sequence<N>{});
+    std::array<C, N> kv;
+    std::array<bool, N> constant;
+    for (size_t q = 0; q < N; ++q) kv[q] = S[q].k, constant[q] = S[q].row_bc && S[q].col_bc;
+    std::array<std::unique_ptr<MatrixBase>, N> lower;  // (a closure's lower half: see run)
+    if (st == Structure::DENSE)
+        for (size_t q = 0; q < N; ++q) lower[q] = lower_bits(S[q]);
+
+    if (st == Structure::IDENTITY) {  // no storage: the value is the factor
+        if constexpr (rules::Rules<Out>::is_bool) {
+            throw std::logic_error("zip: a bool identity result");
+        } else {
+            std::array<C, N> v;
+            for (size_t q = 0; q < N; ++q) {
+                core::PoolScratch<C> buf(in[q]->cols());
+                v[q] = *S[q].r.segment(0, 0, 1, buf.get());
+            }
+            out.set_scalar(rules::Rules<C>::to_complex(apply_n(f, v)));
+        }
+        return;
+    }
+    if (st == Structure::DIAGONAL) {  // n values: each operand's diagonal as a span, or its constant
+        constexpr uint64_t kChunk = uint64_t{1} << 12;
+        ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
+            const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk), m = i1 - i0;
+            ScratchN<C, N> sc;
+            const core::PoolScratch<C> spans(N * m);
+            std::array<const C*, N> x;
+            for (size_t q = 0; q < N; ++q) {
+                sc.row[q].resize(in[q]->cols()), sc.span[q].resize(1);
+                x[q] = constant[q] ? nullptr : diagonal_of(S[q], i0, i1, spans.get() + q * m, sc.row[q], sc.span[q]);
+            }
+            nary_span(x, kv, map::out_row<Out>(out, i0), m, f);
+        });
+        return;
+    }
+
+    const bool dense = st == Structure::DENSE;
+    if constexpr (!rules::Rules<Out>::is_bool) {
+        // Stored in C as plain dense rows (or constants): one span of rows * n values.
+        std::array<const C*, N> flat;
+        bool all = true, any = false;
+        for (size_t q = 0; q < N; ++q) {
+            flat[q] = S[q].row_bc || S[q].col_bc ? nullptr : S[q].r.contiguous();
+            all = all && (flat[q] || constant[q]);
+            any = any || flat[q];
+        }
+        if ((dense || st == Structure::VECTOR) && all && any) {
+            constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
+            const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
+            Out* o = map::out_row<Out>(out, 0);
+            Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
+            ParallelFor(0, tasks, [&](size_t t) {
+                const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
+                std::array<const C*, N> x;
+                for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
+                nary_span(x, kv, o + k0, k1 - k0, f);
+                bounds.add(t, o + k0, k1 - k0);
+            });
+            bounds.record(out);
+            return;
+        }
+    }
+
+    const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
+    std::array<bool, N> bulk;
+    bool any_bulk = false;
+    for (size_t q = 0; q < N; ++q) {
+        bulk[q] = dense && !S[q].row_bc && !S[q].col_bc && !S[q].bits && S[q].r.reads_rows();
+        any_bulk = any_bulk || bulk[q];
+    }
+    const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false);
+    const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span, row_tiles = (rows + tile - 1) / tile;
+    Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
+    ParallelFor(0, row_tiles * spans, [&](size_t t) {
+        const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
+        const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
+        ScratchN<C, N> sc;
+        uint64_t held = 0;
+        for (size_t q = 0; q < N; ++q) {
+            sc.row[q].resize(S[q].r.segments_cheap() ? je - jb : in[q]->cols());
+            sc.span[q].resize(je - jb);
+            held += bulk[q] ? (i1 - i0) * n : 0;
+        }
+        sc.bytes.resize(je - jb);
+        const core::PoolScratch<C> blk(held);
+        std::array<const C*, N> tile_rows{};
+        for (size_t q = 0, at = 0; q < N; ++q)
+            if (bulk[q]) S[q].r.rows(i0, i1, blk.get() + at), tile_rows[q] = blk.get() + at, at += (i1 - i0) * n;
+        for (uint64_t i = i0; i < i1; ++i) {
+            const auto c = pattern::stored_columns(st, has_diagonal, i, n);
+            const uint64_t j0 = std::max(c.j0, jb), j1 = std::min(c.j1, je);
+            if (j0 >= j1) continue;
+            std::array<const C*, N> blocks;
+            for (size_t q = 0; q < N; ++q) blocks[q] = tile_rows[q] ? tile_rows[q] + (i - i0) * n : nullptr;
+            if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
+                nary_row(S, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, blocks, nullptr);  // (bool symmetric: bytes)
+            } else if constexpr (rules::Rules<Out>::is_bool) {
+                const BitSink sink = bit_sink(out, i, c, je);
+                nary_row(S, i, j0, j1, static_cast<bool*>(nullptr), f, sc, blocks, &sink);
+            } else {
+                Out* o = map::out_row<Out>(out, i) - c.j0;  // o[j] is (i, j)
+                if (nary_row(S, i, j0, j1, o, f, sc, blocks, nullptr)) bounds.add(t, o + j0, j1 - j0);
+                else bounds.drop();
+            }
+        }
+    });
+    bounds.record(out);
+    if constexpr (!rules::Rules<Out>::is_bool) map::structural_diagonal<Out>(out, st);
+}
+
+// The family's entry for N operands: f(in...) computed in `compute`, written into `out`.
+template <size_t N, typename F>
+void nary(const std::array<const MatrixBase*, N>& in, MatrixBase& out, DataType compute, const F& f, const char* trace) {
+    dispatch<F>(compute, out, [&]<typename C, typename Out>() { run_n<C, Out>(in, out, f); }, trace);
 }
 
 }  // namespace pycauset::zip

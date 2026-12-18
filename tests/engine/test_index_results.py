@@ -60,8 +60,7 @@ def test_empty_and_vectors():
 
 def test_where_forms():
     m = pc.matrix([[0, 1], [2, 0]])
-    with pytest.raises(NotImplementedError):
-        pc.where(m, 1, 2)
+    np.testing.assert_array_equal(to_np(pc.where(m, 1, 2)), [[2, 1], [1, 2]])  # the three-argument form
     with pytest.raises(ValueError):
         pc.where(m, 1)
     check_all(np.array([[0, 3], [0, 0]]), np.array([[0, 3], [0, 0]]))  # array-likes are imported
