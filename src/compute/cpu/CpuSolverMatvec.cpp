@@ -222,7 +222,7 @@ namespace {
 // NumPy (a BLAS update that changes these rules fails there).
 std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols) {
     std::vector<uint64_t> ranges{0};
-    const uint64_t threads = rows * cols < 115200 * 4 ? 1 : std::max<uint64_t>(blas_threads(), 1);
+    const uint64_t threads = rows * cols < 115200 * 4 ? 1 : static_cast<uint64_t>(std::max(openblas_get_num_threads(), 1));
     for (uint64_t left = rows, t = 0; left > 0; ++t) {
         const uint64_t w = std::min(left, std::max<uint64_t>(4, (left + (threads - t) - 1) / std::max<uint64_t>(threads - t, 1)));
         ranges.push_back(ranges.back() + w);
