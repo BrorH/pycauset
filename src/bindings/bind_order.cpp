@@ -377,6 +377,18 @@ void bind_order(py::module_& m) {
         },
         py::arg("space"), py::arg("points"), py::arg("i"), py::arg("j0"), py::arg("j1"), py::arg("later"));
 
+    // The space's any_precedes (the conformance suite): whether a point of points[p0:p1] precedes v.
+    m.def(
+        "_any_precedes",
+        [](const std::shared_ptr<CausalSpacetime>& space, const F64& pts, uint64_t p0, uint64_t p1, const F64& v) {
+            const uint64_t d = static_cast<uint64_t>(space->dimension()), n = static_cast<uint64_t>(pts.shape(0));
+            if (p0 > p1 || p1 > n || static_cast<uint64_t>(v.size()) != d)
+                throw std::out_of_range("_any_precedes: indices or v out of range");
+            const std::vector<double> c = coordinate_major(pts, d);
+            return space->any_precedes(c.data(), n, p0, p1, v.data());
+        },
+        py::arg("space"), py::arg("points"), py::arg("p0"), py::arg("p1"), py::arg("v"));
+
     // One family on one representation. family: "product" (x: n or n x w float64; transposed;
     // one_digit), "closure" (x, sign, one_digit), "product_int" (x: int64), "count_product" (x:
     // bool), "relation_count", "chain_ranks", "links", "materialise" (the row words of the result, the
