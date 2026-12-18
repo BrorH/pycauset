@@ -186,7 +186,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             m[0, 0] = 7.0
             return m
 
-        thunk = ThunkBlock(rows=1, cols=1, compute=_compute, sources_for_staleness=())
+        thunk = ThunkBlock(rows=1, cols=1, compute=_compute)
         bm = BlockMatrix([[thunk]])
 
         def _worker(results, idx):
@@ -203,9 +203,8 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             self.assertEqual(v, 7.0)
         self.assertEqual(len(calls), 1)
 
-    def test_set_block_makes_existing_thunk_stale(self):
+    def test_set_block_leaves_existing_results_as_they_were(self):
         from pycauset._internal.blockmatrix import BlockMatrix
-        from pycauset._internal.thunks import StaleThunkError
 
         a1 = b1 = a2 = None
         try:
@@ -217,17 +216,14 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             left = BlockMatrix([[a1]])
             right = BlockMatrix([[b1]])
             out = left + right
-
-            # Trigger evaluation to populate cache.
             self.assertEqual(out[0, 0], 3.0)
 
-            # Replace a block to bump version and stale cached thunks.
+            # Replacing a block changes the grid, not a result made from it (value semantics).
             a2 = pycauset.DenseMatrix(1, 1, dtype="float64")
             a2[0, 0] = 5.0
             left.set_block(0, 0, a2)
-
-            with self.assertRaises(StaleThunkError):
-                _ = out[0, 0]
+            self.assertEqual(out[0, 0], 3.0)
+            self.assertEqual((left + right)[0, 0], 7.0)
         finally:
             self._close(a1, b1, a2)
 

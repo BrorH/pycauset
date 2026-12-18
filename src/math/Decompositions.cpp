@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <numeric>
 #include "pycauset/core/Int128.hpp"
+#include "Pattern.hpp"
 
 namespace pycauset {
 
@@ -159,8 +160,17 @@ static std::unique_ptr<MatrixBase> diagonal_cholesky(const DiagonalRule& r) {
     return diagonal_matrix_of(r.dt, l);
 }
 
+// A square triangular factor stored as its class: an upper triangle, or a lower one as the
+// transposed view of an upper triangle (its diagonal stored: L's unit diagonal too). A rectangular
+// factor (lu's L of a wide matrix, qr's R of a tall one) stays dense.
+static std::unique_ptr<MatrixBase> as_triangle(std::unique_ptr<MatrixBase> f, bool lower) {
+    if (f->rows() != f->cols()) return f;
+    if (!lower) return pack_as(*f, Structure::TRIANGULAR, true);
+    return pack_as(*f->transpose(), Structure::TRIANGULAR, true)->transpose();
+}
+
 // Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
-// structure and view in the LAPACK dtype. Not positive definite: std::domain_error.
+// structure and view in the LAPACK dtype; L a lower triangle. Not positive definite: std::domain_error.
 std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     require_square(a, "cholesky");
     auto compute = [&]() -> std::unique_ptr<MatrixBase> {
@@ -169,13 +179,14 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         auto h = lapack_input(a, dt);
         auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE);
         cpu::cholesky(h ? *h : a, *out);
-        return out;
+        return as_triangle(std::move(out), true);
     };
     return cached_matrix(a, "cholesky", compute);
 }
 
 // LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
-// L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype.
+// L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype; a square L or
+// U a triangle.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
     return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
@@ -194,12 +205,12 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
     cpu::lu(h ? *h : a, *p, *l, *u);
-    return std::make_tuple(std::move(p), std::move(l), std::move(u));
+    return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
 }
 
 // QR, NumPy's qr: reduced Q (m, k) and R (k, n), or complete Q (m, m) and R (m, n); any dtype,
-// structure and view in the LAPACK dtype.
+// structure and view in the LAPACK dtype; a square R an upper triangle.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete) {
     return cached_tuple<MatrixBase, MatrixBase>(a, "qr", complete ? "complete" : "reduced", [&] {
     if (const auto r = diagonal_rule(a)) {
@@ -234,7 +245,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
     auto q = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
     cpu::qr(h ? *h : a, *q, *r);
-    return std::make_tuple(std::move(q), std::move(r));
+    return std::make_tuple(std::move(q), as_triangle(std::move(r), false));
     });
 }
 
@@ -496,7 +507,9 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 //   diagonal:            reciprocal diagonal, O(n)
 //   strictly triangular: singular by structure (zero diagonal)
 //   upper triangular:    LAPACK ?trtri on a dense copy; the result is upper triangular and packed
-//                        as such (?trtri is about three times faster than solving against I)
+//                        as such (?trtri is about three times faster than solving against I);
+//                        a lower one through its transpose
+//   symmetric family:    solve(A, I), stored as A's class (S^-1 symmetric, H^-1 Hermitian, ...)
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
@@ -547,10 +560,19 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         cpu::triangular_inverse(*d);
         return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
     }
+    // A lower triangle: the transpose of its transpose's inverse.
+    if (st == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview()) return inverse_compute(*a.transpose())->transpose();
+    // The rest: solved against I, stored as the class an odd matrix function gives a's (Pattern.hpp):
+    // the symmetric family keeps its class. The solve's rounding asymmetry is dropped as pack_as
+    // drops it (the lower half; a Hermitian diagonal's imaginary part, an antisymmetric diagonal).
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye);
-    return x;
+    const Structure rs = pattern::unary_result(a, pattern::Algebra{true, 1, 1, false}, x->get_data_type());
+    if (rs == Structure::DENSE) return x;
+    if (rs == Structure::ANTISYMMETRIC)
+        for (uint64_t i = 0; i < n; ++i) set_complex(*x, i, i, 0.0);
+    return pack_as(*x, rs, false);
 }
 
 // Exact symmetry test for real matrices (no tolerance: a "nearly symmetric" matrix is

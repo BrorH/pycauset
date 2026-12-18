@@ -27,7 +27,7 @@ flowchart TD
 | [[docs/classes/vector/index.md|Vectors]] | `VectorBase`, `DenseVector`, `UnitVector` |
 | [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] | A causal set: its causal matrix, spacetime and seed |
 | [[docs/classes/spacetime/pycauset.spacetime.md|Spacetime]] | `MinkowskiDiamond`, the region causal sets are sprinkled into |
-| [[docs/classes/core/index.md|Core]] | Storage behaviour shared by all objects, `StaleThunkError` |
+| [[docs/classes/core/index.md|Core]] | Storage behaviour shared by all objects |
 | [[docs/classes/core/pycauset.PyCausetWarning.md|Warnings]] | `PyCausetWarning` and its subclasses |
 
 ## See also

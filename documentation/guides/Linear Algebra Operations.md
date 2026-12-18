@@ -102,13 +102,19 @@ TriangularMatrix([[0, 0, 1, 2],
                   [0, 0, 0, 0]], dtype=int8)
 ```
 
-The product of two symmetric matrices is not symmetric in general, so it is a dense matrix:
+The product of two symmetric matrices is not symmetric in general, so it is a dense matrix. A
+symmetric matrix times itself is symmetric, and so is any matrix times its own transpose
+(`A @ A.T`, `A.T @ A`; `A @ A.H` is Hermitian):
 
 ```pycon
 >>> S = pc.symmetric([ [1.0, 2.0], [2.0, 5.0] ])
+>>> T = pc.symmetric([ [0.0, 1.0], [1.0, 0.0] ])
+>>> S.dot(T)
+DenseMatrix([[2., 1.],
+             [5., 2.]], dtype=float64)
 >>> S.dot(S)
-DenseMatrix([[ 5., 12.],
-             [12., 29.]], dtype=float64)
+SymmetricMatrix([[ 5., 12.],
+                 [12., 29.]], dtype=float64)
 ```
 
 | Operands | Result |
@@ -350,18 +356,18 @@ A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgEr
 >>> A2 = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
 >>> P, L, U = pc.lu(A2)
 >>> L
-DenseMatrix([[1. , 0. ],
-             [0.5, 1. ]], dtype=float64)
+TriangularMatrix([[1. , 0. ],
+                  [0.5, 1. ]], dtype=float64)
 >>> U
-DenseMatrix([[4. , 1. ],
-             [0. , 2.5]], dtype=float64)
+TriangularMatrix([[4. , 1. ],
+                  [0. , 2.5]], dtype=float64)
 >>> Q, R = pc.qr(A2)
 >>> Q.dot(R)
 DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 >>> pc.cholesky(pc.matrix([ [4.0, 2.0], [2.0, 3.0] ]))
-DenseMatrix([[2.        , 0.        ],
-             [1.        , 1.41421356]], dtype=float64)
+TriangularMatrix([[2.        , 0.        ],
+                  [1.        , 1.41421356]], dtype=float64)
 >>> pc.svdvals(pc.matrix([ [0.0, 1.0, 2.0], [3.0, 4.0, 5.0] ]))
 DenseVector([7.34846923, 1.        ], dtype=float64)
 ```

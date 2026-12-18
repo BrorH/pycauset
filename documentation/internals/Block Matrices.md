@@ -18,7 +18,7 @@ The core goals are:
 
 Python implementation:
 
-- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration (`block_matmul`; elementwise `+ - * /` go through the operators).
+- `python/pycauset/_internal/blockmatrix.py`: `BlockMatrix` container + orchestration: `block_matmul` for `@`, and `_tilewise` for every element-wise operation (operators, comparisons, scalars, negation, transposes), which takes the engine callable and applies it to each tile.
 - `python/pycauset/_internal/submatrix_view.py`: `SubmatrixView` (no-copy rectangular view).
 - `python/pycauset/_internal/thunks.py`: `ThunkBlock` (lazy, cached per-block evaluation).
 - `python/pycauset/_internal/block_persistence.py`: `matrix_type=BLOCK` save/load support via a sidecar directory.
@@ -76,17 +76,19 @@ A `ThunkBlock` represents a deferred computation that produces a concrete matrix
 - It is thread-safe for single-eval concurrency.
 - It is triggered by element access (`get` / `__getitem__`) or explicit `materialize()`.
 
-Staleness (snapshot-at-creation, R1):
+Value semantics (R2, the engine's rule for lazy results, LAZY.md §2):
 
-- `ThunkBlock` pins the versions of everything it reads at creation (its leaves, the leaves of
-  nested grids and cut tiles, a thunk operand's own pins); evaluation and cache hits check them
-  and **raise** `pycauset.StaleThunkError` on a mismatch ("recompute the operation"; no
-  auto-recompute). Its cache is the one result cache outside the derived-value cache
-  (documentation/dev/design/DERIVED_CACHE.md).
-- `BlockMatrix` increments its own `version` on `set_block`, invalidating cached/thunked blocks owned by the container.
-- Engine leaves are pinned by their storage version, so writing a leaf (`A[0, 0] = 1`) makes
-  every thunk that read it stale; nothing has to be bumped by hand. A duck-typed leaf takes part
-  through its own `version` attribute, if it has one.
+- An operation snapshots its operand grids when it is created (`_snapshot`): each engine leaf
+  becomes a read-only clone sharing its storage (O(1); a later write to the leaf copies the
+  written pages first, copy-on-write), a cut tile a tile of its source's snapshot, a nested grid
+  a grid of snapshots, and a `ThunkBlock` operand is already fixed. So writing a leaf
+  (`A[0, 0] = 1`) or `set_block` after the operation does not change its result, evaluated or
+  not, and saving it never fails. Memory: nothing until a leaf is written, then one copy of
+  that leaf's written pages, kept while the result is alive.
+- A duck-typed leaf (no PyCauset storage) cannot be cloned: it is read when the block
+  evaluates.
+- Its cache is the one result cache outside the derived-value cache
+  (documentation/dev/design/DERIVED_CACHE.md); it cannot go stale.
 
 ## Orchestration semantics
 
@@ -109,7 +111,7 @@ matrix).
 ### Partition refinement
 
 - `block_matmul` refines the shared dimension using `sorted(set(A.col_partitions) | set(B.row_partitions))`.
-- Elementwise ops refine both axes using the union of row/col partitions.
+- Element-wise ops (`_tilewise`) refine both axes of every grid operand using the union of their row/col partitions; an operation of one grid (a scalar, negation, a transpose) is not refined, so its empty blocks stay. Each tile is an engine operand in its own grid's dtype, so the result equals the operation on the assembled matrices.
 
 The refinement step creates `SubmatrixView` tiles when necessary. The union of boundaries
 drops empty blocks; on an axis a refinement leaves as it is (the outer axes of a product),
@@ -159,7 +161,7 @@ it (`(B @ B) + F`, `F` float32: float32 if `B @ B` was not evaluated, float64 if
 
 - Trigger evaluation of the minimal required block(s): element access, crossing the compute boundary, dense conversion (`np.asarray`), or persistence (`pycauset.save`).
 - Non-triggers: `repr/str`, shape/partition metadata, and `get_block`.
-- Cached results are reused until a version mismatch is detected; stale hits raise.
+- An evaluated block is kept and reused (its inputs are snapshots, so it is never stale).
 
 Concurrency: each `ThunkBlock` evaluates once under a `threading.Lock`, so concurrent requests
 compute once and reuse the cached block.
@@ -217,7 +219,6 @@ Snapshot integrity:
 
 Save policies (Release 1):
 
-- Stale thunks fail save deterministically (no implicit recompute).
 - An overwrite writes a complete new tree, replaces the container atomically, then deletes the
   previous tree (the one the old manifest named). A failed save removes its new tree and its
   partial container; the old snapshot stays loadable. Files beside the tree are never touched.

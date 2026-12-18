@@ -16,10 +16,11 @@ triangular solves on A X = I).
 Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
 in complex64, complex128 as is.
-Structure is kept where it is exact: an upper triangular matrix inverts to a `TriangularMatrix`,
-a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`; a scaled view inverts with the
-reciprocal scale. The inverse is kept with the matrix (a derived value, while it is in RAM
-and at most 64 MB) until the matrix changes.
+Structure is kept: a triangular matrix (upper, or a lower view) inverts to a `TriangularMatrix`,
+a diagonal one to a `DiagonalMatrix`, an identity to `1/scale`, a symmetric, antisymmetric,
+Hermitian or skew-Hermitian one to its own class (the solve's rounding in the half that is not
+stored is dropped); a scaled view inverts with the reciprocal scale. The inverse is kept with
+the matrix (a derived value, while it is in RAM and at most 64 MB) until the matrix changes.
 
 ## Parameters
 

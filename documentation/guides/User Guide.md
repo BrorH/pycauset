@@ -78,8 +78,8 @@ DiagonalMatrix([[1., 0., 0.],
 SymmetricMatrix([[4., 2.],
                  [2., 4.]], dtype=float64)
 >>> S.dot(S)
-DenseMatrix([[5., 4.],
-             [4., 5.]], dtype=float64)
+SymmetricMatrix([[5., 4.],
+                 [4., 5.]], dtype=float64)
 ```
 
 The [[guides/Matrix Guide|Matrix Guide]] lists every class and what each operation returns.

@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pycauset
 from pycauset._internal.blockmatrix import BlockMatrix, block_matmul
-from pycauset._internal.thunks import StaleThunkError
 
 
 def _tree(path: Path) -> Path:
@@ -83,25 +82,17 @@ def test_blockmatrix_save_evaluates_thunks_blockwise(tmp_path: Path):
     assert (blocks_dir / "block_r0_c0.pycauset").exists()
 
 
-def test_blockmatrix_save_raises_on_stale_thunks(tmp_path: Path):
-    A0 = pycauset.matrix([[1]])
-    A1 = pycauset.matrix([[2]])
-    B0 = pycauset.matrix([[3]])
-    B1 = pycauset.matrix([[4]])
-
+def test_blockmatrix_save_after_its_inputs_changed_saves_the_snapshot(tmp_path: Path):
+    """A block result made before a write saves the values it had then (it raised)."""
+    A0, A1, B0, B1 = (pycauset.matrix([[v]]) for v in (1, 2, 3, 4))
     left = BlockMatrix([[A0, A1]])
-    right = BlockMatrix([[B0], [B1]])
-    out = block_matmul(left, right)
+    out = block_matmul(left, BlockMatrix([[B0], [B1]]))
+    left.set_block(0, 0, pycauset.matrix([[9]]))
+    A1[0, 0] = 9
 
-    # Bump version after thunk creation -> stale at save time.
-    left.set_block(0, 0, A0)
-
-    p = tmp_path / "bm_stale.pycauset"
-    try:
-        pycauset.save(out, p)
-        raise AssertionError("expected stale thunk save to raise")
-    except StaleThunkError:
-        pass
+    p = tmp_path / "bm_snapshot.pycauset"
+    pycauset.save(out, p)
+    assert pycauset.load(p)[0, 0] == 1 * 3 + 2 * 4
 
 
 def test_blockmatrix_overwrite_replaces_the_tree_and_keeps_other_files(tmp_path: Path):

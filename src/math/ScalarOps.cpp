@@ -23,6 +23,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include <utility>
@@ -118,14 +119,27 @@ std::unique_ptr<MatrixBase> convert_into(const MatrixBase& a, Structure st, bool
 // The algebra of x -> x op s (Pattern.hpp): a product keeps structural zeros (a structural zero
 // times anything is 0); x * s, x / s and s / x are odd; a finite real s commutes with conjugation,
 // and so does a product with any real s: a Hermitian diagonal's other part is a structural zero
-// under a real factor, inf and nan included (24b).
-static pattern::Algebra algebra_of(ScalarOpKind op, const ScalarArg& s) {
+// under a real factor, inf and nan included (24b). An imaginary s anticommutes with it.
+// A division by 0 (x / 0, or s / x at a 0 of a Hermitian kind's diagonal: O(n)) is inf + nan j,
+// which leaves the Hermitian kinds (their diagonal's other part is not stored).
+static pattern::Algebra algebra_of(ScalarOpKind op, const ScalarArg& s, const MatrixBase& a) {
     const std::complex<double> c = s.as_complex();
     pattern::Algebra alg;
     alg.zero = keeps_structural_zeros(op, s);
     alg.parity = op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv || op == ScalarOpKind::RTrueDiv || preserves_zero(op, s)
                      ? 1 : 0;
-    alg.conj = c.imag() == 0.0 && (op == ScalarOpKind::Mul || std::isfinite(c.real()));
+    alg.conj = c.imag() == 0.0 && (op == ScalarOpKind::Mul || std::isfinite(c.real())) ? 1 : 0;
+    if (op == ScalarOpKind::TrueDiv && c == 0.0) alg.conj = 0;
+    if (op == ScalarOpKind::RTrueDiv && is_complex_dtype(a.get_data_type()) &&
+        (a.get_structure() == Structure::HERMITIAN || a.get_structure() == Structure::SKEW_HERMITIAN)) {
+        std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
+        read_diagonal(a, d.data());
+        if (std::any_of(d.begin(), d.end(), [](const std::complex<double>& z) { return z == 0.0; })) alg.conj = 0;
+    }
+    // x * bj and x / bj (b finite, not 0): f(conj z) = -conj f(z), so 1j * H is skew-Hermitian.
+    if (c.real() == 0.0 && c.imag() != 0.0 && std::isfinite(c.imag()) &&
+        (op == ScalarOpKind::Mul || op == ScalarOpKind::TrueDiv))
+        alg.conj = -1;
     return alg;
 }
 
@@ -133,7 +147,7 @@ std::unique_ptr<MatrixBase> run_exact(const MatrixBase& a, DataType out, ScalarO
                                       bool keep_structure, bool view_only) {
     if (out == DataType::BIT) throw std::invalid_argument("scalar operation: unsupported result dtype bool");
     const std::complex<double> c = s.as_complex();
-    const pattern::Algebra alg = algebra_of(op, s);
+    const pattern::Algebra alg = algebra_of(op, s, a);
     // A conversion (multiply by the integer 1) of a transposed dense operand is stored in its
     // logical orientation (its callers hand it to LAPACK as stored), as every dense result is.
     const bool conversion = op == ScalarOpKind::Mul && s.kind == ScalarArg::Kind::Int && !s.negative && s.u == 1;
@@ -561,7 +575,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
     // a third of the elements of A / 3 were an ulp off), real dtypes only (complex x / 2 is Smith's
     // division, whose zero signs differ from x * (0.5 + 0j)'s). + and - compute below.
     std::optional<std::complex<double>> factor;
-    if (!is_integer_or_bit(in) && out == in && pattern::keeps_class(a, detail::algebra_of(op, s))) {
+    if (!is_integer_or_bit(in) && out == in && pattern::keeps_class(a, detail::algebra_of(op, s, a))) {
         const std::complex<double> c = s.as_complex();
         int e = 0;
         if (op == ScalarOpKind::Mul) factor = s.kind == ScalarArg::Kind::Complex ? c : c.real();

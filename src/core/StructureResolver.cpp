@@ -52,18 +52,22 @@ bool hermitian_kind(const MatrixBase& m) {
     return m.get_structure() == Structure::HERMITIAN || m.get_structure() == Structure::SKEW_HERMITIAN;
 }
 
-// B is the transpose view of A: same storage, opposite transpose flag, same factor and
-// conjugation, full square span. Then f(A, B) is exactly symmetric for a commuting f and
-// antisymmetric for an anticommuting one (LAZY.md L2a).
-bool is_transpose_pair(const MatrixBase& a, const MatrixBase& b) {
-    if (a.get_structure() != b.get_structure()) return false;
-    if (!a.shared_mapper() || a.shared_mapper() != b.shared_mapper()) return false;
-    if (a.is_transposed() == b.is_transposed()) return false;
-    if (a.get_scalar() != b.get_scalar() || a.is_conjugated() != b.is_conjugated()) return false;
+// B is the transpose view of A: same storage, opposite transpose flag, same factor, full square
+// span, and the same conjugation (B = A^T) or the opposite one (B = A^H, a conjugated pair; for a
+// real dtype the flag changes nothing, so it is a plain pair). Then f(A, B) is exactly symmetric
+// (Hermitian, for a conjugated pair and f commuting with conjugation) for a commuting f and
+// antisymmetric (skew-Hermitian) for an anticommuting one (LAZY.md L2a).
+enum class Pair { None, Transpose, Conjugate };
+Pair transpose_pair(const MatrixBase& a, const MatrixBase& b) {
+    if (a.get_structure() != b.get_structure()) return Pair::None;
+    if (!a.shared_mapper() || a.shared_mapper() != b.shared_mapper()) return Pair::None;
+    if (a.is_transposed() == b.is_transposed() || a.get_scalar() != b.get_scalar()) return Pair::None;
     // Two lazy views of one source share its storage; they are one matrix only when they come
     // from one evaluation (two eager results are separate storages; PersistentObject::view_origin).
-    if (a.view_origin() != b.view_origin()) return false;
-    return a.rows() == a.base_rows() && a.cols() == a.base_cols();
+    if (a.view_origin() != b.view_origin()) return Pair::None;
+    if (a.is_subview() || b.is_subview()) return Pair::None;
+    if (a.is_conjugated() == b.is_conjugated() || !is_complex_dtype(a.get_data_type())) return Pair::Transpose;
+    return Pair::Conjugate;
 }
 
 // f(x, x) = -f(x, x) is 0 unless x is inf / nan (inf - inf = nan), which packed antisymmetric
@@ -127,9 +131,13 @@ ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBas
     }
     // f(A, A^T), A with its own transpose (the comparability matrix C + C^T, the Pauli-Jordan-like
     // C - C^T): symmetric for a commuting f, antisymmetric for an anticommuting one.
-    if (f.swap != 0 && is_transpose_pair(a, b)) {
+    // f(A, A^H) with f commuting with conjugation: Hermitian or skew-Hermitian, where the diagonal
+    // f(a, conj a) is real or imaginary (finite: inf - inf is nan in both parts).
+    if (const Pair p = f.swap != 0 ? transpose_pair(a, b) : Pair::None; p == Pair::Transpose) {
         if (f.swap > 0) return of(Structure::SYMMETRIC, dt);
         if (diagonal_is_finite(a)) return of(Structure::ANTISYMMETRIC, dt);
+    } else if (p == Pair::Conjugate && f.conj && is_complex_dtype(dt) && diagonal_is_finite(a)) {
+        return of(f.swap > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
     }
     // The mirrored classes: f of two mirrored operands is mirrored with the sign f gives their
     // signs (any f keeps two symmetric operands symmetric; the Hermitian kinds by f's conjugation).
@@ -142,6 +150,22 @@ ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBas
     if (ha && hb && f.conj && packed_operand(a, dt) && packed_operand(b, dt))
         return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
     return {};
+}
+
+ResultStructure resolve_product_structure(const MatrixBase& a, const MatrixBase& b, DataType dt) {
+    if (a.rows() != b.cols() || a.is_subview() || b.is_subview()) return {};
+    switch (transpose_pair(a, b)) {
+        case Pair::Transpose: return of(Structure::SYMMETRIC, dt);
+        case Pair::Conjugate: return of(Structure::HERMITIAN, dt);
+        case Pair::None: break;
+    }
+    // One matrix twice (the same storage read the same way): M M = (+-M^T)(+-M^T) = (M M)^T.
+    const bool same = a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
+                      a.get_structure() == b.get_structure() && a.is_transposed() == b.is_transposed() &&
+                      a.is_conjugated() == b.is_conjugated() && a.get_scalar() == b.get_scalar() &&
+                      a.view_origin() == b.view_origin() && a.rows() == a.cols();
+    if (!same || mirror_sign(a) == 0) return {};
+    return of(hermitian_kind(a) ? Structure::HERMITIAN : Structure::SYMMETRIC, dt);
 }
 
 }  // namespace pycauset::structure

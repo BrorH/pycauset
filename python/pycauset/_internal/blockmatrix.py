@@ -62,10 +62,13 @@ def _is_scalar(x: Any) -> bool:
             or (isinstance(x, np.ndarray) and x.ndim == 0))
 
 
-_SCALAR_OPS = {"add": operator.add, "sub": operator.sub, "mul": operator.mul, "div": operator.truediv}
-# Comparisons: element-wise, a bool result, as NumPy (`bm == bm` is not an identity check).
-_COMPARE_OPS = {"eq": operator.eq, "ne": operator.ne, "lt": operator.lt, "le": operator.le, "gt": operator.gt,
-                "ge": operator.ge}
+# The element-wise operators by the name the engine's promotion knows them by (the name only
+# picks the result dtype; the tile-wise rule computes with the callable). Comparisons give bool,
+# as NumPy's (`bm == bm` is not an identity check).
+_OPS = {"add": operator.add, "sub": operator.sub, "mul": operator.mul, "div": operator.truediv,
+        "eq": operator.eq, "ne": operator.ne, "lt": operator.lt, "le": operator.le, "gt": operator.gt,
+        "ge": operator.ge}
+_COMPARISONS = frozenset({"eq", "ne", "lt", "le", "gt", "ge"})
 
 
 def _promote(op: str, a: str | None, b: str | None) -> str | None:
@@ -107,22 +110,6 @@ def _leaf_matmul(a: Any, b: Any, dtype: str | None = None) -> Any:
     if isinstance(a, engine) and isinstance(b, engine):
         return pc.matmul(a, b)
     return a @ b  # block operands recurse; other matrix-likes use their own operator
-
-
-def _leaf_elementwise(a: Any, b: Any, op: str, dtype: str | None = None) -> Any:
-    """Element-wise op of two leaf blocks: the operators (one engine path)."""
-    a, b = _cast_leaf(_leaf_operand(a), dtype), _cast_leaf(_leaf_operand(b), dtype)
-    if op == "add":
-        return a + b
-    if op == "sub":
-        return a - b
-    if op == "mul":
-        return a * b
-    if op == "div":
-        return a / b
-    if op in _COMPARE_OPS:
-        return _COMPARE_OPS[op](a, b)  # the engine compares mixed dtypes exactly: no cast
-    raise ValueError(f"unknown elementwise op: {op}")
 
 
 def _io_hint(obj: Any, action: str) -> None:
@@ -172,19 +159,21 @@ def _block_kind(obj: Any) -> str:
     return "leaf"
 
 
-def _extend_staleness_sources(out: list[Any], blk: Any) -> None:
-    """Add a leaf and everything its values come from, for staleness pinning: the source of a
-    cut tile, and every leaf of a nested grid (recursively). A write to any of them, before or
-    after the first evaluation, makes the thunk stale. A nested grid's leaves are pinned too:
-    `[[[[a]]]] @ [[b]]` raises for a value written after creation, as the flat grid does. Only
-    the leaves a tile uses are expanded, not whole operand grids."""
-    out.append(blk)
-    if isinstance(blk, SubmatrixView):
-        _extend_staleness_sources(out, blk.source)
-    elif isinstance(blk, BlockMatrix):
-        for row in blk._blocks:
-            for leaf in row:
-                _extend_staleness_sources(out, leaf)
+def _snapshot(x: Any) -> Any:
+    """`x` as it is now, for an operation's lazy result: value semantics, as the engine's lazy
+    results (LAZY.md §2). An engine leaf becomes a read-only clone sharing its storage (O(1);
+    a later write to the leaf copies the written pages first, copy-on-write), a cut tile a tile
+    of its source's snapshot, a nested grid a grid of snapshots. A ThunkBlock is already a
+    result fixed at its creation. A duck-typed leaf has no engine storage to share: it is read
+    when the block evaluates."""
+    pc = _get_pycauset()
+    if isinstance(x, pc.MatrixBase):
+        return x._read_only_view()
+    if isinstance(x, SubmatrixView):
+        return SubmatrixView(_snapshot(x.source), x.row_offset, x.col_offset, x.rows(), x.cols())
+    if isinstance(x, BlockMatrix):
+        return BlockMatrix([[_snapshot(b) for b in row] for row in x._blocks])
+    return x
 
 
 class BlockMatrix:
@@ -271,8 +260,6 @@ class BlockMatrix:
         for w in col_widths:
             self._col_partitions.append(self._col_partitions[-1] + int(w))
 
-        self._version: int = 0
-
     # --- minimal matrix protocol ---
 
     def rows(self) -> int:
@@ -319,12 +306,10 @@ class BlockMatrix:
         return BlockMatrix._as_blockmatrix(other)
 
     def _binary(self, other: Any, op: str, reflected: bool) -> BlockMatrix:
-        if _is_scalar(other):  # mapped over the leaves, in the grid's dtype
-            f = _SCALAR_OPS[op]
-            fn = (lambda x: f(other, x)) if reflected else (lambda x: f(x, other))
-            return _block_map(self, fn, _scalar_dtype(self.dtype, fn))
-        o = self._operand(other)
-        return _block_elementwise(op, o, self) if reflected else _block_elementwise(op, self, o)
+        """`self op other` (`other op self` when reflected), with a matrix or a scalar."""
+        x = other if _is_scalar(other) else self._operand(other)
+        operands = (x, self) if reflected else (self, x)
+        return _tilewise(_OPS[op], operands, _result_dtype(op, operands))
 
     def __matmul__(self, other: Any) -> BlockMatrix:
         return block_matmul(self, self._operand(other))
@@ -357,34 +342,27 @@ class BlockMatrix:
         return self._binary(other, "div", True)
 
     def __neg__(self) -> BlockMatrix:
-        fn = lambda x: -x  # noqa: E731
-        return _block_map(self, fn, _scalar_dtype(self.dtype, fn))
+        return _tilewise(operator.neg, (self,), _scalar_dtype(self.dtype, operator.neg))
 
     # --- comparisons: element-wise, a bool BlockMatrix (NumPy) ---
 
-    def _compare(self, other: Any, op: str) -> BlockMatrix:
-        f = _COMPARE_OPS[op]
-        if _is_scalar(other):
-            return _block_map(self, lambda x: f(x, other), "bool")
-        return _block_elementwise(op, self, self._operand(other))
-
     def __eq__(self, other: Any) -> BlockMatrix:  # type: ignore[override]
-        return self._compare(other, "eq")
+        return self._binary(other, "eq", False)
 
     def __ne__(self, other: Any) -> BlockMatrix:  # type: ignore[override]
-        return self._compare(other, "ne")
+        return self._binary(other, "ne", False)
 
     def __lt__(self, other: Any) -> BlockMatrix:
-        return self._compare(other, "lt")
+        return self._binary(other, "lt", False)
 
     def __le__(self, other: Any) -> BlockMatrix:
-        return self._compare(other, "le")
+        return self._binary(other, "le", False)
 
     def __gt__(self, other: Any) -> BlockMatrix:
-        return self._compare(other, "gt")
+        return self._binary(other, "gt", False)
 
     def __ge__(self, other: Any) -> BlockMatrix:
-        return self._compare(other, "ge")
+        return self._binary(other, "ge", False)
 
     __hash__ = None  # type: ignore[assignment]  # element-wise ==, as NumPy's arrays
 
@@ -399,17 +377,22 @@ class BlockMatrix:
 
     @property
     def T(self) -> BlockMatrix:
-        return _block_map(self, lambda x: x.T, self.dtype if self.dtype in _DTYPES else None, transpose=True)
+        return _tilewise(lambda x: x.T, (self,), self._known_dtype(), transpose=True)
 
     def transpose(self) -> BlockMatrix:
         return self.T
 
     def conj(self) -> BlockMatrix:
-        return _block_map(self, lambda x: x.conj(), self.dtype if self.dtype in _DTYPES else None)
+        return _tilewise(lambda x: x.conj(), (self,), self._known_dtype())
 
     @property
     def H(self) -> BlockMatrix:
-        return _block_map(self, lambda x: x.conj().T, self.dtype if self.dtype in _DTYPES else None, transpose=True)
+        return _tilewise(lambda x: x.conj().T, (self,), self._known_dtype(), transpose=True)
+
+    def _known_dtype(self) -> str | None:
+        """The grid's dtype, or None for a grid with a leaf that has no PyCauset dtype."""
+        d = self.dtype
+        return d if d in _DTYPES else None
 
     # --- block introspection ---
 
@@ -428,10 +411,6 @@ class BlockMatrix:
     @property
     def col_partitions(self) -> list[int]:
         return list(self._col_partitions)
-
-    @property
-    def version(self) -> int:
-        return int(self._version)
 
     def _block_index(self, r: Any, c: Any) -> tuple[int, int]:
         """A block's (row, column) in the grid, negative from the end as for elements. Out of
@@ -465,8 +444,7 @@ class BlockMatrix:
                 f"set_block shape mismatch: expected {old_shape[0]}x{old_shape[1]}, got {shape[0]}x{shape[1]}"
             )
 
-        self._blocks[r][c] = block
-        self._version += 1
+        self._blocks[r][c] = block  # results made earlier keep the block they read
 
     # --- partition refinement ---
 
@@ -690,6 +668,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
         )
 
     rdtype = _promote("matmul", left.dtype, right.dtype)
+    left, right = _snapshot(left), _snapshot(right)
     inner = sorted(set(left.col_partitions) | set(right.row_partitions))
     left_r = left.refine_partitions(col_partitions=inner)
     right_r = right.refine_partitions(row_partitions=inner)
@@ -705,14 +684,7 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
             out_rows = r1 - r0
             out_cols = c1 - c0
 
-            pairs: list[tuple[Any, Any]] = []
-            staleness_sources: list[Any] = [left, right]
-            for k in range(left_r.block_cols):
-                a = left_r.get_block(i, k)
-                b = right_r.get_block(k, j)
-                pairs.append((a, b))
-                _extend_staleness_sources(staleness_sources, a)
-                _extend_staleness_sources(staleness_sources, b)
+            pairs = [(left_r.get_block(i, k), right_r.get_block(k, j)) for k in range(left_r.block_cols)]
 
             def _compute(pairs: list[tuple[Any, Any]] = pairs) -> Any:
                 acc: Any | None = None
@@ -740,7 +712,6 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
                     rows=out_rows,
                     cols=out_cols,
                     compute=_compute,
-                    sources_for_staleness=staleness_sources,
                     label="thunk",
                     dtype=rdtype,
                 )
@@ -750,62 +721,62 @@ def block_matmul(left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
     return BlockMatrix(out_blocks)
 
 
-def _block_elementwise(op: str, left: BlockMatrix, right: BlockMatrix) -> BlockMatrix:
-    """`left op right` element-wise ("add", "sub", "mul", "div"): a BlockMatrix of
-    lazy ThunkBlocks over the union of both grids' boundaries (each tile a leaf pair). One
-    orchestrator for the four operations (they were four copies)."""
-    if left.shape != right.shape:
-        raise ValueError(f"{op} dimension mismatch: {left.rows()}x{left.cols()} and {right.rows()}x{right.cols()}")
-    rdtype = "bool" if op in _COMPARE_OPS else _promote(op, left.dtype, right.dtype)
-    rows_u = sorted(set(left.row_partitions) | set(right.row_partitions))
-    cols_u = sorted(set(left.col_partitions) | set(right.col_partitions))
-    lg = left.refine_partitions(row_partitions=rows_u, col_partitions=cols_u)
-    rg = right.refine_partitions(row_partitions=rows_u, col_partitions=cols_u)
+def _tilewise(fn: Any, operands: tuple[Any, ...], dtype: str | None, *, transpose: bool = False) -> BlockMatrix:
+    """`fn(*operands)` element-wise, as a BlockMatrix of lazy ThunkBlocks: the one rule for every
+    element-wise operation (operators, comparisons, scalars, negation, `.T` / `.conj()` / `.H`).
+
+    Scalars are passed to `fn` as they are; the grids are refined to the union of their
+    boundaries (a single grid is not refined: its empty blocks stay), and output block (i, j) is
+    `fn` of the tiles (i, j), each an engine operand in its own grid's dtype, so the result is the
+    operation on the assembled matrices. `transpose` lays the output grid out transposed (one
+    grid; `fn` transposes each leaf). `dtype` is the result's, resolved by the caller."""
+    operands = tuple(_snapshot(o) if isinstance(o, BlockMatrix) else o for o in operands)
+    grids = [o for o in operands if isinstance(o, BlockMatrix)]
+    if len({g.shape for g in grids}) > 1:
+        a, b = grids[0], next(g for g in grids if g.shape != grids[0].shape)
+        raise ValueError(f"element-wise dimension mismatch: {a.rows()}x{a.cols()} and {b.rows()}x{b.cols()}")
+    if len(grids) > 1:
+        rows_u = sorted(set().union(*(g.row_partitions for g in grids)))
+        cols_u = sorted(set().union(*(g.col_partitions for g in grids)))
+        tiled = [g.refine_partitions(row_partitions=rows_u, col_partitions=cols_u) for g in grids]
+    else:
+        tiled = grids
+    dtypes = [g._known_dtype() for g in grids]
+    nr, nc = tiled[0].block_rows, tiled[0].block_cols
+    # The source tiles in the order of the output grid's rows (column by column when transposed).
+    cells = [(i, j) for j in range(nc) for i in range(nr)] if transpose else \
+            [(i, j) for i in range(nr) for j in range(nc)]
+    width = nr if transpose else nc
 
     out_blocks: list[list[Any]] = []
-    for i in range(lg.block_rows):
-        out_row: list[Any] = []
-        for j in range(lg.block_cols):
-            a0, b0 = lg.get_block(i, j), rg.get_block(i, j)
-            sources: list[Any] = [left, right]
-            _extend_staleness_sources(sources, a0)
-            _extend_staleness_sources(sources, b0)
+    for n, (i, j) in enumerate(cells):
+        if n % width == 0:
+            out_blocks.append([])
+        tiles = [g.get_block(i, j) for g in tiled]
 
-            def _compute(a0: Any = a0, b0: Any = b0) -> Any:
-                _try_io_prefetch(a0)
-                _try_io_prefetch(b0)
-                # Inputs and the result stay resident; comparisons take the leaves as they are.
-                return _leaf_elementwise(a0, b0, op, None if op in _COMPARE_OPS else rdtype)
+        def _compute(tiles: list[Any] = tiles) -> Any:
+            for t in tiles:
+                _try_io_prefetch(t)
+            it = iter(_cast_leaf(_leaf_operand(t), d) for t, d in zip(tiles, dtypes))
+            # Inputs and the result stay resident.
+            return fn(*(next(it) if isinstance(o, BlockMatrix) else o for o in operands))
 
-            out_row.append(ThunkBlock(rows=rows_u[i + 1] - rows_u[i], cols=cols_u[j + 1] - cols_u[j], compute=_compute,
-                                      sources_for_staleness=sources, label="thunk", dtype=rdtype))
-        out_blocks.append(out_row)
+        r, c = _safe_rows_cols(tiles[0])
+        out_blocks[-1].append(ThunkBlock(rows=c if transpose else r, cols=r if transpose else c, compute=_compute,
+                                         label="thunk", dtype=dtype))
     return BlockMatrix(out_blocks)
 
 
-def _block_map(grid: BlockMatrix, fn: Any, dtype: str | None, *, transpose: bool = False) -> BlockMatrix:
-    """A BlockMatrix of lazy ThunkBlocks `fn(leaf)` over every leaf (as an engine operand of the
-    grid's dtype), the grid transposed when `transpose`. Scalars, negation and transposes of a
-    grid (they raised)."""
-    out_blocks: list[list[Any]] = []
-    rows = [[grid.get_block(i, j) for j in range(grid.block_cols)] for i in range(grid.block_rows)]
-    if transpose:
-        rows = [list(col) for col in zip(*rows)]
-    gdtype = grid.dtype if grid.dtype in _DTYPES else None
-    for row in rows:
-        out_row: list[Any] = []
-        for blk in row:
-            r, c = _safe_rows_cols(blk)
-            sources: list[Any] = [grid]
-            _extend_staleness_sources(sources, blk)
-
-            def _compute(blk: Any = blk) -> Any:
-                return fn(_leaf_operand(_cast_leaf(blk, gdtype)))
-
-            out_row.append(ThunkBlock(rows=c if transpose else r, cols=r if transpose else c, compute=_compute,
-                                      sources_for_staleness=sources, label="thunk", dtype=dtype))
-        out_blocks.append(out_row)
-    return BlockMatrix(out_blocks)
+def _result_dtype(op: str, operands: tuple[Any, ...]) -> str | None:
+    """The dtype of the element-wise `op` of two operands (a grid with a grid or a scalar)."""
+    if op in _COMPARISONS:
+        return "bool"
+    a, b = operands
+    if isinstance(a, BlockMatrix) and isinstance(b, BlockMatrix):
+        return _promote(op, a.dtype, b.dtype)
+    grid = a if isinstance(a, BlockMatrix) else b
+    f = _OPS[op]
+    return _scalar_dtype(grid.dtype, (lambda x: f(x, b)) if grid is a else (lambda x: f(a, x)))
 
 
 def _scalar_dtype(grid_dtype: str | None, fn: Any) -> str | None:

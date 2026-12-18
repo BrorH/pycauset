@@ -38,8 +38,9 @@ grid is a matrix. The blocks of one row share a row count, those of one column a
 `@`, `+`, `-`, `*`, `/` (with another block matrix, a matrix or a scalar),
 unary `-`, `.T`, `.conj()`, `.H` and the comparisons return a `BlockMatrix` whose blocks are lazy:
 each output block is computed when it is first read (an element read, `np.asarray`, `pc.save`,
-or another operation reading it). A lazy block remembers the versions of its inputs; reading it
-after an input was written raises [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]].
+or another operation reading it). A lazy block has the values its inputs had when the
+operation was made: writing a leaf (`A[0, 0] = 1`) or replacing a block (`set_block`) afterwards
+does not change it, as for every other PyCauset result.
 
 The rest of the library does not take block matrices: `pc.inv(BM)`, `pc.eigvalsh(BM)` and a
 vector operand raise `TypeError`. Convert with `pc.matrix(np.asarray(BM))` when the whole
@@ -73,7 +74,6 @@ print(np.asarray(R))       # every block computed on this read
 
 * [[docs/functions/pycauset.matrix.md|pycauset.matrix]]: builds a block matrix from a grid
 * [[docs/classes/matrix/pycauset.MatrixBase.md|MatrixBase]]: the single-matrix classes
-* [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]]: a lazy block whose inputs changed
 * [[guides/Matrix Guide.md|Matrix Guide]]: block matrices in full
 * [[guides/Lazy Evaluation.md|Lazy Evaluation]]
 * [[internals/Block Matrices.md|Block Matrices]] (internals)

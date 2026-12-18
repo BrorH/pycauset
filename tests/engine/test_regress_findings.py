@@ -520,9 +520,13 @@ def test_F119_indexing_copies_keep_the_view(view):
 
 @pytest.mark.parametrize("c", [1j, 2 + 1j, -0.5j])
 def test_F126_hermitian_times_non_real_drops_the_class(c):
-    """C-4: H * 1j kept the Hermitian class with non-Hermitian values."""
+    """C-4: H * 1j kept the Hermitian class with non-Hermitian values. An imaginary factor makes it
+    skew-Hermitian (R2 §6); any other non-real one leaves the family."""
     r = pc.hermitian(_H) * c
-    assert not isinstance(r, (pc.HermitianMatrix, pc.SkewHermitianMatrix))
+    if c.real == 0:
+        assert isinstance(r, pc.SkewHermitianMatrix)
+    else:
+        assert not isinstance(r, (pc.HermitianMatrix, pc.SkewHermitianMatrix))
     np.testing.assert_allclose(to_np(r), _H * c)
     assert isinstance(pc.hermitian(_H) * 2.0, pc.HermitianMatrix)  # real factors keep it
     np.testing.assert_allclose(to_np(pc.hermitian(_H) / 1j), _H / 1j)
@@ -725,23 +729,17 @@ def test_F130_signed_uint64_error_names_the_dtypes():
         neg @ big
 
 
-def test_F129_thunk_blocks_notice_writes_to_native_leaves():
-    """3.9 C-4: ThunkBlock read a `version` attribute native matrices do not have, so a block
-    product kept (and saved) its old value after a leaf was written."""
-    from pycauset._internal.thunks import StaleThunkError, ThunkBlock
+def test_F129_block_results_keep_their_values_after_a_write_to_a_native_leaf():
+    """3.9 C-4: a block product kept (and saved) a value computed after its leaf was written.
+    Now the operation reads a copy-on-write snapshot taken at creation (value semantics)."""
+    from pycauset._internal.blockmatrix import BlockMatrix
 
     a = pc.matrix(np.ones((2, 2)))
-    t = ThunkBlock(rows=2, cols=2, compute=lambda: a @ a, sources_for_staleness=[a])
-    assert float(to_np(t.materialize())[0, 0]) == 2.0
-    a[0, 0] = 7.0
-    with pytest.raises(StaleThunkError):
-        t.materialize()
-    v = a.T  # a view shares the storage; a write copies it first, with a fresh version
-    t2 = ThunkBlock(rows=2, cols=2, compute=lambda: v @ v, sources_for_staleness=[v])
-    t2.materialize()
-    v[0, 1] = 3.0
-    with pytest.raises(StaleThunkError):
-        t2.materialize()
+    for leaf in (a, a.T):
+        out = BlockMatrix([[leaf]]) @ BlockMatrix([[leaf]])
+        a[0, 0] = 7.0
+        assert float(out[0, 0]) == 2.0
+        a[0, 0] = 1.0
 
 
 @pytest.mark.parametrize("cls, args", [(pc.DenseMatrix, (2,)), (pc.TriangularMatrix, (3,)), (pc.DiagonalMatrix, (2,)),

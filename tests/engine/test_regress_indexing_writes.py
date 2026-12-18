@@ -909,7 +909,7 @@ def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
     # value is rounded to the dtype once, then the op: + and - bit-equal to the same op on the
     # viewed values written out dense, signed zeros included (an antisymmetric diagonal is +0
     # under every view); a Hermitian kind times a complex scalar (computed, not a view) equal to
-    # the product's plain formula in the dtype.
+    # the product's plain formula in the dtype, and of the other kind for an imaginary scalar.
     n = 67
     rng = np.random.default_rng(72)
     kinds = (pc.SymmetricMatrix, pc.AntiSymmetricMatrix, pc.HermitianMatrix, pc.SkewHermitianMatrix)
@@ -935,7 +935,11 @@ def test_scalar_ops_of_complex_symmetric_family_views_read_the_stored_rows():
                 if cls in (pc.HermitianMatrix, pc.SkewHermitianMatrix):
                     for sc in (1j, 0.5 - 2j):
                         r = v * sc
-                        assert type(r).__name__ == "DenseMatrix"
+                        # An imaginary scalar swaps the kinds (1j * H is skew-Hermitian); a computed
+                        # v (m * (1 - 2j)) is dense, and so is every other product.
+                        swapped = {"HermitianMatrix": "SkewHermitianMatrix", "SkewHermitianMatrix": "HermitianMatrix"}
+                        kept = swapped.get(type(v).__name__, "DenseMatrix") if sc == 1j else "DenseMatrix"
+                        assert type(r).__name__ == kept, (type(v).__name__, sc, type(r).__name__)
                         f = x.real.dtype.type
                         sr, si = f(np.real(sc)), f(np.imag(sc))
                         want = (x.real * sr - x.imag * si) + 1j * (x.real * si + x.imag * sr)

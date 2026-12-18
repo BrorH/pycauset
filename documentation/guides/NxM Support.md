@@ -12,8 +12,8 @@ rows than columns, is what a least-squares fit uses:
 DenseMatrix([[1., 3., 5.],
              [2., 4., 6.]], dtype=float64)
 >>> A.T.dot(A)
-DenseMatrix([[35., 44.],
-             [44., 56.]], dtype=float64)
+SymmetricMatrix([[35., 44.],
+                 [44., 56.]], dtype=float64)
 ```
 
 [`A.T`](../docs/classes/matrix/pycauset.MatrixBase.md) is cheap: it reads `A`'s data without
