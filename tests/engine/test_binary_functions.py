@@ -25,7 +25,9 @@ def test_integer_division_by_zero_is_zero_and_floats_follow_numpy():
             got = np.asarray(f(pc.matrix(x), pc.matrix(y)))
             want = f(x, y)
             assert np.array_equal(got, want, equal_nan=True), f
-            assert np.array_equal(np.signbit(got), np.signbit(want)), f  # signed zeros too
+            # signed zeros too (a nan's sign bit is the C library's: it differs between platforms)
+            num = ~np.isnan(want)
+            assert np.array_equal(np.signbit(got[num]), np.signbit(want[num])), f
 
 
 def test_most_negative_integer_floor_divided_by_minus_one_widens():
