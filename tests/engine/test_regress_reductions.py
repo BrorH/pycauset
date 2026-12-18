@@ -1091,3 +1091,28 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+
+
+# Bug catalog 527: an axis sum of a transpose reads it as stored, its axis flipped (column by
+# column through the view, a file past the memory was read once per 16 columns: 300 s for 1 s).
+@pytest.mark.parametrize("dt", ["float64", "float32", "int8", "uint16", "complex128", "bool"])
+def test_axis_sum_of_a_transpose_reads_it_as_stored(dt, rng):
+    x = rng.integers(0, 7, (37, 53)).astype(dt)
+    if dt == "complex128":
+        x = x + 1j * rng.integers(0, 7, x.shape)
+    m = pc.matrix(x)
+    views = [(m.T, x.T), (m.T * 3, x.T * 3)]
+    if dt == "complex128":
+        views.append((m.conj().T, x.conj().T))
+    for v, want_of in views:
+        for axis in (0, 1):
+            got, want = to_np(pc.sum(v, axis=axis)), np.sum(want_of, axis=axis)
+            assert got.dtype == want.dtype, (dt, axis, got.dtype, want.dtype)
+            np.testing.assert_allclose(got, want, rtol=1e-6)
+    if dt == "bool":
+        return  # (bits: column sums are the bit kernels' products with ones)
+    native._debug_clear_kernel_trace()
+    pc.sum(m.T, axis=0)
+    assert native._debug_last_kernel_trace() == "reduce.sum_rows"
+    pc.sum(m.T, axis=1)
+    assert native._debug_last_kernel_trace() == "reduce.sum_columns"

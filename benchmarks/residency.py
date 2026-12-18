@@ -22,6 +22,18 @@ Cases (documentation/dev/design/RESIDENCY_AUDIT.md; bug catalog entries 520-527)
   `A+B+A`, a column window @ v; `A @ v` for scale);
 - `load_npy`: importing a 1.95 GB `.npy` against opening the same matrix as `.pycauset`;
 - `iadd`: `A += 1.0` at n = 8,000.
+Round 2 (entries 527-539): every case on a file-backed 1.95 GB matrix (n = 16,000, opened from
+`.pycauset`) runs with the memory free and inside a 1 GiB limit (the file does not fit: the
+read bytes over 1.95 GB are the passes):
+- `reduce`: whole and axis reductions (`sum`, `max` (no axis: it has none), `norm`, `sum(A.T, axis=0)`), and axis
+  reductions of a sprinkled causal set (n = 150,000);
+- `chain`: lazy chains at n = 8,000 in RAM (`(A@B)@v`, `A@B@A@v`, `matrix_power(A, 3)@v`,
+  `eigvals_arnoldi(2*(A+B), 4)`);
+- `linalg`: `solve`, `det`, `slogdet`, `lu`, `qr` at n = 12,000 (1.15 GB: a file at the
+  threshold, RAM above it), and `eigvalsh(S, k=4)` of a file-backed symmetric n = 16,000
+  (1.02 GB packed; also in 512 MB);
+- `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
+  `load_npz`, `pickle`.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
 """
@@ -108,7 +120,10 @@ def drop_caches() -> None:
         pass
 
 
-def measure(setup: str, code: str, workdir: Path, limit: int | None = None) -> dict:
+def measure(setup: str, code: str, workdir: Path, limit: int | None = None, timeout: float | None = None) -> dict:
+    """One measurement in a fresh process. Past `timeout` seconds the process is stopped and the
+    result says so (`timed_out`): its seconds are a lower bound, its read / written bytes those of
+    the whole process so far, and `observed` the engine's last progress line (its estimate)."""
     src = CHILD.format(python=str(ROOT / "python"), setup=textwrap.dedent(setup), code=textwrap.dedent(code))
     cg = _make_cgroup(limit) if limit else None
     if limit and cg is None:
@@ -116,15 +131,29 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None) -> d
     pre = (lambda: Path(cg[0]).write_text(str(os.getpid()))) if cg else None
     try:
         drop_caches()
-        p = subprocess.run([sys.executable, "-c", src], capture_output=True, text=True, preexec_fn=pre,
-                           cwd=workdir, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")))
+        p = subprocess.Popen([sys.executable, "-c", src], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")))
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            io = {}
+            for line in open(f"/proc/{p.pid}/io"):
+                k, v = line.split(":")
+                io[k] = int(v)
+            p.kill()
+            out, err = p.communicate()
+            progress = [x for x in err.replace("\r", "\n").splitlines() if "%" in x]
+            return dict(seconds=float(timeout), timed_out=True, peak_growth_bytes=0,
+                        written_bytes=io["write_bytes"], read_bytes=io["read_bytes"], device_written_bytes=0,
+                        device_read_bytes=0, temp_files_peak=0, write_behind_passes=0, pressure="?",
+                        extra=progress[-1].strip() if progress else None)
     finally:
         if cg:
             cg[1]()
-    for line in p.stdout.splitlines():
+    for line in out.splitlines():
         if line.startswith("RESULT "):
             return json.loads(line[7:])
-    raise RuntimeError(p.stderr[-3000:])
+    raise RuntimeError(err[-3000:])
 
 
 def make_npy(path: Path, n: int, seed: int) -> None:
@@ -185,12 +214,59 @@ def cases(work: Path) -> dict:
         "iadd": (m8, "A += 1.0; A[0, 0]", None),
         "add_into_new": (m8, "C = A + 1.0; C[0, 0]", None),
     }, 3)
+    a16 = "A = pc.load('a16k.pycauset'); A[0, 0]\n"
+    red = {}
+    for where, lim in (("free", None), ("1GB", GiB)):
+        red[f"sum[{where}]"] = (a16, "s = pc.sum(A)", lim)
+        red[f"sum_axis0[{where}]"] = (a16, "s = pc.sum(A, axis=0)", lim)
+        red[f"sum_axis1[{where}]"] = (a16, "s = pc.sum(A, axis=1)", lim)
+        red[f"max[{where}]"] = (a16, "s = pc.max(A)", lim)
+        red[f"norm[{where}]"] = (a16, "s = pc.norm(A)", lim)
+        red[f"sum(A.T,axis=0)[{where}]"] = (a16, "s = pc.sum(A.T, axis=0)", lim)
+    red["causal_sum"] = (sprinkle, "s = pc.sum(C)", None)
+    red["causal_sum_axis0"] = (sprinkle, "s = pc.sum(C, axis=0)", None)
+    red["causal_sum_axis1"] = (sprinkle, "s = pc.sum(C, axis=1)", None)
+    out["reduce"] = (red, 1)
+    out["chain"] = ({
+        "A@v": (m8, "w = A @ v", None),
+        "A@(B@v)": (m8, "w = A @ (B @ v)", None),
+        "(A@B)@v": (m8, "w = (A @ B) @ v", None),
+        "A@B@A@v": (m8, "w = A @ B @ A @ v", None),
+        "matrix_power(A,3)@v": (m8, "w = pc.matrix_power(A, 3) @ v", None),
+        "eigvals_arnoldi(A,4)": (m8, "e = pc.eigvals_arnoldi(A, 4)", None),
+        "eigvals_arnoldi(2*(A+B),4)": (m8, "e = pc.eigvals_arnoldi(2 * (A + B), 4)", None),
+    }, 1)
+    lin = {}
+    m12v = m12 + "b = pc.vector(rng.random(N))\n"
+    for where, pre in (("file", ""), ("ram", f"pc.set_memory_threshold({big})\n")):
+        lin[f"solve[{where}]"] = (pre + m12v, "x = pc.solve(A, b)", None)
+        lin[f"det[{where}]"] = (pre + m12, "d = pc.det(A)", None)
+        lin[f"slogdet[{where}]"] = (pre + m12, "d = pc.slogdet(A)", None)
+        lin[f"lu[{where}]"] = (pre + m12, "f = pc.lu(A)", None)
+        lin[f"qr[{where}]"] = (pre + m12, "f = pc.qr(A)", None)
+    s16 = "S = pc.load('s16k.pycauset'); S[0, 0]\n"
+    for where, lim in (("free", None), ("1GB", GiB), ("512MB", GiB // 2)):
+        lin[f"eigvalsh_k4[{where}]"] = (s16, "e = pc.eigvalsh(S, k=4)", lim)
+    out["linalg"] = (lin, 1)
+    io = {}
+    io["save(A+B)"] = (m12, "pc.save(A + B, 'tmp_out.pycauset')", None)
+    io["save(C=A+B)"] = (m12 + "C = A + B; C[0, 0]\n", "pc.save(C, 'tmp_out.pycauset')", None)
+    for where, lim in (("free", None), ("1GB", GiB)):
+        io[f"save(file)[{where}]"] = (a16, "pc.save(A, 'tmp_out.pycauset')", lim)
+        io[f"save_npy(file)[{where}]"] = (a16, "pc.save_npy(A, 'tmp_out.npy')", lim)
+        io[f"convert_file(npy)[{where}]"] = ("", "pc.convert_file('a16k.npy', 'tmp_out.pycauset')", lim)
+    io["load_npz(8k)"] = ("", "A = pc.load_npz('a8k.npz'); A[5, 5]", None)
+    io["pickle(8k)"] = (m8 + "import pickle\n", "b = pickle.dumps(A)", None)
+    out["io"] = (io, 1)
     return out
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cases", nargs="*", default=None)
+    ap.add_argument("--only", nargs="*", default=None, help="only these measurements of the chosen cases (by name)")
+    ap.add_argument("--timeout", type=float, default=600.0,
+                    help="seconds before a measurement is stopped and recorded as timed out (default 600)")
     ap.add_argument("--dir", default=None, help="working directory for the files (default: a temporary one)")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
@@ -203,7 +279,18 @@ def main(argv=None) -> int:
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
-    if "load_npy" in chosen and not (work / "a16k.pycauset").exists():
+    if any(c in chosen for c in ("reduce", "linalg", "io")):
+        make_npy(work / "a16k.npy", 16000, 0)
+        make_npy(work / "a8k.npy", 8000, 2)
+        if not (work / "a8k.npz").exists():
+            import numpy as np
+            np.savez(work / "a8k.npz", array=np.load(work / "a8k.npy"))
+        if not (work / "s16k.pycauset").exists():
+            sym = ("import pycauset as pc; A = pc.load_npy('a16k.npy')\n"
+                   "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
+            subprocess.run([sys.executable, "-c", sym],
+                           cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+    if any(c in chosen for c in ("load_npy", "reduce", "io")) and not (work / "a16k.pycauset").exists():
         save = "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"
         subprocess.run([sys.executable, "-c", save],
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
@@ -211,7 +298,15 @@ def main(argv=None) -> int:
     for case in chosen:
         table, repeat = allc[case]
         for name, (setup, code, limit) in table.items():
-            rs = [measure(setup, code, work, limit) for _ in range(repeat)]
+            if a.only and name not in a.only:
+                continue
+            try:
+                rs = [measure(setup, code, work, limit, a.timeout) for _ in range(repeat)]
+            except RuntimeError as e:  # a refusal is a result too (recorded with 0 s and its error)
+                msg = str(e).strip().splitlines()[-1]
+                run.add(name, [0.0], group=case, error=msg, **({"memory_limit_bytes": limit} if limit else {}))
+                print(f"{case:12} {name:44} REFUSED: {msg[:200]}", flush=True)
+                continue
             last = rs[-1]
             extra = {k: last[k] for k in ("peak_growth_bytes", "written_bytes", "read_bytes", "device_written_bytes",
                                           "device_read_bytes", "temp_files_peak", "write_behind_passes", "pressure")}
@@ -219,11 +314,14 @@ def main(argv=None) -> int:
                 extra["observed"] = last["extra"]
             if limit:
                 extra["memory_limit_bytes"] = limit
+            if last.get("timed_out"):
+                extra["timed_out"] = True
             run.add(name, [r["seconds"] for r in rs], group=case, **extra)
             best = min(r["seconds"] for r in rs)
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
-                  f"  passes {last['write_behind_passes']}", flush=True)
+                  f"  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
+                  flush=True)
     path = run.save()
     if path:
         print("recorded", path)

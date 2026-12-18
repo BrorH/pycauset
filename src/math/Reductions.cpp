@@ -940,21 +940,26 @@ std::unique_ptr<VectorBase> sum_axis(const MatrixBase& m, int axis) {
     if (pending_product_view(m)) return nullptr;
     const ReductionValue::Kind k = value_kind(m);
     const DataType dt = m.get_data_type();
+    // A transpose is read as stored, its axis flipped: the sums of A.T's columns are A's row
+    // sums, one front-to-back pass (column by column through the view, a file past the memory
+    // was read once per readahead window: entry 527).
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
     // A symmetric matrix's columns are its rows.
-    const bool by_rows = axis == 1 || m.get_structure() == Structure::SYMMETRIC;
+    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) || m.get_structure() == Structure::SYMMETRIC;
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
         using A = SumOf<C>;
         std::vector<typename A::Line> v;
         if (by_rows) {
-            const auto rs = reduce::each_row<C>(m, A{});
+            const auto rs = reduce::each_row<C>(a, A{});
             if (!rs) return;
             for (const auto& r : *rs) v.push_back(r.s);
         } else {
-            if (sizeof(typename A::Column) == 8 && sizeof(C) == 4 && m.rows() >= (uint64_t{1} << 31))
+            if (sizeof(typename A::Column) == 8 && sizeof(C) == 4 && a.rows() >= (uint64_t{1} << 31))
                 throw std::length_error("sum_axis: too many rows");
-            const auto cs = reduce::column_sums<C, typename A::Column>(m);
+            const auto cs = reduce::column_sums<C, typename A::Column>(a);
             if (!cs) return;
             v.assign(cs->begin(), cs->end());
         }

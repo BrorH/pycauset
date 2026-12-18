@@ -2,7 +2,7 @@
 
 Written for the pattern review of the week's bug hunt (Tuesday 22 December at the latest). It
 records how the engine decides today, on r2 at 72861f0c, what that costs when measured, and an
-early recommendation. The findings are entries 520-526 of the bug catalog (VERIFY.md, "The
+early recommendation. The findings are entries 520-534 (527-534: round 2, below) of the bug catalog (VERIFY.md, "The
 week's speed and memory hunt"; mirror in the project files).
 
 ## How residency is decided today
@@ -71,6 +71,34 @@ causes:
    write-behind's releases make it worse (521, 522). Where a kernel was given explicit panels
    (RangeReader scans, #163's matvec panels, #157's tiled check) the cost drops to ~1 pass.
 
+## Round 2: do the root causes hold beyond products? (entries 527-534)
+
+Tested on the four families the first round had not measured, each with a 1.95 GB file-backed
+matrix with the memory free and inside a 1 GiB (or 512 MB) limit, so that it does not fit
+(`benchmarks/residency.py` cases `reduce`, `chain`, `linalg`, `io`; runs 20261218T201614Z to
+20261218T204501Z).
+
+| Family | What held up | What did not |
+|---|---|---|
+| Reductions | `sum`, `sum(axis=0 / 1)`, `max`, `norm`: one front-to-back pass, 1.0-1.4 s under 1 GiB, as with the memory free | `sum(A.T, axis=0)`: over 300 s and 118 passes (527, fixed: 1.04 s). Causal sets: 523 again for both axes |
+| Lazy chains | `(A@B)@v`, `A@B@A@v`, `matrix_power(A, 3)@v` run as matvecs (0.04-0.06 s at n = 8,000); `eigvals_arnoldi` reads a matrix only by products | nothing new (element-wise results are eager, so `2*(A+B)` is 524's temporary, made before the call) |
+| Eigen / solve | `solve`, `det`, `slogdet` at 1.15 GB write nothing: their working copy is LAPACK workspace, sized by `require_lapack_ram` | top-k eigen past the memory: one file pass per single-vector product, ~250 passes, 183 s against 7.4 s (528); `lu` / `qr` factors placed by the threshold, `lu`'s permutation a dense n^2 file (529) |
+| Save / load | `save` of a file-backed matrix in free memory: one read, one write | every I/O path is two whole-object steps: export then write (531: `save_npy` refused past the memory), copy then save (532), checksum then copy (533), compute to a file then copy (530), decompress then copy (534) |
+
+Verdict:
+
+1. **Root cause 1 holds** wherever an object is created as a result (529, 530), and once more as
+   a refusal: `save_npy` is refused by the export guard's own free-memory figure (531) although
+   the write needs no memory at all. The ops that escaped it (solve, det) did so because their
+   temporaries are not objects.
+2. **Root cause 2 holds exactly as predicted**: every kernel that is one front-to-back scan
+   costs one pass past the memory (reductions, save); every one that is not thrashes (527:
+   strided, ~300x) or multiplies passes (528: one per product, where the block route reads once
+   for four; 533: two scans that could be one).
+3. **A third, smaller pattern**: the I/O layer composes whole-object steps instead of one
+   streaming pass (530-534). It is not a residency rule but it lands on the same two costs (an
+   extra full write, an extra full read) and on root cause 1 for the temporary in between.
+
 ## Early recommendation
 
 The findings look conclusive enough to start on without waiting for Tuesday:
@@ -84,6 +112,13 @@ The findings look conclusive enough to start on without waiting for Tuesday:
    (GEMM first: 522 is the largest cost measured), using the RangeReader machinery.
 3. **Temporaries are part of the plan.** Node-aware consumers for the lazy forms that exist
    (sums into matvec / reductions, causal matrices into axis sums), and in-place operators.
+4. **I/O as one streaming pass** (round 2): `save` computes its checksum in the copy and
+   writes a computed result straight into its section; `save_npy` / `convert_file` /
+   `load_npz` stream or map instead of exporting or copying whole.
+5. **Block products for every stored structure** (round 2): the 4-wide block pass that the
+   causal closures have, for dense and packed files, so top-k eigen past the memory reads the
+   file once per four products (528).
 
-The write-behind double count (521) and `load_npy` (525) are small, local fixes that do not
+Round 2 does not change the recommendation; it widens items 2 and 3 and adds 4 and 5. The
+write-behind double count (521), `load_npy` (525) and the transposed axis sum (527) are small, local fixes that do not
 need to wait for the revamp.
