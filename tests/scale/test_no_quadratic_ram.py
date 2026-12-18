@@ -144,8 +144,7 @@ CASES = {
     "A @ A": (lambda o: o["A"] @ o["A"], STREAM, D),
     "A.T @ A": pytest.param(lambda o: o["A"].T @ o["A"], STREAM, D // 2 + VEC,
                             marks=_gap("the dense product is written, then packed as symmetric")),
-    "I32 @ v": pytest.param(lambda o: o["I32"] @ o["v"], STREAM, VEC,
-                            marks=_gap("an integer matvec writes the matrix out as float64 (week plan P1)")),
+    "I32 @ v": (lambda o: o["I32"] @ o["v"], STREAM, VEC),  # (P1, #137: no float64 copy)
     "C @ v": (lambda o: o["C"] @ o["v"], STREAM, VEC),
     "C @ C": (lambda o: o["C"] @ o["C"], STREAM, N * N),
     # top-k eigen (the full solvers refuse below)
