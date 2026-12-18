@@ -2030,7 +2030,7 @@ def test_topk_refuses_a_basis_past_ram_up_front():
 
 
 def test_topk_basis_beyond_ram_names_k():
-    c = pc.causet(n=100000, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(100000, seed=1)
     with pytest.raises(MemoryError, match=r"k=20000.*free above the memory reserve.*smaller k"):
         pc.eigvalsh(pc.pauli_jordan(c), k=20000)
 
