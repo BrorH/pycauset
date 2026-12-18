@@ -122,6 +122,33 @@ def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(whic
         np.testing.assert_array_equal(to_np(r)[:, 2], to_np(M @ pc.vector(X[:, 2])))
 
 
+@pytest.mark.parametrize("view", ["C", "C.T", "rect"])
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("cplx", [False, True])
+def test_bits_times_a_thin_matrix_take_the_bits_not_a_dense_copy(view, side, cplx):
+    # VERIFY 485: C @ X wrote C out as float64 (n = 10,000: 0.8 GB, 30x C @ v); a grid's @ v too.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=2).C
+    rng = np.random.default_rng(4)
+    if view == "rect":
+        Mn = rng.random((300, 170)) < 0.3
+        M = pc.matrix(Mn)
+        Mn = Mn.astype(float)
+    else:
+        M = C if view == "C" else C.T
+        Mn = to_np(C).astype(float) if view == "C" else to_np(C).astype(float).T
+    k = Mn.shape[1] if side == "left" else Mn.shape[0]
+    X = rng.standard_normal((k, 5)) + (1j * rng.standard_normal((k, 5)) if cplx else 0)
+    f = (lambda: M @ pc.matrix(X)) if side == "left" else (lambda: pc.matrix(X.T) @ M)
+    r, kernels = _kernels(f)
+    assert "cpu.matmul.closure_block" in kernels and "convert.map" not in kernels, kernels
+    want = Mn @ X if side == "left" else X.T @ Mn
+    np.testing.assert_allclose(to_np(r), want, rtol=0, atol=1e-13 * np.abs(want).max())
+    if side == "left" and not cplx:  # exact sums: each column is M @ v, bit for bit
+        np.testing.assert_array_equal(to_np(r)[:, 2], to_np(M @ pc.vector(X[:, 2])))
+
+
 INT_PRODUCTS = [("int8", "int8", 1500), ("int16", "int16", 300), ("uint8", "uint8", 300), ("int32", "int8", 300),
                 ("bool", "int8", 300), ("int8", "bool", 300), ("causal", "int16", 300), ("int64", "int64", 300)]
 
