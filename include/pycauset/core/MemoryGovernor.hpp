@@ -48,6 +48,9 @@ struct PressureReading {
     bool os_low = false;         // Windows: the OS's low-memory notification is signalled
     uint64_t process_private = 0;  // PyCauset's process: private (anonymous) resident bytes
                                    // (Windows: its private commit)
+    uint64_t process_file_resident = 0;  // PyCauset's process: resident pages of mapped files (they
+                                         // are already outside `available`; Linux statm's shared
+                                         // pages, Windows the working set above the private commit)
 };
 
 // Parses one PSI file ("some avg10=.. avg60=.. avg300=.. total=N" and a "full" line): the two

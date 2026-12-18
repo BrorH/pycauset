@@ -304,8 +304,10 @@ PressureReading MemoryGovernor::read_pressure() const {
             r.system_dirty = static_cast<uint64_t>(v.largeValue);
     }
     PROCESS_MEMORY_COUNTERS_EX pmc;
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
         r.process_private = pmc.PrivateUsage;
+        r.process_file_resident = pmc.WorkingSetSize - std::min<SIZE_T>(pmc.WorkingSetSize, pmc.PrivateUsage);
+    }
 #elif !defined(__APPLE__)
     if (!st.psi_tried) {
         st.psi_tried = true;
@@ -341,8 +343,11 @@ PressureReading MemoryGovernor::read_pressure() const {
     {
         std::ifstream statm("/proc/self/statm");
         uint64_t size = 0, resident = 0, shared = 0;
-        if (statm >> size >> resident >> shared)
-            r.process_private = (resident - std::min(resident, shared)) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+        if (statm >> size >> resident >> shared) {
+            const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+            r.process_private = (resident - std::min(resident, shared)) * page;
+            r.process_file_resident = std::min(resident, shared) * page;
+        }
     }
 #endif
     // The levels. High: the available memory below the floor, the OS's low-memory signal, or

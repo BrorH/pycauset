@@ -85,5 +85,5 @@ The findings look conclusive enough to start on without waiting for Tuesday:
 3. **Temporaries are part of the plan.** Node-aware consumers for the lazy forms that exist
    (sums into matvec / reductions, causal matrices into axis sums), and in-place operators.
 
-The write-behind double count (521) and `load_npy` (525) are small, local fixes that do not
-need to wait for the revamp.
+The write-behind double count (521) is fixed, and `load_npy` (525) maps the file on request
+(`mmap_mode="c"`); both are local and did not need to wait for the revamp.
