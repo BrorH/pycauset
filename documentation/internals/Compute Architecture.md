@@ -50,6 +50,7 @@ them:
 | `order/families/Materialise.cpp` | a relation written out as stored bits (`TriangularMatrix<bool>`), ranges of rows in parallel: the bits of a points-backed set, built once when a family reads rows many times |
 | `order/families/Sweeps.cpp` | the dominance shortcuts: for a relation with a dominance chart (2D Minkowski points), products and counts as two sweeps with a Fenwick tree, O(n w log n), plus a pair test for each pair near the light cone; the chart's margin makes its decisions the pair test's (`MinkowskiDiamond::dominance_chart`) |
 | `order/families/Reduction.cpp` | the links (transitive reduction), rows on demand, with the transitivity check |
+| `order/families/Closure.cpp` | the transitive closure of direct relations (the synthetic orders, poset strings) and transitive percolation's draws, rows back to front |
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
 the bulk reader (`math/RawRows.hpp`: stored values a tile of rows at a time, transposes

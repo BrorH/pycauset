@@ -144,7 +144,7 @@ CASES = {
     "A @ A": (lambda o: o["A"] @ o["A"], STREAM, D),
     "A.T @ A": pytest.param(lambda o: o["A"].T @ o["A"], STREAM, D // 2 + VEC,
                             marks=_gap("the dense product is written, then packed as symmetric")),
-    "I32 @ v": (lambda o: o["I32"] @ o["v"], STREAM, VEC),  # (P1, #137: no float64 copy)
+    "I32 @ v": (lambda o: o["I32"] @ o["v"], STREAM, VEC),  # P1's gap, closed by #137
     "C @ v": (lambda o: o["C"] @ o["v"], STREAM, VEC),
     "C @ C": (lambda o: o["C"] @ o["C"], STREAM, N * N),
     # top-k eigen (the full solvers refuse below)

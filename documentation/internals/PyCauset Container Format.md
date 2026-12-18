@@ -137,10 +137,14 @@ Reserved namespaces:
   `payload_checksum`, so a payload changed by another program drops them (with a
   `PyCausetStorageWarning`, under `verify=False`; verified, load raises first).
 - `derived_objects`: object-valued derived values (eigenvalue vectors, the inverse,
-  eigenvectors, factorizations), stored as sections after the payload, each at a 64-byte-aligned
+  eigenvectors, factorizations, a causal set's links), stored as sections after the payload, each at a 64-byte-aligned
   offset: a list of `{key, signature, parts}`, each part describing one stored object
   (`offset`, `length`, `checksum`, `structure`, `dtype`, `rows`, `cols`, `seed`,
-  `is_transposed`, `is_conjugated`, `scalar`, `has_diagonal` for triangles). Load maps a section
+  `is_transposed`, `is_conjugated`, `scalar`, `has_diagonal` for triangles). Signature `E` is
+  a relation held as lists (the links, key `links`): two parts, `ptr` (uint64, rows + 1
+  offsets) and `cols` (uint32, the columns row after row, at least one entry), the edges
+  relation's CSR lists (order/Edges.hpp), about 12 bytes a link where its bits take n / 16 bytes
+  a row. Load maps a section
   copy-on-write and keeps it only if its length and checksum match. `derived_for` records the
   shape, dtype, structure and view the derived values were computed for; load imports `derived`
   and `derived_objects` only when it matches the file's (with `derived_engine` and
