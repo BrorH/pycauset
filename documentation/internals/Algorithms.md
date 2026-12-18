@@ -16,8 +16,11 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 - **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
   of row i of the left operand, the right operand's bit row into row i of the result
   (`cpu.matmul.bit_triangular`). A dense bit product is a popcount of `row_i AND column_j` over
-  64-bit words per entry: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else the
-  `POPCNT` instruction (a target copy; the baseline build would call libgcc per word). Each
+  64-bit words per entry. Every bit count in the engine goes through one set of span helpers
+  (`src/compute/cpu/Popcount.hpp`: AVX-512 `VPOPCNTDQ`, else the `POPCNT` instruction, else a
+  portable copy, picked once per process; single words inline without a library call), so no
+  kernel calls libgcc's software popcount (`tools/check_isa.py`, run in CI, reads the built
+  module for it and for the dispatched kernel copies). Each
   dot product reads only the overlap of the two rows' set-word ranges (a causal triangle's
   rows and columns are empty on one side of the diagonal), and `M @ M.T` / `M.T @ M` of one
   stored bit matrix compute the symmetric half over one set of packed rows. The result counts

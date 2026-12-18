@@ -4,6 +4,8 @@
 #include "Sweeps.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <mutex>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -113,10 +115,83 @@ private:
     const DominanceChart& ch_;
 };
 
-// A near-cone pair costs a pair test through the relation (~50 row-test pairs): the chart pays
-// below ~n^2 / 128 of them.
-bool chart_pays(const NearCone& nc, uint64_t n) {
-    if (nc.windows() <= (uint64_t{1} << 16) + n * n / 128) return true;
+// Near-cone pairs kept in the plan up to this many windows (16 bytes each at most: 256 MB);
+// past it each pass finds them again (degenerate point sets, where the chart barely pays).
+constexpr uint64_t kKeptWindows = uint64_t{1} << 24;
+
+}  // namespace
+
+// Everything of a pass that does not depend on x, in the order the sweeps read it (step s of a
+// sweep is element by_a[s]): 37% of a pass at n = 10^6 in 2D was these binary searches and the
+// near-cone windows, found again on every pass (perf.md P3a).
+struct DominanceChart::SweepPlan {
+    // A near-cone pair costs a pair test through the relation (~50 row-test pairs): the chart pays
+    // below ~n^2 / 128 of them.
+    bool pays = false;
+    uint64_t windows = 0;
+    // up, s descending: the elements by_a[end_up[s] ..] inserted at key_up (rank of b) by then,
+    // the sum over b above hi(b_i) read at q_up; down, s ascending: by_a[.. end_dn[s]] inserted at
+    // key_dn (rank of hi(b)), read at q_dn.
+    std::vector<uint64_t> key_up, q_up, end_up, key_dn, q_dn, end_dn;
+    bool near_kept = false;
+    std::vector<std::pair<uint64_t, uint64_t>> near;  // the related near-cone pairs (i before j)
+};
+
+namespace {
+
+const DominanceChart::SweepPlan& sweep_plan(const Relation& rel, const DominanceChart& ch) {
+    std::call_once(ch.plan_once, [&] {
+        auto p = std::make_shared<DominanceChart::SweepPlan>();
+        const uint64_t n = ch.a.size();
+        const std::vector<double>& a = ch.a;
+        const std::vector<double>& b = ch.b;
+        const NearCone near(rel, ch);
+        p->windows = near.windows();
+        p->pays = p->windows <= (uint64_t{1} << 16) + n * n / 128;
+        if (p->pays) {
+            p->key_up.resize(n), p->q_up.resize(n), p->end_up.resize(n);
+            p->key_dn.resize(n), p->q_dn.resize(n), p->end_dn.resize(n);
+            ParallelBlocks(n, 64, [&](size_t s0, size_t s1) {
+                for (size_t s = s0; s < s1; ++s) {
+                    const double bk = b[ch.by_a[s]];
+                    p->key_up[s] = rank_below(ch.b_sorted, bk) + 1;
+                    p->q_up[s] = rank_upto(ch.b_sorted, ch.hi(bk));
+                    p->key_dn[s] = rank_below(ch.bhi_sorted, ch.hi(bk)) + 1;
+                    p->q_dn[s] = rank_below(ch.bhi_sorted, bk);
+                }
+            });
+            for (uint64_t s = n, q = n; s-- > 0;) {
+                const double ai = ch.hi(a[ch.by_a[s]]);
+                while (q > 0 && a[ch.by_a[q - 1]] > ai) --q;
+                p->end_up[s] = q;
+            }
+            for (uint64_t s = 0, q = 0; s < n; ++s) {
+                const double aj = a[ch.by_a[s]];
+                while (q < n && ch.hi(a[ch.by_a[q]]) < aj) ++q;
+                p->end_dn[s] = q;
+            }
+            if (p->windows <= kKeptWindows) {
+                near.each([&](uint64_t i, uint64_t j) { p->near.emplace_back(i, j); });
+                p->near.shrink_to_fit();
+                p->near_kept = true;
+            }
+        }
+        ch.plan = std::move(p);
+    });
+    return *ch.plan;
+}
+
+// f(i, j) for every related near-cone pair, i before j: the plan's list, or found again.
+template <typename F>
+void each_near(const DominanceChart::SweepPlan& plan, const NearCone& near, F f) {
+    if (plan.near_kept)
+        for (const auto& [i, j] : plan.near) f(i, j);
+    else
+        near.each(f);
+}
+
+bool chart_pays(const DominanceChart::SweepPlan& plan) {
+    if (plan.pays) return true;
     debug_trace::log_only("order.rows: near-cone pairs");
     return false;
 }
@@ -125,45 +200,17 @@ bool chart_pays(const NearCone& nc, uint64_t n) {
 bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t* x, uint64_t L, int64_t* up,
                     int64_t* down) {
     const uint64_t n = ch.a.size();
-    const std::vector<double>& a = ch.a;
-    const std::vector<double>& b = ch.b;
     const NearCone near(rel, ch);
-    if (!chart_pays(near, n)) return false;  // the rows (the same values)
+    const DominanceChart::SweepPlan& plan = sweep_plan(rel, ch);
+    if (!chart_pays(plan)) return false;  // the rows (the same values)
     // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i). Two sweeps over the elements by a:
     // up, i descending, the j with a_j > hi(a_i) inserted at b_j's rank, then the sum over those with
     // b_j > hi(b_i) (all inserted minus the ranks <= hi(b_i)); down, j ascending, the i with
     // hi(a_i) < a_j inserted at hi(b_i)'s rank, then the sum over those with hi(b_i) < b_j. The keys,
-    // the queries and how far each step inserts are the same for every lane: found once, then one
-    // task per (sweep, lane), each with a Fenwick tree of its own (the lanes are independent).
-    std::vector<uint64_t> key_up, q_up, end_up, key_dn, q_dn, end_dn;
-    if (up) {
-        key_up.resize(n), q_up.resize(n), end_up.resize(n);
-        ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) {
-                key_up[k] = rank_below(ch.b_sorted, b[k]) + 1;
-                q_up[k] = rank_upto(ch.b_sorted, ch.hi(b[k]));
-            }
-        });
-        for (uint64_t s = n, p = n; s-- > 0;) {  // step s (i = by_a[s]) inserts by_a[end_up[s] ..]
-            const double ai = ch.hi(a[ch.by_a[s]]);
-            while (p > 0 && a[ch.by_a[p - 1]] > ai) --p;
-            end_up[s] = p;
-        }
-    }
-    if (down) {
-        key_dn.resize(n), q_dn.resize(n), end_dn.resize(n);
-        ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
-            for (size_t k = k0; k < k1; ++k) {
-                key_dn[k] = rank_below(ch.bhi_sorted, ch.hi(b[k])) + 1;
-                q_dn[k] = rank_below(ch.bhi_sorted, b[k]);
-            }
-        });
-        for (uint64_t s = 0, p = 0; s < n; ++s) {  // step s (j = by_a[s]) inserts by_a[.. end_dn[s])
-            const double aj = a[ch.by_a[s]];
-            while (p < n && ch.hi(a[ch.by_a[p]]) < aj) ++p;
-            end_dn[s] = p;
-        }
-    }
+    // the queries and how far each step inserts are the same for every lane and every pass (the
+    // chart's plan); one task per (sweep, lane group), each with a Fenwick tree of its own.
+    const std::vector<uint64_t>&key_up = plan.key_up, &q_up = plan.q_up, &end_up = plan.end_up;
+    const std::vector<uint64_t>&key_dn = plan.key_dn, &q_dn = plan.q_dn, &end_dn = plan.end_dn;
     core::long_run_check_interrupt();
     // Tasks: (sweep, group of lanes), about one per thread; a group's lanes share each tree node (a
     // node's G lanes in one cache line or two: the sweeps are bound by the tree's random accesses).
@@ -193,28 +240,28 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
                 for (uint64_t s = n, p = n; s-- > 0;) {
                     for (; p > end_up[s]; --p) {
                         const uint64_t k = ch.by_a[p - 1];
-                        add(key_up[k], x + k * L + c0);
+                        add(key_up[p - 1], x + k * L + c0);
                         for (uint64_t c = 0; c < g; ++c) total[c] += x[k * L + c0 + c];
                     }
                     const uint64_t i = ch.by_a[s];
-                    prefix(q_up[i]);
+                    prefix(q_up[s]);
                     for (uint64_t c = 0; c < g; ++c) up[i * L + c0 + c] = total[c] - acc[c];
                 }
             } else {
                 for (uint64_t s = 0, p = 0; s < n; ++s) {
                     for (; p < end_dn[s]; ++p) {
                         const uint64_t k = ch.by_a[p];
-                        add(key_dn[k], x + k * L + c0);
+                        add(key_dn[p], x + k * L + c0);
                     }
                     const uint64_t j = ch.by_a[s];
-                    prefix(q_dn[j]);
+                    prefix(q_dn[s]);
                     for (uint64_t c = 0; c < g; ++c) down[j * L + c0 + c] = acc[c];
                 }
             }
         }
     });
     core::long_run_check_interrupt();
-    near.each([&](uint64_t i, uint64_t j) {
+    each_near(plan, near, [&](uint64_t i, uint64_t j) {
         for (uint64_t c = 0; c < L; ++c) {
             if (up) up[i * L + c] += x[j * L + c];
             if (down) down[j * L + c] += x[i * L + c];
@@ -250,12 +297,13 @@ bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* ra
     const uint64_t n = ch.a.size();
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
-    const NearCone near(rel, ch);
-    // The near-cone predecessors of every element are held at once (CSR by the later element):
-    // bounded as well, at 2^24 pairs.
-    if (!chart_pays(near, n) || near.windows() > (uint64_t{1} << 24)) return false;
+    // The near-cone predecessors of every element are held at once (CSR by the later element): the
+    // plan's list, which it keeps up to kKeptWindows windows.
+    const DominanceChart::SweepPlan& plan = sweep_plan(rel, ch);
+    if (!chart_pays(plan) || !plan.near_kept) return false;
     std::vector<std::pair<uint64_t, uint64_t>> pairs;
-    near.each([&](uint64_t i, uint64_t j) { pairs.emplace_back(j, i); });
+    pairs.reserve(plan.near.size());
+    for (const auto& [i, j] : plan.near) pairs.emplace_back(j, i);
     std::sort(pairs.begin(), pairs.end());
     std::vector<uint64_t> start(n + 1, 0);
     for (const auto& pr : pairs) ++start[pr.first + 1];

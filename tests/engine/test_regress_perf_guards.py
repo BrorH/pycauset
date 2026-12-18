@@ -1025,3 +1025,22 @@ def test_solve_and_inv_keep_pace_with_numpy_at_large_n():
     theirs = time.perf_counter() - t
     assert np.abs(np.asarray(X) - ref).max() <= 1e-9 * np.abs(ref).max()
     assert ours < 1.3 * theirs, (ours, theirs)
+
+
+@pytest.mark.timed
+def test_P3a_the_sweep_plan_is_made_once_per_chart():
+    """perf.md P3a: every pass of a 2D product from points redid the chart's binary searches and
+    near-cone pair tests (37% of a pass at 10^6). The plan is kept with the chart: later passes
+    cost well under the first (n = 3 * 10^5: 205 ms each before; 210 then 85 ms after)."""
+    n = 300_000
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
+    P = C - C.T
+    X = np.random.default_rng(1).standard_normal((n, 4))
+    times, outs = [], []
+    for _ in range(4):
+        t = time.perf_counter()
+        outs.append(np.asarray(pc._native._matrix_block_multiply(P, X)))
+        times.append(time.perf_counter() - t)
+    for o in outs[1:]:
+        np.testing.assert_array_equal(o, outs[0])
+    assert min(times[1:]) < 0.7 * times[0], times

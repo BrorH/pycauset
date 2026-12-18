@@ -106,6 +106,10 @@ jobs:
       - name: Compiler cache statistics
         run: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} --show-stats
 
+      - name: Instruction-set lint (no software popcount; dispatched kernel copies present)
+        if: runner.os == 'Linux'
+        run: python tools/check_isa.py build/ci/_pycauset*.so  # the unstripped build copy
+
       - name: Run tests
         timeout-minutes: 10
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is

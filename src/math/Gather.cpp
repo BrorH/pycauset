@@ -7,6 +7,7 @@
 // pointers only, goes through the caller's LoopRunner (the bindings release the GIL around a
 // large one; a scatter keeps it: Gather.hpp). Loops are scheduled by ParallelBlocks (on the
 // calling thread below 2^17 elements).
+#include "../compute/cpu/Popcount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -681,11 +682,7 @@ std::unique_ptr<VectorBase> rows_vector(const MatrixBase& a, Positions rows, Pos
 
 // Set positions of row i of a word mask (the padding past `cols` ignored).
 uint64_t mask_row_count(const uint64_t* w, uint64_t cols) {
-    const uint64_t full = cols >> 6;
-    uint64_t c = 0;
-    for (uint64_t q = 0; q < full; ++q) c += static_cast<uint64_t>(std::popcount(w[q]));
-    if (cols & 63) c += static_cast<uint64_t>(std::popcount(w[full] & ((uint64_t{1} << (cols & 63)) - 1)));
-    return c;
+    return cpu_detail::popcount_bits(w, cols);
 }
 
 // ---------------------------------------------------------------- dense scatter

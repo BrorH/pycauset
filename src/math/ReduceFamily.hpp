@@ -58,13 +58,11 @@ inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
     const uint64_t r = b % 64;
     if (r) {
         const uint64_t m = std::min<uint64_t>(len, 64 - r);
-        c += std::popcount((p[0] >> r) & (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1));
+        c += cpu_detail::popcount_word((p[0] >> r) & (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1));
         len -= m;
         ++p;
     }
-    c += cpu_detail::popcount_words(p, len / 64);
-    p += len / 64;
-    if (len % 64) c += std::popcount(p[0] & ((uint64_t{1} << (len % 64)) - 1));
+    c += cpu_detail::popcount_bits(p, len);
     return c;
 }
 
