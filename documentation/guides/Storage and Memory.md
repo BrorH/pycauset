@@ -101,7 +101,7 @@ At 2,000 events it is in RAM:
 >>> c.C.backing_file
 ':memory:'
 >>> len(c.longest_chain())
-13
+12
 ```
 
 At a million events the same lines put the matrix in a file, and each method reads the file

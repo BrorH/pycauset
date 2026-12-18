@@ -25,9 +25,9 @@ back, the same points as before:
 
 ```pycon
 >>> d.coordinates()[0]
-array([ 0.08219842, -0.08174207])
+array([0.03415568, 0.00358439])
 >>> c.coordinates()[0]
-array([ 0.08219842, -0.08174207])
+array([0.03415568, 0.00358439])
 ```
 
 ## A matrix

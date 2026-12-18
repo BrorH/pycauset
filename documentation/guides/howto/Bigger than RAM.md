@@ -32,7 +32,7 @@ and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetim
 
 ```pycon
 >>> round(c.myrheim_meyer_dimension(), 2)
-3.98
+3.97
 >>> len(c.longest_chain())
 18
 ```
