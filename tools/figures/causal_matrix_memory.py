@@ -29,7 +29,7 @@ measured_n = [1000, 4000, 16000]
 measured_bytes = []
 with tempfile.TemporaryDirectory() as d:
     for n in measured_n:
-        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+        c = pc.spacetime.MinkowskiDiamond(4).sprinkle(n, seed=1)
         path = os.path.join(d, f"c{n}.pycauset")
         pc.save(c.C, path)
         measured_bytes.append(os.path.getsize(path))

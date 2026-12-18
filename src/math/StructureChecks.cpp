@@ -6,6 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,8 +16,10 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -52,34 +55,46 @@ void row_block(const values::Reader<W>& r, uint64_t i0, uint64_t i1, uint64_t co
     for (uint64_t i = i0; i < i1; ++i) rows[i - i0] = r.segment(i, 0, cols, buf + (i - i0) * cols);
 }
 
+// How a mirrored pair is compared: NumPy's isclose(x, y, rtol, atol, equal_nan=True) for
+// has_structure, or exactly (has_exact_structure: x == y, NaN equal to nothing).
+struct Tol {
+    double rtol = 0.0, atol = 0.0;
+    bool exact = false;
+};
+
 // NumPy's isclose(x, y, rtol, atol, equal_nan=True): |x - y| <= atol + rtol * |y| for
 // finite operands, x == y otherwise (inf matches the same inf), and NaN matches NaN (a complex
 // value is NaN when either part is): a nan and its mirror are as symmetric as NumPy's
-// array_equal(a, a.T, equal_nan=True) finds them ([[nan, 2], [2, 1]] is symmetric).
+// array_equal(a, a.T, equal_nan=True) finds them ([[nan, 2], [2, 1]] is symmetric). Exact: x == y.
 template <typename W>
-bool numpy_isclose(const W& x, const W& y, double rtol, double atol) {
+bool numpy_isclose(const W& x, const W& y, const Tol& t) {
     using R = rules::Rules<W>;
+    if (t.exact) return x == y;
     if (R::isnan(x) && R::isnan(y)) return true;
     if (!R::isfinite(x) || !R::isfinite(y)) return x == y;
-    return std::abs(x - y) <= atol + rtol * std::abs(y);
+    return std::abs(x - y) <= t.atol + t.rtol * std::abs(y);
 }
 
 // Whether x = a(i, j) and its mirror y = a(j, i) agree with structure s (diag: i == j).
 // Integers and bools exactly, in the dtype's wrapping arithmetic (NumPy's -A of int8 -128 is
-// -128; packing such a matrix as antisymmetric then raises OverflowError, pack_as); floats and
-// complex values by NumPy's isclose in double precision.
+// -128; packing such a matrix as antisymmetric then raises OverflowError, pack_as), but an
+// unsigned pair is antisymmetric only as two zeros (the exact question: 1 and 255 are not
+// opposite numbers); floats and complex values by numpy_isclose in double precision.
 template <typename W>
-PYCAUSET_SCALAR_INLINE bool mirrors(Structure s, const W& x, const W& y, bool diag, double rtol, double atol) {
+PYCAUSET_SCALAR_INLINE bool mirrors(Structure s, const W& x, const W& y, bool diag, const Tol& t) {
     using R = rules::Rules<W>;
     if constexpr (R::is_int) {
-        if (s == Structure::ANTISYMMETRIC) return R::add(x, y) == W(0) && (!diag || x == W(0));
+        if (s == Structure::ANTISYMMETRIC) {
+            if constexpr (R::kind != rules::Kind::Signed) return x == W(0) && y == W(0);
+            else return R::add(x, y) == W(0) && (!diag || x == W(0));
+        }
         return x == y;
     } else {
         using D = typename R::Wide;
         const D u = R::widen(x), v = R::widen(y);
-        if (s == Structure::SYMMETRIC) return numpy_isclose(u, v, rtol, atol);
-        if (s == Structure::ANTISYMMETRIC) return numpy_isclose(u, D(-v), rtol, atol) && (!diag || numpy_isclose(u, D(0), rtol, atol));
-        return numpy_isclose(u, rules::Rules<D>::conj(v), rtol, atol);
+        if (s == Structure::SYMMETRIC) return numpy_isclose(u, v, t);
+        if (s == Structure::ANTISYMMETRIC) return numpy_isclose(u, D(-v), t) && (!diag || numpy_isclose(u, D(0), t));
+        return numpy_isclose(u, rules::Rules<D>::conj(v), t);
     }
 }
 
@@ -107,62 +122,104 @@ bool stores_lowest(const MatrixBase& m) {
     }
 }
 
-// Whether a (n x n) has structure s, read as W (has_structure).
+// Whether x(i, j) mirrors y(j, i) by structure s for every (i, j), read as W: x is r x c, y is
+// c x r. `same`: x is y, a principal block, and only its upper triangle (diagonal included) is
+// compared with the lower one.
 template <typename W>
-bool mirrored(const MatrixBase& a, Structure s, double rtol, double atol) {
-    const uint64_t n = a.rows();
-    const values::Reader<W> r(a);
+bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const Tol& t, bool same) {
+    const uint64_t rows = x.rows(), cols = x.cols();
+    const values::Reader<W> rx(x);
+    const std::optional<values::Reader<W>> ry_own = same ? std::nullopt : std::optional<values::Reader<W>>(std::in_place, y);
+    const values::Reader<W>& ry = same ? rx : *ry_own;
     std::atomic<bool> ok{true};
-    constexpr uint64_t kTile = 64;
-    if (r.segments_cheap()) {
+    if (rx.segments_cheap() && ry.segments_cheap()) {
         // Segments from storage (dense values, every segment in storage: no whole-row reads):
-        // 64 x 64 tiles of the upper triangle, each against its mirror tile, rows of tiles in
-        // parallel (each element read once; the rows of A and of A.T read as int64 took 28 ms
-        // for int8 at n = 3000).
-        const W* flat = r.contiguous();  // (the storage as it is: no segment to find)
-        ParallelFor(0, (n + kTile - 1) / kTile, [&](size_t b) {
-            const uint64_t i0 = b * kTile, i1 = std::min(n, i0 + kTile);
-            const core::PoolScratch<W> bx(kTile), by(kTile * kTile);
-            for (uint64_t j0 = i0; j0 < n && ok.load(std::memory_order_relaxed); j0 += kTile) {
-                const uint64_t j1 = std::min(n, j0 + kTile);
-                // The mirror tile, (j, i) at y[(j - j0) * ys + i - i0]: the storage, or its rows
+        // panels of kPanel rows of x, each against the mirror strip of y (its rows, columns of the
+        // panel), the panels in parallel. A strip's rows are kPanel values (4 KB of float64: whole
+        // pages), so out of core each page is read once a pass, not once for each of 8 narrower
+        // strips; the comparison runs on 64 x 64 tiles of the panel pair (in cache). Each element
+        // is read once.
+        const W* fx = rx.contiguous();  // (the storage as it is: no segment to find)
+        const W* fy = ry.contiguous();
+        // A file: its strips are read page by page (no read-around: ReadAroundOff), asked for a
+        // strip at a time (read_soon), and each panel of x as one range. In RAM, panels of 64
+        // rows (more of them for the threads) and no hints (a system call per strip row).
+        auto in_file = [](const MatrixBase& m) {
+            const std::string f = m.get_backing_file();
+            return !f.empty() && f != ":memory:";
+        };
+        const bool hints = fy && in_file(y);
+        const uint64_t kTile = 64, kPanel = hints ? 512 : kTile;
+        std::optional<core::ReadAroundOff> quiet_y;
+        if (hints) quiet_y.emplace(fy, rows * cols * sizeof(W));
+        ParallelFor(0, (rows + kPanel - 1) / kPanel, [&](size_t b) {
+            const uint64_t i0 = b * kPanel, i1 = std::min(rows, i0 + kPanel);
+            const core::PoolScratch<W> bx(kTile), by(fy ? 1 : kPanel * kPanel);
+            if (fx && in_file(x)) core::read_soon(fx + i0 * cols, (i1 - i0) * cols * sizeof(W));
+            for (uint64_t j0 = same ? i0 : 0; j0 < cols && ok.load(std::memory_order_relaxed); j0 += kPanel) {
+                const uint64_t j1 = std::min(cols, j0 + kPanel);
+                // The mirror strip, y(j, i) at ys0[(j - j0) * ys + i - i0]: the storage, or its rows
                 // gathered into one buffer.
-                const W* y = flat ? flat + j0 * n + i0 : by.get();
-                const uint64_t ys = flat ? n : kTile;
-                for (uint64_t j = j0; j < j1 && !flat; ++j) {
-                    W* dst = by.get() + (j - j0) * kTile;
-                    const W* p = r.segment(j, i0, i1, dst);
+                const W* ys0 = fy ? fy + j0 * rows + i0 : by.get();
+                const uint64_t ys = fy ? rows : kPanel;
+                for (uint64_t j = j0; j < j1 && hints; ++j) core::read_soon(ys0 + (j - j0) * ys, (i1 - i0) * sizeof(W));
+                for (uint64_t j = j0; j < j1 && !fy; ++j) {
+                    W* dst = by.get() + (j - j0) * kPanel;
+                    const W* p = ry.segment(j, i0, i1, dst);
                     if (p != dst) std::copy(p, p + (i1 - i0), dst);
                 }
                 bool good = true;
-                for (uint64_t i = i0; i < i1; ++i) {
-                    const W* x = flat ? flat + i * n + j0 : r.segment(i, j0, j1, bx.get());
-                    for (uint64_t j = std::max(j0, i); j < j1; ++j) good &= mirrors(s, x[j - j0], y[(j - j0) * ys + i - i0], i == j, rtol, atol);
-                }
+                for (uint64_t ii = i0; ii < i1; ii += kTile)
+                    for (uint64_t jj = j0; jj < j1; jj += kTile) {
+                        const uint64_t ie = std::min(i1, ii + kTile), je = std::min(j1, jj + kTile);
+                        if (same && je <= ii) continue;  // (wholly below the diagonal)
+                        for (uint64_t i = ii; i < ie; ++i) {
+                            const uint64_t from = same ? std::max(jj, i) : jj;
+                            if (from >= je) continue;
+                            const W* xr = fx ? fx + i * cols + jj : rx.segment(i, jj, je, bx.get());
+                            for (uint64_t j = from; j < je; ++j)
+                                good &= mirrors(s, xr[j - jj], ys0[(j - j0) * ys + i - i0], same && i == j, t);
+                        }
+                    }
                 if (!good) ok.store(false, std::memory_order_relaxed);
             }
         });
         return ok.load();
     }
-    // Otherwise blocks of whole rows of a and of its transpose side by side. (The class's own
+    // Otherwise blocks of whole rows of x and of y's transpose side by side. (The class's own
     // transpose, O(1) for every class: the symmetric family and C +- C.T hold theirs as a factor
     // and a conjugation, and their readers do not read the transposed flag that
     // transposed_clone() toggles.)
-    const auto t = a.transpose();
-    const values::Reader<W> rt(*t);
-    ParallelFor(0, (n + kTile - 1) / kTile, [&](size_t b) {
-        const uint64_t i0 = b * kTile, i1 = std::min(n, i0 + kTile);
+    constexpr uint64_t kRows = 64;
+    const auto yt = y.transpose();
+    const values::Reader<W> rt(*yt);
+    ParallelFor(0, (rows + kRows - 1) / kRows, [&](size_t b) {
+        const uint64_t i0 = b * kRows, i1 = std::min(rows, i0 + kRows);
         if (!ok.load(std::memory_order_relaxed)) return;
-        const core::PoolScratch<W> bx((i1 - i0) * n), by((i1 - i0) * n);
-        const W *x[kTile], *y[kTile];
-        row_block(r, i0, i1, n, bx.get(), x);
-        row_block(rt, i0, i1, n, by.get(), y);  // y[i - i0][j] = a(j, i)
+        const core::PoolScratch<W> bx((i1 - i0) * cols), by((i1 - i0) * cols);
+        const W *xr[kRows], *yr[kRows];
+        row_block(rx, i0, i1, cols, bx.get(), xr);
+        row_block(rt, i0, i1, cols, by.get(), yr);  // yr[i - i0][j] = y(j, i)
         bool good = true;
         for (uint64_t i = i0; i < i1; ++i)
-            for (uint64_t j = 0; j < n; ++j) good &= mirrors(s, x[i - i0][j], y[i - i0][j], i == j, rtol, atol);
+            for (uint64_t j = 0; j < cols; ++j) good &= mirrors(s, xr[i - i0][j], yr[i - i0][j], same && i == j, t);
         if (!good) ok.store(false, std::memory_order_relaxed);
     });
     return ok.load();
+}
+
+// Whether a (square) has structure s, read as W: a grid tile pair by tile pair (a diagonal tile
+// as a matrix of its own, an off-diagonal pair against each other: BlockOps' mirrored_tiles), any
+// other matrix by mirrored_pair.
+template <typename W>
+bool mirrored(const MatrixBase& a, Structure s, const Tol& t) {
+    bool all = true;
+    if (block::mirrored_tiles(a, [&](const MatrixBase& x, const MatrixBase& y, bool diagonal) {
+            all = diagonal ? mirrored<W>(x, s, t) : mirrored_pair<W>(x, y, s, t, false);
+            return all;
+        }))
+        return all;
+    return mirrored_pair<W>(a, a, s, t, true);
 }
 
 // (nonbinary, lower) of causal_input_check from a's values read as W, a block of rows at a time.
@@ -207,7 +264,32 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     detail::require_square(s, a.rows(), a.cols());
     debug_trace::set_last("has_structure");
     bool r = false;
-    with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, rtol, atol); });
+    with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
+    return r;
+}
+
+bool has_exact_structure(const MatrixBase& a, Structure s) {
+    if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
+        throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
+    if (a.rows() != a.cols()) return false;
+    // A few pairs first (the first row against the first column, the first superdiagonal): most
+    // matrices that are not s show it there, and a pair that differs as doubles differs exactly,
+    // so this only ever answers "no", without reading the matrix (an antisymmetric C - C^T asked
+    // whether it is symmetric, every top-k call: the bits of a causal set of points were built
+    // for it).
+    if (!is_complex_dtype(a.get_data_type()) && s != Structure::HERMITIAN) {
+        const uint64_t n = a.rows(), probe = std::min<uint64_t>(n, 64);
+        const double sign = s == Structure::ANTISYMMETRIC ? -1.0 : 1.0;
+        auto differs = [&](uint64_t i, uint64_t j) {
+            const double x = a.get_element_as_double(i, j), y = a.get_element_as_double(j, i);
+            return !std::isnan(x) && !std::isnan(y) && x != sign * y;
+        };
+        for (uint64_t k = 0; k < probe; ++k)
+            if (differs(0, k) || (k + 1 < n && differs(k, k + 1))) return false;
+    }
+    debug_trace::set_last("has_exact_structure");
+    bool r = false;
+    with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{0.0, 0.0, true}); });
     return r;
 }
 

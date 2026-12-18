@@ -7,7 +7,7 @@ threshold (1 GiB by default) are file-backed; the demo lowers it to 256 MiB so t
 import pycauset as pc
 
 pc.set_memory_threshold(256 * 2**20)
-c = pc.causet(n=100_000, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=42)
+c = pc.spacetime.MinkowskiDiamond(3).sprinkle(100_000, seed=42)
 print("causal matrix stored in:", c.C.backing_file)  # a .pycauset-tmp file
 print("relations:", pc.sum(c.C))
 

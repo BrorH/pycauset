@@ -259,6 +259,19 @@ def test_a_set_to_start_from():
         build_mod._Session(pc.spacetime.MinkowskiDiamond(2).sprinkle(501, seed=1))
 
 
+@pytest.mark.parametrize("st", [pc.spacetime.KOrder(2), pc.spacetime.DeSitter(2), pc.spacetime.FLRW(2)],
+                         ids=repr)
+def test_a_2d_set_of_another_space_starts_from_its_order(st):
+    # The page draws only the unit 2D diamond: other 2D points were sent as diamond points and
+    # came back refused ("every point must lie inside the diamond") or as another order.
+    c = st.sprinkle(15, seed=2)
+    init = build_mod._initial(c)
+    assert init["points"] is None
+    np.testing.assert_array_equal(init["matrix"], pc.to_numpy(c.C).astype(int))
+    back = build_mod._set_of({"mode": "rel", "matrix": init["matrix"]})
+    np.testing.assert_array_equal(pc.to_numpy(back.C), pc.to_numpy(c.C))
+
+
 def test_names_go_to_the_page_and_come_back():
     """A poset string's names reach the page as labels that are strings (it shows them on the
     points), and the names the page sends come back as the set's labels."""

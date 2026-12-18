@@ -30,7 +30,7 @@ def diamond(ax):
 
 
 def main():
-    c = pc.causet(n=120, seed=4)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(120, seed=4)
     xy = c.coordinates()  # columns (t, x)
     t, x = xy[:, 0], xy[:, 1]
     L = np.asarray(c.links())
@@ -70,7 +70,8 @@ def main():
     ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.12), ncol=2, frameon=False, fontsize=9)
     ax.set_title("interval(x, y) and longest_chain()", fontsize=11, color=INK)
 
-    fig.text(0.5, 0.01, "pc.causet(n=120, seed=4): 120 elements sprinkled into the 2D Minkowski diamond "
+    fig.text(0.5, 0.01, "MinkowskiDiamond(2).sprinkle(120, seed=4): 120 elements sprinkled into the 2D "
+             "Minkowski diamond "
              "(time up, space across)", ha="center", fontsize=9, color="#666666")
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     OUT.mkdir(parents=True, exist_ok=True)

@@ -2,10 +2,10 @@
 matrix of a representation").
 
 `st.sprinkle(n, seed)` stores the points; `c.C` is the causal matrix of the points, whose bits
-are built only by an operation that needs them. The oracle is the stored-bits sprinkle of the
-same spacetime, n and seed (`CausalSet(n=..., spacetime=..., seed=...)`): the same points, so
-every value must agree with it exactly, and the operations the order layer answers must leave
-the bits unbuilt (`C._pending`).
+are built only by an operation that needs them. The oracle is a set built from the stored bits
+of the same sprinkle (`causet(st.sprinkle(n, seed=seed).C.copy())`, the stored route): the same
+order, so every value must agree with it exactly, and the operations the order layer answers must
+leave the bits unbuilt (`C._pending`).
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import pickle
 import warnings
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 from pycauset.spacetime import MinkowskiDiamond
 
 import numpy as np
@@ -35,8 +36,19 @@ def notice_every_build():
 
 
 def _pair(d, n, seed=7):
+    """A sprinkle (its bits not built) and a set of the same order as stored bits."""
     st = MinkowskiDiamond(d)
-    return st.sprinkle(n, seed=seed), pc.CausalSet(n=n, spacetime=st, seed=seed)
+    with warnings.catch_warnings():  # the oracle's bits: built on purpose, of any size
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = st.sprinkle(n, seed=seed).C.copy()
+    return st.sprinkle(n, seed=seed), pc.causet(bits, spacetime=st, validate=False)
+
+
+def _interval_order(x):
+    """u < v iff t_v > t_u and (t_v - t_u)^2 > |x_v - x_u|^2, above the diagonal (NumPy)."""
+    dt = x[None, :, 0] - x[:, None, 0]
+    dx2 = ((x[None, :, 1:] - x[:, None, 1:]) ** 2).sum(-1)
+    return np.triu((dt > 0) & (dt * dt > dx2), 1)
 
 
 def _same(a, b):
@@ -45,15 +57,19 @@ def _same(a, b):
 
 @pytest.mark.parametrize("d", [2, 3, 4])
 @pytest.mark.parametrize("n", [0, 1, 2, 65, 700])
-def test_a_sprinkle_stores_the_points_of_the_bits_sprinkle(d, n):
+def test_a_sprinkle_stores_its_points_and_its_order_is_theirs(d, n):
     c, r = _pair(d, n)
     assert c.n == n and len(c) == n and c.seed == 7 and c.spacetime == MinkowskiDiamond(d)
     assert c.coordinates().shape == (n, d)
-    _same(c.coordinates(), r.coordinates())
+    stream = _stream_seed(7, n, MinkowskiDiamond(d))
+    x = np.asarray(native._sprinkle_points(MinkowskiDiamond(d)._native_spacetime(), n, stream).coordinates)
+    _same(c.coordinates(), x.reshape(n, d))
     if n:
-        _same(c.coordinates([0, -1]), r.coordinates([0, -1]))
+        _same(c.coordinates([0, -1]), x[[0, -1]])
     assert c.C._pending
     assert pc.sum(c.C != r.C) == 0  # (a comparison reads every element: builds the bits)
+    if n:
+        _same(np.asarray(c.C).astype(bool), _interval_order(x))
     assert list(c.labels) == list(range(n))
 
 
@@ -94,12 +110,13 @@ def test_the_order_layers_operations_answer_from_the_points(d, notice_every_buil
         assert c.relation_fraction() == r.relation_fraction()
         assert c.is_chain(list(c.longest_chain())) and c.is_antichain(list(c.layers()[0][:5]))
         assert c.C._pending
-        # The links ask for rows on demand (each row from the points costs n pair tests every time):
-        # the planner builds the bits first, as planned (no notice), and the links are lists.
+        # The links: in 2D the chart's sweep, from the points; otherwise they ask for rows on demand
+        # (each row from the points costs n pair tests every time), so the planner builds the bits
+        # first, as planned (no notice). Either way the links are lists.
         a, b = native._edges_lists(c.L), native._edges_lists(r.L)
         _same(a[0], b[0])
         _same(a[1], b[1])
-        assert not c.C._pending
+        assert c.C._pending == (d == 2)
     assert native._take_build_notices() == []
 
 
@@ -168,10 +185,8 @@ def test_small_builds_are_not_announced():
         _same(np.asarray(c.C), np.asarray(r.C))
 
 
-@pytest.mark.parametrize("sprinkled", [True, False])
-def test_every_set_is_read_only_and_its_copies_are_writable(sprinkled):
-    c, r = _pair(2, 200)
-    s = c if sprinkled else r
+def test_a_sprinkle_is_read_only_and_its_copies_are_writable():
+    s = MinkowskiDiamond(2).sprinkle(200, seed=7)
     assert not s.C.writeable
     with pytest.raises(ValueError, match="read-only"):
         s.C[0, 5] = True
@@ -185,7 +200,7 @@ def test_every_set_is_read_only_and_its_copies_are_writable(sprinkled):
 
 
 def test_a_set_built_from_a_matrix_leaves_the_users_matrix_writable():
-    M = pc.CausalSet(n=50, spacetime=MinkowskiDiamond(2), seed=1).C.copy()
+    M = MinkowskiDiamond(2).sprinkle(50, seed=1).C.copy()
     s = pc.CausalSet(matrix=M)
     before = bool(M[0, 49])
     M[0, 49] = not before

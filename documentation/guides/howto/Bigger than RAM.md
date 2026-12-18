@@ -19,7 +19,7 @@ RAM and the path of its file otherwise:
 >>> import pycauset as pc
 >>> pc.set_memory_threshold(1024 * 1024)
 1048576
->>> c = pc.causet(8000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(8000, seed=1)
 >>> c.C.backing_file
 '...pycauset-tmp'
 ```
@@ -32,7 +32,7 @@ and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetim
 
 ```pycon
 >>> round(c.myrheim_meyer_dimension(), 2)
-3.98
+3.97
 >>> len(c.longest_chain())
 18
 ```
@@ -56,7 +56,7 @@ disk with room for them, before the first set is made. This script is too large 
 import pycauset as pc
 
 pc.set_backing_dir("scratch")
-c = pc.causet(1_000_000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+c = pc.spacetime.MinkowskiDiamond(4).sprinkle(1_000_000, seed=1)
 c.myrheim_meyer_dimension()
 c.longest_chain()
 c.layers()

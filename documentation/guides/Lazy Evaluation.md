@@ -132,9 +132,9 @@ so they never write it out at all. For a million events, written out as float64 
 8 TB:
 
 ```pycon
->>> c = pc.causet(300, seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=1)
 >>> pc.eigvals(c.C - c.C.T, k=2)
-DenseVector([0.+132.04742619j, 0.-132.04742619j], dtype=complex_float64)
+DenseVector([0.+127.10522114j, 0.-127.10522114j], dtype=complex_float64)
 ```
 
 ## Forcing evaluation

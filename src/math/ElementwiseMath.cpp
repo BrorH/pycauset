@@ -16,12 +16,11 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
-#include "pycauset/math/Bitwise.hpp"
-#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "MapFamily.hpp"
+#include "PowerValues.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -29,6 +28,12 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
+
+namespace detail {
+// f(a) of a predicate f, read in `compute` (ElementwisePredicates.cpp: its own unit, the nine
+// predicates' loops over every compute type).
+std::unique_ptr<MatrixBase> map_predicate(const MatrixBase& a, MathFn f, pattern::Algebra alg, DataType compute);
+}  // namespace detail
 
 namespace {
 
@@ -56,7 +61,10 @@ constexpr FnInfo kFns[] = {
     {MathFn::Floor, "floor", true, 0, false},    {MathFn::Ceil, "ceil", true, 0, false},
     {MathFn::Trunc, "trunc", true, 1, false},    {MathFn::Rint, "rint", true, 1, true},
     {MathFn::Isnan, "isnan", true, 2, true},     {MathFn::Isinf, "isinf", true, 2, true},
-    {MathFn::Isfinite, "isfinite", false, 2, true},
+    {MathFn::Isfinite, "isfinite", false, 2, true},  {MathFn::Signbit, "signbit", true, 0, false},
+    {MathFn::Isposinf, "isposinf", true, 0, false},   {MathFn::Isneginf, "isneginf", true, 0, false},
+    {MathFn::LogicalNot, "logical_not", false, 2, true}, {MathFn::Isreal, "isreal", false, 2, true},
+    {MathFn::Iscomplex, "iscomplex", true, 2, true},
 };
 
 const FnInfo& info(MathFn f) {
@@ -178,15 +186,23 @@ pattern::Algebra algebra_of(MathFn f) {
     return {fi.zero, fi.parity, fi.conj, has_branch_cut(f)};
 }
 
+// The predicates: a bool result, one pass of the map family (written as bits). NumPy's: a complex
+// value is nan (infinite) when a part is, finite when both are; signbit, isposinf and isneginf
+// have no complex loop; an integer is never nan or infinite, its sign bit is x < 0.
+constexpr bool is_predicate(MathFn f) {
+    return f == MathFn::Isnan || f == MathFn::Isinf || f == MathFn::Isfinite || f == MathFn::Signbit ||
+           f == MathFn::Isposinf || f == MathFn::Isneginf || f == MathFn::LogicalNot || f == MathFn::Isreal ||
+           f == MathFn::Iscomplex;
+}
+constexpr bool real_only(MathFn f) { return f == MathFn::Signbit || f == MathFn::Isposinf || f == MathFn::Isneginf; }
+
 // Which functions have a loop for which compute types (NumPy's: no complex floor or cbrt, no
 // integer exp; the integer maps are abs and sign).
 constexpr bool complex_loop(MathFn f) {
     return f != MathFn::Abs && f != MathFn::Cbrt && f != MathFn::Floor && f != MathFn::Ceil && f != MathFn::Trunc &&
-           f != MathFn::Square && f != MathFn::Isnan && f != MathFn::Isinf && f != MathFn::Isfinite;
+           f != MathFn::Square && !is_predicate(f);
 }
-constexpr bool real_loop(MathFn f) {
-    return f != MathFn::Square && f != MathFn::Isnan && f != MathFn::Isinf && f != MathFn::Isfinite;
-}
+constexpr bool real_loop(MathFn f) { return f != MathFn::Square && !is_predicate(f); }
 
 template <MathFn F>
 struct Math {
@@ -265,128 +281,7 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
     return map::unary(a, algebra_of(f), c, *dt, Math<MathFn::Abs>{}, "map.int");
 }
 
-// isnan, isinf, isfinite from comparisons (their classes and bit results come with them):
-// x != x is nan; x - x == x - x is finite (inf - inf and nan - nan are nan).
-std::unique_ptr<MatrixBase> predicate(const MatrixBase& a, MathFn f) {
-    const DataType d = a.get_data_type();
-    const bool exact = d == DataType::BIT || is_int_dtype(d);
-    debug_trace::set_last("map.predicate");
-    if (f == MathFn::Isnan) return compare(a, a, CompareOp::Ne);
-    if (exact) return compare(a, a, f == MathFn::Isinf ? CompareOp::Ne : CompareOp::Eq);
-    const auto diff = subtract(a, a);
-    auto finite = compare(*diff, *diff, CompareOp::Eq);
-    if (f == MathFn::Isfinite) return finite;
-    if (is_complex_dtype(d)) {
-        // NumPy: a part is infinite, nan + inf j too. |z| (hypot's rule) is inf then, and for
-        // finite parts only past the range, which "not finite" rules out.
-        const auto mag = unary_math(a, MathFn::Abs);
-        const auto mag_inf = predicate(*mag, MathFn::Isinf);
-        return bitwise(*mag_inf, *bitwise_not(*finite), BitwiseOp::And);
-    }
-    const auto not_nan = compare(a, a, CompareOp::Eq);
-    const auto not_finite = bitwise_not(*finite);
-    return bitwise(*not_nan, *not_finite, BitwiseOp::And);
-}
-
 // ---- power: a ** s, s ** a (OPERATOR_LAYER.md §3.5) -----------------------------------------
-
-// b^k in 64-bit modular arithmetic: the exact value whenever it fits 64 bits (the callers' value
-// bounds make it fit the result dtype).
-inline uint64_t ipow_u64(uint64_t b, uint64_t k) {
-    uint64_t r = 1;
-    while (k) {
-        if (k & 1) r *= b;
-        k >>= 1;
-        if (k) b *= b;
-    }
-    return r;
-}
-template <typename T>
-inline uint64_t bits64(T x) {
-    if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) return static_cast<uint64_t>(static_cast<int64_t>(x));
-    else return static_cast<uint64_t>(x);
-}
-
-// NumPy's complex power (npy_cpow): 1 for a zero exponent; 0 or nan for a zero base; an integer
-// exponent below 100 in magnitude by repeated products (then 1 / r for a negative one, Smith's
-// division); the C library's cpow otherwise.
-template <typename C>
-inline C cmul(C a, C b) { return scalar::multiply(a, b); }
-template <typename C>
-inline C cdiv(C a, C b) {
-    using P = typename C::value_type;
-    const P ar = a.real(), ai = a.imag(), br = b.real(), bi = b.imag();
-    if (std::fabs(br) >= std::fabs(bi)) {
-        if (br == P(0) && bi == P(0)) return C(ar / std::fabs(br), ai / std::fabs(bi));
-        const P rat = bi / br, scl = P(1) / (br + bi * rat);
-        return C((ar + ai * rat) * scl, (ai - ar * rat) * scl);
-    }
-    const P rat = br / bi, scl = P(1) / (bi + br * rat);
-    return C((ar * rat + ai) * scl, (ai * rat - ar) * scl);
-}
-// a * b by C99 Annex G: as the plain formula, except that a nan + nan j from an infinite factor
-// (or an overflowing partial product) is recomputed with the infinities as +-1 and the nans as 0.
-template <typename C>
-inline C cmul_c99(C x, C y) {
-    using P = typename C::value_type;
-    P a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
-    const P ac = a * c, bd = b * d, ad = a * d, bc = b * c;
-    P re = ac - bd, im = ad + bc;
-    if (!(std::isnan(re) && std::isnan(im))) return C(re, im);
-    // (auto parameters: MSVC misresolves an enclosing alias in a nested lambda, CLAUDE.md)
-    const auto unit = [](auto v) { return std::copysign(decltype(v)(std::isinf(v) ? 1 : 0), v); };
-    const auto zero_nan = [](auto v) { return std::isnan(v) ? std::copysign(decltype(v)(0), v) : v; };
-    bool again = false;
-    if (std::isinf(a) || std::isinf(b)) {
-        a = unit(a), b = unit(b), c = zero_nan(c), d = zero_nan(d), again = true;
-    }
-    if (std::isinf(c) || std::isinf(d)) {
-        c = unit(c), d = unit(d), a = zero_nan(a), b = zero_nan(b), again = true;
-    }
-    if (!again && (std::isinf(ac) || std::isinf(bd) || std::isinf(ad) || std::isinf(bc))) {
-        a = zero_nan(a), b = zero_nan(b), c = zero_nan(c), d = zero_nan(d), again = true;
-    }
-    if (!again) return C(re, im);
-    constexpr P kInf = std::numeric_limits<P>::infinity();
-    return C(kInf * (a * c - b * d), kInf * (a * d + b * c));
-}
-
-template <typename P>
-inline std::complex<P> npy_cpow(std::complex<P> a, std::complex<P> b) {
-    using C = std::complex<P>;
-    const P br = b.real(), bi = b.imag();
-    if (br == P(0) && bi == P(0)) return C(1, 0);
-    if (a.real() == P(0) && a.imag() == P(0))
-        return br > P(0) ? C(0, 0) : C(std::numeric_limits<P>::quiet_NaN(), std::numeric_limits<P>::quiet_NaN());
-    if (bi == P(0) && std::fabs(br) < P(100) && br == std::trunc(br)) {
-        int n = static_cast<int>(br);
-        if (n == 1) return a;
-        if (n == 2) return cmul(a, a);
-        if (n == 3) return cmul(a, cmul(a, a));
-        if (n < 0) n = -n;
-        C aa(1, 0), p = a;
-        for (int mask = 1;; mask <<= 1) {
-            if (n & mask) aa = cmul(aa, p);
-            if (n < (mask << 1)) break;
-            p = cmul(p, p);
-        }
-        return br < P(0) ? cdiv(C(1, 0), aa) : aa;
-    }
-    // exp(b log a), as glibc's cpow (NumPy's on Linux) and NumPy's own fallback compute it;
-    // MSVC's std::pow(complex) takes another route, far past 4 ulp of NumPy's for 1.5-0.5j. A
-    // complex64 power goes through complex128 (exp(b log a) in single precision loses the bits of
-    // b log a; the result is rounded once).
-    // The product is C99's (Annex G, glibc's __muldc3: an infinite factor stays infinite where the
-    // plain formula gives nan), as in glibc's cpow.
-    const std::complex<double> ad(a), bd(b);
-    return C(std::exp(cmul_c99(bd, std::log(ad))));
-}
-
-template <typename T>
-inline T pow_value(T x, T e) { return std::pow(x, e); }
-template <typename P>
-inline std::complex<P> pow_value(std::complex<P> x, std::complex<P> e) { return npy_cpow(x, e); }
-
 
 // x ** e, and the exponents NumPy's `**` gives their own loops (ndarray.__pow__): x * x, sqrt (the
 // ufunc np.power takes pow / cpow for 0.5 too; x * x equals them for 2).
@@ -441,41 +336,6 @@ struct IntRPow {
     C operator()(C x) const { return static_cast<C>(ipow_u64(b, bits64(x))); }
 };
 
-int128 ipow_sat(int128 b, uint64_t k) {
-    int128 r = 1;
-    while (k) {
-        if (k & 1) r = range_mul({r, r}, {b, b}).lo;
-        k >>= 1;
-        if (k) b = range_mul({b, b}, {b, b}).lo;
-    }
-    return r;
-}
-
-// The exact range of x^k for x in r (k >= 0), saturated.
-IntRange pow_range(IntRange r, uint64_t k) {
-    if (k == 0) return {1, 1};
-    if (k & 1) return {ipow_sat(r.lo, k), ipow_sat(r.hi, k)};
-    const int128 alo = r.lo < 0 ? -r.lo : r.lo, ahi = r.hi < 0 ? -r.hi : r.hi;
-    const int128 small_mag = (r.lo <= 0 && r.hi >= 0) ? int128(0) : std::min(alo, ahi);
-    return {ipow_sat(small_mag, k), ipow_sat(std::max(alo, ahi), k)};
-}
-
-// The exact range of s^e for e in r (0 <= r.lo): its extremes are at the two ends of r and next
-// to them (|s| >= 2 grows with e, a negative s alternates sign; s in -1..1 takes at most 2 values).
-IntRange rpow_range(int128 s, IntRange r) {
-    int128 lo = 0, hi = 0;
-    bool first = true;
-    const int128 es[4] = {r.lo, r.lo + 1, r.hi - 1, r.hi};
-    for (const int128 e : es) {
-        if (e < r.lo || e > r.hi) continue;
-        const int128 v = ipow_sat(s, static_cast<uint64_t>(e));
-        if (first || v < lo) lo = v;
-        if (first || v > hi) hi = v;
-        first = false;
-    }
-    return {lo, hi};
-}
-
 [[noreturn]] void negative_int_power() {
     throw std::invalid_argument("Integers to negative integer powers are not allowed.");
 }
@@ -492,11 +352,11 @@ std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, b
     if (!reflected) {
         if (sv < 0) negative_int_power();
         const uint64_t k = static_cast<uint64_t>(sv);
-        r = pow_range(*ar, k);
+        r = range_power(*ar, {sv, sv});
         alg = {k > 0, k == 0 || (k & 1) == 0 ? 2 : 1, true, false};
     } else {
         if (a.rows() * a.cols() > 0 && ar->lo < 0) negative_int_power();
-        r = a.rows() * a.cols() > 0 ? rpow_range(sv, *ar) : IntRange{1, 1};
+        r = a.rows() * a.cols() > 0 ? range_power({sv, sv}, *ar) : IntRange{1, 1};
     }
     const auto dt = bounded_int_dtype(r, floor);
     if (!dt) throw std::overflow_error("power: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
@@ -559,7 +419,13 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
     const DataType d = a.get_data_type();
     const bool cplx = is_complex_dtype(d);
     switch (f) {
-        case MathFn::Isnan: case MathFn::Isinf: case MathFn::Isfinite: return predicate(a, f);
+        case MathFn::Isnan: case MathFn::Isinf: case MathFn::Isfinite: case MathFn::Signbit: case MathFn::Isposinf:
+        case MathFn::Isneginf: case MathFn::LogicalNot: case MathFn::Isreal: case MathFn::Iscomplex:
+            if (cplx && real_only(f)) no_loop(f, d);
+            // Read in the operand's own dtype (an unsigned one too: uint64 past 2^63 has no sign
+            // bit), bool as int8 and half precision as single.
+            return detail::map_predicate(a, f, algebra_of(f),
+                                         d == DataType::BIT ? DataType::INT8 : is_int_dtype(d) ? d : rules::compute_dtype(d));
         case MathFn::Square: {
             // NumPy's square of bool is int8 (bool * bool is bool).
             if (d == DataType::BIT) {

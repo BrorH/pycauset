@@ -104,6 +104,12 @@ inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::
     });
 }
 
+// A bit view's cell (stored exactly in complex128, BitView::cells) back in the view's dtype.
+template <typename T>
+T bit_cell(std::complex<double> z) {
+    return pycauset::rules::Rules<T>::from_complex(z);
+}
+
 // Re-open stored data: the constructors take the *storage* shape and the view flags. Which
 // (structure, dtype) pairs exist is the catalogue's decision (DTypeDispatch.hpp).
 inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows, uint64_t cols,
@@ -795,6 +801,118 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("offset"), py::arg("seed"), py::arg("scalar"), py::arg("is_transposed"),
         py::arg("has_diagonal") = false,
         "Internal: map an existing data file as a matrix or vector (storage shape; the view flags are applied).");
+    // --- Pickling (methods.py `_reduce_ex`): the storage as stored, never the logical values ----
+    // The storage's bytes as a read-only uint8 array over the mapping (no copy; the array keeps
+    // the storage alive). A deferred product is computed first.
+    auto storage_buffer = [](const std::shared_ptr<MemoryMapper>& mp) -> py::object {
+        if (!mp) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
+        if (mp->is_pending()) mp->ensure();
+        auto* keep = new std::shared_ptr<MemoryMapper>(mp);
+        py::capsule owner(keep, [](void* p) { delete static_cast<std::shared_ptr<MemoryMapper>*>(p); });
+        py::array_t<uint8_t> out({static_cast<py::ssize_t>(mp->get_data_size())}, {static_cast<py::ssize_t>(1)},
+                                 static_cast<const uint8_t*>(mp->get_data()), owner);
+        py::detail::array_proxy(out.ptr())->flags &= ~py::detail::npy_api::NPY_ARRAY_WRITEABLE_;
+        return out;
+    };
+    m.def("_storage_buffer", [storage_buffer](const MatrixBase& mat) { return storage_buffer(mat.shared_mapper()); },
+          py::arg("obj"));
+    m.def("_storage_buffer", [storage_buffer](const VectorBase& vec) { return storage_buffer(vec.shared_mapper()); },
+          py::arg("obj"));
+    // New storage of `structure` x `dtype` (the storage shape) holding `data`, with the view
+    // state restored: the inverse of `_storage_buffer` (and of `_open_storage`'s arguments).
+    m.def(
+        "_storage_from",
+        [](const std::string& structure, const std::string& dtype, uint64_t rows, uint64_t cols, const py::buffer& data,
+           uint64_t seed, std::complex<double> scalar, bool is_transposed, bool is_conjugated,
+           bool has_diagonal) -> py::object {
+            using S = pycauset::Structure;
+            const S s = pycauset::parse_structure(structure);
+            const DataType dt = pycauset::parse_dtype_name(dtype);
+            const py::buffer_info info = data.request();
+            const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
+            py::object out;
+            std::shared_ptr<MemoryMapper> mp;
+            if (s == S::VECTOR || s == S::UNIT_VECTOR) {
+                auto v = s == S::UNIT_VECTOR  // stores nothing: its index is the seed
+                    ? std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, "", dt))
+                    : pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
+                          return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
+                      });
+                v->set_seed(seed);
+                v->set_scalar(scalar);
+                v->set_transposed(is_transposed);
+                mp = v->shared_mapper();
+                out = py::cast(v);
+            } else {
+                pycauset::MatrixOptions opts;
+                opts.has_diagonal = has_diagonal;
+                std::shared_ptr<MatrixBase> mat(pycauset::make_matrix(s, dt, rows, cols, "", opts).release());
+                mat->set_seed(seed);
+                mat->set_scalar(scalar);
+                mat->set_transposed(is_transposed);
+                mp = mat->shared_mapper();
+                out = py::cast(mat);
+            }
+            const uint64_t want = mp ? mp->get_data_size() : 0;
+            if (bytes != want) {
+                throw py::value_error("pickled " + structure + " " + dtype + " storage holds " + std::to_string(bytes) +
+                                      " bytes, " + std::to_string(want) + " expected");
+            }
+            if (mp && want) {
+                void* dst = mp->get_data();
+                const void* src = info.ptr;
+                released_and_watched(static_cast<double>(want) / 8.0, [&] { pycauset::ParallelCopy(dst, src, want); });
+            }
+            if (is_conjugated) {
+                if (is_vector_object(out)) out.cast<VectorBase&>().set_conjugated(true);
+                else out.cast<MatrixBase&>().set_conjugated(true);
+            }
+            return out;
+        },
+        py::arg("structure"), py::arg("dtype"), py::arg("rows"), py::arg("cols"), py::arg("data"), py::arg("seed"),
+        py::arg("scalar"), py::arg("is_transposed"), py::arg("is_conjugated"), py::arg("has_diagonal"));
+    // A view over a causal matrix's bits (C +- C^T, k * C) that has not been written: its bits
+    // (a causal matrix sharing the storage), the closure's sign (0 for a cast view) and its
+    // cells; None for anything else (a written view pickles its packed values).
+    m.def("_bit_view_parts", [](const MatrixBase& mat) -> py::object {
+        const auto* v = pycauset::cls::bit_view(mat);
+        if (!v || v->is_materialized()) return py::none();
+        const auto& b = v->bits();
+        auto bits = std::make_shared<pycauset::TriangularMatrix<bool>>(b.base_rows(), b.shared_mapper(), b.has_diagonal(),
+                                                                       b.layout());
+        const auto* c = pycauset::cls::closure(mat);
+        const auto cells = v->cells();
+        return py::make_tuple(std::shared_ptr<MatrixBase>(bits), c ? c->sign() : 0, cells.one, cells.zero,
+                              cells.diag ? py::cast(*cells.diag) : py::none());
+    }, py::arg("matrix"));
+    // The inverse of `_bit_view_parts`, with the view state.
+    m.def(
+        "_bit_view_from",
+        [](const MatrixBase& bits_obj, int sign, std::complex<double> one, std::complex<double> zero,
+           std::optional<std::complex<double>> diag, const std::string& dtype, std::complex<double> scalar,
+           bool is_transposed, bool is_conjugated) -> std::shared_ptr<MatrixBase> {
+            const auto& bits = pycauset::cls::expect<pycauset::TriangularMatrix<bool>>(bits_obj);
+            std::unique_ptr<MatrixBase> out = pycauset::visit_dtype(
+                pycauset::parse_dtype_name(dtype), [&](auto tag) -> std::unique_ptr<MatrixBase> {
+                    using T = typename decltype(tag)::type;
+                    if constexpr (pycauset::is_bit_closure_cell_v<T>) {
+                        if (sign != 0) return std::make_unique<pycauset::BitClosure<T>>(bits, sign, bit_cell<T>(one), bit_cell<T>(zero));
+                    }
+                    if constexpr (pycauset::is_bit_scaled_cell_v<T>) {
+                        if (sign == 0) {
+                            return std::make_unique<pycauset::BitScaledMatrix<T>>(
+                                bits, bit_cell<T>(one), bit_cell<T>(zero), diag ? std::optional<T>(bit_cell<T>(*diag)) : std::nullopt);
+                        }
+                    }
+                    throw py::value_error("no view over a causal matrix's bits has dtype " + dtype);
+                });
+            out->set_scalar(scalar);
+            out->set_transposed(is_transposed);
+            out->set_conjugated(is_conjugated);
+            return std::shared_ptr<MatrixBase>(out.release());
+        },
+        py::arg("bits"), py::arg("sign"), py::arg("one"), py::arg("zero"), py::arg("diag"), py::arg("dtype"),
+        py::arg("scalar"), py::arg("is_transposed"), py::arg("is_conjugated"));
     m.def("_materialize_for_save", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
         // Bit views read another object's storage layout; files store the packed result.
         if (const auto* c = pycauset::cls::bit_view(*mat)) {

@@ -42,7 +42,7 @@ it too and return `1j` times their values for the real `Δ`: a pair -λ first.)
 import numpy as np
 import pycauset as pc
 
-c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1)
 iD = pc.pauli_jordan(c)
 C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
 assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))

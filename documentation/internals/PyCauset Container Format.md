@@ -117,9 +117,15 @@ Reserved namespaces:
   lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
-- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
-  has coordinates) and `seed_kept` (the seed still describes the stored order; false after a
-  write into the causal matrix)
+- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime` (`type` and `args`), `seed`,
+  `seed_kept` (the seed still describes the set: a sprinkle's, or a random synthetic order's
+  generator's; false after its points were moved) and, for a sprinkle, `representation`
+  (`"points"`: the payload is the n x d points; `"points+bits"`: the payload is the bits and the
+  points a section), and for a sprinkle whose seed is kept, `sampler` (the sampler version that
+  drew the points from the seed, `_SAMPLER_VERSION` in `spacetime.py`; a file without it is
+  version 1). A seed from another version loads as the points without the seed (`c.seed` is
+  `None`), with a `PyCausetStorageWarning`. A set without `representation` was built from a
+  matrix: no coordinates
 - block matrices: `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
   section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),
@@ -144,8 +150,9 @@ Readers ignore unknown keys.
 
 ## How a file is written
 
-Every save writes a whole new file: a uniquely named hidden sibling (`.<name>.XXXX.part`)
-with the header, payload, metadata block and both slots (identical but for the generation,
+Every save writes a whole new file: a uniquely named hidden sibling
+(`.<name>.<host>-<pid>.<random>.part`, created with mode 0666 less the umask, or the replaced
+file's mode and group) with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
 sections after it), then Python writes the metadata block and the 4096-byte header, one write

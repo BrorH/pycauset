@@ -75,6 +75,6 @@ namespace pycauset {
         // The directory is created with its first file, not at import or when it is set.
         const auto root = get_storage_root();
         std::filesystem::create_directories(root);
-        return (root / filename).string();
+        return utf8_of(root / filename);
     }
 }

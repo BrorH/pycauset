@@ -40,7 +40,7 @@ kernel) is [[internals/Compute Architecture]].
   public and needs a page under `documentation/docs/` (one exception: `MemoryGovernor`, engine
   machinery left out of the explicit `pycauset.__all__`)
   (`tests/engine/test_api_surface.py` checks). Helpers the Python layer calls
-  (`_sprinkle`, `_matrix_norm`, ...) start with an underscore.
+  (`_sprinkle_points`, `_matrix_norm`, ...) start with an underscore.
 - **No fallbacks.** If Python needs a native symbol, the build provides it; a missing
   symbol is an import error, not a silent alternative.
 - **Element access skips pybind11's call.** A pybind11 call costs 0.3-0.45 us (NumPy reads an

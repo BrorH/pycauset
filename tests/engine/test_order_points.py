@@ -14,8 +14,10 @@ Two parts (documentation/internals/Order Layer.md, "Spaces" and "Testing"):
 from __future__ import annotations
 
 import math
+import warnings
 
 import pycauset as pc
+from pycauset.causet import _stream_seed
 
 import numpy as np
 import pytest
@@ -28,7 +30,9 @@ def _space(d):
 
 
 def _points(space, n, seed):
-    pts = native._make_coordinates(space, n, seed, list(range(n)))
+    """The points of `MinkowskiDiamond(d).sprinkle(n, seed=seed)`."""
+    st = pc.spacetime.MinkowskiDiamond(space.dimension())
+    pts = np.asarray(native._sprinkle_points(space, n, _stream_seed(seed, n, st)).coordinates)
     return np.array(pts, dtype=np.float64).reshape(n, space.dimension())
 
 
@@ -138,9 +142,14 @@ def test_sampling_is_uniform_in_the_diamond(d):
 
 
 def _both(d, n, seed):
+    """The stored bits of a sprinkle (written out from its points, then copied) and the same
+    points as embedded points."""
     space = _space(d)
     pts = _points(space, n, seed)
-    return native._sprinkle(space, n, seed), native._EmbeddedPoints(space, pts)
+    with warnings.catch_warnings():  # a wide set's bits pass the build notice's size
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=seed).C.copy()
+    return bits, native._EmbeddedPoints(space, pts)
 
 
 def _family_cases(n, rng):
@@ -258,6 +267,9 @@ def _route(fn):
     return out, sorted({k for k in native._debug_kernel_log_stop() if k.startswith("order.")})
 
 
+LINKS_DIFFER = "order.rows: the chart's order differs near the cone"
+
+
 def _scaled(pts, s):
     return pts * s
 
@@ -294,10 +306,13 @@ def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route)
     C = _stored_from_pair_test(space, pts)
     n = len(pts)
     for fam, kw in _family_cases(n, np.random.default_rng(1)):
-        if fam in ("links", "materialise"):
+        if fam == "materialise":
             continue  # no chart shortcut (the rows)
         got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
-        assert log == [route], (fam, log)
+        # The links' sweep also needs the chart's own order to be the pair test's near the cone:
+        # points within an ulp of the cone (near_null, and huge, scaled from them) take the rows.
+        want = (LINKS_DIFFER if fam == "links" and kind in ("near_null", "huge") else route)
+        assert log == [want], (fam, log)
         np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(C, fam, **kw)),
                                       err_msg=f"{kind} {fam}")
 
@@ -317,16 +332,73 @@ def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
     x = np.random.default_rng(2).standard_normal((n, 8))
     for fam, kw in [("product", dict(x=x[:, 0])), ("product", dict(x=x, transposed=True)),
                     ("closure", dict(x=x, sign=-1, one_digit=True)), ("relation_count", {}),
-                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {})]:
+                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {}), ("links", {})]:
         np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
                                       np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)
 
 
+def test_the_links_sweep_does_not_depend_on_the_thread_count():
+    # The sweep runs in slabs of the elements by a, one per thread from 2^14 elements a slab.
+    space = _space(2)
+    pts = _points(space, 70000, 5)
+    before = pc.get_num_threads()
+    got = []
+    try:
+        for threads in (1, 3, before):
+            pc.set_num_threads(threads)
+            out, log = _route(lambda: native._order_family(native._EmbeddedPoints(space, pts), "links"))
+            assert log == ["order.sweep"]
+            got.append(np.asarray(out))
+    finally:
+        pc.set_num_threads(before)
+    for g in got[1:]:
+        np.testing.assert_array_equal(g, got[0])
+
+
+@pytest.mark.parametrize("m", [3, 40000, None])
+def test_the_links_sweep_on_a_dominance_square_with_ties(m):
+    # KOrder(2)'s points (the cube's chart, delta = 0) on a grid of m values a coordinate: ties in a
+    # and b relate nothing. A coarse grid puts most pairs in the windows (the rows); a fine one has
+    # a hundred ties (the sweep's path for ties); continuous values (None) its path without.
+    cube = native._DominanceCube(2)
+    rng = np.random.default_rng(7)
+    pts = rng.random((3000, 2)) if m is None else rng.integers(0, m, (3000, 2)) / m
+    pts = pts[np.argsort(pts[:, 0], kind="stable")]
+    dense = (pts[None, :, 0] > pts[:, None, 0]) & (pts[None, :, 1] > pts[:, None, 1])
+    got, log = _route(lambda: native._order_family(native._EmbeddedPoints(cube, pts), "links"))
+    assert log == (["order.rows: near-cone pairs"] if m == 3 else ["order.sweep"])
+    np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(pc.causal_matrix(dense), "links")))
+
+
+def test_a_2d_sprinkles_links_come_from_the_sweep_without_its_bits():
+    # The public call: the links of a 2D sprinkle never build the causal matrix's bits (the sweep
+    # needs none); forcing the bits gives the same links.
+    st = pc.spacetime.MinkowskiDiamond(2)
+    c = st.sprinkle(5000, seed=3)
+    native._debug_kernel_log_start()
+    L = np.asarray(c.links())
+    assert "order.sweep" in native._debug_kernel_log_stop()
+    assert c.C._pending
+    before = pc.set_order_route("bits")
+    try:
+        want = np.asarray(st.sprinkle(5000, seed=3).links())
+    finally:
+        pc.set_order_route(before)
+    np.testing.assert_array_equal(L, want)
+
+
 def test_materialised_points_are_the_sprinkles_stored_bits_word_for_word():
     # The materialise family writes a relation out as stored bits: points give exactly the words a
-    # sprinkle of the same points stores (padding included), for wide sets and any thread count.
+    # sprinkle of the same points stores (padding included), for wide sets and any thread count,
+    # and those bits are the interval's (rows checked against NumPy).
     for d, n in [(2, 33000), (4, 5000)]:
         C, P = _both(d, n, 17)
+        x = np.asarray(P.coordinates)
+        for i in (0, 1, 63, 64, n // 2, n - 65, n - 1):
+            dt = x[:, 0] - x[i, 0]
+            dx2 = ((x[:, 1:] - x[i, 1:]) ** 2).sum(-1)
+            want = (dt > 0) & (dt * dt > dx2) & (np.arange(n) > i)
+            np.testing.assert_array_equal(np.asarray(C[i, :]).astype(bool), want, err_msg=f"d={d} row {i}")
         before = pc.get_num_threads()
         try:
             for threads in (1, before):

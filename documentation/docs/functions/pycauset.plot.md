@@ -27,7 +27,7 @@ layers (each element at the height of the longest chain ending at it).
 ```python
 import pycauset as pc
 
-fig = pc.plot(pc.causet(n=200, seed=1))
+fig = pc.plot(pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1))
 fig = pc.plot(pc.causet([ [0, 1, 1], [0, 0, 1], [0, 0, 0] ]))  # a chain of three, in layers
 ```
 

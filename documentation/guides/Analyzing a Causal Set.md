@@ -9,7 +9,7 @@ of six events, small enough to read whole:
 
 ```pycon
 >>> import pycauset as pc
->>> small = pc.causet(6, seed=5)
+>>> small = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=247)
 >>> small.C
 TriangularMatrix([[0, 1, 1, 1, 1, 1],
                   [0, 0, 0, 0, 1, 1],
@@ -48,9 +48,9 @@ sprinkle of 120 events.
 The rest of this guide uses a 2D sprinkle of 500 events:
 
 ```pycon
->>> c = pc.causet(n=500, seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=42)
 >>> len(c.past(400)), len(c.future(10)), len(c.interval(10, 400))
-(224, 382, 140)
+(224, 407, 157)
 ```
 
 ## Relations and the relation fraction
@@ -62,9 +62,9 @@ that number divided by the number of pairs, $n(n-1)/2$:
 ```pycon
 >>> C = c.C
 >>> C.sum()
-60317
+62391
 >>> round(c.relation_fraction(), 4)
-0.4835
+0.5001
 ```
 
 In a sprinkle the fraction says something about the spacetime: in a $d$-dimensional diamond
@@ -81,10 +81,10 @@ The matrix also gives every size at once:
 
 ```pycon
 >>> pc.sum(C, axis=0)[400], pc.sum(C, axis=1)[10]
-(224, 382)
+(224, 407)
 >>> P = C.dot(C)
 >>> P[10, 400]
-140
+157
 ```
 
 ## Links: the Hasse diagram
@@ -107,7 +107,7 @@ TriangularMatrix([[0, 1, 1, 0, 0, 0],
 >>> len(small.interval(0, 1))
 0
 >>> c.links().sum()
-2479
+2376
 ```
 
 ## Chains, antichains and layers
@@ -143,10 +143,10 @@ grows (Brightwell and Gregory, 1991):
 
 ```pycon
 >>> len(c.longest_chain()), len(c.layers())
-(36, 36)
+(40, 40)
 ```
 
-At 500 events it is still well below $2\sqrt{500} \approx 45$: the approach is slow.
+At 500 events it is still below $2\sqrt{500} \approx 45$: the approach is slow.
 
 ## Interval abundances
 
@@ -162,7 +162,7 @@ They come from `P = C.dot(C)`: `P == k` marks the pairs with $k$ events between 
 
 ```pycon
 >>> int(((P == 0) & C).sum()), int(((P == 1) & C).sum()), int(((P == 2) & C).sum())
-(2479, 1946, 1687)
+(2376, 1911, 1676)
 ```
 
 Powers of `C` count longer chains in the same way: `C.sum()` is the number of 2-event chains,
@@ -183,8 +183,8 @@ fraction:
 
 ```pycon
 >>> diamond = pc.spacetime.MinkowskiDiamond
->>> [round(pc.causet(n=300, spacetime=diamond(d), seed=42).myrheim_meyer_dimension(), 2) for d in (2, 3, 4)]
-[2.1, 3.05, 3.97]
+>>> [round(diamond(d).sprinkle(300, seed=42).myrheim_meyer_dimension(), 2) for d in (2, 3, 4)]
+[2.08, 3.11, 4.0]
 ```
 
 ![Myrheim-Meyer estimates against n for 2D, 3D and 4D sprinkles](../docs/assets/figures/myrheim_meyer.png)

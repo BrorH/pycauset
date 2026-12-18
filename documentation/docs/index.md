@@ -26,9 +26,9 @@ DenseVector([1., 3.], dtype=float64)
 >>> pc.inv(pc.diag([2.0, 4.0]))
 DiagonalMatrix([[0.5 , 0.  ],
                 [0.  , 0.25]], dtype=float64)
->>> c = pc.causet(500, seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=42)
 >>> round(c.myrheim_meyer_dimension(), 2)
-2.04
+2.0
 ```
 
 ```mermaid
@@ -291,7 +291,7 @@ say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] expl
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.causet.md|causet]] | A causal set: sprinkled into a spacetime region, or from a causal matrix. |
+| [[docs/functions/pycauset.causet.md|causet]] | A causal set from a causal matrix or a poset (sprinkles come from `spacetime`). |
 | [[docs/functions/pycauset.build.md|build]] | Draw a small causal set in the browser and get it back (the causal set builder). |
 | [[docs/functions/pycauset.natural_labelling.md|natural_labelling]] | Relabel an order given in any labelling to natural labelling, for `causet`. |
 | [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] | The class: the causal matrix `c.C` plus the spacetime and seed it came from. |
@@ -309,7 +309,7 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 | `c.longest_chain()`, `c.layers()` | A longest chain, and the elements ranked by the longest chain below them. |
 | `c.is_chain(e)`, `c.is_antichain(e)` | Whether given elements are pairwise related, or pairwise unrelated. |
 | `c.relation_fraction()`, `c.myrheim_meyer_dimension()` | The fraction of related pairs, and the dimension it implies. |
-| `c.coordinates()` | The sprinkled points, regenerated from the seed. |
+| `c.coordinates()` | The sprinkled points. |
 | `c.validate()` | Check that the order is a strict partial order. |
 | `c.save(path)`, `CausalSet.load(path)` | The `.pycauset` file. |
 
@@ -317,8 +317,11 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into. |
+| [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into: `st.sprinkle(n, seed=...)`. |
 | [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|spacetime.MinkowskiDiamond]] | The causal diamond in `d`-dimensional Minkowski space. |
+| [[docs/classes/spacetime/pycauset.spacetime.DeSitter.md|spacetime.DeSitter]] | de Sitter's flat patch on a diamond of its conformal chart. |
+| [[docs/classes/spacetime/pycauset.spacetime.FLRW.md|spacetime.FLRW]] | Flat FLRW, a = t^p, on a diamond of its conformal chart. |
+| [[docs/classes/spacetime/pycauset.spacetime.KOrder.md|spacetime.KOrder]] | The unit cube under the dominance order: random k-orders. |
 
 ## Synthetic orders
 

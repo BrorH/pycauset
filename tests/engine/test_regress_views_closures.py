@@ -301,7 +301,7 @@ def test_dense_matvec_is_one_gemv_with_the_view_folded_in(dt):
 @pytest.mark.filterwarnings("ignore::pycauset.PyCausetDTypeWarning")
 def test_bit_closure_written_out_in_parallel():
     # C + C.T (a closure over C's bits) was written out one row at a time.
-    C = pc.causet(n=300, seed=6).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=6).C
     c = to_np(C).astype(np.int64)
     for X, want in ((C + C.T, c + c.T), (C - C.T, c - c.T), (2 * (C + C.T), 2 * (c + c.T))):
         np.testing.assert_array_equal(to_np(pc.materialize(X)), want)
@@ -314,7 +314,7 @@ def test_symmetric_family_and_transposed_operands_take_bulk_paths(dtype):
     # S + S / S == S of a bool symmetric S, A == A.T and B / B for bools ran per element or through
     # 64-bit copies (5-16 ms at n = 1024, NumPy 0.1-1). The values are NumPy's.
     n = 150
-    C = pc.causet(n=n, seed=4).C
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=4).C
     c = to_np(C).astype(np.int64)
     k = (c - c.T).astype(dtype)
     K = pc._native._pack_as(pc.matrix(k), "antisymmetric", False)

@@ -99,7 +99,7 @@ def test_every_family_gives_the_same_values_on_edges_and_on_stored_bits(n, p):
 
 @pytest.mark.parametrize("d", [2, 4])
 def test_a_causal_order_held_as_edges_answers_every_family(d):
-    C = np.asarray(pc.CausalSet(n=600, spacetime=MinkowskiDiamond(d), seed=3).C)
+    C = np.asarray(MinkowskiDiamond(d).sprinkle(600, seed=3).C)
     _check_families(C, transitive=True)
 
 
@@ -143,7 +143,7 @@ def test_the_links_are_kept_and_read_only():
 @requires_lazy
 def test_the_links_answer_from_their_lists_without_bits(notice_every_build):
     c = MinkowskiDiamond(4).sprinkle(1500, seed=5)
-    r = pc.CausalSet(n=1500, spacetime=MinkowskiDiamond(4), seed=5)
+    r = MinkowskiDiamond(4).sprinkle(1500, seed=5)
     L = c.L
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
