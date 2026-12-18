@@ -1329,7 +1329,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
 
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value) {
     refuse_time_values(value);
-    if (auto* g = pycauset::block::grid_of(mat)) {
+    if (pycauset::block::grid_of(mat)) {
         // A block matrix: an element, written into the grid's own copy of its leaf.
         const ParsedIndex p = parse_matrix_subscript(key, mat.rows(), mat.cols());
         if (!p.rows.is_scalar || !p.cols.is_scalar)
