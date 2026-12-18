@@ -23,15 +23,15 @@ do):
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(4000, seed=3)
 >>> x, y = 511, 2876
 >>> len(c.interval(x, y))
-510
+134
 >>> pos = c.coordinates()
 >>> dt, dx = pos[y] - pos[x]
 >>> round(c.density * (dt**2 - dx**2) / 2)
-501
+126
 ```
 
 The count matches the continuum volume to within the Poisson fluctuation $\sqrt{\rho V}$, about
-22 here.
+11 here.
 
 ## 2. Two estimates of the dimension
 
@@ -49,9 +49,9 @@ reads the dimension back from the fraction of related pairs:
 >>> c2 = MinkowskiDiamond(2).sprinkle(4000, seed=1)
 >>> c4 = MinkowskiDiamond(4).sprinkle(4000, seed=1)
 >>> round(c2.myrheim_meyer_dimension(), 2)
-2.03
+1.99
 >>> round(c4.myrheim_meyer_dimension(), 2)
-3.99
+3.98
 ```
 
 A second estimate comes from the height, the number of elements in the longest chain of the
@@ -66,11 +66,11 @@ double it in 2D and multiply it by $\sqrt2$ in 4D:
 ...         s = MinkowskiDiamond(d).sprinkle(n, seed=1)
 ...         heights.append(len(s.longest_chain()))
 ...     print(d, heights)
-2 [57, 121, 251]
-4 [10, 15, 22]
+2 [59, 118, 242]
+4 [10, 16, 22]
 ```
 
-The heights grow by about 2.1 and 1.5 per step. This estimate is rough (one seed per size, and
+The heights grow by about 2 and 1.5 per step. This estimate is rough (one seed per size, and
 corrections to $n^{1/d}$ that decay slowly in $n$), but it tells 2D from 4D.
 [[guides/Analyzing a Causal Set|Analyzing a Causal Set]] has the error bars of the first.
 
@@ -89,8 +89,8 @@ pair, so `w[::2]` takes the positive ones:
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(20_000, seed=1)
 >>> w, V = pc.eigh(c.pauli_jordan(), k=10)
 >>> w[::2]
-DenseVector([4254.92237263, 1597.91248851, 1088.27235126,  796.940088  ,
-              645.39268088], dtype=float64)
+DenseVector([4277.38818158, 1598.90557949, 1086.61159735,  794.80027802,
+              635.86263842], dtype=float64)
 >>> V.shape
 (20000, 10)
 ```
@@ -130,7 +130,7 @@ eigenvalue, and the next one, the spectral gap, measures how well connected it i
 >>> round(abs(w[0]), 9)
 0.0
 >>> round(w[1], 3)
-1.19
+1.144
 ```
 
 ## 5. Save a set and load it again
@@ -146,9 +146,9 @@ script. The loaded set has the same coordinates and the same results:
 >>> later
 <CausalSet n=4000 points in MinkowskiDiamond(dimension=4) seed=1>
 >>> round(later.myrheim_meyer_dimension(), 2)
-3.99
+3.98
 >>> pc.eigvalsh(later.pauli_jordan(), k=2)
-DenseVector([ 1094.9435328, -1094.9435328], dtype=float64)
+DenseVector([ 1098.40482658, -1098.40482658], dtype=float64)
 ```
 
 Opening a file does not read it, so the same two calls work on a set far larger than memory:

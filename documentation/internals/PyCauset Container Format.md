@@ -121,7 +121,11 @@ Reserved namespaces:
   `seed_kept` (the seed still describes the set: a sprinkle's, or a random synthetic order's
   generator's; false after its points were moved) and, for a sprinkle, `representation`
   (`"points"`: the payload is the n x d points; `"points+bits"`: the payload is the bits and the
-  points a section). A set without `representation` was built from a matrix: no coordinates
+  points a section), and for a sprinkle whose seed is kept, `sampler` (the sampler version that
+  drew the points from the seed, `_SAMPLER_VERSION` in `spacetime.py`; a file without it is
+  version 1). A seed from another version loads as the points without the seed (`c.seed` is
+  `None`), with a `PyCausetStorageWarning`. A set without `representation` was built from a
+  matrix: no coordinates
 - block matrices: `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
   section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),

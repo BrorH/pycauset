@@ -451,7 +451,7 @@ the same way. Its eigenvalues come in pairs of plus and minus:
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1)
 >>> iD = pc.pauli_jordan(c)
 >>> pc.eigvalsh(iD, k=4)
-DenseVector([ 421.50..., -421.50...,  162.60..., -162.60...], dtype=float64)
+DenseVector([ 425.53..., -425.53...,  160.31..., -160.31...], dtype=float64)
 >>> w, V = pc.eigh(iD, k=4)
 >>> V.shape
 (2000, 4)
