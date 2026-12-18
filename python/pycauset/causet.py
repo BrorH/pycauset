@@ -332,10 +332,10 @@ def _stream_seed(seed: int, n: int, spacetime) -> int:
     import hashlib
     import json
 
-    from .spacetime import _SAMPLER_VERSION
+    from .spacetime import _sampler_version
 
     args = json.dumps(spacetime._file_args(), sort_keys=True)
-    text = f"pycauset sprinkle v{_SAMPLER_VERSION}|{int(seed)}|{int(n)}|{type(spacetime).__name__}|{args}"
+    text = f"pycauset sprinkle v{_sampler_version(spacetime)}|{int(seed)}|{int(n)}|{type(spacetime).__name__}|{args}"
     return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
 
 
