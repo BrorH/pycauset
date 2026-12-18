@@ -40,6 +40,12 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   or fixed-point domains; never float accumulation) and never see a dtype: inputs are lifted and
   results lowered once at the edge. No kernel per representation x question: add a producer, a
   family or a capability.
+- Every benchmark run is kept: the benchmark scripts (benchmarks/*.py, `tests.atlas.timing`,
+  `tools/speed_gate.py`) record to `benchmarks/db/` by default, and the runs are committed with
+  the PR they measure. A number quoted in BENCHMARKS.md, TIMING*.md, a PR or a handoff comes from a
+  committed run; `--no-record` only for a run whose numbers go nowhere. The database is
+  append-only. Test-suite runs are not benchmarks and are not kept. `tools/check_pr_rules.py`
+  enforces it (BENCHMARKS.md, "The database").
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
   units, with one unit's settings.

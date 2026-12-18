@@ -22,6 +22,8 @@ import time
 
 import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must be set first)
 
+from benchdb import Run, add_arguments
+
 pc._native._set_derived_cache(False)  # every call computes; a cached answer counts no products
 
 import numpy as np  # noqa: E402
@@ -48,7 +50,9 @@ def main():
     ap.add_argument("--tol", type=float, default=1e-6)
     ap.add_argument("--d", type=int, default=4)
     ap.add_argument("--seed", type=int, nargs="*", default=[2026])
+    add_arguments(ap)
     a = ap.parse_args()
+    rec = Run("arnoldi_subspace", a, settings={"d": a.d, "tol": a.tol})
     pc.set_progress(False)
 
     print(f"{'n':>8} {'seed':>5} {'k':>3} {'w':>3} {'m':>4} {'passes':>7} {'seconds':>8} {'max diff':>9}")
@@ -68,7 +72,11 @@ def main():
                 for (w, m), (vals, p, t) in runs.items():
                     diff = float(np.abs(np.sort(vals.imag) - ref).max()) / scale
                     print(f"{n:8d} {seed:5d} {k:3d} {w:3d} {m:4d} {p:7d} {t:8.2f} {diff:9.1e}", flush=True)
+                    params = {"n": n, "seed": seed, "k": k, "w": w, "m": m}
+                    rec.add("eigvals_arnoldi", t, group="arnoldi", params=params, max_diff=diff)
+                    rec.add("eigvals_arnoldi passes", p, group="arnoldi", params=params, unit="passes")
             del D, cs
+    rec.save()
 
 
 if __name__ == "__main__":

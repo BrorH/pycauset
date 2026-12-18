@@ -14,9 +14,11 @@ structure is `python -m tests.atlas.timing`.
 
 from __future__ import annotations
 
-import time
+import argparse
 
 import pycauset as pc
+
+from benchdb import Run, add_arguments
 
 # Time the computation, not the derived-value cache (a repeated det / sum / norm of the same
 # object is served from it).
@@ -28,16 +30,10 @@ N = 1024  # matrix ops
 NV = 1_000_000  # vector/memory-bound ops
 
 
-def best_time(fn, repeats=9):  # 3 is too noisy on a shared 4-vCPU machine
-    best = float("inf")
-    for _ in range(repeats):
-        t0 = time.perf_counter()
-        fn()
-        best = min(best, time.perf_counter() - t0)
-    return best
-
-
 def main() -> None:
+    ap = argparse.ArgumentParser(description="PyCauset against NumPy, dense float64 (N = 1024).")
+    add_arguments(ap)
+    rec = Run("parity", ap.parse_args(), settings={"n": N, "dtype": "float64"})
     rng = np.random.default_rng(0)
     A_np = rng.standard_normal((N, N))
     B_np = rng.standard_normal((N, N))
@@ -62,10 +58,11 @@ def main() -> None:
         # separately ("export" row) instead of inside every op.
         return pc.materialize(x) if getattr(x, "is_lazy", False) else x
 
-    def run(name, np_fn, pc_fn, repeats=9):
-        np_t = best_time(np_fn, repeats)
+    def run(name, np_fn, pc_fn, repeats=9):  # 3 is too noisy on a shared 4-vCPU machine
+        np_t = min(rec.time(np_fn, repeats, name, group="parity", params={"impl": "numpy"}))
         # Force materialization so lazy PyCauset results are actually computed.
-        pc_t = best_time(lambda: _materialize(pc_fn()), repeats)
+        pc_t = min(rec.time(lambda: _materialize(pc_fn()), repeats, name, group="parity",
+                            params={"impl": "pycauset"}))
         ratio = np_t / pc_t if pc_t > 0 else float("inf")
         verdict = "PASS" if ratio >= 0.90 else "FAIL"
         rows.append((name, ratio, verdict))
@@ -105,9 +102,11 @@ def main() -> None:
     run("import", lambda: A_np.copy(), lambda: pc.matrix(A_np))  # from NumPy (a copy)
     # Imports of non-contiguous arrays: a transposed view and a negative-stride vector.
     At_np = A_np.T
-    run("import A.T", lambda: np.array(At_np, copy=True), lambda: pc.matrix(At_np))
+    # NumPy's side makes the same C-contiguous copy (np.array(A.T, copy=True) keeps the Fortran
+    # order: a plain memcpy, not the transposing copy pc.matrix makes).
+    run("import A.T", lambda: np.ascontiguousarray(At_np), lambda: pc.matrix(At_np))
     vneg_np = v_np[::-1]
-    run("import v[::-1]", lambda: np.array(vneg_np, copy=True), lambda: pc.vector(vneg_np))
+    run("import v[::-1]", lambda: np.ascontiguousarray(vneg_np), lambda: pc.vector(vneg_np))
     # Per-element access and iteration (people loop): 10,000 reads / writes a call.
     idx = [(i * 7919 % N, i * 104729 % N) for i in range(10_000)]
 
@@ -152,6 +151,7 @@ def main() -> None:
     print(f"{len(rows) - len(fails)}/{len(rows)} ops at parity (>= 0.90x).")
     if fails:
         print("Below parity:", ", ".join(f"{n} ({r:.2f}x)" for n, r, _ in fails))
+    rec.save()
 
 
 if __name__ == "__main__":

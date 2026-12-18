@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must be set first)
 
+from benchdb import Run, add_arguments
+
 warnings.simplefilter("ignore")
 pc._native._set_derived_cache(False)
 
@@ -96,13 +98,17 @@ def main():
     ap.add_argument("--ops", nargs="*", default=["sprinkle", "relations", "future", "chain", "layers", "links",
                                                  "paths2", "topk"])
     ap.add_argument("--k", type=int, default=10, help="eigenvalues for the top-k Pauli-Jordan row")
+    add_arguments(ap)
     a = ap.parse_args()
+    vm = psutil.virtual_memory()
+    rec = Run("out_of_core", a, settings={"n": a.n, "d": a.d, "k": a.k, "ram_available_bytes": vm.available,
+                                           "backing_dir_free_bytes": None})
 
     d = Path(a.dir)
     d.mkdir(parents=True, exist_ok=True)
     pc.set_backing_dir(d)
     n = a.n
-    vm = psutil.virtual_memory()
+    rec.profile["backing_dir_free_bytes"] = shutil.disk_usage(d).free
     print(f"n = {n:,} ({a.d}D diamond); RAM {gb(vm.total)} GB, available {gb(vm.available)} GB; "
           f"backing dir {d} ({gb(shutil.disk_usage(d).free)} GB free)")
     print(f"{'operation':<30} {'seconds':>9} {'private GB':>11} {'files GB':>9}  result")
@@ -125,6 +131,8 @@ def main():
             r = fn()
             t = time.perf_counter() - t0
         print(f"{name:<30} {t:9.2f} {gb(s.peak_private):>11} {gb(s.peak_disk):>9}  {where(r)}", flush=True)
+        rec.add(name, t, group="out_of_core", params={"n": n, "d": a.d}, peak_private_bytes=s.peak_private,
+                peak_files_bytes=s.peak_disk, result=where(r))
         return r
 
     sp = pc.spacetime.MinkowskiDiamond(a.d)
@@ -166,6 +174,7 @@ def main():
     C = cs = None  # (the files go with the objects)
     gc.collect()
     shutil.rmtree(d, ignore_errors=True)
+    rec.save()
 
 
 if __name__ == "__main__":

@@ -56,7 +56,9 @@ The old `tests/python/` suite is retired (by coverage); the analysis tools are i
 
 ## Benchmarks
 
-`BENCHMARKS.md` (repository root) lists the scripts and the current numbers. The two that
+`BENCHMARKS.md` (repository root) lists the scripts and the current numbers, and describes the
+benchmark database (`benchmarks/db/`, written through `benchmarks/benchdb.py`): every run of
+every script is recorded there with its machine, commit, date and profile. The two that
 matter most: `python benchmarks/parity.py` (headline ops; CI runs it, report-only) and
 `python -m tests.atlas.timing [op ...]` (every atlas cell against NumPy, written to
 `documentation/dev/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen

@@ -1,0 +1,276 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "",
+  "python_implementation": "CPython",
+  "python_version": "",
+  "python_compiler": "MSVC",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": [
+    "avx2",
+    "fma"
+   ]
+  },
+  "ram_bytes": 34359738368,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f8af2bf23e43e2c545d90b9bd779e2ce3a7f20b2",
+  "time": "2026-12-08T12:58:48+01:00",
+  "author_time": "2026-12-08T12:58:48+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Round 39 tester B: no wrong values (447, 448 documented); a uint64 row's overflow message (446); handoff"
+ },
+ "benchmarks": [
+  {
+   "group": "out_of_core",
+   "name": "sprinkle[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::sprinkle[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 850000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 198.0,
+    "max": 198.0,
+    "mean": 198.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 198.0,
+    "iqr": 0.0,
+    "q1": 198.0,
+    "q3": 198.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 198.0,
+    "hd15iqr": 198.0,
+    "ops": 0.005050505050505051,
+    "total": 198.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "relations[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::relations[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 830000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 26.0,
+    "max": 26.0,
+    "mean": 26.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 26.0,
+    "iqr": 0.0,
+    "q1": 26.0,
+    "q3": 26.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 26.0,
+    "hd15iqr": 26.0,
+    "ops": 0.038461538461538464,
+    "total": 26.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "future[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::future[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 850000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 24.0,
+    "max": 24.0,
+    "mean": 24.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 24.0,
+    "iqr": 0.0,
+    "q1": 24.0,
+    "q3": 24.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 24.0,
+    "hd15iqr": 24.0,
+    "ops": 0.041666666666666664,
+    "total": 24.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "chain[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::chain[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 830000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.0,
+    "max": 29.0,
+    "mean": 29.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.0,
+    "iqr": 0.0,
+    "q1": 29.0,
+    "q3": 29.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.0,
+    "hd15iqr": 29.0,
+    "ops": 0.034482758620689655,
+    "total": 29.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "layers[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::layers[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 850000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.0,
+    "max": 29.0,
+    "mean": 29.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.0,
+    "iqr": 0.0,
+    "q1": 29.0,
+    "q3": 29.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.0,
+    "hd15iqr": 29.0,
+    "ops": 0.034482758620689655,
+    "total": 29.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "out_of_core",
+   "name": "topk[n=1000000,d=4]",
+   "fullname": "out_of_core::out_of_core::topk[n=1000000,d=4]",
+   "params": {
+    "n": 1000000,
+    "d": 4
+   },
+   "param": "1000000,4",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1580000000.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 747.0,
+    "max": 747.0,
+    "mean": 747.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 747.0,
+    "iqr": 0.0,
+    "q1": 747.0,
+    "q3": 747.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 747.0,
+    "hd15iqr": 747.0,
+    "ops": 0.0013386880856760374,
+    "total": 747.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-04T12:00:00+01:00",
+ "version": "5.1.0",
+ "suite": "out_of_core",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 1000000,
+  "d": 4,
+  "k": 10,
+  "env": {},
+  "disk": "Samsung 970 EVO NVMe"
+ },
+ "software": {
+  "build": "MSVC"
+ },
+ "duration_s": null,
+ "backfill": {
+  "source": "BENCHMARKS.md (as of f8af2bf2), 'Bigger than RAM (R1)', first table (mapped files)",
+  "note": "reconstructed on 2026-12-18 from a record made before the database; commit_info is the commit that holds the record, not necessarily the build measured"
+ }
+}

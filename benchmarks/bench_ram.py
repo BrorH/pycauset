@@ -13,7 +13,11 @@ Usage: python benchmarks/bench_ram.py
 """
 from __future__ import annotations
 
+import argparse
+
 import pycauset as pc
+
+from benchdb import Run, add_arguments
 
 
 def _ram_gb() -> float:
@@ -41,6 +45,9 @@ def _rss_mb() -> tuple[float, float]:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser(description="A matrix bigger than the RAM budget, file-backed.")
+    add_arguments(ap)
+    rec = Run("bench_ram", ap.parse_args())
     avail = _ram_gb()
     print(f"Available RAM: {avail:.1f} GB\n")
 
@@ -81,6 +88,10 @@ def main() -> None:
     print("   and reads them back, so the matrix is not bounded by RAM; anonymous memory stays small)")
 
     pc.set_memory_threshold(orig)
+    p = {"n": n, "budget_mb": budget_mb}
+    rec.add("anonymous memory added", anon1 - anon0, group="memory", params=p, unit="MiB")
+    rec.add("file pages resident added", file1 - file0, group="memory", params=p, unit="MiB")
+    rec.save()
 
 
 if __name__ == "__main__":
