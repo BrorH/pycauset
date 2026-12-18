@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Targets.hpp"
 #include <cstdint>
 #include <string>
 #include <memory>
@@ -45,6 +46,10 @@ public:
 
     // Set bit at (i, j); only stored positions (j > i, or j >= i with a diagonal).
     void set(uint64_t i, uint64_t j, bool value);
+    // set() for every target, all or nothing: every position and value checked before the first
+    // write (a set bit outside the triangle throws set's error), the storage made unique once.
+    // Value k is values[k * step] (step 0: one for all).
+    void set_many(const Targets& targets, const bool* values, size_t step);
 
     // Get bit at (i, j); 0 outside the stored triangle.
     bool get(uint64_t i, uint64_t j) const;

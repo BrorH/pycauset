@@ -71,13 +71,29 @@ inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
 // Whether len bits of w from bit b include a set one / a clear one (a scan that stops once both
 // are seen).
 inline void bits_seen(const uint64_t* w, uint64_t b, uint64_t len, bool& one, bool& zero) {
-    for (uint64_t k = 0; k < len && !(one && zero);) {
-        const uint64_t q = (b + k) / 64, r = (b + k) % 64, m = std::min<uint64_t>(len - k, 64 - r);
+    const auto partial = [&](uint64_t q, uint64_t r, uint64_t m) {  // m bits of word q from bit r
         const uint64_t mask = m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1, v = (w[q] >> r) & mask;
         one = one || v != 0;
         zero = zero || v != mask;
-        k += m;
+    };
+    uint64_t k = 0;
+    if (b % 64 && len) {
+        const uint64_t m = std::min<uint64_t>(len, 64 - b % 64);
+        partial(b / 64, b % 64, m);
+        k = m;
     }
+    // Whole words, 8 at a time (a word at a time with its shift ran at 1.3 bytes a cycle).
+    const uint64_t* p = w + (b + k) / 64;
+    const uint64_t words = (len - k) / 64;
+    for (uint64_t q = 0; q < words && !(one && zero);) {
+        const uint64_t e = std::min(words, q + 8);
+        uint64_t any = 0, all = ~uint64_t{0};
+        for (; q < e; ++q) any |= p[q], all &= p[q];
+        one = one || any != 0;
+        zero = zero || all != ~uint64_t{0};
+    }
+    k += words * 64;
+    if (k < len && !(one && zero)) partial((b + k) / 64, 0, len - k);
 }
 
 // Whether `a` may be read over its upper triangle: the symmetric class (a closure C + C^T
@@ -174,15 +190,16 @@ Acc run(const MatrixBase& a, const Acc& init) {
         const uint64_t total = rows * n;
         const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
         std::vector<Acc> part((total + chunk - 1) / chunk, init);
+        std::atomic<bool> stop{false};  // (a part once one is done: nothing more can change it)
         ParallelFor(0, part.size(), [&](size_t c) {
+            if (stop.load(std::memory_order_relaxed)) return;
             const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
+            bool scaled = false;
             if constexpr (rules::Rules<C>::scaled_reads) {
-                if (flat_scaled) {
-                    part[c].scaled(flat_scaled + k0, len, S.r.scale(), Mirror::None);
-                    return;
-                }
+                if (flat_scaled) part[c].scaled(flat_scaled + k0, len, S.r.scale(), Mirror::None), scaled = true;
             }
-            part[c].values(flat + k0, len, Mirror::None);
+            if (!scaled) part[c].values(flat + k0, len, Mirror::None);
+            if (part[c].done()) stop.store(true, std::memory_order_relaxed);
         });
         return merge_parts(part);
     }
@@ -233,7 +250,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         Acc acc = init;
-        for (uint64_t i = i0; i < i1 && !finished(acc); ++i) {
+        for (uint64_t i = i0; i < i1 && !finished(acc) && !stop.load(std::memory_order_relaxed); ++i) {
             const C* row = bulk ? blk.get() + (i - i0) * n : nullptr;
             if (!upper) {
                 reduce_row(S, i, jb, je, acc, sc, row, m);

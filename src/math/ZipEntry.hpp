@@ -17,6 +17,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/StructureResolver.hpp"
+#include "pycauset/math/RawRows.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
@@ -109,13 +110,29 @@ private:
     std::unique_ptr<MatrixBase> held_;
 };
 
-// An operand as the family reads it: a transposed view over causal bits not materialized (k * C^T,
-// (C + C^T)^T ...) packed first, one parallel pass (the family reads a view's bits along its own
-// rows); anything else as it is (the reader applies windows, transposition, factors, conjugation).
-inline Operand operand(const MatrixBase& m) {
+// An operand as the family reads it, anything as it is (the reader applies windows, transposition,
+// factors, conjugation) but two kinds of bool storage, packed first in one parallel pass:
+// - a transposed view over causal bits not materialized (k * C^T, (C + C^T)^T ...): the family
+//   reads a view's bits along its own rows;
+// - a whole bool symmetric matrix (a byte an element) under a dense result, the other operand not
+//   symmetric (no mirrored result): its bits (values::bit_words, 0.5 ms at n = 2000) under its
+//   view, so the family reads two values picked by a bit. Read as bytes, the lower half gathered
+//   down columns, S | row took 3 ms at n = 2000, NumPy 0.4.
+inline Operand operand(const MatrixBase& m, const MatrixBase& other, Structure result) {
     std::unique_ptr<MatrixBase> held;
     if (m.is_transposed() && m.get_structure() != Structure::DENSE)  // (a view over bits is never dense)
         if (const auto* v = cls::bit_view(m); v && !v->is_materialized()) held = v->materialized_copy();
+    if (result == Structure::DENSE && m.get_structure() == Structure::SYMMETRIC && m.get_data_type() == DataType::BIT &&
+        !m.is_subview() && !(other.get_structure() == Structure::SYMMETRIC && !other.is_subview())) {
+        auto plain = m.view_clone();  // the stored values: the view goes on the bits
+        plain->set_scalar(1.0);
+        plain->set_conjugated(false);
+        auto bits = std::make_unique<DenseMatrix<bool>>(m.rows(), m.cols(), std::string());
+        values::bit_words(*plain, *bits);
+        bits->set_scalar(m.get_scalar());
+        bits->set_conjugated(m.is_conjugated());
+        held = std::move(bits);
+    }
     return Operand(m, std::move(held));
 }
 
@@ -135,7 +152,7 @@ std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const Mat
         if (whole) u.emplace();
         out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
     }
-    const Operand oa = operand(a), ob = operand(b);
+    const Operand oa = operand(a, b, rs.structure), ob = operand(b, a, rs.structure);
     kernel(*oa, *ob, *out);
     return out;
 }

@@ -88,9 +88,15 @@ def test_a_matrix_times_its_own_transpose_is_symmetric(dtype, shape):
     for got, want in ((A @ A.T, a @ a.T), (A.T @ A, a.T @ a)):
         assert type(got) is pc.SymmetricMatrix
         g = pc.to_numpy(got)
-        # NumPy's routine (?syrk on the upper triangle, copied down): its values bit for bit.
-        np.testing.assert_array_equal(g, want) if dtype in (np.float64, np.int64) else np.testing.assert_allclose(
-            g, want, rtol=1e-4, atol=1e-3)
+        # NumPy's routine (?syrk on the upper triangle, copied down). Exact for integers; float64
+        # to the last ulps: NumPy's OpenBLAS and the engine's may pick other kernels on another
+        # CPU (300 x 260 on a CI runner: 206 elements 1 ulp apart).
+        if dtype == np.int64:
+            np.testing.assert_array_equal(g, want)
+        elif dtype == np.float64:
+            np.testing.assert_allclose(g, want, rtol=1e-14, atol=1e-14 * np.abs(want).max())
+        else:
+            np.testing.assert_allclose(g, want, rtol=1e-4, atol=1e-3)
     if np.iscomplexobj(a):
         h = A @ A.H
         assert type(h) is pc.HermitianMatrix

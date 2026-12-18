@@ -409,7 +409,7 @@ def _method_any(self: Any, axis: int | None = None, out: Any = None, keepdims: A
     """Whether any element is non-zero, or each column / row's (NumPy's ndarray.any)."""
     _unsupported("any", out=out, keepdims=keepdims, where=where)
     if axis is None:
-        return sum(self != 0) > 0
+        return _native._contains(self, False)
     return sum(self != 0, axis=_axis_of(self, axis, "any")) > 0
 
 
@@ -418,8 +418,7 @@ def _method_all(self: Any, axis: int | None = None, out: Any = None, keepdims: A
     """Whether every element is non-zero, or each column / row's (NumPy's ndarray.all)."""
     _unsupported("all", out=out, keepdims=keepdims, where=where)
     if axis is None:
-        n = self.size if isinstance(self, _native.VectorBase) else self.rows() * self.cols()
-        return sum(self != 0) == n
+        return not _native._contains(self, True)
     axis = _axis_of(self, axis, "all")
     nz = sum(self != 0, axis=axis)
     return nz == self.shape[axis]

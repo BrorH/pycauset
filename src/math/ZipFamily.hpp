@@ -591,10 +591,13 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             const uint64_t i0 = t * kChunk, i1 = std::min(rows, i0 + kChunk);
             Scratch<C> sc(1, a.cols(), b.cols());
             const core::PoolScratch<C> xa(i1 - i0), xb(i1 - i0);
-            const C* x = diag(A, i0, i1, xa.get(), sc.a, sc.sa);
-            const C* y = diag(B, i0, i1, xb.get(), sc.b, sc.sb);
+            // (A 1 x 1 operand: its value as a constant; read as a piece per element, D == 1 at
+            // n = 10^6 took 2.6 ms, NumPy's d == 1 0.36.)
+            const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc && !ka;
+            const C* x = ka ? nullptr : diag(A, i0, i1, xa.get(), sc.a, sc.sa);
+            const C* y = kb ? nullptr : diag(B, i0, i1, xb.get(), sc.b, sc.sb);
             Out* o = map::out_row<Out>(out, i0);
-            zip_span(x, y, o, i1 - i0, f);
+            zip_span_or_k(x, A.k, y, B.k, o, i1 - i0, f);
             bounds.add(t, o, i1 - i0);
         });
         bounds.record(out);
