@@ -32,11 +32,6 @@ def _safe_shape(obj: Any) -> tuple[int, int] | None:
 
 
 def estimate_materialized_bytes(obj: Any) -> int | None:
-    blocks = getattr(obj, "_blocks", None)
-    if isinstance(blocks, list) and getattr(obj, "dtype", "mixed") == "mixed":
-        # A grid of leaves without dtypes (duck-typed matrices): the sum of its leaves.
-        sizes = [estimate_materialized_bytes(b) for row in blocks for b in row]
-        return None if any(s is None for s in sizes) else int(sum(sizes))
     shape = _safe_shape(obj)
     if shape is None:
         return None

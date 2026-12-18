@@ -90,6 +90,7 @@ benchmarks/*
 !benchmarks/db/
 .pycauset/
 *.pycauset
+!tests/files/**/*.pycauset
 storage/
 site/
 demos/output/

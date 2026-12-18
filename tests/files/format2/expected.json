@@ -1,0 +1,169 @@
+{
+ "block_matrix": {
+  "class": "BlockMatrix",
+  "dtype": "float64",
+  "info": {
+   "dtype": "float64",
+   "kind": "block matrix",
+   "shape": [
+    3,
+    5
+   ],
+   "structure": "block"
+  }
+ },
+ "bool_dense": {
+  "class": "DenseMatrix",
+  "dtype": "bool",
+  "info": {
+   "dtype": "bool",
+   "kind": "matrix",
+   "shape": [
+    5,
+    7
+   ],
+   "structure": "dense"
+  }
+ },
+ "causal_bits": {
+  "class": "TriangularMatrix",
+  "dtype": "bool",
+  "info": {
+   "dtype": "bool",
+   "kind": "matrix",
+   "shape": [
+    20,
+    20
+   ],
+   "structure": "triangular"
+  }
+ },
+ "causet_matrix": {
+  "class": "CausalSet",
+  "dtype": null,
+  "info": {
+   "dtype": "bool",
+   "kind": "causal set",
+   "shape": [
+    20,
+    20
+   ],
+   "structure": "triangular"
+  }
+ },
+ "causet_points": {
+  "class": "CausalSet",
+  "dtype": null,
+  "info": {
+   "dtype": "bool",
+   "kind": "causal set",
+   "shape": [
+    30,
+    30
+   ],
+   "structure": "dense"
+  }
+ },
+ "dense_float64": {
+  "class": "DenseMatrix",
+  "dtype": "float64",
+  "info": {
+   "dtype": "float64",
+   "kind": "matrix",
+   "shape": [
+    3,
+    4
+   ],
+   "structure": "dense"
+  }
+ },
+ "dense_float64_T_scaled": {
+  "class": "DenseMatrix",
+  "dtype": "float64",
+  "info": {
+   "dtype": "float64",
+   "kind": "matrix",
+   "shape": [
+    4,
+    3
+   ],
+   "structure": "dense"
+  }
+ },
+ "diagonal_int32": {
+  "class": "DiagonalMatrix",
+  "dtype": "int32",
+  "info": {
+   "dtype": "int32",
+   "kind": "matrix",
+   "shape": [
+    3,
+    3
+   ],
+   "structure": "diagonal"
+  }
+ },
+ "hermitian_complex128": {
+  "class": "DenseMatrix",
+  "dtype": "complex_float64",
+  "info": {
+   "dtype": "complex_float64",
+   "kind": "matrix",
+   "shape": [
+    4,
+    4
+   ],
+   "structure": "dense"
+  }
+ },
+ "identity_complex": {
+  "class": "IdentityMatrix",
+  "dtype": "complex_float64",
+  "info": {
+   "dtype": "complex_float64",
+   "kind": "matrix",
+   "shape": [
+    3,
+    3
+   ],
+   "structure": "identity"
+  }
+ },
+ "triangular_float32": {
+  "class": "DenseMatrix",
+  "dtype": "float32",
+  "info": {
+   "dtype": "float32",
+   "kind": "matrix",
+   "shape": [
+    3,
+    3
+   ],
+   "structure": "dense"
+  }
+ },
+ "vector_float16": {
+  "class": "DenseVector",
+  "dtype": "float16",
+  "info": {
+   "dtype": "float16",
+   "kind": "vector",
+   "shape": [
+    3
+   ],
+   "structure": "vector"
+  }
+ },
+ "vector_int64": {
+  "class": "DenseVector",
+  "dtype": "int64",
+  "info": {
+   "dtype": "int64",
+   "kind": "vector",
+   "shape": [
+    3
+   ],
+   "structure": "vector"
+  }
+ }
+}
