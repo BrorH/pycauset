@@ -144,6 +144,13 @@ class MatrixBase:
     def __invert__(self) -> MatrixBase:
         ...
 
+    def __iter__(self) -> typing.Any:
+        """
+        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
+        not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
+        object (`pd.Series(v)` was one cell holding the vector).
+"""
+
     def __le__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -537,6 +544,13 @@ class VectorBase:
 
     def __invert__(self) -> typing.Any:
         ...
+
+    def __iter__(self) -> typing.Any:
+        """
+        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
+        not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
+        object (`pd.Series(v)` was one cell holding the vector).
+"""
 
     def __le__(self, other: typing.Any) -> typing.Any:
         ...

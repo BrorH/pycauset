@@ -92,6 +92,14 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
                         complex(getattr(self, "scalar", 1.0)), transposed, bool(self.is_conjugated()), has_diagonal))
 
 
+def _method_iter(self: Any) -> Any:
+    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
+    not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
+    object (`pd.Series(v)` was one cell holding the vector)."""
+    for i in range(len(self)):
+        yield self[i]
+
+
 def _method_contains(self: Any, x: Any) -> bool:
     """`x in M`: NumPy's `(M == x).any()`, in the comparison's dtype (a vector's elements are not
     compared as Python numbers, so 2.0**53 is not in an int64 [2**53 + 1], and a matrix's rows are
@@ -205,6 +213,7 @@ def install() -> None:
         cls.mean = _method_mean
         cls.any = _method_any
         cls.__contains__ = _method_contains
+        cls.__iter__ = _method_iter
         cls.all = _method_all
         cls.astype = _method_astype
         cls.copy = _method_copy

@@ -76,6 +76,28 @@ pc.set_backing_dir("scratch")
 
 A file that does not fit raises `MemoryError` at once instead of filling the disk.
 
+## In a batch job
+
+A batch script (Slurm, PBS, a cron job) can set the defaults through the environment, read once
+at import, without changing the code:
+
+| variable | effect |
+|---|---|
+| `PYCAUSET_BACKING_DIR` | the backing directory, e.g. `$TMPDIR` or a node's local scratch disk instead of a home directory with a quota |
+| `PYCAUSET_MEMORY_THRESHOLD` | the threshold, in bytes or with K, M, G or T (`8G`) |
+| `PYCAUSET_PROGRESS` | `off`, `bar` (one line rewritten in place) or `log` (a plain line once a minute) |
+| `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` | the thread count (above) |
+
+```sh
+export PYCAUSET_BACKING_DIR="$TMPDIR/pycauset" PYCAUSET_MEMORY_THRESHOLD=16G OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+python run.py 2> run.log
+```
+
+Without `PYCAUSET_PROGRESS`, the progress of a long call is the rewritten line in a terminal or a
+notebook, and a plain line once a minute when the error output goes to a file, so a log does not
+fill with progress frames. A value PyCauset cannot read stops the import with an error naming
+the variable.
+
 ## See where the operands were
 
 When a call is much slower than you expect, the usual reason is that an operand was in a file
