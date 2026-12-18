@@ -57,14 +57,41 @@ using cpu_detail::require_ram;
                                 ": kernel contract is a plain dense float32/float64/complex64/complex128 input");
 }
 
+// dst (cols x rows, row-major) = src (rows x cols, row-major) transposed, conjugated when Conj:
+// a row-major buffer copied column-major for LAPACK, or a column-major result read back (the
+// eigenvectors of A from those of A^T). 64 x 64 tiles, the tile rows in parallel: the
+// element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
+template <bool Conj, typename T>
+void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
+    constexpr size_t B = 64;
+    ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
+        const size_t i0 = bi * B, i1 = std::min(cols, i0 + B);
+        for (size_t j0 = 0; j0 < rows; j0 += B) {
+            const size_t j1 = std::min(rows, j0 + B);
+            for (size_t i = i0; i < i1; ++i)
+                for (size_t j = j0; j < j1; ++j) {
+                    const T v = src[j * cols + i];
+                    if constexpr (Conj) dst[i * rows + j] = rules::Rules<T>::conj(v);
+                    else dst[i * rows + j] = v;
+                }
+        }
+    });
+}
+
 // The kernels' input, a plain dense matrix of T (with_lapack_input checked it), copied into a
-// row-major buffer (LAPACK overwrites it).
+// row-major buffer (LAPACK overwrites it), or column-major with `column_major`.
 template <typename T>
-void copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false) {
+void copy_input(const MatrixBase& in, std::vector<T>& buf, const char* op, double factor, bool eigen = false,
+                bool column_major = false) {
     const auto& m = cls::expect<DenseMatrix<T>>(in);
     // `factor` copies of the operand: the copy itself and the routine's workspace in RAM.
     cpu_detail::require_ram(op, factor * static_cast<double>(in.rows()) * static_cast<double>(in.cols()) * sizeof(T), eigen);
-    buf.assign(m.data(), m.data() + in.rows() * in.cols());
+    if (!column_major) {
+        buf.assign(m.data(), m.data() + in.rows() * in.cols());
+        return;
+    }
+    buf.resize(in.rows() * in.cols());
+    transpose_into<false, T>(m.data(), in.rows(), in.cols(), buf.data());
 }
 
 // The outputs the entry made for the input's type (cls::expect throws for another class).
@@ -141,27 +168,6 @@ lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
 template <typename T>
 double cube_work(double n) {
     return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-}
-
-// dst (cols x rows, row-major) = src (rows x cols, row-major) transposed, conjugated when Conj:
-// a row-major buffer copied column-major for LAPACK, or a column-major result read back (the
-// eigenvectors of A from those of A^T). 64 x 64 tiles, the tile rows in parallel: the
-// element-by-element loop (writes a column apart) took 4.5 ms of solve's 20 at n = 1024.
-template <bool Conj, typename T>
-void transpose_into(const T* src, size_t rows, size_t cols, T* dst) {
-    constexpr size_t B = 64;
-    ParallelFor(0, (cols + B - 1) / B, [&](size_t bi) {
-        const size_t i0 = bi * B, i1 = std::min(cols, i0 + B);
-        for (size_t j0 = 0; j0 < rows; j0 += B) {
-            const size_t j1 = std::min(rows, j0 + B);
-            for (size_t i = i0; i < i1; ++i)
-                for (size_t j = j0; j < j1; ++j) {
-                    const T v = src[j * cols + i];
-                    if constexpr (Conj) dst[i * rows + j] = rules::Rules<T>::conj(v);
-                    else dst[i * rows + j] = v;
-                }
-        }
-    });
 }
 
 template <typename T>
@@ -291,8 +297,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     // The column-major m x max(n, qc) buffer: A's columns, then zeros for ?orgqr's extra columns.
     const lapack_int w = std::max(n, qc);
     std::vector<T> c(static_cast<size_t>(std::max<lapack_int>(m, 1)) * std::max<lapack_int>(w, 1), T(0));
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < n; ++j) c[static_cast<size_t>(j) * m + i] = a[static_cast<size_t>(i) * n + j];
+    transpose_into<false, T>(a.data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
     std::vector<T> tau(std::max<lapack_int>(k, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.qr.geqrf");
@@ -319,8 +324,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
         });
         if (info != 0) throw std::runtime_error("qr: ?orgqr failed");
     }
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < qc; ++j) q[static_cast<size_t>(i) * qc + j] = c[static_cast<size_t>(j) * m + i];
+    transpose_into<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), q);
 }
 
 // --- LU with partial pivoting (LuFactor.hpp, ?getrf's result): A = P L U, P m x m (real), L m x k unit lower, U k x n.
@@ -338,11 +342,9 @@ void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
         // The factorization works on columns: A's transpose in and out (as LAPACKE's row-major
         // interface did), O(mn) next to the O(mn min(m, n)) factorization.
         std::vector<T> c(a.size());
-        for (lapack_int i = 0; i < m; ++i)
-            for (lapack_int j = 0; j < n; ++j) c[static_cast<size_t>(j) * m + i] = a[static_cast<size_t>(i) * n + j];
+        transpose_into<false, T>(a.data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
         info = lu_factor<T>(m, n, c.data(), m, ipiv.data());
-        for (lapack_int i = 0; i < m; ++i)
-            for (lapack_int j = 0; j < n; ++j) a[static_cast<size_t>(i) * n + j] = c[static_cast<size_t>(j) * m + i];
+        transpose_into<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), a.data());
     }
     (void)info;  // a zero pivot: A is singular and still factored
     T* u = out_matrix<T>(um).data();
@@ -364,18 +366,15 @@ void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
 template <typename T>
 void pivots_t(const MatrixBase& in, LuPivots& out) {
     std::vector<T> a;
-    copy_input<T>(in, a, "det", 1.1);
+    copy_input<T>(in, a, "det", 1.1, false, true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
     lapack_int info = 0;
     debug_trace::set_last("cpu.det.lu");
     if (n > 0) {
-        // The LU of A itself, as NumPy's (the buffer transposed to column-major, O(n^2) next to the
-        // O(n^3) factorization). The LU of A^T has the same determinant in exact arithmetic but
-        // other roundings: an exactly singular integer matrix gives -5.3e-15 where NumPy gives 0.0.
-        for (lapack_int i = 0; i < n; ++i)
-            for (lapack_int j = i + 1; j < n; ++j)
-                std::swap(a[static_cast<size_t>(i) * n + j], a[static_cast<size_t>(j) * n + i]);
+        // The LU of A itself, as NumPy's (the buffer copied column-major above). The LU of A^T
+        // has the same determinant in exact arithmetic but other roundings: an exactly singular
+        // integer matrix gives -5.3e-15 where NumPy gives 0.0.
         info = lu_factor<T>(n, n, a.data(), n, ipiv.data());
     }
     (void)info;  // > 0: an exact zero pivot, which the diagonal of U shows
