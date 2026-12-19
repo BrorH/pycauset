@@ -740,18 +740,20 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 }  // namespace
 
 namespace {
-// The bound of a matrix-vector product's own storage (core/TempBudget.hpp): twice its operands'
-// storage and its result plus 64 MB, or half the memory free now, whichever is larger. A copy
-// of the matrix (a window written out, an int8 matrix widened for a float vector) runs while it
-// fits in memory; a temporary that would spill to disk (the bits of C written out as int64:
-// 320 GB at n = 200,000) is refused. It decides whether a call runs, never what it computes.
-uint64_t matvec_temp_budget(const MatrixBase& m, const VectorBase& v) {
+// The plan of a matrix-vector product (core/MemoryPlan.hpp): one RAM route whose declared
+// temporaries are twice its operands' storage and its result plus 64 MB. A copy of the matrix (a
+// window written out, an int8 matrix widened for a float vector) runs while it fits in the room;
+// a temporary that would spill to disk (the bits of C written out as int64: 320 GB at
+// n = 200,000) is refused. It decides whether a call runs, never what it computes.
+core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
     if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) ms = mp->get_data_size();
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
-    const uint64_t own = 2 * (ms + vs) + (uint64_t{64} << 20);
-    const double ram = static_cast<double>(core::budget::room());
-    return std::max<uint64_t>(own, static_cast<uint64_t>(ram * core::temp_budget_ram_fraction()));
+    core::Cost c;
+    c.op = left ? "vector @ matrix" : "matrix @ vector";
+    c.result_bytes = (left ? m.cols() : m.rows()) * 16;
+    c.routes[0] = core::Route{"ram.matvec", 0, 0, 2 * (ms + vs) + (uint64_t{64} << 20), 1.0, false};
+    return c;
 }
 
 // A scaled bit matrix (k C, k an exact integer) times an integer or bool vector: k (C x), C x
@@ -905,7 +907,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const auto p = block::matmul(m, *col);
         return as_vector(convert(*p, p->get_data_type()), false);
     }
-    const core::TempBudget budget(matvec_temp_budget(m, v), "matrix @ vector");
+    const core::Plan plan(matvec_cost(m, v, false));
     if (auto r = rect_identity_product(m, v, false)) return r;
     // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
     // O(n) in one pass, where its dtype is the product's (floats and complex; integers: int_matvec_rule's exact
@@ -1251,7 +1253,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         return as_vector(convert(*p, p->get_data_type()), v.is_transposed());
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
-    const core::TempBudget budget(matvec_temp_budget(m, v), "vector @ matrix");
+    const core::Plan plan(matvec_cost(m, v, true));
     // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (the general
     // integer product would write k C out dense).
     if (int_cast_view(m)) {

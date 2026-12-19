@@ -350,6 +350,15 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1),
                                 core::budget::derived_share());
+    // The plan (core/MemoryPlan.hpp, 472): the basis V and its products A V, n x mcap each, held
+    // in RAM for the call; past the room refused with the numbers before the first product.
+    core::Cost cost;
+    cost.op = op_name;
+    const uint64_t basis = 2 * n * mcap * sizeof(double);
+    cost.routes[0] = core::Route{"ram.block_krylov", basis, basis, 0, static_cast<double>(mcap) / static_cast<double>(std::max<uint64_t>(w, 1)), false};
+    cost.bound_storage = false;
+    cost.why = "the Krylov basis and its products, n x m each, are held in memory; a smaller basis (m=) takes less";
+    const core::Plan plan(cost);
     BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const double eps23 = std::pow(eps, 2.0 / 3.0);

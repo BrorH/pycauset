@@ -682,6 +682,7 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     | `op` | the operation name |
     | `operands` | one dict per input: `shape`, `dtype`, `storage`, `backing_file` |
     | `kernels` | every kernel the engine ran for the call, in order (`"cpu.matmul.f64"`, ...) |
+    | `plan` | the call's memory plan (`route`, `claim` bytes, `result_bytes`, `passes`), or `None` |
     | `timestamp` | `time.time()` at the start of the call |
 
     `storage` is `"memory"`, `"file"`, `"temp"` (an automatically named file) or `"pending"` (a

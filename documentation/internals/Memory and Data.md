@@ -47,17 +47,28 @@ siblings share one) and the view metadata.
   (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
   returns at once, and a new file short of disk space waits for those closes first.
 
-### The temporary-storage bound
+### The plan at the entry
 
-`core/TempBudget.hpp`: an operation that returns a small result opens a `TempBudget` scope (the
-matrix-vector entries of math/MatVec.cpp: twice its operands' storage and its result
-plus 64 MB, or a share of the free memory, 0.5 by default, whichever is larger). Every storage
-created on that thread under the scope (`PersistentObject` construction, RAM or file) is charged;
-past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope
-governs; realizing a lazy result (the user's object) pauses the count. Set after a route wrote a
-causal matrix out as dense int64 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB
-machine's memory and disk. `_set_temp_budget_ram_fraction(0)` lets tests see a
-refusal at small sizes.
+`core/MemoryPlan.hpp` (design: `documentation/dev/design/MEMORY_PLAN.md` §3.2): an operation's
+entry declares its cost as data (`Cost`: the result's size and its routes; a `Route`: working
+memory, minimum and wanted, the storage it writes out for itself, its passes over the operands)
+and makes a `Plan` on the calling thread before its first allocation. The plan picks the route
+(the first, the RAM route, while it and the result fit the budget's room; otherwise the fewest
+passes among the routes whose minimum fits), claims its working memory from the budget
+(`core/MemoryBudget.hpp`) for the call, or refuses with the numbers (`storage_error`:
+MemoryError) before anything is written. Today the matrix-vector entries (math/MatVec.cpp) and the
+LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
+follow with the out-of-core routines (MEMORY_PLAN.md §6).
+
+While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
+file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
+the cost says `bound_storage`, refused past the larger of what it declared (result and
+temporaries) and the room at the plan. Set after a route wrote a causal matrix out as dense int64
+inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB machine's memory and disk. A nested
+plan draws from its caller's claim where that covers it; realizing a lazy result (the user's
+object) is outside the call (`Plan::Outside`). `pc.set_memory_limit(1)` (no room) lets tests see a
+refusal at small sizes. `pc.last_io_trace(op)["plan"]` records the route, the claim, the declared
+result size and passes.
 
 ### Snapshot immutability
 

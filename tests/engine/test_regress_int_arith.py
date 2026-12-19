@@ -1095,7 +1095,8 @@ def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits()
     x = pc.vector(xa)
     base = [int(t) for t in to_np(C @ x)]
     base_t = [int(t) for t in to_np(C.T @ x)]
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         for f, k, ref in ((lambda: (2 * C) @ x, 2, base), (lambda: (3 * C).T @ x, 3, base_t),
                           (lambda: x @ (2 * C), 2, base_t)):
@@ -1108,7 +1109,7 @@ def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits()
             assert y.dtype == "int64"
             assert [int(t) for t in to_np(y)] == [k * r for r in ref]
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
 
 
 def test_integer_matvec_past_2_53_is_exact_without_writing_the_matrix_out():
@@ -1128,14 +1129,15 @@ def test_integer_matvec_past_2_53_is_exact_without_writing_the_matrix_out():
         "2 * C (eager)": (pc.materialize(2 * C) if hasattr(pc, "materialize") else 2 * C, 2 * Cn),
         "int8 dense": (pc.matrix((Cn * 3 - 1).astype(np.int8)), Cn * 3 - 1),
     }
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         for name, (M, Mn) in cases.items():
             got = M @ x
             assert [int(t) for t in to_np(got)] == [int(t) for t in Mn @ xn], name  # no overflow: exact in int64
             assert str(got.dtype) in ("int64", "<class 'numpy.int64'>") or "int64" in str(got.dtype), name
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
 
 
 def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
@@ -1146,7 +1148,8 @@ def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
     n = 5001
     C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C
     big = pc.vector(np.full(n, 2**61, dtype=np.int64))
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         for name, f in [("C @ v", lambda: C @ big), ("C.T @ v", lambda: C.T @ big), ("v @ C", lambda: big @ C)]:
             with pytest.raises(OverflowError):
@@ -1159,7 +1162,7 @@ def test_causal_times_vector_overflow_raises_without_a_dense_temporary():
         want_t = [int(t) for t in Cn.T @ xn.astype(object)]
         assert [int(t) for t in to_np(C.T @ ok)] == want_t
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
 
 
 def test_integer_products_from_negative_operands_reaching_2_63_give_uint64():

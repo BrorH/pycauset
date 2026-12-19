@@ -930,11 +930,11 @@ def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
 
 
 def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
-    # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
-    # storage is bounded by its operands' size or half the free memory, whichever is larger; past
-    # it the call raises MemoryError before anything is written. A float32 triangular matrix times
-    # a complex64 vector still writes the matrix out as dense complex64 (4x its packed storage):
-    # with no share of the free memory it is refused, with the default it runs and is right. (The
+    # The guard behind the fix above (core/MemoryPlan.hpp): a matrix-vector product's own
+    # storage is bounded by what its plan declares (twice its operands) or the room, whichever is
+    # larger; past it the call raises MemoryError before anything is written. A float32 triangular
+    # matrix times a complex64 vector still writes the matrix out as dense complex64 (4x its packed
+    # storage): with no room it is refused, with the default it runs and is right. (The
     # routes this test used first are gone: the integer ones, are exact over the stored
     # rows, and bits or integer classes times complex64, read their rows.)
     n = 5000
@@ -942,12 +942,13 @@ def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         with pytest.raises(MemoryError, match="refused"):
             F @ v
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
     want = to_np(F).astype(np.complex128) @ vn.astype(np.complex128)
     np.testing.assert_allclose(to_np(F @ v), want, rtol=1e-4, atol=1e-3)
 

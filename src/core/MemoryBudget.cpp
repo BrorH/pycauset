@@ -48,8 +48,9 @@ int64_t set_thread_request(int64_t ram_up_to) {
 }
 int64_t thread_request() { return t_request; }
 
-bool place_in_ram(uint64_t bytes) {
+bool place_in_ram(uint64_t bytes, bool claimed) {
     if (t_request >= 0 && bytes > static_cast<uint64_t>(t_request)) return false;
+    if (claimed) return true;
     if (bytes < (uint64_t{1} << 20)) return true;
     const uint64_t reserve = MemoryGovernor::instance().get_safety_margin();
     switch (MemoryGovernor::instance().read_pressure().level) {  // a reading at most 50 ms old

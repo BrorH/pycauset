@@ -1,0 +1,160 @@
+// The plan at an operation's entry; see include/pycauset/core/MemoryPlan.hpp.
+#include "pycauset/core/MemoryPlan.hpp"
+
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Errors.hpp"
+#include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <limits>
+#include <string>
+
+namespace pycauset::core {
+
+struct Plan::State {
+    Route route;
+    const char* op = "";
+    std::unique_ptr<budget::Claim> claim;
+    State* governing_before = nullptr;  // the thread's governing plan before this one (top-level only)
+    bool governs = false;
+    uint64_t bound = std::numeric_limits<uint64_t>::max();  // storage the call may create
+    uint64_t used = 0;                                    // storage it has created
+    uint64_t unspent = 0;                                 // the claim's part for the result, not yet drawn
+};
+
+namespace {
+// Per thread: an operation is planned and its storage created on the thread that called it
+// (its parallel loops create no storage; a watched step's thread writes its caller's state).
+thread_local Plan::State* t_governing = nullptr;
+
+uint64_t sat_add(uint64_t a, uint64_t b) {
+    return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
+}
+
+std::string human(double b) {
+    char out[32];
+    if (b >= 1e9) std::snprintf(out, sizeof out, "%.1f GB", b / 1e9);
+    else std::snprintf(out, sizeof out, "%.0f MB", b / 1e6);
+    return out;
+}
+
+const char* name_of(const Cost& c) {
+    const char* name = operation_name();  // the call's own name (inv runs solve's entry: "inverse")
+    return name ? name : c.op;
+}
+}  // namespace
+
+Plan::Plan() = default;
+Plan::Plan(Plan&&) noexcept = default;
+Plan& Plan::operator=(Plan&& o) noexcept {
+    if (this != &o) {
+        Plan dropped(std::move(*this));  // this plan ends first
+        s_ = std::move(o.s_);
+    }
+    return *this;
+}
+
+Plan::Plan(const Cost& cost) : s_(std::make_unique<State>()) {
+    State& s = *s_;
+    s.op = name_of(cost);
+    const bool known = budget::known();
+    const uint64_t room = budget::room();
+    State* const outer = t_governing;
+    // A nested plan draws from its caller's claim where that covers it.
+    const uint64_t outer_claim = outer && outer->claim ? outer->claim->bytes() : 0;
+    const uint64_t avail = sat_add(room, outer_claim);
+
+    // The route: the first (the RAM route) while it and the result fit; otherwise the fewest
+    // passes among the routes whose minimum fits (the result then goes where the room puts it, a
+    // file past it); none: refused with the numbers.
+    int pick = -1;
+    if (!known || sat_add(cost.routes[0].work_want, cost.result_bytes) <= avail) pick = 0;
+    if (pick < 0) {
+        for (int i = 0; i < cost.n_routes; ++i)
+            if (cost.routes[i].work_min <= avail &&
+                (pick < 0 || cost.routes[i].passes < cost.routes[pick].passes))
+                pick = i;
+    }
+    if (pick < 0) {
+        uint64_t need = std::numeric_limits<uint64_t>::max();
+        for (int i = 0; i < cost.n_routes; ++i) need = std::min(need, cost.routes[i].work_min);
+        std::string msg = std::string(s.op) + ": needs about " + human(static_cast<double>(need)) + " of RAM";
+        if (*cost.why) msg += std::string(" (") + cost.why + ")";
+        msg += ", and about " + human(static_cast<double>(avail)) +
+               " are free above the memory reserve; refused rather than swap the machine (nothing was allocated)";
+        if (*cost.hint) msg += std::string(". ") + cost.hint;
+        throw pycauset::storage_error(msg);
+    }
+    s.route = cost.routes[pick];
+
+    // The claim: the route's working memory, and the result beside it on the RAM route while
+    // they fit (the result's storage is then drawn from it: placed in RAM).
+    const uint64_t result_in = pick == 0 && sat_add(s.route.work_want, cost.result_bytes) <= room ? cost.result_bytes : 0;
+    const uint64_t want = sat_add(s.route.work_want, result_in);
+    if (known && want > 0 && !(outer && outer_claim >= s.route.work_want)) {
+        const uint64_t min = std::min(s.route.work_min, room);  // (a nested plan's rest is its caller's)
+        s.claim = std::make_unique<budget::Claim>(min, want, s.op);
+    }
+    if (!outer) {
+        s.governs = true;
+        s.unspent = claimed() > s.route.work_want ? claimed() - s.route.work_want : 0;
+        if (cost.bound_storage)
+            s.bound = std::max(sat_add(cost.result_bytes, s.route.temp_bytes), room);
+        s.governing_before = t_governing;
+        t_governing = &s;
+    }
+    if (debug_trace::logging()) {
+        char line[256];
+        std::snprintf(line, sizeof line, "plan: %s; route %s; claim %llu; result %llu; passes %.2f", s.op,
+                      s.route.name, static_cast<unsigned long long>(claimed()),
+                      static_cast<unsigned long long>(cost.result_bytes), s.route.passes);
+        debug_trace::log_only(line);
+    }
+}
+
+Plan::~Plan() {
+    if (s_ && s_->governs && t_governing == s_.get()) t_governing = s_->governing_before;
+}
+
+const Route& Plan::route() const {
+    static const Route none{};
+    return s_ ? s_->route : none;
+}
+
+uint64_t Plan::claimed() const { return s_ && s_->claim ? s_->claim->bytes() : 0; }
+
+bool Plan::charge(uint64_t bytes) {
+    State* const s = t_governing;
+    if (!s) return false;
+    s->used = sat_add(s->used, bytes);
+    if (s->used > s->bound) {
+        throw pycauset::storage_error(
+            std::string(s->op) + ": refused: computing it this way would create " + human(static_cast<double>(s->used)) +
+            " of storage, more than its plan declared (the limit is " + human(static_cast<double>(s->bound)) +
+            ": its result, its temporaries and the memory free at the plan): it would fill the machine's memory "
+            "and disk. Nothing was computed (please report the call: the route does not scale to this size)");
+    }
+    if (bytes > s->unspent) return false;
+    s->unspent -= bytes;
+    return true;
+}
+
+namespace {
+thread_local int t_outside_depth = 0;
+thread_local Plan::State* t_outside_saved = nullptr;
+}  // namespace
+
+Plan::Outside::Outside() {
+    if (t_outside_depth++ == 0) {
+        t_outside_saved = t_governing;
+        t_governing = nullptr;
+    }
+}
+
+Plan::Outside::~Outside() {
+    if (--t_outside_depth == 0) t_governing = t_outside_saved;
+}
+
+}  // namespace pycauset::core

@@ -41,12 +41,13 @@ uint64_t limit();
 int64_t set_thread_request(int64_t ram_up_to);
 int64_t thread_request();
 
-// Where a new storage of `bytes` goes: true for RAM. The thread's request first; below 1 MiB RAM
+// Where a new storage of `bytes` goes: true for RAM. The thread's request first; then RAM for
+// storage the call's plan has claimed (`claimed`: MemoryPlan.hpp); below 1 MiB RAM
 // whatever the room (as a file it frees next to nothing and costs a file's creation and
 // removal); otherwise the room, and the pressure: while rising, twice the reserve kept free
 // above it; while high, only up to 64 MB (a file's pages are the OS's to reclaim, private
 // memory is not).
-bool place_in_ram(uint64_t bytes);
+bool place_in_ram(uint64_t bytes, bool claimed = false);
 
 // Storage built only to make the passes that follow faster (bits built from points, from a
 // closure's pairs) takes at most this: half the room, the rest left to the work itself.
