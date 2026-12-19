@@ -395,7 +395,8 @@ def main(argv=None) -> int:
     work = Path(a.dir or tempfile.mkdtemp(prefix="pycauset-residency-"))
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work)
-    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k")]
+    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k")
+    chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
