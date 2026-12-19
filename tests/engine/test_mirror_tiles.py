@@ -9,6 +9,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
+from tests.conftest import requires_lazy
+
 native = pc._native
 
 
@@ -65,6 +67,7 @@ def test_the_symmetry_check_reads_by_tiles(file):
     assert native._has_structure(_make(s, file)[10:1210, 10:1210], "symmetric", 0.0, 0.0) and np.array_equal(w, w.T)
 
 
+@requires_lazy
 @pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
 def test_trace_of_a_product_by_bands(file):
     # trace(A @ B) = sum(A * B^T) by bands of rows (memory plan step 7): the product is never
