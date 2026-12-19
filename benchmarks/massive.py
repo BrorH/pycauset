@@ -51,7 +51,8 @@ PRESETS = {
     "machine": {"n": 100_000, "n_causal": 1_000_000, "mem_limit": None, "k": 10,
                 "skip": ["dense.matmul", "grid.matmul"]},
 }
-OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.sum_axis_t", "dense.matvec", "dense.matmul",
+OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.sum_axis_t", "dense.matvec",
+       "dense.matmul",
        "dense.eigvalsh_k", "dense.det", "dense.solve", "dense.inv",
        "causal.matvec", "causal.sum_axis", "causal.lazy_and",
        "grid.diag_matvec", "grid.diag_sum_axis", "grid.dilation_k", "grid.pj_k", "grid.matvec", "grid.matmul"]
