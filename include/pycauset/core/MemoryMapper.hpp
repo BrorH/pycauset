@@ -26,6 +26,13 @@ struct UninitializedStorage {
     UninitializedStorage& operator=(const UninitializedStorage&) = delete;
     static bool active();
 };
+
+// The disk reserve's check for a writer other than a new backing file (MemoryMapper checks its
+// own): writing `bytes` more into the open file `os_handle` (a file descriptor on POSIX, the OS
+// handle on Windows) must leave the disk reserve free on its disk (5% of the disk, at most
+// 10 GiB: a full system disk stops the whole machine). pycauset::storage_error otherwise
+// (MemoryError in Python), naming `what`; nothing when the free space cannot be read.
+void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
 }  // namespace pycauset
 
 class MemoryMapper {
@@ -48,6 +55,9 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
+    // A private (copy-on-write) mapping not written yet: its first write makes it writable,
+    // which on Windows charges the whole view to the commit limit at once (make_writable).
+    bool private_unwritten() const { ensure(); return private_ && !writable_.load(std::memory_order_acquire); }
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/RangeReader.hpp; Windows). A file of at least

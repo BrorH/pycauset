@@ -18,6 +18,7 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -113,9 +114,15 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         for (blas_int j0 = 0; j0 < N; j0 += grid.cols)
             ooc::gemm_block<T>(ta, tb, K, ap, lda, b_rows ? b + j0 : b + static_cast<size_t>(j0) * ldb, ldb, c, ldc, p0, p1,
                                j0, std::min(N, j0 + grid.cols), gram);
-        if (grid.rows < M)
+        if (grid.rows < M) {
+            // The panel's rows of C, for the dirty-data budget when C is a file (the writer waits
+            // past it for the write-behind; long_run_tick pauses while memory is short).
+            if (core::write_behind_tracks(c))
+                core::write_behind_account(c + static_cast<size_t>(p0) * ldc,
+                                           static_cast<uint64_t>(p1 - p0) * static_cast<uint64_t>(ldc) * sizeof(T));
             core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(p1), static_cast<size_t>(M), started,
                                 reported);
+        }
     }
     if (gram)
         ParallelFor(0, static_cast<size_t>(M), [&](size_t i) {
@@ -557,7 +564,11 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
         UninitializedStorage u;
         cbuf = std::make_unique<DenseMatrix<double>>(m, n, std::string());
     }
-    std::vector<int128> acc(m * n, int128(0));
+    // The 128-bit accumulator is storage too (16 bytes a result element, 40 GB at n = 50,000: as
+    // a heap vector it took the RAM outside every plan): two int64 words an element, zeroed,
+    // in a file past the budget's room (page-aligned there, 64-byte aligned in RAM).
+    const auto accbuf = std::make_unique<DenseMatrix<int64_t>>(m, 2 * n, std::string());
+    int128* const acc = reinterpret_cast<int128*>(accbuf->data());
     const double* cd = cbuf->data();
     std::atomic<bool> wide{false};
     for (int s = 0; s < p; ++s) {

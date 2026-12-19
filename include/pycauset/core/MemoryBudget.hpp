@@ -23,9 +23,11 @@ bool known();
 // Bytes claimed by running calls (the ledger; diagnostics and the governor's placement).
 uint64_t claimed();
 
-// Whether `bytes` more fit: in the room, or (Margin::none) in the free memory without the
-// reserve, for an allocation that is not PyCauset's own (an export into NumPy).
-enum class Margin { reserve, none };
+// Whether `bytes` more fit: in the room, or (Margin::half) in the free memory less half the
+// reserve (at most half the default reserve), for an allocation that is not PyCauset's own (an export into NumPy): it may use
+// PyCauset's share of the reserve, never the machine's (an export that took the free memory to
+// 0 froze the machine as any other allocation).
+enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).

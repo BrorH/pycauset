@@ -493,6 +493,7 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:
+        _native._require_disk_room(_persistence._os_handle(f.fileno()), arr.nbytes, "save_npy")  # the disk reserve
         _np.save(f, arr)
     return Path(path)
 
@@ -545,6 +546,7 @@ def save_npz(
     path = Path(path)
     arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
     with open(path, "wb") as f:  # at exactly `path` (np.savez appended ".npz")
+        _native._require_disk_room(_persistence._os_handle(f.fileno()), arr.nbytes, "save_npz")  # the disk reserve
         _np.savez(f, **{key: arr})
     return Path(path)
 

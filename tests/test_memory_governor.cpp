@@ -161,8 +161,8 @@ TEST(MemoryBudget, AClaimAboveTheRoomRefuses) {
     const uint64_t impossible = MemoryGovernor::instance().get_total_system_ram() + (uint64_t{1} << 40);
     EXPECT_THROW(b::Claim(impossible, impossible, "test"), pycauset::storage_error);
     EXPECT_FALSE(b::fits(impossible));
-    EXPECT_FALSE(b::fits(impossible, b::Margin::none));
-    EXPECT_TRUE(b::fits(1024, b::Margin::none));
+    EXPECT_FALSE(b::fits(impossible, b::Margin::half));
+    EXPECT_TRUE(b::fits(1024, b::Margin::half));
 }
 
 TEST(MemoryBudget, PlacementSeesTheClaims) {

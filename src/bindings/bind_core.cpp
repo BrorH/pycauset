@@ -83,7 +83,7 @@ void bind_core(py::module_& m) {
     // The memory budget (core/MemoryBudget.hpp): the one figure the Python side asks too.
     m.def("_memory_fits", [](uint64_t bytes, bool reserve) {
         return pycauset::core::budget::fits(bytes, reserve ? pycauset::core::budget::Margin::reserve
-                                                           : pycauset::core::budget::Margin::none);
+                                                           : pycauset::core::budget::Margin::half);
     }, py::arg("bytes"), py::arg("reserve") = true);
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());

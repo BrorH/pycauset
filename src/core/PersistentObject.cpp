@@ -59,7 +59,15 @@ void PersistentObject::ensure_unique() {
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
             "generator (its source); write to a copy (c.C.copy()) and make a new set from it");
     if (policy_ == WritePolicy::Order && !in_checked_write_) order_checked_ = false;
-    if (mapper_.use_count() > 1) copy_storage_now();
+    // A loaded file's first write: copy-on-write while the copy fits the memory budget's room (the
+    // room, not the thread's placement request: storage="disk" is for new objects), else a
+    // copy into a file of its own (written back by the write-behind). A copy-on-write view is
+    // charged to Windows' commit limit whole when it becomes writable, and its written pages
+    // are private memory that nothing releases (Linux: MAP_NORESERVE, anonymous pages): a
+    // loaded file larger than the room took the commit room or the RAM to 0.
+    if (mapper_.use_count() > 1 ||
+        (mapper_->private_unwritten() && !pycauset::core::budget::fits(mapper_->get_data_size())))
+        copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change).

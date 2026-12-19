@@ -1,0 +1,440 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "14f3a4860948598e1b884763ebf2749614d8be11",
+  "time": "2026-12-19T18:47:53+00:00",
+  "author_time": "2026-12-19T18:47:53+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-0nspld",
+  "subject": "Slow down, don't freeze: the gaps left after the machine-headroom PR"
+ },
+ "benchmarks": [
+  {
+   "group": "overhead",
+   "name": "element writes x20000",
+   "fullname": "overhead::overhead::element writes x20000",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.002318907999779185,
+    "max": 0.003951496000354382,
+    "mean": 0.0025965764444259142,
+    "stddev": 0.0005169553677834237,
+    "rounds": 9,
+    "median": 0.0024280119996547,
+    "iqr": 0.00016490999951201957,
+    "q1": 0.0023467210003218497,
+    "q3": 0.0025116309998338693,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.002318907999779185,
+    "hd15iqr": 0.0026177589998042095,
+    "ops": 385.12249548697315,
+    "total": 0.02336918799983323,
+    "iterations": 1,
+    "data": [
+     0.003951496000354382,
+     0.0026177589998042095,
+     0.0023466400002689625,
+     0.0025116309998338693,
+     0.0023765569999341096,
+     0.002471463999881962,
+     0.0024280119996547,
+     0.0023467210003218497,
+     0.002318907999779185
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "loaded file: load + first writes",
+   "fullname": "overhead::overhead::loaded file: load + first writes",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.593999998789513e-05,
+    "max": 0.0002797669999381469,
+    "mean": 0.00010972788883615674,
+    "stddev": 6.540606932575011e-05,
+    "rounds": 9,
+    "median": 8.65379997776472e-05,
+    "iqr": 1.3859999853593763e-05,
+    "q1": 7.804699998814613e-05,
+    "q3": 9.190699984173989e-05,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 7.593999998789513e-05,
+    "hd15iqr": 9.190699984173989e-05,
+    "ops": 9113.453385521505,
+    "total": 0.0009875509995254106,
+    "iterations": 1,
+    "data": [
+     0.0002797669999381469,
+     0.00012411799980327487,
+     8.960000013757963e-05,
+     9.190699984173989e-05,
+     8.65379997776472e-05,
+     7.72260000303504e-05,
+     8.440800002063042e-05,
+     7.804699998814613e-05,
+     7.593999998789513e-05
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "A + A.T n=4000",
+   "fullname": "overhead::overhead::A + A.T n=4000",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008784900999671663,
+    "max": 0.011201784000149928,
+    "mean": 0.009849316888853031,
+    "stddev": 0.0008908292953499331,
+    "rounds": 9,
+    "median": 0.009798857000077987,
+    "iqr": 0.001194749999740452,
+    "q1": 0.009157853000033356,
+    "q3": 0.010352602999773808,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.008784900999671663,
+    "hd15iqr": 0.011201784000149928,
+    "ops": 101.52988387770836,
+    "total": 0.08864385199967728,
+    "iterations": 1,
+    "data": [
+     0.009520757000245794,
+     0.009927157999754854,
+     0.011072071999933542,
+     0.009798857000077987,
+     0.010352602999773808,
+     0.011201784000149928,
+     0.008827867000036349,
+     0.009157853000033356,
+     0.008784900999671663
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "A @ B n=2000",
+   "fullname": "overhead::overhead::A @ B n=2000",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05570338699999411,
+    "max": 0.06155875400008881,
+    "mean": 0.05753162111108799,
+    "stddev": 0.002343661082439977,
+    "rounds": 9,
+    "median": 0.056437503000324796,
+    "iqr": 0.0026403349997963232,
+    "q1": 0.05588274599995202,
+    "q3": 0.058523080999748345,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.05570338699999411,
+    "hd15iqr": 0.06155875400008881,
+    "ops": 17.38174556335023,
+    "total": 0.5177845899997919,
+    "iterations": 1,
+    "data": [
+     0.058523080999748345,
+     0.05586284999981217,
+     0.05607150400010141,
+     0.05653028500000801,
+     0.05588274599995202,
+     0.05570338699999411,
+     0.056437503000324796,
+     0.06121447999976226,
+     0.06155875400008881
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "int64 A @ B n=800",
+   "fullname": "overhead::overhead::int64 A @ B n=800",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006207489999724203,
+    "max": 0.01071646399987003,
+    "mean": 0.00825939222224608,
+    "stddev": 0.001828579740722167,
+    "rounds": 9,
+    "median": 0.0076355210003384855,
+    "iqr": 0.0036129920003986626,
+    "q1": 0.006560804999935499,
+    "q3": 0.010173797000334162,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.006207489999724203,
+    "hd15iqr": 0.01071646399987003,
+    "ops": 121.07428405041375,
+    "total": 0.07433453000021473,
+    "iterations": 1,
+    "data": [
+     0.010657834999619809,
+     0.010173797000334162,
+     0.0076355210003384855,
+     0.007431285000166099,
+     0.008449326000118162,
+     0.006207489999724203,
+     0.006502007000108279,
+     0.006560804999935499,
+     0.01071646399987003
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "save n=4000 (128 MB)",
+   "fullname": "overhead::overhead::save n=4000 (128 MB)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11372961500001111,
+    "max": 0.1291272459998254,
+    "mean": 0.12121167611116511,
+    "stddev": 0.004861125332378907,
+    "rounds": 9,
+    "median": 0.12101059200040254,
+    "iqr": 0.005721371000163344,
+    "q1": 0.11833891000014773,
+    "q3": 0.12406028100031108,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.11372961500001111,
+    "hd15iqr": 0.1291272459998254,
+    "ops": 8.250030294795069,
+    "total": 1.090905085000486,
+    "iterations": 1,
+    "data": [
+     0.1291272459998254,
+     0.11936984799967831,
+     0.11833891000014773,
+     0.12101059200040254,
+     0.127026135000051,
+     0.12112857300007818,
+     0.11711388499998066,
+     0.12406028100031108,
+     0.11372961500001111
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "to NumPy n=4000",
+   "fullname": "overhead::overhead::to NumPy n=4000",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011688532999869494,
+    "max": 0.0133615570002803,
+    "mean": 0.012433704888836574,
+    "stddev": 0.0005099636164978439,
+    "rounds": 9,
+    "median": 0.012413286999617412,
+    "iqr": 0.00046360700025616097,
+    "q1": 0.012118200999793771,
+    "q3": 0.012581808000049932,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.011688532999869494,
+    "hd15iqr": 0.013019713999710802,
+    "ops": 80.4265509709689,
+    "total": 0.11190334399952917,
+    "iterations": 1,
+    "data": [
+     0.013019713999710802,
+     0.0133615570002803,
+     0.012167374999989988,
+     0.012474692000068899,
+     0.012413286999617412,
+     0.012581808000049932,
+     0.012118200999793771,
+     0.012078177000148571,
+     0.011688532999869494
+    ]
+   }
+  },
+  {
+   "group": "overhead",
+   "name": "eigvals_skew n=500",
+   "fullname": "overhead::overhead::eigvals_skew n=500",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "build": "207+209 (14f3a48)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.030575176000184,
+    "max": 0.0329474919999484,
+    "mean": 0.031636388444439945,
+    "stddev": 0.000834291976126475,
+    "rounds": 9,
+    "median": 0.03158576900023036,
+    "iqr": 0.0013480170000548242,
+    "q1": 0.030873918999986927,
+    "q3": 0.03222193600004175,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.030575176000184,
+    "hd15iqr": 0.0329474919999484,
+    "ops": 31.60917061554631,
+    "total": 0.2847274959999595,
+    "iterations": 1,
+    "data": [
+     0.030873918999986927,
+     0.030622791000041616,
+     0.031443046999811486,
+     0.03235116999985621,
+     0.032106195999858755,
+     0.03158576900023036,
+     0.030575176000184,
+     0.03222193600004175,
+     0.0329474919999484
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-19T19:01:08.334349+00:00",
+ "version": "5.1.0",
+ "suite": "overhead",
+ "argv": [
+  "--label",
+  "207+209 (14f3a48)",
+  "--repeat",
+  "9"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "build": "207+209 (14f3a48)",
+  "pycauset": "/home/user/pycauset/python/pycauset",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "14f3a4860948"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 3.084
+}

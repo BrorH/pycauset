@@ -1285,6 +1285,43 @@ def test_a_backing_file_leaves_the_disk_reserve_free():
     assert shutil.disk_usage(where).free > before - (1 << 30)
 
 
+def test_a_save_leaves_the_disk_reserve_free(tmp_path):
+    # pc.save, save_npy and save_npz check the disk reserve before their first byte (the same
+    # check as a new backing file's): a save wrote until the disk was full.
+    import shutil
+
+    from pycauset._internal import persistence
+
+    with open(tmp_path / "x.bin", "wb") as f:
+        handle = persistence._os_handle(f.fileno())
+        free = shutil.disk_usage(tmp_path).free
+        with pytest.raises(MemoryError, match="kept free for the system"):
+            native._require_disk_room(handle, free, "save")
+        native._require_disk_room(handle, 1, "save")
+
+
+def test_a_write_to_a_loaded_file_past_the_room_copies_it_into_a_file(tmp_path):
+    # A loaded file's first write is copy-on-write while the copy fits the memory budget; past
+    # it the storage is copied into a file of its own (a copy-on-write view is charged to
+    # Windows' commit limit whole, and its written pages are memory nothing releases).
+    path = tmp_path / "m.pycauset"
+    ref = np.arange(2048 * 2048, dtype=np.float64).reshape(2048, 2048)  # 32 MiB
+    pc.save(pc.matrix(ref), path)
+    M = pc.load(path)
+    pc.set_memory_limit(1 << 20)  # no room
+    try:
+        M[0, 0] = -1.0
+    finally:
+        pc.set_memory_limit(None)
+    assert "cow_copy" in M.backing_file, M.backing_file
+    assert M[0, 0] == -1.0 and M[0, 1] == 1.0 and M[2047, 2047] == ref[2047, 2047]
+    assert pc.load(path)[0, 0] == 0.0  # the file is unchanged
+    N = pc.load(path)
+    N[0, 0] = -2.0  # with room: copy-on-write, no file
+    assert "cow_copy" not in N.backing_file, N.backing_file
+    assert N[0, 0] == -2.0 and pc.load(path)[0, 0] == 0.0
+
+
 def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
     # Documented (NumPy has no complex32); the values survive.
     a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
