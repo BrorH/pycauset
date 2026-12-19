@@ -610,7 +610,8 @@ def main(argv=None) -> int:
     balloon = start_balloon(a.balloon) if a.balloon else None
     if balloon:
         import psutil
-        settings.update(balloon_bytes=int(a.balloon * GiB), available_with_balloon_bytes=psutil.virtual_memory().available)
+        settings.update(balloon_bytes=int(a.balloon * GiB),
+                        available_with_balloon_bytes=psutil.virtual_memory().available)
         print(f"balloon: {a.balloon} GiB held, {settings['available_with_balloon_bytes'] / GiB:.1f} GiB available",
               flush=True)
     if a.guard_each:
@@ -629,7 +630,7 @@ def main(argv=None) -> int:
                 rs = []
                 for _ in range(repeat):
                     rs.append(measure(setup, code, work, limit, a.timeout))
-                    (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit past RAM)
+                    (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit)
             except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason
                 run.add(name, [0.0], group=case, error=str(e), guard_stopped=True)
                 print(f"{case:12} {name:44} STOPPED BY THE GUARD: {e}", flush=True)
@@ -642,8 +643,9 @@ def main(argv=None) -> int:
                 run.save()
                 continue
             last = rs[-1]
-            extra = {k: last[k] for k in ("peak_growth_bytes", "peak_bytes", "written_bytes", "read_bytes", "device_written_bytes",
-                                          "device_read_bytes", "temp_files_peak", "write_behind_passes", "pressure")}
+            extra = {k: last[k] for k in ("peak_growth_bytes", "peak_bytes", "written_bytes", "read_bytes",
+                                          "device_written_bytes", "device_read_bytes", "temp_files_peak",
+                                          "write_behind_passes", "pressure")}
             if last.get("extra"):
                 extra["observed"] = last["extra"]
             if limit:
@@ -656,7 +658,8 @@ def main(argv=None) -> int:
             best = min(r["seconds"] for r in rs)
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
-                  f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
+                  f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}"
+                  + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
             for g in last.get("guard") or []:
                 print("    " + g, flush=True)
