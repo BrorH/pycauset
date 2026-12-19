@@ -645,7 +645,7 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
 
 @_traced("lu")
 def lu(a: Any) -> Any:
-    """(P, L, U) with A = P L U, as SciPy's lu: P real (m×m), L unit lower (m×k), U (k×n)."""
+    """(p, L, U) with A = L[p] @ U, as SciPy's lu(p_indices=True): p int64 (m,), L unit lower (m×k), U (k×n)."""
     return tuple(_ctx.native.lu(_linalg_matrix(a)))
 
 
