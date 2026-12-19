@@ -41,6 +41,8 @@ Round 3 (entries 538-546): `retest`, `hunt`; `past_ram`, a random 17 GB float64 
 eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB operands).
 `--balloon G` holds G GiB of written anonymous memory in another process for the whole run (no
 swap: it cannot be paged out), so the pressure is the whole machine's, as a user's would be;
+`scorecard`: the week's finish line (documentation/dev/FINISH_R2_WEEK.md), rows 1-12 in one
+group, past the RAM where the row is about files (names start with the row's number).
 `--python` measures another build (an older commit's worktree) on the same files.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
@@ -192,6 +194,7 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
+BIG_CASES = ("past_ram", "past_ram_linalg", "scorecard")  # the groups that need the past-RAM files
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -514,6 +517,43 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "eigvalsh_k4(S)": (f"S = pc.load('{sn}'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
         "A@A[30k]": ("A = pc.load('a30k.pycauset'); A[0, 0]\n", "C = A @ A; C[0, 0]", None),
     }, 1)
+    # The scorecard (documentation/dev/FINISH_R2_WEEK.md, rows 1-12): the week's finish line, one
+    # group past the RAM for any two builds (--python). Names start with the row's number. On the
+    # cloud: the 17 GB matrix with --balloon 10 (3.3x), its 8.5 GB packed A + A.T (1.6x), the 7.2 GB
+    # n = 30,000 operand of A @ A; rows 9, 11 and 12 also have in-RAM cases (their own sizes).
+    # Not here: row 7's convert_file (a second 17 GB file does not fit beside the result), row 10
+    # (measured through the others' write-behind passes, and on Windows).
+    def refuse(code):  # a refusal is the row's answer: its time and message, not an error
+        return f"try:\n    {code}\nexcept MemoryError as x:\n    EXTRA = 'MemoryError: ' + str(x)[:160]\n"
+    sc = {
+        "1:A@v": (big, "w = A @ v", None),
+        "1:A.T@v": (big, "w = A.T @ v", None),
+        "1:sum(A)": (big, "s = pc.sum(A)", None),
+        "1:sum(A,axis=0)": (big, "s = pc.sum(A, axis=0)", None),
+        "1:sum(A.T,axis=0)": (big, "s = pc.sum(A.T, axis=0)", None),
+        "1:A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "2:A@X4": (big + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
+        "2:A@X64": (big + "X = pc.matrix(rng.random((N, 64)))\n", "Y = A @ X; Y[0, 0]", None),
+        "3:A@A[30k]": ("A = pc.load('a30k.pycauset'); A[0, 0]\n", "C = A @ A; C[0, 0]", None),
+        "4:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "4:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "4:symmetric(A)": (big, "r = pc._native._has_structure(A, 'symmetric', 1e-5, 1e-8)", None),
+        "5:eigvalsh_k4(S)": (f"S = pc.load('{sn}'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
+        "6:trace(A@A)": (big, "t = pc.trace(A @ A)", None),
+        "7:save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+        "7:save_npy(A)": (big, "pc.save_npy(A, 'tmp_out.npy')", None),
+        "8:A+=1": (big, "A += 1.0; A[0, 0]", None),
+        "9:(A+A)@v": (big, "w = (A + A) @ v", None),
+        "9:sum(C,axis=1)[150k]": (sprinkle, "s = pc.sum(C, axis=1)", None),
+        "9:(C+2C)@v[100k]": (s2d100, "w = (C + 2 * C) @ v", None),
+        "11:det(A)": (big, refuse("d = pc.det(A)"), None),
+        "11:solve(A,v)": (big, refuse("x = pc.solve(A, v)"), None),
+        "11:inv(A)": (big, refuse("B = pc.inv(A); B[0, 0]"), None),
+        "11:eigvals_skew(PJ,4)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
+                                       refuse("e = pc.eigvals_skew(P, 4)"), None),
+        "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
+    }
+    out["scorecard"] = (sc, 1)
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
@@ -562,7 +602,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram")]
+    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram", "scorecard")]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
@@ -577,15 +617,16 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
-    if any(c in chosen for c in ("past_ram", "past_ram_linalg")) and not (work / an).exists():
+    # The past-RAM files are made only when a chosen measurement opens them (each is GBs of disk).
+    setups = "".join(st for c in chosen for name, (st, _, _) in allc[c][0].items() if not a.only or name in a.only)
+    if any(f in setups for f in (an, sn)) and not (work / an).exists():
         make_pycauset(work, an.split(".")[0], a.n, 5)  # random values (round 3's first run used a constant 1.5)
-    if "past_ram_linalg" in chosen:
-        if not (work / sn).exists():
-            sym = f"import pycauset as pc; A = pc.load('{an}'); pc.save(A + A.T, '{sn}')"
-            subprocess.run([sys.executable, "-c", sym],
-                           cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
-        if not (work / "a30k.pycauset").exists() and (not a.only or "A@A[30k]" in a.only):
-            make_pycauset(work, "a30k", 30000, 6)
+    if sn in setups and not (work / sn).exists():
+        sym = f"import pycauset as pc; A = pc.load('{an}'); pc.save(A + A.T, '{sn}')"
+        subprocess.run([sys.executable, "-c", sym],
+                       cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
+    if "a30k.pycauset" in setups and not (work / "a30k.pycauset").exists():
+        make_pycauset(work, "a30k", 30000, 6)
     if "retest" in chosen or "hunt" in chosen:
         for name, seed in (("a12k", 3), ("b12k", 4)):
             if not (work / f"{name}.pycauset").exists():
@@ -611,7 +652,7 @@ def main(argv=None) -> int:
                         read_bytes_note="read_bytes / written_bytes leave out paging I/O (mapped-file reads) on "
                                         "Windows; device_read_bytes (machine-wide, idle machine) are the passes",
                         peak_note="peak_bytes is the process's peak working set (peak_wset), not reset at the start")
-    if any(c in chosen for c in ("past_ram", "past_ram_linalg")):
+    if any(c in chosen for c in BIG_CASES):
         settings.update(past_ram_n=a.n, past_ram_file_bytes=(work / an).stat().st_size)
     balloon = start_balloon(a.balloon) if a.balloon else None
     if balloon:
@@ -636,7 +677,8 @@ def main(argv=None) -> int:
                 rs = []
                 for _ in range(repeat):
                     rs.append(measure(setup, code, work, limit, a.timeout))
-                    (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit)
+                    for f in ("tmp_out.pycauset", "tmp_out.npy"):  # (a saved result: the disk is the limit)
+                        (work / f).unlink(missing_ok=True)
             except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason
                 run.add(name, [0.0], group=case, error=str(e), guard_stopped=True)
                 print(f"{case:12} {name:44} STOPPED BY THE GUARD: {e}", flush=True)
@@ -661,6 +703,7 @@ def main(argv=None) -> int:
             if last.get("guard"):
                 extra["guard"] = last["guard"]  # pauses it came back from
             run.add(name, [r["seconds"] for r in rs], group=case, **extra)
+            run.save()  # after each measurement: a long group stopped midway keeps what it measured
             best = min(r["seconds"] for r in rs)
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
