@@ -65,11 +65,14 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
 spinning BLAS threads, Performance Guide); `parity.py` and `causal.py` refuse to run otherwise.
 
-**Every run is guarded** (`benchmarks/guard.py`): a watcher process stops the run when the
-available memory or (Windows) the commit room stays under half the engine's memory reserve for
-3 s, or a watched disk falls under half the disk reserve; on Windows the run's committed memory
-is also capped at the RAM less twice the reserve, so an allocation past it fails instead of
-paging the machine to a stop. Scripts that record into the database are guarded by `benchdb`;
+**Every run is guarded** (`benchmarks/guard.py`). The machine may slow down and stutter; it
+must not freeze. A watcher process pauses (suspends) the run when the available memory or
+(Windows) the commit room is under half the engine's memory reserve for 1 s, or a local disk
+falls under half the disk reserve, and resumes it once there is twice that room again; only a
+pause of 2 minutes (`--give-up`) ends the run. The run runs below normal priority, so the
+desktop, the mouse and the audio keep their time. On Windows the run's committed memory is
+also capped at the RAM less twice the reserve (the last line: an allocation past it fails
+instead of paging the machine to a stop). Scripts that record into the database are guarded by `benchdb`;
 any other heavy or past-the-memory run goes through `python benchmarks/guard.py -- <command>`.
 (2026-12-19: a before/after comparison script that ran an old build at n = 200,000 wrote a
 ~320 GB temporary and froze the PC for minutes; its own watchdog waited for 30 s under 400 MB.)

@@ -35,7 +35,14 @@ bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0
 uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + claimed()); }
 
 bool fits(uint64_t bytes, Margin margin) {
-    const uint64_t r = margin == Margin::none ? free_less(claimed()) : room();
+    if (margin == Margin::half) {
+        // Half the reserve, at most half the default one (10% of the RAM, at most 2 GiB): a
+        // larger reserve set for PyCauset's own objects does not refuse a small export (157).
+        const MemoryGovernor& g = MemoryGovernor::instance();
+        const uint64_t keep = std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
+        return bytes < free_less(keep + claimed());
+    }
+    const uint64_t r = room();
     return bytes < r;
 }
 

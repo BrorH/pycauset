@@ -2,17 +2,22 @@
 
 The engine keeps its own reserve (the memory reserve, the write-behind, the disk reserve:
 documentation/internals/Memory and Data.md). This guard is the backstop outside it, for a route
-that misbehaves and for the test code around the engine. It stops the run when
+that misbehaves and for the test code around the engine. The machine may slow down and stutter;
+it must not freeze (the memory, the commit room or a disk filled completely). The guard pauses
+the run (suspends it) when, for 1 s,
 
-* the available memory stays under the memory floor (half the engine's reserve, at least
-  512 MiB) for 3 s, or the commit room (Windows: what the page file can still take) does;
-* the free space of a watched disk (the system disk, the working directory, the backing
-  directory) falls under half the engine's disk reserve.
+* the available memory is under the memory floor (half the engine's reserve, at least
+  512 MiB), or the commit room (Windows: what the page file can still take) is;
+* the free space of a watched disk (every local disk) is under half the engine's disk reserve;
+
+and resumes it once there is twice the floor again. Only a pause of 2 minutes (the room never
+came back) ends the run. The run runs below normal priority, so a run that keeps every core busy
+leaves the desktop, the mouse and the audio their time.
 
 It is a separate process (a Python thread cannot run while the engine holds the GIL), polling
 four times a second. On Windows the run is also put in a job object whose committed memory is
-capped at the RAM less twice the memory reserve: past it allocations fail (MemoryError) instead
-of paging the machine to a stop.
+capped at the RAM less twice the memory reserve: the last line, past it allocations fail
+(MemoryError) instead of paging the machine to a stop.
 
 Every script that records into benchmarks/db is guarded: `benchdb.add_arguments` and
 `benchdb.Run` call `install()`. Any other heavy run goes through the command line:
@@ -60,9 +65,11 @@ def _commit_room() -> int | None:
 
 
 def _disks(extra: list[str]) -> list[str]:
-    # The working directory holds the default backing directory (.pycauset); PYCAUSET_BACKING_DIR
-    # moves it; set_backing_dir elsewhere is passed with --disk.
-    paths = [os.getcwd(), os.environ.get("PYCAUSET_BACKING_DIR", ""), *extra,
+    # Every local disk (set_backing_dir, a save, a temporary file can be on any of them), the
+    # working directory, the backing directory and --disk paths.
+    local = [p.mountpoint for p in psutil.disk_partitions(all=False)
+             if "cdrom" not in p.opts and p.fstype not in ("", "squashfs", "overlay", "tmpfs")]
+    paths = [os.getcwd(), os.environ.get("PYCAUSET_BACKING_DIR", ""), *extra, *local,
              os.environ.get("SystemDrive", "C:") + "\\" if os.name == "nt" else "/"]
     seen, out = set(), []
     for p in filter(None, paths):
@@ -85,38 +92,83 @@ def breach(disks: list[str], floor: int) -> str | None:
     if room is not None and room < floor:
         return f"commit room {room / GIB:.2f} GiB, under the {floor / GIB:.2f} GiB floor"
     for d in disks:
-        u = shutil.disk_usage(d)
+        try:
+            u = shutil.disk_usage(d)
+        except OSError:  # removed meanwhile
+            continue
         if u.free < disk_reserve(u.total) // 2:
             return f"free disk on {d} {u.free / GIB:.1f} GiB, under half the disk reserve"
     return None
 
 
-def watch(pid: int, disks: list[str], floor: int, sustain: float = 3.0) -> str | None:
-    """Polls until `pid` ends; kills it and its children on a lasting breach. The reason, or None."""
-    try:
-        proc = psutil.Process(pid)
-        proc.nice(psutil.HIGH_PRIORITY_CLASS if os.name == "nt" else -5)
+def _say(text: str) -> None:
+    print(f"[guard] {text}", file=sys.stderr, flush=True)
+
+
+def _tree(pid: int) -> list[psutil.Process]:
+    p = psutil.Process(pid)
+    return [p, *p.children(recursive=True)]
+
+
+def _each(procs: list[psutil.Process], what: str) -> None:
+    for p in procs:
+        try:
+            getattr(p, what)()
+        except psutil.Error:
+            pass
+
+
+def watch(pid: int, disks: list[str], floor: int, sustain: float = 1.0, give_up: float = 120.0) -> str | None:
+    """Polls until `pid` ends. A lasting breach pauses the run (it and its children are
+    suspended: they stop growing, the machine keeps its reserve and slows down instead of
+    freezing); it resumes once the memory is back above twice the floor and the disks above the
+    disk reserve's half. Only a pause that lasts `give_up` seconds ends the run (killed): the
+    room never came back. The reason of a kill, or None."""
+    try:  # the run below normal, the watcher above it: the desktop and the watcher stay responsive
+        psutil.Process(pid).nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 5)
     except psutil.Error:
         pass
-    try:
-        psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS if os.name == "nt" else 0)
-    except psutil.Error:
-        pass
-    since = None
+    if os.name == "nt":
+        try:
+            psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS)
+        except psutil.Error:
+            pass
+    # A disk already short when the run starts (a full USB stick) is not watched: it would pause
+    # every run. (The command line refuses to start a run then: breach() in main.)
+    full = [d for d in disks if breach([d], 0) is not None]
+    if full:
+        _say(f"not watched, already under half the disk reserve: {', '.join(full)}")
+        disks = [d for d in disks if d not in full]
+    since = paused_at = None
+    paused: list[psutil.Process] = []
     while psutil.pid_exists(pid):
+        if paused:
+            # Resumed only with room to spare (twice the floor), so it does not stop at once again.
+            if breach(disks, 2 * floor) is None:
+                _each(paused, "resume")
+                _say(f"resumed process {pid} after {time.monotonic() - paused_at:.0f} s")
+                paused, paused_at = [], None
+            elif time.monotonic() - paused_at >= give_up:
+                why = breach(disks, floor) or "the room did not come back"
+                try:
+                    procs = _tree(pid)
+                except psutil.Error:
+                    procs = paused
+                _each(procs, "kill")
+                _say(f"stopped process {pid} after a {give_up:.0f} s pause: {why}")
+                return why
+            time.sleep(0.25)
+            continue
         why = breach(disks, floor)
-        disk = why is not None and why.startswith("free disk")
         since = (since or time.monotonic()) if why else None
-        if why and (disk or time.monotonic() - since >= sustain):
+        if why and time.monotonic() - since >= sustain:
             try:
-                p = psutil.Process(pid)
-                for c in p.children(recursive=True):
-                    c.kill()
-                p.kill()
+                paused = _tree(pid)
             except psutil.Error:
-                pass
-            print(f"[guard] stopped process {pid}: {why}", file=sys.stderr, flush=True)
-            return why
+                break
+            _each(paused, "suspend")
+            paused_at, since = time.monotonic(), None
+            _say(f"paused process {pid} (it resumes when the room is back): {why}")
         time.sleep(0.25)
     return None
 
@@ -183,12 +235,13 @@ def main(argv=None) -> int:
     ap.add_argument("--floor-mb", type=int, default=floor >> 20, help="memory floor (MiB)")
     ap.add_argument("--disk", action="append", default=[], help="another path whose disk is watched")
     ap.add_argument("--commit-cap-mb", type=int, default=cap >> 20, help="Windows: committed memory cap (MiB)")
+    ap.add_argument("--give-up", type=float, default=120.0, help="seconds a pause may last before the run is stopped")
     ap.add_argument("--watch", type=int, help=argparse.SUPPRESS)  # install()'s watcher
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     disks = _disks(a.disk)
     if a.watch:
-        return 0 if watch(a.watch, disks, a.floor_mb << 20) is None else 1
+        return 0 if watch(a.watch, disks, a.floor_mb << 20, give_up=a.give_up) is None else 1
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
         ap.error("no command")
@@ -197,7 +250,7 @@ def main(argv=None) -> int:
         return 1
     p = subprocess.Popen(cmd, env=dict(os.environ, PYCAUSET_GUARD="off"))
     _job_cap(p.pid, a.commit_cap_mb << 20)
-    why = watch(p.pid, disks, a.floor_mb << 20)
+    why = watch(p.pid, disks, a.floor_mb << 20, give_up=a.give_up)
     rc = p.wait()
     return 3 if why else rc
 

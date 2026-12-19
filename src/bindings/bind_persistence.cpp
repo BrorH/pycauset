@@ -223,6 +223,7 @@ void bind_persistence(py::module_& m) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
         const char* data = static_cast<const char*>(mapper->get_data());
         const uint64_t size = mapper->get_data_size();
+        pycauset::require_disk_room(handle, size, "save");  // before a byte: a save must not fill the disk
         bool ok = true;
         unsigned long err = 0;  // errno / GetLastError() of a failed write
         pycauset::core::OperationPhase phase("writing");
@@ -330,4 +331,8 @@ void bind_persistence(py::module_& m) {
     m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, int64_t handle, uint64_t offset) {
         return write_payload(vec.shared_mapper(), handle, offset);
     }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
+    // The disk reserve's check for a write PyCauset does not make itself (save_npy, save_npz).
+    m.def("_require_disk_room", [](int64_t handle, uint64_t bytes, const std::string& what) {
+        pycauset::require_disk_room(handle, bytes, what);
+    }, py::arg("handle"), py::arg("bytes"), py::arg("what"));
 }

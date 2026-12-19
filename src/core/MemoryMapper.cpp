@@ -137,6 +137,30 @@ bool fits_free_space(int fd, size_t bytes) {
 #endif
 }  // namespace
 
+void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what) {
+    uint64_t free_bytes = 0, disk_bytes = 0;
+#ifdef _WIN32
+    std::wstring path(32768, L'\0');
+    const DWORD len = GetFinalPathNameByHandleW(reinterpret_cast<HANDLE>(static_cast<intptr_t>(os_handle)), path.data(),
+                                                static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+    if (len == 0 || len >= path.size()) return;  // cannot tell
+    path.resize(len);
+    const std::wstring dir = path.substr(0, path.find_last_of(L"\\") + 1);
+    ULARGE_INTEGER avail{}, disk{};
+    if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return;
+    free_bytes = avail.QuadPart;
+    disk_bytes = disk.QuadPart;
+#else
+    struct statvfs v;
+    if (fstatvfs(static_cast<int>(os_handle), &v) != 0) return;
+    free_bytes = static_cast<uint64_t>(v.f_bavail) * v.f_frsize;
+    disk_bytes = static_cast<uint64_t>(v.f_blocks) * v.f_frsize;
+#endif
+    if (free_bytes >= bytes + disk_reserve(disk_bytes)) return;
+    throw pycauset::storage_error(what + " needs " + std::to_string(bytes) + " bytes and the disk has " +
+                                  disk_reserve_note(free_bytes, disk_bytes) + "; refused before anything was written");
+}
+
 // This process's live temporary files (MemoryMapper::live_temporary_files): a multiset, as
 // adopt() swaps names between two live mappers.
 static std::mutex g_live_temp_mutex;

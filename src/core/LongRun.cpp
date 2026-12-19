@@ -6,6 +6,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -143,6 +144,11 @@ void report_progress(double fraction) {
 }
 
 void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
+    // Every long loop slows down while memory is short and PyCauset is what grows (the
+    // write-behind's pause, as ParallelFor's chunks): the loops that are not ParallelFor (the
+    // product panels, the tiled GEMM, save) waited for nothing and could take the machine's
+    // memory to 0 between two passes.
+    if (write_behind_throttled()) write_behind_wait();
     if (OpState* op = t_op) {
         if (t_watching) watch(*op, now);
         if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
