@@ -209,26 +209,73 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
         drop_caches()
         if WINDOWS:
             evict(setup, workdir)
-        p = subprocess.Popen([sys.executable, "-c", src], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        cmd = [sys.executable, "-c", src]
+        if GUARD_FLOOR_MB:  # each measurement in a guard of its own: a stop ends that measurement only
+            cmd = [sys.executable, str(ROOT / "benchmarks" / "guard.py"), "--floor-mb", str(GUARD_FLOOR_MB), "--"] + cmd
+        dev0 = _device() if WINDOWS else None
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)))
         try:
             out, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            io = _proc_io(p.pid)
-            p.kill()
+            child = _measured(p.pid)
+            io = _proc_io(child)
+            peak = _peak_of(child)
+            dev = [b - a for a, b in zip(dev0, _device())] if dev0 else [0, 0]
+            _kill_tree(p)
             out, err = p.communicate()
             progress = [x for x in err.replace("\r", "\n").splitlines() if "%" in x]
-            return dict(seconds=float(timeout), timed_out=True, peak_growth_bytes=0,
-                        written_bytes=io["write_bytes"], read_bytes=io["read_bytes"], device_written_bytes=0,
-                        device_read_bytes=0, temp_files_peak=0, write_behind_passes=0, pressure="?",
-                        extra=progress[-1].strip() if progress else None)
+            return dict(seconds=float(timeout), timed_out=True, peak_growth_bytes=0, peak_bytes=peak,
+                        written_bytes=io["write_bytes"], read_bytes=io["read_bytes"], device_written_bytes=dev[0],
+                        device_read_bytes=dev[1], temp_files_peak=0, write_behind_passes=0, pressure="?",
+                        extra=progress[-1].strip() if progress else None, guard=_guard_lines(err))
     finally:
         if cg:
             cg[1]()
     for line in out.splitlines():
         if line.startswith("RESULT "):
-            return json.loads(line[7:])
+            return dict(json.loads(line[7:]), guard=_guard_lines(err))
+    stops = [x for x in _guard_lines(err) if "stopped process" in x]
+    if stops:
+        raise GuardStop(stops[-1])
     raise RuntimeError(err[-3000:])
+
+
+GUARD_FLOOR_MB = 0  # --guard-each: the memory floor of each measurement's own guard (benchmarks/guard.py)
+
+
+class GuardStop(RuntimeError):
+    """The measurement's guard stopped it: the memory, the commit room or a disk stayed short."""
+
+
+def _guard_lines(err: str) -> list[str]:
+    return [x.strip() for x in err.splitlines() if x.startswith("[guard]")]
+
+
+def _device() -> list[int]:
+    import psutil
+    c = psutil.disk_io_counters()
+    return [c.write_bytes, c.read_bytes]
+
+
+def _measured(pid: int) -> int:
+    """The measured process: `pid`, or under --guard-each the guard's child."""
+    import psutil
+    kids = psutil.Process(pid).children(recursive=True)
+    return kids[-1].pid if GUARD_FLOOR_MB and kids else pid
+
+
+def _peak_of(pid: int) -> int:
+    import psutil
+    m = psutil.Process(pid).memory_info()
+    return getattr(m, "peak_wset", 0)
+
+
+def _kill_tree(p: subprocess.Popen) -> None:
+    import psutil
+    for k in psutil.Process(p.pid).children(recursive=True):
+        k.kill()
+    p.kill()
 
 
 def start_balloon(gib: float) -> subprocess.Popen:
@@ -476,10 +523,15 @@ def main(argv=None) -> int:
     ap.add_argument("--balloon", type=float, default=0.0,
                     help="GiB of anonymous memory another process holds for the whole run (no swap: it cannot be "
                          "paged out), so 'past RAM' is real machine-wide pressure, not a cgroup")
+    ap.add_argument("--guard-each", type=int, default=0, metavar="FLOOR_MB",
+                    help="run each measurement in a guard of its own (benchmarks/guard.py) with this memory floor; "
+                         "a measurement it stops is recorded as stopped and the run goes on")
     ap.add_argument("--n", type=int, default=46000,
                     help="order of the past-RAM matrix (default 46,000: 17 GB float64; pick 1.5x the RAM)")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
+    global GUARD_FLOOR_MB
+    GUARD_FLOOR_MB = a.guard_each
     if a.python:
         global PYTHON_DIR
         PYTHON_DIR = Path(a.python).resolve()
@@ -548,7 +600,11 @@ def main(argv=None) -> int:
         settings.update(balloon_bytes=int(a.balloon * GiB), available_with_balloon_bytes=psutil.virtual_memory().available)
         print(f"balloon: {a.balloon} GiB held, {settings['available_with_balloon_bytes'] / GiB:.1f} GiB available",
               flush=True)
+    if a.guard_each:
+        settings["guard_each_floor_mb"] = a.guard_each
     run = benchdb.Run("residency", a, settings=settings)
+    if WINDOWS:
+        run.profile["evicted_with"] = EVICTED  # (filled as the measurements go: read in place of drop_caches)
     for case in chosen:
         table, repeat = allc[case]
         for name, (setup, code, limit) in table.items():
@@ -559,10 +615,16 @@ def main(argv=None) -> int:
                 for _ in range(repeat):
                     rs.append(measure(setup, code, work, limit, a.timeout))
                     (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit past RAM)
+            except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason
+                run.add(name, [0.0], group=case, error=str(e), guard_stopped=True)
+                print(f"{case:12} {name:44} STOPPED BY THE GUARD: {e}", flush=True)
+                run.save()
+                continue
             except RuntimeError as e:  # a refusal is a result too (recorded with 0 s and its error)
                 msg = str(e).strip().splitlines()[-1]
                 run.add(name, [0.0], group=case, error=msg, **({"memory_limit_bytes": limit} if limit else {}))
                 print(f"{case:12} {name:44} REFUSED: {msg[:200]}", flush=True)
+                run.save()
                 continue
             last = rs[-1]
             extra = {k: last[k] for k in ("peak_growth_bytes", "peak_bytes", "written_bytes", "read_bytes", "device_written_bytes",
@@ -573,16 +635,19 @@ def main(argv=None) -> int:
                 extra["memory_limit_bytes"] = limit
             if last.get("timed_out"):
                 extra["timed_out"] = True
+            if last.get("guard"):
+                extra["guard"] = last["guard"]  # pauses it came back from
             run.add(name, [r["seconds"] for r in rs], group=case, **extra)
             best = min(r["seconds"] for r in rs)
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
                   f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
+            for g in last.get("guard") or []:
+                print("    " + g, flush=True)
+            run.save()  # after each measurement (the same file): a run stopped later keeps what it measured
     if balloon:
         balloon.kill()
-    if EVICTED:
-        run.profile["evicted_with"] = EVICTED  # (read before the measurements, in place of drop_caches)
     path = run.save()
     if path:
         print("recorded", path)
