@@ -1,10 +1,10 @@
 """The panel product (documentation/dev/design/MEMORY_PLAN.md §3.3-3.4.3, memory plan step 4).
 
-A product M @ X with X of w columns reads M once by panels of stored rows (about 64 MB each),
-the same panels in RAM and in a file, so the values never depend on where M lives (bits, not
-tolerances); the top-k eigensolvers multiply four vectors a read for every stored float64
-class (528); a dense window is read with the base's stride, not copied (500); the block solver's
-basis is planned (472).
+A product M @ X with X of w columns reads a file that does not stay in memory once by panels of
+stored rows (about 64 MB each; past what can stay, each let go after use), and the values never
+depend on where M lives or how it is read (bits, not tolerances); the top-k eigensolvers
+multiply four vectors a read for every stored float64 class (528); a dense window is read with
+the base's stride, not copied (500); the block solver's basis is planned (472).
 """
 from __future__ import annotations
 
@@ -68,13 +68,21 @@ def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, 
     assert not _file_backed(ram) and _file_backed(file)
     n = ram.rows()
     x = np.random.default_rng(w).standard_normal((n, w))
-    if w == 1:
-        y_ram = np.asarray(view(ram) @ pc.vector(x[:, 0]))
-        y_file = np.asarray(view(file) @ pc.vector(x[:, 0]))
-    else:
-        y_ram = np.asarray(native._matrix_block_multiply(view(ram), x))
-        y_file = np.asarray(native._matrix_block_multiply(view(file), x))
-    assert np.array_equal(y_ram, y_file)
+
+    def product(m):
+        if w == 1:
+            return view(m) @ pc.vector(x[:, 0])
+        return native._matrix_block_multiply(view(m), x)
+
+    y_ram = np.asarray(product(ram))
+    assert np.array_equal(y_ram, np.asarray(product(file)))  # the file stays in memory: one panel
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: the file is read by panels, each let go after use
+    try:
+        y_panels = product(file)
+    finally:
+        pc.set_memory_limit(old)
+    assert np.array_equal(y_ram, np.asarray(y_panels))
 
 
 def test_the_block_product_is_one_read_for_four_vectors(operands):

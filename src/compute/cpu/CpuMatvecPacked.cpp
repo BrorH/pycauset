@@ -374,7 +374,10 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
             if constexpr (rules::Rules<V>::is_complex) return V(v.real(), cs * v.imag());
             else return v;
         };
-        const std::vector<uint64_t> starts = ooc::panel_starts(n, 4, offset);
+        // The sums do not depend on the panels (above): one unless the file is read by panels.
+        const std::vector<uint64_t> starts = ooc::read_by_panels(m.is_file_backed(), base + offset(0), offset(n) - offset(0))
+                                                 ? ooc::panel_starts(n, 4, offset)
+                                                 : std::vector<uint64_t>{0, n};
         ooc::for_each_panel(starts, base, m.is_file_backed(), offset, [&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
             ParallelFor(0, qchunks, [&](size_t c) {

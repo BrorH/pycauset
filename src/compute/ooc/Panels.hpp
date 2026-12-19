@@ -18,7 +18,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "pycauset/core/IOAccelerator.hpp"  // read_soon
+#include "pycauset/core/IOAccelerator.hpp"  // read_soon, read_done
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -50,17 +51,36 @@ std::vector<uint64_t> panel_starts(uint64_t rows, uint64_t unit, Offset&& offset
     return starts;
 }
 
+// Whether a routine whose values do not depend on the panels (the packed kernel's chunks; not
+// ?gemv, whose last bits depend on its row count) reads [p, p + bytes) by panels: a file that
+// does not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one
+// panel: each panel waits for its slowest thread (the packed product of a 1.02 GB file in the
+// page cache: 25.8 ms by panels, 18.0 in one).
+inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
+    return file_backed && core::budget::keep_resident(p, bytes, 2 * kPanelBytes) < bytes;
+}
+
 // Calls f(p, i0, i1) for each panel [i0, i1) of `starts` in order, the next panel's bytes
 // [offset(i1), offset(i2)) asked for first when the storage is a file. f runs on the calling
-// thread (its own ParallelFor inside).
+// thread (its own ParallelFor inside). A file that does not stay in memory whole keeps its
+// first budget::keep_resident bytes there: the panels past them are let go first once used
+// (core::read_done), so the next pass finds that part in memory and reads only the rest.
 template <typename Offset, typename F>
 void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool file_backed, Offset&& offset, F&& f) {
+    uint64_t keep = UINT64_MAX;  // the byte offset past which a used panel is let go
+    if (file_backed && starts.size() > 2) {
+        const uint64_t b0 = offset(starts.front()), b1 = offset(starts.back());
+        const uint64_t k = core::budget::keep_resident(base + b0, b1 - b0, 2 * kPanelBytes);
+        if (k < b1 - b0) keep = b0 + k;
+    }
     for (size_t p = 0; p + 1 < starts.size(); ++p) {
         if (file_backed && p + 2 < starts.size())
             core::read_soon(base + offset(starts[p + 1]), offset(starts[p + 2]) - offset(starts[p + 1]));
         else if (file_backed && p == 0)
             core::read_soon(base + offset(starts[0]), offset(starts[1]) - offset(starts[0]));
         f(p, starts[p], starts[p + 1]);
+        const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);
+        if (to > from) core::read_done(base + from, to - from);
     }
 }
 

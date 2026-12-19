@@ -34,6 +34,15 @@ private:
 };
 // Asks the OS to start reading [p, p + bytes) now (MADV_WILLNEED; PrefetchVirtualMemory).
 void read_soon(const void* p, size_t bytes);
+// Tells the OS that [p, p + bytes) of a mapped file, read for now, leaves memory first: a pass
+// that reads a file larger than the memory front to back, again and again, keeps a part of it
+// in memory between passes this way, instead of the LRU evicting every page before its next use
+// (Linux MADV_PAGEOUT, else MADV_COLD; Windows: out of the working set, to the standby list).
+// Mapped file pages only: they stay valid, and a later read finds them or reads them back.
+void read_done(const void* p, size_t bytes);
+// The bytes of [p, p + bytes) in memory now (Linux and macOS mincore; 0 on Windows, whose
+// available figure counts a file's standby pages as available already).
+uint64_t resident_bytes(const void* p, size_t bytes);
 
 class IOAccelerator {
 public:
