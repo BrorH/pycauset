@@ -68,8 +68,35 @@ import os, sys, time, threading, json
 sys.path.insert(0, {python!r})
 import numpy as np, pycauset as pc
 rng = np.random.default_rng(0)
+{counters}_peak_files = [0]
+_stop = False
+def _watch():
+    while not _stop:
+        _peak_files[0] = max(_peak_files[0], len(pc._native._live_temp_files()))
+        time.sleep(0.02)
+{setup}
+rss0 = _start()
+pc._native._reset_write_behind_stats()
+d0 = _dev(); io0 = _io()
+th = threading.Thread(target=_watch, daemon=True); th.start()
+t0 = time.perf_counter()
+{code}
+t = time.perf_counter() - t0
+_stop = True; th.join()
+io1 = _io(); d1 = _dev()
+print("RESULT " + json.dumps(dict(
+    seconds=t, peak_growth_bytes=_peak() - rss0, peak_bytes=_peak(),
+    written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
+    device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
+    temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
+    pressure=pc._native._memory_pressure()["level"], extra=globals().get("EXTRA"))))
+'''
+
+# The child's counters. Linux: /proc (the process's read / written bytes, its resident peak reset
+# at the start, the block devices' sectors).
+LINUX_COUNTERS = r'''
 def _io():
-    d = {{}}
+    d = {}
     for line in open("/proc/self/io"):
         k, v = line.split(":"); d[k] = int(v)
     return d
@@ -84,31 +111,45 @@ def _dev():
         if p[2] in _disks:
             r += int(p[5]) * 512; w += int(p[9]) * 512
     return w, r
-_peak_files = [0]
-_stop = False
-def _watch():
-    while not _stop:
-        _peak_files[0] = max(_peak_files[0], len(pc._native._live_temp_files()))
-        time.sleep(0.02)
-{setup}
-os.sync()
-rss0 = _status("VmRSS:")
-open("/proc/self/clear_refs", "w").write("5")
-pc._native._reset_write_behind_stats()
-d0 = _dev(); io0 = _io()
-th = threading.Thread(target=_watch, daemon=True); th.start()
-t0 = time.perf_counter()
-{code}
-t = time.perf_counter() - t0
-_stop = True; th.join()
-io1 = _io(); d1 = _dev()
-print("RESULT " + json.dumps(dict(
-    seconds=t, peak_growth_bytes=_status("VmHWM:") - rss0,
-    written_bytes=io1["write_bytes"] - io0["write_bytes"], read_bytes=io1["read_bytes"] - io0["read_bytes"],
-    device_written_bytes=d1[0] - d0[0], device_read_bytes=d1[1] - d0[1],
-    temp_files_peak=_peak_files[0], write_behind_passes=pc._native._write_behind_passes(),
-    pressure=pc._native._memory_pressure()["level"], extra=globals().get("EXTRA"))))
+def _start():
+    os.sync()
+    rss = _status("VmRSS:")
+    open("/proc/self/clear_refs", "w").write("5")
+    return rss
+def _peak():
+    return _status("VmHWM:")
 '''
+# Windows: psutil. The process's read / written bytes (io_counters) leave out paging I/O, so the
+# reads of a mapped file are not in them: the device's bytes (disk_io_counters, machine-wide, on
+# an otherwise idle machine) are the passes there. The peak is the working set's peak over the
+# process's life (Windows cannot reset it; the setup only maps the file and reads one element).
+WINDOWS_COUNTERS = r'''
+import psutil
+_me = psutil.Process()
+def _io():
+    c = _me.io_counters()
+    return {"read_bytes": c.read_bytes, "write_bytes": c.write_bytes}
+def _dev():
+    c = psutil.disk_io_counters()
+    return c.write_bytes, c.read_bytes
+def _start():
+    return _me.memory_info().rss
+def _peak():
+    return _me.memory_info().peak_wset
+'''
+WINDOWS = os.name == "nt"
+
+
+def _proc_io(pid: int) -> dict:
+    if WINDOWS:
+        import psutil
+        c = psutil.Process(pid).io_counters()
+        return {"read_bytes": c.read_bytes, "write_bytes": c.write_bytes}
+    io = {}
+    for line in open(f"/proc/{pid}/io"):
+        k, v = line.split(":")
+        io[k] = int(v)
+    return io
 
 
 def _make_cgroup(limit: int):
@@ -121,11 +162,34 @@ def _make_cgroup(limit: int):
 
 
 def drop_caches() -> None:
+    if WINDOWS:
+        return  # no drop_caches: evict() reads another large file instead
     os.sync()
     try:
         Path("/proc/sys/vm/drop_caches").write_text("3")
     except OSError:
         pass
+
+
+EVICTED: list[str] = []  # Windows: the files read before each measurement, for the run's settings
+
+
+def evict(setup: str, workdir: Path) -> None:
+    """Windows has no drop_caches: before a measurement, read the largest file of the working
+    directory that the setup does not use (up to the RAM's size), so the standby list holds that
+    file's pages rather than the measured one's."""
+    import psutil
+    names = [f for f in workdir.iterdir() if f.is_file() and f.name not in setup and f.stat().st_size >= GiB]
+    if not names:
+        return
+    f = max(names, key=lambda x: x.stat().st_size)
+    left = psutil.virtual_memory().total
+    buf = bytearray(64 << 20)
+    with open(f, "rb", buffering=0) as h:
+        while left > 0 and h.readinto(buf):
+            left -= len(buf)
+    if f.name not in EVICTED:
+        EVICTED.append(f.name)
 
 
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
@@ -135,36 +199,85 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
     """One measurement in a fresh process. Past `timeout` seconds the process is stopped and the
     result says so (`timed_out`): its seconds are a lower bound, its read / written bytes those of
     the whole process so far, and `observed` the engine's last progress line (its estimate)."""
-    src = CHILD.format(python=str(PYTHON_DIR), setup=textwrap.dedent(setup), code=textwrap.dedent(code))
+    src = CHILD.format(python=str(PYTHON_DIR), setup=textwrap.dedent(setup), code=textwrap.dedent(code),
+                       counters=WINDOWS_COUNTERS if WINDOWS else LINUX_COUNTERS)
     cg = _make_cgroup(limit) if limit else None
     if limit and cg is None:
         raise SystemExit(f"a {limit} byte memory limit needs a writable memory cgroup (root)")
     pre = (lambda: Path(cg[0]).write_text(str(os.getpid()))) if cg else None
     try:
         drop_caches()
-        p = subprocess.Popen([sys.executable, "-c", src], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        if WINDOWS:
+            evict(setup, workdir)
+        cmd = [sys.executable, "-c", src]
+        if GUARD_FLOOR_MB:  # each measurement in a guard of its own: a stop ends that measurement only
+            cmd = [sys.executable, str(ROOT / "benchmarks" / "guard.py"), "--floor-mb", str(GUARD_FLOOR_MB)] + \
+                (["--commit-cap-mb", str(GUARD_CAP_MB)] if GUARD_CAP_MB else []) + ["--"] + cmd
+        dev0 = _device() if WINDOWS else None
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)))
         try:
             out, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            io = {}
-            for line in open(f"/proc/{p.pid}/io"):
-                k, v = line.split(":")
-                io[k] = int(v)
-            p.kill()
+            child = _measured(p.pid)
+            io = _proc_io(child)
+            peak = _peak_of(child)
+            dev = [b - a for a, b in zip(dev0, _device())] if dev0 else [0, 0]
+            _kill_tree(p)
             out, err = p.communicate()
             progress = [x for x in err.replace("\r", "\n").splitlines() if "%" in x]
-            return dict(seconds=float(timeout), timed_out=True, peak_growth_bytes=0,
-                        written_bytes=io["write_bytes"], read_bytes=io["read_bytes"], device_written_bytes=0,
-                        device_read_bytes=0, temp_files_peak=0, write_behind_passes=0, pressure="?",
-                        extra=progress[-1].strip() if progress else None)
+            return dict(seconds=float(timeout), timed_out=True, peak_growth_bytes=0, peak_bytes=peak,
+                        written_bytes=io["write_bytes"], read_bytes=io["read_bytes"], device_written_bytes=dev[0],
+                        device_read_bytes=dev[1], temp_files_peak=0, write_behind_passes=0, pressure="?",
+                        extra=progress[-1].strip() if progress else None, guard=_guard_lines(err))
     finally:
         if cg:
             cg[1]()
     for line in out.splitlines():
         if line.startswith("RESULT "):
-            return json.loads(line[7:])
+            return dict(json.loads(line[7:]), guard=_guard_lines(err))
+    stops = [x for x in _guard_lines(err) if "stopped process" in x]
+    if stops:
+        raise GuardStop(stops[-1])
     raise RuntimeError(err[-3000:])
+
+
+GUARD_FLOOR_MB = 0  # --guard-each: the memory floor of each measurement's own guard (benchmarks/guard.py)
+GUARD_CAP_MB = 0  # --guard-commit-cap: its Windows commit cap (0: the guard's default, the RAM less 4 GiB)
+
+
+class GuardStop(RuntimeError):
+    """The measurement's guard stopped it: the memory, the commit room or a disk stayed short."""
+
+
+def _guard_lines(err: str) -> list[str]:
+    return [x.strip() for x in err.splitlines() if x.startswith("[guard]")]
+
+
+def _device() -> list[int]:
+    import psutil
+    c = psutil.disk_io_counters()
+    return [c.write_bytes, c.read_bytes]
+
+
+def _measured(pid: int) -> int:
+    """The measured process: `pid`, or under --guard-each the guard's child."""
+    import psutil
+    kids = psutil.Process(pid).children(recursive=True)
+    return kids[-1].pid if GUARD_FLOOR_MB and kids else pid
+
+
+def _peak_of(pid: int) -> int:
+    import psutil
+    m = psutil.Process(pid).memory_info()
+    return getattr(m, "peak_wset", 0)
+
+
+def _kill_tree(p: subprocess.Popen) -> None:
+    import psutil
+    for k in psutil.Process(p.pid).children(recursive=True):
+        k.kill()
+    p.kill()
 
 
 def start_balloon(gib: float) -> subprocess.Popen:
@@ -182,7 +295,7 @@ def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
     """A random float64 n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
     make_npy(work / f"{name}.npy", n, seed)
     save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy', mmap_mode='c'), '{name}.pycauset')"
-    subprocess.run([sys.executable, "-c", save], cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")),
+    subprocess.run([sys.executable, "-c", save], cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)),
                    check=True)
     (work / f"{name}.npy").unlink()
 
@@ -192,14 +305,15 @@ def make_npy(path: Path, n: int, seed: int) -> None:
         return
     import numpy as np
     rng = np.random.default_rng(seed)
-    m = np.lib.format.open_memmap(path, mode="w+", dtype=np.float64, shape=(n, n))
-    for i in range(0, n, 1000):
-        m[i:i + 1000] = rng.random((min(1000, n - i), n))
-    m.flush()
-    del m
+    # Plain writes, not a writable mapping: past the RAM, a mapping's dirty pages crowd the memory
+    # (Windows keeps them on its modified list) while a write goes out as it is made.
+    with open(path, "wb") as f:
+        np.lib.format.write_array_header_1_0(f, {"descr": "<f8", "fortran_order": False, "shape": (n, n)})
+        for i in range(0, n, 1000):
+            rng.random((min(1000, n - i), n)).tofile(f)
 
 
-def cases(work: Path) -> dict:
+def cases(work: Path, big_n: int = 46000) -> dict:
     files = "pc._native._set_thread_placement(1 << 20)\n"  # a placement request: files above 1 MiB
     m12 = "N = 12000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
     m8 = ("N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
@@ -369,7 +483,8 @@ def cases(work: Path) -> dict:
     # .pycauset on a 15 GB machine, run by this build and by an older one (--python) on the same
     # file. Linux's default overcommit refuses the copy-on-write mapping of a file larger than
     # RAM + swap (catalog 543): these runs need vm.overcommit_memory = 1.
-    big = ("A = pc.load('a46k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    an, sn = _big_names(big_n)
+    big = (f"A = pc.load('{an}'); A[0, 0]; N = A.shape[0]\n"
            "v = pc.vector(rng.random(N))\n")
     out["past_ram"] = ({
         "A@v": (big, "w = A @ v", None),
@@ -394,10 +509,15 @@ def cases(work: Path) -> dict:
     # Past RAM, linear algebra: top-k eigenvalues of a symmetric n = 46,000 (8.5 GB packed, A + A.T
     # of the matrix above) and a product at n = 30,000 (two 7.2 GB operands, one file read twice).
     out["past_ram_linalg"] = ({
-        "eigvalsh_k4(S)": ("S = pc.load('s46k.pycauset'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
+        "eigvalsh_k4(S)": (f"S = pc.load('{sn}'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
         "A@A[30k]": ("A = pc.load('a30k.pycauset'); A[0, 0]\n", "C = A @ A; C[0, 0]", None),
     }, 1)
     return out
+
+
+def _big_names(n: int) -> tuple[str, str]:
+    """The past-RAM files for a given n: the random matrix and its symmetric A + A.T."""
+    return f"a{n // 1000}k.pycauset", f"s{n // 1000}k.pycauset"
 
 
 def main(argv=None) -> int:
@@ -413,16 +533,29 @@ def main(argv=None) -> int:
     ap.add_argument("--balloon", type=float, default=0.0,
                     help="GiB of anonymous memory another process holds for the whole run (no swap: it cannot be "
                          "paged out), so 'past RAM' is real machine-wide pressure, not a cgroup")
+    ap.add_argument("--guard-each", type=int, default=0, metavar="FLOOR_MB",
+                    help="run each measurement in a guard of its own (benchmarks/guard.py) with this memory floor; "
+                         "a measurement it stops is recorded as stopped and the run goes on")
+    ap.add_argument("--guard-commit-cap", type=int, default=0, metavar="MB",
+                    help="Windows, with --guard-each: each measurement's committed memory cap (a copy-on-write map "
+                         "of a file is charged in full: under the cap it is refused instead of growing the page file)")
+    ap.add_argument("--n", type=int, default=46000,
+                    help="order of the past-RAM matrix (default 46,000: 17 GB float64; pick 1.5x the RAM)")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
+    global GUARD_FLOOR_MB, GUARD_CAP_MB
+    GUARD_FLOOR_MB, GUARD_CAP_MB = a.guard_each, a.guard_commit_cap
     if a.python:
         global PYTHON_DIR
         PYTHON_DIR = Path(a.python).resolve()
-    if not sys.platform.startswith("linux"):
-        raise SystemExit("Linux only (/proc counters)")
+    if not sys.platform.startswith("linux") and not WINDOWS:
+        raise SystemExit("Linux and Windows only (/proc counters, or psutil on Windows)")
+    if WINDOWS and a.balloon:
+        raise SystemExit("--balloon is Linux only: Windows pages the balloon out, so it is no real pressure")
     work = Path(a.dir or tempfile.mkdtemp(prefix="pycauset-residency-"))
     work.mkdir(parents=True, exist_ok=True)
-    allc = cases(work)
+    allc = cases(work, a.n)
+    an, sn = _big_names(a.n)
     chosen = a.cases or [c for c in allc if c != "matmul_ooc"]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
@@ -437,15 +570,15 @@ def main(argv=None) -> int:
             sym = ("import pycauset as pc; A = pc.load_npy('a16k.npy')\n"
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
-                           cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
-    if any(c in chosen for c in ("past_ram", "past_ram_linalg")) and not (work / "a46k.pycauset").exists():
-        make_pycauset(work, "a46k", 46000, 5)  # random values (round 3's first run used a constant 1.5)
+                           cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
+    if any(c in chosen for c in ("past_ram", "past_ram_linalg")) and not (work / an).exists():
+        make_pycauset(work, an.split(".")[0], a.n, 5)  # random values (round 3's first run used a constant 1.5)
     if "past_ram_linalg" in chosen:
-        if not (work / "s46k.pycauset").exists():
-            sym = "import pycauset as pc; A = pc.load('a46k.pycauset'); pc.save(A + A.T, 's46k.pycauset')"
+        if not (work / sn).exists():
+            sym = f"import pycauset as pc; A = pc.load('{an}'); pc.save(A + A.T, '{sn}')"
             subprocess.run([sys.executable, "-c", sym],
-                           cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
-        if not (work / "a30k.pycauset").exists():
+                           cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
+        if not (work / "a30k.pycauset").exists() and (not a.only or "A@A[30k]" in a.only):
             make_pycauset(work, "a30k", 30000, 6)
     if "retest" in chosen or "hunt" in chosen:
         for name, seed in (("a12k", 3), ("b12k", 4)):
@@ -453,22 +586,40 @@ def main(argv=None) -> int:
                 make_npy(work / f"{name}.npy", 12000, seed)
                 save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy'), '{name}.pycauset')"
                 subprocess.run([sys.executable, "-c", save],
-                               cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+                               cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     if any(c in chosen for c in ("load_npy", "reduce", "io")) and not (work / "a16k.pycauset").exists():
         save = "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"
         subprocess.run([sys.executable, "-c", save],
-                       cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+                       cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     settings = {}
     if a.python:  # the build measured is not this tree's: name its commit in the run's profile
         rev = subprocess.run(["git", "-C", str(PYTHON_DIR), "rev-parse", "HEAD"], capture_output=True, text=True)
         settings = {"measured_python": str(PYTHON_DIR), "measured_commit": rev.stdout.strip() or "unknown"}
+    if WINDOWS:
+        import psutil
+        vm = psutil.virtual_memory()
+        settings.update(platform="windows", ram_bytes=vm.total, available_bytes_at_start=vm.available,
+                        cache_drop="none (Windows has no drop_caches): before each measurement the script reads "
+                                   "the largest other file of the working directory (up to the RAM's size) to push "
+                                   "the measured file's pages out of the standby list",
+                        read_bytes_note="read_bytes / written_bytes leave out paging I/O (mapped-file reads) on "
+                                        "Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+                        peak_note="peak_bytes is the process's peak working set (peak_wset), not reset at the start")
+    if any(c in chosen for c in ("past_ram", "past_ram_linalg")):
+        settings.update(past_ram_n=a.n, past_ram_file_bytes=(work / an).stat().st_size)
     balloon = start_balloon(a.balloon) if a.balloon else None
     if balloon:
         import psutil
         settings.update(balloon_bytes=int(a.balloon * GiB), available_with_balloon_bytes=psutil.virtual_memory().available)
         print(f"balloon: {a.balloon} GiB held, {settings['available_with_balloon_bytes'] / GiB:.1f} GiB available",
               flush=True)
+    if a.guard_each:
+        settings["guard_each_floor_mb"] = a.guard_each
+        if a.guard_commit_cap:
+            settings["guard_commit_cap_mb"] = a.guard_commit_cap
     run = benchdb.Run("residency", a, settings=settings)
+    if WINDOWS:
+        run.profile["evicted_with"] = EVICTED  # (filled as the measurements go: read in place of drop_caches)
     for case in chosen:
         table, repeat = allc[case]
         for name, (setup, code, limit) in table.items():
@@ -479,13 +630,19 @@ def main(argv=None) -> int:
                 for _ in range(repeat):
                     rs.append(measure(setup, code, work, limit, a.timeout))
                     (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit past RAM)
+            except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason
+                run.add(name, [0.0], group=case, error=str(e), guard_stopped=True)
+                print(f"{case:12} {name:44} STOPPED BY THE GUARD: {e}", flush=True)
+                run.save()
+                continue
             except RuntimeError as e:  # a refusal is a result too (recorded with 0 s and its error)
                 msg = str(e).strip().splitlines()[-1]
                 run.add(name, [0.0], group=case, error=msg, **({"memory_limit_bytes": limit} if limit else {}))
                 print(f"{case:12} {name:44} REFUSED: {msg[:200]}", flush=True)
+                run.save()
                 continue
             last = rs[-1]
-            extra = {k: last[k] for k in ("peak_growth_bytes", "written_bytes", "read_bytes", "device_written_bytes",
+            extra = {k: last[k] for k in ("peak_growth_bytes", "peak_bytes", "written_bytes", "read_bytes", "device_written_bytes",
                                           "device_read_bytes", "temp_files_peak", "write_behind_passes", "pressure")}
             if last.get("extra"):
                 extra["observed"] = last["extra"]
@@ -493,12 +650,17 @@ def main(argv=None) -> int:
                 extra["memory_limit_bytes"] = limit
             if last.get("timed_out"):
                 extra["timed_out"] = True
+            if last.get("guard"):
+                extra["guard"] = last["guard"]  # pauses it came back from
             run.add(name, [r["seconds"] for r in rs], group=case, **extra)
             best = min(r["seconds"] for r in rs)
             print(f"{case:12} {name:44} {best:8.3f} s  peak +{last['peak_growth_bytes'] / 2**20:7.0f} MB"
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
-                  f"  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
+                  f"  device read {last['device_read_bytes'] / 2**20:8.0f} MB  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
+            for g in last.get("guard") or []:
+                print("    " + g, flush=True)
+            run.save()  # after each measurement (the same file): a run stopped later keeps what it measured
     if balloon:
         balloon.kill()
     path = run.save()
