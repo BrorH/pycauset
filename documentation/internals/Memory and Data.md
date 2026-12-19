@@ -85,7 +85,9 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
 - **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
-  physical memory on Windows, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
+  physical memory on Windows, or its commit room if that is smaller: private memory past the
+  commit limit makes Windows grow the page file and page the machine; a loaded file charges no
+  commit until it is written, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
@@ -143,7 +145,9 @@ and tiles instead (the panel product, the tiled GEMM).
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
   past it. Every platform checks the free space first (`fstatvfs`; Windows
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
-  it failed, so other writers to that disk saw it full for a moment. Linux then uses
+  it failed, so other writers to that disk saw it full for a moment. The check keeps the **disk
+  reserve** free as well: 5% of the disk, at most 10 GiB, for the operating system and other
+  programs (a full system disk stops the whole machine: the page file cannot grow). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the

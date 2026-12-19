@@ -209,7 +209,22 @@ def stats(samples: list[float]) -> dict:
 
 # --- a run ---------------------------------------------------------------------------------
 
+def guard() -> None:
+    """Every recorded run is guarded against freezing the machine (guard.py: a watcher process,
+    on Windows a commit cap). PYCAUSET_GUARD=off turns it off (a run guarded from outside)."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_pycauset_bench_guard", Path(__file__).with_name("guard.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except ImportError as e:  # psutil missing
+        print(f"[guard] not guarded: {e}", file=sys.stderr)
+        return
+    mod.install()
+
+
 def add_arguments(ap: argparse.ArgumentParser) -> None:
+    guard()
     g = ap.add_argument_group("benchmark database (benchmarks/benchdb.py)")
     g.add_argument("--no-record", action="store_true", help="do not save this run in the database")
     g.add_argument("--db", default=None, help="database directory (default: $PYCAUSET_BENCH_DB or benchmarks/db)")
@@ -222,6 +237,7 @@ class Run:
 
     def __init__(self, suite: str, args: argparse.Namespace | None = None, *, record: bool | None = None,
                  db: str | None = None, profile: str | None = None, settings: dict | None = None):
+        guard()
         self.suite = suite
         self.record = (not getattr(args, "no_record", False)) if record is None else record
         self.db = Path(db or getattr(args, "db", None) or os.environ.get("PYCAUSET_BENCH_DB") or DB)

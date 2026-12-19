@@ -149,7 +149,12 @@ void MemoryGovernor::refresh_system_stats() const {
     statex.dwLength = sizeof(statex);
     if (GlobalMemoryStatusEx(&statex)) {
         cached_total_ram_ = statex.ullTotalPhys;
-        cached_available_ram_ = statex.ullAvailPhys;
+        // The commit room counts too (ullAvailPageFile: the commit limit less the commit charge).
+        // Private memory past it makes Windows grow the page file and page the machine; with
+        // other programs' committed memory it can run out while physical memory is still free
+        // (2026-12-19: 0.94 GB of commit room with 1.5 GB available). Loaded files charge no
+        // commit until written (535), so read-only out-of-core work is not refused for them.
+        cached_available_ram_ = std::min<uint64_t>(statex.ullAvailPhys, statex.ullAvailPageFile);
     } else {
         // Fallback if API fails (unlikely)
         cached_available_ram_ = 1024 * 1024 * 1024; // Assume 1GB free

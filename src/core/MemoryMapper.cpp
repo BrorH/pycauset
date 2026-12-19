@@ -105,12 +105,23 @@ long mapper_process_id() {
     throw std::runtime_error(msg);
 }
 
+// The disk reserve: the free space a new backing file must leave on its disk, for the operating
+// system (the page file or swap, temporary files) and other programs. A full system disk stops
+// the whole machine, not only PyCauset. 5% of the disk, at most 10 GiB.
+uint64_t disk_reserve(uint64_t disk_bytes) { return std::min<uint64_t>(disk_bytes / 20, uint64_t{10} << 30); }
+std::string disk_reserve_note(uint64_t free_bytes, uint64_t disk_bytes) {
+    return std::to_string(free_bytes) + " bytes free, of which " + std::to_string(disk_reserve(disk_bytes)) +
+           " are kept free for the system (5% of the disk, at most 10 GiB)";
+}
+
 #ifndef _WIN32
-// Whether the file system of `fd` has `bytes` free for this user (true when it cannot tell).
+// Whether the file system of `fd` has `bytes` free for this user above the disk reserve (true
+// when it cannot tell).
 bool fits_free_space(int fd, size_t bytes) {
     struct statvfs v;
     if (fstatvfs(fd, &v) != 0) return true;
-    return static_cast<unsigned long long>(v.f_bavail) * v.f_frsize >= bytes;
+    const uint64_t free_bytes = static_cast<uint64_t>(v.f_bavail) * v.f_frsize;
+    return free_bytes >= bytes + disk_reserve(static_cast<uint64_t>(v.f_blocks) * v.f_frsize);
 }
 [[noreturn]] void backing_size_failed(int fd, const std::string& filename, size_t bytes, int err) {
     close(fd);
@@ -118,7 +129,8 @@ bool fits_free_space(int fd, size_t bytes) {
     if (err == ENOSPC) {
         struct statvfs v;
         if (statvfs(pycauset::path_from_utf8(filename).parent_path().c_str(), &v) == 0)
-            why += ": " + std::to_string(static_cast<unsigned long long>(v.f_bavail) * v.f_frsize) + " bytes free";
+            why += ": " + disk_reserve_note(static_cast<uint64_t>(v.f_bavail) * v.f_frsize,
+                                            static_cast<uint64_t>(v.f_blocks) * v.f_frsize);
     }
     backing_size_failed(filename, bytes, err == ENOSPC || err == EDQUOT || err == EFBIG, why);
 }
@@ -545,12 +557,13 @@ void MemoryMapper::open_file(bool create_new) {
         if (hFile_ != INVALID_HANDLE_VALUE) {
             // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
-            ULARGE_INTEGER avail{};
+            // The disk reserve is kept free too (disk_reserve).
+            ULARGE_INTEGER avail{}, disk{};
             const std::filesystem::path dir =
                 pycauset::path_from_utf8(filename_).parent_path();
             auto too_little = [&] {
-                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
-                       static_cast<unsigned long long>(total_required_size) > avail.QuadPart;
+                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr) &&
+                       static_cast<uint64_t>(total_required_size) + disk_reserve(disk.QuadPart) > avail.QuadPart;
             };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
@@ -562,7 +575,7 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
                 backing_size_failed(filename_, total_required_size, true,
-                                    "the disk has " + std::to_string(avail.QuadPart) + " bytes free");
+                                    "the disk has " + disk_reserve_note(avail.QuadPart, disk.QuadPart));
             }
             if (!SetFilePointerEx(hFile_, liSize, NULL, FILE_BEGIN)) {
                 CloseHandle(hFile_);

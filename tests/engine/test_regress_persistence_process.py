@@ -1264,6 +1264,27 @@ def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_rese
     assert int(named.group(1)) >= 0.5 * free_bytes(where), str(e.value)
 
 
+def test_a_backing_file_leaves_the_disk_reserve_free():
+    # A file that fits the free space but would leave less than the disk reserve (5% of the
+    # disk, at most 10 GiB) is refused before any block is reserved: a full system disk stops
+    # the whole machine (the page file cannot grow).
+    import os
+    import shutil
+
+    with pytest.raises(MemoryError) as e:
+        pc.zeros((1 << 26, 1 << 26))  # 32 PB: names the backing directory
+    where = os.path.dirname(re.search(r"backing file (\S+?\.pycauset-tmp)", str(e.value)).group(1))
+    usage = shutil.disk_usage(where)
+    reserve = min(usage.total // 20, 10 << 30)
+    if reserve < 256 << 20 or usage.free < 2 * reserve:
+        pytest.skip("the disk is too small or too full for this check")
+    n = int(((usage.free - reserve // 2) / 8) ** 0.5)  # inside the free space, inside the reserve
+    before = shutil.disk_usage(where).free
+    with pytest.raises(MemoryError, match="kept free for the system"):
+        pc.zeros((n, n), storage="disk")
+    assert shutil.disk_usage(where).free > before - (1 << 30)
+
+
 def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
     # Documented (NumPy has no complex32); the values survive.
     a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
