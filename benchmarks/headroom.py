@@ -27,7 +27,6 @@ import threading
 import time
 
 import psutil
-
 from benchdb import Run, add_arguments
 
 CASE = r"""
@@ -57,7 +56,8 @@ def run_case(case: str, n: int, env: dict) -> dict:
     ps = psutil.Process(p.pid)
     io0 = psutil.disk_io_counters()
     min_avail, peak_ws = psutil.virtual_memory().available, 0
-    p.stdin.write("\n"); p.stdin.flush()
+    p.stdin.write("\n")
+    p.stdin.flush()
     line = []
     reader = threading.Thread(target=lambda: line.append(p.stdout.readline()), daemon=True)
     reader.start()
@@ -87,8 +87,8 @@ def main():
     add_arguments(ap)
     a = ap.parse_args()
     rec = Run("headroom", a, settings={"limit": a.limit})
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [os.path.join(os.path.dirname(__file__), "..", "python"),
-                                                                    os.environ.get("PYTHONPATH")])))
+    here = os.path.join(os.path.dirname(__file__), "..", "python")
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [here, os.environ.get("PYTHONPATH")])))
     jobs = [("C@X", n, env) for n in a.causal_n] + [("A+A.T to a file", n, dict(env, PYCAUSET_MEMORY_LIMIT=a.limit))
                                                    for n in a.dense_n]
     for case, n, e in jobs:

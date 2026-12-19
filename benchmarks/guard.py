@@ -182,7 +182,7 @@ def main(argv=None) -> int:
     floor, cap = _defaults()
     ap.add_argument("--floor-mb", type=int, default=floor >> 20, help="memory floor (MiB)")
     ap.add_argument("--disk", action="append", default=[], help="another path whose disk is watched")
-    ap.add_argument("--commit-cap-mb", type=int, default=cap >> 20, help="Windows: the run's committed memory cap (MiB)")
+    ap.add_argument("--commit-cap-mb", type=int, default=cap >> 20, help="Windows: committed memory cap (MiB)")
     ap.add_argument("--watch", type=int, help=argparse.SUPPRESS)  # install()'s watcher
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
