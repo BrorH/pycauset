@@ -143,7 +143,9 @@ and tiles instead (the panel product, the tiled GEMM).
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
   past it. Every platform checks the free space first (`fstatvfs`; Windows
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
-  it failed, so other writers to that disk saw it full for a moment. Linux then uses
+  it failed, so other writers to that disk saw it full for a moment. The check keeps the **disk
+  reserve** free as well: 5% of the disk, at most 10 GiB, for the operating system and other
+  programs (a full system disk stops the whole machine: the page file cannot grow). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the
