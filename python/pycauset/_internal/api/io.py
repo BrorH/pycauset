@@ -1,7 +1,9 @@
 """Files and NumPy: save / load, the .npy / .npz helpers, convert_file, to_numpy and its size guard."""
 from __future__ import annotations
 
+import io as _io
 import os
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -314,46 +316,126 @@ def load(path: str | Path, *, verify: bool = False) -> Any:
         return _persistence.load(path, verify=bool(verify))
 
 
-def _array_to_pycauset(arr: Any) -> Any:
-    if not isinstance(arr, _np.ndarray):
-        arr = _np.array(arr)
-
-    if arr.ndim == 1:
-        return vector(arr)
-    if arr.ndim == 2:
-        return matrix(arr)
-    raise ValueError("Only 1D or 2D arrays can be imported")
-
-
 # The NumPy dtypes whose elements PyCauset stores byte for byte as NumPy does (bool is packed
 # bits), by the engine's name: a .npy of one of them is mapped, not copied.
 _MAPPABLE_NPY = {**{n: n for n in ("float16", "float32", "float64", "int8", "int16", "int32", "int64",
                                    "uint8", "uint16", "uint32", "uint64")},
                  "complex64": "complex_float32", "complex128": "complex_float64"}
 
+# A stream's panel: the rows of about this many bytes are read or written at a time.
+_PANEL_BYTES = 64 << 20
 
-def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
-    # mmap_mode="c" maps the payload copy-on-write, as `load` maps a .pycauset: nothing is read
-    # until it is used. The copy (the default) read and wrote a 1.95 GB file again (1.96 s, its
-    # size twice on the disk; bug catalog 525). Mapping is not the default: `np.save` truncates
-    # and rewrites a file in place (`save` writes a new file), so overwriting the .npy under a live
-    # mapping ends the process with SIGBUS at the next read of an untouched page.
+
+def _panel_rows(row_bytes: int) -> int:
+    return max(1, _PANEL_BYTES // max(1, row_bytes))
+
+
+def _read_npy_header(f: Any) -> tuple[tuple[int, ...], bool, Any]:
+    """A .npy header read from `f` (left at the payload): shape, Fortran order, dtype."""
+    version = _np.lib.format.read_magic(f)
+    read = _np.lib.format.read_array_header_1_0 if version == (1, 0) else _np.lib.format.read_array_header_2_0
+    shape, fortran, dtype = read(f)
+    if len(shape) not in (1, 2):
+        raise ValueError("Only 1D or 2D arrays can be imported")
+    return tuple(int(k) for k in shape), bool(fortran), dtype
+
+
+def _npy_payload(f: Any, path: str | Path, offset: int, *, copy: bool = False) -> Any:
+    """The array whose .npy header starts at `offset` of the file `path` (`f` open on it), as a
+    matrix or vector, mapped copy-on-write where the dtype is stored as NumPy stores it (and not
+    `copy`), else read once into a new storage."""
+    f.seek(offset)
+    shape, fortran, dtype = _read_npy_header(f)
+    rows, cols = (shape[0], 1) if len(shape) == 1 else shape
+    # The storage's shape: a Fortran-ordered matrix is stored as its transpose.
+    srows, scols = (cols, rows) if fortran and len(shape) == 2 else (rows, cols)
+    if dtype.isnative and dtype.name in _MAPPABLE_NPY and rows * cols > 0:
+        kind = "vector" if len(shape) == 1 else "dense"
+        out = _native._open_storage(kind, _MAPPABLE_NPY[dtype.name], srows, scols, str(Path(path).resolve()),
+                                    f.tell(), 0, 1.0, kind == "dense" and fortran, False)
+        return out.copy() if copy else out
+    return _npy_stream(f, shape, srows, scols, fortran, dtype)
+
+
+def _npy_stream(f: Any, shape: tuple[int, ...], srows: int, scols: int, fortran: bool, dtype: Any) -> Any:
+    """A .npy payload read from the stream `f` into one new storage (placed as any new object),
+    a panel of stored rows at a time: never the whole array in NumPy (a compressed .npz member, a
+    bool array, a byte-swapped or 0-size one)."""
+    from ..dtypes import normalize_dtype
+
+    name = normalize_dtype(dtype.newbyteorder("="), np_module=_np)
+    if len(shape) == 1:
+        out = _native_zeros(shape, name)
+        step = _panel_rows(dtype.itemsize)
+        for i in range(0, srows, step):
+            k = min(step, srows - i)
+            out[i:i + k] = _read_panel(f, k, dtype)
+        return out
+    store = _native_zeros((srows, scols), name)
+    step = _panel_rows(scols * dtype.itemsize)
+    for i in range(0, srows, step):
+        k = min(step, srows - i)
+        store[i:i + k] = _read_panel(f, k * scols, dtype).reshape(k, scols)
+    return store.T if fortran else store
+
+
+def _native_zeros(shape: tuple[int, ...], name: str) -> Any:
+    from .construct import zeros
+
+    return zeros(shape, dtype=name)
+
+
+def _read_panel(f: Any, count: int, dtype: Any) -> Any:
+    data = f.read(count * dtype.itemsize)
+    if len(data) != count * dtype.itemsize:
+        raise ValueError("the .npy payload is shorter than its header says")
+    return _np.frombuffer(data, dtype=dtype).astype(dtype.newbyteorder("="), copy=False)  # (in native order)
+
+
+def _write_npy(obj: Any, write: Any, dtype: Any, room: Any) -> None:
+    """`obj`'s values as a .npy (header, then payload) through `write`, a panel of rows at a
+    time: each panel exported by the engine (any class, dtype and view) and converted to `dtype`,
+    so the object is read once and never held whole in NumPy. A transposed object is written as
+    its stored rows, in Fortran order. `room(nbytes)` checks the disk first."""
+    if isinstance(obj, CausalSet):
+        to_numpy(obj)  # its TypeError
+    if not isinstance(obj, (_native.MatrixBase, _native.VectorBase, _native.BlockMatrix)):
+        raise TypeError(f"not a PyCauset matrix or vector: {type(obj).__name__}")
+    is_vector = isinstance(obj, _native.VectorBase)
+    transposed = bool(getattr(obj, "is_transposed", lambda: False)())
+    # Panels go along the stored rows: a transposed matrix's are its columns (Fortran order).
+    src = obj.T if transposed else obj
+    n, width = (int(obj.size), 1) if is_vector else tuple(src.shape)
+    item = to_numpy(src[0:min(n, 1)], allow_huge=True, dtype=dtype).dtype
+    header = {"descr": _np.lib.format.dtype_to_descr(item), "fortran_order": transposed and not is_vector,
+              "shape": tuple(obj.shape)}
+    room(n * width * item.itemsize)
+    head = _io.BytesIO()
+    _np.lib.format.write_array_header_1_0(head, header)
+    write(head.getvalue())
+    step = _panel_rows(width * item.itemsize)
+    for i in range(0, n, step):
+        write(memoryview(to_numpy(src[i:min(n, i + step)], allow_huge=True, dtype=dtype)).cast("B"))
+
+
+def load_npy(path: str | Path, *, mmap_mode: str | None = "c") -> Any:
     """Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
-    By default the values are copied (read through a memory map of the file, so it need not fit
-    in RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
-    mapped instead, as `load` maps a `.pycauset` file: nothing is read or copied until it is
-    used, and writes go to private copies of the pages they touch (the file never changes).
-    The file must then stay unchanged while the result is in use: overwriting it (`np.save` to
-    the same path) makes later reads crash the process, as with NumPy's own memory maps. A bool
-    array (stored as packed bits) is always copied.
+    By default (``mmap_mode="c"``, NumPy's name: copy-on-write) a file of a numeric dtype is
+    mapped, as `load` maps a `.pycauset` file: nothing is read or copied until it is used, and
+    writes go to private copies of the pages they touch (the file never changes). The file must
+    then stay unchanged while the result is in use: overwriting it in place (`np.save` to the
+    same path truncates and rewrites it) makes later reads crash the process, as with NumPy's own
+    memory maps; `pc.save_npy` replaces the file instead and is safe. With ``mmap_mode=None`` the
+    values are copied into a new storage, read once. A bool array (stored as packed bits) or a
+    byte-swapped one is always copied, a panel at a time (never the whole array in NumPy).
 
     Parameters
     ----------
     path : str or Path
         The `.npy` file.
-    mmap_mode : None or "c"
-        None copies the values; "c" maps the file copy-on-write (above).
+    mmap_mode : "c" or None
+        "c" (the default) maps the file copy-on-write; None copies the values.
 
     Returns
     -------
@@ -363,7 +445,7 @@ def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
     Raises
     ------
     ValueError
-        The array is not 1-D or 2-D, or `mmap_mode` is neither None nor "c".
+        The array is not 1-D or 2-D, or `mmap_mode` is neither "c" nor None.
 
     Examples
     --------
@@ -381,30 +463,23 @@ def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
     convert_file : convert between .pycauset, .npy and .npz
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
+    # Mapping is the default (MEMORY_PLAN §9 decision 2): the copy read and wrote a 1.95 GB file
+    # again (1.96 s, its size twice on the disk; bug catalog 525). The copy is the engine's, from
+    # its own mapping, whose read pages it lets go (537: a copy read through NumPy's mapping kept
+    # every page it read on Windows).
     if mmap_mode not in (None, "c"):
-        raise ValueError(f"mmap_mode must be None or 'c' (copy-on-write), not {mmap_mode!r}")
-    arr = _np.load(path, mmap_mode="r")
-    if (isinstance(arr, _np.memmap) and arr.ndim in (1, 2) and arr.size > 0
-            and arr.dtype.isnative and arr.dtype.name in _MAPPABLE_NPY
-            and (arr.flags.c_contiguous or arr.flags.f_contiguous)):
-        dtype, file = _MAPPABLE_NPY[arr.dtype.name], str(Path(path).resolve())
-        offset, shape, transposed = int(arr.offset), arr.shape, not arr.flags.c_contiguous
-        del arr  # (NumPy's mapping: the engine maps the payload itself)
-        if len(shape) == 1:
-            out = _native._open_storage("vector", dtype, shape[0], 1, file, offset, 0, 1.0, False, False)
-        else:
-            # Fortran order: the storage is the transpose.
-            rows, cols = (shape[1], shape[0]) if transposed else shape
-            out = _native._open_storage("dense", dtype, rows, cols, file, offset, 0, 1.0, transposed, False)
-        # The copy is the engine's, from its own mapping, whose read pages it lets go (537: on
-        # Windows, a copy read through NumPy's mapping kept every page it read in the process,
-        # until the machine had 0.33 GB available).
-        return out if mmap_mode == "c" else out.copy()
-    return _array_to_pycauset(arr)
+        raise ValueError(f"mmap_mode must be 'c' (copy-on-write) or None, not {mmap_mode!r}")
+    with open(path, "rb") as f:
+        return _npy_payload(f, path, 0, copy=mmap_mode is None)
 
 
 def load_npz(path: str | Path, *, key: str | None = None) -> Any:
     """Import one array of a NumPy `.npz` archive as a matrix (2-D) or vector (1-D).
+
+    An array stored uncompressed (`np.savez`, `pc.save_npz`) is mapped copy-on-write from the
+    archive, as `load_npy` maps a `.npy` file (the archive must then stay unchanged while the
+    result is in use); a compressed one (`np.savez_compressed`) is decompressed into one new
+    storage, a panel at a time.
 
     Parameters
     ----------
@@ -440,20 +515,35 @@ def load_npz(path: str | Path, *, key: str | None = None) -> Any:
     convert_file : convert between .pycauset, .npy and .npz
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
-    data = _np.load(path)
-    keys = list(data.keys())
-    if not keys:
-        raise ValueError(".npz archive is empty")
+    with zipfile.ZipFile(path) as z:
+        members = {n[:-4] if n.endswith(".npy") else n: n for n in z.namelist()}
+        if not members:
+            raise ValueError(".npz archive is empty")
+        use_key = key if key is not None else sorted(members)[0]
+        if use_key not in members:
+            raise KeyError(f"Key '{use_key}' not found in npz archive")
+        member = z.getinfo(members[use_key])
+        if member.compress_type == zipfile.ZIP_STORED:
+            # The member's data starts after its local header (30 bytes, its name, its extra field).
+            with open(path, "rb") as f:
+                f.seek(member.header_offset + 26)
+                name_len, extra_len = int.from_bytes(f.read(2), "little"), int.from_bytes(f.read(2), "little")
+                return _npy_payload(f, path, member.header_offset + 30 + name_len + extra_len)
+        with z.open(member) as f:
+            shape, fortran, dtype = _read_npy_header(f)
+            rows, cols = (shape[0], 1) if len(shape) == 1 else shape
+            srows, scols = (cols, rows) if fortran and len(shape) == 2 else (rows, cols)
+            return _npy_stream(f, shape, srows, scols, fortran, dtype)
 
-    use_key = key if key is not None else sorted(keys)[0]
-    if use_key not in data:
-        raise KeyError(f"Key '{use_key}' not found in npz archive")
-    arr = data[use_key]
-    return _array_to_pycauset(arr)
 
+def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
+    """Write a matrix or vector to a NumPy `.npy` file.
 
-def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any = None) -> Path:
-    """Write a matrix or vector to a NumPy `.npy` file, through the size-guarded export.
+    The values are streamed into the file a panel of rows at a time (any class, dtype and view;
+    a transposed matrix in Fortran order, as stored): the object is read once and never held
+    whole in NumPy, so a file-backed matrix larger than the memory is written as one. The file is
+    replaced atomically when complete, so an object loaded from it with `load_npy` keeps its
+    mapping of the old file.
 
     Parameters
     ----------
@@ -461,8 +551,6 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
         The object.
     path : str or Path
         The file: exactly this path (`numpy.save` appends `.npy` to a path without it).
-    allow_huge : bool
-        Skip the export's size guard.
     dtype : NumPy dtype or None
         The array's dtype in the file. NumPy has no `complex_float16`: such an object is
         written as complex64 (and `load_npy` reads it back as `complex_float32`).
@@ -485,28 +573,27 @@ def save_npy(obj: Any, path: str | Path, *, allow_huge: bool = False, dtype: Any
     save_npz : export to a .npz archive
     load_npy : import a .npy file
     to_numpy : a NumPy array with the same values
-    set_export_max_bytes : the size guard of NumPy exports
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
     # A path first: open() takes an int (a bool) as a file descriptor, so save_npy(M, True) would write
     # into stdout and close it before Path(path) raised.
     path = Path(path)
-    arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
-    with open(path, "wb") as f:
-        _native._require_disk_room(_persistence._os_handle(f.fileno()), arr.nbytes, "save_npy")  # the disk reserve
-        _np.save(f, arr)
-    return Path(path)
+    with _persistence.staged(path) as f:
+        _write_npy(obj, f.write, dtype, _room(f, "save_npy"))
+    return path
 
 
 def save_npz(
     obj: Any,
     path: str | Path,
     *,
-    allow_huge: bool = False,
     dtype: Any = None,
     key: str = "array",
 ) -> Path:
-    """Write a matrix or vector to a NumPy `.npz` archive, through the size-guarded export.
+    """Write a matrix or vector to a NumPy `.npz` archive (stored, uncompressed, as `np.savez`).
+
+    The values are streamed into the archive as `save_npy` writes them: read once, never held
+    whole in NumPy. `load_npz` maps the array back.
 
     Parameters
     ----------
@@ -514,8 +601,6 @@ def save_npz(
         The object.
     path : str or Path
         The archive: exactly this path (`numpy.savez` appends `.npz`).
-    allow_huge : bool
-        Skip the export's size guard.
     dtype : NumPy dtype or None
         The array's dtype in the archive.
     key : str
@@ -538,17 +623,20 @@ def save_npz(
     --------
     save_npy : export to a .npy file
     load_npz : import an array of a .npz archive
-    set_export_max_bytes : the size guard of NumPy exports
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
     # A path first: open() takes an int (a bool) as a file descriptor, so save_npz(M, True) would
     # write into stdout and close it before Path(path) raised.
     path = Path(path)
-    arr = to_numpy(obj, allow_huge=allow_huge, dtype=dtype)
-    with open(path, "wb") as f:  # at exactly `path` (np.savez appended ".npz")
-        _native._require_disk_room(_persistence._os_handle(f.fileno()), arr.nbytes, "save_npz")  # the disk reserve
-        _np.savez(f, **{key: arr})
-    return Path(path)
+    with _persistence.staged(path) as f, zipfile.ZipFile(f, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        with z.open(f"{key}.npy", "w", force_zip64=True) as member:  # (np.savez's member name)
+            _write_npy(obj, member.write, dtype, _room(f, "save_npz"))
+    return path
+
+
+def _room(f: Any, what: str) -> Any:
+    """The disk reserve's check for `nbytes` more in the file `f` (before a byte is written)."""
+    return lambda nbytes: _native._require_disk_room(_persistence._os_handle(f.fileno()), nbytes, what)
 
 
 def convert_file(
@@ -556,11 +644,14 @@ def convert_file(
     dst_path: str | Path,
     *,
     dst_format: str | None = None,
-    allow_huge: bool = False,
     dtype: Any = None,
     npz_key: str | None = None,
 ) -> Path:
     """Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
+
+    One pass: the source is mapped (an uncompressed `.npy`, `.npz` member or `.pycauset`
+    payload) and streamed into the destination, so neither is held whole in memory and nothing
+    else is written.
 
     Parameters
     ----------
@@ -570,8 +661,6 @@ def convert_file(
         The destination.
     dst_format : str or None
         `"pycauset"`, `"npy"` or `"npz"`; `None` takes it from `dst_path`'s suffix.
-    allow_huge : bool
-        Skip the export's size guard (NumPy destinations).
     dtype : NumPy dtype or None
         The dtype of a NumPy destination's array.
     npz_key : str or None
@@ -650,9 +739,9 @@ def convert_file(
         if dst_fmt == "pycauset":
             save(obj, dst)
         elif dst_fmt == "npy":
-            save_npy(obj, dst, allow_huge=allow_huge, dtype=dtype)
+            save_npy(obj, dst, dtype=dtype)
         elif dst_fmt == "npz":
-            save_npz(obj, dst, allow_huge=allow_huge, dtype=dtype, key=npz_key or "array")
+            save_npz(obj, dst, dtype=dtype, key=npz_key or "array")
         else:
             raise ValueError(f"Unsupported destination format: {dst_fmt}")
     finally:
