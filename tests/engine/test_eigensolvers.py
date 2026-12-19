@@ -13,7 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import requires_lazy, to_np
+from tests.conftest import LAZY, requires_lazy, to_np
 
 
 def _top_k(vals, k):
@@ -110,13 +110,21 @@ def test_arnoldi_default_subspace_on_the_pauli_jordan_closure():
     mu = np.linalg.eigvalsh(0.5j * (c - c.T))  # iD is Hermitian; D's eigenvalues are -i mu
     ref = np.sort(_top_k(mu, 10))
     scale = np.abs(ref).max()
-    default = to_np(pc.eigvals_arnoldi(D, 10))
-    np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 30)))
-    for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 21))):
-        assert np.abs(w.real).max() <= 1e-6 * scale
-        np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
-    # Small k: the default is 30, not 2k + 1.
-    np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 4)), to_np(pc.eigvals_arnoldi(D, 4, 30)))
+    # Single products (block width 1): eager, D is a stored antisymmetric matrix, whose default
+    # width is 4 (the panel product) and its default subspace max(64, 2k + 4w).
+    previous = pc._native._set_eigen_block_width(1)
+    try:
+        default = to_np(pc.eigvals_arnoldi(D, 10))
+        np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 30)))
+        for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 21))):
+            assert np.abs(w.real).max() <= 1e-6 * scale
+            np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
+        # Small k: the default is 30, not 2k + 1.
+        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 4)), to_np(pc.eigvals_arnoldi(D, 4, 30)))
+    finally:
+        pc._native._set_eigen_block_width(previous)
+    if not LAZY:  # the stored matrix's blocks of 4: the default subspace max(64, 2k + 4w)
+        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 10)), to_np(pc.eigvals_arnoldi(D, 10, 64)))
 
 
 def test_arnoldi_small_problem_uses_exact_fallback(rng):
