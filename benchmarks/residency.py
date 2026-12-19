@@ -211,7 +211,8 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
             evict(setup, workdir)
         cmd = [sys.executable, "-c", src]
         if GUARD_FLOOR_MB:  # each measurement in a guard of its own: a stop ends that measurement only
-            cmd = [sys.executable, str(ROOT / "benchmarks" / "guard.py"), "--floor-mb", str(GUARD_FLOOR_MB), "--"] + cmd
+            cmd = [sys.executable, str(ROOT / "benchmarks" / "guard.py"), "--floor-mb", str(GUARD_FLOOR_MB)] + \
+                (["--commit-cap-mb", str(GUARD_CAP_MB)] if GUARD_CAP_MB else []) + ["--"] + cmd
         dev0 = _device() if WINDOWS else None
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)))
@@ -242,6 +243,7 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
 
 
 GUARD_FLOOR_MB = 0  # --guard-each: the memory floor of each measurement's own guard (benchmarks/guard.py)
+GUARD_CAP_MB = 0  # --guard-commit-cap: its Windows commit cap (0: the guard's default, the RAM less 4 GiB)
 
 
 class GuardStop(RuntimeError):
@@ -526,12 +528,15 @@ def main(argv=None) -> int:
     ap.add_argument("--guard-each", type=int, default=0, metavar="FLOOR_MB",
                     help="run each measurement in a guard of its own (benchmarks/guard.py) with this memory floor; "
                          "a measurement it stops is recorded as stopped and the run goes on")
+    ap.add_argument("--guard-commit-cap", type=int, default=0, metavar="MB",
+                    help="Windows, with --guard-each: each measurement's committed memory cap (a copy-on-write map "
+                         "of a file is charged in full: under the cap it is refused instead of growing the page file)")
     ap.add_argument("--n", type=int, default=46000,
                     help="order of the past-RAM matrix (default 46,000: 17 GB float64; pick 1.5x the RAM)")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
-    global GUARD_FLOOR_MB
-    GUARD_FLOOR_MB = a.guard_each
+    global GUARD_FLOOR_MB, GUARD_CAP_MB
+    GUARD_FLOOR_MB, GUARD_CAP_MB = a.guard_each, a.guard_commit_cap
     if a.python:
         global PYTHON_DIR
         PYTHON_DIR = Path(a.python).resolve()
@@ -602,6 +607,8 @@ def main(argv=None) -> int:
               flush=True)
     if a.guard_each:
         settings["guard_each_floor_mb"] = a.guard_each
+        if a.guard_commit_cap:
+            settings["guard_commit_cap_mb"] = a.guard_commit_cap
     run = benchdb.Run("residency", a, settings=settings)
     if WINDOWS:
         run.profile["evicted_with"] = EVICTED  # (filled as the measurements go: read in place of drop_caches)
