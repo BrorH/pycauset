@@ -8,9 +8,9 @@ the RAM route's diagonal blocks) and a conjugated complex operand.
 """
 from __future__ import annotations
 
-import pycauset as pc  # before NumPy
-
 import time
+
+import pycauset as pc  # before NumPy
 
 import numpy as np
 import pytest

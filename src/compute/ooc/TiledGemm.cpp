@@ -47,17 +47,11 @@ struct Strip {
     bool contiguous;
     const T* at(blas_int i) const { return contiguous ? p + static_cast<size_t>(i - base) * ld : p + (i - base); }
 };
-
-// OpenBLAS computes the last columns of a call (C's columns are its M, row-major) with narrower
-// kernels, whose sums differ in the last bits: a tile's columns start and end where the RAM
-// route's call has a column a multiple of kAlign from its first, or at its last. 64 holds every
-// kernel width (a power of two to 64; 16 for the AVX-512 dgemm).
-constexpr blas_int kAlign = 64;
 }  // namespace
 
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, blas_int step, uint64_t work) {
+                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
     const Side<T> A{a, lda, a_rows, files.a}, B{b, ldb, !b_rows, files.b};
@@ -67,15 +61,11 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const Side<T>& H = hold_a ? A : B;
     const Side<T>& S = hold_a ? B : A;
     const blas_int DH = hold_a ? M : N, DS = hold_a ? N : M;
-    // C's rows go in the RAM route's panels (one call each, the panels' last rows its own); C's
-    // columns in strips of 256 (a Gram product's: of the panels, each ?syrk block in one strip).
-    const blas_int col_unit = gram ? step : 256;
-    const TiledStrips strips = tiled_strips(DH, DS, static_cast<uint64_t>(K) * sizeof(T), hold_a ? step : col_unit,
-                                            hold_a ? col_unit : step, work, S.contiguous);
+    // Strips of whole blocks: op(A)'s in the grid's rows, op(B)'s in its columns.
+    const TiledStrips strips = tiled_strips(DH, DS, static_cast<uint64_t>(K) * sizeof(T), hold_a ? grid.rows : grid.cols,
+                                            hold_a ? grid.cols : grid.rows, work, S.contiguous);
     const blas_int wh = strips.held, ws = strips.streamed;
-    // (A streamed column strip is read kAlign - 1 columns past its end: the tiles' alignment.)
-    const core::PoolScratch<T> hbuf(static_cast<size_t>(wh) * K),
-        sbuf(S.contiguous ? 1 : static_cast<size_t>(ws + kAlign) * K);
+    const core::PoolScratch<T> hbuf(static_cast<size_t>(wh) * K), sbuf(S.contiguous ? 1 : static_cast<size_t>(ws) * K);
 
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
@@ -83,7 +73,8 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     size_t done = 0;
     for (blas_int h0 = 0; h0 < DH; h0 += wh) {
         const blas_int h1 = std::min(DH, h0 + wh);
-        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get(), !gram), h0, H.contiguous};  // (a Gram strip's rows are streamed next)
+        // (A Gram strip's rows are streamed next: not let go.)
+        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get(), !gram), h0, H.contiguous};
         // The streamed strips: all of them, or a Gram product's from the held strip's first row.
         std::vector<uint64_t> starts;
         for (blas_int s = gram ? h0 : 0; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
@@ -93,25 +84,15 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
             [&](uint64_t i) { return i * static_cast<uint64_t>(S.ld) * sizeof(T); },
             [&](size_t, uint64_t u0, uint64_t u1) {
                 const blas_int s0 = static_cast<blas_int>(u0), s1 = static_cast<blas_int>(u1);
-                const blas_int sld = S.contiguous ? S.ld : S.copy(s0, std::min(DS, s1 + (hold_a ? kAlign : 0)), K, sbuf.get(), false);
+                const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get(), false);
                 const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
                 const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
                 const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
                 const blas_int r0 = hold_a ? h0 : s0, r1 = hold_a ? h1 : s1, c0 = hold_a ? s0 : h0, c1 = hold_a ? s1 : h1;
-                for (blas_int p0 = r0; p0 < r1; p0 += step) {
-                    const blas_int p1 = std::min(r1, p0 + step);
-                    // The RAM route's call for this panel covers columns [from, N) (a Gram
-                    // product's right of its ?syrk block): this strip's part of it, aligned.
-                    const blas_int from = gram ? p1 : 0;
-                    auto align = [&](blas_int j) { return j >= N ? N : j <= from ? from : std::min(N, from + (j - from + kAlign - 1) / kAlign * kAlign); };
-                    if (gram && p0 >= c0 && p1 <= c1)
-                        blas::syrk(CblasRowMajor, CblasUpper, ta, p1 - p0, K, T(1), rs.at(p0), rs.ld, T(0),
-                                   c + static_cast<size_t>(p0) * ldc + p0, ldc);
-                    const blas_int j0 = align(c0), j1 = align(c1);
-                    if (j1 > j0)
-                        blas::gemm(CblasRowMajor, ta, tb, p1 - p0, j1 - j0, K, T(1), rs.at(p0), rs.ld, cs.at(j0), cs.ld, T(0),
-                                   c + static_cast<size_t>(p0) * ldc + j0, ldc);
-                }
+                for (blas_int p0 = r0; p0 < r1; p0 += grid.rows)
+                    for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
+                        gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, c, ldc, p0, std::min(r1, p0 + grid.rows),
+                                      j0, std::min(c1, j0 + grid.cols), gram);
                 core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
             });
         if (gram)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
@@ -125,7 +106,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
 
 #define PYCAUSET_TILED_GEMM(T)                                                                                       \
     template void tiled_gemm<T>(CBLAS_TRANSPOSE, CBLAS_TRANSPOSE, blas_int, blas_int, blas_int, const T*, blas_int, \
-                                const T*, blas_int, T*, blas_int, GemmFiles, bool, blas_int, uint64_t);
+                                const T*, blas_int, T*, blas_int, GemmFiles, bool, GemmGrid, uint64_t);
 PYCAUSET_TILED_GEMM(float)
 PYCAUSET_TILED_GEMM(double)
 PYCAUSET_TILED_GEMM(std::complex<float>)

@@ -3,7 +3,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "../compute/ooc/Panels.hpp"      // kPanelBytes
-#include "../compute/ooc/TiledGemm.hpp"  // gemm_panel_rows
+#include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
 #include <cstring>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Gather.hpp"
@@ -938,10 +938,9 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
 // The plan of a dense product (R5; core/MemoryPlan.hpp, §3.4.4). The RAM route runs the BLAS
 // product on the operands' storage: its working memory is the operands' files and the copies
 // written out for it (nothing for storage already in RAM); past the room it still runs, each row
-// panel of C reading B again. The tiled route (float and complex, C at least 512 x 512) holds a
-// strip of one operand while the other one's strips stream past it: at least three strips of
-// the larger of 256 rows and the RAM route's panel, wanted all of the operands and two 64 MB
-// panels; B is read once per held strip. Both give the same bits (ooc/TiledGemm.hpp), so the
+// panel of C reading B again. The tiled route (float and complex, a product of more than one
+// panel) holds a strip of one operand while the other one's strips stream past it: at least
+// three strips of the grid's larger block side, wanted all of the operands and two 64 MB panels; B is read once per held strip. Both give the same bits (ooc/TiledGemm.hpp), so the
 // plan picks only how often the files are read. The temporaries: the written-out operands
 // (twice), a cast of the result and 64 MB.
 static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r) {
@@ -961,9 +960,10 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     // A A^T or A^T A of one storage (gemm_watched's ?syrk case).
     const bool gram = copies == 0 && a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
                       a.is_transposed() != b.is_transposed() && !a.is_conjugated() && !b.is_conjugated();
-    const double flops = 2.0 * double(m) * double(n) * double(k) * (is_complex_dtype(c) ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
     const uint64_t rows = std::max<uint64_t>(m, 1);
-    const uint64_t step = static_cast<uint64_t>(ooc::gemm_panel_rows(static_cast<blas_int>(rows), flops));
+    const ooc::GemmGrid grid = ooc::gemm_grid(static_cast<blas_int>(rows), static_cast<blas_int>(n), static_cast<blas_int>(k),
+                                              is_complex_dtype(c), gram);
+    const uint64_t step = static_cast<uint64_t>(grid.rows);
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
     auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
@@ -973,12 +973,11 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
     cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
     cost.n_routes = 1;
-    if (e && want && m >= 512 && n >= 512 && k >= 2) {
-        const blas_int st = static_cast<blas_int>(step), cols = gram ? st : 256;
-        const uint64_t held = static_cast<uint64_t>(
-            ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e, st, cols, core::budget::room(), true).held);
-        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, std::max<uint64_t>(step, 256)),
-                                     want + 2 * ooc::kPanelBytes, temps, passes((m + held - 1) / held), false};
+    if (e && want && step < m && k >= 2) {
+        const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                      grid.rows, grid.cols, core::budget::room(), true).held);
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,
+                                     passes((m + held - 1) / held), false};
         cost.n_routes = 2;
     }
     return cost;

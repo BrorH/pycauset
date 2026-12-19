@@ -46,10 +46,10 @@ namespace pycauset {
 
 namespace {
 // C = op(A) op(B), row-major ?gemm (alpha 1, beta 0). A large product (from 2 x 10^10 flops: a
-// tenth of a second here) runs as row panels of C, one ?gemm each: Ctrl-C between them, and the
+// tenth of a second here) runs as row panels of C, in blocks: Ctrl-C between the panels, and the
 // panels done are the progress line's fraction (core::long_run_tick). One call would not return
-// to Python for the whole product. Each panel keeps 256 rows or more (ooc::gemm_panel_rows).
-// `tiled` (bytes, the matmul plan's ooc.tiled_gemm route) computes the same values in tiles over
+// to Python for the whole product. The panels and their column blocks are ooc::gemm_grid's.
+// `tiled` (bytes, the matmul plan's ooc.tiled_gemm route) makes the same calls over strips of
 // operands that do not fit the memory (ooc/TiledGemm.hpp); `files` says which are files.
 //
 // The routine is the one NumPy's matmul takes for the shape: an inner dimension of 1 is its own
@@ -99,28 +99,19 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     // A A^T or A^T A of one stored matrix (unconjugated): NumPy's ?syrk on the upper triangle,
     // copied to the lower one (half the flops; exactly symmetric).
     const bool gram = a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
-    const double flops = 2.0 * double(M) * double(N) * double(K) * (rules::Rules<T>::is_complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
-    const blas_int step = ooc::gemm_panel_rows(M, flops);
-    if (tiled) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, step, tiled);
-    const bool panels = step < M;
+    const ooc::GemmGrid grid = ooc::gemm_grid(M, N, K, rules::Rules<T>::is_complex, gram);
+    if (tiled && grid.rows < M) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, grid, tiled);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
-    for (blas_int i0 = 0; i0 < M; i0 += step) {
-        const blas_int rows = std::min(step, M - i0);
-        const T* ap = a_rows ? a + static_cast<size_t>(i0) * lda : a + i0;
-        T* cp = c + static_cast<size_t>(i0) * ldc;
-        if (gram) {  // the panel's diagonal block, then the columns right of it
-            blas::syrk(CblasRowMajor, CblasUpper, ta, rows, K, T(1), ap, lda, T(0), cp + i0, ldc);
-            if (i0 + rows < N) {
-                const T* bp = a_rows ? b + static_cast<size_t>(i0 + rows) * ldb : b + (i0 + rows);
-                blas::gemm(CblasRowMajor, ta, tb, rows, N - i0 - rows, K, T(1), ap, lda, bp, ldb, T(0), cp + i0 + rows, ldc);
-            }
-        } else {
-            blas::gemm(CblasRowMajor, ta, tb, rows, N, K, T(1), ap, lda, b, ldb, T(0), cp, ldc);
-        }
-        if (panels)
-            core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(i0 + rows), static_cast<size_t>(M),
-                                started, reported);
+    for (blas_int p0 = 0; p0 < M; p0 += grid.rows) {
+        const blas_int p1 = std::min(M, p0 + grid.rows);
+        const T* ap = a_rows ? a + static_cast<size_t>(p0) * lda : a + p0;
+        for (blas_int j0 = 0; j0 < N; j0 += grid.cols)
+            ooc::gemm_block<T>(ta, tb, K, ap, lda, b_rows ? b + j0 : b + static_cast<size_t>(j0) * ldb, ldb, c, ldc, p0, p1,
+                               j0, std::min(N, j0 + grid.cols), gram);
+        if (grid.rows < M)
+            core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(p1), static_cast<size_t>(M), started,
+                                reported);
     }
     if (gram)
         ParallelFor(0, static_cast<size_t>(M), [&](size_t i) {
