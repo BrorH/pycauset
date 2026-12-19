@@ -320,7 +320,8 @@ void MemoryMapper::make_writable() {
     at.QuadPart = offset_ - adjustment;
     void* view = MapViewOfFile(hMapping_, FILE_MAP_COPY, at.HighPart, at.LowPart, map_size);
     if (view == NULL) throw std::runtime_error(map_view_error(filename_, map_size, GetLastError()));
-    pycauset::core::write_behind_unregister(base_ptr_);
+    // (The read-only view stays registered: the pages read through it are released by the
+    // write-behind's passes as before, until the storage closes.)
     ro_view_ = base_ptr_;
     base_ptr_ = view;
     mapped_ptr_ = static_cast<char*>(view) + adjustment;
@@ -726,6 +727,7 @@ void MemoryMapper::close_file() {
         mapped_ptr_ = nullptr;
     }
     if (ro_view_) {
+        pycauset::core::write_behind_unregister(ro_view_);
         UnmapViewOfFile(ro_view_);
         ro_view_ = nullptr;
     }
