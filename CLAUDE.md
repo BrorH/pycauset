@@ -7,6 +7,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 
 ## Read before changing code
 - `documentation/internals/Architecture.md`: the architecture map (keep it true).
+- `documentation/dev/FINISH_R2_WEEK.md`: **the plan of record until 2026-12-24 22:00 Paris** (one goal:
+  memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
+  state: issue #216. Work not in it waits until after the week.
 - `documentation/dev/R2.md`: **the R2 plan: its scope in order (§0) and decisions** (it governs).
 - `documentation/dev/README.md`: the developer records (the bug log `VERIFY.md`, the R1 record
   and its decisions, the design records in `design/`, the operation atlas) and where the history is.
