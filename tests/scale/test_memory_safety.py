@@ -339,5 +339,51 @@ def test_cgroup_limit_is_respected(tmp_path, balloon):
         remove()
 
 
+_COMMIT_BALLOON = r"""
+import ctypes, sys
+k = ctypes.windll.kernel32
+k.VirtualAlloc.restype = ctypes.c_void_p
+p = k.VirtualAlloc(None, ctypes.c_size_t(int(sys.argv[1])), 0x1000, 0x04)  # MEM_COMMIT: charged, untouched
+print("READY" if p else "FAILED", flush=True)
+sys.stdin.readline()
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' commit limit")
+def test_a_short_commit_room_sends_new_objects_to_files(tmp_path):
+    # Another program commits memory it does not touch: the physical memory stays free, the
+    # commit room runs short. A new 2 GiB object then goes to a file (the budget counts the
+    # commit room, MemoryGovernor); in RAM it would make Windows grow the page file.
+    import ctypes
+
+    import pycauset as pc
+
+    class MS(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (k, ctypes.c_ulonglong) for k in ("phys", "aphys", "page", "apage", "virt", "avirt", "aext")]
+
+    def commit_room() -> int:
+        m = MS()
+        m.len = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return int(m.apage)
+
+    pc.set_backing_dir(tmp_path)
+    take = commit_room() - (3 << 30)  # leaves 3 GiB: less than 2 GiB above the reserve
+    if take < (1 << 30):
+        pytest.skip("the commit room is already short")
+    b = subprocess.Popen([sys.executable, "-c", _COMMIT_BALLOON, str(take)], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
+    try:
+        assert b.stdout.readline().strip() == "READY"
+        M = pc.zeros((16384, 16384))  # 2 GiB
+        assert M.backing_file not in ("", ":memory:"), "placed in RAM with 3 GiB of commit room"
+        del M
+    finally:
+        b.stdin.write("\n")
+        b.stdin.close()
+        b.wait()
+
+
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "worker":
     _worker(sys.argv[2:])
