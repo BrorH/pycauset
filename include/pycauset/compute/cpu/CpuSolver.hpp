@@ -24,7 +24,9 @@ struct LuPivots {
 namespace cpu {
 
 // Core Operations
-void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
+// `tiled`: the plan's ooc.tiled_gemm working memory in bytes (0: the RAM route); dense float and
+// complex operands then run as tiles (same values).
+void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0);
 // An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
 // a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.

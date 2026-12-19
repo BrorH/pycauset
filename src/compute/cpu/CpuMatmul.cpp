@@ -40,6 +40,7 @@
 #include "CpuKernelsCommon.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "../ooc/TiledGemm.hpp"
 
 namespace pycauset {
 
@@ -47,7 +48,9 @@ namespace {
 // C = op(A) op(B), row-major ?gemm (alpha 1, beta 0). A large product (from 2 x 10^10 flops: a
 // tenth of a second here) runs as row panels of C, one ?gemm each: Ctrl-C between them, and the
 // panels done are the progress line's fraction (core::long_run_tick). One call would not return
-// to Python for the whole product. Each panel keeps 256 rows or more.
+// to Python for the whole product. Each panel keeps 256 rows or more (ooc::gemm_panel_rows).
+// `tiled` (bytes, the matmul plan's ooc.tiled_gemm route) computes the same values in tiles over
+// operands that do not fit the memory (ooc/TiledGemm.hpp); `files` says which are files.
 //
 // The routine is the one NumPy's matmul takes for the shape: an inner dimension of 1 is its own
 // loop (0 + a_i b_j, NumPy's complex product), a 1 x 1 result ?dot, a row or a column ?gemv
@@ -56,7 +59,7 @@ namespace {
 // is inf + 4.43j by cdotu, inf + nan j by cgemm).
 template <typename T>
 void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                  const T* b, blas_int ldb, T* c, blas_int ldc) {
+                  const T* b, blas_int ldb, T* c, blas_int ldc, uint64_t tiled = 0, ooc::GemmFiles files = {}) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
     const bool ca = ta == CblasConjNoTrans || ta == CblasConjTrans, cb = tb == CblasConjNoTrans || tb == CblasConjTrans;
@@ -97,9 +100,9 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     // copied to the lower one (half the flops; exactly symmetric).
     const bool gram = a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
     const double flops = 2.0 * double(M) * double(N) * double(K) * (rules::Rules<T>::is_complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
-    blas_int panels = 1;
-    if (flops > 2e10 && M >= 512) panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
-    const blas_int step = (M + panels - 1) / panels;
+    const blas_int step = ooc::gemm_panel_rows(M, flops);
+    if (tiled) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, step, tiled);
+    const bool panels = step < M;
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
     for (blas_int i0 = 0; i0 < M; i0 += step) {
@@ -115,7 +118,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         } else {
             blas::gemm(CblasRowMajor, ta, tb, rows, N, K, T(1), ap, lda, b, ldb, T(0), cp, ldc);
         }
-        if (panels > 1)
+        if (panels)
             core::long_run_tick(std::chrono::steady_clock::now(), static_cast<size_t>(i0 + rows), static_cast<size_t>(M),
                                 started, reported);
     }
@@ -308,11 +311,14 @@ namespace {
 }  // namespace
 
 namespace {
+    ooc::GemmFiles files_of(const MatrixBase& a, const MatrixBase& b) { return {a.is_file_backed(), b.is_file_backed()}; }
+
     // BLAS product of two dense float / double operands on their storage (gemv for a single
     // row or column, else gemm). Returns false for every other element type, which the caller
     // handles itself.
     template <typename T>
-    bool attempt_direct_path(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense) {
+    bool attempt_direct_path(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense,
+                             uint64_t tiled) {
         // Only supported for Float/Double where we have BLAS
         if constexpr (rules::Rules<T>::is_real) {
             // BLAS on the operands' storage, mapped or not (out of core the OS pages). No
@@ -333,7 +339,7 @@ namespace {
                 const int ldc = static_cast<int>(c_dense->base_cols());
 
                 gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda,
-                                b_data, ldb, c_data, ldc);
+                                b_data, ldb, c_data, ldc, tiled, files_of(*a_dense, *b_dense));
 
                 c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
                 return true;
@@ -343,7 +349,7 @@ namespace {
     }
 
     template <typename T>
-    void matmul_impl(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense) {
+    void matmul_impl(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense, uint64_t tiled) {
         const uint64_t m = a_dense->rows();
         const uint64_t k = a_dense->cols();
         if (b_dense->rows() != k) {
@@ -355,7 +361,7 @@ namespace {
         }
 
         // float / double: BLAS directly on the operands.
-        if (attempt_direct_path(a_dense, b_dense, c_dense)) {
+        if (attempt_direct_path(a_dense, b_dense, c_dense, tiled)) {
             return;
         }
 
@@ -438,7 +444,8 @@ namespace {
                 const auto ta = t_a ? (ca ? CblasConjTrans : CblasTrans) : (ca ? CblasConjNoTrans : CblasNoTrans);
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
                 gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), a_data,
-                                static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), c_data, static_cast<blas_int>(ldc));
+                                static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), c_data, static_cast<blas_int>(ldc),
+                                tiled, files_of(*a_dense, *b_dense));
                 auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
                 c_dense->set_scalar(compose_factors(factor(*a_dense), factor(*b_dense)));
                 return;
@@ -608,7 +615,7 @@ namespace {
 
 // Dense: DenseMatrix<T> x DenseMatrix<T> -> DenseMatrix<T>, T a float, complex or integer type.
 template <typename T>
-void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled) {
     auto* A = &cls::expect<DenseMatrix<T>>(a);
     auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* C = &cls::expect<DenseMatrix<T>>(result);
@@ -624,7 +631,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) 
     using Rl = rules::Rules<T>;
     const char kind = Rl::is_complex ? 'c' : Rl::is_real ? 'f' : Rl::kind == rules::Kind::Signed ? 'i' : 'u';
     debug_trace::set_last((std::string("cpu.matmul.") + kind + std::to_string(8 * sizeof(typename Rl::Real))).c_str());
-    matmul_impl(A, B, C);
+    matmul_impl(A, B, C, tiled);
 }
 
 // dst[j] += va * src[j]: the row update of the triangular kernel. The AVX2 copy is the same
@@ -1031,7 +1038,7 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
 }
 }  // namespace
 
-void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled) {
     if (a.cols() != b.rows() || result.rows() != a.rows() || result.cols() != b.cols()) {
         throw std::invalid_argument("Dimension mismatch");
     }
@@ -1059,7 +1066,7 @@ void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
         visit_dtype(d, [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::is_blas_v<T> || rules::Rules<T>::is_int) {
-                if (s == Structure::DENSE) dense_kernel<T>(a, b, result);
+                if (s == Structure::DENSE) dense_kernel<T>(a, b, result, tiled);
                 else triangular_kernel<T>(a, b, result);
                 done = true;
             }
