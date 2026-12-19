@@ -355,6 +355,8 @@ def cases(work: Path) -> dict:
         "A+1": (big, "C = A + 1.0; C[0, 0]", None),
         "A+A.T": (big, "C = A + A.T; C[0, 0]", None),
         "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "symmetric(A)": (big, "r = pc._native._has_structure(A, 'symmetric', 1e-5, 1e-8)", None),
+        "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
     return out
