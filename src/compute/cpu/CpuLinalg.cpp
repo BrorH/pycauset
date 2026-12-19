@@ -350,7 +350,7 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 // --- LU with partial pivoting (LuFactor.hpp, ?getrf's result): A = P L U, P m x m (real), L m x k unit lower, U k x n.
 // A singular A still factors (U has a zero pivot), as SciPy's lu.
 template <typename T>
-void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) {
+void lu_t(const MatrixBase& in, VectorBase& pv, MatrixBase& lm, MatrixBase& um) {
     std::vector<T> a;
     copy_input<T>(in, a);
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
@@ -373,13 +373,13 @@ void lu_t(const MatrixBase& in, MatrixBase& pm, MatrixBase& lm, MatrixBase& um) 
     T* l = out_matrix<T>(lm).data();
     for (lapack_int i = 0; i < m; ++i)
         for (lapack_int j = 0; j < k; ++j) l[i * k + j] = j < i ? a[i * n + j] : (j == i ? T(1) : T(0));
-    using R = real_of_t<T>;
-    R* p = out_matrix<R>(pm).data();
-    std::fill(p, p + static_cast<size_t>(m) * m, R(0));
+    // Row i of L U is row perm[i] of A (the swaps applied in order), so A = L[p] U with p the
+    // inverse permutation.
     std::vector<lapack_int> perm(m);
     for (lapack_int i = 0; i < m; ++i) perm[i] = i;
     for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ipiv[i] - 1]);
-    for (lapack_int i = 0; i < m; ++i) p[perm[i] * m + i] = R(1);
+    int64_t* p = out_vector<int64_t>(pv).data();
+    for (lapack_int i = 0; i < m; ++i) p[perm[i]] = i;
 }
 
 // --- LU pivots for det / slogdet (LuFactor.hpp): the diagonal of U and the permutation's parity.
@@ -442,7 +442,7 @@ LuPivots cpu::lu_pivots(const MatrixBase& in) {
     return out;
 }
 
-void cpu::lu(const MatrixBase& in, MatrixBase& p, MatrixBase& l, MatrixBase& u) {
+void cpu::lu(const MatrixBase& in, VectorBase& p, MatrixBase& l, MatrixBase& u) {
     with_lapack_input("lu", {&in}, [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
 }
 

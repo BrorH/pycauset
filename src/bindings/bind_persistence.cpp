@@ -116,7 +116,7 @@ void bind_persistence(py::module_& m) {
     }, py::arg("mat"), py::arg("entries"));
     // Saving the object-valued entries (eigenvalue vectors, the inverse, eigenvector
     // matrices, factorizations) as payload sections of the container: [(key, signature,
-    // [objects])], the signature naming the held form ("M", "V", "VM", "MM", "MMM", "MVM";
+    // [objects])], the signature naming the held form ("M", "V", "VM", "MM", "VMM", "MVM";
     // M a matrix, V a vector), each object a copy-on-write clone. And back.
     m.def("_derived_cache_export_objects", [](const pycauset::MatrixBase& mat) {
         using MP = std::shared_ptr<const pycauset::MatrixBase>;
@@ -140,9 +140,9 @@ void bind_persistence(py::module_& m) {
                 sig = "VM"; objs.append(vc(c->first)); objs.append(mc(c->second));
             } else if (const auto* d = std::any_cast<std::tuple<MP, MP>>(&value)) {
                 sig = "MM"; objs.append(mc(std::get<0>(*d))); objs.append(mc(std::get<1>(*d)));
-            } else if (const auto* e = std::any_cast<std::tuple<MP, MP, MP>>(&value)) {
-                sig = "MMM";
-                objs.append(mc(std::get<0>(*e))); objs.append(mc(std::get<1>(*e))); objs.append(mc(std::get<2>(*e)));
+            } else if (const auto* e = std::any_cast<std::tuple<VP, MP, MP>>(&value)) {
+                sig = "VMM";
+                objs.append(vc(std::get<0>(*e))); objs.append(mc(std::get<1>(*e))); objs.append(mc(std::get<2>(*e)));
             } else if (const auto* f = std::any_cast<std::tuple<MP, VP, MP>>(&value)) {
                 sig = "MVM";
                 objs.append(mc(std::get<0>(*f))); objs.append(vc(std::get<1>(*f))); objs.append(mc(std::get<2>(*f)));
@@ -188,7 +188,7 @@ void bind_persistence(py::module_& m) {
         else if (sig == "V") value = V(0);
         else if (sig == "VM") value = std::pair<VP, MP>(V(0), M(1));
         else if (sig == "MM") value = std::tuple<MP, MP>(M(0), M(1));
-        else if (sig == "MMM") value = std::tuple<MP, MP, MP>(M(0), M(1), M(2));
+        else if (sig == "VMM") value = std::tuple<VP, MP, MP>(V(0), M(1), M(2));
         else if (sig == "MVM") value = std::tuple<MP, VP, MP>(M(0), V(1), M(2));
         else if (sig == "E") {
             // A relation held as lists (the export's "E"): checked by the Edges constructor.

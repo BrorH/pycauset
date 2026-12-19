@@ -188,25 +188,27 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     return cached_matrix(a, "cholesky", compute);
 }
 
-// LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
-// L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype; a square L or
-// U a triangle.
-std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
+// LU with partial pivoting, SciPy's lu with p_indices=True (NumPy has none): A = L[p] @ U with p
+// the m row indices (int64; a dense m x m permutation was 1.15 GB at m = 12,000), L (m, k) unit
+// lower, U (k, n); any dtype, structure and view in the LAPACK dtype; a square L or U a triangle.
+std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
-    return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
+    return cached_tuple<VectorBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
+    const uint64_t m = a.rows();
+    auto p = ObjectFactory::create_vector(m, DataType::INT64, Structure::VECTOR, "");
     if (const auto r = diagonal_rule(a)) {
         // ?getrf pivots on the diagonal (each column's only nonzero; a zero column swaps nothing):
-        // P = L = I, U = A.
-        const uint64_t n = a.rows();
+        // p = 0..n-1, L = I, U = A.
+        auto* pv = &cls::expect<DenseVector<int64_t>>(*p);
+        for (uint64_t i = 0; i < m; ++i) pv->data()[i] = static_cast<int64_t>(i);
         debug_trace::set_last("lu.diagonal");
-        return std::make_tuple(make_matrix(Structure::IDENTITY, real_dtype(r->dt), n, n),
-                               make_matrix(Structure::IDENTITY, r->dt, n, n), diagonal_matrix_of(r->dt, r->d));
+        return std::make_tuple(std::move(p), make_matrix(Structure::IDENTITY, r->dt, m, m),
+                               diagonal_matrix_of(r->dt, r->d));
     }
     DataType dt;
     core::Plan plan;
     auto h = lapack_input(a, dt, cpu::LapackWork::Lu, plan);
-    const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
-    auto p = ObjectFactory::create_matrix(m, m, real_dtype(dt), Structure::DENSE, "");
+    const uint64_t n = a.cols(), k = std::min(m, n);
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
     cpu::lu(h ? *h : a, *p, *l, *u);

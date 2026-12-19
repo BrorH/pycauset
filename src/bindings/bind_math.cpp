@@ -250,10 +250,10 @@ void bind_math_ops(py::module_& m) {
     m.def("lu", [](const pycauset::MatrixBase& a) {
         auto [p, l, u] = without_gil({&a}, [&] { return pycauset::lu(a); });
         return py::make_tuple(
-            std::shared_ptr<pycauset::MatrixBase>(p.release()),
+            std::shared_ptr<pycauset::VectorBase>(p.release()),
             std::shared_ptr<pycauset::MatrixBase>(l.release()),
             std::shared_ptr<pycauset::MatrixBase>(u.release()));
-    }, py::arg("a"), "Compute LU decomposition");
+    }, py::arg("a"), "LU decomposition: (p, L, U) with A = L[p] @ U");
 
     m.def("svd", [](const pycauset::MatrixBase& a, bool full_matrices, bool compute_uv) {
         auto [u, s, vt] = without_gil({&a}, [&] { return pycauset::svd(a, full_matrices, compute_uv); });

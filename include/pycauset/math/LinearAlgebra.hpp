@@ -56,7 +56,8 @@ std::unique_ptr<MatrixBase> nonnegative_int_power(const MatrixBase& a, uint64_t 
 // diagonal and triangular input. Raises std::runtime_error when singular.
 std::unique_ptr<MatrixBase> inverse(const MatrixBase& a);
 std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a);
-std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a);
+// SciPy's lu(a, p_indices=True): (p, L, U) with A = L[p] @ U, p the m row indices (int64).
+std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a);
 // NumPy's qr: reduced (Q m x k, R k x n) or complete (Q m x m, R m x n).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete = false);
 // NumPy's svd: any dtype/structure/view; U (m, m|k), S (k,) real, VT (n|k, n). Without

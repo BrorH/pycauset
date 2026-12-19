@@ -1481,10 +1481,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         return _close(ac @ v, v * w, arith, True)
     if op.compare == "lu":
         p, l, u = got
-        recon = np.asarray(p) @ np.asarray(l) @ np.asarray(u)
-        return _close(recon, a.astype(np.complex128), arith, True) or _close(
-            np.asarray(p).T @ np.asarray(l) @ np.asarray(u), a, arith, True
-        )
+        recon = (np.asarray(l) @ np.asarray(u))[np.asarray(p)]  # A = L[p] @ U
+        return _close(recon, a.astype(np.complex128), arith, True)
     if op.compare == "cholesky":
         l = np.asarray(got).astype(np.complex128)
         return _close(l @ l.conj().T, a.astype(np.complex128), arith, True)
