@@ -107,7 +107,7 @@ def test_binary_matrix_op_on_disk_matches_ram(op, dtype, force_disk):
     fn, _ = OPS[op]
     a, b = _operand(dtype, 3), _operand(dtype, 4)
     on_disk = to_np(fn(pc.matrix(a), pc.matrix(b)))
-    pc.set_memory_threshold(8 * 1024**3)
+    pc._native._set_thread_placement(-1)
     in_ram = to_np(fn(pc.matrix(a), pc.matrix(b)))
     np.testing.assert_array_equal(on_disk, in_ram)
 

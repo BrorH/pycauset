@@ -127,16 +127,16 @@ def test_where_on_a_block_matrix_is_per_tile():
 def test_where_out_of_core(tmp_path):
     n = 600
     x = np.random.default_rng(7).random((n, n))
-    previous, old_dir = pc.get_memory_threshold(), pc._storage_root()
+    previous, old_dir = pc._native._set_thread_placement(-1), pc._storage_root()
     pc.set_backing_dir(tmp_path)
-    pc.set_memory_threshold(1)  # every new matrix is file-backed
+    pc._native._set_thread_placement(1)  # every new matrix is file-backed
     try:
         X = pc.matrix(x)
         r = pc.where(X > 0.5, X, -X)
         assert r.backing_file.endswith(".pycauset-tmp")
         _same(r, np.where(x > 0.5, x, -x))
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
         pc.set_backing_dir(old_dir)
 
 

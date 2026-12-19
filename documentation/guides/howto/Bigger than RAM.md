@@ -6,18 +6,20 @@ million-element causal set (62.5 GB of bits).
 ## Nothing to switch on
 
 There is nothing to do: a matrix too big for RAM is kept in a temporary file on disk, and your
-code is the same as for one in RAM. The size above which a new matrix goes to a file is a
-setting, described in [[guides/howto/Threads and Memory|Control threads and memory]].
+code is the same as for one in RAM. A new matrix goes to a file when it does not fit in the free
+RAM less a reserve, or past a memory limit if you set one
+([[guides/howto/Threads and Memory|Control threads and memory]]).
 
-To see it on a small example, lower that setting with
-[`pc.set_memory_threshold`](../../docs/functions/pycauset.set_memory_threshold.md) to 1 MiB, so
-that anything larger goes to a file. The function returns the new value. A matrix's
+To see it on a small example, set the limit with
+[`pc.set_memory_limit`](../../docs/functions/pycauset.set_memory_limit.md) to 1 MiB, less than
+the process already holds, so that every new matrix of 1 MiB or more goes to a file (smaller
+ones always stay in RAM). The function returns the new value. A matrix's
 [`backing_file`](../../docs/classes/matrix/pycauset.MatrixBase.md) is `":memory:"` when it is in
 RAM and the path of its file otherwise:
 
 ```pycon
 >>> import pycauset as pc
->>> pc.set_memory_threshold(1024 * 1024)
+>>> pc.set_memory_limit(1024 * 1024)
 1048576
 >>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(8000, seed=1)
 >>> c.C.backing_file
@@ -25,7 +27,7 @@ RAM and the path of its file otherwise:
 ```
 
 The causal matrix of 8000 elements takes one bit per pair, 8000²/16 bytes or 4 MB, more than
-the 1 MiB threshold, so it went to a file. Nothing else changes:
+the limit leaves room for, so it went to a file. Nothing else changes:
 the set answers the same questions as one in RAM. Here are the dimension estimated from the
 order ([`myrheim_meyer_dimension`](../../docs/classes/spacetime/pycauset.CausalSet.md#myrheim_meyer_dimension))
 and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetime/pycauset.CausalSet.md#longest_chain)):
@@ -37,11 +39,10 @@ and the length of a longest chain ([`longest_chain`](../../docs/classes/spacetim
 18
 ```
 
-Passing `None` puts the threshold back to its default, and the function returns it:
+Passing `None` takes the limit away again (the function returns the limit now in effect, `None`):
 
 ```pycon
->>> pc.set_memory_threshold(None)
-1073741824
+>>> pc.set_memory_limit(None)
 ```
 
 The file is deleted when the object is gone, and a killed run leaves nothing behind.
@@ -113,7 +114,7 @@ These need the matrix in RAM:
 
 ## See also
 
-- [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]],
+- [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]],
   [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]],
   [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]
 - [[guides/howto/Threads and Memory|Control threads and memory]]

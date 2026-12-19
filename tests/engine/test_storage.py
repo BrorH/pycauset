@@ -33,8 +33,7 @@ def test_storage_kwarg(backing_dir):
 
 
 def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_factory):
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1)  # every new matrix is file-backed
+    previous = pc._native._set_thread_placement(1)  # every new matrix is file-backed
     try:
         m1 = pc.TriangularMatrix(64, dtype="bool")
         assert Path(m1.backing_file).resolve().parent == backing_dir.resolve()
@@ -48,7 +47,7 @@ def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_facto
         m1.close()
         m2.close()
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_export_ceiling():
@@ -251,8 +250,7 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
     import threading
     import time
 
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(0)
+    threshold = pc._native._set_thread_placement(0)
     try:
         C = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).C.copy()  # stored bits, in a file
         runs, current, stop = {}, {}, [False]
@@ -280,7 +278,7 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
             th.join()
         assert max(runs.values(), default=0) < 3, runs
     finally:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)
 
 
 @pytest.mark.timed
@@ -293,8 +291,7 @@ def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
     import shutil
     import time
 
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(0)
+    threshold = pc._native._set_thread_placement(0)
     try:
         n = 16000  # 1.9 GiB
         Z = pc.zeros((n, n))
@@ -308,7 +305,7 @@ def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
             time.sleep(0.1)
         assert shutil.disk_usage(backing_dir).free >= free0 + 0.9 * n * n * 8
     finally:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)
 
 
 def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):
@@ -324,16 +321,16 @@ def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):
 def test_F120_no_object_moves_to_disk_after_creation(backing_dir):
     """The governor used to spill live RAM objects to files to make room, while kernels held
     pointers into them. An object's placement is now fixed when it is made."""
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     try:
         small = [pc.matrix(np.full((16, 16), float(i)), storage="ram") for i in range(8)]
-        pc.set_memory_threshold(1)  # new objects go to files; existing ones stay put
+        pc._native._set_thread_placement(1)  # new objects go to files; existing ones stay put
         big = pc.zeros((64, 64))
         assert big.backing_file != ":memory:"
         assert all(m.backing_file == ":memory:" for m in small)
         assert [float(np.asarray(m)[0, 0]) for m in small] == [float(i) for i in range(8)]
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_F122_prefetch_and_discard_keep_values(backing_dir, tmp_path):
@@ -354,10 +351,9 @@ def test_F122_prefetch_and_discard_keep_values(backing_dir, tmp_path):
 
 @pytest.fixture
 def file_backed(backing_dir):
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1)  # every new object is file-backed
+    previous = pc._native._set_thread_placement(1)  # every new object is file-backed
     yield backing_dir
-    pc.set_memory_threshold(previous)
+    pc._native._set_thread_placement(previous)
 
 
 def _tmp_files(d):
@@ -421,18 +417,18 @@ def test_F123_random_causal_matrix_leaks_no_mapping(file_backed):
 
 
 def test_F123_random_causal_matrix_same_in_ram_and_file(backing_dir):
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     try:
         for p in (0.5, 0.3):
             ram = np.asarray(pc.TriangularMatrix.random(300, p=p, seed=7))
-            pc.set_memory_threshold(1)
+            pc._native._set_thread_placement(1)
             disk_m = pc.TriangularMatrix.random(300, p=p, seed=7)
             assert disk_m.backing_file != ":memory:"
             np.testing.assert_array_equal(np.asarray(disk_m), ram)
-            pc.set_memory_threshold(previous)
+            pc._native._set_thread_placement(previous)
             assert abs(ram[np.triu_indices(300, 1)].mean() - p) < 0.02
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_F123_copy_of_a_small_loaded_matrix_goes_to_ram(backing_dir, tmp_path):
@@ -515,7 +511,6 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
     threads' small matrices went to files meanwhile, and interleaved calls left it at 0."""
     import threading
 
-    before = pc.get_memory_threshold()
     stop = threading.Event()
     misplaced = []
 
@@ -534,4 +529,4 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
         stop.set()
         t.join()
     assert misplaced == []
-    assert pc.get_memory_threshold() == before
+    assert pc._native._set_thread_placement(-1) == -1  # no request left behind

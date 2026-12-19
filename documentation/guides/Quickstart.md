@@ -175,13 +175,14 @@ larger sets.
 
 ## Larger than memory
 
-Everything above works the same on matrices too large for RAM. A matrix larger than a threshold
-(1 GiB by default) is kept in a temporary file and read as it is used; nothing in your code
-changes, and the file is deleted when the matrix is gone:
+Everything above works the same on matrices too large for RAM. A new matrix that does not fit
+in the free RAM (less a reserve left for the rest of the machine) is kept in a temporary file and
+read as it is used; nothing in your code changes, and the file is deleted when the matrix is
+gone. `storage="disk"` asks for a file outright:
 
 ```pycon
->>> pc.get_memory_threshold()
-1073741824
+>>> pc.zeros((100, 100), storage="disk").backing_file == ":memory:"
+False
 ```
 
 `eigvalsh` with `k` only multiplies the matrix by vectors, so it reads such a file in passes,

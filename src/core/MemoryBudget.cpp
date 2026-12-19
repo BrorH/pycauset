@@ -13,11 +13,17 @@ namespace pycauset::core::budget {
 
 namespace {
 std::atomic<uint64_t> g_claimed{0};
+std::atomic<uint64_t> g_limit{0};
+thread_local int64_t t_request = -1;
 
-// The governor's figure less what `margin` keeps back.
+uint64_t less(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
+
+// The governor's figure less what is kept back, capped by the limit less what the process holds.
 uint64_t free_less(uint64_t keep) {
-    const uint64_t avail = MemoryGovernor::instance().get_available_system_ram();
-    return avail > keep ? avail - keep : 0;
+    const uint64_t avail = less(MemoryGovernor::instance().get_available_system_ram(), keep);
+    const uint64_t cap = g_limit.load(std::memory_order_relaxed);
+    if (cap == 0) return avail;
+    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed()));
 }
 }  // namespace
 
@@ -30,6 +36,27 @@ uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin(
 bool fits(uint64_t bytes, Margin margin) {
     const uint64_t r = margin == Margin::none ? free_less(claimed()) : room();
     return bytes < r;
+}
+
+void set_limit(uint64_t bytes) { g_limit.store(bytes, std::memory_order_relaxed); }
+uint64_t limit() { return g_limit.load(std::memory_order_relaxed); }
+
+int64_t set_thread_request(int64_t ram_up_to) {
+    const int64_t previous = t_request;
+    t_request = ram_up_to < 0 ? -1 : ram_up_to;
+    return previous;
+}
+int64_t thread_request() { return t_request; }
+
+bool place_in_ram(uint64_t bytes) {
+    if (t_request >= 0 && bytes > static_cast<uint64_t>(t_request)) return false;
+    if (bytes < (uint64_t{1} << 20)) return true;
+    const uint64_t reserve = MemoryGovernor::instance().get_safety_margin();
+    switch (MemoryGovernor::instance().read_pressure().level) {  // a reading at most 50 ms old
+        case MemoryPressure::high: return bytes <= (uint64_t{64} << 20) && fits(bytes);
+        case MemoryPressure::rising: return bytes < less(room(), reserve);
+        default: return fits(bytes);
+    }
 }
 
 uint64_t derived_share() { return room() / 2; }

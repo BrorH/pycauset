@@ -173,16 +173,16 @@ from ._internal.api.reductions import (  # noqa: A004 (NumPy's names: sum, max, 
 from ._internal.api.settings import (
     clear_io_traces,
     get_bool_print,
+    get_memory_limit,
     get_memory_pool,
     get_memory_reserve,
-    get_memory_threshold,
     last_io_trace,
     set_backing_dir,
     set_bool_print,
     set_io_trace,
+    set_memory_limit,
     set_memory_pool,
     set_memory_reserve,
-    set_memory_threshold,
     set_num_threads,
     set_order_route,
     set_progress,
@@ -308,7 +308,7 @@ complex128 = "complex_float64"
 
 
 # `pc.debug_mode = True`: one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
-# load (not for operators such as A @ B), per change of the memory threshold or backing directory
+# load (not for operators such as A @ B), per change of the memory limit or backing directory
 # (_internal/debug.py, debug_mode.md), and the engine's own decisions as it makes them: the
 # routine each call chose, an object placed in a file instead of RAM (DebugTrace.hpp's events).
 # A property of the module, so that setting it switches the engine's events too.
@@ -367,9 +367,9 @@ __all__ = [
     "AntiSymmetricMatrix", "BlockMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
     "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix", "UnitVector",
     "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
-    "eigvalsh", "get_memory_threshold", "get_num_threads", "lstsq", "lu", "materialize", "matrix_rank", "max", "min",
+    "eigvalsh", "get_memory_limit", "get_num_threads", "lstsq", "lu", "materialize", "matrix_rank", "max", "min",
     "norm", "outer", "pinv", "qr", "prod", "mean", "std", "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum",
-    "nanmax", "nanmin", "nanmean", "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding",
+    "nanmax", "nanmin", "nanmean", "set_memory_limit", "set_num_threads", "solve", "sum", "svd", "plot_embedding",
     "plot", "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
     "synthetic", "save", "load", "info", "to_numpy", "set_export_max_bytes", "set_backing_dir", "last_io_trace",
     "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool", "set_memory_reserve",

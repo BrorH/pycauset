@@ -62,15 +62,15 @@ def test_complex32_bulk_reads_match_numpy():
 def test_zeros_needs_no_fill(dtype, storage):
     """pc.zeros relies on new storage being zero (it filled every byte again: 18 ms for
     4000 x 4000, NumPy 0). RAM is calloc'd; a new file is sized, not written."""
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     if storage == "file":
-        pc.set_memory_threshold(1)
+        pc._native._set_thread_placement(1)
     try:
         for shape in ((70, 3), (5,)):
             z = pc.zeros(shape, dtype=dtype)
             assert not np.any(to_np(z))
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_3_8_C3_vector_keeps_the_matrix_rules():

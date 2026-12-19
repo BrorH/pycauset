@@ -255,8 +255,7 @@ inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
 
 inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, ImportAs as) {
     const NumpyLayout l = numpy_layout(array, as);
-    // No RAM check: allocation puts an object above the memory threshold (or one that does not
-    // fit in RAM) in a file.
+    // No RAM check: allocation puts an object the memory budget has no room for in a file.
     // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
     // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy). Bool
     // rows are packed into words that may leave stride padding unwritten: those stay zeroed.

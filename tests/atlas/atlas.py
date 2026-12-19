@@ -1304,10 +1304,10 @@ def run_cell(cell: Cell) -> Cell:
     # Stable across processes (str hash() is randomised per process: runs were not reproducible).
     seed = zlib.crc32("/".join((cell.op, cell.dtype, cell.structure, cell.view)).encode()) % 1000
     view_fn = VIEWS[cell.view][0]
-    threshold = pc.get_memory_threshold()
+    threshold = pc._native._set_thread_placement(-1)
     try:
         if cell.storage == "file":
-            pc.set_memory_threshold(1024)
+            pc._native._set_thread_placement(1024)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
@@ -1317,7 +1317,7 @@ def run_cell(cell: Cell) -> Cell:
                 return cell
     finally:
         if cell.storage == "file":
-            pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+            pc._native._set_thread_placement(threshold)
 
 
 def _operand(structure, dtype, view, seed, linalg):

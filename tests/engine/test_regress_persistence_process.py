@@ -763,7 +763,7 @@ def test_a_forked_child_that_exits_leaves_the_parents_backing_files(tmp_path):
     import textwrap
     code = textwrap.dedent("""
         import os, sys, numpy as np, pycauset as pc
-        pc.set_memory_threshold(1)
+        pc._native._set_thread_placement(1)
         D = pc.matrix(np.ones((2, 2))); f = D.backing_file
         pid = os.fork()
         if pid == 0:
@@ -1011,7 +1011,7 @@ def test_a_killed_process_leaves_no_temporary_file(tmp_path):
     code = (
         "import sys, numpy as np, pycauset as pc\n"
         f"pc.set_backing_dir({str(tmp_path)!r})\n"
-        "pc.set_memory_threshold(1)\n"
+        "pc._native._set_thread_placement(1)\n"
         "a = pc.matrix(np.arange(64.0 * 64).reshape(64, 64), storage='disk')\n"
         "b = a + a\n"
         "assert a.backing_file.endswith('.pycauset-tmp') and len(pc._native._live_temp_files()) == 2\n"

@@ -74,7 +74,7 @@ def vector(
         array keeps its dtype and Python ints are int32 (NumPy: int64).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -168,7 +168,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -243,7 +243,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -421,7 +421,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -475,7 +475,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -527,7 +527,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 

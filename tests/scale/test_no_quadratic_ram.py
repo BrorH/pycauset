@@ -84,10 +84,9 @@ class _Sampler:
 def env(tmp_path_factory):
     d = str(tmp_path_factory.mktemp("noram"))
     native = pc._native
-    saved = (native._get_ram_safety_margin(), pc.get_memory_threshold())
+    saved = (native._get_ram_safety_margin(), native._set_thread_placement(0))
     pc.set_backing_dir(d)
     native._set_ram_safety_margin(1 << 62)
-    pc.set_memory_threshold(0)
     warnings.simplefilter("ignore")
     rng = np.random.default_rng(7)
     a = rng.standard_normal((N, N))
@@ -107,7 +106,7 @@ def env(tmp_path_factory):
     yield ops, sampler
     sampler.close()
     native._set_ram_safety_margin(saved[0])
-    pc.set_memory_threshold(saved[1])
+    native._set_thread_placement(saved[1])
 
 
 def _gap(item: str):
