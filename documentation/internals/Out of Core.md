@@ -129,9 +129,10 @@ its writers reported, the resident parts). A background thread reads it every 20
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
   thread of a quarter of the budget shared by the threads, 1-32 MB; the sprinkle reports each row) and wait past the budget, about two seconds
   of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high
-  pressure). Writers that report nothing (matrix products into a file) are bounded by the passes
-  and the machine's own dirty-data signal;
-- **pauses** kernels between chunks (ParallelFor) while the level is high and PyCauset grew in the
+  pressure). The matrix products into a file (the RAM route's panels, the tiled GEMM's) report
+  each panel of the result they finish;
+- **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
+  tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
   it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another

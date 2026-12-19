@@ -76,7 +76,12 @@ A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
 
 - Loading it gives you a snapshot-backed view.
 - Mutating it does not overwrite the snapshot file. The object switches to a
-  copy-on-write working copy instead.
+  copy-on-write working copy instead, while that copy fits the memory budget
+  (`PersistentObject::ensure_unique`); past it the first write copies the storage into a
+  temporary file of its own (`cow_copy`), which the write-behind writes back. A copy-on-write
+  view is charged to Windows' commit limit whole when it becomes writable, and its written
+  pages are private memory nothing releases (Linux maps it `MAP_NORESERVE`), so a loaded file
+  larger than the room took the commit room or the RAM to 0.
 
 See [[guides/Storage and Memory]] for the user-facing policy.
 
@@ -147,7 +152,9 @@ and tiles instead (the panel product, the tiled GEMM).
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
   it failed, so other writers to that disk saw it full for a moment. The check keeps the **disk
   reserve** free as well: 5% of the disk, at most 10 GiB, for the operating system and other
-  programs (a full system disk stops the whole machine: the page file cannot grow). Linux then uses
+  programs (a full system disk stops the whole machine: the page file cannot grow). Saves
+  check the same reserve before their first byte (`pycauset::require_disk_room`: `pc.save`'s
+  payloads, `save_npy`, `save_npz`). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the
@@ -173,7 +180,9 @@ The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 
 A large object converted naively to a NumPy array would blow up RAM. The export guard
 (`src/bindings/numpy_export_guard.hpp`, `_internal/export_guard.py`) is by size only: an export that would not fit in free RAM, or that exceeds
-the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. Whether the object is
+the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. "Free" keeps half the
+reserve (at most half the default one, `budget::Margin::half`): the export may use PyCauset's
+share of the reserve, never the machine's. Whether the object is
 in RAM or in a file does not matter: file backing is automatic, so it is no reason to refuse
 (F-016). See [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]].
 

@@ -11,6 +11,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 
 namespace pycauset::ooc {
 
@@ -71,6 +72,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     bool reported = false;
     const size_t total = static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws);
     size_t done = 0;
+    const bool tracked = core::write_behind_tracks(c);  // C is a file: its panels are reported
     for (blas_int h0 = 0; h0 < DH; h0 += wh) {
         const blas_int h1 = std::min(DH, h0 + wh);
         // (A Gram strip's rows are streamed next: not let go.)
@@ -93,6 +95,10 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                     for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
                         gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, c, ldc, p0, std::min(r1, p0 + grid.rows),
                                       j0, std::min(c1, j0 + grid.cols), gram);
+                // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
+                if (tracked)
+                    core::write_behind_account(c + static_cast<size_t>(r0) * ldc + c0,
+                                               static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - c0) * sizeof(T));
                 core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
             });
         if (gram)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
