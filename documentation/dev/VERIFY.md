@@ -852,7 +852,7 @@ Entries 520-526 (the memory audit) come from benchmarks/residency.py (runs 20261
 | 493 | ooc | `trace(A @ B)` of dense files past the memory: `A * B.T` reads B by strided segments | n = 12,000 under 1 GB: 172 s, 43 passes, a 1.15 GB temporary file; `sum(A @ B)` 1.7 s (0.8 passes) | Reductions.cpp `trace_compute` forms `elementwise_multiply(L, R^T)` (524) and the zip reads a transposed operand by segments (470) | open (470's transposed tiles) |
 | 494 | ooc | `A.T.copy()` of a dense file past the memory | n = 12,000 under 1 GB: 91.7 s, 47.8 passes (55 GB read), against `A.copy()` about 1 pass; in RAM 2.2x (520) | `convert.map` reads the transposed view by strided segments of a mapped file (470's root, in the copy) | open (470's transposed tiles) |
 | 495 | ooc | `pc.sum(A.T, axis=1)` (a transposed view's row sums) reads the file 10 times | n = 12,000 under 1 GB: 13.8 s, 9.9 passes; `pc.sum(A, axis=0)` (the same numbers) 0.6 s, 1.0 pass | `sum_axis` runs `reduce.sum_rows` over the view instead of the base's column sums | fixed by #178's `reduce_axis` (527: every axis reduction reads a transpose as stored), which replaced this PR's `sum_axis` case in the merge |
-| 496 | ooc | Thin products `A @ X` (2 to 64 columns) of a dense file past the memory read it 2-16 times | n = 12,000 under 1 GB (materialized): X2 2.2 passes, X4 6.4, X16 11.0, X64 15.5 (14.1 s); X256 0.98; `A @ v` 0.85; `(A @ B) @ X4` (reordered to two thin products) 19.4 passes, 31.8 s | `?gemm` over the whole mapped operand (522); #163's 64 MB row panels cover `?gemv` only | open (#163's panels for narrow right-hand sides) |
+| 496 | ooc | Thin products `A @ X` (2 to 64 columns) of a dense file past the memory read it 2-16 times | n = 12,000 under 1 GB (materialized): X2 2.2 passes, X4 6.4, X16 11.0, X64 15.5 (14.1 s); X256 0.98; `A @ v` 0.85; `(A @ B) @ X4` (reordered to two thin products) 19.4 passes, 31.8 s | `?gemm` over the whole mapped operand (522); #163's 64 MB row panels cover `?gemv` only | fixed: thin products are the panel product on every route ("Past the RAM at 3.3x" below) |
 | 497 | ram | `trace(C @ C)` of a strict causal matrix builds the bits and forms `C * C.T`, for an answer that is always 0 | n = 100,000: 8.6 s, 1.25 GB written (the bits), 0.64 GB private | `trace_compute` has no structure rule: the product of two strict upper triangles is strict upper | open |
 | 498 | kernel | `(C + C.T) @ v`, `(C - C.T) @ v` and `(C @ C).T @ v` read the bits, where `C @ v` and `C.T @ v` use the order layer's sweep | n = 100,000: 1.6 s / 1.4 s / 1.2 s against 0.04 s for `C @ v` (30-40x), and the bits must exist | `cpu.matvec.bit_closure` and the transposed pending product's matvec take the bit kernels; neither asks the order layer (`order::product`) | open |
 | 499 | spill | `(C + 2 * C) @ v` (a combination of causal matrices) builds the bits and writes an int8 triangle | n = 100,000 under 1 GB: 9.9 s, 5.0 GB written, 8 passes; `C @ v` 0.04 s | 524's (no L3.4), for causal operands the materialized sum is also a full int8 triangle on the disk | open (lazy L3.4) |
@@ -960,3 +960,53 @@ page cache, the strided reads that cost 40 passes under the cap cost 1.6-2.1. Th
 each run are exact (the process's read counter); the cross-run "before" factors are not
 like-for-like and should not be quoted as speedups. Data many times the RAM is not measured yet
 (the disk holds two 17 GB files at most here).
+
+
+### Past the RAM at 3.3x (2026-12-19 evening: a balloon, no cgroup; and Bror's PC)
+A 10 GiB balloon (`residency.py --balloon 10`: another process holds 10 GiB of written memory;
+no swap, so it cannot be paged out) leaves about 5.2 GB of this 15 GB machine for the run and its
+page cache: the 17 GB matrix (n = 46,000, random values) is 3.3x what is left, its 8.5 GB packed
+`A + A.T` 1.6x, the 7.2 GB n = 30,000 operand of `A @ A` 1.4x (2.8x with its result). The 60 GB
+disk allowance held no larger file beside a result and the 10 GiB disk reserve. r2 (#207 in;
+`.so` built at db6a812) against 84da1db (before the memory plan), same session, same files,
+caches dropped before each measurement, `vm.overcommit_memory = 1` for the old build (543: with
+the default it refuses the file, run 20261219T181057Z; r2 opens it since #206). Runs:
+20261219T181059Z (new), 20261219T201412Z, 20261219T202440Z, 20261219T205044Z (old),
+20261219T204444Z (new `A @ A`), 20261219T214559Z (new with 496's fix). "Passes" are the
+process's read bytes over the file size.
+
+| Operation | r2 | before the memory plan |
+|---|---|---|
+| `A @ v`, `A.T @ v`, `sum(A)`, `sum(A, axis=0)`, `sum(A.T, axis=0)` | 8.8-11.8 s, 1 pass | 8.6-12.8 s, 1 pass |
+| `A @ X4` | 507 s, 40 passes (643 GB) | 514 s, 40 passes |
+| `A @ X4`, 496's fix (this PR) | **10.8 s, 1 pass, +112 MB** | |
+| `A + 1` | 22.4 s, 1 pass, 16 GB written | 21.5 s, the same |
+| `A + A.T` | over 1500 s (stopped): 1.30 TB read, 0.3 GB of the 8.5 GB result written | over 600 s: 0.52 TB, the same read rate |
+| `A.T.copy()` | over 1500 s: 1.26 TB read | over 600 s: 0.50 TB, the same rate |
+| `save(A)` | 30.3 s, 2 passes (533) | 31.2 s, 2 passes |
+| `eigvalsh(S, k=4)`, S packed 8.5 GB | 1190 s, 1.67 TB read (197 passes) | over 1500 s: 2.29 TB read |
+| `A @ A`, n = 30,000 | **354 s**, 82 GB read, 16.6 GB written | **1303 s**, 573 GB read, 275 GB written |
+
+What it says about the memory revamp at real scale: where a route reads the file once (the
+products by panels, the reductions, `A + 1`), both builds run at the disk's speed and are the same;
+the revamp pays where it changed the route: the tiled GEMM (522) is 3.7x faster with 7x less read
+and 17x less written, and the block eigensolver (528) at least 1.26x. It does not pay where the
+route reads a transposed operand: 470 and 494, "improved" to 4-5 passes inside a 1 GiB cgroup and
+to 1.6-2.1 passes at 1.13x the RAM, read 75+ passes in 25 minutes here and are unusable (est. 10 h
+for `A + A.T`), in both builds. The cgroup and the 1.13x runs hid it: what decides is the ratio of
+the data to the memory that is really left.
+
+Bror's PC (Windows, 34 GB RAM, i9-10850K; runs 20261219T201832Z ... 20261219T205534Z, branch of
+the Windows port): the disk held a 23.3 GB matrix (n = 54,000), 0.68x the RAM, so these are not
+past-RAM figures. The old build cannot open it at all (535's twin: the copy-on-write view charges
+21.7 GiB to the commit limit; under the guard's commit cap "Failed to map view of file"). r2 runs
+every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.copy()` 165 s);
+`eigvalsh(S, k=4)` takes 348 s against the old build's 173 s with the same bytes read (544).
+
+| # | Kind | Symptom | Measured | Cause | Status |
+|---|---|---|---|---|---|
+| 496 | ooc | (above) thin `A @ X` of a file past the memory | 3.3x past RAM: 507 s, 40 passes for 4 columns | one `?gemm` over the whole mapping; `gemm_grid` panels only from 2 x 10^10 flops | fixed (this PR): op(B) of at most 64 columns (`ooc::thin_product`) is the panel product on every route (`ooc::panel_gemm`, shared with the eigensolver's block product and `dense_gemv`): 10.8 s, 1 pass. In RAM the same or faster (n = 20,000, 16 columns 0.91 s against 1.41 s on 84da1db; runs 20261219T214630Z, 20261219T214714Z). `test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_file` |
+| 470, 494 | ooc | re-opened at scale: an element-wise op or a copy reading a transposed dense file | 3.3x past RAM: over 1500 s and 1.3 TB read for `A + A.T` and `A.T.copy()` (above), the old build the same | the transposed operand is read one result row (one stored column) per task: 8 bytes of each 4 KB page, with read-around, so the pages a column needs are evicted before the next 511 columns use them. The fix is the pattern of 469 (#157): strips of 512 stored columns (one page of each row), read-around off, one strip in flight | open (the highest-value one left) |
+| 544 | kernel | `eigvalsh(S, k=4)` of a packed 11.7 GB S is 2x slower on Windows than before the memory plan, with the same bytes read | 348 s / 336 s against 173 s / 172 s (PC, n = 54,000) | the 4-column block loop of the packed product is scalar under MSVC (the revamp thread's diagnosis) | PR 213 (the loop over lanes); to re-measure on the PC |
+| 545 | disk | On Windows the space of a deleted 23 GB result file comes back minutes later, or not at all with no process alive | after `A + 1` free disk fell to 16.6 GB and took ~8 min to recover; after `A.T.copy()` 21.7 GiB were still missing 7 min after the process ended, so the next `save(A)` was refused by the disk reserve (PC) | not known: a mapped view or the standby cache keeping the file's clusters; probe unmap, truncate to 0, then delete | open |
+| 546 | ram | `A + 1` of a 23 GB file on Windows took the available memory to 1.74 GiB, under the guard's floor for over 120 s (the guard stopped it) | first PC run; a re-run under a guard of its own finished in 63 s | the result's dirty pages outpace the write-behind on Windows (no MADV_PAGEOUT; its trimming is the working set only) | open (not reproduced on Linux at 3.3x: 22 s, 5 GB left throughout) |
