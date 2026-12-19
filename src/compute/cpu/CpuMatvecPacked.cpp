@@ -309,18 +309,24 @@ auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
 #endif
     return fused4_real<W, G, S>;
 }
+#ifdef PYCAUSET_HAS_LANE_FUSED4
+// The SSE2 and AVX lanes of a real W (declarations only: named in decltype).
+fused_lanes::Sse2F sse_lanes_of(float);
+fused_lanes::Sse2D sse_lanes_of(double);
+fused_lanes::AvxF avx_lanes_of(float);
+fused_lanes::AvxD avx_lanes_of(double);
+#endif
 template <typename W, bool G, bool S, int WD>
 auto pick_fused4_wide() -> decltype(&fused4_wide<W, G, S, WD>) {
 #ifdef PYCAUSET_HAS_LANE_FUSED4
-    if constexpr (std::is_same_v<W, float>) {
-        if constexpr (WD % 8 == 0)
-            if (cpu_has_avx2()) return fused4_wide_lanes<fused_lanes::AvxF, G, S, WD>;
-        return fused4_wide_lanes<fused_lanes::Sse2F, G, S, WD>;
-    } else if constexpr (std::is_same_v<W, double>) {
-        return cpu_has_avx2() ? fused4_wide_lanes<fused_lanes::AvxD, G, S, WD> : fused4_wide_lanes<fused_lanes::Sse2D, G, S, WD>;
-    }
-#endif
+    using Sse = decltype(sse_lanes_of(W{}));
+    using Avx = decltype(avx_lanes_of(W{}));
+    if constexpr (WD % Avx::n == 0)
+        if (cpu_has_avx2()) return fused4_wide_lanes<Avx, G, S, WD>;
+    return fused4_wide_lanes<Sse, G, S, WD>;
+#else
     return fused4_wide<W, G, S, WD>;
+#endif
 }
 template <typename R, bool G, bool S>
 auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
