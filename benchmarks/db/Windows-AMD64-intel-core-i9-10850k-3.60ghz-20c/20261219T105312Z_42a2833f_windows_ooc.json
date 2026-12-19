@@ -1,0 +1,267 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2833f53eea6886bc4352ea28c0fb9f39b944c",
+  "time": "2026-12-19T10:07:53Z",
+  "author_time": "2026-12-19T11:07:53+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Memory plan step 3: the plan at the entry (Cost / Route / Plan); TempBudget and require_lapack_ram deleted (#186)"
+ },
+ "benchmarks": [
+  {
+   "group": "matvec",
+   "name": "S @ v (cold, mapped .pycauset)[n=72000]",
+   "fullname": "windows_ooc::matvec::S @ v (cold, mapped .pycauset)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 678350848,
+    "files_bytes": 0,
+    "disk_read_bytes": 41569671168,
+    "disk_written_bytes": 110997504,
+    "process_read_bytes": 839892,
+    "process_written_bytes": 0,
+    "page_faults": 10155728,
+    "min_available_bytes": 9132032000,
+    "max_commit_bytes": 52415401984,
+    "passes": 1.002,
+    "result": "DenseVector",
+    "disk_free_bytes": 344462655488
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 15.184029799999962,
+    "max": 15.184029799999962,
+    "mean": 15.184029799999962,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 15.184029799999962,
+    "iqr": 0.0,
+    "q1": 15.184029799999962,
+    "q3": 15.184029799999962,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 15.184029799999962,
+    "hd15iqr": 15.184029799999962,
+    "ops": 0.06585866948180005,
+    "total": 15.184029799999962,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "matvec",
+   "name": "S @ v (second)[n=72000]",
+   "fullname": "windows_ooc::matvec::S @ v (second)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 98304,
+    "files_bytes": 0,
+    "disk_read_bytes": 24895760384,
+    "disk_written_bytes": 21966848,
+    "process_read_bytes": 0,
+    "process_written_bytes": 0,
+    "page_faults": 6062130,
+    "min_available_bytes": 9059852288,
+    "max_commit_bytes": 52423188480,
+    "passes": 0.6,
+    "result": "DenseVector",
+    "disk_free_bytes": 344462348288
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.888924699999961,
+    "max": 9.888924699999961,
+    "mean": 9.888924699999961,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.888924699999961,
+    "iqr": 0.0,
+    "q1": 9.888924699999961,
+    "q3": 9.888924699999961,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.888924699999961,
+    "hd15iqr": 9.888924699999961,
+    "ops": 0.10112322930318236,
+    "total": 9.888924699999961,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "matvec",
+   "name": "sum(S, axis=1)[n=72000]",
+   "fullname": "windows_ooc::matvec::sum(S, axis=1)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 12025856,
+    "files_bytes": 0,
+    "disk_read_bytes": 25073581056,
+    "disk_written_bytes": 183803904,
+    "process_read_bytes": 0,
+    "process_written_bytes": 65,
+    "page_faults": 6064893,
+    "min_available_bytes": 9376690176,
+    "max_commit_bytes": 52408774656,
+    "passes": 0.605,
+    "result": "DenseVector",
+    "disk_free_bytes": 344461950976
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.187986199999955,
+    "max": 16.187986199999955,
+    "mean": 16.187986199999955,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 16.187986199999955,
+    "iqr": 0.0,
+    "q1": 16.187986199999955,
+    "q3": 16.187986199999955,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.187986199999955,
+    "hd15iqr": 16.187986199999955,
+    "ops": 0.06177420635557515,
+    "total": 16.187986199999955,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "matvec",
+   "name": "S @ X (4 columns)[n=72000]",
+   "fullname": "windows_ooc::matvec::S @ X (4 columns)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 2580480,
+    "files_bytes": 0,
+    "disk_read_bytes": 353790170624,
+    "disk_written_bytes": 864735232,
+    "process_read_bytes": 0,
+    "process_written_bytes": 181,
+    "page_faults": 26369583,
+    "min_available_bytes": 8963780608,
+    "max_commit_bytes": 52759773184,
+    "passes": 8.531,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 344461918208
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 347.13634279999997,
+    "max": 347.13634279999997,
+    "mean": 347.13634279999997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 347.13634279999997,
+    "iqr": 0.0,
+    "q1": 347.13634279999997,
+    "q3": 347.13634279999997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 347.13634279999997,
+    "hd15iqr": 347.13634279999997,
+    "ops": 0.002880712494502895,
+    "total": 347.13634279999997,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T10:53:12.763366+00:00",
+ "version": "5.1.0",
+ "suite": "windows_ooc",
+ "argv": [
+  "matvec",
+  "--dir",
+  "C:\\Users\\ireal\\AppData\\Local\\Temp\\claude\\s\\162311626309\\scratchpad\\r2\\..\\data",
+  "--n",
+  "72000",
+  "--timeout",
+  "900"
+ ],
+ "profile": {
+  "name": "windows-past-ram",
+  "timer": "time.perf_counter",
+  "case": "matvec",
+  "n": 72000,
+  "k": 4,
+  "ram_bytes": 34202464256,
+  "memory_limit_bytes": null,
+  "commit_limit_bytes": 38765867008,
+  "backing_dir_free_bytes": 365819002880,
+  "read_counter": "psutil.disk_io_counters (system-wide)",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "git": "review-archive-266-g42a2833f53ee"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 389.115
+}

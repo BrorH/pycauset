@@ -1,0 +1,314 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2833f53eea6886bc4352ea28c0fb9f39b944c",
+  "time": "2026-12-19T10:07:53Z",
+  "author_time": "2026-12-19T11:07:53+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-2kl3rq",
+  "subject": "Memory plan step 3: the plan at the entry (Cost / Route / Plan); TempBudget and require_lapack_ram deleted (#186)"
+ },
+ "benchmarks": [
+  {
+   "group": "load_npy",
+   "name": "write .npy (NumPy open_memmap)[n=60000]",
+   "fullname": "windows_ooc::load_npy::write .npy (NumPy open_memmap)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 268980224,
+    "files_bytes": 0,
+    "disk_read_bytes": 338628608,
+    "disk_written_bytes": 36135403520,
+    "process_read_bytes": 0,
+    "process_written_bytes": 0,
+    "page_faults": 14090199,
+    "min_available_bytes": 289353728,
+    "max_commit_bytes": 10217988096,
+    "passes": 0.012,
+    "result": "NoneType",
+    "disk_free_bytes": 373112889344
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 66.49768899999981,
+    "max": 66.49768899999981,
+    "mean": 66.49768899999981,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 66.49768899999981,
+    "iqr": 0.0,
+    "q1": 66.49768899999981,
+    "q3": 66.49768899999981,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 66.49768899999981,
+    "hd15iqr": 66.49768899999981,
+    "ops": 0.01503811658778101,
+    "total": 66.49768899999981,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "load_npy",
+   "name": "load_npy(mmap_mode='c')[n=60000]",
+   "fullname": "windows_ooc::load_npy::load_npy(mmap_mode='c')[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 28856410112,
+    "files_bytes": 0,
+    "disk_read_bytes": 495616,
+    "disk_written_bytes": 0,
+    "process_read_bytes": 16448,
+    "process_written_bytes": 0,
+    "page_faults": 173,
+    "min_available_bytes": 28585865216,
+    "max_commit_bytes": 9738567680,
+    "passes": 0.0,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 373116624896
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.039373300000079325,
+    "max": 0.039373300000079325,
+    "mean": 0.039373300000079325,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.039373300000079325,
+    "iqr": 0.0,
+    "q1": 0.039373300000079325,
+    "q3": 0.039373300000079325,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.039373300000079325,
+    "hd15iqr": 0.039373300000079325,
+    "ops": 25.397921941975532,
+    "total": 0.039373300000079325,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "load_npy",
+   "name": "mapped npy @ v[n=60000]",
+   "fullname": "windows_ooc::load_npy::mapped npy @ v[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 675434496,
+    "files_bytes": 0,
+    "disk_read_bytes": 22119785472,
+    "disk_written_bytes": 5324800,
+    "process_read_bytes": 839892,
+    "process_written_bytes": 0,
+    "page_faults": 7055456,
+    "min_available_bytes": 9948004352,
+    "max_commit_bytes": 39380529152,
+    "passes": 0.768,
+    "result": "DenseVector",
+    "disk_free_bytes": 373116624896
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 18.729313300000285,
+    "max": 18.729313300000285,
+    "mean": 18.729313300000285,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 18.729313300000285,
+    "iqr": 0.0,
+    "q1": 18.729313300000285,
+    "q3": 18.729313300000285,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 18.729313300000285,
+    "hd15iqr": 18.729313300000285,
+    "ops": 0.05339224049394191,
+    "total": 18.729313300000285,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "load_npy",
+   "name": "load_npy (default: copy)[n=60000]",
+   "fullname": "windows_ooc::load_npy::load_npy (default: copy)[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 114749440,
+    "files_bytes": 28800000000,
+    "disk_read_bytes": 27950626304,
+    "disk_written_bytes": 43053735936,
+    "process_read_bytes": 16384,
+    "process_written_bytes": 64,
+    "page_faults": 14090833,
+    "min_available_bytes": 326512640,
+    "max_commit_bytes": 10989629440,
+    "passes": 0.971,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 373116432384
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 57.85008460000017,
+    "max": 57.85008460000017,
+    "mean": 57.85008460000017,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 57.85008460000017,
+    "iqr": 0.0,
+    "q1": 57.85008460000017,
+    "q3": 57.85008460000017,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 57.85008460000017,
+    "hd15iqr": 57.85008460000017,
+    "ops": 0.01728605942263388,
+    "total": 57.85008460000017,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "load_npy",
+   "name": "copied npy @ v[n=60000]",
+   "fullname": "windows_ooc::load_npy::copied npy @ v[n=60000]",
+   "params": {
+    "n": 60000
+   },
+   "param": "60000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 98304,
+    "files_bytes": 0,
+    "disk_read_bytes": 28366805504,
+    "disk_written_bytes": 7639040,
+    "process_read_bytes": 0,
+    "process_written_bytes": 0,
+    "page_faults": 7031500,
+    "min_available_bytes": 23446261760,
+    "max_commit_bytes": 10612248576,
+    "passes": 0.985,
+    "result": "DenseVector",
+    "disk_free_bytes": 344318337024
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.96513989999994,
+    "max": 9.96513989999994,
+    "mean": 9.96513989999994,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.96513989999994,
+    "iqr": 0.0,
+    "q1": 9.96513989999994,
+    "q3": 9.96513989999994,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.96513989999994,
+    "hd15iqr": 9.96513989999994,
+    "ops": 0.10034982047768401,
+    "total": 9.96513989999994,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T11:12:13.902737+00:00",
+ "version": "5.1.0",
+ "suite": "windows_ooc",
+ "argv": [
+  "load_npy",
+  "--dir",
+  "C:\\Users\\ireal\\AppData\\Local\\Temp\\claude\\s\\162311626309\\scratchpad\\data",
+  "--n",
+  "60000",
+  "--timeout",
+  "900"
+ ],
+ "profile": {
+  "name": "windows-past-ram",
+  "timer": "time.perf_counter",
+  "case": "load_npy",
+  "n": 60000,
+  "k": 4,
+  "ram_bytes": 34202464256,
+  "memory_limit_bytes": null,
+  "commit_limit_bytes": 43401510912,
+  "backing_dir_free_bytes": 401912893440,
+  "read_counter": "psutil.disk_io_counters (system-wide)",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "git": "review-archive-266-g42a2833f53ee"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 157.7
+}

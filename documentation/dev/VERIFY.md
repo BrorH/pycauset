@@ -859,3 +859,30 @@ Entries 520-526 (the memory audit) come from benchmarks/residency.py (runs 20261
 | 532 | copy | `convert_file(.npy -> .pycauset)` copies the matrix into a temporary, then saves it | 1.95 GB: 5.9 s, 3.9 GB written, +3.9 GB resident; under 1 GiB 6.8 s, 5.9 GB read, 22 write-behind passes (run 20261218T203337Z) | io.py `convert_file`: `load_npy` (the copy of 525) then `save` | open: map the source (525's `mmap_mode="c"`; the file is only read during the call) |
 | 533 | ooc | `save` reads its source twice: a checksum pass, then the copy | 1.95 GB file-backed under 1 GiB: 3.9 GB read, 4.0 s against 2.4 s with memory free (run 20261218T203337Z) | persistence.py:429 `_payload_checksum` is a pass of its own before the payload is written | open: the checksum computed in the copy loop |
 | 534 | copy | `load_npz` holds the matrix twice: NumPy's decompressed array, then the engine's copy | 512 MB matrix: +978 MB, 0.56 s (run 20261218T203337Z) | io.py `load_npz`: `np.load(...)[key]`, then `pc.matrix` | open (minor: an uncompressed member could be mapped as `load_npy`) |
+| 535 | ram | On Windows `pc.load` (and `load_npy(mmap_mode="c")`) charges the whole file to the system's commit limit at once, nothing read: the page file grows on the disk to back it, and once the limit is reached the next load fails with a bare "Failed to map view of file" | 41.5 GB `.pycauset`, 32 GB RAM and a 4.3 GB system-managed page file: commit 10.2 to 51.8 GB in 0.2 s; three loads of the file took it to 135 GB (about 100 GB of page file on C:), the fourth failed; a 28.8 GB `.npy` mapped copy-on-write shows as 28.9 GB of private memory. Meanwhile every other program sees the machine near its commit limit (run 20261219T110551Z: 93.9 GB committed with the file and its saved copy loaded) | src/core/MemoryMapper.cpp:601/617 maps an opened file `PAGE_WRITECOPY` / `FILE_MAP_COPY` (private writes); Windows reserves commit for every page of a copy-on-write view up front, where Linux's `MAP_PRIVATE` (overcommit) charges a page only when it is written. The error at :626 drops `GetLastError` (`ERROR_COMMITMENT_LIMIT`). Temporary files (shared read-write views) charge nothing | open: map opened files read-only and make a page or panel private on its first write (or map copy-on-write by panels); report the Windows error |
+| 536 | test | massive.py and residency.py measure no reads on Windows, so their `passes` are 0 there for every out-of-core row | every past-RAM run of 2026-12-19: the process's own read counter 0.00 GB while the disk read 22-354 GB (benchmarks/windows_ooc.py's `process_read_bytes` against `disk_read_bytes`) | psutil's `io_counters()` is `GetProcessIoCounters`, which counts `ReadFile` I/O; page faults on a mapped file are paging I/O and are left out | open: read the system disk counters (`psutil.disk_io_counters()`, on an idle machine) or the hard faults on Windows, as windows_ooc.py does |
+| 537 | ram | On Windows `load_npy` (the copy) of a `.npy` larger than the free memory drains the machine: available memory fell to 0.33 GB, and the disk wrote 1.5 times the payload | 28.8 GB `.npy`, 28 GB available: 57.9 s, 28.0 GB read, 43.1 GB written, lowest available 0.33 GB; PyCauset's own file-backed reads of a larger file kept 8-9 GB available (runs 20261219T110551Z, 20261219T111213Z) | probable: the copy reads the source through NumPy's `np.load(mmap_mode="r")`, a mapping the write-behind does not know: on Windows the pages a process reads through a view stay in its working set (not on the available list) until the memory manager trims it, so nothing releases them; the extra 15 GB written is probably other programs' pages going to the page file (not traced) | open: 525's mapping, or the engine's own reader for the copy; the write-behind's `VirtualUnlock` releases only the views it registered |
+
+Windows check (2026-12-19, r2 at 42a2833f, MSVC 2022 Release): i9-10850K (10 cores), 32 GB RAM,
+NVMe, no memory limit (Windows has no cgroup), operands larger than the RAM itself; reads are the
+system disk's counters (536). Script `benchmarks/windows_ooc.py`, runs
+`20261219T1048*` to `20261219T1116*` (Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c).
+The Linux pattern holds; the costs are lower where the operands are only a little past the RAM,
+because the standby list keeps the rest:
+
+| Case (Linux entry) | Windows, past the RAM | Linux, under a cgroup limit |
+|---|---|---|
+| `S @ v`, dense file (468) | n = 72,000 (41.5 GB): 15.2 s, 1.00 pass cold; 0.60 warm | n = 20,000 under 1 GB: 1.03 passes |
+| `S @ X`, 4 columns (496) | 347 s, 8.5 passes | n = 12,000 under 1 GB: 6.4 passes |
+| `eigvalsh(S, k=4)` (528) | 154 s, 24 single-vector products, 8.2 passes (about 60% of the file stayed cached) | one pass per product |
+| `A @ B`, two mapped files (522) | n = 45,000 (2 x 16.2 GB inputs, result in RAM): 946 s, 616 GB read (19 passes); in RAM at 367 GFLOP/s (n = 20,000) about 500 s, so 1.9x | n = 16,000 under 3 GB: 60 passes, 12.9x |
+| `save` of a mapped file (533) | 1.52 passes (1.15 for `2 * S`) | 2 passes |
+| `load_npy` copy (525) | 28.8 GB: 57.9 s, a 28.8 GB temporary, and 537 | 1.95 GB: 1.96 s, the payload written again |
+| `load_npy(mmap_mode="c")` (525) | 0.04 s, but 535 | 2.7 ms |
+
+Windows file handling held up: `pc.save` over a loaded (mapped) file renames under it (the old
+object keeps its values, a fresh load sees the new ones), removing a loaded file works, a killed
+process leaves no temporary files (they are deleted on open), and `np.save` over a `.npy` that
+`load_npy(mmap_mode="c")` maps fails at the writer (`OSError: [Errno 22] Invalid argument`)
+instead of ending the reading process as on Linux (load_npy's docstring describes only the
+Linux behaviour).
