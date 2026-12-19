@@ -34,6 +34,8 @@ read bytes over 1.95 GB are the passes):
 - `linalg`: `solve`, `det`, `slogdet`, `lu`, `qr` at n = 12,000 (1.15 GB: files by request, and
   the budget's choice), and `eigvalsh(S, k=4)` of a file-backed symmetric n = 16,000
   (1.02 GB packed; also in 512 MB);
+- `past_ram_pair`, `past_ram_pair_46k` (not default): `trace(A @ B)` of two 9.25 GB files (18.5 GB
+  together on a 15 GB machine) and of two 17 GB ones (memory plan step 7);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
   `load_npz`, `pickle`.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
@@ -359,6 +361,13 @@ def cases(work: Path) -> dict:
         "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Two operands past the RAM together (memory plan step 7): two 9.25 GB float64 matrices
+    # (n = 34,000) on a 15 GB machine, each fitting alone, neither cached when the call starts.
+    # `past_ram_pair_46k`: two 17 GB ones (n = 46,000), neither fitting (an n^2 temporary goes to
+    # a file). Each case's files take the disk (18.5 / 34 GB): run them one at a time.
+    for case, tag in (("past_ram_pair", "34k"), ("past_ram_pair_46k", "46k")):
+        pair = f"A = pc.load('a{tag}.pycauset'); B = pc.load('b{tag}.pycauset'); A[0, 0]; B[0, 0]\n"
+        out[case] = ({"trace(A@B)": (pair, "t = pc.trace(A @ B)", None)}, 1)
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
@@ -386,7 +395,7 @@ def main(argv=None) -> int:
     work = Path(a.dir or tempfile.mkdtemp(prefix="pycauset-residency-"))
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work)
-    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram")]
+    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k")]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
@@ -406,6 +415,15 @@ def main(argv=None) -> int:
                 "pc.save(pc.full((46000, 46000), 1.5), 'a46k.pycauset')")
         subprocess.run([sys.executable, "-c", make],
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
+    for case, tag, n in (("past_ram_pair", "34k", 34000), ("past_ram_pair_46k", "46k", 46000)):
+        if case not in chosen:
+            continue
+        for name, value in ((f"a{tag}", 1.5), (f"b{tag}", 0.5)):
+            if not (work / f"{name}.pycauset").exists():
+                make = ("import pycauset as pc; pc._native._set_thread_placement(1)\n"
+                        f"pc.save(pc.full(({n}, {n}), {value}), '{name}.pycauset')")
+                subprocess.run([sys.executable, "-c", make],
+                               cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     if "retest" in chosen or "hunt" in chosen:
         for name, seed in (("a12k", 3), ("b12k", 4)):
             if not (work / f"{name}.pycauset").exists():

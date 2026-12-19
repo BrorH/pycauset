@@ -1,0 +1,105 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b4da79a20316a17d3eac3777fc0880aaebe7f2e1",
+  "time": "2026-12-19T22:27:59+00:00",
+  "author_time": "2026-12-19T23:27:59+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fu13ql",
+  "subject": "Windows: the 4-column packed block product over SSE2 / AVX lanes (eigvalsh 2x slower since step 4) (#213)"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_pair_46k",
+   "name": "trace(A@B)",
+   "fullname": "residency::past_ram_pair_46k::trace(A@B)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 13938311168,
+    "written_bytes": 16981602304,
+    "read_bytes": 50817650688,
+    "device_written_bytes": 16982315008,
+    "device_read_bytes": 50818031616,
+    "temp_files_peak": 1,
+    "write_behind_passes": 49,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 64.43903345299987,
+    "max": 64.43903345299987,
+    "mean": 64.43903345299987,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 64.43903345299987,
+    "iqr": 0.0,
+    "q1": 64.43903345299987,
+    "q3": 64.43903345299987,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 64.43903345299987,
+    "hd15iqr": 64.43903345299987,
+    "ops": 0.015518544373099167,
+    "total": 64.43903345299987,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T23:06:00.116945+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "past_ram_pair_46k",
+  "--dir",
+  "/home/user/rwork",
+  "--timeout",
+  "1200",
+  "--python",
+  "/home/user/r2base/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/r2base/python",
+  "measured_commit": "b4da79a20316a17d3eac3777fc0880aaebe7f2e1",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 65.777
+}

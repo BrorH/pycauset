@@ -63,3 +63,23 @@ def test_the_symmetry_check_reads_by_tiles(file):
     assert native._has_structure(_make(x - x.T, file), "antisymmetric", 0.0, 0.0)
     w = s[10:1210, 10:1210]  # a principal window
     assert native._has_structure(_make(s, file)[10:1210, 10:1210], "symmetric", 0.0, 0.0) and np.array_equal(w, w.T)
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+def test_trace_of_a_product_by_bands(file):
+    # trace(A @ B) = sum(A * B^T) by bands of rows (memory plan step 7): the product is never
+    # formed, nor A * B^T whole. Integer values: every sum is exact, so each route equals NumPy.
+    rng = np.random.default_rng(11)
+    for n, k, dtype in ((1100, 16500, np.float64), (700, 300, np.complex128), (600, 900, np.float32)):
+        a = rng.integers(-9, 9, size=(n, k)).astype(dtype)
+        b = rng.integers(-9, 9, size=(k, n)).astype(dtype)
+        if np.iscomplexobj(a):
+            a, b = a + 1j * rng.integers(-9, 9, size=(n, k)), b + 1j * rng.integers(-9, 9, size=(k, n))
+        A, B = _make(a, file), _make(b, file)
+        P = A @ B
+        assert pc.trace(P) == np.trace(a @ b) and P.is_lazy
+        assert native._debug_last_kernel_trace() == "lazy.trace"
+        assert pc.trace(2 * (A[:, 5:k - 3] @ B[5:k - 3]).T) == 2 * np.trace(a[:, 5:k - 3] @ b[5:k - 3])
+        if np.iscomplexobj(a):
+            assert pc.trace(A @ B.H.H) == np.trace(a @ b)
+        del A, B, P
