@@ -411,7 +411,11 @@ def main(argv=None) -> int:
         save = "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"
         subprocess.run([sys.executable, "-c", save],
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
-    run = benchdb.Run("residency", a)
+    settings = {}
+    if a.python:  # the build measured is not this tree's: name its commit in the run's profile
+        rev = subprocess.run(["git", "-C", str(PYTHON_DIR), "rev-parse", "HEAD"], capture_output=True, text=True)
+        settings = {"measured_python": str(PYTHON_DIR), "measured_commit": rev.stdout.strip() or "unknown"}
+    run = benchdb.Run("residency", a, settings=settings)
     for case in chosen:
         table, repeat = allc[case]
         for name, (setup, code, limit) in table.items():

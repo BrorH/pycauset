@@ -920,7 +920,9 @@ Bror asked for tests at really large sizes, with data past the RAM and not only 
 and by 84da1db (r2 before memory plan step 1) in the same session, on the same file, caches
 dropped before each measurement. The file cannot be opened at all with Linux's default
 overcommit (543), so these runs set `vm.overcommit_memory = 1` (runs 20261219T160141Z, new, and
-20261219T160516Z, old).
+20261219T160516Z, old: its `commit_info` is the tree that ran the script, ab5557e; the build it
+measured was 84da1db, named in its profile, and `--python` runs now record `measured_commit`).
+Run 20261219T155939Z records the refusals of 543 (the `.npy` mapping, default overcommit).
 
 | Operation | r2 now | before the memory plan |
 |---|---|---|
