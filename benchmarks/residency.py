@@ -268,8 +268,9 @@ def cases(work: Path) -> dict:
     a12 = "A = pc.load('a12k.pycauset'); A[0, 0]; N = A.shape[0]\n"
     ab12 = a12 + "B = pc.load('b12k.pycauset'); B[0, 0]\n"
     v12 = a12 + "v = pc.vector(rng.random(N))\n"
-    s2d = lambda n: (f"N = {n}\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
-                     "v = pc.vector(rng.random(N))\n")
+    def s2d(n):
+        return (f"N = {n}\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
+                "v = pc.vector(rng.random(N))\n")
     rt = {
         "470:A+A.T[1GB]": (a12, "C = A + A.T; C[0, 0]", GiB),
         "493:trace(A@B)[1GB]": (ab12, "t = pc.trace(A @ B)", GiB),
@@ -286,7 +287,8 @@ def cases(work: Path) -> dict:
         rt[f"496:A@X{w}[1GB]"] = (a12 + f"X = pc.matrix(rng.random((N, {w})))\n", "Y = A @ X; Y[0, 0]", GiB)
     rt["486:grid4causal@v"] = ("cs = [pc.spacetime.MinkowskiDiamond(2).sprinkle(5000, seed=i).C for i in range(4)]\n"
                                "Z = pc.zeros((5000, 5000), dtype='int8')\n"
-                               "G = pc.block([[cs[0], Z, Z, Z], [Z, cs[1], Z, Z], [Z, Z, cs[2], Z], [Z, Z, Z, cs[3]]])\n"
+                               "G = pc.block([[cs[0], Z, Z, Z], [Z, cs[1], Z, Z],\n"
+                               "              [Z, Z, cs[2], Z], [Z, Z, Z, cs[3]]])\n"
                                "v = pc.vector(rng.random(20000))\n", "w = G @ v", None)
     rt["486:grid2x2dense@v"] = ("D = [pc.matrix(rng.random((10000, 10000))) for _ in range(4)]\n"
                                 "G = pc.block([[D[0], D[1]], [D[2], D[3]]])\nv = pc.vector(rng.random(20000))\n",
@@ -327,7 +329,8 @@ def cases(work: Path) -> dict:
     for name, code in (("sum(C)", "pc.sum(C)"), ("count_nonzero(C)", "pc.count_nonzero(C)"), ("max(C)", "pc.max(C)"),
                        ("trace(C)", "pc.trace(C)"), ("diagonal(C)", "pc.diagonal(C)"), ("norm(C)", "pc.norm(C)"),
                        ("C[5]", "C[5]"), ("C[:,5]", "C[:, 5]"), ("sum(2*C)", "pc.sum(2 * C)"),
-                       ("var(C)", "pc.var(C)"), ("count_nonzero(L)", "pc.count_nonzero(c.L)"), ("sum(L)", "pc.sum(c.L)")):
+                       ("var(C)", "pc.var(C)"), ("count_nonzero(L)", "pc.count_nonzero(c.L)"),
+                       ("sum(L)", "pc.sum(c.L)")):
         ht[f"541:{name}[100k]"] = (s2d100, "x = " + code, None)
     g = ab12 + "G = pc.block([[A, B], [B, A]])\nv = pc.vector(rng.random(2 * N)); h = pc.vector(rng.random(N))\n"
     ht["486:grid2x2file@v[1GB]"] = (g, "w = G @ v", GiB)
