@@ -122,11 +122,14 @@ def drop_caches() -> None:
         pass
 
 
+PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
+
+
 def measure(setup: str, code: str, workdir: Path, limit: int | None = None, timeout: float | None = None) -> dict:
     """One measurement in a fresh process. Past `timeout` seconds the process is stopped and the
     result says so (`timed_out`): its seconds are a lower bound, its read / written bytes those of
     the whole process so far, and `observed` the engine's last progress line (its estimate)."""
-    src = CHILD.format(python=str(ROOT / "python"), setup=textwrap.dedent(setup), code=textwrap.dedent(code))
+    src = CHILD.format(python=str(PYTHON_DIR), setup=textwrap.dedent(setup), code=textwrap.dedent(code))
     cg = _make_cgroup(limit) if limit else None
     if limit and cg is None:
         raise SystemExit(f"a {limit} byte memory limit needs a writable memory cgroup (root)")
@@ -134,7 +137,7 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
     try:
         drop_caches()
         p = subprocess.Popen([sys.executable, "-c", src], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")))
+                             preexec_fn=pre, cwd=workdir, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)))
         try:
             out, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -336,6 +339,24 @@ def cases(work: Path) -> dict:
     ht["486:grid2x2file@v[1GB]"] = (g, "w = G @ v", GiB)
     ht["486:four_leaf_matvecs[1GB]"] = (g, "w = A @ h; w = B @ h; w = B @ h; w = A @ h", GiB)
     out["hunt"] = (ht, 1)
+    # Past the machine's RAM for real (no cgroup): a 17 GB float64 matrix (n = 46,000) opened from
+    # .pycauset on a 15 GB machine, run by this build and by an older one (--python) on the same
+    # file. Linux's default overcommit refuses the copy-on-write mapping of a file larger than
+    # RAM + swap (catalog 543): these runs need vm.overcommit_memory = 1.
+    big = ("A = pc.load('a46k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+           "v = pc.vector(rng.random(N))\n")
+    out["past_ram"] = ({
+        "A@v": (big, "w = A @ v", None),
+        "A.T@v": (big, "w = A.T @ v", None),
+        "sum(A)": (big, "s = pc.sum(A)", None),
+        "sum(A,axis=0)": (big, "s = pc.sum(A, axis=0)", None),
+        "sum(A.T,axis=0)": (big, "s = pc.sum(A.T, axis=0)", None),
+        "A@X4": (big + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
+        "A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -346,8 +367,14 @@ def main(argv=None) -> int:
     ap.add_argument("--timeout", type=float, default=600.0,
                     help="seconds before a measurement is stopped and recorded as timed out (default 600)")
     ap.add_argument("--dir", default=None, help="working directory for the files (default: a temporary one)")
+    ap.add_argument("--python", default=None,
+                    help="the pycauset package directory to measure (default: this tree's python/), e.g. an older "
+                         "commit's worktree, to compare two builds on the same files in one session")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
+    if a.python:
+        global PYTHON_DIR
+        PYTHON_DIR = Path(a.python).resolve()
     if not sys.platform.startswith("linux"):
         raise SystemExit("Linux only (/proc counters)")
     work = Path(a.dir or tempfile.mkdtemp(prefix="pycauset-residency-"))
@@ -368,6 +395,11 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+    if "past_ram" in chosen and not (work / "a46k.pycauset").exists():
+        make = ("import pycauset as pc; pc._native._set_thread_placement(1)\n"
+                "pc.save(pc.full((46000, 46000), 1.5), 'a46k.pycauset')")
+        subprocess.run([sys.executable, "-c", make],
+                       cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     if "retest" in chosen or "hunt" in chosen:
         for name, seed in (("a12k", 3), ("b12k", 4)):
             if not (work / f"{name}.pycauset").exists():

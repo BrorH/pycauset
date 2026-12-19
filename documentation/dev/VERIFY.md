@@ -864,6 +864,7 @@ Entries 520-526 (the memory audit) come from benchmarks/residency.py (runs 20261
 | 540 | ram / kernel | The integer product of a bit closure (`S @ S`, `S @ C` with `S = C + C.T`) takes the 128-bit digit route over dense write-outs of both operands | n = 12,000: 14.9 s and +8.5 GB for a 0.29 GB result; the same values as a dense int8 copy 6.3 s and +0.6 GB (14x the memory); n = 6,000 2.1 s / 2.1 GB against 0.78 s / 0.34 GB; at 50,000 it filled the disk with a 20 GB float64 write-out after 22 s, then refused (run 20261219T140832Z) | LinearAlgebra.cpp `int_panel_product` returns null for `cls::closure(a) || cls::closure(b)`, so `bounded_matmul` converts each operand (`bit_words.transposed`, `convert.map`) and `int_matmul_via_split_dgemm` runs digit GEMMs with an int128 accumulator (16 bytes a result element); no plan for the write-outs | open: closures read by the panel reader as every other class (the 474 / #137 route) |
 | 541 | ram | Whole-matrix questions of a sprinkled causal matrix that the points or the order layer could answer build all the bits first: `count_nonzero`, `max`, `min`, `trace`, `diagonal`, `norm`, `var`, `std`, `argmax`, a row `C[i]`, `sum(2 * C)`, `sum(C + C.T)`, `sum(C[:k])`, axis reductions (523), `count_nonzero(c.L)` | n = 100,000 (2D): each 0.54-0.58 s and +607 MB (the bit triangle), against `sum(C)` 0.031 s and 5 MB, and `C[:, 5]` 0.001 s; `count_nonzero(L)` 0.14 s / +627 MB against `sum(L)` 0.074 s / 28 MB; the bits are 125 GB at 10^6 elements, where `sum(C)` still answers (run 20261219T140832Z) | the order layer's consumers of a pending relation are products, `sum`, `mean`, ranks and columns (src/order/RelationMatrix.cpp); every other entry reads the storage, which builds the bits (`order.build: bits, on read`). The answers follow from the structure (strict upper: trace 0, diagonal 0, min 0; count = sum; norm = sqrt(sum); scaled views = factor x sum) or from the order layer's row counts | open: not this design (§8 lazy algebra / order layer consumers), the same family as 497, 523 |
 | 542 | kernel | Ctrl-C waits for long kernels with no interrupt checks | `matrix_power(C, 3) @ v` at n = 20,000 (488's integer triangular product): stopped 36.6 s after SIGINT; `interval_abundances(5)` at 100,000: 8.6 s; `eigvals` / `svd` at 4,000: 5.4 / 6.4 s (one LAPACK call); `A @ B`, `inv`, `S @ S`, the skew check: 0.06-0.17 s (probe, 2026-12-19) | the triangular integer product and the interval counting check `interrupt_requested` only per large block; a single LAPACK call cannot be interrupted | open (minor; 488's route goes with L3.3) |
+| 543 | refuse | On Linux with the default overcommit (`vm.overcommit_memory = 0`) and no swap, `pc.load` and `load_npy(mmap_mode="c")` cannot open a file larger than RAM: `RuntimeError: mmap failed: Cannot allocate memory`, so nothing past the machine's RAM can be read back | a 17 GB `.pycauset` (n = 46,000) on a 15 GB machine (CommitLimit 8.2 GB): refused by r2 and by 84da1db (before the memory plan) alike; NumPy's `np.load(mmap_mode="c")` too. A copy-on-write map with `MAP_NORESERVE`, a read-only map and a shared map of the same file all succeed (probe, 2026-12-19). The engine's own temporary files (shared maps) of 17 GB work | MemoryMapper.cpp:834 maps an existing file `MAP_PRIVATE` with write access (`private_writes`, the copy-on-write snapshot): the kernel's heuristic charges the whole length to the commit limit up front. Every out-of-core test ran inside a memory cgroup, which leaves the host's commit limit untouched, so none saw it. The Linux twin of 535 (Windows charges the commit limit the same way) | open: `MAP_NORESERVE` on the private map (Linux), or map read-only and copy a page range on its first write |
 
 
 ### Round 3 re-test (2026-12-19, r2 at bbb07f4: memory plan steps 1-4 and #199 merged)
@@ -911,3 +912,34 @@ integer temporary are built for answers the points, the order layer or the struc
 (c) **entries the shared layer does not cover yet** (539 no plan, 540 a closure excluded from the
 panel route, 486 a grid's leaves outside the panel product): each is one missing case in a
 shared mechanism, not a mechanism missing.
+
+
+### Past the RAM for real (2026-12-19, no cgroup)
+Bror asked for tests at really large sizes, with data past the RAM and not only under caps. A
+17 GB float64 matrix (n = 46,000) as `.pycauset` on this 15 GB machine, opened by r2 (ab5557e)
+and by 84da1db (r2 before memory plan step 1) in the same session, on the same file, caches
+dropped before each measurement. The file cannot be opened at all with Linux's default
+overcommit (543), so these runs set `vm.overcommit_memory = 1` (runs 20261219T160141Z, new, and
+20261219T160516Z, old).
+
+| Operation | r2 now | before the memory plan |
+|---|---|---|
+| `A @ v` | 8.8 s, 1.0 pass | 8.7 s, 1.0 pass |
+| `A.T @ v` | 10.4 s, 1.0 | 13.0 s, 1.0 |
+| `sum(A)`, `sum(A, axis=0)`, `sum(A.T, axis=0)` | 9.0-10.4 s, 1.0 | 10.0-10.5 s, 1.0 |
+| `A @ X4` | 15.1 s, 1.4 passes | 15.0 s, 1.4 |
+| `A + 1` | 24.1 s, 1 pass, 16 GB written | 23.7 s, the same |
+| `A + A.T` | 25.9 s, 1.7 passes, nothing written | 34.7 s, 1.6 passes, 8 GB written |
+| `A.T.copy()` | 50.0 s, 2.1 passes | 45.7 s, 2.1 |
+| `save(A)` | 32.7 s, 2.0 passes (502 / 533) | 30.5 s, 2.0 |
+
+What this corrects: at 1.13x the RAM the two builds are the same within the disk's noise, except
+`A + A.T` (25% faster, no write). The large factors of the re-test above (470: over 600 s to 5 s;
+494: 92 s to 7.7 s; 496) were measured inside a 1 GiB cgroup with a 1.15 GB file, and their "before"
+figures come from other threads' runs on other days and machines; a cgroup limit holds the page
+cache of the operands far tighter than real memory pressure does, so those factors describe the
+cgroup case, not a machine whose RAM the data exceeds. Here, with 13.5 GB of the 17 GB file in the
+page cache, the strided reads that cost 40 passes under the cap cost 1.6-2.1. The pass counts of
+each run are exact (the process's read counter); the cross-run "before" factors are not
+like-for-like and should not be quoted as speedups. Data many times the RAM is not measured yet
+(the disk holds two 17 GB files at most here).
