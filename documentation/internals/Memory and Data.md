@@ -85,7 +85,9 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
 - **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
-  physical memory on Windows, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
+  physical memory on Windows, or its commit room if that is smaller: private memory past the
+  commit limit makes Windows grow the page file and page the machine; a loaded file charges no
+  commit until it is written, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
