@@ -973,7 +973,10 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
     cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
     cost.n_routes = 1;
-    if (e && want && step < m && k >= 2) {
+    // (A thin product is the panel product on every route: one read of A, no tiled route.)
+    const bool thin = m > 1 && n <= static_cast<uint64_t>(ooc::kThinColumns) && k >= 2;
+    if (thin) cost.routes[0].passes = 1.0;
+    if (e && want && step < m && k >= 2 && !thin) {
         const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
                                                                       grid.rows, grid.cols, core::budget::room(), true).held);
         cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,

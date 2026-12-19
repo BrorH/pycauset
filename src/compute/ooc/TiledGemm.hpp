@@ -84,6 +84,25 @@ inline uint64_t tiled_gemm_min(uint64_t K, uint64_t elem, const GemmGrid& g) {
     return std::max(r + 2 * c, c + 2 * r) * K * elem;
 }
 
+// A thin product (bug catalog 496): op(B) of at most kThinColumns columns, stored as rows of
+// exactly its width (X row-major), unconjugated, and C the same. Every route runs it as the panel
+// product (panel_gemm): op(A) read once by its stored row panels, in RAM and in a file alike
+// (a function of the shape only, so the values never depend on where A lives). One ?gemm over a
+// mapped A past the memory read the file about 40 times for 4 columns (n = 46,000, 17 GB on 5 GB
+// free); the tiled route has no strips to hold for so narrow a B.
+inline constexpr blas_int kThinColumns = 64;
+inline bool thin_product(blas_int N, blas_int K, bool b_rows, bool b_conj, blas_int ldb, blas_int ldc) {
+    return N <= kThinColumns && K >= 2 && b_rows && !b_conj && ldb == N && ldc == N;
+}
+
+// Y = f op(S) X (PanelProduct.cpp): S dense storage of `sr` stored rows of `sc` elements (leading
+// dimension ld), op S^T when `tr`, conjugated when `conj`; X (sc x w untransposed, sr x w
+// transposed) and Y row-major, exactly w wide. One BLAS call a panel of S's stored rows (?gemv for
+// w = 1); transposed, the panels' sums add into Y in panel order.
+template <typename T>
+void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
+                bool file_backed);
+
 // C = op(A) op(B) in strips (alpha 1, beta 0; row-major, ld* the stored strides): the grid's
 // blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of one storage
 // (unconjugated). The grid has more than one panel; K >= 2 (gemm_watched's thin shapes are its own).

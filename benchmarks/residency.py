@@ -36,6 +36,12 @@ read bytes over 1.95 GB are the passes):
   (1.02 GB packed; also in 512 MB);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
   `load_npz`, `pickle`.
+Round 3 (entries 538-546): `retest`, `hunt`; `past_ram`, a random 17 GB float64 matrix
+(n = 46,000, `.pycauset`) past the machine's RAM without a cgroup; `past_ram_linalg`, top-k
+eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB operands).
+`--balloon G` holds G GiB of written anonymous memory in another process for the whole run (no
+swap: it cannot be paged out), so the pressure is the whole machine's, as a user's would be;
+`--python` measures another build (an older commit's worktree) on the same files.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
 """
@@ -159,6 +165,26 @@ def measure(setup: str, code: str, workdir: Path, limit: int | None = None, time
         if line.startswith("RESULT "):
             return json.loads(line[7:])
     raise RuntimeError(err[-3000:])
+
+
+def start_balloon(gib: float) -> subprocess.Popen:
+    """A process that writes every page of `gib` GiB and holds it until it is killed."""
+    code = ("import sys, time, numpy as np\n"
+            f"b = np.ones({int(gib * GiB) // 8}, dtype=np.float64)\n"
+            "print('ready', flush=True)\nwhile True:\n    time.sleep(60)\n")
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    if p.stdout.readline().strip() != "ready":
+        raise SystemExit("the balloon did not start")
+    return p
+
+
+def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
+    """A random float64 n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
+    make_npy(work / f"{name}.npy", n, seed)
+    save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy', mmap_mode='c'), '{name}.pycauset')"
+    subprocess.run([sys.executable, "-c", save], cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")),
+                   check=True)
+    (work / f"{name}.npy").unlink()
 
 
 def make_npy(path: Path, n: int, seed: int) -> None:
@@ -357,6 +383,12 @@ def cases(work: Path) -> dict:
         "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Past RAM, linear algebra: top-k eigenvalues of a symmetric n = 46,000 (8.5 GB packed, A + A.T
+    # of the matrix above) and a product at n = 30,000 (two 7.2 GB operands, one file read twice).
+    out["past_ram_linalg"] = ({
+        "eigvalsh_k4(S)": ("S = pc.load('s46k.pycauset'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
+        "A@A[30k]": ("A = pc.load('a30k.pycauset'); A[0, 0]\n", "C = A @ A; C[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -370,6 +402,9 @@ def main(argv=None) -> int:
     ap.add_argument("--python", default=None,
                     help="the pycauset package directory to measure (default: this tree's python/), e.g. an older "
                          "commit's worktree, to compare two builds on the same files in one session")
+    ap.add_argument("--balloon", type=float, default=0.0,
+                    help="GiB of anonymous memory another process holds for the whole run (no swap: it cannot be "
+                         "paged out), so 'past RAM' is real machine-wide pressure, not a cgroup")
     benchdb.add_arguments(ap)
     a = ap.parse_args(argv)
     if a.python:
@@ -395,11 +430,15 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
-    if "past_ram" in chosen and not (work / "a46k.pycauset").exists():
-        make = ("import pycauset as pc; pc._native._set_thread_placement(1)\n"
-                "pc.save(pc.full((46000, 46000), 1.5), 'a46k.pycauset')")
-        subprocess.run([sys.executable, "-c", make],
-                       cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
+    if any(c in chosen for c in ("past_ram", "past_ram_linalg")) and not (work / "a46k.pycauset").exists():
+        make_pycauset(work, "a46k", 46000, 5)  # random values (round 3's first run used a constant 1.5)
+    if "past_ram_linalg" in chosen:
+        if not (work / "s46k.pycauset").exists():
+            sym = "import pycauset as pc; A = pc.load('a46k.pycauset'); pc.save(A + A.T, 's46k.pycauset')"
+            subprocess.run([sys.executable, "-c", sym],
+                           cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+        if not (work / "a30k.pycauset").exists():
+            make_pycauset(work, "a30k", 30000, 6)
     if "retest" in chosen or "hunt" in chosen:
         for name, seed in (("a12k", 3), ("b12k", 4)):
             if not (work / f"{name}.pycauset").exists():
@@ -415,6 +454,12 @@ def main(argv=None) -> int:
     if a.python:  # the build measured is not this tree's: name its commit in the run's profile
         rev = subprocess.run(["git", "-C", str(PYTHON_DIR), "rev-parse", "HEAD"], capture_output=True, text=True)
         settings = {"measured_python": str(PYTHON_DIR), "measured_commit": rev.stdout.strip() or "unknown"}
+    balloon = start_balloon(a.balloon) if a.balloon else None
+    if balloon:
+        import psutil
+        settings.update(balloon_bytes=int(a.balloon * GiB), available_with_balloon_bytes=psutil.virtual_memory().available)
+        print(f"balloon: {a.balloon} GiB held, {settings['available_with_balloon_bytes'] / GiB:.1f} GiB available",
+              flush=True)
     run = benchdb.Run("residency", a, settings=settings)
     for case in chosen:
         table, repeat = allc[case]
@@ -422,7 +467,10 @@ def main(argv=None) -> int:
             if a.only and name not in a.only:
                 continue
             try:
-                rs = [measure(setup, code, work, limit, a.timeout) for _ in range(repeat)]
+                rs = []
+                for _ in range(repeat):
+                    rs.append(measure(setup, code, work, limit, a.timeout))
+                    (work / "tmp_out.pycauset").unlink(missing_ok=True)  # (a saved result: the disk is the limit past RAM)
             except RuntimeError as e:  # a refusal is a result too (recorded with 0 s and its error)
                 msg = str(e).strip().splitlines()[-1]
                 run.add(name, [0.0], group=case, error=msg, **({"memory_limit_bytes": limit} if limit else {}))
@@ -443,6 +491,8 @@ def main(argv=None) -> int:
                   f"  wrote {last['written_bytes'] / 2**20:7.0f} MB  read {last['read_bytes'] / 2**20:8.0f} MB"
                   f"  passes {last['write_behind_passes']}" + ("  TIMED OUT" if last.get("timed_out") else ""),
                   flush=True)
+    if balloon:
+        balloon.kill()
     path = run.save()
     if path:
         print("recorded", path)
