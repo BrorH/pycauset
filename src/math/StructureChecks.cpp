@@ -144,16 +144,20 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
     std::atomic<bool> ok{true};
     const auto tiled = [](const values::Reader<W>& r) { return r.tiles() || r.segments_cheap(); };
     if (tiled(rx) && tiled(rt)) {
-        // Dense values: square tiles of x and y^T side by side, the tiles in parallel. One of them
-        // is a transposed dense operand, read by mirror tiles (ooc/MirrorTiles.hpp: each stored
-        // page about once, out of core too: 469, 1.10 passes), the other as segments of its
-        // stored rows. Each element is read once.
-        constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t spans = (cols + b - 1) / b;
+        // Dense values: tiles of x and y^T side by side (kMirrorTile rows, 256 columns: a mirror
+        // tile's runs are its rows, so a narrower one reads the same pages and holds 1 MB), the
+        // tiles in parallel. One of them is a transposed dense operand, read by mirror tiles
+        // (ooc/MirrorTiles.hpp: each stored page about once, out of core too), the other as
+        // segments of its stored rows (in place where it is stored as W). Each element is read once.
+        constexpr uint64_t b = ooc::kMirrorTile, bw = 256;
+        const uint64_t spans = (cols + bw - 1) / bw;
+        const auto scratch = [](const values::Reader<W>& r, uint64_t count) {
+            return r.tiles() || !r.contiguous() ? count : 0;
+        };
         ParallelFor(0, (rows + b - 1) / b * spans, [&](size_t k) {
-            const uint64_t i0 = k / spans * b, i1 = std::min(rows, i0 + b), j0 = k % spans * b, j1 = std::min(cols, j0 + b);
+            const uint64_t i0 = k / spans * b, i1 = std::min(rows, i0 + b), j0 = k % spans * bw, j1 = std::min(cols, j0 + bw);
             if ((same && j1 <= i0) || !ok.load(std::memory_order_relaxed)) return;  // (wholly below the diagonal)
-            const core::PoolScratch<W> bx((i1 - i0) * (j1 - j0)), by((i1 - i0) * (j1 - j0));
+            const core::PoolScratch<W> bx(scratch(rx, (i1 - i0) * (j1 - j0))), by(scratch(rt, (i1 - i0) * (j1 - j0)));
             const W *xr[b], *yr[b];
             tile_of(rx, i0, i1, j0, j1, bx.get(), xr);
             tile_of(rt, i0, i1, j0, j1, by.get(), yr);

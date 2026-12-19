@@ -383,9 +383,10 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    and in a file alike. `ReadAroundOff` is deleted: with read-around off the tiles read the
    file once at a third of the disk's speed. Measured past the memory with no cap (a 17 GB file,
    n = 46,000, on a 15 GB machine, against r2 at 918b3ac on the same file; runs 20261219T205531Z
-   and 20261219T201924Z): `A + A.T` 17.0 s against 27.0 s, the symmetry check 13.2 s against
-   43.4 s, `eigvalsh(A, k=4)` 28.7 s against 65.8 s (its symmetry check), `A.T.copy()` 40.6 s
-   against 47.1 s (its 16 GB write dominates). Not yet: 487.
+   and 20261219T201924Z; the check's tiles narrowed to 256 columns after, run 20261219T213650Z):
+   `A + A.T` 17.0 s against 27.0 s, the symmetry check 17.6 s against 43.4 s, `eigvalsh(A, k=4)`
+   33.8 s against 65.8 s (its symmetry check), `A.T.copy()` 40.6 s against 47.1 s (its 16 GB
+   write dominates). Not yet: 487.
 7. **Streams for the families.** The map, zip and reduce families' out-of-core route is
    `stream_rows`; `sum_axis`'s transposed cases are deleted; `trace(A @ B)` as panels against
    mirror tiles. (493, 495 / 527 kept, 524's trace.)
