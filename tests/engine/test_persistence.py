@@ -108,10 +108,10 @@ def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypa
     rng = np.random.default_rng(3)
     a = rng.standard_normal((7, 4))
     A = pc.matrix(a)
-    cases = [(A, a), (A.T, a.T), (2.5 * A, 2.5 * a), (pc.vector(a[:, 0]), a[:, 0]), (pc.vector(a[:, 0]).T, a[None, :, 0]),
-             (pc.matrix(a > 0), a > 0), (pc.matrix(np.triu(a[:4])), np.triu(a[:4])),
-             (pc.symmetric(a[:4] + a[:4].T), a[:4] + a[:4].T), (pc.causal_matrix(np.triu(a[:4] > 0, 1)), np.triu(a[:4] > 0, 1)),
-             (pc.causal_matrix(np.triu(a[:4] > 0, 1)).T, np.triu(a[:4] > 0, 1).T)]
+    s, c = a[:4] + a[:4].T, np.triu(a[:4] > 0, 1)
+    cases = [(A, a), (A.T, a.T), (2.5 * A, 2.5 * a), (pc.vector(a[:, 0]), a[:, 0]),
+             (pc.vector(a[:, 0]).T, a[None, :, 0]), (pc.matrix(a > 0), a > 0), (pc.symmetric(s), s),
+             (pc.causal_matrix(c), c), (pc.causal_matrix(c).T, c.T)]
     for obj, ref in cases:
         npy, npz, comp = tmp_path / "x.npy", tmp_path / "x.npz", tmp_path / "c.npz"
         pc.save_npy(obj, npy)

@@ -18,7 +18,6 @@ from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
 from ..debug import enabled as _debug_enabled
 from ..debug import matrix_desc as _matrix_desc
-from .construct import matrix, vector
 
 
 def set_export_max_bytes(limit: int | None) -> None:

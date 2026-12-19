@@ -13,8 +13,9 @@ import stat
 import time
 import uuid
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from ..causet import CausalSet
 from . import provenance as _provenance
