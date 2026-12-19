@@ -261,7 +261,7 @@ def test_D4_factorizations_are_cached(m):
     q, r = pc.qr(mat)
     np.testing.assert_allclose(np.asarray(q) @ np.asarray(r), a, atol=1e-10)
     p, l, u = pc.lu(mat)
-    np.testing.assert_allclose(np.asarray(p) @ np.asarray(l) @ np.asarray(u), a, atol=1e-10)
+    np.testing.assert_allclose((np.asarray(l) @ np.asarray(u))[np.asarray(p)], a, atol=1e-10)
 
 
 def _to_np(x):

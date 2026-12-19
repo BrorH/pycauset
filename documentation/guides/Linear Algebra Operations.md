@@ -346,7 +346,7 @@ A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgEr
 
 | Function | Gives | Of |
 |---|---|---|
-| [`lu(A)`](../docs/functions/pycauset.lu.md) | `(P, L, U)` with `A = P L U` | any m x n matrix |
+| [`lu(A)`](../docs/functions/pycauset.lu.md) | `(p, L, U)` with `A = L[p] U` (p: row indices) | any m x n matrix |
 | [`qr(A, mode="reduced")`](../docs/functions/pycauset.qr.md) | `(Q, R)` with `A = Q R`; `mode="complete"`, or `"r"` for R only | any m x n matrix |
 | [`cholesky(A)`](../docs/functions/pycauset.cholesky.md) | lower triangular `L` with `A = L L^H` | symmetric or Hermitian positive definite |
 | [`svd(A, full_matrices=True)`](../docs/functions/pycauset.svd.md) | `(U, s, Vh)` with `A = U diag(s) Vh`, s descending | any m x n matrix |
@@ -354,7 +354,7 @@ A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgEr
 
 ```pycon
 >>> A2 = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
->>> P, L, U = pc.lu(A2)
+>>> p, L, U = pc.lu(A2)
 >>> L
 TriangularMatrix([[1. , 0. ],
                   [0.5, 1. ]], dtype=float64)
