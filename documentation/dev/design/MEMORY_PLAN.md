@@ -326,6 +326,24 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 4. **The panel source and the panel product.** Panels.hpp over the value reader and RangeReader;
    #163's loop and CpuProductPanels' `read_panel` move onto it and are deleted; `matrix_block_width`
    is w-wide for every stored structure. (468 kept, 474 kept, 496, 500, 501's scaled half, 528.)
+   *As built:* `src/compute/ooc/Panels.hpp` (`kPanelBytes`, `panel_rows`, `panel_starts` for rows
+   of varying length, `for_each_panel` with the next panel's `read_soon`, `read_block`: the
+   k-panel reader that was CpuProductPanels' `read_panel`) and `PanelProduct.cpp`: dense storage
+   of T read as stored (transpose, window with the base's stride, factor as alpha, conjugation)
+   by one `?gemv` (w = 1, `cpu::dense_gemv`: #163's loop, deleted from CpuSolverMatvec.cpp) or
+   `?gemm` a panel, the panels now on every placement (the transposed sum's split no longer
+   depends on the file); `cpu::block_product` for the eigensolver: dense float64 or integer
+   storage and the packed kernel (CpuMatvecPacked.cpp) w columns wide for a float64 triangle,
+   symmetric or antisymmetric class (the width a template argument of its inner loop, its rows a
+   panel at a time). `matrix_block_width` is 4 for those classes as for the closure (528);
+   `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
+   Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
+   required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
+   `ram.block_krylov` (basis + scratch) and `ooc.krylov_basis_file` (the basis a budget-placed
+   file, its scratch claimed: 4 m^2 + n m doubles, counted past one panel); V and W are an
+   `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
+   products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
+   window, float32 operators (their products stay float32's single products).
 5. **Tiled GEMM.** The out-of-core matmul route, dense and packed operands, real and complex;
    integer and bit operands through their exact inner products. (522.)
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
