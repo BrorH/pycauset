@@ -58,6 +58,7 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
 | `python benchmarks/bit_products.py [--n N ...]` | bit-matrix products with float vectors (`C @ x`, `(C - C.T) @ x`, the block product) |
 | `python benchmarks/out_of_core.py --dir D [--n N]` | causal sets bigger than RAM: wall time, peak memory, file sizes |
+| `python benchmarks/overhead.py [--label L]` | the machine-headroom checks in normal use (element writes, a loaded file's first write, products, save, export, the skew eigensolver): run once per build, compare the medians |
 | `python benchmarks/headroom.py [--causal-n N ...] [--dense-n N ...]` | heavy calls: wall time and the memory they leave the machine (lowest available, peak working set, disk writes) |
 | `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
 | `python benchmarks/benchdb.py list` | the database: every run recorded (above) |

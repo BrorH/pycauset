@@ -1,0 +1,78 @@
+"""The cost of the machine-headroom checks in normal use (no memory pressure): the write gate of
+every element write, a loaded file's first write, the long loops' pause check, the disk-reserve
+check of a save, the export guard, the planned eigensolvers and the integer product.
+
+    python benchmarks/overhead.py [--label L] [--repeat R]
+
+Run it once per build (PYTHONPATH picks the build; `--label` names it in the run's profile) and
+compare the medians. Each call is timed `--repeat` times; the first, warm-up call is not kept.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import tempfile
+import time
+
+import pycauset as pc  # noqa: I001 (before NumPy)
+
+import numpy as np  # noqa: E402
+from benchdb import Run, add_arguments
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--label", default="", help="the build's name, kept in the run's profile")
+    ap.add_argument("--repeat", type=int, default=7)
+    add_arguments(ap)
+    a = ap.parse_args()
+    run = Run("overhead", a, settings={"build": a.label, "pycauset": os.path.dirname(pc.__file__)})
+    rng = np.random.default_rng(7)
+    tmp = tempfile.mkdtemp(prefix="pycauset-overhead-")
+    pc.set_backing_dir(tmp)
+
+    W = pc.zeros((1000, 1000))
+    idx = rng.integers(0, 1000, (20000, 2)).tolist()
+
+    def writes():
+        for i, j in idx:
+            W[i, j] = 1.0
+
+    path = os.path.join(tmp, "m.pycauset")
+    pc.save(pc.matrix(rng.standard_normal((2000, 2000))), path)
+
+    def loaded_first_write():
+        L = pc.load(path)
+        L[0, 0] = 1.0
+        L[1, 1] = 2.0
+
+    A = pc.matrix(rng.standard_normal((4000, 4000)))
+    B = pc.matrix(rng.standard_normal((2000, 2000)))
+    N = pc.matrix(rng.integers(-1000, 1000, (800, 800)), dtype="int64")
+    X = rng.standard_normal((500, 500))
+    S = pc.matrix(X - X.T)  # skew-symmetric
+    cases = [
+        ("element writes x20000", writes),
+        ("loaded file: load + first writes", loaded_first_write),
+        ("A + A.T n=4000", lambda: pc.materialize(A + A.T)),
+        ("A @ B n=2000", lambda: pc.materialize(B @ B)),
+        ("int64 A @ B n=800", lambda: pc.materialize(N @ N)),
+        ("save n=4000 (128 MB)", lambda: pc.save(A, os.path.join(tmp, "s.pycauset"))),
+        ("to NumPy n=4000", lambda: np.asarray(A)),
+        ("eigvals_skew n=500", lambda: pc.eigvals_skew(S, 500)),
+    ]
+    for name, fn in cases:
+        fn()  # warm-up
+        samples = []
+        for _ in range(a.repeat):
+            t0 = time.perf_counter()
+            fn()
+            samples.append(time.perf_counter() - t0)
+        run.add(name, samples, group="overhead", build=a.label)
+        print(f"{name:36s} median {sorted(samples)[len(samples) // 2] * 1e3:9.2f} ms", flush=True)
+    print(run.save())
+
+
+if __name__ == "__main__":
+    main()
