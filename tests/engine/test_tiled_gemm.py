@@ -114,3 +114,24 @@ def test_a_small_room_still_runs_the_ram_route(operands):
     assert routes == ["ram.gemm"]
     want, _ = _product(operands["p"][0], operands["q"][0])
     assert np.array_equal(want, got)
+
+
+@pytest.mark.parametrize("w", [1, 4, 64])
+@pytest.mark.parametrize("transposed", [False, True])
+def test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_file(w, transposed):
+    # 496: A @ X for X of at most 64 columns is the panel product on every route (A's stored rows
+    # 64 MB at a time, one read of A), so a file-backed A past the memory is read once, not about
+    # 40 times by one ?gemm over the whole mapping (n = 46,000 on 5 GB free). A of 3,000 x 3,000
+    # is 72 MB: two panels. The values are the RAM route's bit for bit and NumPy's to rounding.
+    rng = np.random.default_rng(7)
+    a = rng.standard_normal((3000, 3000))
+    x = rng.standard_normal((3000, w))
+    ram, file = pc.matrix(a), _in_file(lambda: pc.matrix(a))
+    if transposed:
+        ram, file = ram.T, file.T
+    X = pc.matrix(x)
+    want, routes = _product(ram, X)
+    assert routes == ["ram.gemm"]
+    got, _ = _product(file, X, lambda: pc.set_memory_limit(1))
+    assert np.array_equal(want, got)
+    np.testing.assert_allclose(want, (a.T if transposed else a) @ x, rtol=1e-12, atol=1e-9)
