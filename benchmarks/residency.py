@@ -262,6 +262,77 @@ def cases(work: Path) -> dict:
     io["load_npz(8k)"] = ("", "A = pc.load_npz('a8k.npz'); A[5, 5]", None)
     io["pickle(8k)"] = (m8 + "import pickle\n", "b = pickle.dumps(A)", None)
     out["io"] = (io, 1)
+    # Round 3 (2026-12-19, after memory plan steps 1-4 and #199): the open entries re-tested,
+    # each named by its catalog number. n = 12,000 file-backed (1.15 GB, opened from .pycauset)
+    # inside a 1 GiB limit unless the name says otherwise.
+    a12 = "A = pc.load('a12k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    ab12 = a12 + "B = pc.load('b12k.pycauset'); B[0, 0]\n"
+    v12 = a12 + "v = pc.vector(rng.random(N))\n"
+    s2d = lambda n: (f"N = {n}\nc = pc.spacetime.MinkowskiDiamond(2).sprinkle(N, seed=1); C = c.C\n"
+                     "v = pc.vector(rng.random(N))\n")
+    rt = {
+        "470:A+A.T[1GB]": (a12, "C = A + A.T; C[0, 0]", GiB),
+        "493:trace(A@B)[1GB]": (ab12, "t = pc.trace(A @ B)", GiB),
+        "494:A.T.copy()[1GB]": (a12, "C = A.T.copy(); C[0, 0]", GiB),
+        "A@v[1GB]": (v12, "w = A @ v", GiB),
+        "500:A[:half]@v[1GB]": (v12 + "h = pc.vector(rng.random(N // 2))\n", "w = A[: N // 2] @ v", GiB),
+        "500:A[:,:half]@v[1GB]": (v12 + "h = pc.vector(rng.random(N // 2))\n", "w = A[:, : N // 2] @ h", GiB),
+        "501:A[::-1]@v[1GB]": (v12, "w = A[::-1] @ v", GiB),
+        "501:(2*A)@v[1GB]": (v12, "w = (2 * A) @ v", GiB),
+        "502:save(A)[1GB]": (a12, "pc.save(A, 'tmp_out.pycauset')", GiB),
+        "524:(A+B)@v[1GB]": (ab12 + "v = pc.vector(rng.random(N))\n", "w = (A + B) @ v", GiB),
+    }
+    for w in (2, 4, 16, 64):
+        rt[f"496:A@X{w}[1GB]"] = (a12 + f"X = pc.matrix(rng.random((N, {w})))\n", "Y = A @ X; Y[0, 0]", GiB)
+    rt["486:grid4causal@v"] = ("cs = [pc.spacetime.MinkowskiDiamond(2).sprinkle(5000, seed=i).C for i in range(4)]\n"
+                               "Z = pc.zeros((5000, 5000), dtype='int8')\n"
+                               "G = pc.block([[cs[0], Z, Z, Z], [Z, cs[1], Z, Z], [Z, Z, cs[2], Z], [Z, Z, Z, cs[3]]])\n"
+                               "v = pc.vector(rng.random(20000))\n", "w = G @ v", None)
+    rt["486:grid2x2dense@v"] = ("D = [pc.matrix(rng.random((10000, 10000))) for _ in range(4)]\n"
+                                "G = pc.block([[D[0], D[1]], [D[2], D[3]]])\nv = pc.vector(rng.random(20000))\n",
+                                "w = G @ v", None)
+    rt["488:matrix_power(C,3)@v"] = (s2d(20000), "w = pc.matrix_power(C, 3) @ v", None)
+    rt["489:(C.T@C)@v"] = (s2d(20000), "w = (C.T @ C) @ v", None)
+    rt["490:C&(C@C)"] = (s2d(20000), "P = C & (C @ C); P[0, 0]", None)
+    rt["491:sum(C@C,axis=1)"] = (s2d(20000), "s = pc.sum(C @ C, axis=1)", None)
+    rt["492:diagonal(A@B)"] = ("A = pc.matrix(rng.random((3000, 3000))); B = pc.matrix(rng.random((3000, 3000)))\n",
+                               "d = pc.diagonal(A @ B)", None)
+    rt["497:trace(C@C)"] = (s2d(100000), "t = pc.trace(C @ C)", None)
+    rt["498:(C+C.T)@v"] = (s2d(100000), "w = (C + C.T) @ v", None)
+    rt["498:C@v"] = (s2d(100000), "w = C @ v", None)
+    rt["499:(C+2C)@v[1GB]"] = (s2d(100000), "w = (C + 2 * C) @ v", GiB)
+    rt["485:C@X4"] = (s2d(10000) + "X = pc.matrix(rng.random((N, 4)))\n", "Y = C @ X; Y[0, 0]", None)
+    out["retest"] = (rt, 1)
+    # Round 3's new entries (538-542): what the revamp does not cover.
+    s2d100 = s2d(100000)
+    loop = "for i in range(100):\n    w = A[i:i + 1, :1]; A[i, 0] = 1.0\n"
+    ht = {
+        "538:write[file]": (a12, "A[0, 0] = 1.0", None),
+        "538:window+write[file]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", None),
+        "538:window+write[file,1GB]": (a12 + "W = A[:2, :2]\n", "A[0, 0] = 1.0", GiB),
+        "538:pending+write[ram]": ("N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
+                                   "P = A @ B\n", "A[0, 0] = 1.0", None),
+        "538:window_loop[ram,4000]": ("A = pc.matrix(rng.random((4000, 4000)))\n", loop, None),
+        "538:window_loop[numpy,4000]": ("A = rng.random((4000, 4000))\n", loop, None),
+        "539:eigvals_skew(PJ,4)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
+                                        "try:\n    e = pc.eigvals_skew(P, 4)\nexcept MemoryError as x:\n"
+                                        "    EXTRA = 'MemoryError: ' + str(x)[:120]\n", None),
+        "539:eigvals(PJ)[50k]": (s2d(50000) + "P = c.pauli_jordan()\n",
+                                 "try:\n    e = pc.eigvals(P)\nexcept MemoryError as x:\n"
+                                 "    EXTRA = 'MemoryError: ' + str(x)[:120]\n", None),
+    }
+    for n in (6000, 12000):
+        ht[f"540:S@S[closure,{n}]"] = (s2d(n) + "S = C + C.T; S[0, 0]\n", "R = S @ S; R[0, 0]", None)
+        ht[f"540:S@S[dense_int8,{n}]"] = (s2d(n) + "S = (C + C.T).copy(); S[0, 0]\n", "R = S @ S; R[0, 0]", None)
+    for name, code in (("sum(C)", "pc.sum(C)"), ("count_nonzero(C)", "pc.count_nonzero(C)"), ("max(C)", "pc.max(C)"),
+                       ("trace(C)", "pc.trace(C)"), ("diagonal(C)", "pc.diagonal(C)"), ("norm(C)", "pc.norm(C)"),
+                       ("C[5]", "C[5]"), ("C[:,5]", "C[:, 5]"), ("sum(2*C)", "pc.sum(2 * C)"),
+                       ("var(C)", "pc.var(C)"), ("count_nonzero(L)", "pc.count_nonzero(c.L)"), ("sum(L)", "pc.sum(c.L)")):
+        ht[f"541:{name}[100k]"] = (s2d100, "x = " + code, None)
+    g = ab12 + "G = pc.block([[A, B], [B, A]])\nv = pc.vector(rng.random(2 * N)); h = pc.vector(rng.random(N))\n"
+    ht["486:grid2x2file@v[1GB]"] = (g, "w = G @ v", GiB)
+    ht["486:four_leaf_matvecs[1GB]"] = (g, "w = A @ h; w = B @ h; w = B @ h; w = A @ h", GiB)
+    out["hunt"] = (ht, 1)
     return out
 
 
@@ -294,6 +365,13 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
+    if "retest" in chosen or "hunt" in chosen:
+        for name, seed in (("a12k", 3), ("b12k", 4)):
+            if not (work / f"{name}.pycauset").exists():
+                make_npy(work / f"{name}.npy", 12000, seed)
+                save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy'), '{name}.pycauset')"
+                subprocess.run([sys.executable, "-c", save],
+                               cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
     if any(c in chosen for c in ("load_npy", "reduce", "io")) and not (work / "a16k.pycauset").exists():
         save = "import pycauset as pc; pc.save(pc.load_npy('a16k.npy'), 'a16k.pycauset')"
         subprocess.run([sys.executable, "-c", save],
