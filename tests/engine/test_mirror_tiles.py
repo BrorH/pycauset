@@ -1,0 +1,65 @@
+"""Mirror tiles (documentation/dev/design/MEMORY_PLAN.md §3.4.2, memory plan step 6): an operand
+whose rows are its storage's columns (a transposed dense matrix) is read a square tile at a time,
+in RAM and from a file alike. The values are the operand's, element by element: every route
+equals NumPy exactly, at shapes that are not multiples of the tile (512) and through windows,
+factors and conjugation."""
+
+import pycauset as pc  # before NumPy
+
+import numpy as np
+import pytest
+
+native = pc._native
+
+
+def _make(a, file):
+    previous = native._set_thread_placement(1 if file else 0)
+    try:
+        return pc.matrix(a)
+    finally:
+        native._set_thread_placement(previous)
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int16, np.complex128])
+def test_transposed_operands_by_tiles_equal_numpy(file, dtype):
+    rng = np.random.default_rng(7)
+    n, m = 1100, 600  # (two tiles and a part one way, one and a part the other)
+    def make(shape):
+        x = rng.integers(-9, 9, size=shape).astype(dtype)
+        if np.iscomplexobj(x):
+            x = x + 1j * rng.integers(-9, 9, size=shape)
+        return x
+    a, b, s = make((n, m)), make((m, n)), make((n, n))
+    A, B, S = _make(a, file), _make(b, file), _make(s, file)
+    cases = [
+        (A.T.copy(), a.T),
+        (B.T + A, b.T + a),
+        (A * (2 * B).T, a * (2 * b).T),
+        (S + S.T, s + s.T),
+        (S - S.T, s - s.T),
+        (S.T[100:700, 37:1090].copy(), s.T[100:700, 37:1090]),
+        (S[3:1003, 5:1005].T + S[3:1003, 5:1005], s[3:1003, 5:1005].T + s[3:1003, 5:1005]),
+        (pc.where(S.T > S, S.T, S), np.where(s.T > s, s.T, s)),  # three operands, two transposed
+    ]
+    if np.iscomplexobj(a):
+        cases.append((S.H + S, s.conj().T + s))
+    for got, want in cases:
+        np.testing.assert_array_equal(np.asarray(got), want)
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+def test_the_symmetry_check_reads_by_tiles(file):
+    rng = np.random.default_rng(3)
+    n = 1300
+    x = rng.random((n, n))
+    s = x + x.T
+    S = _make(s, file)
+    assert native._has_structure(S, "symmetric", 0.0, 0.0)
+    t = s.copy()
+    t[1290, 520] += 1.0  # one pair off, in the last band of tiles
+    T = _make(t, file)
+    assert not native._has_structure(T, "symmetric", 0.0, 0.0)
+    assert native._has_structure(_make(x - x.T, file), "antisymmetric", 0.0, 0.0)
+    w = s[10:1210, 10:1210]  # a principal window
+    assert native._has_structure(_make(s, file)[10:1210, 10:1210], "symmetric", 0.0, 0.0) and np.array_equal(w, w.T)

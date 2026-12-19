@@ -6,7 +6,6 @@
 #include <cmath>
 #include <complex>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,7 +15,6 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
-#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
@@ -122,73 +120,53 @@ bool stores_lowest(const MatrixBase& m) {
     }
 }
 
+// Rows [i0, i1) x columns [j0, j1) of r's operand: rows[i - i0][j - j0] is (i, j), read by mirror
+// tiles (a transposed dense operand) or as segments (in storage where they lie there), in buf
+// ((i1 - i0) x (j1 - j0)) otherwise.
+template <typename W>
+void tile_of(const values::Reader<W>& r, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, W* buf, const W** rows) {
+    const uint64_t w = j1 - j0;
+    if (r.tiles()) r.block(i0, i1, j0, j1, buf);
+    for (uint64_t i = i0; i < i1; ++i) rows[i - i0] = r.tiles() ? buf + (i - i0) * w : r.segment(i, j0, j1, buf + (i - i0) * w);
+}
+
 // Whether x(i, j) mirrors y(j, i) by structure s for every (i, j), read as W: x is r x c, y is
 // c x r. `same`: x is y, a principal block, and only its upper triangle (diagonal included) is
-// compared with the lower one.
+// compared with the lower one. x is read beside y's transpose (O(1) for every class: the
+// symmetric family and C +- C.T hold theirs as a factor and a conjugation, and their readers do
+// not read the transposed flag that transposed_clone() toggles).
 template <typename W>
 bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const Tol& t, bool same) {
     const uint64_t rows = x.rows(), cols = x.cols();
     const values::Reader<W> rx(x);
-    const std::optional<values::Reader<W>> ry_own = same ? std::nullopt : std::optional<values::Reader<W>>(std::in_place, y);
-    const values::Reader<W>& ry = same ? rx : *ry_own;
+    const auto yt = y.transpose();
+    const values::Reader<W> rt(*yt);  // rt's (i, j) is y(j, i)
     std::atomic<bool> ok{true};
-    if (rx.segments_cheap() && ry.segments_cheap()) {
-        // Segments from storage (dense values, every segment in storage: no whole-row reads):
-        // panels of kPanel rows of x, each against the mirror strip of y (its rows, columns of the
-        // panel), the panels in parallel. A strip's rows are kPanel values (4 KB of float64: whole
-        // pages), so out of core each page is read once a pass, not once for each of 8 narrower
-        // strips; the comparison runs on 64 x 64 tiles of the panel pair (in cache). Each element
-        // is read once.
-        const W* fx = rx.contiguous();  // (the storage as it is: no segment to find)
-        const W* fy = ry.contiguous();
-        // A file: its strips are read page by page (no read-around: ReadAroundOff), asked for a
-        // strip at a time (read_soon), and each panel of x as one range. In RAM, panels of 64
-        // rows (more of them for the threads) and no hints (a system call per strip row).
-        const bool hints = fy && y.is_file_backed();
-        const uint64_t kTile = 64, kPanel = hints ? 512 : kTile;
-        std::optional<core::ReadAroundOff> quiet_y;
-        if (hints) quiet_y.emplace(fy, rows * cols * sizeof(W));
-        ParallelFor(0, (rows + kPanel - 1) / kPanel, [&](size_t b) {
-            const uint64_t i0 = b * kPanel, i1 = std::min(rows, i0 + kPanel);
-            const core::PoolScratch<W> bx(kTile), by(fy ? 1 : kPanel * kPanel);
-            if (fx && x.is_file_backed()) core::read_soon(fx + i0 * cols, (i1 - i0) * cols * sizeof(W));
-            for (uint64_t j0 = same ? i0 : 0; j0 < cols && ok.load(std::memory_order_relaxed); j0 += kPanel) {
-                const uint64_t j1 = std::min(cols, j0 + kPanel);
-                // The mirror strip, y(j, i) at ys0[(j - j0) * ys + i - i0]: the storage, or its rows
-                // gathered into one buffer.
-                const W* ys0 = fy ? fy + j0 * rows + i0 : by.get();
-                const uint64_t ys = fy ? rows : kPanel;
-                for (uint64_t j = j0; j < j1 && hints; ++j) core::read_soon(ys0 + (j - j0) * ys, (i1 - i0) * sizeof(W));
-                for (uint64_t j = j0; j < j1 && !fy; ++j) {
-                    W* dst = by.get() + (j - j0) * kPanel;
-                    const W* p = ry.segment(j, i0, i1, dst);
-                    if (p != dst) std::copy(p, p + (i1 - i0), dst);
-                }
-                bool good = true;
-                for (uint64_t ii = i0; ii < i1; ii += kTile)
-                    for (uint64_t jj = j0; jj < j1; jj += kTile) {
-                        const uint64_t ie = std::min(i1, ii + kTile), je = std::min(j1, jj + kTile);
-                        if (same && je <= ii) continue;  // (wholly below the diagonal)
-                        for (uint64_t i = ii; i < ie; ++i) {
-                            const uint64_t from = same ? std::max(jj, i) : jj;
-                            if (from >= je) continue;
-                            const W* xr = fx ? fx + i * cols + jj : rx.segment(i, jj, je, bx.get());
-                            for (uint64_t j = from; j < je; ++j)
-                                good &= mirrors(s, xr[j - jj], ys0[(j - j0) * ys + i - i0], same && i == j, t);
-                        }
-                    }
-                if (!good) ok.store(false, std::memory_order_relaxed);
-            }
+    const auto tiled = [](const values::Reader<W>& r) { return r.tiles() || r.segments_cheap(); };
+    if (tiled(rx) && tiled(rt)) {
+        // Dense values: square tiles of x and y^T side by side, the tiles in parallel. One of them
+        // is a transposed dense operand, read by mirror tiles (ooc/MirrorTiles.hpp: each stored
+        // page about once, out of core too: 469, 1.10 passes), the other as segments of its
+        // stored rows. Each element is read once.
+        constexpr uint64_t b = ooc::kMirrorTile;
+        const uint64_t spans = (cols + b - 1) / b;
+        ParallelFor(0, (rows + b - 1) / b * spans, [&](size_t k) {
+            const uint64_t i0 = k / spans * b, i1 = std::min(rows, i0 + b), j0 = k % spans * b, j1 = std::min(cols, j0 + b);
+            if ((same && j1 <= i0) || !ok.load(std::memory_order_relaxed)) return;  // (wholly below the diagonal)
+            const core::PoolScratch<W> bx((i1 - i0) * (j1 - j0)), by((i1 - i0) * (j1 - j0));
+            const W *xr[b], *yr[b];
+            tile_of(rx, i0, i1, j0, j1, bx.get(), xr);
+            tile_of(rt, i0, i1, j0, j1, by.get(), yr);
+            bool good = true;
+            for (uint64_t i = i0; i < i1; ++i)
+                for (uint64_t j = same ? std::max(j0, i) : j0; j < j1; ++j)
+                    good &= mirrors(s, xr[i - i0][j - j0], yr[i - i0][j - j0], same && i == j, t);
+            if (!good) ok.store(false, std::memory_order_relaxed);
         });
         return ok.load();
     }
-    // Otherwise blocks of whole rows of x and of y's transpose side by side. (The class's own
-    // transpose, O(1) for every class: the symmetric family and C +- C.T hold theirs as a factor
-    // and a conjugation, and their readers do not read the transposed flag that
-    // transposed_clone() toggles.)
+    // Otherwise blocks of whole rows of x and of y's transpose side by side.
     constexpr uint64_t kRows = 64;
-    const auto yt = y.transpose();
-    const values::Reader<W> rt(*yt);
     ParallelFor(0, (rows + kRows - 1) / kRows, [&](size_t b) {
         const uint64_t i0 = b * kRows, i1 = std::min(rows, i0 + kRows);
         if (!ok.load(std::memory_order_relaxed)) return;

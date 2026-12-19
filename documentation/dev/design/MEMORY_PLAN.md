@@ -375,6 +375,17 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    their kernels.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
+   *As built:* `src/compute/ooc/MirrorTiles.hpp` (`kMirrorTile` 512, `mirror_tile`: a block of
+   X^T gathered from X's stored rows, a run of 512 values each, asked for first when X is a
+   file); `values::Reader::tiles()` / `block()` for a transposed dense operand. The zip family's
+   two-operand and N-ary loops, the map family and the symmetry check (`mirrored_pair`, #157's
+   file branch deleted) read such an operand in square tiles, a band of rows at a time, in RAM
+   and in a file alike. `ReadAroundOff` is deleted: with read-around off the tiles read the
+   file once at a third of the disk's speed. Measured past the memory with no cap (a 17 GB file,
+   n = 46,000, on a 15 GB machine, against r2 at 918b3ac on the same file; runs 20261219T205531Z
+   and 20261219T201924Z): `A + A.T` 17.0 s against 27.0 s, the symmetry check 13.2 s against
+   43.4 s, `eigvalsh(A, k=4)` 28.7 s against 65.8 s (its symmetry check), `A.T.copy()` 40.6 s
+   against 47.1 s (its 16 GB write dominates). Not yet: 487.
 7. **Streams for the families.** The map, zip and reduce families' out-of-core route is
    `stream_rows`; `sum_axis`'s transposed cases are deleted; `trace(A @ B)` as panels against
    mirror tiles. (493, 495 / 527 kept, 524's trace.)
