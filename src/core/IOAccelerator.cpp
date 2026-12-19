@@ -1,6 +1,7 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include <algorithm>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -85,6 +86,14 @@ void read_soon(const void* p, size_t bytes) {
     }
 }
 
+void read_done(const void* p, size_t bytes) {
+    // VirtualUnlock on pages that are not locked removes them from the working set (and fails
+    // with ERROR_NOT_LOCKED, which is expected), as the write-behind trims a range.
+    if (bytes) VirtualUnlock(const_cast<void*>(p), bytes);
+}
+
+uint64_t resident_bytes(const void*, size_t) { return 0; }
+
 // (Windows reads a small cluster around a fault of a mapped data file: nothing to turn off.)
 ReadAroundOff::ReadAroundOff(const void*, size_t) {}
 ReadAroundOff::~ReadAroundOff() {}
@@ -112,6 +121,38 @@ void read_soon(const void* p, size_t bytes) {
     if (!bytes) return;
     const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
+}
+
+void read_done(const void* p, size_t bytes) {
+    // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
+    // MADV_PAGEOUT (Linux 5.4) frees the clean pages at once; MADV_COLD only moved them to the
+    // inactive list, and in a 512 MiB cgroup the kernel still evicted the kept part first (0 of
+    // it in memory at each pass, against all of it with PAGEOUT: 151 GB read against 107).
+#if defined(MADV_PAGEOUT)
+    const auto r = pages_inside(p, bytes);
+    if (r.len) madvise(r.addr, r.len, MADV_PAGEOUT);  // a hint: a failure only means plain LRU
+#elif defined(MADV_COLD)
+    const auto r = pages_inside(p, bytes);
+    if (r.len) madvise(r.addr, r.len, MADV_COLD);
+#else
+    (void)p;
+    (void)bytes;
+#endif
+}
+
+uint64_t resident_bytes(const void* p, size_t bytes) {
+    if (!bytes) return 0;
+    const auto r = pages_covering(p, bytes);
+    const size_t page = page_size();
+    std::vector<unsigned char> in((r.len + page - 1) / page);
+#ifdef __APPLE__
+    if (mincore(r.addr, r.len, reinterpret_cast<char*>(in.data())) != 0) return 0;
+#else
+    if (mincore(r.addr, r.len, in.data()) != 0) return 0;
+#endif
+    uint64_t pages = 0;
+    for (const unsigned char c : in) pages += c & 1;
+    return std::min<uint64_t>(pages * page, bytes);
 }
 
 ReadAroundOff::ReadAroundOff(const void* p, size_t bytes) {

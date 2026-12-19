@@ -2,6 +2,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 
 #include <algorithm>
@@ -61,6 +62,14 @@ bool place_in_ram(uint64_t bytes, bool claimed) {
 }
 
 uint64_t derived_share() { return room() / 2; }
+
+uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
+    const auto r = MemoryGovernor::instance().read_pressure();
+    const uint64_t mine = resident_bytes(p, bytes);
+    const uint64_t others = less(r.process_file_resident, mine);
+    const uint64_t cap = less(r.total, r.process_private + others + claimed());
+    return less(std::min(cap, room() + mine), in_flight);
+}
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what) {
     want = std::max(want, min);
