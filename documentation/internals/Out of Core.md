@@ -34,6 +34,21 @@ The matrix-vector plan names the route: `ram.matvec` while the file fits in the 
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
+A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
+**tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
+rows or op(B)'s columns, the full inner dimension) is held in a buffer while the other operand's
+strips stream past it, each C tile one BLAS call over the full K, written once. The held operand
+is the one whose strip is strided in its storage (read once); the streamed one is read once per
+held strip, by contiguous stored rows straight from the mapping where it can be. The matmul plan
+names the route: `ram.gemm` (the BLAS product on the storage, as before) while the files fit,
+`ooc.tiled_gemm` past it when it reads them fewer times (at least three strips of the larger of
+256 rows and the RAM route's row panel). The values are the RAM route's bit for bit: OpenBLAS's
+sum for one element depends on K alone, and the tiles keep the RAM route's row panels (one call
+each, a Gram product's `?syrk` blocks) and start and end their columns where the RAM call has a
+column a multiple of 64 from its first (its narrower edge kernels give other last bits). At
+n = 16,000 under a 3 GB limit `A @ B` reads 10.5 GB (236 GB on the mapped files) in 60 s (388 s).
+Integer products keep their exact k-panels (`cpu::int_product_panels`).
+
 ## Explicit reads
 
 Reading a file through its mapping stops at ~2 GB/s on the development machine's NVMe (Samsung 970 EVO),
