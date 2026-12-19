@@ -10,7 +10,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 
 uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
@@ -246,8 +246,8 @@ void MemoryMapper::realize_now() const {
             std::lock_guard<std::mutex> lock(pending_mutex_);
             produce = producer_;
         }
-        // (The user's lazy result, not an operation's temporary: TempBudget.hpp.)
-        const pycauset::core::TempBudgetPause user_storage;
+        // (The user's lazy result, not the storage of the operation that reads it: MemoryPlan.hpp.)
+        const pycauset::core::Plan::Outside user_storage;
         std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
         if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
         // Adopting takes the storage away from src: it must be src's alone (a cached result's

@@ -46,6 +46,8 @@ void log_only(const char* value) {
     if (!s.marks.empty()) s.log.push_back(value ? value : "");
 }
 
+bool logging() { return !t_state->marks.empty(); }
+
 void start_log() {
     State& s = *t_state;
     s.marks.push_back(s.log.size());

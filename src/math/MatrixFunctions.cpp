@@ -138,11 +138,13 @@ std::unique_ptr<MatrixBase> nilpotent_exp(const MatrixBase& a, DataType cd) {
     return sum->get_structure() == Structure::TRIANGULAR ? std::move(sum) : pack_as(*sum, Structure::TRIANGULAR, true);
 }
 
-// The operand as the kernels read it: plain dense in `dt`, after the RAM check of the dense
-// kernel that will run on it (before anything is written: CpuSolver.hpp).
-std::unique_ptr<MatrixBase> kernel_input(const MatrixBase& a, DataType dt, Fn f) {
-    cpu::require_lapack_ram(f == Fn::Exp ? cpu::LapackWork::Expm : f == Fn::Sqrt ? cpu::LapackWork::Sqrtm : cpu::LapackWork::Logm,
-                            a.rows(), a.cols(), 0, dt);
+// The operand as the kernels read it: plain dense in `dt`, after the plan of the dense kernel
+// that will run on it (its RAM claimed for the call, held by `plan`; before anything is written:
+// CpuSolver.hpp).
+std::unique_ptr<MatrixBase> kernel_input(const MatrixBase& a, DataType dt, Fn f, core::Plan& plan) {
+    plan = core::Plan(cpu::lapack_cost(
+        f == Fn::Exp ? cpu::LapackWork::Expm : f == Fn::Sqrt ? cpu::LapackWork::Sqrtm : cpu::LapackWork::Logm, a.rows(),
+        a.cols(), 0, dt));
     order::build_planned(a);  // a causal matrix of points builds its bits here (RelationMatrix.hpp)
     return convert(a, dt);
 }
@@ -175,7 +177,8 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
             res.value = nilpotent_exp(a, cd);
             return res;
         }
-        auto d = kernel_input(a, cd, f);
+        core::Plan plan;
+        auto d = kernel_input(a, cd, f, plan);
         if (f == Fn::Exp) {
             auto out = make_matrix(Structure::DENSE, cd, n, n);
             cpu::expm(*d, *out, true);
@@ -188,7 +191,8 @@ MatrixFunctionResult apply(const MatrixBase& a, Fn f) {
         res.ill_conditioned = r.ill_conditioned;
         return res;
     }
-    auto d = kernel_input(a, cd, f);
+    core::Plan plan;
+    auto d = kernel_input(a, cd, f, plan);
     if (f == Fn::Exp) {
         res.value = make_matrix(Structure::DENSE, cd, n, n);
         cpu::expm(*d, *res.value, false);

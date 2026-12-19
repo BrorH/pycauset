@@ -19,7 +19,7 @@ There is no single owner. Six mechanisms decide, each with its own numbers.
 | Backing directory | `get_storage_root`, StorageUtils.cpp:44 | `cwd/.pycauset` unless `set_backing_dir`; the files are unlinked once mapped |
 | Write-behind passes (msync + release) | src/core/WriteBehind.cpp:259 | `mapped + reserve > available`, or pressure, or half the dirty budget reported |
 | Resident part | WriteBehind.cpp `resident_share` | Windows only: 3/4 of (available - 2 reserve) |
-| Temporary bound for small-result ops | core/TempBudget.hpp | 2x operands + result + 64 MB, or 0.5 x free memory |
+| Temporary bound for small-result ops | core/TempBudget.hpp (deleted: MEMORY_PLAN.md step 3) | 2x operands + result + 64 MB, or 0.5 x free memory |
 | Per-kernel working memory | CausalMatrix.cpp:45 (available / 2), Products.cpp:260 (available / 4), CpuBlockKrylov.cpp:351 (available / 2), matrix_indexing.cpp:1280 (available / 2), RangeReader.cpp:82 (size + reserve <= available), export guard (available) | each kernel reads the free memory itself and takes its own fraction; none sees the others |
 
 Things to know about the rules:
@@ -82,7 +82,7 @@ matrix with the memory free and inside a 1 GiB (or 512 MB) limit, so that it doe
 |---|---|---|
 | Reductions | `sum`, `sum(axis=0 / 1)`, `max`, `norm`: one front-to-back pass, 1.0-1.4 s under 1 GiB, as with the memory free | `sum(A.T, axis=0)`: over 300 s and 118 passes (527, fixed: 1.04 s). Causal sets: 523 again for both axes |
 | Lazy chains | `(A@B)@v`, `A@B@A@v`, `matrix_power(A, 3)@v` run as matvecs (0.04-0.06 s at n = 8,000); `eigvals_arnoldi` reads a matrix only by products | nothing new (element-wise results are eager, so `2*(A+B)` is 524's temporary, made before the call) |
-| Eigen / solve | `solve`, `det`, `slogdet` at 1.15 GB write nothing: their working copy is LAPACK workspace, sized by `require_lapack_ram` | top-k eigen past the memory: one file pass per single-vector product, ~250 passes, 183 s against 7.4 s (528); `lu` / `qr` factors placed by the threshold, `lu`'s permutation a dense n^2 file (529) |
+| Eigen / solve | `solve`, `det`, `slogdet` at 1.15 GB write nothing: their working copy is LAPACK workspace, sized by `require_lapack_ram` (now the LAPACK entries' plan) | top-k eigen past the memory: one file pass per single-vector product, ~250 passes, 183 s against 7.4 s (528); `lu` / `qr` factors placed by the threshold, `lu`'s permutation a dense n^2 file (529) |
 | Save / load | `save` of a file-backed matrix in free memory: one read, one write | every I/O path is two whole-object steps: export then write (531: `save_npy` refused past the memory), copy then save (532), checksum then copy (533), compute to a file then copy (530), decompress then copy (534) |
 
 Verdict:

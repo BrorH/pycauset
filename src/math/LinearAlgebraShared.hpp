@@ -17,7 +17,7 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"

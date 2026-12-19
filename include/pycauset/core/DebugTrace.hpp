@@ -17,6 +17,8 @@ void start_log();
 // An entry of the kernel log only (between start_log and stop_log), leaving get_last() as it was:
 // facts about a call that are not its kernel (the I/O route of an operand, core/RangeReader.hpp).
 void log_only(const char* value);
+// Whether this thread is logging (a log_only entry that takes work to build is built only then).
+bool logging();
 std::vector<std::string> stop_log();
 
 // This thread's trace state, and writing another thread's for a while (an operation's worker

@@ -42,7 +42,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
         return out;
     }
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
-    cpu::require_lapack_ram(cpu::LapackWork::Det, n, n, 0, dt);  // (before anything is written)
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Det, n, n, 0, dt));  // (before anything is written)
     const bool ready = st == Structure::DENSE && a.get_data_type() == dt && is_plain(a);
     std::unique_ptr<MatrixBase> h = ready ? nullptr : convert(a, dt);
     return cpu::lu_pivots(h ? *h : a);

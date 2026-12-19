@@ -296,7 +296,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    (the order layer's product waves, the one site that sizes working memory from the free
    memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
    baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.
-   `require_lapack_ram` and `matvec_temp_budget` read `room()` until step 3 deletes them.
+   `require_lapack_ram` and `matvec_temp_budget` read `room()` until step 3 deletes them (it did).
 2. **Placement from the budget.** `place_in_ram` asks the budget; the threshold, its setter,
    environment variable, per-thread override and LongRun's hand-over are deleted, the block
    layer's `storage=` becomes a placement request. (520, 529's files, 530's first write while
@@ -312,6 +312,17 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 3. **The plan at the entry.** `Cost` / `Route` / `plan()`; the shared entries (ZipEntry.hpp, the
    map and reduce entries, MatVec, the LAPACK entries) declare costs; TempBudget and
    `require_lapack_ram` are deleted into it; `plan` in the trace. (471 kept, 472, 485 kept.)
+   *As built:* `core/MemoryPlan.hpp`: `Route` (work min / want, declared temporaries, passes,
+   `single_scan`; `passes` is a number for now, a function of the claim once step 4 has routes
+   that depend on it), `Cost` and `Plan`, an RAII object that picks the route, holds its claim and
+   governs the storage created on its thread: a new storage is drawn from the outermost plan's
+   claim first (so `budget::place_in_ram` puts it in RAM), and with `bound_storage` it is refused
+   past the larger of the declared result + temporaries and the room at the plan (TempBudget's
+   bound, the free-memory share now all of the room: decision 3). The matvec entries and the
+   LAPACK entries plan (`cpu::lapack_cost` keeps the copies table, as the routines' declared
+   cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
+   second route exists to choose. 472 stays with step 4 (the block Krylov basis's claim).
+   `pc.last_io_trace(op)["plan"]`.
 4. **The panel source and the panel product.** Panels.hpp over the value reader and RangeReader;
    #163's loop and CpuProductPanels' `read_panel` move onto it and are deleted; `matrix_block_width`
    is w-wide for every stored structure. (468 kept, 474 kept, 496, 500, 501's scaled half, 528.)

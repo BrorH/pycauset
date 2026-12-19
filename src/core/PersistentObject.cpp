@@ -9,7 +9,7 @@
 #include <cstring>
 
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 
 PersistentObject::PersistentObject() = default;
 
@@ -69,8 +69,8 @@ void PersistentObject::ensure_unique() {
 // Placement of a new storage: RAM while the budget has room for it (MemoryBudget.hpp), otherwise
 // an auto-named temporary file. One rule for new objects and copies (a copy of a loaded snapshot
 // went to a file that was never deleted, however small).
-static bool place_in_ram(uint64_t bytes) {
-    if (pycauset::core::budget::place_in_ram(bytes)) return true;
+static bool place_in_ram(uint64_t bytes, bool claimed = false) {
+    if (pycauset::core::budget::place_in_ram(bytes, claimed)) return true;
     if (pycauset::debug_trace::events_on()) {
         const int64_t request = pycauset::core::budget::thread_request();
         pycauset::debug_trace::event(
@@ -142,14 +142,14 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         final_size = min_size_bytes;
     }
     
-    // An operation under a temporary-storage bound (TempBudget.hpp) refuses here, before anything
-    // is allocated or written.
-    if (create_new) pycauset::core::temp_budget_charge(final_size);
+    // A storage the call's plan bounds refuses here, before anything is allocated or written; one
+    // its claim covers is placed in RAM (MemoryPlan.hpp).
+    const bool claimed = create_new && pycauset::core::Plan::charge(final_size);
 
     std::string path;
     bool use_ram = false;
     if (backing_file.empty() || backing_file == ":memory:") {
-        use_ram = place_in_ram(final_size);
+        use_ram = place_in_ram(final_size, claimed);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
         path = resolve_backing_file(backing_file, fallback_prefix);

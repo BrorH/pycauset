@@ -71,10 +71,11 @@ DataType lapack_dtype(DataType a, DataType b) {
 
 // The LAPACK kernels (compute/cpu/CpuLinalg.cpp) read a plain dense matrix in a LAPACK dtype;
 // every other dtype, structure and view is written out with the shared typed reader first,
-// after the RAM check of routine `w` (past RAM the call is refused before anything is written).
-static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt, cpu::LapackWork w) {
+// after the plan of routine `w` (core/MemoryPlan.hpp: its RAM claimed for the call, held by
+// `plan`; past RAM the call is refused before anything is written).
+static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt, cpu::LapackWork w, core::Plan& plan) {
     dt = lapack_dtype(a.get_data_type(), a.get_data_type());
-    cpu::require_lapack_ram(w, a.rows(), a.cols(), 0, dt);
+    plan = core::Plan(cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt));
     if (a.get_structure() == Structure::DENSE && a.get_data_type() == dt && is_plain(a)) return nullptr;
     // A causal matrix of points (or a closure over one) builds its bits here as planned, on this
     // thread: the dense copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp).
@@ -178,7 +179,8 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
     auto compute = [&]() -> std::unique_ptr<MatrixBase> {
         if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
         DataType dt;
-        auto h = lapack_input(a, dt, cpu::LapackWork::Cholesky);
+        core::Plan plan;
+        auto h = lapack_input(a, dt, cpu::LapackWork::Cholesky, plan);
         auto lt = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::TRIANGULAR, "", MatrixOptions{true});
         cpu::cholesky(h ? *h : a, *lt);  // L^T
         return lt->transpose();
@@ -204,7 +206,8 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
                                diagonal_matrix_of(r->dt, r->d));
     }
     DataType dt;
-    auto h = lapack_input(a, dt, cpu::LapackWork::Lu);
+    core::Plan plan;
+    auto h = lapack_input(a, dt, cpu::LapackWork::Lu, plan);
     const uint64_t n = a.cols(), k = std::min(m, n);
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
@@ -244,7 +247,8 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
                                diagonal_matrix_of(r->dt, rr));
     }
     DataType dt;
-    auto h = lapack_input(a, dt, cpu::LapackWork::Qr);
+    core::Plan plan;
+    auto h = lapack_input(a, dt, cpu::LapackWork::Qr, plan);
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
     auto q = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
@@ -426,14 +430,11 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
     // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
     // written out first.
-    {
-        const DataType in = a.get_data_type();
-        const DataType want = lapack_dtype(in, in);
-        cpu::require_lapack_ram(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(), a.cols(), 0, want);
-        if (a.get_structure() != Structure::DENSE || in != want || !is_plain(a)) {
-            return svd_compute(*convert(a, want), full_matrices, compute_uv);
-        }
-    }
+    const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
+                                           a.cols(), 0, want));
+    if (a.get_structure() != Structure::DENSE || a.get_data_type() != want || !is_plain(a))
+        return svd_compute(*convert(a, want), full_matrices, compute_uv);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     const DataType dtype = a.get_data_type();
     const DataType s_dtype = dtype == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32
@@ -467,7 +468,8 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     // LU (?trsm on the mapped storage: no RAM check). A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
     const bool triangular = sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL;
-    if (!triangular) cpu::require_lapack_ram(cpu::LapackWork::Solve, a.rows(), a.cols(), b.cols(), dt);
+    core::Plan plan;
+    if (!triangular) plan = core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, a.rows(), a.cols(), b.cols(), dt));
     std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
     std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
     const MatrixBase& A = pa ? *pa : a;
@@ -495,7 +497,7 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
         if (auto x = diagonal_solve(*r, b, true)) return x;
     // As solve: the kernel reads dense storage of one LAPACK dtype; anything else is written out.
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
-    cpu::require_lapack_ram(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt);
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt));
     auto ready = [dt](const MatrixBase& m) {
         return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
     };
@@ -573,7 +575,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     // The rest: solved against I, stored as the class an odd matrix function gives a's (Pattern.hpp):
     // the symmetric family keeps its class. The solve's rounding asymmetry is dropped as pack_as
     // drops it (the lower half; a Hermitian diagonal's imaginary part, an antisymmetric diagonal).
-    cpu::require_lapack_ram(cpu::LapackWork::Solve, n, n, n, dt);  // (before the identity is written)
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before the identity is written)
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye);
@@ -1116,7 +1118,8 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
         return std::make_pair(std::move(w), make_matrix(Structure::IDENTITY, cdt, n, n));
     }
     DataType dt;
-    auto h = lapack_input(in, dt, cpu::LapackWork::Eig);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eig, plan);
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, complex_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, complex_dtype(dt), Structure::DENSE, "");
@@ -1171,7 +1174,8 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         }
     }
     DataType dt;
-    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvals);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvals, plan);
     auto w = ObjectFactory::create_vector(in.rows(), complex_dtype(dt), Structure::VECTOR, "");
     cpu::eigvals(h ? *h : in, *w);
     return w;
@@ -1214,7 +1218,8 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
         return std::make_pair(std::move(wv), std::move(v));
     }
     DataType dt;
-    auto h = lapack_input(in, dt, cpu::LapackWork::Eigh);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigh, plan);
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, real_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE, "");
@@ -1239,7 +1244,8 @@ static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
         }
     }
     DataType dt;
-    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvalsh);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvalsh, plan);
     auto w = ObjectFactory::create_vector(in.rows(), real_dtype(dt), Structure::VECTOR, "");
     cpu::eigvalsh(h ? *h : in, *w);
     return w;
