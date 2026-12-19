@@ -164,6 +164,7 @@ struct Sse2F {
     static V load(const T* p) { return _mm_loadu_ps(p); }
     static void store(T* p, V a) { _mm_storeu_ps(p, a); }
     static V zero() { return _mm_setzero_ps(); }
+    static V all(T a) { return _mm_set1_ps(a); }
     static V pairs(T even, T odd) { return _mm_setr_ps(even, odd, even, odd); }
     static V swap(V a) { return _mm_shuffle_ps(a, a, 0xB1); }
     static V add(V a, V b) { return _mm_add_ps(a, b); }
@@ -174,6 +175,7 @@ struct Sse2D {
     static V load(const T* p) { return _mm_loadu_pd(p); }
     static void store(T* p, V a) { _mm_storeu_pd(p, a); }
     static V zero() { return _mm_setzero_pd(); }
+    static V all(T a) { return _mm_set1_pd(a); }
     static V pairs(T even, T odd) { return _mm_setr_pd(even, odd); }
     static V swap(V a) { return _mm_shuffle_pd(a, a, 1); }
     static V add(V a, V b) { return _mm_add_pd(a, b); }
@@ -184,6 +186,7 @@ struct AvxF {
     static V load(const T* p) { return _mm256_loadu_ps(p); }
     static void store(T* p, V a) { _mm256_storeu_ps(p, a); }
     static V zero() { return _mm256_setzero_ps(); }
+    static V all(T a) { return _mm256_set1_ps(a); }
     static V pairs(T even, T odd) { return _mm256_setr_ps(even, odd, even, odd, even, odd, even, odd); }
     static V swap(V a) { return _mm256_permute_ps(a, 0xB1); }
     static V add(V a, V b) { return _mm256_add_ps(a, b); }
@@ -194,6 +197,7 @@ struct AvxD {
     static V load(const T* p) { return _mm256_loadu_pd(p); }
     static void store(T* p, V a) { _mm256_storeu_pd(p, a); }
     static V zero() { return _mm256_setzero_pd(); }
+    static V all(T a) { return _mm256_set1_pd(a); }
     static V pairs(T even, T odd) { return _mm256_setr_pd(even, odd, even, odd); }
     static V swap(V a) { return _mm256_permute_pd(a, 0x5); }
     static V add(V a, V b) { return _mm256_add_pd(a, b); }
@@ -255,6 +259,48 @@ void fused4_complex_lanes(const typename L::T* __restrict p0, const typename L::
     if (k < reals)
         fused4_complex<R, G, S>(p0 + k, p1 + k, p2 + k, p3 + k, xs + k, S ? ds + k : nullptr, len - k / 2, xr4, xi4, cs, ar, ai);
 }
+
+// fused4_wide over the lanes of L, across the WD columns (MSVC left that loop scalar: the
+// eigensolvers' 4-column block product of a 23 GB symmetric matrix in RAM made eigvalsh(k=4)
+// take 348 s on Windows, against 173 s with single products before memory plan step 4). Each
+// column's sums are the scalar loop's, in its order: the same values, bit for bit.
+template <typename L, bool G, bool S, int WD>
+void fused4_wide_lanes(const typename L::T* __restrict p0, const typename L::T* __restrict p1,
+                       const typename L::T* __restrict p2, const typename L::T* __restrict p3,
+                       const typename L::T* __restrict xs, typename L::T* __restrict ds, uint64_t len,
+                       const typename L::T* xq, typename L::T* a) {
+    using V = typename L::V;
+    constexpr int NV = WD / static_cast<int>(L::n);
+    V g[4][NV], xv[4][NV];
+    for (int q = 0; q < 4; ++q)
+        for (int v = 0; v < NV; ++v) g[q][v] = L::zero(), xv[q][v] = L::load(xq + q * WD + v * L::n);
+    for (uint64_t k = 0; k < len; ++k) {
+        const V v0 = L::all(p0[k]), v1 = L::all(p1[k]), v2 = L::all(p2[k]), v3 = L::all(p3[k]);
+        for (int v = 0; v < NV; ++v) {
+            if constexpr (G) {
+                const V x = L::load(xs + k * WD + v * L::n);
+                g[0][v] = L::add(g[0][v], L::mul(v0, x));
+                g[1][v] = L::add(g[1][v], L::mul(v1, x));
+                g[2][v] = L::add(g[2][v], L::mul(v2, x));
+                g[3][v] = L::add(g[3][v], L::mul(v3, x));
+            }
+            if constexpr (S) {
+                typename L::T* dk = ds + k * WD + v * L::n;
+                const V t = L::add(L::add(L::add(L::mul(v0, xv[0][v]), L::mul(v1, xv[1][v])), L::mul(v2, xv[2][v])),
+                                   L::mul(v3, xv[3][v]));
+                L::store(dk, L::add(L::load(dk), t));
+            }
+        }
+    }
+    if constexpr (G) {
+        typename L::T t[L::n];
+        for (int q = 0; q < 4; ++q)
+            for (int v = 0; v < NV; ++v) {
+                L::store(t, g[q][v]);
+                for (uint64_t c = 0; c < L::n; ++c) a[q * WD + v * L::n + c] += t[c];
+            }
+    }
+}
 #endif
 template <typename W, bool G, bool S>
 auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
@@ -262,6 +308,19 @@ auto pick_fused4_real() -> decltype(&fused4_real<W, G, S>) {
     if (cpu_has_avx2()) return fused4_real_avx2<W, G, S>;
 #endif
     return fused4_real<W, G, S>;
+}
+template <typename W, bool G, bool S, int WD>
+auto pick_fused4_wide() -> decltype(&fused4_wide<W, G, S, WD>) {
+#ifdef PYCAUSET_HAS_LANE_FUSED4
+    if constexpr (std::is_same_v<W, float>) {
+        if constexpr (WD % 8 == 0)
+            if (cpu_has_avx2()) return fused4_wide_lanes<fused_lanes::AvxF, G, S, WD>;
+        return fused4_wide_lanes<fused_lanes::Sse2F, G, S, WD>;
+    } else if constexpr (std::is_same_v<W, double>) {
+        return cpu_has_avx2() ? fused4_wide_lanes<fused_lanes::AvxD, G, S, WD> : fused4_wide_lanes<fused_lanes::Sse2D, G, S, WD>;
+    }
+#endif
+    return fused4_wide<W, G, S, WD>;
 }
 template <typename R, bool G, bool S>
 auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
@@ -407,8 +466,8 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                     for (uint64_t q4 = 0; q4 < 4; ++q4) pr[q4] = row(i0 + q4) + (i1 - first(i0 + q4));  // columns i1 on
                     if constexpr (WD > 1) {
                         W a[4 * WD] = {};
-                        fused4_wide<W, G, S, WD>(pr[0], pr[1], pr[2], pr[3], x + i1 * WD, S ? dq + i1 * WD : nullptr, len,
-                                                 x + i0 * WD, a);
+                        static const auto f4 = pick_fused4_wide<W, G, S, WD>();
+                        f4(pr[0], pr[1], pr[2], pr[3], x + i1 * WD, S ? dq + i1 * WD : nullptr, len, x + i0 * WD, a);
                         if constexpr (G)
                             for (int t = 0; t < 4 * WD; ++t) acc[i0 * WD + t] += a[t];
                     } else {

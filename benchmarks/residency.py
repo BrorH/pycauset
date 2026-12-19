@@ -357,6 +357,10 @@ def cases(work: Path) -> dict:
         "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
+    # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
+    s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
+    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None)}, 1)
     return out
 
 
@@ -380,7 +384,7 @@ def main(argv=None) -> int:
     work = Path(a.dir or tempfile.mkdtemp(prefix="pycauset-residency-"))
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work)
-    chosen = a.cases or [c for c in allc if c != "matmul_ooc"]
+    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram")]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)
