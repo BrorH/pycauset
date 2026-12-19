@@ -2,9 +2,9 @@
 
 A product M @ X with X of w columns reads a file that does not stay in memory once by panels of
 stored rows (about 64 MB each; past what can stay, each let go after use), and the values never
-depend on where M lives or how it is read (bits, not tolerances); the top-k eigensolvers multiply four vectors a read for every stored float64
-class (528); a dense window is read with the base's stride, not copied (500); the block solver's
-basis is planned (472).
+depend on where M lives or how it is read (bits, not tolerances); the top-k eigensolvers
+multiply four vectors a read for every stored float64 class (528); a dense window is read with
+the base's stride, not copied (500); the block solver's basis is planned (472).
 """
 from __future__ import annotations
 
