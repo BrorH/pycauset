@@ -943,7 +943,12 @@ void MemoryMapper::open_file(bool create_new) {
     }
 #endif
 
-    // (A private file read-only until its first write: make_writable.)
+    // (A private file read-only until its first write: make_writable.) MAP_NORESERVE: the
+    // kernel's default overcommit heuristic charges a writable private mapping's whole length
+    // to the commit limit when it becomes writable, so with no swap a file larger than the RAM
+    // could not be written to (543: "mprotect failed: Cannot allocate memory"); its copied
+    // pages are charged as they are written instead.
+    if (private_) map_flags |= MAP_NORESERVE;
     base_ptr_ = mmap(NULL, map_size, private_ ? PROT_READ : PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd,
                      aligned_offset);
     writable_.store(!private_, std::memory_order_release);
