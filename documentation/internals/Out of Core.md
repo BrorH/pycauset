@@ -41,12 +41,13 @@ strips stream past it, each C tile one BLAS call over the full K, written once. 
 is the one whose strip is strided in its storage (read once); the streamed one is read once per
 held strip, by contiguous stored rows straight from the mapping where it can be. The matmul plan
 names the route: `ram.gemm` (the BLAS product on the storage, as before) while the files fit,
-`ooc.tiled_gemm` past it when it reads them fewer times (at least three strips of the larger of
-256 rows and the RAM route's row panel). The values are the RAM route's bit for bit: OpenBLAS's
-sum for one element depends on K alone, and the tiles keep the RAM route's row panels (one call
-each, a Gram product's `?syrk` blocks) and start and end their columns where the RAM call has a
-column a multiple of 64 from its first (its narrower edge kernels give other last bits). At
-n = 16,000 under a 3 GB limit `A @ B` reads 10.5 GB (236 GB on the mapped files) in 60 s (388 s).
+`ooc.tiled_gemm` past it when it reads them fewer times (at least a held strip and two streamed
+ones, a block of the grid wide). The values are the RAM route's bit for bit: both routes
+make the same BLAS calls, C's blocks of `ooc::gemm_grid` (row panels of 256 rows or more, 2,048
+columns each; a Gram product's panel squares, `?syrk` on the diagonal), a function of the shape
+only. (OpenBLAS's AVX2 kernels partition a call among threads and edge kernels by its shape, so a
+split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @ B` reads 11.4 GB
+(236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
 Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
 ## Explicit reads

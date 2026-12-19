@@ -1,0 +1,227 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "31cb75744e5924a5abd21ab7b97cf24f094b6471",
+  "time": "2026-12-19T13:57:54+00:00",
+  "author_time": "2026-12-19T13:57:54+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-1mojm5",
+  "subject": "Matmul grid: blocks of 2,048 columns (512 cost 31% in RAM); the route test on tall-by-wide products with wide room margins; VS 18: Reductions.cpp reads the dtype outside the generic lambda"
+ },
+ "benchmarks": [
+  {
+   "group": "matmul_ooc",
+   "name": "matmul[file,3GB]",
+   "fullname": "residency::matmul_ooc::matmul[file,3GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1253478400,
+    "written_bytes": 2917957632,
+    "read_bytes": 11966316544,
+    "device_written_bytes": 2920017920,
+    "device_read_bytes": 11966611456,
+    "temp_files_peak": 3,
+    "write_behind_passes": 191,
+    "pressure": 0,
+    "memory_limit_bytes": 3221225472
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 59.92131619299971,
+    "max": 59.92131619299971,
+    "mean": 59.92131619299971,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 59.92131619299971,
+    "iqr": 0.0,
+    "q1": 59.92131619299971,
+    "q3": 59.92131619299971,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 59.92131619299971,
+    "hd15iqr": 59.92131619299971,
+    "ops": 0.01668855198005188,
+    "total": 59.92131619299971,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "writebehind",
+   "name": "matmul[file]",
+   "fullname": "residency::writebehind::matmul[file]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2052272128,
+    "written_bytes": 2048143360,
+    "read_bytes": 1449984,
+    "device_written_bytes": 1887596544,
+    "device_read_bytes": 1585152,
+    "temp_files_peak": 3,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "memory_limit_bytes": 12884901888
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 41.685303557000225,
+    "max": 41.685303557000225,
+    "mean": 41.685303557000225,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 41.685303557000225,
+    "iqr": 0.0,
+    "q1": 41.685303557000225,
+    "q3": 41.685303557000225,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 41.685303557000225,
+    "hd15iqr": 41.685303557000225,
+    "ops": 0.02398926995056198,
+    "total": 41.685303557000225,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "writebehind",
+   "name": "matmul[file,write_behind_off]",
+   "fullname": "residency::writebehind::matmul[file,write_behind_off]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2052255744,
+    "written_bytes": 2048147456,
+    "read_bytes": 1449984,
+    "device_written_bytes": 1807908864,
+    "device_read_bytes": 1593344,
+    "temp_files_peak": 3,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "memory_limit_bytes": 12884901888
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 42.56493420300012,
+    "max": 42.56493420300012,
+    "mean": 42.56493420300012,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 42.56493420300012,
+    "iqr": 0.0,
+    "q1": 42.56493420300012,
+    "q3": 42.56493420300012,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 42.56493420300012,
+    "hd15iqr": 42.56493420300012,
+    "ops": 0.02349351687543585,
+    "total": 42.56493420300012,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "writebehind",
+   "name": "matmul[ram]",
+   "fullname": "residency::writebehind::matmul[ram]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2052255744,
+    "written_bytes": 0,
+    "read_bytes": 1380352,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1380352,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "memory_limit_bytes": 12884901888
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 32.52149283900053,
+    "max": 32.52149283900053,
+    "mean": 32.52149283900053,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 32.52149283900053,
+    "iqr": 0.0,
+    "q1": 32.52149283900053,
+    "q3": 32.52149283900053,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 32.52149283900053,
+    "hd15iqr": 32.52149283900053,
+    "ops": 0.030748895967062644,
+    "total": 32.52149283900053,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T13:57:54.218147+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "matmul_ooc",
+  "writebehind",
+  "--dir",
+  "/tmp/resid"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 198.545
+}

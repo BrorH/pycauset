@@ -360,17 +360,18 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    transposed or op(B) untransposed), copied once; the other streams by its stored rows straight
    from the mapping (`for_each_panel`: read ahead, let go past the resident prefix), or copied
    when it is strided too. The strips' widths come from the claim (the streamed strip at most a
-   panel and a quarter of it). Bits: K blocking alone was not enough. OpenBLAS computes the last
-   columns of a call (its M, C's columns in row-major) with narrower kernels whose sums differ,
-   so the tiles keep the RAM route's row panels (one call each: `ooc::gemm_panel_rows`, shared
-   with `gemm_watched`) and start and end their columns at a multiple of 64 from the RAM call's
-   first column (a streamed strip is read up to 63 columns past its end); a Gram product keeps
-   its `?syrk` diagonal blocks (strips in units of the panel), its lower triangle copied a strip
+   panel and a quarter of it). Bits: K blocking alone was not enough. OpenBLAS's AVX2 kernels
+   partition a call among threads and edge kernels by its shape, so a tile of a larger call gives
+   other last bits (a split at the RAM panels and 64-column alignment held on AVX-512 and failed on
+   CI's CPU; `OPENBLAS_CORETYPE=Haswell` reproduces it). So both routes make the same calls:
+   `ooc::gemm_grid` (row panels as before, each in blocks of 2,048 columns; a Gram product's
+   panel squares, `?syrk` on the diagonal one), and the tiled route's strips are whole blocks;
+   its lower triangle is copied a strip
    at a time. The matmul Cost: `ram.gemm` (working memory: the files and the copies; minimum 0,
    so it still runs below the tiled minimum, passes one of B per RAM panel) and
-   `ooc.tiled_gemm` (minimum three strips of the larger of 256 rows and the panel, passes one of
-   B per held strip at the room). n = 16,000 in 3 GB: 61.0 s, 10.4 GB read, 4.9 GB written (was
-   388 s, 236 GB, 42.7 GB; RAM 30.2 s). Integer products keep their exact k-panels; bit products
+   `ooc.tiled_gemm` (minimum a held strip and two streamed ones a block wide, passes one of B per
+   held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
+   236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
    their kernels.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
