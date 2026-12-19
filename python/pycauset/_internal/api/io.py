@@ -340,8 +340,8 @@ def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
     # mapping ends the process with SIGBUS at the next read of an untouched page.
     """Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
-    By default the values are copied (through a memory map of the file, so it need not fit in
-    RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
+    By default the values are copied (read through a memory map of the file, so it need not fit
+    in RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
     mapped instead, as `load` maps a `.pycauset` file: nothing is read or copied until it is
     used, and writes go to private copies of the pages they touch (the file never changes).
     The file must then stay unchanged while the result is in use: overwriting it (`np.save` to
@@ -384,15 +384,22 @@ def load_npy(path: str | Path, *, mmap_mode: str | None = None) -> Any:
     if mmap_mode not in (None, "c"):
         raise ValueError(f"mmap_mode must be None or 'c' (copy-on-write), not {mmap_mode!r}")
     arr = _np.load(path, mmap_mode="r")
-    if (mmap_mode == "c" and isinstance(arr, _np.memmap) and arr.ndim in (1, 2) and arr.size > 0
+    if (isinstance(arr, _np.memmap) and arr.ndim in (1, 2) and arr.size > 0
             and arr.dtype.isnative and arr.dtype.name in _MAPPABLE_NPY
             and (arr.flags.c_contiguous or arr.flags.f_contiguous)):
         dtype, file = _MAPPABLE_NPY[arr.dtype.name], str(Path(path).resolve())
-        if arr.ndim == 1:
-            return _native._open_storage("vector", dtype, arr.shape[0], 1, file, int(arr.offset), 0, 1.0, False, False)
-        transposed = not arr.flags.c_contiguous  # Fortran order: the storage is the transpose
-        rows, cols = (arr.shape[1], arr.shape[0]) if transposed else arr.shape
-        return _native._open_storage("dense", dtype, rows, cols, file, int(arr.offset), 0, 1.0, transposed, False)
+        offset, shape, transposed = int(arr.offset), arr.shape, not arr.flags.c_contiguous
+        del arr  # (NumPy's mapping: the engine maps the payload itself)
+        if len(shape) == 1:
+            out = _native._open_storage("vector", dtype, shape[0], 1, file, offset, 0, 1.0, False, False)
+        else:
+            # Fortran order: the storage is the transpose.
+            rows, cols = (shape[1], shape[0]) if transposed else shape
+            out = _native._open_storage("dense", dtype, rows, cols, file, offset, 0, 1.0, transposed, False)
+        # The copy is the engine's, from its own mapping, whose read pages it lets go (537: on
+        # Windows, a copy read through NumPy's mapping kept every page it read in the process,
+        # until the machine had 0.33 GB available).
+        return out if mmap_mode == "c" else out.copy()
     return _array_to_pycauset(arr)
 
 
