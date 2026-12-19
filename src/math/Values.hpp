@@ -266,6 +266,10 @@ class Reader {
 
 public:
     explicit Reader(const MatrixBase& a) : a_(a), s_(a.get_scalar()), conj_(a.is_conjugated()) {
+        // A pending (lazy) storage is computed here, on the calling thread, with the whole pool:
+        // its first read inside a kernel's tile ran it on one pool worker, where nested parallel
+        // loops run inline (`(C @ C) + 0` at n = 20,000: 38 s against 9.5 s).
+        if (const auto mp = a.shared_mapper()) mp->ensure();
         if (a.get_structure() == Structure::BLOCK) {  // a grid: each leaf through its own reader
             auto grid = std::make_shared<Grid>();
             grid->g = cls::expect<BlockMatrix>(a).resolved();

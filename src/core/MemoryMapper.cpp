@@ -69,6 +69,21 @@ std::atomic<uint64_t>& MemoryMapper::files_created_counter() {
 
 uint64_t MemoryMapper::files_created_bytes() { return files_created_counter().load(std::memory_order_relaxed); }
 
+#ifdef _WIN32
+namespace {
+// A failed MapViewOfFile, with Windows' reason: ERROR_COMMITMENT_LIMIT (1455) for a copy-on-write
+// view past the commit limit (each page of one is charged when it is mapped).
+std::string map_view_error(const std::string& file, size_t bytes, DWORD err) {
+    std::string msg = "Failed to map view of file " + file + " (" + std::to_string(bytes) + " bytes): Windows error " +
+                      std::to_string(err);
+    if (err == ERROR_COMMITMENT_LIMIT || err == ERROR_NOT_ENOUGH_MEMORY)
+        msg += " (the system's commit limit: a written copy of a loaded file is charged to it; close other "
+               "objects or programs, or enlarge the page file)";
+    return msg;
+}
+}  // namespace
+#endif
+
 namespace {
 long mapper_process_id() {
 #ifdef _WIN32
@@ -277,6 +292,8 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(hMapping_, src.hMapping_);
 #endif
     std::swap(private_, src.private_);
+    writable_.store(src.writable_.exchange(writable_.load()));
+    std::swap(ro_view_, src.ro_view_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
     std::swap(unlink_pid_, src.unlink_pid_);
     std::swap(unlinked_, src.unlinked_);
@@ -286,6 +303,34 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(read_why_, src.read_why_);
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
+}
+
+// The write gate's first pass over a private mapping: its writes become possible (copies of
+// the pages they touch; the file never changes). POSIX: the MAP_PRIVATE mapping is made
+// writable in place. Windows: a copy-on-write view of the same section, charged to the commit
+// limit now, beside the read-only one (kept until the storage closes, for readers that took its
+// pointer before the gate).
+void MemoryMapper::make_writable() {
+    std::lock_guard<std::mutex> lock(writable_mutex_);
+    if (writable_.load(std::memory_order_acquire) || !base_ptr_) return;
+    const size_t adjustment = static_cast<size_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));
+    const size_t map_size = data_size_ + adjustment;
+#ifdef _WIN32
+    ULARGE_INTEGER at;
+    at.QuadPart = offset_ - adjustment;
+    void* view = MapViewOfFile(hMapping_, FILE_MAP_COPY, at.HighPart, at.LowPart, map_size);
+    if (view == NULL) throw std::runtime_error(map_view_error(filename_, map_size, GetLastError()));
+    // (The read-only view stays registered: the pages read through it are released by the
+    // write-behind's passes as before, until the storage closes.)
+    ro_view_ = base_ptr_;
+    base_ptr_ = view;
+    mapped_ptr_ = static_cast<char*>(view) + adjustment;
+    pycauset::core::write_behind_register(base_ptr_, map_size, false);
+#else
+    if (mprotect(base_ptr_, map_size, PROT_READ | PROT_WRITE) != 0)
+        throw std::runtime_error("mprotect failed: " + std::string(std::strerror(errno)));
+#endif
+    writable_.store(true, std::memory_order_release);
 }
 
 void MemoryMapper::flush_for_reads() const {
@@ -612,19 +657,22 @@ void MemoryMapper::open_file(bool create_new) {
     ULARGE_INTEGER liOffset;
     liOffset.QuadPart = aligned_offset;
 
+    // A private (copy-on-write) file is mapped read-only until its first write (make_writable).
     base_ptr_ = MapViewOfFile(
         hMapping_,
-        private_ ? FILE_MAP_COPY : FILE_MAP_ALL_ACCESS,
+        private_ ? FILE_MAP_READ : FILE_MAP_ALL_ACCESS,
         liOffset.HighPart,
         liOffset.LowPart,
         map_size
     );
 
     if (base_ptr_ == NULL) {
+        const DWORD err = GetLastError();
         CloseHandle(hMapping_);
         if (hFile_ != INVALID_HANDLE_VALUE) CloseHandle(hFile_);
-        throw std::runtime_error("Failed to map view of file");
+        throw std::runtime_error(map_view_error(filename_, map_size, err));
     }
+    writable_.store(!private_, std::memory_order_release);
     
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
     // Pages written or read through the mapping stay in the process until released: the
@@ -677,6 +725,11 @@ void MemoryMapper::close_file() {
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
+    }
+    if (ro_view_) {
+        pycauset::core::write_behind_unregister(ro_view_);
+        UnmapViewOfFile(ro_view_);
+        ro_view_ = nullptr;
     }
     if (hRead_) {
         CloseHandle(hRead_);
@@ -877,7 +930,15 @@ void MemoryMapper::open_file(bool create_new) {
     }
 #endif
 
-    base_ptr_ = mmap(NULL, map_size, PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd, aligned_offset);
+    // (A private file read-only until its first write: make_writable.) MAP_NORESERVE: the
+    // kernel's default overcommit heuristic charges a writable private mapping's whole length
+    // to the commit limit when it becomes writable, so with no swap a file larger than the RAM
+    // could not be written to (543: "mprotect failed: Cannot allocate memory"); its copied
+    // pages are charged as they are written instead.
+    if (private_) map_flags |= MAP_NORESERVE;
+    base_ptr_ = mmap(NULL, map_size, private_ ? PROT_READ : PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd,
+                     aligned_offset);
+    writable_.store(!private_, std::memory_order_release);
 #ifdef __linux__
     // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap
     // above (which marks blocks of 32 MiB and more); file mappings are page cache.

@@ -22,6 +22,7 @@
 #endif
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/mman.h>
 #endif
 
@@ -78,9 +79,31 @@ struct State {
     std::atomic<uint64_t> max_pending{0};     // the most unwritten bytes reported (diagnostics)
 };
 
+// fork: the child has no background thread, and the parent's may have held `m` (or any lock in
+// the state) at the fork, which the child inherits locked with no thread to unlock it: its first
+// unregister (a matrix freed at the child's exit) waited forever
+// (test_a_forked_child_that_exits_leaves_the_parents_backing_files). The child starts from a new,
+// empty state (the parent's views are the parent's to write: shared mappings need nothing from
+// the child), made at its first use, not in the fork handler: under AddressSanitizer the handlers
+// run with its allocator locked (a handler that allocated, or one that waited for the pass, which
+// allocates while holding `m`, hung the fork). The old state is left as it is.
+std::atomic<bool> g_forked{false};
+State* g_state = nullptr;  // (written before any thread starts, and in a child before any runs)
+
 State& state() {
-    static State* s = new State();
-    return *s;
+    static const bool once = [] {
+        g_state = new State();
+#ifndef _WIN32
+        pthread_atfork(nullptr, nullptr, [] { g_forked.store(true, std::memory_order_relaxed); });
+#endif
+        return true;
+    }();
+    (void)once;
+    if (g_forked.load(std::memory_order_relaxed)) [[unlikely]] {
+        g_forked.store(false, std::memory_order_relaxed);
+        g_state = new State();
+    }
+    return *g_state;
 }
 
 // Writes the view's dirty pages to the file and releases its pages from the process: clean

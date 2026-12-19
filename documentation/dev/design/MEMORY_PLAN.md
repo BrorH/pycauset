@@ -265,7 +265,7 @@ deletes their private code.
 | 502 | open | §3.5: one read, the checksum in the copy (as 533) |
 | 520 | open | §3.1-3.2: the threshold goes; RAM while the result fits the budget |
 | 521 | fixed | §3.7: the one figure is the budget's definition |
-| 522 | open | §3.4.4: tiled GEMM past the memory |
+| 522 | fixed (step 5) | §3.4.4: tiled GEMM past the memory |
 | 523 | open | §3.2 removes the file write while memory is free; the bits themselves go only with the order layer's row and column counts as a producer (§3.3) |
 | 524 | open | §3.3 producers (sums, windows) + §3.4.1 streams + 493's trace route |
 | 525 | opt-in | §3.5: `load_npy` maps (default: §9 decision 2) |
@@ -354,6 +354,25 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    placement, its last bits depending on the row count.
 5. **Tiled GEMM.** The out-of-core matmul route, dense and packed operands, real and complex;
    integer and bit operands through their exact inner products. (522.)
+   *As built:* `src/compute/ooc/TiledGemm.cpp`, for dense float and complex operands (the R5
+   kernel's DenseMatrix operands: a packed operand is still written out first, a declared
+   temporary). The held strip is the operand whose strip is strided in its storage (op(A)
+   transposed or op(B) untransposed), copied once; the other streams by its stored rows straight
+   from the mapping (`for_each_panel`: read ahead, let go past the resident prefix), or copied
+   when it is strided too. The strips' widths come from the claim (the streamed strip at most a
+   panel and a quarter of it). Bits: K blocking alone was not enough. OpenBLAS's AVX2 kernels
+   partition a call among threads and edge kernels by its shape, so a tile of a larger call gives
+   other last bits (a split at the RAM panels and 64-column alignment held on AVX-512 and failed on
+   CI's CPU; `OPENBLAS_CORETYPE=Haswell` reproduces it). So both routes make the same calls:
+   `ooc::gemm_grid` (row panels as before, each in blocks of 2,048 columns; a Gram product's
+   panel squares, `?syrk` on the diagonal one), and the tiled route's strips are whole blocks;
+   its lower triangle is copied a strip
+   at a time. The matmul Cost: `ram.gemm` (working memory: the files and the copies; minimum 0,
+   so it still runs below the tiled minimum, passes one of B per RAM panel) and
+   `ooc.tiled_gemm` (minimum a held strip and two streamed ones a block wide, passes one of B per
+   held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
+   236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
+   their kernels.
 6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
    of a transposed operand uses it. (469 kept, 470, 487, 494.)
 7. **Streams for the families.** The map, zip and reduce families' out-of-core route is

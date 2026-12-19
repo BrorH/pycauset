@@ -234,10 +234,13 @@ Extremes reduce_extremes(const MatrixBase& m) {
     const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
+    // (Read outside the generic lambda: VS 18 loses the capture `m` inside its `if constexpr`,
+    // error C2065.)
+    const bool bits = m.get_data_type() == DataType::BIT;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
         ExtremesOf<C> init;
-        if constexpr (requires { init.bounded; }) init.bounded = m.get_data_type() == DataType::BIT;
+        if constexpr (requires { init.bounded; }) init.bounded = bits;
         reduce::run<C>(a, init).store(lo, hi);
     });
     debug_trace::set_last("reduce.extremes");

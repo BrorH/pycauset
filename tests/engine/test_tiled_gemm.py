@@ -1,0 +1,116 @@
+"""The tiled GEMM (documentation/dev/design/MEMORY_PLAN.md §3.4.4, memory plan step 5, 522).
+
+`A @ B` of float or complex operands that do not fit the memory beside their result holds a
+strip of one operand while the other one's strips stream past it, C's blocks (the same BLAS calls
+as the RAM route's) computed over the full K. The plan names the route (`ooc.tiled_gemm`), and
+the values are the RAM route's bit for bit (bits, not tolerances) for every transpose, a Gram
+product (`A @ A.T`, `A.T @ A`: ?syrk on the diagonal blocks) and a conjugated complex operand.
+The block calls make this hold whatever OpenBLAS kernel runs (checked with OPENBLAS_CORETYPE
+Haswell, Zen, SkylakeX and Sandybridge: the AVX2 kernels' bits depend on a call's shape).
+"""
+from __future__ import annotations
+
+import time
+
+import pycauset as pc  # before NumPy
+
+import numpy as np
+import pytest
+
+native = pc._native
+
+# The plan takes the tiled route where it reads the files fewer times than the RAM route, whose
+# row panels of C read B once each: two panels from 4 x 10^10 flops (a Gram product's flops are
+# half). C of 6,000 x 6,000 (288 MB) from an inner dimension of 600, and a complex one of 3,000
+# from 300: the room given below holds the tiled route's strips by a wide margin, but not the
+# operands and the result.
+M, K, M_COMPLEX, K_COMPLEX = 6000, 600, 3000, 300
+MB = 1 << 20
+
+def _in_file(make):
+    previous = native._set_thread_placement(1)  # every new matrix is file-backed
+    try:
+        return make()
+    finally:
+        native._set_thread_placement(previous)
+
+
+def _limit_for_room(room):
+    """A memory limit that leaves about `room` bytes beside the process's private memory."""
+    time.sleep(0.06)  # a fresh reading of the memory (the governor keeps one for 50 ms)
+    probe = 2 << 30
+    pc.set_memory_limit(probe)
+    private = probe - native._memory_budget()[0]
+    pc.set_memory_limit(private + room)
+
+
+def _product(x, y, limit=None):
+    """x @ y (computed under the memory limit given), its plan's route (from the kernel log), and
+    its values."""
+    old = pc.get_memory_limit()
+    native._debug_kernel_log_start()
+    try:
+        if limit is not None:
+            limit()
+        out = pc.matmul(x, y)
+        out[0, 0]  # realized here (a lazy product)
+    finally:
+        log = list(native._debug_kernel_log_stop())
+        pc.set_memory_limit(old)
+    # (The plan carries the call's name: the element read realizing the lazy product.)
+    plans = [k for k in log if k.startswith("plan: ") and "gemm;" in k]
+    _product.plans = plans
+    return np.asarray(out), [k.split("route ")[1].split(";")[0] for k in plans]
+
+
+@pytest.fixture(scope="module")
+def operands():
+    rng = np.random.default_rng(5)
+    p = rng.standard_normal((M, K))  # tall
+    q = rng.standard_normal((K, M))  # wide
+    zp = rng.standard_normal((M_COMPLEX, K_COMPLEX)) + 1j * rng.standard_normal((M_COMPLEX, K_COMPLEX))
+    zq = rng.standard_normal((K_COMPLEX, M_COMPLEX)) + 1j * rng.standard_normal((K_COMPLEX, M_COMPLEX))
+    named = {"p": p, "q": q, "pt": np.ascontiguousarray(p.T), "qt": np.ascontiguousarray(q.T), "zp": zp, "zq": zq,
+             "zpt": np.ascontiguousarray(zp.T)}
+    return {
+        name: (pc.matrix(x), _in_file(lambda x=x: pc.matrix(x)))
+        for name, x in named.items()
+    }
+
+
+# The operands (stored as named: "pt" holds P^T, so pt.T is P read transposed), and the room.
+CASES = {
+    "A @ B": (lambda o: (o["p"], o["q"]), 120 * MB),
+    "A.T @ B": (lambda o: (o["pt"].T, o["q"]), 120 * MB),
+    "A @ B.T": (lambda o: (o["p"], o["qt"].T), 120 * MB),
+    "A.T @ B.T": (lambda o: (o["pt"].T, o["qt"].T), 120 * MB),
+    "2.5 A @ B.T": (lambda o: (2.5 * o["p"], o["qt"].T), 120 * MB),
+    "Z @ W": (lambda o: (o["zp"], o["zq"]), 80 * MB),
+    "Z.H @ W": (lambda o: (o["zpt"].conj().T, o["zq"]), 80 * MB),
+    "A @ A.T": (lambda o: (o["p"], o["p"].T), 120 * MB),
+    "A.T @ A": (lambda o: (o["pt"].T, o["pt"]), 120 * MB),
+}
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_the_tiled_product_has_the_ram_routes_bits(operands, case):
+    pick, room = CASES[case]
+    ram = {k: v[0] for k, v in operands.items()}
+    file = {k: v[1] for k, v in operands.items()}
+    x, y = pick(ram)
+    want, routes = _product(x, y)
+    assert routes == ["ram.gemm"]
+    xf, yf = pick(file)
+    got, routes = _product(xf, yf, lambda: _limit_for_room(room))
+    assert routes == ["ooc.tiled_gemm"], _product.plans
+    assert np.array_equal(want, got)
+
+
+def test_a_small_room_still_runs_the_ram_route(operands):
+    # Below the tiled route's minimum (a 256-row strip and two panels) the BLAS product runs on
+    # the mapped files, as before the tiled route.
+    xf, yf = operands["p"][1], operands["q"][1]
+    got, routes = _product(xf, yf, lambda: pc.set_memory_limit(1))
+    assert routes == ["ram.gemm"]
+    want, _ = _product(operands["p"][0], operands["q"][0])
+    assert np.array_equal(want, got)

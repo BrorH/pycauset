@@ -1,0 +1,94 @@
+#pragma once
+// The tiled GEMM (documentation/dev/design/MEMORY_PLAN.md §3.4.4): C = op(A) op(B) past the
+// memory. A strip of one operand (op(A)'s rows or op(B)'s columns, the full K) is held in a
+// buffer while the other operand's strips stream past it; C's blocks (gemm_grid) are computed one
+// BLAS call each over the full K, written once. The RAM route (gemm_watched, CpuMatmul.cpp) makes
+// the same calls on the storage, so the values are the same bit for bit.
+//
+// The held operand is the one whose strip is strided in its storage (op(A) transposed, or op(B)
+// untransposed: columns of the stored rows), so it is read once; the streamed one is read once
+// per held strip, front to back by contiguous stored rows where it can be (straight from the
+// mapping, the next strip asked for while one is computed). The claim decides the strips'
+// widths (whole blocks of the grid), never a value.
+
+#include <algorithm>
+#include <cstdint>
+
+#include "pycauset/compute/cpu/Blas.hpp"
+
+namespace pycauset::ooc {
+
+// Where the operands live: a file is read ahead and let go after use.
+struct GemmFiles {
+    bool a = false, b = false;
+};
+
+// The blocks of C = op(A) op(B) that a large product computes one BLAS call each, on every route
+// (gemm_watched in RAM, tiled_gemm past it): a function of the shape only, so the routes give the
+// same bits. OpenBLAS's sum for one element depends on K, and also on where the element falls in
+// the call's thread partition and edge kernels, which depend on the call's M and N (the AVX2
+// kernels' narrower edge kernels give other last bits): so both routes make the same calls.
+// From 2 x 10^10 flops (a tenth of a second here) C runs as row panels (at most 64, 256 rows or
+// more; Ctrl-C and progress between them), each in blocks of 2,048 columns (n = 8,000 in RAM:
+// 4.1 s against 3.9 s in whole rows, 4.7 s at 512; a Gram product's blocks are the panels'
+// squares: ?syrk on the diagonal one, ?gemm right of it, the lower triangle copied). Below
+// that, one call.
+struct GemmGrid {
+    blas_int rows, cols;
+};
+inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool gram) {
+    const double flops = 2.0 * double(M) * double(N) * double(K) * (complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
+    blas_int panels = 1;
+    if (flops > 2e10 && M >= 512)
+        panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
+    const blas_int rows = (M + panels - 1) / panels;
+    if (panels == 1) return {M, N};
+    if (gram) return {rows, rows};
+    return {rows, std::min<blas_int>(N, 2048)};
+}
+
+namespace {
+// Block (rows [p0, p1), columns [j0, j1)) of C: `ap` op(A)'s row p0, `bp` op(B)'s column j0. A
+// Gram product's diagonal block is ?syrk, a block left of it nothing (copied).
+template <typename T>
+void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap, blas_int lda, const T* bp,
+                blas_int ldb, T* c, blas_int ldc, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram) {
+    T* cp = c + static_cast<size_t>(p0) * ldc + j0;
+    if (gram && j0 == p0) blas::syrk(CblasRowMajor, CblasUpper, ta, p1 - p0, K, T(1), ap, lda, T(0), cp, ldc);
+    else if (!gram || j0 > p0) blas::gemm(CblasRowMajor, ta, tb, p1 - p0, j1 - j0, K, T(1), ap, lda, bp, ldb, T(0), cp, ldc);
+}
+}  // namespace
+
+// The strips' widths (op dimension DH held, DS streamed; rows of `row_bytes`) at `work` bytes, in
+// units of `held_unit` and `streamed_unit` (the grid's): the streamed strip about a panel and at
+// most a quarter of the work (two in flight when it is read from its storage, one copy
+// otherwise), the held one the rest.
+struct TiledStrips {
+    blas_int held, streamed;
+};
+inline TiledStrips tiled_strips(blas_int DH, blas_int DS, uint64_t row_bytes, blas_int held_unit, blas_int streamed_unit,
+                                uint64_t work, bool streamed_in_place) {
+    auto round_to = [](uint64_t v, blas_int unit, blas_int most) {
+        const uint64_t u = static_cast<uint64_t>(unit);
+        return static_cast<blas_int>(std::min<uint64_t>(std::max<uint64_t>(v / u * u, u), static_cast<uint64_t>(most)));
+    };
+    const blas_int ws = round_to(std::min<uint64_t>(uint64_t{64} << 20, work / 4) / row_bytes, streamed_unit, DS);
+    const uint64_t streamed = (streamed_in_place ? 2 : 1) * static_cast<uint64_t>(ws) * row_bytes;
+    return {round_to(work > streamed ? (work - streamed) / row_bytes : 0, held_unit, DH), ws};
+}
+
+// The working memory the tiled route needs at least: a held strip and two streamed ones, one
+// block of the grid wide each (either operand held), rows of K elements.
+inline uint64_t tiled_gemm_min(uint64_t K, uint64_t elem, const GemmGrid& g) {
+    const uint64_t r = static_cast<uint64_t>(g.rows), c = static_cast<uint64_t>(g.cols);
+    return std::max(r + 2 * c, c + 2 * r) * K * elem;
+}
+
+// C = op(A) op(B) in strips (alpha 1, beta 0; row-major, ld* the stored strides): the grid's
+// blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of one storage
+// (unconjugated). The grid has more than one panel; K >= 2 (gemm_watched's thin shapes are its own).
+template <typename T>
+void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
+                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work);
+
+}  // namespace pycauset::ooc

@@ -6,16 +6,19 @@
 
 One row per operation: wall time, the peak growth of the process's private (anonymous) memory,
 the bytes of new backing files (`_files_created_bytes`, temporaries included), the bytes read
-and written by the process (the operating system's counters) and `passes`: the bytes read over
+and written by the process (the operating system's counters; on Windows the system disk's,
+`psutil.disk_io_counters`, since the process's own counters leave out a mapped file's page
+faults, which are paging I/O: run it on an otherwise idle machine; VERIFY 536) and `passes`: the bytes read over
 the bytes of the operands, which is the number of passes over the data once the operands do not
 fit the memory (inside the limit, a page read twice is read from the disk twice). A call that
 should refuse (dense LAPACK past the memory) records the time it took to refuse.
 
 Workloads (blocks-ooc.md section 4):
-- dense float64 n x n (files): `A + A`, `A + A.T`, `sum`, `sum(axis=1)`, `A @ v`, `A @ A`,
+- dense float64 n x n (files): `A + A`, `A + A.T`, `sum`, `sum(axis=1)`, `sum(A.T, axis=1)`, `A @ v`, `A @ A`,
   `eigvalsh(S, k)` of a symmetric S (noise plus a rank-k spike); `det` / `solve` / `inv` past
   the memory (the time to refuse);
-- causal: `C @ v`, `sum(C, axis=1)`;
+- causal: `C @ v`, `sum(C, axis=1)`, `C & (C @ C)` (a lazy product first read inside another
+  operation);
 - block grids: block-diagonal of 4 causal matrices (`@ v`, `sum(axis=1)`), the Hermitian dilation
   [[0, C], [C^T, 0]] (top-k spectrum), a block-diagonal Pauli-Jordan grid (top-k spectrum);
   the dense matrix as a 2 x 2 grid (`@ v`, `G @ G`).
@@ -50,9 +53,10 @@ PRESETS = {
     "machine": {"n": 100_000, "n_causal": 1_000_000, "mem_limit": None, "k": 10,
                 "skip": ["dense.matmul", "grid.matmul"]},
 }
-OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.matvec", "dense.matmul",
+OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.sum_axis_t", "dense.matvec",
+       "dense.matmul",
        "dense.eigvalsh_k", "dense.det", "dense.solve", "dense.inv",
-       "causal.matvec", "causal.sum_axis",
+       "causal.matvec", "causal.sum_axis", "causal.lazy_and",
        "grid.diag_matvec", "grid.diag_sum_axis", "grid.dilation_k", "grid.pj_k", "grid.matvec", "grid.matmul"]
 
 
@@ -118,11 +122,18 @@ class Measure:
         self.base = _private_bytes(self.proc)
         self.peak = self.base
         self.files0 = self._native._files_created_bytes()
-        self.io0 = self.proc.io_counters()
+        self.io0 = self._io()
         self.t = threading.Thread(target=self._sample, daemon=True)
         self.t.start()
         self.t0 = time.perf_counter()
         return self
+
+    def _io(self):
+        # (Windows: GetProcessIoCounters counts ReadFile I/O only, so a mapped file's reads
+        # read 0; the system disk's counters see them.)
+        import psutil
+
+        return psutil.disk_io_counters() if sys.platform == "win32" else self.proc.io_counters()
 
     def _sample(self):
         while not self.stop.wait(0.01):
@@ -133,7 +144,7 @@ class Measure:
         self.stop.set()
         self.t.join()
         self.peak = max(self.peak, _private_bytes(self.proc))
-        io = self.proc.io_counters()
+        io = self._io()
         self.private = self.peak - self.base
         self.files = self._native._files_created_bytes() - self.files0
         self.read = io.read_bytes - self.io0.read_bytes
@@ -280,6 +291,8 @@ def main() -> int:
         run("dense sum", lambda: pc.sum(A), DB, "dense")
     if "dense.sum_axis" in ops and A is not None:
         run("dense sum(axis=1)", lambda: pc.sum(A, axis=1), DB, "dense")
+    if "dense.sum_axis_t" in ops and A is not None:
+        run("dense sum(A.T, axis=1)", lambda: pc.sum(A.T, axis=1), DB, "dense")
     if "dense.matvec" in ops and A is not None:
         run("dense A @ v", lambda: A @ v, DB, "dense")
     if "dense.add_transpose" in ops and A is not None:
@@ -321,6 +334,8 @@ def main() -> int:
             run("causal C @ v", lambda: C @ vc, CB, "causal")
         if "causal.sum_axis" in ops:
             run("causal sum(C, axis=1)", lambda: pc.sum(C, axis=1), CB, "causal")
+        if "causal.lazy_and" in ops:  # a lazy product read first inside another operation
+            run("causal C & (C @ C)", lambda: C & (C @ C), CB, "causal")
         q = nc // 4
         if any(o.startswith("grid.diag") for o in ops):
             Cs = [sp.sprinkle(q, seed=10 + i).C for i in range(4)]

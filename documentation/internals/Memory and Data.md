@@ -132,7 +132,8 @@ written and freed per tile, cost 33-200 us on the Windows heap.
 ### Execution on mapped storage
 
 Kernels run directly on the storage, RAM or mapped file (BLAS on the mapped pages; the OS
-pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core]]).
+pager does the I/O). Past the memory the routines of [[internals/Out of Core|Out of Core]] read by panels
+and tiles instead (the panel product, the tiled GEMM).
 
 ## IO Accelerator
 
