@@ -2,6 +2,9 @@
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
+#include "../compute/ooc/Panels.hpp"      // kPanelBytes
+#include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
+#include <cstring>
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Gather.hpp"
 
@@ -932,6 +935,54 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     return out;
 }
 
+// The plan of a dense product (R5; core/MemoryPlan.hpp, §3.4.4). The RAM route runs the BLAS
+// product on the operands' storage: its working memory is the operands' files and the copies
+// written out for it (nothing for storage already in RAM); past the room it still runs, each row
+// panel of C reading B again. The tiled route (float and complex, a product of more than one
+// panel) holds a strip of one operand while the other one's strips stream past it: at least
+// three strips of the grid's larger block side, wanted all of the operands and two 64 MB panels; B is read once per held strip. Both give the same bits (ooc/TiledGemm.hpp), so the
+// plan picks only how often the files are read. The temporaries: the written-out operands
+// (twice), a cast of the result and 64 MB.
+static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r) {
+    const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
+    uint64_t e = 0;  // the BLAS element's bytes (0: no tiled route)
+    visit_dtype(c, [&](auto tag) {
+        if constexpr (rules::is_blas_v<typename decltype(tag)::type>) e = sizeof(typename decltype(tag)::type);
+    });
+    const uint64_t ce = e ? e : 16;
+    uint64_t want = 0, copies = 0;
+    for (const MatrixBase* x : {&a, &b}) {
+        const auto mp = x->shared_mapper();
+        const bool stored = mp && !mp->is_pending() && mm_dense_ready(*x, c);
+        if (!stored) copies += x->rows() * x->cols() * ce;
+        want += stored ? (x->is_file_backed() ? mp->get_data_size() : 0) : x->rows() * x->cols() * ce;
+    }
+    // A A^T or A^T A of one storage (gemm_watched's ?syrk case).
+    const bool gram = copies == 0 && a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
+                      a.is_transposed() != b.is_transposed() && !a.is_conjugated() && !b.is_conjugated();
+    const uint64_t rows = std::max<uint64_t>(m, 1);
+    const ooc::GemmGrid grid = ooc::gemm_grid(static_cast<blas_int>(rows), static_cast<blas_int>(n), static_cast<blas_int>(k),
+                                              is_complex_dtype(c), gram);
+    const uint64_t step = static_cast<uint64_t>(grid.rows);
+    // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
+    const double ab = double(std::max<uint64_t>(m * k + k * n, 1));
+    auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
+    core::Cost cost;
+    cost.op = "matmul";
+    cost.result_bytes = m * n * ce;
+    const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
+    cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
+    cost.n_routes = 1;
+    if (e && want && step < m && k >= 2) {
+        const uint64_t held = static_cast<uint64_t>(ooc::tiled_strips(static_cast<blas_int>(m), static_cast<blas_int>(n), k * e,
+                                                                      grid.rows, grid.cols, core::budget::room(), true).held);
+        cost.routes[1] = core::Route{"ooc.tiled_gemm", ooc::tiled_gemm_min(k, e, grid), want + 2 * ooc::kPanelBytes, temps,
+                                     passes((m + held - 1) / held), false};
+        cost.n_routes = 2;
+    }
+    return cost;
+}
+
 static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b) {
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
@@ -1234,6 +1285,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
 
     // R5 dense.
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    const core::Plan plan(matmul_cost(a, b, c, r));
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).
     const bool same = &a == &b;
@@ -1243,7 +1295,10 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
     auto res = mm_dense_result(m, n, a.cols(), c);
-    cpu::matmul(A, B, *res);
+    // (A nested plan whose caller's claim covers the route has no claim of its own: the route's want.)
+    const core::Route& route = plan.route();
+    const uint64_t tiled = std::strcmp(route.name, "ooc.tiled_gemm") == 0 ? (plan.claimed() ? plan.claimed() : route.work_want) : 0;
+    cpu::matmul(A, B, *res, tiled);
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
 }

@@ -31,9 +31,12 @@ struct UninitializedStorage {
 class MemoryMapper {
 public:
     // size is the size of the DATA section.
-    // private_writes: map an existing file copy-on-write (MAP_PRIVATE / FILE_MAP_COPY). Reads
-    // come from the file; a written page becomes private memory; the file never changes. Used
-    // for saved snapshots (pc.load). A private mapping cannot be remapped.
+    // private_writes: map an existing file copy-on-write. Reads come from the file; a written
+    // page becomes private memory; the file never changes. Used for saved snapshots (pc.load).
+    // The mapping is read-only until the write gate (bump_version) first opens it: Windows
+    // charges a copy-on-write view's every page to the commit limit when it is mapped, so a
+    // loaded file that is only read charges nothing (535; a 41.5 GB file took 41.5 GB of commit
+    // at each load). A private mapping cannot be remapped.
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, bool create_new = false,
                  bool private_writes = false);
     ~MemoryMapper();
@@ -126,7 +129,10 @@ public:
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
 
     void bump_version() {
-        if (private_) written_.store(true, std::memory_order_release);
+        if (private_) {
+            if (!writable_.load(std::memory_order_acquire)) make_writable();
+            written_.store(true, std::memory_order_release);
+        }
         version_.store(next_version(), std::memory_order_release);
         if (has_cache_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(cache_mutex_);
@@ -206,6 +212,13 @@ private:
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;
+    // A private mapping's writes: open once the write gate has passed (make_writable). Windows
+    // then maps a second, copy-on-write view and keeps the read-only one (`ro_view_`) until the
+    // storage closes: a reader that took its pointer before the gate goes on reading it.
+    std::atomic<bool> writable_{true};
+    std::mutex writable_mutex_;
+    void* ro_view_ = nullptr;
+    void make_writable();
     bool unlink_on_close_ = false;
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     bool unlinked_ = false;  // POSIX: the name was removed by set_temporary

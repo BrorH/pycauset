@@ -6,7 +6,9 @@
 
 One row per operation: wall time, the peak growth of the process's private (anonymous) memory,
 the bytes of new backing files (`_files_created_bytes`, temporaries included), the bytes read
-and written by the process (the operating system's counters) and `passes`: the bytes read over
+and written by the process (the operating system's counters; on Windows the system disk's,
+`psutil.disk_io_counters`, since the process's own counters leave out a mapped file's page
+faults, which are paging I/O: run it on an otherwise idle machine; VERIFY 536) and `passes`: the bytes read over
 the bytes of the operands, which is the number of passes over the data once the operands do not
 fit the memory (inside the limit, a page read twice is read from the disk twice). A call that
 should refuse (dense LAPACK past the memory) records the time it took to refuse.
@@ -118,11 +120,18 @@ class Measure:
         self.base = _private_bytes(self.proc)
         self.peak = self.base
         self.files0 = self._native._files_created_bytes()
-        self.io0 = self.proc.io_counters()
+        self.io0 = self._io()
         self.t = threading.Thread(target=self._sample, daemon=True)
         self.t.start()
         self.t0 = time.perf_counter()
         return self
+
+    def _io(self):
+        # (Windows: GetProcessIoCounters counts ReadFile I/O only, so a mapped file's reads
+        # read 0; the system disk's counters see them.)
+        import psutil
+
+        return psutil.disk_io_counters() if sys.platform == "win32" else self.proc.io_counters()
 
     def _sample(self):
         while not self.stop.wait(0.01):
@@ -133,7 +142,7 @@ class Measure:
         self.stop.set()
         self.t.join()
         self.peak = max(self.peak, _private_bytes(self.proc))
-        io = self.proc.io_counters()
+        io = self._io()
         self.private = self.peak - self.base
         self.files = self._native._files_created_bytes() - self.files0
         self.read = io.read_bytes - self.io0.read_bytes
