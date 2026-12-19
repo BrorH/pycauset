@@ -14,10 +14,11 @@ fit the memory (inside the limit, a page read twice is read from the disk twice)
 should refuse (dense LAPACK past the memory) records the time it took to refuse.
 
 Workloads (blocks-ooc.md section 4):
-- dense float64 n x n (files): `A + A`, `A + A.T`, `sum`, `sum(axis=1)`, `A @ v`, `A @ A`,
+- dense float64 n x n (files): `A + A`, `A + A.T`, `sum`, `sum(axis=1)`, `sum(A.T, axis=1)`, `A @ v`, `A @ A`,
   `eigvalsh(S, k)` of a symmetric S (noise plus a rank-k spike); `det` / `solve` / `inv` past
   the memory (the time to refuse);
-- causal: `C @ v`, `sum(C, axis=1)`;
+- causal: `C @ v`, `sum(C, axis=1)`, `C & (C @ C)` (a lazy product first read inside another
+  operation);
 - block grids: block-diagonal of 4 causal matrices (`@ v`, `sum(axis=1)`), the Hermitian dilation
   [[0, C], [C^T, 0]] (top-k spectrum), a block-diagonal Pauli-Jordan grid (top-k spectrum);
   the dense matrix as a 2 x 2 grid (`@ v`, `G @ G`).
@@ -52,9 +53,10 @@ PRESETS = {
     "machine": {"n": 100_000, "n_causal": 1_000_000, "mem_limit": None, "k": 10,
                 "skip": ["dense.matmul", "grid.matmul"]},
 }
-OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.matvec", "dense.matmul",
+OPS = ["dense.add", "dense.add_transpose", "dense.sum", "dense.sum_axis", "dense.sum_axis_t", "dense.matvec",
+       "dense.matmul",
        "dense.eigvalsh_k", "dense.det", "dense.solve", "dense.inv",
-       "causal.matvec", "causal.sum_axis",
+       "causal.matvec", "causal.sum_axis", "causal.lazy_and",
        "grid.diag_matvec", "grid.diag_sum_axis", "grid.dilation_k", "grid.pj_k", "grid.matvec", "grid.matmul"]
 
 
@@ -289,6 +291,8 @@ def main() -> int:
         run("dense sum", lambda: pc.sum(A), DB, "dense")
     if "dense.sum_axis" in ops and A is not None:
         run("dense sum(axis=1)", lambda: pc.sum(A, axis=1), DB, "dense")
+    if "dense.sum_axis_t" in ops and A is not None:
+        run("dense sum(A.T, axis=1)", lambda: pc.sum(A.T, axis=1), DB, "dense")
     if "dense.matvec" in ops and A is not None:
         run("dense A @ v", lambda: A @ v, DB, "dense")
     if "dense.add_transpose" in ops and A is not None:
@@ -330,6 +334,8 @@ def main() -> int:
             run("causal C @ v", lambda: C @ vc, CB, "causal")
         if "causal.sum_axis" in ops:
             run("causal sum(C, axis=1)", lambda: pc.sum(C, axis=1), CB, "causal")
+        if "causal.lazy_and" in ops:  # a lazy product read first inside another operation
+            run("causal C & (C @ C)", lambda: C & (C @ C), CB, "causal")
         q = nc // 4
         if any(o.startswith("grid.diag") for o in ops):
             Cs = [sp.sprinkle(q, seed=10 + i).C for i in range(4)]
