@@ -17,6 +17,7 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
+#include "../ooc/Panels.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,25 +27,7 @@
 namespace pycauset {
 
 namespace {
-// Panel sizes: each buffer at most kPanelBytes (a few panels besides the result).
-constexpr uint64_t kPanelBytes = uint64_t{64} << 20;
-
-// Logical rows [i0, i1) and columns [k0, k1) of x into out (row-major, k1 - k0 wide), in F. A
-// dense class reads a window typed; other classes read whole rows into `rows` (scratch of
-// (i1 - i0) x x.cols()) and the columns are copied out.
-template <typename F>
-void read_panel(const MatrixBase& x, uint64_t i0, uint64_t i1, uint64_t k0, uint64_t k1, F* out, F* rows) {
-    const uint64_t w = k1 - k0;
-    if (k0 == 0 && k1 == x.cols()) {
-        read_rows(x, i0, i1, out);
-    } else if (x.get_structure() == Structure::DENSE) {
-        read_rows(*x.windowed_clone(i0, i1 - i0, k0, w), 0, i1 - i0, out);
-    } else {
-        const uint64_t c = x.cols();
-        read_rows(x, i0, i1, rows);
-        ParallelFor(0, i1 - i0, [&](size_t i) { std::copy(rows + i * c + k0, rows + i * c + k1, out + i * w); });
-    }
-}
+using ooc::kPanelBytes;  // each buffer at most a panel (a few panels besides the result)
 
 template <typename F, typename R>
 void panels(const MatrixBase& a, const MatrixBase& b, R* out, uint64_t kc) {
@@ -64,7 +47,7 @@ void panels(const MatrixBase& a, const MatrixBase& b, R* out, uint64_t kc) {
         read_rows(b, k0, k1, bp.get());
         for (uint64_t i0 = 0; i0 < m; i0 += mh) {
             const uint64_t i1 = std::min(m, i0 + mh), ih = i1 - i0;
-            read_panel(a, i0, i1, k0, k1, ap.get(), arows.get());
+            ooc::read_block(a, i0, i1, k0, k1, ap.get(), arows.get());
             blas::gemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(ih), static_cast<blas_int>(n),
                        static_cast<blas_int>(kw), F(1), ap.get(), static_cast<blas_int>(kw), bp.get(),
                        static_cast<blas_int>(n), F(0), cp.get(), static_cast<blas_int>(n));

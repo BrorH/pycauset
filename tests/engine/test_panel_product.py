@@ -1,0 +1,207 @@
+"""The panel product (documentation/dev/design/MEMORY_PLAN.md §3.3-3.4.3, memory plan step 4).
+
+A product M @ X with X of w columns reads M once by panels of stored rows (about 64 MB each),
+the same panels in RAM and in a file, so the values never depend on where M lives (bits, not
+tolerances); the top-k eigensolvers multiply four vectors a read for every stored float64
+class (528); a dense window is read with the base's stride, not copied (500); the block solver's
+basis is planned (472).
+"""
+from __future__ import annotations
+
+import pycauset as pc  # before NumPy
+
+import numpy as np
+import pytest
+
+native = pc._native
+
+# Past one 64 MB panel: a dense float64 3000 x 3000 is 72 MB (two panels), a packed symmetric
+# 4200 x 4200 70 MB.
+N_DENSE, N_PACKED = 3000, 4200
+
+
+def _file_backed(m) -> bool:
+    return m.backing_file not in ("", ":memory:")
+
+
+def _in_file(make):
+    previous = native._set_thread_placement(1)  # every new matrix is file-backed
+    try:
+        return make()
+    finally:
+        native._set_thread_placement(previous)
+
+
+def _kernels(op="matmul"):
+    trace = pc.last_io_trace(op)
+    return trace["kernels"] if trace else []
+
+
+@pytest.fixture(scope="module")
+def operands():
+    rng = np.random.default_rng(7)
+    a = rng.standard_normal((N_DENSE, N_DENSE))
+    s = rng.standard_normal((N_PACKED, N_PACKED))
+    s = s + s.T
+    makers = {
+        "dense": lambda: pc.matrix(a),
+        "symmetric": lambda: pc.symmetric(s),
+    }
+    return {k: (make(), _in_file(make)) for k, make in makers.items()}, a, s
+
+
+@pytest.mark.parametrize(
+    "name,view",
+    [
+        ("dense", lambda m: m),
+        ("dense", lambda m: m.T),
+        ("dense", lambda m: 2.5 * m),
+        ("symmetric", lambda m: m),
+        ("symmetric", lambda m: -0.5 * m),
+    ],
+    ids=["dense", "dense.T", "2.5 dense", "symmetric", "-0.5 symmetric"],
+)
+@pytest.mark.parametrize("w", [1, 4])
+def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, w):
+    mats, _, _ = operands
+    ram, file = mats[name]
+    assert not _file_backed(ram) and _file_backed(file)
+    n = ram.rows()
+    x = np.random.default_rng(w).standard_normal((n, w))
+    if w == 1:
+        y_ram = np.asarray(view(ram) @ pc.vector(x[:, 0]))
+        y_file = np.asarray(view(file) @ pc.vector(x[:, 0]))
+    else:
+        y_ram = np.asarray(native._matrix_block_multiply(view(ram), x))
+        y_file = np.asarray(native._matrix_block_multiply(view(file), x))
+    assert np.array_equal(y_ram, y_file)
+
+
+def test_the_block_product_is_one_read_for_four_vectors(operands):
+    mats, a, s = operands
+    x = np.random.default_rng(3).standard_normal((N_DENSE, 4))
+    before = pc.set_io_trace(True)
+    try:
+        native._debug_kernel_log_start()
+        y = np.asarray(native._matrix_block_multiply(mats["dense"][1], x))
+        log = list(native._debug_kernel_log_stop())
+        assert "cpu.block.gemm" in log and "cpu.matvec.gemv" not in log
+        assert np.allclose(y, a @ x, rtol=1e-12, atol=1e-9)
+        xs = np.random.default_rng(4).standard_normal((N_PACKED, 4))
+        native._debug_kernel_log_start()
+        y = np.asarray(native._matrix_block_multiply(mats["symmetric"][1], xs))
+        log = list(native._debug_kernel_log_stop())
+        assert "cpu.block.packed" in log
+        assert np.allclose(y, s @ xs, rtol=1e-12, atol=1e-9)
+    finally:
+        pc.set_io_trace(before)
+
+
+@pytest.mark.parametrize("structure", ["dense", "symmetric", "antisymmetric", "triangular", "int8", "int8.T"])
+@pytest.mark.parametrize("w", [4, 8, 16])
+def test_the_block_product_of_every_stored_class(structure, w):
+    rng = np.random.default_rng(11)
+    n = 203  # (not a multiple of four: the packed kernel's last row group is short)
+    a = rng.standard_normal((n, n))
+    ref = {
+        "dense": a,
+        "symmetric": a + a.T,
+        "antisymmetric": a - a.T,
+        "triangular": np.triu(a),
+        "int8": np.round(10 * a).astype(np.int8),
+        "int8.T": np.round(10 * a).astype(np.int8).T,
+    }[structure]
+    m = {
+        "dense": lambda: pc.matrix(ref),
+        "symmetric": lambda: pc.symmetric(ref),
+        "antisymmetric": lambda: pc.antisymmetric(ref),
+        "triangular": lambda: pc.triu(pc.matrix(ref)),
+        "int8": lambda: pc.matrix(ref),
+        "int8.T": lambda: pc.matrix(ref.T).T,
+    }[structure]()
+    x = rng.standard_normal((n, w))
+    y = np.asarray(native._matrix_block_multiply(m, x))
+    assert np.allclose(y, ref.astype(np.float64) @ x, rtol=1e-12, atol=1e-10)
+
+
+def test_top_k_eigenvalues_of_a_dense_or_packed_file_take_blocks(operands):
+    mats, a, s = operands
+    want = np.linalg.eigvalsh(s)
+    want = want[np.argsort(-np.abs(want))][:4]
+    native._debug_kernel_log_start()
+    got = np.asarray(pc.eigvalsh(mats["symmetric"][1], k=4))
+    log = list(native._debug_kernel_log_stop())
+    assert "cpu.block.packed" in log and "cpu.matvec.packed_f64" not in log
+    assert np.allclose(got, want, rtol=1e-10)
+
+
+def test_a_dense_window_times_a_vector_reads_the_base(operands):
+    mats, a, _ = operands
+    ram, file = mats["dense"]
+    v = np.random.default_rng(5).standard_normal(N_DENSE // 2)
+    files = native._files_created_bytes()
+    native._debug_kernel_log_start()
+    y = np.asarray(file[: N_DENSE // 2, 100 : 100 + N_DENSE // 2] @ pc.vector(v))
+    log = list(native._debug_kernel_log_stop())
+    assert "cpu.matvec.gemv" in log
+    assert native._files_created_bytes() - files < 1 << 20  # no copy of the window
+    assert np.allclose(y, a[: N_DENSE // 2, 100 : 100 + N_DENSE // 2] @ v, rtol=1e-12, atol=1e-9)
+    assert np.array_equal(y, np.asarray(ram[: N_DENSE // 2, 100 : 100 + N_DENSE // 2] @ pc.vector(v)))
+
+
+def test_the_matvec_plan_names_the_out_of_core_route(operands):
+    mats, _, _ = operands
+    v = pc.vector(np.ones(N_DENSE))
+    before, old = pc.set_io_trace(True), pc.get_memory_limit()
+    try:
+        pc.matmul(mats["dense"][1], v)
+        assert pc.last_io_trace("matmul")["plan"]["route"] == "ram.matvec"
+        pc.set_memory_limit(1)  # no room: the file is read by panels
+        pc.matmul(mats["dense"][1], v)
+        assert pc.last_io_trace("matmul")["plan"]["route"] == "ooc.panel_product"
+    finally:
+        pc.set_memory_limit(old)
+        pc.set_io_trace(before)
+
+
+def test_the_block_krylov_basis_is_planned():
+    # 472: the basis (2 n m doubles) is held in RAM while it fits, a file past the room; a
+    # projected problem past every route's minimum is refused with the numbers, nothing allocated.
+    rng = np.random.default_rng(2)
+    n = 400
+    a = rng.standard_normal((n, n))
+    s = pc.matrix(a + a.T)
+    want = np.linalg.eigvalsh(a + a.T)
+    want = want[np.argsort(-np.abs(want))][:3]
+    old = pc.get_memory_limit()
+    native._debug_kernel_log_start()
+    try:
+        got = pc.eigvalsh(s, k=3)
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
+    assert np.allclose(np.asarray(got), want, rtol=1e-10)
+    pc.set_memory_limit(1)  # no room: the basis is a file
+    native._debug_kernel_log_start()
+    try:
+        got = pc.eigvalsh(s, k=3)
+    finally:
+        log = list(native._debug_kernel_log_stop())
+        pc.set_memory_limit(old)
+    assert any(k.startswith("plan: eigenvalues; route ooc.krylov_basis_file") for k in log), log[:5]
+    assert np.allclose(np.asarray(got), want, rtol=1e-10)
+
+
+def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
+    # 472: the top 1500 of the Pauli-Jordan operator of 20,000 elements keep a basis of 3001
+    # columns; its projected problem (4 m^2 doubles, 290 MB) and restart block do not fit in no
+    # room: MemoryError before any allocation (it was std::bad_alloc or an OOM kill at n = 10^5,
+    # k = 20,000).
+    iD = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).pauli_jordan()
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)
+    try:
+        with pytest.raises(MemoryError, match="block Krylov basis"):
+            pc.eigvalsh(iD, k=1500)
+    finally:
+        pc.set_memory_limit(old)

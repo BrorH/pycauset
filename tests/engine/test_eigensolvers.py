@@ -197,11 +197,14 @@ def test_block_product_does_not_depend_on_the_thread_count(big_causet):
     np.testing.assert_array_equal(one, many)
 
 
-def test_block_product_of_other_classes_is_single_products(rng):
+def test_block_product_of_a_stored_class_reads_it_once(rng):
+    # Memory plan step 4 (528): a stored float64 class multiplies the w vectors in one read of its
+    # storage (?gemm / the packed kernel), to rounding; the exact sums are its single products.
     a = rng.standard_normal((50, 50))
     m = pc.matrix(a + a.T)
     x = rng.standard_normal((50, 8))
-    np.testing.assert_array_equal(pc._native._matrix_block_multiply(m, x), _single_products(m, x))
+    np.testing.assert_allclose(pc._native._matrix_block_multiply(m, x), _single_products(m, x), rtol=1e-13, atol=1e-13)
+    np.testing.assert_array_equal(pc._native._matrix_block_multiply(m, x, exact=True), _single_products(m, x))
 
 
 @requires_lazy  # the lazy closure (eager: a dense packed matrix, single products)

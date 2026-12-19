@@ -6,6 +6,7 @@
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "Values.hpp"
+#include "../compute/ooc/Panels.hpp"  // kPanelBytes
 
 namespace pycauset {
 
@@ -369,12 +370,13 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     return as_vector(convert(*as_row_matrix(*up), target), false);
 }
 
-// Structure rule: a dense float / complex matrix (any transpose, conjugation, factor; no window)
-// times a vector of its dtype is one ?gemv with the view in its arguments (the general product
-// with an n x 1 right-hand side is a gemm, and writes a conjugated view out first).
+// Structure rule: a dense float / complex matrix (any transpose, conjugation, factor, window)
+// times a vector of its dtype is one ?gemv a panel of stored rows with the view in its arguments
+// (the panel product; the general product with an n x 1 right-hand side is a gemm, and wrote a
+// conjugated view or a window out first: 500).
 static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dt = m.get_data_type();
-    if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE || m.is_subview() ||
+    if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE ||
         (is_complex_dtype(dt) && v.is_conjugated()) || m.rows() == 0 || m.cols() == 0) {
         return nullptr;
     }
@@ -740,19 +742,34 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 }  // namespace
 
 namespace {
-// The plan of a matrix-vector product (core/MemoryPlan.hpp): one RAM route whose declared
-// temporaries are twice its operands' storage and its result plus 64 MB. A copy of the matrix (a
-// window written out, an int8 matrix widened for a float vector) runs while it fits in the room;
+// The plan of a matrix-vector product (core/MemoryPlan.hpp). The RAM route has the matrix's
+// file in memory beside its result (its working memory: the file's bytes; nothing for storage
+// already in RAM); past the room, the out-of-core route reads the file once by panels of stored
+// rows (the panel product, ooc/Panels.hpp: one panel of working memory, a single front-to-back
+// scan). Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
+// copy of the matrix (an int8 matrix widened for a float vector) runs while it fits in the room;
 // a temporary that would spill to disk (the bits of C written out as int64: 320 GB at
-// n = 200,000) is refused. It decides whether a call runs, never what it computes.
+// n = 200,000) is refused. The plan decides whether a call runs and names its route; the panels
+// are the same on both routes, so it never decides what the call computes.
 core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
-    if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) ms = mp->get_data_size();
+    uint64_t file = 0;
+    if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) {
+        ms = mp->get_data_size();
+        if (m.is_file_backed()) file = ms;
+    }
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
+    const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
     core::Cost c;
     c.op = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
-    c.routes[0] = core::Route{"ram.matvec", 0, 0, 2 * (ms + vs) + (uint64_t{64} << 20), 1.0, false};
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false};
+    c.n_routes = 1;
+    if (file) {
+        const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
+        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0, true};
+        c.n_routes = 2;
+    }
     return c;
 }
 
@@ -1104,12 +1121,24 @@ double set_eigen_check_offset(double offset) { return g_eigen_check_offset.excha
 
 double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order_relaxed); }
 
+// Where the eigensolver multiplies blocks by the panel product (cpu::block_product): stored
+// float64 or integer classes read in float64, as their single products are (not float32, whose
+// products are float32's; not a view whose factor takes its values out of range).
+static bool stored_block_rule(const MatrixBase& m) {
+    return !cls::lazy_closure(m) && !block::grid_of(m) && !pending_product_view(m) && !view_leaves_range(m) &&
+           !factor_not_finite(m) &&
+           promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
+               DataType::FLOAT64 &&
+           cpu::block_product_ok(m);
+}
+
 uint64_t matrix_block_width(const MatrixBase& m) {
-    if (!closure_block_rule(m)) return 1;
+    if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
     const uint64_t w = g_block_width.load();
     // 4 by default: out of core a 4-wide pass costs a single pass (the disk is the limit) and an
-    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (n = 10^6, 10 cores:
-    // BLOCK_EIGENSOLVER.md section 6); in RAM too. One width everywhere: the values (to rounding)
+    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (a closure at
+    // n = 10^6, 10 cores: BLOCK_EIGENSOLVER.md section 6); in RAM too. Stored classes read their
+    // file once for the four products (528). One width everywhere: the values (to rounding)
     // depend on it, and must not on the machine.
     return w ? w : 4;
 }
@@ -1119,6 +1148,8 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
+    // A stored class: one read of its panels for the w products (OneDigit: to rounding).
+    if (sums == BlockSums::OneDigit && w > 1 && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {

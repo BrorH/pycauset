@@ -64,6 +64,11 @@ namespace pycauset::cpu_detail {
     // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
     // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
     bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    // The packed kernel w columns wide (Y = M X, X and Y n x w row-major in W; w 1, or 4, 8 or 16
+    // for real W): the block product's packed route (ooc/PanelProduct.cpp). False outside the
+    // contract above (a diagonal included).
+    template <typename W>
+    bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y);
     bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,

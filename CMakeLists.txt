@@ -226,6 +226,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuMatvecPacked.cpp
     src/compute/cpu/CpuMatvecHalf.cpp
     src/compute/cpu/CpuProductPanels.cpp
+    src/compute/ooc/PanelProduct.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
     src/order/Edges.cpp

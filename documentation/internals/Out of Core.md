@@ -20,6 +20,20 @@ operations, reductions, matrix-vector products, `eigvals_arnoldi`, matmul and th
 products work on data larger than RAM (as fast as the disk and the access pattern allow). The
 kernels that scan a causal matrix front to back read it with explicit reads instead (below).
 
+Products with a few vectors read their matrix by **panels** (`src/compute/ooc/Panels.hpp`,
+MEMORY_PLAN.md §3.3): runs of about 64 MB of stored rows in storage order, the next panel's
+bytes asked for while the current one is computed, so a file is read front to back once a
+product. The panel product (`src/compute/ooc/PanelProduct.cpp`) is `M @ v` for dense storage
+(any transpose, factor, conjugation and window: one `?gemv` a panel, the view in its
+arguments) and the top-k eigensolvers' block product `M @ X` (four vectors a read: one `?gemm` a
+panel for dense float64 or integer storage, the packed kernel w columns wide for a float64
+triangle or symmetric / antisymmetric class). The panels are the same in RAM and in a file (they
+depend on the shape and the dtype only), so the values never depend on where the matrix lives.
+The matrix-vector plan names the route: `ram.matvec` while the file fits in the room,
+`ooc.panel_product` past it (`pc.last_io_trace(op)["plan"]`). The block solver's basis (2 n m
+doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
+numbers when even its projected problem does not fit.
+
 ## Explicit reads
 
 Reading a file through its mapping stops at ~2 GB/s on the development machine's NVMe (Samsung 970 EVO),
