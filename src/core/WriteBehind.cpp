@@ -22,6 +22,7 @@
 #endif
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/mman.h>
 #endif
 
@@ -79,7 +80,31 @@ struct State {
 };
 
 State& state() {
-    static State* s = new State();
+    static State* s = [] {
+        State* st = new State();
+#ifndef _WIN32
+        // fork: the background thread holds `m` through most of its loop, and a child forked
+        // then inherited it locked with no thread to unlock it: its first unregister (a matrix
+        // freed at the child's exit) waited forever (test_a_forked_child_that_exits_leaves_the_
+        // parents_backing_files: 3 runs in 40). The fork waits for the pass instead; the child
+        // has no background thread, so its first registration starts one.
+        pthread_atfork(
+            [] {
+                state().m.lock();
+                state().ranges_m.lock();
+            },
+            [] {
+                state().ranges_m.unlock();
+                state().m.unlock();
+            },
+            [] {
+                state().started = false;
+                state().ranges_m.unlock();
+                state().m.unlock();
+            });
+#endif
+        return st;
+    }();
     return *s;
 }
 
