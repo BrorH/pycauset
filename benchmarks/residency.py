@@ -383,6 +383,14 @@ def cases(work: Path) -> dict:
         "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Thin products in RAM (496's fix runs them as the panel product on every route): its cost
+    # where everything fits, n = 8,000 (512 MB) and 20,000 (3.2 GB).
+    thin = {}
+    for n in (8000, 20000):
+        for w in (2, 4, 16, 64):
+            thin[f"A@X{w}[{n}]"] = (f"A = pc.matrix(rng.random(({n}, {n}))); X = pc.matrix(rng.random(({n}, {w})))\n",
+                                    "for _ in range(5):\n    Y = A @ X; Y[0, 0]\n", None)
+    out["thin_ram"] = (thin, 3)
     # Past RAM, linear algebra: top-k eigenvalues of a symmetric n = 46,000 (8.5 GB packed, A + A.T
     # of the matrix above) and a product at n = 30,000 (two 7.2 GB operands, one file read twice).
     out["past_ram_linalg"] = ({
