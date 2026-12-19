@@ -29,9 +29,10 @@ struct GemmFiles {
 // the call's thread partition and edge kernels, which depend on the call's M and N (the AVX2
 // kernels' narrower edge kernels give other last bits): so both routes make the same calls.
 // From 2 x 10^10 flops (a tenth of a second here) C runs as row panels (at most 64, 256 rows or
-// more; Ctrl-C and progress between them), each in blocks of 512 columns (a Gram product's
-// blocks are the panels' squares: ?syrk on the diagonal one, ?gemm right of it, the lower
-// triangle copied). Below that, one call.
+// more; Ctrl-C and progress between them), each in blocks of 2,048 columns (n = 8,000 in RAM:
+// 4.1 s against 3.9 s in whole rows, 4.7 s at 512; a Gram product's blocks are the panels'
+// squares: ?syrk on the diagonal one, ?gemm right of it, the lower triangle copied). Below
+// that, one call.
 struct GemmGrid {
     blas_int rows, cols;
 };
@@ -43,7 +44,7 @@ inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool
     const blas_int rows = (M + panels - 1) / panels;
     if (panels == 1) return {M, N};
     if (gram) return {rows, rows};
-    return {rows, std::min<blas_int>(N, 512)};
+    return {rows, std::min<blas_int>(N, 2048)};
 }
 
 namespace {
@@ -76,10 +77,11 @@ inline TiledStrips tiled_strips(blas_int DH, blas_int DS, uint64_t row_bytes, bl
     return {round_to(work > streamed ? (work - streamed) / row_bytes : 0, held_unit, DH), ws};
 }
 
-// The working memory the tiled route needs at least: a held strip and two streamed ones of the
-// grid's larger unit, rows of K elements.
+// The working memory the tiled route needs at least: a held strip and two streamed ones, one
+// block of the grid wide each (either operand held), rows of K elements.
 inline uint64_t tiled_gemm_min(uint64_t K, uint64_t elem, const GemmGrid& g) {
-    return 3 * static_cast<uint64_t>(std::max(g.rows, g.cols)) * K * elem;
+    const uint64_t r = static_cast<uint64_t>(g.rows), c = static_cast<uint64_t>(g.cols);
+    return std::max(r + 2 * c, c + 2 * r) * K * elem;
 }
 
 // C = op(A) op(B) in strips (alpha 1, beta 0; row-major, ld* the stored strides): the grid's

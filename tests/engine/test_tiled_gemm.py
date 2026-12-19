@@ -1,10 +1,12 @@
 """The tiled GEMM (documentation/dev/design/MEMORY_PLAN.md §3.4.4, memory plan step 5, 522).
 
 `A @ B` of float or complex operands that do not fit the memory beside their result holds a
-strip of one operand while the other one's strips stream past it, each C tile one BLAS call over
-the full K. The plan names the route (`ooc.tiled_gemm`), and the values are the RAM route's bit for
-bit (bits, not tolerances) for every transpose, a Gram product (`A @ A.T`, `A.T @ A`: ?syrk on
-the RAM route's diagonal blocks) and a conjugated complex operand.
+strip of one operand while the other one's strips stream past it, C's blocks (the same BLAS calls
+as the RAM route's) computed over the full K. The plan names the route (`ooc.tiled_gemm`), and
+the values are the RAM route's bit for bit (bits, not tolerances) for every transpose, a Gram
+product (`A @ A.T`, `A.T @ A`: ?syrk on the diagonal blocks) and a conjugated complex operand.
+The block calls make this hold whatever OpenBLAS kernel runs (checked with OPENBLAS_CORETYPE
+Haswell, Zen, SkylakeX and Sandybridge: the AVX2 kernels' bits depend on a call's shape).
 """
 from __future__ import annotations
 
@@ -18,10 +20,12 @@ import pytest
 native = pc._native
 
 # The plan takes the tiled route where it reads the files fewer times than the RAM route, whose
-# row panels of C read B once each: three panels from 6 x 10^10 flops. Real 3,200 (panels of
-# 1,067 rows) and complex 2,000 (667) are held in two strips at the rooms below; a Gram product
-# of 4,000 (?syrk blocks of 1,334 rows, the strips' unit) too.
-N, N_COMPLEX, N_GRAM = 3200, 2000, 4000
+# row panels of C read B once each: two panels from 4 x 10^10 flops (a Gram product's flops are
+# half). C of 6,000 x 6,000 (288 MB) from an inner dimension of 600, and a complex one of 3,000
+# from 300: the room given below holds the tiled route's strips by a wide margin, but not the
+# operands and the result.
+M, K, M_COMPLEX, K_COMPLEX = 6000, 600, 3000, 300
+MB = 1 << 20
 
 def _in_file(make):
     previous = native._set_thread_placement(1)  # every new matrix is file-backed
@@ -62,41 +66,41 @@ def _product(x, y, limit=None):
 @pytest.fixture(scope="module")
 def operands():
     rng = np.random.default_rng(5)
-    a = rng.standard_normal((N, N))
-    b = rng.standard_normal((N, N))
-    z = rng.standard_normal((N_COMPLEX, N_COMPLEX)) + 1j * rng.standard_normal((N_COMPLEX, N_COMPLEX))
-    g = rng.standard_normal((N_GRAM, N_GRAM))
+    p = rng.standard_normal((M, K))  # tall
+    q = rng.standard_normal((K, M))  # wide
+    zp = rng.standard_normal((M_COMPLEX, K_COMPLEX)) + 1j * rng.standard_normal((M_COMPLEX, K_COMPLEX))
+    zq = rng.standard_normal((K_COMPLEX, M_COMPLEX)) + 1j * rng.standard_normal((K_COMPLEX, M_COMPLEX))
+    named = {"p": p, "q": q, "pt": np.ascontiguousarray(p.T), "qt": np.ascontiguousarray(q.T), "zp": zp, "zq": zq,
+             "zpt": np.ascontiguousarray(zp.T)}
     return {
         name: (pc.matrix(x), _in_file(lambda x=x: pc.matrix(x)))
-        for name, x in {"a": a, "b": b, "z": z, "g": g}.items()
+        for name, x in named.items()
     }
 
 
-# The operands, and the room in rows of the inner dimension's elements.
+# The operands (stored as named: "pt" holds P^T, so pt.T is P read transposed), and the room.
 CASES = {
-    "A @ B": (lambda o: (o["a"], o["b"]), 4400),
-    "A.T @ B": (lambda o: (o["a"].T, o["b"]), 4400),
-    "A @ B.T": (lambda o: (o["a"], o["b"].T), 4400),
-    "A.T @ B.T": (lambda o: (o["a"].T, o["b"].T), 4400),
-    "2.5 A @ B.T": (lambda o: (2.5 * o["a"], o["b"].T), 4400),
-    "Z @ Z": (lambda o: (o["z"], o["z"]), 2700),
-    "Z.H @ Z": (lambda o: (o["z"].conj().T, o["z"]), 2700),
-    "G @ G.T": (lambda o: (o["g"], o["g"].T), 6000),
-    "G.T @ G": (lambda o: (o["g"].T, o["g"]), 6000),
+    "A @ B": (lambda o: (o["p"], o["q"]), 120 * MB),
+    "A.T @ B": (lambda o: (o["pt"].T, o["q"]), 120 * MB),
+    "A @ B.T": (lambda o: (o["p"], o["qt"].T), 120 * MB),
+    "A.T @ B.T": (lambda o: (o["pt"].T, o["qt"].T), 120 * MB),
+    "2.5 A @ B.T": (lambda o: (2.5 * o["p"], o["qt"].T), 120 * MB),
+    "Z @ W": (lambda o: (o["zp"], o["zq"]), 80 * MB),
+    "Z.H @ W": (lambda o: (o["zpt"].conj().T, o["zq"]), 80 * MB),
+    "A @ A.T": (lambda o: (o["p"], o["p"].T), 120 * MB),
+    "A.T @ A": (lambda o: (o["pt"].T, o["pt"]), 120 * MB),
 }
 
 
 @pytest.mark.parametrize("case", list(CASES))
 def test_the_tiled_product_has_the_ram_routes_bits(operands, case):
-    pick, rows = CASES[case]
+    pick, room = CASES[case]
     ram = {k: v[0] for k, v in operands.items()}
     file = {k: v[1] for k, v in operands.items()}
     x, y = pick(ram)
     want, routes = _product(x, y)
     assert routes == ["ram.gemm"]
     xf, yf = pick(file)
-    # Room for a few strips, not for the operands and the result: several held strips.
-    room = rows * x.cols() * (16 if case.startswith("Z") else 8)
     got, routes = _product(xf, yf, lambda: _limit_for_room(room))
     assert routes == ["ooc.tiled_gemm"], _product.plans
     assert np.array_equal(want, got)
@@ -105,8 +109,8 @@ def test_the_tiled_product_has_the_ram_routes_bits(operands, case):
 def test_a_small_room_still_runs_the_ram_route(operands):
     # Below the tiled route's minimum (a 256-row strip and two panels) the BLAS product runs on
     # the mapped files, as before the tiled route.
-    xf, yf = operands["a"][1], operands["b"][1]
+    xf, yf = operands["p"][1], operands["q"][1]
     got, routes = _product(xf, yf, lambda: pc.set_memory_limit(1))
     assert routes == ["ram.gemm"]
-    want, _ = _product(operands["a"][0], operands["b"][0])
+    want, _ = _product(operands["p"][0], operands["q"][0])
     assert np.array_equal(want, got)
