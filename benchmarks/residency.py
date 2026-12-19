@@ -35,7 +35,9 @@ read bytes over 1.95 GB are the passes):
   the budget's choice), and `eigvalsh(S, k=4)` of a file-backed symmetric n = 16,000
   (1.02 GB packed; also in 512 MB);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
-  `load_npz`, `pickle`.
+  `load_npz`, `pickle`;
+- `past_ram_io`, `past_ram_npy`: save and save_npy, then load_npy and convert_file, of a 17 GB
+  matrix on a 15 GB machine.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
 """
@@ -359,6 +361,19 @@ def cases(work: Path) -> dict:
         "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # Save and load past the RAM (memory plan step 8): the 17 GB matrix saved, exported to .npy
+    # (a46k.npy is that export, kept by hand: two 17 GB files and a result do not fit the cloud
+    # disk at once, so the .pycauset is deleted before the .npy cases), the .npy loaded and
+    # converted back.
+    out["past_ram_io"] = ({
+        "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+        "save_npy(A)": (big, "pc.save_npy(A, 'tmp_out.npy')", None),
+    }, 1)
+    out["past_ram_npy"] = ({  # (a46k.npy: past_ram_io's save_npy output)
+        "load_npy": ("", "A = pc.load_npy('a46k.npy'); A[5, 5]", None),
+        "load_npy+sum": ("", "A = pc.load_npy('a46k.npy'); s = pc.sum(A)", None),
+        "convert_file(npy)": ("", "pc.convert_file('a46k.npy', 'tmp_out.pycauset')", None),
+    }, 1)
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
@@ -401,7 +416,7 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(ROOT / "python")), check=True)
-    if "past_ram" in chosen and not (work / "a46k.pycauset").exists():
+    if any(c in chosen for c in ("past_ram", "past_ram_io")) and not (work / "a46k.pycauset").exists():
         make = ("import pycauset as pc; pc._native._set_thread_placement(1)\n"
                 "pc.save(pc.full((46000, 46000), 1.5), 'a46k.pycauset')")
         subprocess.run([sys.executable, "-c", make],

@@ -10,6 +10,7 @@ from typing import Any
 import numpy as _np
 
 from ...causet import CausalSet
+from .. import dtypes as _dtypes
 from .. import export_guard as _export_guard
 from .. import persistence as _persistence
 from ..coercion import byte_count as _byte_count
@@ -18,6 +19,7 @@ from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
 from ..debug import enabled as _debug_enabled
 from ..debug import matrix_desc as _matrix_desc
+from .construct import zeros
 
 
 def set_export_max_bytes(limit: int | None) -> None:
@@ -329,73 +331,46 @@ def _panel_rows(row_bytes: int) -> int:
     return max(1, _PANEL_BYTES // max(1, row_bytes))
 
 
-def _read_npy_header(f: Any) -> tuple[tuple[int, ...], bool, Any]:
-    """A .npy header read from `f` (left at the payload): shape, Fortran order, dtype."""
+def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) -> Any:
+    """The array whose .npy header `f` is at, as a matrix or vector: mapped copy-on-write from the
+    file `path` (`f` open on it) where the dtype is stored as NumPy stores it (and not `copy`),
+    else read once from the stream into one new storage (placed as any new object), a panel of
+    stored rows at a time, never the whole array in NumPy (a compressed .npz member, a bool
+    array, a byte-swapped or empty one)."""
     version = _np.lib.format.read_magic(f)
     read = _np.lib.format.read_array_header_1_0 if version == (1, 0) else _np.lib.format.read_array_header_2_0
     shape, fortran, dtype = read(f)
     if len(shape) not in (1, 2):
         raise ValueError("Only 1D or 2D arrays can be imported")
-    return tuple(int(k) for k in shape), bool(fortran), dtype
-
-
-def _npy_payload(f: Any, path: str | Path, offset: int, *, copy: bool = False) -> Any:
-    """The array whose .npy header starts at `offset` of the file `path` (`f` open on it), as a
-    matrix or vector, mapped copy-on-write where the dtype is stored as NumPy stores it (and not
-    `copy`), else read once into a new storage."""
-    f.seek(offset)
-    shape, fortran, dtype = _read_npy_header(f)
-    rows, cols = (shape[0], 1) if len(shape) == 1 else shape
+    vec = len(shape) == 1
     # The storage's shape: a Fortran-ordered matrix is stored as its transpose.
-    srows, scols = (cols, rows) if fortran and len(shape) == 2 else (rows, cols)
-    if dtype.isnative and dtype.name in _MAPPABLE_NPY and rows * cols > 0:
-        kind = "vector" if len(shape) == 1 else "dense"
-        out = _native._open_storage(kind, _MAPPABLE_NPY[dtype.name], srows, scols, str(Path(path).resolve()),
-                                    f.tell(), 0, 1.0, kind == "dense" and fortran, False)
+    srows, scols = (shape[0], 1) if vec else (shape[::-1] if fortran else shape)
+    if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0:
+        out = _native._open_storage("vector" if vec else "dense", _MAPPABLE_NPY[dtype.name], srows, scols,
+                                    str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
-    return _npy_stream(f, shape, srows, scols, fortran, dtype)
-
-
-def _npy_stream(f: Any, shape: tuple[int, ...], srows: int, scols: int, fortran: bool, dtype: Any) -> Any:
-    """A .npy payload read from the stream `f` into one new storage (placed as any new object),
-    a panel of stored rows at a time: never the whole array in NumPy (a compressed .npz member, a
-    bool array, a byte-swapped or 0-size one)."""
-    from ..dtypes import normalize_dtype
-
-    name = normalize_dtype(dtype.newbyteorder("="), np_module=_np)
-    if len(shape) == 1:
-        out = _native_zeros(shape, name)
-        step = _panel_rows(dtype.itemsize)
-        for i in range(0, srows, step):
-            k = min(step, srows - i)
-            out[i:i + k] = _read_panel(f, k, dtype)
-        return out
-    store = _native_zeros((srows, scols), name)
+    native = dtype.newbyteorder("=")
+    store = zeros((srows,) if vec else (srows, scols), dtype=_dtypes.normalize_dtype(native, np_module=_np))
     step = _panel_rows(scols * dtype.itemsize)
     for i in range(0, srows, step):
         k = min(step, srows - i)
-        store[i:i + k] = _read_panel(f, k * scols, dtype).reshape(k, scols)
-    return store.T if fortran else store
+        data = f.read(k * scols * dtype.itemsize)
+        if len(data) != k * scols * dtype.itemsize:
+            raise ValueError("the .npy payload is shorter than its header says")
+        panel = _np.frombuffer(data, dtype=dtype).astype(native, copy=False)
+        store[i:i + k] = panel if vec else panel.reshape(k, scols)
+    return store.T if fortran and not vec else store
 
 
-def _native_zeros(shape: tuple[int, ...], name: str) -> Any:
-    from .construct import zeros
-
-    return zeros(shape, dtype=name)
-
-
-def _read_panel(f: Any, count: int, dtype: Any) -> Any:
-    data = f.read(count * dtype.itemsize)
-    if len(data) != count * dtype.itemsize:
-        raise ValueError("the .npy payload is shorter than its header says")
-    return _np.frombuffer(data, dtype=dtype).astype(dtype.newbyteorder("="), copy=False)  # (in native order)
-
-
-def _write_npy(obj: Any, write: Any, dtype: Any, room: Any) -> None:
-    """`obj`'s values as a .npy (header, then payload) through `write`, a panel of rows at a
-    time: each panel exported by the engine (any class, dtype and view) and converted to `dtype`,
-    so the object is read once and never held whole in NumPy. A transposed object is written as
-    its stored rows, in Fortran order. `room(nbytes)` checks the disk first."""
+def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str) -> None:
+    """`obj`'s values as a .npy (header, then payload) into `f` (the file `staging`, which will be
+    `path`, or an archive's member in it), a panel of rows
+    at a time: each panel exported by the engine (any class, dtype and view) and converted to
+    `dtype`, so the object is read once and never held whole in NumPy. A transposed object is
+    written as its stored rows, in Fortran order. A storage that is the payload byte for byte (a
+    plain dense matrix or vector) is written by the engine straight from it (save's write: one
+    copy, where a panel is copied three times; 1.95 GB 1.6 s against 2.3). The disk reserve is
+    checked first."""
     if isinstance(obj, CausalSet):
         to_numpy(obj)  # its TypeError
     if not isinstance(obj, (_native.MatrixBase, _native.VectorBase, _native.BlockMatrix)):
@@ -408,13 +383,20 @@ def _write_npy(obj: Any, write: Any, dtype: Any, room: Any) -> None:
     item = to_numpy(src[0:min(n, 1)], allow_huge=True, dtype=dtype).dtype
     header = {"descr": _np.lib.format.dtype_to_descr(item), "fortran_order": transposed and not is_vector,
               "shape": tuple(obj.shape)}
-    room(n * width * item.itemsize)
+    handle, nbytes = _persistence._os_handle(staging.fileno()), n * width * item.itemsize
+    _native._require_disk_room(handle, nbytes, what)
     head = _io.BytesIO()
     _np.lib.format.write_array_header_1_0(head, header)
-    write(head.getvalue())
+    f.write(head.getvalue())
+    if (f is staging and _MAPPABLE_NPY.get(item.name) == str(src.dtype) and getattr(src, "scalar", 1.0) == 1
+            and not src.is_conjugated() and _native._structure_of(src) in ("dense", "vector")
+            and _native._storage_bytes(src) == nbytes):
+        f.flush()
+        _persistence._write_payload(src, handle, f.tell(), path)
+        return
     step = _panel_rows(width * item.itemsize)
     for i in range(0, n, step):
-        write(memoryview(to_numpy(src[i:min(n, i + step)], allow_huge=True, dtype=dtype)).cast("B"))
+        f.write(memoryview(to_numpy(src[i:min(n, i + step)], allow_huge=True, dtype=dtype)).cast("B"))
 
 
 def load_npy(path: str | Path, *, mmap_mode: str | None = "c") -> Any:
@@ -469,7 +451,7 @@ def load_npy(path: str | Path, *, mmap_mode: str | None = "c") -> Any:
     if mmap_mode not in (None, "c"):
         raise ValueError(f"mmap_mode must be 'c' (copy-on-write) or None, not {mmap_mode!r}")
     with open(path, "rb") as f:
-        return _npy_payload(f, path, 0, copy=mmap_mode is None)
+        return _npy_array(f, path, copy=mmap_mode is None)
 
 
 def load_npz(path: str | Path, *, key: str | None = None) -> Any:
@@ -527,12 +509,10 @@ def load_npz(path: str | Path, *, key: str | None = None) -> Any:
             with open(path, "rb") as f:
                 f.seek(member.header_offset + 26)
                 name_len, extra_len = int.from_bytes(f.read(2), "little"), int.from_bytes(f.read(2), "little")
-                return _npy_payload(f, path, member.header_offset + 30 + name_len + extra_len)
+                f.seek(member.header_offset + 30 + name_len + extra_len)
+                return _npy_array(f, path)
         with z.open(member) as f:
-            shape, fortran, dtype = _read_npy_header(f)
-            rows, cols = (shape[0], 1) if len(shape) == 1 else shape
-            srows, scols = (cols, rows) if fortran and len(shape) == 2 else (rows, cols)
-            return _npy_stream(f, shape, srows, scols, fortran, dtype)
+            return _npy_array(f)
 
 
 def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
@@ -578,7 +558,7 @@ def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
     # into stdout and close it before Path(path) raised.
     path = Path(path)
     with _persistence.staged(path) as f:
-        _write_npy(obj, f.write, dtype, _room(f, "save_npy"))
+        _write_npy(obj, f, dtype, f, path, "save_npy")
     return path
 
 
@@ -629,13 +609,8 @@ def save_npz(
     path = Path(path)
     with _persistence.staged(path) as f, zipfile.ZipFile(f, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         with z.open(f"{key}.npy", "w", force_zip64=True) as member:  # (np.savez's member name)
-            _write_npy(obj, member.write, dtype, _room(f, "save_npz"))
+            _write_npy(obj, member, dtype, f, path, "save_npz")
     return path
-
-
-def _room(f: Any, what: str) -> Any:
-    """The disk reserve's check for `nbytes` more in the file `f` (before a byte is written)."""
-    return lambda nbytes: _native._require_disk_room(_persistence._os_handle(f.fileno()), nbytes, what)
 
 
 def convert_file(

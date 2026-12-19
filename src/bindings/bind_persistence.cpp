@@ -11,6 +11,7 @@
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -20,6 +21,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <future>
 #include <string>
 #include <tuple>
 
@@ -38,8 +40,8 @@ public:
             for (int l = 0; l < 4; ++l) v_[l] = mix(v_[l], w[l]);
         }
         n_ += len;
-        tail_ = p + i;
         tail_len_ = len - i;
+        std::memcpy(tail_, p + i, tail_len_);
     }
     uint64_t finish() const {
         uint64_t h = rotl(v_[0], 1) + rotl(v_[1], 7) + rotl(v_[2], 12) + rotl(v_[3], 18) + n_;
@@ -65,7 +67,7 @@ private:
     static uint64_t mix(uint64_t acc, uint64_t in) { return rotl(acc + in * P2, 31) * P1; }
     uint64_t v_[4] = {P1 + P2, P2, 0, 0 - P1};
     uint64_t n_ = 0;
-    const unsigned char* tail_ = nullptr;  // the last update's bytes past its 32-byte blocks
+    unsigned char tail_[32] = {};  // the last update's bytes past its 32-byte blocks
     uint64_t tail_len_ = 0;
 };
 
@@ -266,50 +268,60 @@ void bind_persistence(py::module_& m) {
     // descriptor on POSIX, the OS handle on Windows): a positioned write into it, so the file is
     // opened once per save (an open costs ~2.5 ms on Windows). Returns (bytes written,
     // checksum). The GIL is released during the write.
+    // The storage is read through the shared reader (RangeReader: read-ahead on the mapping,
+    // explicit reads on Windows), the next chunk in flight while this one is hashed and written.
     auto write_payload = [](const std::shared_ptr<MemoryMapper>& mapper, int64_t handle, uint64_t offset) {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
-        const char* data = static_cast<const char*>(mapper->get_data());
         const uint64_t size = mapper->get_data_size();
+        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
         pycauset::require_disk_room(handle, size, "save");  // before a byte: a save must not fill the disk
         bool ok = true;
         unsigned long err = 0;  // errno / GetLastError() of a failed write
+        // One chunk's positioned write (on a worker: the next chunk is read and hashed meanwhile).
+        auto write_chunk = [&](const char* data, uint64_t len, uint64_t pos) {
+            for (uint64_t done = 0; done < len;) {
+#ifdef _WIN32
+                OVERLAPPED ov{};
+                ov.Offset = static_cast<DWORD>(pos + done);
+                ov.OffsetHigh = static_cast<DWORD>((pos + done) >> 32);
+                DWORD wrote = 0;
+                if (!WriteFile(reinterpret_cast<HANDLE>(static_cast<intptr_t>(handle)), data + done,
+                               static_cast<DWORD>(len - done), &wrote, &ov) || wrote == 0) {
+                    err = GetLastError();
+                    ok = false;
+                    return;
+                }
+#else
+                const ssize_t wrote = ::pwrite(static_cast<int>(handle), data + done, len - done, static_cast<off_t>(pos + done));
+                if (wrote < 0 && errno == EINTR) continue;
+                if (wrote <= 0) {
+                    err = wrote < 0 ? static_cast<unsigned long>(errno) : static_cast<unsigned long>(ENOSPC);
+                    ok = false;
+                    return;
+                }
+#endif
+                done += static_cast<uint64_t>(wrote);
+            }
+        };
         PayloadHash hash;
         pycauset::core::OperationPhase phase("writing");
         released_and_watched(static_cast<double>(size) / 8.0, [&] {
             constexpr uint64_t chunk = 64ull << 20;  // a multiple of the hash's 32-byte block
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
-            for (uint64_t at = 0; ok && at < size; at += chunk) {
+            pycauset::core::RangeReader reader(route);
+            std::future<void> writing;  // the previous chunk's write (joined before its buffer is reused)
+            for (uint64_t at = 0; at < size; at += chunk) {
                 pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, size, started, reported);  // Ctrl-C, progress
                 const uint64_t len = std::min(chunk, size - at);
-                // The chunk hashed first (its pages are read in), then written from the cache.
-                hash.update(reinterpret_cast<const unsigned char*>(data + at), len);
-                for (uint64_t done = 0; done < len;) {
-                    const uint64_t want = len - done;
-                    const uint64_t pos = offset + at + done;
-#ifdef _WIN32
-                    OVERLAPPED ov{};
-                    ov.Offset = static_cast<DWORD>(pos);
-                    ov.OffsetHigh = static_cast<DWORD>(pos >> 32);
-                    DWORD wrote = 0;
-                    if (!WriteFile(reinterpret_cast<HANDLE>(static_cast<intptr_t>(handle)), data + at + done,
-                                   static_cast<DWORD>(want), &wrote, &ov) || wrote == 0) {
-                        err = GetLastError();
-                        ok = false;
-                        break;
-                    }
-#else
-                    const ssize_t wrote = ::pwrite(static_cast<int>(handle), data + at + done, want, static_cast<off_t>(pos));
-                    if (wrote < 0 && errno == EINTR) continue;
-                    if (wrote <= 0) {
-                        err = wrote < 0 ? static_cast<unsigned long>(errno) : static_cast<unsigned long>(ENOSPC);
-                        ok = false;
-                        break;
-                    }
-#endif
-                    done += static_cast<uint64_t>(wrote);
-                }
+                const char* data = reader.get(at, len);
+                hash.update(reinterpret_cast<const unsigned char*>(data), len);  // its pages read in
+                if (writing.valid()) writing.get();
+                if (!ok) break;
+                if (at + len < size) reader.prefetch(at + len, std::min(chunk, size - at - len));
+                writing = std::async(std::launch::async, write_chunk, data, len, offset + at);  // from the cache
             }
+            if (writing.valid()) writing.get();
             if (reported) pycauset::core::long_run_finish(started);
         });
         // NumPy's class for a failed write, with the system's reason (a full disk is an OSError);
@@ -328,8 +340,8 @@ void bind_persistence(py::module_& m) {
     // The checksum of an object's storage on its own (load's check; a section of an identity).
     auto payload_checksum = [](const std::shared_ptr<MemoryMapper>& mapper) -> uint64_t {
         if (!mapper) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
-        const auto* p = static_cast<const unsigned char*>(mapper->get_data());
         const uint64_t n = mapper->get_data_size();
+        const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
         // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
         pycauset::core::OperationPhase phase("checking the checksum");
         return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
@@ -337,9 +349,13 @@ void bind_persistence(py::module_& m) {
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
             PayloadHash hash;
+            pycauset::core::RangeReader reader(route);
             for (uint64_t at = 0; at < n; at += chunk) {
                 pycauset::core::long_run_tick(std::chrono::steady_clock::now(), at, n, started, reported);
-                hash.update(p + at, std::min(chunk, n - at));
+                const uint64_t len = std::min(chunk, n - at);
+                const auto* p = reinterpret_cast<const unsigned char*>(reader.get(at, len));
+                if (at + len < n) reader.prefetch(at + len, std::min(chunk, n - at - len));
+                hash.update(p, len);
             }
             if (reported) pycauset::core::long_run_finish(started);
             return hash.finish();
