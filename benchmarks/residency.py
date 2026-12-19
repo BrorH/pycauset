@@ -496,6 +496,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A+1": (big, "C = A + 1.0; C[0, 0]", None),
         "A+A.T": (big, "C = A + A.T; C[0, 0]", None),
         "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "symmetric(A)": (big, "r = pc._native._has_structure(A, 'symmetric', 1e-5, 1e-8)", None),
+        "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
     # Thin products in RAM (496's fix runs them as the panel product on every route): its cost
@@ -512,6 +514,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "eigvalsh_k4(S)": (f"S = pc.load('{sn}'); S[0, 0]\n", "e = pc.eigvalsh(S, k=4)", None),
         "A@A[30k]": ("A = pc.load('a30k.pycauset'); A[0, 0]\n", "C = A @ A; C[0, 0]", None),
     }, 1)
+    # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
+    # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
+    s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
+    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None)}, 1)
     return out
 
 
@@ -556,7 +562,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    chosen = a.cases or [c for c in allc if c != "matmul_ooc"]
+    chosen = a.cases or [c for c in allc if c not in ("matmul_ooc", "eig_below_ram")]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
         make_npy(work / "b16k.npy", 16000, 1)

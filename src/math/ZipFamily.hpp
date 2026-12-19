@@ -400,15 +400,15 @@ struct Scratch {
 };
 
 // Operand values over row i's columns [j0, j1) as C, whatever the piece's mode (a block holds the
-// row as the tile read it in bulk).
+// row's columns from bj as the tile read them in bulk).
 template <typename C>
 const C* values_of(const Side<C>& s, const Piece<C>& p, uint64_t i, uint64_t j0, uint64_t j1, Lazy<C>& buf, Lazy<C>& span,
-                   const C* block) {
+                   const C* block, uint64_t bj = 0) {
     switch (p.mode) {
         case Mode::Const: std::fill(span.get(), span.get() + (j1 - j0), p.value); return span.get();
         case Mode::Bits: select_words(p.run.words, p.run.bit0, j1 - j0, p.run.v0, p.run.v1, span.get()); return span.get();
         default:
-            if (block) return block + j0;
+            if (block) return block + (j0 - bj);
             return s.r.segment(s.row(i), j0, j1, buf.get());
     }
 }
@@ -422,15 +422,27 @@ const C* diagonal_of(const Side<C>& s, uint64_t i0, uint64_t i1, C* span, Lazy<C
     return span;
 }
 
+// Whether rows [i0, i1) store any column in [jb, je) (cols(i): the row's stored columns): a
+// square tile wholly outside a triangle's stored part is skipped.
+template <typename Cols>
+bool stored_in(const Cols& cols, uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
+    for (uint64_t i = i0; i < i1; ++i)
+        if (const auto c = cols(i); std::max(c.j0, jb) < std::min(c.j1, je)) return true;
+    return false;
+}
+
 // How the general loop splits a result: tiles of `tile` rows, each row in `spans` column spans of
 // `span` columns. Tiles of rows (about 128 KB of values, at most 32 rows, at least 64 tiles where
 // there are rows for them) or, for a few long rows (a vector), column spans. A dense result reads
 // an operand read row by row anyway (transposed, closures) a tile of rows at a time (`bulk`).
+// `square`: an operand is read by mirror tiles (a transposed dense one: ooc/MirrorTiles.hpp), so
+// the tiles are kMirrorTile square, a band of rows at a time.
 struct Tiling {
     uint64_t tile, spans, span;
 };
 template <typename C, typename Out>
-Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span) {
+Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span, bool square = false) {
+    if (square) return {std::min(rows, ooc::kMirrorTile), (n + ooc::kMirrorTile - 1) / ooc::kMirrorTile, ooc::kMirrorTile};
     uint64_t tile, spans;
     if (rows < 32 && rows * n >= (uint64_t{1} << 15)) {
         tile = 1;
@@ -481,7 +493,7 @@ inline BitSink bit_sink(MatrixBase& out, uint64_t i, pattern::Columns c, uint64_
 // Returns false when a piece was picked from bits or filled (its values were not measured).
 template <typename C, typename Out, typename F>
 bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64_t j1, Out* o, const F& f,
-             Scratch<C>& s, const C* block_a, const C* block_b, const BitSink* sink = nullptr) {
+             Scratch<C>& s, const C* block_a, const C* block_b, uint64_t bj, const BitSink* sink = nullptr) {
     bool measured = true;
     for (uint64_t j = j0; j < j1;) {
         const Piece<C> pa = piece_of(A, i, j, j1, s.a), pb = piece_of(B, i, j, j1, s.b);
@@ -547,7 +559,7 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                         if constexpr (rules::Rules<C>::scaled_reads)
                             if (p.mode == Mode::Values && !blk && !S.row_bc)
                                 if (const C* r = S.r.scaled_row(i, j)) return sc = S.r.scale(), std::pair{Operand::Scaled, r};
-                        return {Operand::Span, values_of(S, p, i, j, e, buf, sp, blk)};
+                        return {Operand::Span, values_of(S, p, i, j, e, buf, sp, blk, bj)};
                     };
                     double sx = 1.0, sy = 1.0;
                     const auto [mx, x] = operand(A, pa, s.a, s.sa, block_a, sx);
@@ -566,8 +578,8 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
                     continue;
                 }
             }
-            const C* x = pa.mode == Mode::Const ? nullptr : values_of(A, pa, i, j, e, s.a, s.sa, block_a);
-            const C* y = pb.mode == Mode::Const ? nullptr : values_of(B, pb, i, j, e, s.b, s.sb, block_b);
+            const C* x = pa.mode == Mode::Const ? nullptr : values_of(A, pa, i, j, e, s.a, s.sa, block_a, bj);
+            const C* y = pb.mode == Mode::Const ? nullptr : values_of(B, pb, i, j, e, s.b, s.sb, block_b, bj);
             zip_span_or_k(x, pa.value, y, pb.value, out, len, f);
         }
         j = e;
@@ -688,33 +700,40 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     const bool dense = st == Structure::DENSE;
     auto bulk = [&](const Side<C>& s) { return dense && !s.row_bc && !s.col_bc && !s.bits && s.r.reads_rows(); };
     const bool bulk_a = bulk(A), bulk_b = bulk(B);
-    const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror);
+    // A transposed dense operand by mirror tiles (where no other operand is read in whole rows).
+    const auto tiled = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.tiles(); };
+    const bool tiled_a = tiled(A), tiled_b = tiled(B);
+    const bool square = !mirror && (tiled_a || tiled_b) && (!bulk_a || tiled_a) && (!bulk_b || tiled_b);
+    const bool read_a = square ? tiled_a : bulk_a, read_b = square ? tiled_b : bulk_b;
+    const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror, square);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
+        const uint64_t w = square ? je - jb : n, bj = square ? jb : 0;  // a block's rows: columns [bj, bj + w)
+        if (square && !stored_in(row_cols, i0, i1, jb, je)) return;
         Scratch<C> sc(je - jb, A.r.segments_cheap() ? je - jb : a.cols(), B.r.segments_cheap() ? je - jb : b.cols());
-        const core::PoolScratch<C> blk_a(bulk_a ? (i1 - i0) * n : 0), blk_b(bulk_b ? (i1 - i0) * n : 0);
-        if (bulk_a) A.r.rows(i0, i1, blk_a.get());
-        if (bulk_b) B.r.rows(i0, i1, blk_b.get());
+        const core::PoolScratch<C> blk_a(read_a ? (i1 - i0) * w : 0), blk_b(read_b ? (i1 - i0) * w : 0);
+        if (read_a) square ? A.r.block(i0, i1, jb, je, blk_a.get()) : (void)A.r.rows(i0, i1, blk_a.get());
+        if (read_b) square ? B.r.block(i0, i1, jb, je, blk_b.get()) : (void)B.r.rows(i0, i1, blk_b.get());
         for (uint64_t i = i0; i < i1; ++i) {
             const auto c = row_cols(i);
             const uint64_t j0 = std::max(mirror ? i : c.j0, jb), j1 = std::min(c.j1, je);
             if (j0 >= j1) continue;
-            const C* ba = bulk_a ? blk_a.get() + (i - i0) * n : nullptr;
-            const C* bb = bulk_b ? blk_b.get() + (i - i0) * n : nullptr;
+            const C* ba = read_a ? blk_a.get() + (i - i0) * w : nullptr;
+            const C* bb = read_b ? blk_b.get() + (i - i0) * w : nullptr;
             if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
                 // A bool symmetric result: bytes.
-                zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb);
+                zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb, bj);
             } else if constexpr (rules::Rules<Out>::is_bool) {
                 const BitSink sink = bit_sink(out, i, c, je);
                 if (mirror) std::fill(sink.words, sink.words + i / 64 + 1, uint64_t{0});  // (the lower part: mirrored below)
-                zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, &sink);
+                zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, bj, &sink);
             } else {
                 Out* o = map::out_row<Out>(out, i) - c.j0;  // o[j] is (i, j)
-                if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb)) bounds.add(t, o + j0, j1 - j0);
+                if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj)) bounds.add(t, o + j0, j1 - j0);
                 else bounds.drop();
             }
         }
@@ -836,7 +855,7 @@ struct ScratchN {
 // were not measured).
 template <typename C, typename Out, size_t N, typename F>
 bool nary_row(const std::array<Side<C>, N>& S, uint64_t i, uint64_t j0, uint64_t j1, Out* o, const F& f, ScratchN<C, N>& sc,
-              const std::array<const C*, N>& blocks, const BitSink* sink) {
+              const std::array<const C*, N>& blocks, uint64_t bj, const BitSink* sink) {
     bool measured = true;
     for (uint64_t j = j0; j < j1;) {
         std::array<Piece<C>, N> p;
@@ -879,7 +898,7 @@ bool nary_row(const std::array<Side<C>, N>& S, uint64_t i, uint64_t j0, uint64_t
             std::array<C, N> kv;
             for (size_t q = 0; q < N; ++q) {
                 kv[q] = p[q].value;
-                x[q] = p[q].mode == Mode::Const ? nullptr : values_of(S[q], p[q], i, j, e, sc.row[q], sc.span[q], blocks[q]);
+                x[q] = p[q].mode == Mode::Const ? nullptr : values_of(S[q], p[q], i, j, e, sc.row[q], sc.span[q], blocks[q], bj);
             }
             if constexpr (rules::Rules<Out>::is_bool) {
                 if (sink) {
@@ -975,44 +994,56 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     }
 
     const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
-    std::array<bool, N> bulk;
-    bool any_bulk = false;
+    std::array<bool, N> bulk, read;
+    bool any_bulk = false, any_tiled = false, square = true;
     for (size_t q = 0; q < N; ++q) {
         bulk[q] = dense && !S[q].row_bc && !S[q].col_bc && !S[q].bits && S[q].r.reads_rows();
-        any_bulk = any_bulk || bulk[q];
+        const bool tiled = !S[q].row_bc && !S[q].col_bc && S[q].r.tiles();
+        any_bulk = any_bulk || bulk[q], any_tiled = any_tiled || tiled;
+        square = square && (!bulk[q] || tiled);  // (mirror tiles where no operand is read in whole rows)
+        read[q] = tiled;
     }
-    const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false);
+    square = square && any_tiled;
+    for (size_t q = 0; q < N; ++q) read[q] = square ? read[q] : bulk[q];
+    const auto row_cols = [&](uint64_t i) { return pattern::stored_columns(st, has_diagonal, i, n); };
+    const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false, square);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span, row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
+        const uint64_t w = square ? je - jb : n, bj = square ? jb : 0;  // a block's rows: columns [bj, bj + w)
+        if (square && !stored_in(row_cols, i0, i1, jb, je)) return;
         ScratchN<C, N> sc;
         uint64_t held = 0;
         for (size_t q = 0; q < N; ++q) {
             sc.row[q].resize(S[q].r.segments_cheap() ? je - jb : in[q]->cols());
             sc.span[q].resize(je - jb);
-            held += bulk[q] ? (i1 - i0) * n : 0;
+            held += read[q] ? (i1 - i0) * w : 0;
         }
         sc.bytes.resize(je - jb);
         const core::PoolScratch<C> blk(held);
         std::array<const C*, N> tile_rows{};
-        for (size_t q = 0, at = 0; q < N; ++q)
-            if (bulk[q]) S[q].r.rows(i0, i1, blk.get() + at), tile_rows[q] = blk.get() + at, at += (i1 - i0) * n;
+        for (size_t q = 0, at = 0; q < N; ++q) {
+            if (!read[q]) continue;
+            if (square) S[q].r.block(i0, i1, jb, je, blk.get() + at);
+            else S[q].r.rows(i0, i1, blk.get() + at);
+            tile_rows[q] = blk.get() + at, at += (i1 - i0) * w;
+        }
         for (uint64_t i = i0; i < i1; ++i) {
-            const auto c = pattern::stored_columns(st, has_diagonal, i, n);
+            const auto c = row_cols(i);
             const uint64_t j0 = std::max(c.j0, jb), j1 = std::min(c.j1, je);
             if (j0 >= j1) continue;
             std::array<const C*, N> blocks;
-            for (size_t q = 0; q < N; ++q) blocks[q] = tile_rows[q] ? tile_rows[q] + (i - i0) * n : nullptr;
+            for (size_t q = 0; q < N; ++q) blocks[q] = tile_rows[q] ? tile_rows[q] + (i - i0) * w : nullptr;
             if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
-                nary_row(S, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, blocks, nullptr);  // (bool symmetric: bytes)
+                nary_row(S, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, blocks, bj, nullptr);  // (bool symmetric: bytes)
             } else if constexpr (rules::Rules<Out>::is_bool) {
                 const BitSink sink = bit_sink(out, i, c, je);
-                nary_row(S, i, j0, j1, static_cast<bool*>(nullptr), f, sc, blocks, &sink);
+                nary_row(S, i, j0, j1, static_cast<bool*>(nullptr), f, sc, blocks, bj, &sink);
             } else {
                 Out* o = map::out_row<Out>(out, i) - c.j0;  // o[j] is (i, j)
-                if (nary_row(S, i, j0, j1, o, f, sc, blocks, nullptr)) bounds.add(t, o + j0, j1 - j0);
+                if (nary_row(S, i, j0, j1, o, f, sc, blocks, bj, nullptr)) bounds.add(t, o + j0, j1 - j0);
                 else bounds.drop();
             }
         }

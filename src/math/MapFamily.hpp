@@ -205,10 +205,11 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             j = e;
         }
     };
-    // Row i's columns [j0, j1) of the stored part; `read` the row's values when given (a tile read).
-    // Written to the result's row, or where given to `to` (to[j - t0] is (i, j): a bool result's
-    // bytes before they are packed).
-    auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr, Out* to = nullptr, uint64_t t0 = 0) {
+    // Row i's columns [j0, j1) of the stored part; `read` the row's values from column r0 when given
+    // (a tile read). Written to the result's row, or where given to `to` (to[j - t0] is (i, j): a
+    // bool result's bytes before they are packed).
+    auto row = [&](uint64_t i, uint64_t j0, uint64_t j1, C* buf, const C* read = nullptr, Out* to = nullptr, uint64_t t0 = 0,
+                   uint64_t r0 = 0) {
         // A local copy: an int8 / uint8 store may alias anything, so through the reference every
         // store would reload the functor's fields and the loop would not vectorize.
         const F g = f;
@@ -246,7 +247,7 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
                 return;
             }
         }
-        store(g, read ? read + j0 : reader.segment(i, j0, j1, buf), j1 - j0, o);
+        store(g, read ? read + (j0 - r0) : reader.segment(i, j0, j1, buf), j1 - j0, o);
     };
     // Row i's bytes x (columns [c, c + len) of its stored part, c a multiple of 64 past its first
     // column) packed into its words; `last`: the row ends there (its padding words zeroed).
@@ -300,6 +301,23 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             const core::PoolScratch<Out> bytes(span);
             row(i, j0, j1, buf.get(), nullptr, bytes.get(), j0);
             pack(i, j0, bytes.get(), j1 - j0, j1 == n);
+        });
+    } else if (reader.tiles() && !packed) {
+        // A transposed dense operand by mirror tiles (ooc/MirrorTiles.hpp): square tiles, a band of
+        // rows at a time (A.T.copy() past the memory: 494).
+        constexpr uint64_t b = ooc::kMirrorTile;
+        const uint64_t spans = (n + b - 1) / b;
+        loop((rows + b - 1) / b * spans, [&](size_t t) {
+            const uint64_t i0 = t / spans * b, i1 = std::min(rows, i0 + b), jb = t % spans * b, je = std::min(n, jb + b);
+            bool stored = false;
+            for (uint64_t i = i0; i < i1 && !stored; ++i) {
+                const auto c = pattern::stored_columns(st, opts.has_diagonal, i, n);
+                stored = std::max(c.j0, jb) < std::min(c.j1, je);
+            }
+            if (!stored) return;
+            const core::PoolScratch<C> block((i1 - i0) * (je - jb));
+            reader.block(i0, i1, jb, je, block.get());
+            for (uint64_t i = i0; i < i1; ++i) row(i, jb, je, nullptr, block.get() + (i - i0) * (je - jb), nullptr, 0, jb);
         });
     } else {
         // Tiles of rows: about 128 KB of values (a row-read block stays in cache: a 32-row block

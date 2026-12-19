@@ -94,10 +94,6 @@ void read_done(const void* p, size_t bytes) {
 
 uint64_t resident_bytes(const void*, size_t) { return 0; }
 
-// (Windows reads a small cluster around a fault of a mapped data file: nothing to turn off.)
-ReadAroundOff::ReadAroundOff(const void*, size_t) {}
-ReadAroundOff::~ReadAroundOff() {}
-
 void IOAccelerator::discard_impl(void* addr, size_t len) {
     // Flush first, so the file holds the data, then offer the pages to the OS: it may drop
     // them at once (VmOfferPriorityVeryLow). A later access to the range is served from the
@@ -153,19 +149,6 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
     uint64_t pages = 0;
     for (const unsigned char c : in) pages += c & 1;
     return std::min<uint64_t>(pages * page, bytes);
-}
-
-ReadAroundOff::ReadAroundOff(const void* p, size_t bytes) {
-    if (!bytes) return;
-    const auto r = pages_covering(const_cast<void*>(p), bytes);
-    if (madvise(r.addr, r.len, MADV_RANDOM) == 0) {
-        addr_ = r.addr;
-        len_ = r.len;
-    }
-}
-
-ReadAroundOff::~ReadAroundOff() {
-    if (len_) madvise(addr_, len_, MADV_NORMAL);
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {

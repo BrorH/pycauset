@@ -34,6 +34,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
+#include "../compute/ooc/MirrorTiles.hpp"
 
 namespace pycauset::values {
 
@@ -313,6 +314,12 @@ public:
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
 
+    // A transposed dense operand (its rows are its storage's columns): read by mirror tiles
+    // (ooc/MirrorTiles.hpp), block(i0, i1, j0, j1, dst) its rows [i0, i1) x columns [j0, j1)
+    // into dst (j1 - j0 wide), through the view.
+    bool tiles() const { return block_fn_ != nullptr; }
+    void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const { block_fn_(*this, i0, i1, j0, j1, dst); }
+
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
     // factor in its own loop instead of through a buffer. Null otherwise.
@@ -424,6 +431,7 @@ private:
     using Fn = const C* (*)(const Reader&, uint64_t, uint64_t, uint64_t, C*);
     using RowsFn = bool (*)(const Reader&, uint64_t, uint64_t, C*);
     using RawFn = const void* (*)(const Reader&, uint64_t, uint64_t, uint64_t);
+    using BlockFn = void (*)(const Reader&, uint64_t, uint64_t, uint64_t, uint64_t, C*);
 
     template <typename Src>
     void bind(const Src& typed) {
@@ -436,6 +444,8 @@ private:
                                      (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
+            if (a_.is_transposed()) block_fn_ = &Reader::block_typed<In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
@@ -519,6 +529,17 @@ private:
     static bool rows_typed(const Reader& r, uint64_t i0, uint64_t i1, C* buf) {
         read_rows_into<C>(*static_cast<const Src*>(r.typed_), r.a_, i0, i1, buf);
         return true;
+    }
+
+    template <typename In>
+    static void block_typed(const Reader& r, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) {
+        const auto& m = *static_cast<const DenseMatrix<In>*>(r.typed_);
+        const uint64_t bc = m.base_cols();
+        const bool direct = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
+        const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * (j1 - j0));
+        In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
+        ooc::mirror_tile(m.data() + m.row_offset() * bc + m.col_offset(), bc, i0, i1, j0, j1, into, m.is_file_backed());
+        if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * (j1 - j0), r.s_, r.conj_);
     }
 
     // Where the segment lies in storage: its first stored value and the step, or null.
@@ -622,6 +643,7 @@ private:
     Fn fn_ = nullptr;
     RowsFn rows_fn_ = nullptr;
     RawFn raw_fn_ = nullptr;
+    BlockFn block_fn_ = nullptr;
     bool cheap_ = false, mirrored_rows_ = false;
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
