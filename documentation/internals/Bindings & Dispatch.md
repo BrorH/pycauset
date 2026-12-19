@@ -14,7 +14,7 @@ kernel) is [[internals/Compute Architecture]].
 
 | File | Binds |
 |---|---|
-| `bind_core.cpp` | threads, the memory pool and thresholds, `sum` and the extremes, casts, the promotion resolver, the lazy switch, the `MemoryGovernor` class |
+| `bind_core.cpp` | threads, the memory pool and the memory budget, `sum` and the extremes, casts, the promotion resolver, the lazy switch, the `MemoryGovernor` class |
 | `bind_persistence.cpp` | save and load's helpers: the derived-value cache's export and import, storage versions, `_payload_checksum`, `_write_payload` |
 | `bind_diagnostics.cpp` | test and measurement switches: the RAM margin and memory pressure, write-behind, explicit reads, IO hints, kernel / IO / access traces |
 | `bind_matrix.cpp` | the matrix classes, operators, NumPy export; `trace`, the determinant |
@@ -60,7 +60,7 @@ kernel) is [[internals/Compute Architecture]].
   in that file catches it).
 - **Fancy indexing is one pass over the storage.** `B[idx]`, `B[:, idx]`, `B[i, idx]`, paired
   arrays, `B[mask]` and their assignments of a dense matrix go to the kernels of
-  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `mask_positions`, `scatter_dense`);
+  `math/Gather.hpp` (`gather_dense`, `gather_dense_points`, `index_positions`, `scatter_dense`);
   other classes read whole rows through the typed row reader (`gather_rows`) when the selection
   takes a sixteenth of each row or more, else the selected elements, and write element by element
   (all or nothing, their structural rules). They went through `get()` / `set()` per element (a

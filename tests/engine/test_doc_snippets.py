@@ -114,7 +114,7 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
 
     import pycauset as pc
 
-    root, threshold, lazy = pc._storage_root(), pc.get_memory_threshold(), pc._native._get_lazy()
+    root, limit, lazy = pc._storage_root(), pc.get_memory_limit(), pc._native._get_lazy()
     threads, reserve = pc.get_num_threads(), pc.get_memory_reserve()
     progress = pc.set_progress(True)  # (returns the previous setting)
     pc.set_progress(progress)
@@ -130,7 +130,7 @@ def test_guide_code_runs(page, tmp_path, monkeypatch):
         pc.set_num_threads(threads)  # (two pages set it: the rest of the run kept their count)
         pc.debug_mode = False
         pc.set_progress(progress)  # (the Linear Algebra guide turns the progress line off)
-        pc.set_memory_threshold(threshold)
+        pc.set_memory_limit(limit)
         pc.set_memory_reserve(reserve)  # (the Storage guide leaves 4 GiB to the machine)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

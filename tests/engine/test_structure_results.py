@@ -166,7 +166,7 @@ def test_factors_are_triangles(dtype, shape):
     p, lo, up = pc.lu(A)
     assert type(lo) is (pc.TriangularMatrix if m <= n else pc.DenseMatrix)
     assert type(up) is (pc.TriangularMatrix if m >= n else pc.DenseMatrix)
-    np.testing.assert_allclose(pc.to_numpy(p) @ pc.to_numpy(lo) @ pc.to_numpy(up), a, **tol)
+    np.testing.assert_allclose((pc.to_numpy(lo) @ pc.to_numpy(up))[pc.to_numpy(p)], a, **tol)
     if m == n:
         s = a @ a.conj().T + m * np.eye(m)
         L = pc.cholesky(pc.matrix(s))

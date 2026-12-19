@@ -87,7 +87,7 @@ def test_F003_cond_singular_is_inf():
 @pytest.mark.parametrize("disk", [False, True])
 def test_F024_eig_results_are_independent(disk, force_disk, rng):
     if not disk:
-        pc.set_memory_threshold(8 * 1024**3)
+        pc._native._set_thread_placement(-1)
     a, b = rng.standard_normal((6, 6)), rng.standard_normal((6, 6))
     w1, _ = pc.eig(pc.matrix(a))
     first = to_np(w1).copy()

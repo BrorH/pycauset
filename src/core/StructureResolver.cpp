@@ -8,6 +8,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace pycauset::structure {
@@ -148,6 +149,30 @@ ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBas
     const bool ha = hermitian_kind(a), hb = hermitian_kind(b);
     if (!ha && !hb) return of(s > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt);
     if (ha && hb && f.conj && packed_operand(a, dt) && packed_operand(b, dt))
+        return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
+    return {};
+}
+
+ResultStructure resolve_result_structure(const BinaryAlgebra& f, std::span<const MatrixBase* const> values,
+                                         std::span<const MatrixBase* const> selectors, bool constant, DataType dt) {
+    if (values.empty() && selectors.empty()) return {};
+    const uint64_t n = (values.empty() ? selectors : values)[0]->rows();
+    for (const auto& list : {values, selectors})
+        for (const MatrixBase* m : list)
+            if (m->rows() != n || m->cols() != n || m->is_subview()) return {};
+    const auto all = [&](auto pred) { return std::all_of(values.begin(), values.end(), [&](const MatrixBase* m) { return pred(*m); }); };
+    if (f.zero && !values.empty()) {
+        if (all(is_diagonal_like)) return of(Structure::DIAGONAL, dt);
+        if (all([](const MatrixBase& m) { return is_upper(m) || is_diagonal_like(m); }))
+            return of(Structure::TRIANGULAR, dt, std::any_of(values.begin(), values.end(), [](const MatrixBase* m) { return stores_diagonal(*m); }));
+    }
+    for (const MatrixBase* m : selectors)
+        if (mirror_sign(*m) != 1 || hermitian_kind(*m)) return {};
+    const int s = values.empty() ? 1 : mirror_sign(*values[0]);
+    if (s == 0 || !all([s](const MatrixBase& m) { return mirror_sign(m) == s; })) return {};
+    if (s < 0 && (constant || f.negate != 1)) return {};
+    if (all([](const MatrixBase& m) { return !hermitian_kind(m); })) return of(s > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt);
+    if (!constant && f.conj && is_complex_dtype(dt) && all([dt](const MatrixBase& m) { return hermitian_kind(m) && packed_operand(m, dt); }))
         return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
     return {};
 }

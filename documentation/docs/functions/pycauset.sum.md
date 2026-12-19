@@ -6,7 +6,7 @@ search:
 # pycauset.sum
 
 ```python
-pycauset.sum(x, axis=None)
+pycauset.sum(x, axis=None, keepdims=False)
 ```
 
 The sum of all elements, or of each row or column (NumPy's `sum`). Also the method `x.sum(axis)`.
@@ -18,6 +18,7 @@ summed from C's bits). Float sums are deterministic: the same for any thread cou
 
 * **x** (*vector, matrix or array-like*): The operand.
 * **axis** (*int or None*): `None` sums everything; `0` each column, `1` (or `-1`) each row. For a vector, `0` is the whole sum.
+* **keepdims** (*bool*): With an axis: the sums as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
 
 ## Returns
 

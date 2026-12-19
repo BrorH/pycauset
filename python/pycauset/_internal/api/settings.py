@@ -1,4 +1,4 @@
-"""Settings: the backing directory, the RAM / file threshold and the IO traces."""
+"""Settings: the backing directory, the memory limit and reserve, and the IO traces."""
 from __future__ import annotations
 
 import os
@@ -17,7 +17,7 @@ from ..warnings import warn as _warn
 
 _runtime = _storage.Runtime()
 
-_DEFAULT_MEMORY_THRESHOLD = native.get_memory_threshold()  # PYCAUSET_MEMORY_THRESHOLD's, when set (_from_env)
+_DEFAULT_MEMORY_LIMIT = 0  # none; PYCAUSET_MEMORY_LIMIT's, when set (_from_env)
 _DEFAULT_MEMORY_RESERVE = native._get_ram_safety_margin()
 
 
@@ -36,7 +36,7 @@ _UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 
 
 def _env_bytes(name: str, text: str) -> int:
-    """`PYCAUSET_MEMORY_THRESHOLD`'s value: bytes, or a number with K, M, G or T (powers of 1024;
+    """`PYCAUSET_MEMORY_LIMIT`'s value: bytes, or a number with K, M, G or T (powers of 1024;
     `8G`, `512MiB`, `1.5G`)."""
     m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?)\s*([KMGT]?)(?:I?B)?\s*", text, re.IGNORECASE)
     if not m:
@@ -61,17 +61,17 @@ def _from_env(env: Any) -> None:
     """The settings a batch job gives through its environment, read once at import (a bad value
     raises, naming the variable: a job that ignored it would run with the wrong setting):
     `PYCAUSET_BACKING_DIR` (set_backing_dir; not created until needed),
-    `PYCAUSET_MEMORY_THRESHOLD` (set_memory_threshold; `8G`), `PYCAUSET_PROGRESS` (`off`, `bar`:
+    `PYCAUSET_MEMORY_LIMIT` (set_memory_limit; `8G`), `PYCAUSET_PROGRESS` (`off`, `bar`:
     rewritten in place, `log`: a plain line a minute; by default `bar` on a terminal or in a
     notebook, `log` when stderr is a file)."""
     root = env.get("PYCAUSET_BACKING_DIR", "").strip()
     if root:
         _runtime.set_default_root(Path(os.path.expandvars(root)))
-    global _DEFAULT_MEMORY_THRESHOLD
-    limit = env.get("PYCAUSET_MEMORY_THRESHOLD", "").strip()
+    global _DEFAULT_MEMORY_LIMIT
+    limit = env.get("PYCAUSET_MEMORY_LIMIT", "").strip()
     if limit:
-        _DEFAULT_MEMORY_THRESHOLD = _env_bytes("PYCAUSET_MEMORY_THRESHOLD", limit)
-        native.set_memory_threshold(_DEFAULT_MEMORY_THRESHOLD)
+        _DEFAULT_MEMORY_LIMIT = _env_bytes("PYCAUSET_MEMORY_LIMIT", limit)
+        native._set_memory_limit(_DEFAULT_MEMORY_LIMIT)
     progress = env.get("PYCAUSET_PROGRESS", "").strip().lower()
     styles = {"off": (False, False), "0": (False, False), "bar": (True, False), "log": (True, True),
               "": (True, _progress_log_default()), "on": (True, _progress_log_default()),
@@ -90,7 +90,7 @@ def storage_root() -> Path:
 def set_backing_dir(path: str | Path) -> Path:
     """Set the directory of the files behind large matrices and vectors.
 
-    Objects above the memory threshold live in automatically named files in this directory
+    Objects the memory budget has no room for live in automatically named files in this directory
     (default: `PYCAUSET_BACKING_DIR` when set, otherwise `.pycauset` in the working directory at
     import). They are deleted with their
     objects, and leftovers of crashed runs are swept at import.
@@ -125,7 +125,7 @@ def set_backing_dir(path: str | Path) -> Path:
 
     See Also
     --------
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     set_memory_reserve : RAM left free for the rest of the machine
     save : write a .pycauset file
     [[guides/Storage and Memory.md|Storage and Memory]]
@@ -156,27 +156,29 @@ def set_backing_dir(path: str | Path) -> Path:
     return new_root
 
 
-def get_memory_threshold() -> int:
-    """The memory threshold: objects up to this many bytes live in RAM, larger ones in files.
+def get_memory_limit() -> int | None:
+    """The memory limit: the most memory PyCauset may hold, or None when there is none.
 
     Returns
     -------
-    int
-        The threshold in bytes (1 GiB unless set).
+    int or None
+        The limit in bytes; None (the default, unless `PYCAUSET_MEMORY_LIMIT` is set): the
+        free memory less the reserve is the only bound.
 
     Examples
     --------
     import pycauset as pc
 
-    assert pc.get_memory_threshold() > 0
+    assert pc.get_memory_limit() is None
 
     See Also
     --------
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     get_memory_reserve : the current memory reserve
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    return int(native.get_memory_threshold())
+    limit = int(native._memory_limit())
+    return limit or None
 
 
 def set_num_threads(n: int) -> None:
@@ -304,7 +306,7 @@ def set_memory_pool(limit: int | None) -> int:
     --------
     get_memory_pool : the memory pool's limit and contents
     set_memory_reserve : RAM left free for the rest of the machine
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     target = _DEFAULT_MEMORY_POOL if limit is None else _coercion.byte_count(limit, "set_memory_pool")
@@ -527,7 +529,7 @@ def set_memory_reserve(limit: int | None) -> int:
     See Also
     --------
     get_memory_reserve : the current memory reserve
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
@@ -555,28 +557,32 @@ def get_memory_reserve() -> int:
     See Also
     --------
     set_memory_reserve : RAM left free for the rest of the machine
-    get_memory_threshold : the current memory threshold
+    get_memory_limit : the current memory limit
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     return int(native._get_ram_safety_margin())
 
 
-def set_memory_threshold(limit: int | None) -> int:
-    """Set the memory threshold: new objects up to `limit` bytes live in RAM, larger ones in files.
+def set_memory_limit(limit: int | None) -> int | None:
+    """Cap the memory PyCauset may hold, for sharing a machine with other work.
 
-    A file-backed object is memory-mapped: the operating system pages it in and out, so it
-    can be larger than RAM. An object also goes to a file when it does not fit in free RAM.
+    New objects live in RAM while they fit in the memory budget: the free memory less the
+    reserve (`set_memory_reserve`), less the working memory of running calls. A limit caps that
+    budget further: at most `limit` bytes less what PyCauset's process already holds (its private
+    memory; mapped file pages, which the OS reclaims, are not counted). Past it new objects go to
+    memory-mapped files and kernels take smaller working buffers. Objects already created stay
+    where they are. Objects below 1 MiB stay in RAM whatever the limit.
 
     Parameters
     ----------
     limit : int or None
-        The threshold in bytes; `None` restores the one in effect at import (1 GiB, or
-        `PYCAUSET_MEMORY_THRESHOLD`).
+        The cap in bytes; `None` restores the one in effect at import (none, or
+        `PYCAUSET_MEMORY_LIMIT`).
 
     Returns
     -------
-    int
-        The threshold now in effect.
+    int or None
+        The limit now in effect (None: none).
 
     Raises
     ------
@@ -589,22 +595,24 @@ def set_memory_threshold(limit: int | None) -> int:
     --------
     import pycauset as pc
 
-    pc.set_memory_threshold(100 * 1024 * 1024)  # 100 MiB
-    m = pc.zeros((5000, 5000))                   # 200 MB of float64: a file
-    pc.set_memory_threshold(None)
+    pc.set_memory_limit(8 * 1024**3)  # hold at most 8 GiB; larger results go to files
+    m = pc.zeros((5000, 5000))
+    pc.set_memory_limit(None)
 
     See Also
     --------
-    get_memory_threshold : the current memory threshold
-    set_backing_dir : where large objects' files go
+    get_memory_limit : the current memory limit
     set_memory_reserve : RAM left free for the rest of the machine
+    set_backing_dir : where the files go
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_THRESHOLD if limit is None else _coercion.byte_count(limit, "set_memory_threshold")
-    native.set_memory_threshold(target)
-    debug(f"set_memory_threshold -> {target} bytes")
-    return int(native.get_memory_threshold())
+    target = _DEFAULT_MEMORY_LIMIT if limit is None else _coercion.byte_count(limit, "set_memory_limit")
+    if limit is not None and target == 0:
+        raise ValueError("set_memory_limit(0): a limit of 0 bytes; use None for no limit")
+    native._set_memory_limit(target)
+    debug(f"set_memory_limit -> {target or None} bytes")
+    return get_memory_limit()
 
 
 def set_io_trace(enabled: bool) -> bool:
@@ -674,6 +682,7 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     | `op` | the operation name |
     | `operands` | one dict per input: `shape`, `dtype`, `storage`, `backing_file` |
     | `kernels` | every kernel the engine ran for the call, in order (`"cpu.matmul.f64"`, ...) |
+    | `plan` | the call's memory plan (`route`, `claim` bytes, `result_bytes`, `passes`), or `None` |
     | `timestamp` | `time.time()` at the start of the call |
 
     `storage` is `"memory"`, `"file"`, `"temp"` (an automatically named file) or `"pending"` (a

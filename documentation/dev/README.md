@@ -12,7 +12,7 @@ broken and why the code is built the way it is.
 | [VERIFY.md](VERIFY.md) | the bug log: every finding by number ("VERIFY 424"), fixed (with its regression test), open, or accepted (with the date) |
 | [R1.md](R1.md) | the record of Release 1 (0.8.0, 2026-12-15): what it promised, its definition of done, and its decisions (§8), which stand until R2.md changes them |
 | [Dtype Exceptions.md](Dtype%20Exceptions.md) | every compile-time type branch outside the dtype rulebook that `tools/check_dispatch.py` counts: where it is, what it tests, why it stays |
-| `design/` | one design record per feature (the operator layer, the order layer, the dtype tiers, lazy evaluation, value bounds, the derived-value cache, memory safety, explicit reads, Ctrl-C with a choice and resume, the block eigensolver, the BLAS, the atlas, bit planes, Pauli-Jordan spectra, fields on relations): why it is built this way, alternatives, measurements. Code comments cite them |
+| `design/` | one design record per feature (the operator layer, the order layer, the dtype tiers, lazy evaluation, value bounds, the derived-value cache, memory safety, explicit reads, Ctrl-C with a choice and resume, the block eigensolver, the BLAS, the atlas, bit planes, Pauli-Jordan spectra, fields on relations; the residency audit of 2026-12-18; the memory plan, its proposed revamp): why it is built this way, alternatives, measurements. Code comments cite them |
 | `atlas/` | the operation atlas (`ATLAS.md`, `atlas.json.gz`: the regression snapshot `pytest tests/atlas` compares against) and the timing tables (`TIMING.md`, `TIMING_WIN.md`), written by `tests/atlas`. Do not edit by hand |
 
 How to keep them:

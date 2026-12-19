@@ -15,8 +15,8 @@ in one of two places:
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
   persisted `.pycauset` snapshot.
 
-Each object is placed once, at creation: in RAM when it is below the memory threshold and
-the `MemoryGovernor` has room, otherwise in a file (or when you ask, `storage="disk"`). It
+Each object is placed once, at creation: in RAM when it fits the memory budget, otherwise in
+a file (or when you ask, `storage="disk"` or `max_in_ram_bytes`). It
 is never moved later: kernels hold raw pointers into their operands (F-120).
 
 ## PersistentObject
@@ -47,17 +47,28 @@ siblings share one) and the view metadata.
   (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
   returns at once, and a new file short of disk space waits for those closes first.
 
-### The temporary-storage bound
+### The plan at the entry
 
-`core/TempBudget.hpp`: an operation that returns a small result opens a `TempBudget` scope (the
-matrix-vector entries of math/MatVec.cpp: twice its operands' storage and its result
-plus 64 MB, or a share of the free memory, 0.5 by default, whichever is larger). Every storage
-created on that thread under the scope (`PersistentObject` construction, RAM or file) is charged;
-past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope
-governs; realizing a lazy result (the user's object) pauses the count. Set after a route wrote a
-causal matrix out as dense int64 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB
-machine's memory and disk. `_set_temp_budget_ram_fraction(0)` lets tests see a
-refusal at small sizes.
+`core/MemoryPlan.hpp` (design: `documentation/dev/design/MEMORY_PLAN.md` §3.2): an operation's
+entry declares its cost as data (`Cost`: the result's size and its routes; a `Route`: working
+memory, minimum and wanted, the storage it writes out for itself, its passes over the operands)
+and makes a `Plan` on the calling thread before its first allocation. The plan picks the route
+(the first, the RAM route, while it and the result fit the budget's room; otherwise the fewest
+passes among the routes whose minimum fits), claims its working memory from the budget
+(`core/MemoryBudget.hpp`) for the call, or refuses with the numbers (`storage_error`:
+MemoryError) before anything is written. Today the matrix-vector entries (math/MatVec.cpp) and the
+LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
+follow with the out-of-core routines (MEMORY_PLAN.md §6).
+
+While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
+file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
+the cost says `bound_storage`, refused past the larger of what it declared (result and
+temporaries) and the room at the plan. Set after a route wrote a causal matrix out as dense int64
+inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB machine's memory and disk. A nested
+plan draws from its caller's claim where that covers it; realizing a lazy result (the user's
+object) is outside the call (`Plan::Outside`). `pc.set_memory_limit(1)` (no room) lets tests see a
+refusal at small sizes. `pc.last_io_trace(op)["plan"]` records the route, the claim, the declared
+result size and passes.
 
 ### Snapshot immutability
 
@@ -83,25 +94,25 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
   "Keeping the machine responsive"); the write-behind and placement use it.
-- **Placement.** A new object (or a copy-on-write copy) goes to RAM when it is below the
-  memory threshold and `can_fit_in_ram(size)` (`available > size + margin`; twice the margin
-  while the pressure is rising; while it is high only objects up to 64 MB), otherwise
-  to a temporary file. There is no registry: the OS's figure already counts PyCauset's
-  own memory. Nothing already allocated is spilled: a running kernel holds raw pointers
-  into its operands, and spilling one under it crashed (F-120).
+- **Placement.** A new object (or a copy-on-write copy) goes to RAM when
+  `budget::place_in_ram(size)` says so (`core/MemoryBudget.hpp`), otherwise to an auto-named
+  temporary file in the backing directory. The rule, in order: the calling thread's placement
+  request (below); below 1 MiB, RAM always (a file would free next to nothing and cost its
+  creation and removal); otherwise the size must fit the budget's `room()`: the available
+  figure less the reserve, less the working memory running calls have claimed, and, when a
+  memory limit is set (`pycauset.set_memory_limit`, `PYCAUSET_MEMORY_LIMIT`), at most the
+  limit less the process's private memory less those claims. While the pressure is rising
+  twice the reserve is kept free; while it is high only objects up to 64 MB go to RAM. There
+  is no registry: the OS's figure already counts PyCauset's own memory. Nothing already
+  allocated is spilled: a running kernel holds raw pointers into its operands, and spilling
+  one under it crashed (F-120).
 
-```cpp
-// PersistentObject.cpp
-static bool place_in_ram(uint64_t bytes) {
-    return bytes <= placement_threshold() && MemoryGovernor::instance().can_fit_in_ram(bytes);
-}
-```
-
-`placement_threshold()` (`core/StorageUtils.cpp`) is the process-wide memory threshold
-(`pycauset.set_memory_threshold`, 1 GiB by default) unless the calling thread has an
-override (`_native._set_thread_memory_threshold`; Python's
-`temporary_native_memory_threshold`, which `storage="ram"` /
-`"disk"` use for one call without changing the setting under other threads).
+The placement request is per thread (`budget::set_thread_request(ram_up_to)`: a new storage
+of more than `ram_up_to` bytes goes to a file, 0 sends every one, -1 is none and the default;
+it returns the previous request). `storage="disk"` and `max_in_ram_bytes` set it for one call
+through Python's `matrix_api.files_above(bytes)` (native `_native._set_thread_placement`),
+without touching other threads; an operation's worker thread takes on its caller's request
+(`run_step_watched`, `LongRun.cpp`).
 
 ## The RAM buffer pool
 

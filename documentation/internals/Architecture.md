@@ -20,7 +20,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  (linked into  operation entries        src/math (dtype and class rules)
   _pycauset)   dispatch and kernels     src/compute/cpu: the kernels (cpu::)
                order layer              src/order: relations (stored bits, points) -> families
-               storage                  PersistentObject, MemoryMapper, MemoryGovernor
+               storage                  PersistentObject, MemoryMapper, MemoryGovernor,
+                                        MemoryBudget (the one memory figure)
                causal sets              src/causet: sprinkler, Minkowski diamond
                                         (being replaced by the order layer, below)
  ──────────────────────────────────────────────────────────────────────────────────
@@ -64,8 +65,11 @@ the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (wri
 where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
 (`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
 views over them read as two values picked by a bit, a comparison's bool result written as
-words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`, `any` / `all`; the reduction
-an accumulator, a symmetric operand read over its upper half) run on it, and the
+words; `zip::nary` the same pieces over N operands: `where`, `clip` with matrix bounds in
+`src/math/Select.cpp`) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `prod`, `min` / `max`, `any` / `all`,
+`count_nonzero`, `var` / `std`, `argmax` / `argmin`, the nan forms; the reduction an
+accumulator, a symmetric operand read over its upper half; along an axis `each_row` and
+`each_column`, one accumulator a line) run on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `read_diagonal`)
 reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled
 with the reader, in the `Values*.cpp` units. Underneath, `math/RawRows.hpp`
@@ -159,9 +163,14 @@ the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 ## Storage
 
-Objects up to the memory threshold (default 1 GiB) live in RAM, larger ones in temporary
-files in the backing directory; a new object also goes to a file when it would not fit the
-`MemoryGovernor`'s RAM budget. Objects are never moved to disk after they are made (kernels
+A new object lives in RAM while it fits the memory budget (`core/MemoryBudget.hpp`,
+`budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
+working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
+less the process's private memory. Otherwise it goes to a temporary file in the backing
+directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
+a per-thread placement request (`budget::set_thread_request`). Code outside core/ never reads
+the free memory itself, it asks the budget whether something fits or claims its working memory for
+the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels
 hold raw pointers into their storage, F-120). A temporary file goes with its storage's last
 owner (views share the storage). `pc.save` writes a single-file `.pycauset` container
 (header slots, payload, typed metadata: [[internals/PyCauset Container Format|Container Format]]);
@@ -174,9 +183,11 @@ re-exports the public functions, the classes, the dtype tokens and `__all__`; ev
 native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches users through
 its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
-engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
+engine), by area: `settings.py` (backing directory, memory limit and reserve, IO traces), `construct.py`
 (constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
 `reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
+`shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,
+`math/Gather.hpp`; concatenate / stack / block: `BlockMatrix` grids of the operands),
 `io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared

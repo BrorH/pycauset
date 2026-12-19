@@ -39,7 +39,6 @@
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -214,6 +213,18 @@ SliceInfo slice_from_object(const py::handle& obj, uint64_t dim) {
     // (int64 also for an empty range, which numpy.asarray makes float64.)
     if (PyRange_Check(obj.ptr()))
         return slice_from_object(py::array(py::module_::import("numpy").attr("asarray")(obj, "int64")), dim);
+    // A PyCauset bool vector: its set positions by the index tool (math/Gather.hpp), read where it
+    // is (no NumPy copy of it).
+    if (is_vector_object(obj)) {
+        auto v = obj.cast<std::shared_ptr<VectorBase>>();
+        if (v->get_data_type() == DataType::BIT) {
+            if (v->size() != dim) throw py::index_error("Boolean index length must match dimension length");
+            std::shared_ptr<const MatrixBase> row(pycauset::as_row_matrix(*v).release());
+            const auto pos = without_gil({row.get()}, [&] { return pycauset::index_positions(*row, pycauset::IndexForm::Pairs); });
+            const auto cols = pos.col_positions();
+            return SliceInfo{false, true, 0, 0, 1, pos.count, std::vector<uint64_t>(cols.begin(), cols.end())};
+        }
+    }
     if (sequence || is_vector_object(obj)) {
         if (sequence && py::len(obj) == 0) return SliceInfo{false, true, 0, 0, 1, 0, {}};
         if (sequence)
@@ -935,23 +946,21 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     }
 }
 
-// A 2-D boolean mask key of the matrix's shape: a pycauset bit matrix (`A > 5`) or a 2-D NumPy
-// bool array, as the kernels read it (math/Gather.hpp MaskRows). A plain bit matrix (is_plain:
-// no transposition, window, factor or conjugation) is read in its own storage, pinned; any other
-// (transposed, scaled, a causal matrix, a closure) is written out once, and so is one sharing the
-// target's storage when assigning (A[A] = False: the write would change the mask under it). A
-// NumPy array is read through its bytes (made C-ordered when it is not). It was exported to NumPy
-// through the Python export guard (0.06 ms of B[B > 0] at n = 200, refused past the export
-// ceiling) and turned into two index arrays by push_back. Nullopt for any other key. Hidden like
-// the pybind11 types it holds (-Wattributes, as NumpyLayout).
+// A 2-D boolean mask key of the matrix's shape: a pycauset bool matrix of any class or view (`A >
+// 5`, a causal matrix, a transposed or windowed one, a closure) or a 2-D NumPy bool array. Its
+// set positions come from the one index tool (math/Gather.hpp index_positions): a pycauset mask
+// read where it is (its bits, or values::bit_words a band at a time; no copy of it), a NumPy
+// array through its bytes (made C-ordered when it is not). The positions are taken whole before
+// anything is written, so a mask sharing the target's storage (A[A] = False) needs no copy.
+// Nullopt for any other key. Hidden like the pybind11 types it holds (-Wattributes, as
+// NumpyLayout).
 struct PYCAUSET_BINDINGS_HIDDEN MaskKey {
-    pycauset::MaskRows rows;
+    std::shared_ptr<const MatrixBase> matrix;     // a pycauset mask
+    pycauset::MaskRows bytes;                     // a NumPy mask
     py::object array;                             // keeps a NumPy mask's bytes alive
-    std::shared_ptr<MemoryMapper> pin;            // keeps a bit matrix's storage alive
-    std::shared_ptr<const MatrixBase> written;    // a bit matrix written out
 };
 
-inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uint64_t cols, const MatrixBase* target = nullptr) {
+inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
     // The common keys (a tuple, an int, a slice: no tuple, int or slice is also a matrix or an
     // array) return at once: M[i, j] that reaches the bound method, rows, windows. A
     // default-constructed py::array is an empty NumPy array: one was made here for every key, 40%
@@ -963,7 +972,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
         const auto& kv = key.cast<const VectorBase&>();
         if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
             std::shared_ptr<MatrixBase> row(pycauset::as_row_matrix(kv).release());
-            return mask_key(py::cast(row), rows, cols, target);
+            return mask_key(py::cast(row), rows, cols);
         }
     }
     const auto shape_error = [&](uint64_t r, uint64_t c) {
@@ -971,21 +980,11 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
                                ") does not match the matrix's (" + std::to_string(rows) + ", " + std::to_string(cols) + ")");
     };
     MaskKey m;
-    m.rows.rows = rows;
-    m.rows.cols = cols;
     if (is_matrix_object(key)) {
-        const auto& km = key.cast<const MatrixBase&>();
-        if (km.get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
-        if (km.rows() != rows || km.cols() != cols) throw shape_error(km.rows(), km.cols());
-        const auto* d = cls::dense_bits(km);
-        if (!d || !pycauset::is_plain(km) || (target && km.shared_mapper() == target->shared_mapper())) {
-            std::shared_ptr<const MatrixBase> w(pycauset::write_out(km).release());
-            d = &cls::expect<DenseMatrix<bool>>(*w);  // a bit matrix written out is plain dense bits
-            m.written = std::move(w);
-        }
-        m.pin = d->shared_mapper();
-        m.rows.words = d->data();
-        m.rows.word_stride = d->stride_bytes() / 8;
+        auto km = key.cast<std::shared_ptr<MatrixBase>>();
+        if (km->get_data_type() != DataType::BIT) throw py::index_error("a matrix used as an index must be boolean (a mask)");
+        if (km->rows() != rows || km->cols() != cols) throw shape_error(km->rows(), km->cols());
+        m.matrix = std::move(km);
         return m;
     }
     if (!py::isinstance<py::array>(key)) return std::nullopt;
@@ -995,10 +994,17 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
         throw shape_error(static_cast<uint64_t>(arr.shape(0)), static_cast<uint64_t>(arr.shape(1)));
     auto c = py::array_t<bool, py::array::c_style | py::array::forcecast>::ensure(arr);  // itself when C-ordered
     if (!c) throw py::error_already_set();
-    m.rows.bytes = reinterpret_cast<const uint8_t*>(c.data());
-    m.rows.byte_stride = cols;
+    m.bytes = {reinterpret_cast<const uint8_t*>(c.data()), cols, rows, cols};
     m.array = std::move(c);
     return m;
+}
+
+// A mask's set positions (row-major: NumPy's order) as two int64 vectors, without the GIL for a
+// large mask (Ctrl-C through the tool's parallel loops).
+pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form) {
+    if (m.matrix) return without_gil({m.matrix.get()}, [&] { return pycauset::index_positions(*m.matrix, form); });
+    return released_and_watched(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
+                                [&] { return pycauset::index_positions(m.bytes, form); });
 }
 
 inline py::array_t<int64_t> positions_array(pycauset::Positions p) {
@@ -1013,8 +1019,8 @@ inline py::array_t<int64_t> positions_array(pycauset::Positions p) {
 py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
     auto m = mask_key(key, rows, cols);
     if (!m) return key;
-    const auto pos = pycauset::mask_positions(m->rows);
-    return py::make_tuple(positions_array(pos.rows()), positions_array(pos.cols()));
+    const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
+    return py::make_tuple(positions_array(pos.row_positions()), positions_array(pos.col_positions()));
 }
 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise
@@ -1201,10 +1207,10 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
 }
 
 // A mask's positions as a parsed key of two paired index arrays (the element paths' form).
-inline ParsedIndex mask_parsed(const pycauset::MaskPositions& pos) {
+inline ParsedIndex mask_parsed(const pycauset::IndexResult& pos) {
     ParsedIndex p{SliceInfo{false, true, 0, 0, 1, pos.count, {}}, SliceInfo{false, true, 0, 0, 1, pos.count, {}}};
-    p.rows.indices.assign(pos.rows().begin(), pos.rows().end());
-    p.cols.indices.assign(pos.cols().begin(), pos.cols().end());
+    p.rows.indices.assign(pos.row_positions().begin(), pos.row_positions().end());
+    p.cols.indices.assign(pos.col_positions().begin(), pos.col_positions().end());
     return p;
 }
 
@@ -1266,22 +1272,19 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
     // A 2-D mask: its positions (popcount offsets, count-trailing-zeros), then the 1-D gather of a
     // dense matrix, or the paired element gather of any other class.
     if (auto m = mask_key(key, mat.rows(), mat.cols())) {
-        const auto pos = pycauset::mask_positions(m->rows, release_gil_if_large);
-        if (auto v = pycauset::gather_dense_points(mat, pos.rows(), pos.cols(), pos.count, release_gil_if_large))
+        const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
+        if (auto v = pycauset::gather_dense_points(mat, pos.row_positions(), pos.col_positions(), pos.count, release_gil_if_large))
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
-        // Another class with a mask selecting at least an eighth of it: written out once (its
-        // values, view applied), then the dense gather; read element by element it took 10-14x
-        // NumPy (a symmetric 3000 x 3000 with every position: 204 ms, NumPy 17). Only where the
-        // dense copy takes at most half the free memory; the element gather otherwise.
-        const uint64_t elements = mat.rows() * mat.cols();
-        if (pos.count >= 64 && pos.count * 8 >= elements) {
-            uint64_t width = 8;
-            pycauset::visit_dtype(mat.get_data_type(), [&](auto tag) { width = sizeof(typename decltype(tag)::type); });
-            if (elements * width <= pycauset::core::MemoryGovernor::instance().get_available_system_ram() / 2) {
-                const auto dense = pycauset::write_out(mat);
-                if (auto v = pycauset::gather_dense_points(*dense, pos.rows(), pos.cols(), pos.count, release_gil_if_large))
-                    return py::cast(std::shared_ptr<VectorBase>(v.release()));
-            }
+        // Another class: each selected row read whole by the row reader (gather_rows_points),
+        // where that reads at most 64 values per selected element (an accessor call costs ~100
+        // reads); element by element otherwise (a few elements of a large matrix). Read element
+        // by element, a symmetric 3000 x 3000 with every position took 204 ms, NumPy 17.
+        uint64_t touched = 0;
+        const auto pr = pos.row_positions();
+        for (uint64_t k = 0; k < pos.count; ++k) touched += k == 0 || pr[k] != pr[k - 1];
+        if (pos.count * 64 >= touched * mat.cols()) {
+            auto v = ::without_gil({&mat}, [&] { return pycauset::gather_rows_points(mat, pr, pos.col_positions()); });
+            return py::cast(std::shared_ptr<VectorBase>(v.release()));
         }
         return gather(mat, select(mask_parsed(pos)));
     }
@@ -1336,14 +1339,14 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
             throw py::type_error("a block matrix is assigned one element at a time, or a block at a time (set_block)");
         return element_set(mat, p.rows.index, p.cols.index, value);
     }
-    if (auto m = mask_key(key, mat.rows(), mat.cols(), &mat)) {
+    if (auto m = mask_key(key, mat.rows(), mat.cols())) {
+        const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);  // (before the write: A[A] = False)
         fold_value_view_for_write(mat);
-        const auto pos = pycauset::mask_positions(m->rows, release_gil_if_large);
         // A dense matrix: one pass over its storage (the positions increase: in parallel). Other
         // classes: element by element, all or nothing (their structural rules).
         const bool dense = pycauset::visit_matrix(mat, [&](auto& typed) -> bool {
-            if constexpr (requires { dense_assign(typed, pos.rows(), pos.cols(), true, false, false, value); }) {
-                dense_assign(typed, pos.rows(), pos.cols(), true, false, false, value);
+            if constexpr (requires { dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value); }) {
+                dense_assign(typed, pos.row_positions(), pos.col_positions(), true, false, false, value);
                 return true;
             } else {
                 return false;

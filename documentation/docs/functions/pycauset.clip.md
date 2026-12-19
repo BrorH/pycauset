@@ -14,7 +14,7 @@ Element-wise values limited to [a_min, a_max]: `np.clip` on PyCauset objects.
 `np.clip(M, lo, hi)` and `M.clip(lo, hi)` call this too. NumPy's
 `minimum(maximum(a, a_min), a_max)`: a NaN in `a` or a bound gives NaN, a_min above a_max
 gives a_max everywhere, None leaves that side open. Scalar bounds take one pass; matrix or
-array bounds broadcast (two passes, `pc.maximum` then `pc.minimum`). The dtype is NumPy's
+array bounds broadcast (one pass over the three operands). The dtype is NumPy's
 (a Python scalar bound takes the matrix's kind); an integer result widens only where a bound
 outside the dtype is reached. A triangle or diagonal keeps its class where 0 lies within the
 bounds.

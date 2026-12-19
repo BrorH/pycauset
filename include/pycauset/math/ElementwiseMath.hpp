@@ -45,6 +45,16 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f);
 // np.angle(a, deg) (complex: arg z; real: 0 or pi).
 std::unique_ptr<MatrixBase> round_decimals(const MatrixBase& a, int decimals);
 std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const std::optional<ScalarArg>& lo, const std::optional<ScalarArg>& hi);
+// np.clip(a, lo, hi) with matrix bounds (1 x 1 for a scalar one; none: that side open), broadcast
+// as NumPy's: one pass of the zip family over the three operands (Select.cpp); the dtype is
+// maximum's and minimum's (NumPy's promotion of the three).
+std::unique_ptr<MatrixBase> clip(const MatrixBase& a, const MatrixBase* lo, const MatrixBase* hi);
+// np.where(c, x, y): x where c is true, else y, broadcast as NumPy's (Select.cpp). c of any dtype
+// (its truth value); the result's dtype NumPy's promotion of x and y (signed with uint64: int64,
+// the values must fit it). The class: a zero pattern x and y share (where(c, T, 0) of a triangle
+// T is a triangle; where(C, a, 0) of a causal matrix C upper triangular), a mirror x and y share
+// under a symmetric c.
+std::unique_ptr<MatrixBase> where(const MatrixBase& c, const MatrixBase& x, const MatrixBase& y);
 std::unique_ptr<MatrixBase> nan_to_num(const MatrixBase& a, double nan, std::optional<double> posinf, std::optional<double> neginf);
 std::unique_ptr<MatrixBase> angle(const MatrixBase& a, bool deg);
 

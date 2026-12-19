@@ -35,6 +35,10 @@ const char* binary_fn_name(BinaryFn f);
 // 64 bits (PyCauset does not wrap).
 std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBase& b, BinaryFn f);
 
+// NumPy's dtype of f(a, b) for operands of dtypes a and b, before value bounds widen an integer
+// one (signed with uint64: int64, the values must fit it). dtype_error where NumPy has no loop.
+DataType binary_function_dtype(BinaryFn f, DataType a, DataType b);
+
 // The scalar s as the 1 x 1 operand it is against a: NumPy's dtype for it (a NumPy scalar its own,
 // a Python one weak: the matrix's kind, a bool matrix's Python int as int8), an integer wider where
 // its value needs it (value bounds: int8 M // 300 holds 300 in int16).

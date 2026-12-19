@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include <algorithm>
 #include <fstream>
 
@@ -181,7 +182,7 @@ void MemoryGovernor::refresh_system_stats() const {
 #else
     // Linux: sysinfo().freeram reports MemFree, which excludes reclaimable page
     // cache and reads artificially low right after a build (most RAM sits in
-    // cache), causing can_fit_in_ram() to wrongly route small and
+    // cache), causing the budget's placement to wrongly route small and
     // bit-matrix operations to disk/streaming. Use MemAvailable from
     // /proc/meminfo (the kernel's "memory available without swapping" estimate)
     // instead. Fall back to sysinfo() if /proc/meminfo is unavailable.
@@ -304,6 +305,9 @@ PressureReading MemoryGovernor::read_pressure() const {
             r.system_dirty = static_cast<uint64_t>(v.largeValue);
     }
     PROCESS_MEMORY_COUNTERS_EX pmc;
+    // (process_file_resident stays 0 here: the working set above the private commit read 0 with
+    // 128 MB of a mapped file resident, the commit counting reserved, unresident pages. So the
+    // write-behind still counts its mappings whole on Windows, as before entry 521's fix.)
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
         r.process_private = pmc.PrivateUsage;
 #elif !defined(__APPLE__)
@@ -341,8 +345,11 @@ PressureReading MemoryGovernor::read_pressure() const {
     {
         std::ifstream statm("/proc/self/statm");
         uint64_t size = 0, resident = 0, shared = 0;
-        if (statm >> size >> resident >> shared)
-            r.process_private = (resident - std::min(resident, shared)) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+        if (statm >> size >> resident >> shared) {
+            const uint64_t page = static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+            r.process_private = (resident - std::min(resident, shared)) * page;
+            r.process_file_resident = std::min(resident, shared) * page;
+        }
     }
 #endif
     // The levels. High: the available memory below the floor, the OS's low-memory signal, or
@@ -384,23 +391,6 @@ uint64_t MemoryGovernor::get_safety_margin() const {
 
 void MemoryGovernor::set_safety_margin(uint64_t bytes) {
     safety_margin_ = bytes;
-}
-
-bool MemoryGovernor::can_fit_in_ram(size_t size_bytes) const {
-    refresh_system_stats();
-    const uint64_t available = cached_available_ram_;
-    const uint64_t margin = safety_margin_;
-    // The OS's pressure (MEMORY_SAFETY.md 3.6): while memory is getting short a new object needs
-    // twice the margin above it; while it is short only objects up to 64 MB go to RAM (a file's
-    // pages are the OS's to reclaim, private memory is not). A reading at most 50 ms old.
-    switch (read_pressure().level) {
-        case MemoryPressure::high:
-            return size_bytes <= (uint64_t{64} << 20) && available > size_bytes + margin;
-        case MemoryPressure::rising:
-            return available > size_bytes + 2 * margin;
-        default:
-            return available > size_bytes + margin;
-    }
 }
 
 } // namespace core

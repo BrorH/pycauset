@@ -11,7 +11,7 @@ pycauset.set_backing_dir(path)
 
 Set the directory of the files behind large matrices and vectors.
 
-Objects above the memory threshold live in automatically named files in this directory
+Objects the memory budget has no room for live in automatically named files in this directory
 (default: `PYCAUSET_BACKING_DIR` when set, otherwise `.pycauset` in the working directory at
 import). They are deleted with their
 objects, and leftovers of crashed runs are swept at import.
@@ -45,7 +45,7 @@ M = pc.zeros((5000, 5000), dtype=pc.int32)
 
 ## See also
 
-* [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]: the size from which objects live in files
+* [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]]: a cap on the memory PyCauset may hold
 * [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]: RAM left free for the rest of the machine
 * [[docs/functions/pycauset.save.md|pycauset.save]]: write a .pycauset file
 * [[guides/Storage and Memory.md|Storage and Memory]]

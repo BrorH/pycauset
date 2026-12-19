@@ -48,19 +48,21 @@ def test_3_6_C6_integer_conj_sums_exactly():
 
 def test_3_8_C16_setters_validate_before_changing_anything():
     """Review 3.8 C-16: set_export_max_bytes(1.5) / ("10") changed the Python ceiling, then the
-    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0."""
+    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0 (now set_memory_limit)."""
     from pycauset._internal import export_guard
 
-    before_t, before_e = pc.get_memory_threshold(), export_guard.get_max_bytes()
+    before_t, before_e = pc.get_memory_limit(), export_guard.get_max_bytes()
     for bad, exc in ((1.5, TypeError), ("10", TypeError), (-5, ValueError), (2**70, ValueError)):
         with pytest.raises(exc):
             pc.set_export_max_bytes(bad)
         with pytest.raises(exc):
-            pc.set_memory_threshold(bad)
-    assert pc.get_memory_threshold() == before_t and export_guard.get_max_bytes() == before_e
-    pc.set_memory_threshold(np.int64(1 << 20))
-    assert pc.get_memory_threshold() == 1 << 20
-    pc.set_memory_threshold(before_t)
+            pc.set_memory_limit(bad)
+    with pytest.raises(ValueError):
+        pc.set_memory_limit(0)  # (None lifts the limit)
+    assert pc.get_memory_limit() == before_t and export_guard.get_max_bytes() == before_e
+    assert pc.set_memory_limit(np.int64(1 << 40)) == 1 << 40
+    assert pc.get_memory_limit() == 1 << 40
+    pc.set_memory_limit(before_t)
 
 
 @pytest.mark.parametrize("n", [5, 64, 130, 1100])
@@ -121,7 +123,7 @@ def test_sum_along_an_axis_as_numpy():
             np.testing.assert_allclose(got, want, rtol=1e-6)
     native._debug_clear_kernel_trace()
     pc.sum(c, axis=1)
-    assert native._debug_last_kernel_trace() == "reduce.sum_rows"
+    assert native._debug_last_kernel_trace() == "reduce.rows"
     v = pc.vector([1.0, 2.0])
     assert pc.sum(v, axis=0) == 3.0
     with pytest.raises(np.exceptions.AxisError):
@@ -236,8 +238,7 @@ def test_max_min_and_value_bounds_as_numpy():
     assert np.isnan(pc.max(f)) and np.isnan(pc.min(f)) and f.value_bounds is None
     with pytest.raises(ValueError):
         pc.max(pc.matrix(np.zeros((0, 3))))
-    with pytest.raises(TypeError):
-        pc.max(pc.matrix(np.eye(2)), axis=0)
+    assert np.asarray(pc.max(pc.matrix(np.eye(2)), axis=0)).tolist() == [1.0, 1.0]
     # A write drops the cached bounds: the next answer is the new data's.
     m = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int32))
     assert m.value_bounds == (1, 4)
@@ -929,11 +930,11 @@ def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
 
 
 def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
-    # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
-    # storage is bounded by its operands' size or half the free memory, whichever is larger; past
-    # it the call raises MemoryError before anything is written. A float32 triangular matrix times
-    # a complex64 vector still writes the matrix out as dense complex64 (4x its packed storage):
-    # with no share of the free memory it is refused, with the default it runs and is right. (The
+    # The guard behind the fix above (core/MemoryPlan.hpp): a matrix-vector product's own
+    # storage is bounded by what its plan declares (twice its operands) or the room, whichever is
+    # larger; past it the call raises MemoryError before anything is written. A float32 triangular
+    # matrix times a complex64 vector still writes the matrix out as dense complex64 (4x its packed
+    # storage): with no room it is refused, with the default it runs and is right. (The
     # routes this test used first are gone: the integer ones, are exact over the stored
     # rows, and bits or integer classes times complex64, read their rows.)
     n = 5000
@@ -941,12 +942,13 @@ def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         with pytest.raises(MemoryError, match="refused"):
             F @ v
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
     want = to_np(F).astype(np.complex128) @ vn.astype(np.complex128)
     np.testing.assert_allclose(to_np(F @ v), want, rtol=1e-4, atol=1e-3)
 
@@ -1093,34 +1095,36 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
 
 
-# A transposed view's axis sums are the stored matrix's along the other axis, read row by row
-# (catalog 495: the view's row sums of a file past the memory read it by strided segments,
-# 9.9 passes at n = 12,000 under 1 GB). Values as NumPy's for every kind of view.
-@pytest.mark.parametrize("dtype", ["float64", "float32", "int16", "complex128"])
-@pytest.mark.parametrize("view", ["T", "2T", "conjT", "triT", "symT"])
-def test_axis_sums_of_a_transposed_view_read_the_stored_rows(dtype, view, rng):
-    a = rng.standard_normal((70, 70)) * 9
-    if dtype == "complex128":
-        a = a + 1j * rng.standard_normal((70, 70))
-    a = a.astype(dtype)
-    if view == "triT":
-        m, ref = pc.matrix(np.triu(a)).T, np.triu(a).T
-    elif view == "symT":
-        s = a + a.T
-        m, ref = pc.matrix(s).T, s.T
-    elif view == "conjT":
-        m, ref = pc.matrix(a).conj().T, a.conj().T
-    elif view == "2T":
-        m, ref = (2 * pc.matrix(a)).T, (2 * a).T
-    else:
-        m, ref = pc.matrix(a).T, a.T
-    for axis in (0, 1):
-        native._debug_kernel_log_start()
-        got = pc.sum(m, axis=axis)
-        log = native._debug_kernel_log_stop()
-        want = ref.sum(axis=axis)
-        got_np = to_np(got)
-        np.testing.assert_allclose(got_np, want, rtol=1e-12, atol=1e-3 if dtype == "float32" else 1e-9)
-        assert got_np.dtype == want.dtype
-        if view in ("T", "2T", "conjT") and axis == 1:
-            assert "reduce.sum_columns" in log, log
+# Bug catalog 527: an axis reduction of a transpose reads it as stored, its axis flipped (column by
+# column through the view, a file past the memory was read once per 16 columns: 300 s for 1 s).
+@pytest.mark.parametrize("dt", ["float64", "float32", "int8", "uint16", "complex128", "bool"])
+def test_axis_reductions_of_a_transpose_read_it_as_stored(dt, rng):
+    x = rng.integers(0, 7, (37, 53)).astype(dt)
+    if dt == "complex128":
+        x = x + 1j * rng.integers(0, 7, x.shape)
+    m = pc.matrix(x)
+    # (view, its untransposed form, NumPy's values): the dtype is the untransposed view's along
+    # the other axis (bool * 3 is int8 here, int64 in NumPy: dtype-exceptions), the values NumPy's
+    views = [(m.T, m, x.T), (m.T * 3, m * 3, x.T * 3)]
+    if dt == "complex128":
+        views.append((m.conj().T, m.conj(), x.conj().T))
+    ops = ["sum", "prod", "count_nonzero"]
+    if dt != "complex128":
+        ops += ["max", "min", "argmax", "argmin"] + ([] if dt == "bool" else ["ptp"])
+    if dt != "bool":
+        ops += ["std"]
+    for v, plain, want_of in views:
+        for axis in (0, 1):
+            for op in ops:
+                got = to_np(getattr(pc, op)(v, axis=axis))
+                want = getattr(np, op)(want_of, axis=axis)
+                ref = to_np(getattr(pc, op)(plain, axis=1 - axis))
+                assert got.dtype == ref.dtype, (dt, op, axis, got.dtype, ref.dtype)
+                np.testing.assert_allclose(got, want, rtol=1e-6, err_msg=f"{dt} {op} {axis}")
+    if dt == "bool":
+        return  # (bits: column sums are the bit kernels' products with ones)
+    native._debug_clear_kernel_trace()
+    pc.sum(m.T, axis=0)
+    assert native._debug_last_kernel_trace() == "reduce.rows"
+    pc.sum(m.T, axis=1)
+    assert native._debug_last_kernel_trace() == "reduce.columns"

@@ -37,7 +37,7 @@ flowchart LR
     pc --> cls["Structure classes<br/>DenseMatrix, TriangularMatrix, ..."]
     pc --> la["Linear algebra<br/>matmul, solve, inv, eigh, svd ..."]
     pc --> io["Files and NumPy<br/>save, load, to_numpy ..."]
-    pc --> st["Storage and threads<br/>memory threshold, reserve, progress"]
+    pc --> st["Storage and threads<br/>memory limit, reserve, progress"]
     pc --> cs["Causal sets<br/>causet, CausalSet, spacetime, synthetic, vis"]
     make --> cls
     cls --> la
@@ -265,12 +265,12 @@ The [[guides/Saving and Loading Data.md|Saving and Loading Data]] guide and
 
 ## Storage, memory and threads
 
-Small objects live in RAM, large ones in memory-mapped files; these settings move the line and
-say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
+New objects live in RAM while they fit in the free memory, and in memory-mapped files
+otherwise; these settings bound the memory PyCauset takes and say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.set_memory_threshold.md|set_memory_threshold]], [[docs/functions/pycauset.get_memory_threshold.md|get_memory_threshold]] | The size from which new objects live in files. |
+| [[docs/functions/pycauset.set_memory_limit.md|set_memory_limit]], [[docs/functions/pycauset.get_memory_limit.md|get_memory_limit]] | The most memory PyCauset holds; past it new objects live in files. |
 | [[docs/functions/pycauset.set_backing_dir.md|set_backing_dir]] | The directory of those files. |
 | [[docs/functions/pycauset.set_memory_reserve.md|set_memory_reserve]], [[docs/functions/pycauset.get_memory_reserve.md|get_memory_reserve]] | RAM PyCauset leaves free for the rest of the machine. |
 | [[docs/functions/pycauset.set_memory_pool.md|set_memory_pool]], [[docs/functions/pycauset.get_memory_pool.md|get_memory_pool]] | How much freed result storage is kept for reuse. |

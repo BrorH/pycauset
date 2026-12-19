@@ -699,7 +699,8 @@ def test_recursive_lu_factors_as_getrf(dtype):
         assert np.array_equal(np.tril(u, -1), np.zeros_like(u))
         # Partial pivoting: |l| <= 1, or sqrt(2) for complex (getrf's pivot measure is |re| + |im|).
         assert np.abs(l).max() <= (1.0 if real else np.sqrt(2.0)) + 1e-6
-        np.testing.assert_allclose(p @ l @ u, a, atol=tol * max(m, n))
+        assert p.dtype == np.int64 and np.array_equal(np.sort(p), np.arange(m))
+        np.testing.assert_allclose((l @ u)[p], a, atol=tol * max(m, n))
         if m == n:
             b = rand(n, 3)
             A = pc.matrix(a)
@@ -716,11 +717,11 @@ def test_recursive_lu_factors_as_getrf(dtype):
             pc.solve(pc.matrix(a), pc.matrix(rand(n, 1)))
         assert complex(pc.det(pc.matrix(a))) == 0
         p, l, u = (to_np(x) for x in pc.lu(pc.matrix(a)))
-        np.testing.assert_allclose(p @ l @ u, a, atol=tol * n)
+        np.testing.assert_allclose((l @ u)[p], a, atol=tol * n)
     # The pivot is the first largest |a| (|re| + |im| for complex): the permutation of getrf.
     a = np.array([[1, 2, 3], [4, 5, 6], [4, 9, 1]]).astype(dtype)
     p = to_np(pc.lu(pc.matrix(a))[0])
-    np.testing.assert_array_equal(p[:, 0], [0, 1, 0])
+    assert p[1] == 0  # row 1 of A is row 0 of L U (SciPy: P[:, 0] = [0, 1, 0])
 
 
 @pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
@@ -806,7 +807,7 @@ def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
         np.fill_diagonal(a, 0)
         m = pc.matrix(a)
         p, lo, up = pc.lu(m)
-        np.testing.assert_allclose(to_np(p) @ to_np(lo) @ to_np(up), a, atol=tol * 10, err_msg=str(shape))
+        np.testing.assert_allclose((to_np(lo) @ to_np(up))[to_np(p)], a, atol=tol * 10, err_msg=str(shape))
         # Partial pivoting by ?getrf's measure, |re| + |im|: no multiplier's modulus above sqrt(2).
         assert np.abs(to_np(lo)).max() <= (2 ** 0.5 if npdt.startswith("complex") else 1) + 1e-6
         if shape[0] == shape[1]:
@@ -1695,7 +1696,7 @@ def test_factorizations_of_a_diagonal_or_identity_matrix_are_answered_from_its_d
     np.testing.assert_array_equal(np.asarray(q), np.eye(7))
     np.testing.assert_array_equal(np.asarray(r), a)
     p, low, up = pc.lu(D)
-    assert np.array_equal(np.asarray(p), np.eye(7)) and np.array_equal(np.asarray(low), np.eye(7))
+    assert np.array_equal(np.asarray(p), np.arange(7)) and np.array_equal(np.asarray(low), np.eye(7))
     np.testing.assert_array_equal(np.asarray(up), a)
     pc._native._debug_clear_kernel_trace()
     low = pc.cholesky(pc.diag(np.array([4.0, 9.0])))

@@ -25,13 +25,12 @@ class _NoRam:
     def __enter__(self):
         self.previous = native._get_ram_safety_margin()
         native._set_ram_safety_margin(1 << 62)
-        self.threshold = pc.get_memory_threshold()
-        pc.set_memory_threshold(0)
+        self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
         native._set_ram_safety_margin(self.previous)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         return False
 
 
@@ -306,3 +305,16 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         pc.set_num_threads(threads)
         native._set_write_budget(0)
         native._set_io_hints(True, True, True)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux statm (Windows and macOS: no reading, 0)")
+def test_the_reading_counts_the_mapped_file_pages_in_memory():
+    # The write-behind counts only the part of its mappings not yet in memory against the
+    # available memory, which already excludes the resident part (bug catalog 521: counted
+    # whole, a product whose files fit ran 126 passes and wrote its result three times).
+    with _NoRam():
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+    assert native._memory_pressure()["process_file_resident"] >= 100 * MIB

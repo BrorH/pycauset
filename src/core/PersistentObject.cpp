@@ -2,14 +2,14 @@
 #include "pycauset/core/PersistentObject.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 
 #include <stdexcept>
 #include <cstring>
 
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 
 PersistentObject::PersistentObject() = default;
 
@@ -66,24 +66,18 @@ void PersistentObject::ensure_unique() {
     mapper_->bump_version();
 }
 
-// Placement of a new storage: RAM when under the memory threshold and it fits, otherwise
-// an auto-named temporary file. One rule for new objects and copies (a
-// copy of a loaded snapshot went to a file that was never deleted, however small).
-// Below 1 MiB an object stays in RAM whatever the free memory: as a file it frees next to
-// nothing and costs a file's creation and removal (milliseconds), so below the reserve a loop
-// of 2 x 2 results or row reads took seconds. The threshold still decides.
-constexpr uint64_t kAlwaysInRamBytes = uint64_t{1} << 20;
-
-static bool place_in_ram(uint64_t bytes) {
-    const uint64_t threshold = pycauset::placement_threshold();
-    if (bytes <= threshold &&
-        (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes)))
-        return true;
+// Placement of a new storage: RAM while the budget has room for it (MemoryBudget.hpp), otherwise
+// an auto-named temporary file. One rule for new objects and copies (a copy of a loaded snapshot
+// went to a file that was never deleted, however small).
+static bool place_in_ram(uint64_t bytes, bool claimed = false) {
+    if (pycauset::core::budget::place_in_ram(bytes, claimed)) return true;
     if (pycauset::debug_trace::events_on()) {
+        const int64_t request = pycauset::core::budget::thread_request();
         pycauset::debug_trace::event(
             "storage", std::to_string(bytes) + " bytes in a file in the backing directory (" +
-                           (bytes > threshold ? "over the memory threshold, " + std::to_string(threshold) + " bytes"
-                                              : std::string("not in the free RAM less the reserve")) + ")");
+                           (request >= 0 && bytes > static_cast<uint64_t>(request)
+                                ? "requested: files above " + std::to_string(request) + " bytes"
+                                : std::string("not in the memory budget's room")) + ")");
     }
     return false;
 }
@@ -148,14 +142,14 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         final_size = min_size_bytes;
     }
     
-    // An operation under a temporary-storage bound (TempBudget.hpp) refuses here, before anything
-    // is allocated or written.
-    if (create_new) pycauset::core::temp_budget_charge(final_size);
+    // A storage the call's plan bounds refuses here, before anything is allocated or written; one
+    // its claim covers is placed in RAM (MemoryPlan.hpp).
+    const bool claimed = create_new && pycauset::core::Plan::charge(final_size);
 
     std::string path;
     bool use_ram = false;
     if (backing_file.empty() || backing_file == ":memory:") {
-        use_ram = place_in_ram(final_size);
+        use_ram = place_in_ram(final_size, claimed);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
         path = resolve_backing_file(backing_file, fallback_prefix);
@@ -171,7 +165,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
 #ifdef _WIN32
     // Prefetch a new file that fits in RAM to populate page tables before it is written
     // (Linux: MAP_POPULATE in MemoryMapper, same condition).
-    if (create_new && !use_ram && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(final_size)) {
+    if (create_new && !use_ram && pycauset::core::budget::fits(final_size)) {
         get_accelerator()->prefetch(0, final_size);
     }
 #endif

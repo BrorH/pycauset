@@ -50,12 +50,25 @@ namespace pycauset::cpu_detail {
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
+    // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
+    // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
+    // double, std::complex<float> or std::complex<double>; `ta` / `tb` are CBLAS_TRANSPOSE values
+    // (CblasConjNoTrans too).
+    template <typename T>
+    void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, const T* a, int64_t lda, const T* b, int64_t ldb,
+                     T* c, int64_t ldc);
+
     // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
     // contract does not hold (the caller goes on to the next route): a square triangular,
     // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
     // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
     // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
     bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    // The packed kernel w columns wide (Y = M X, X and Y n x w row-major in W; w 1, or 4, 8 or 16
+    // for real W): the block product's packed route (ooc/PanelProduct.cpp). False outside the
+    // contract above (a diagonal included).
+    template <typename W>
+    bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y);
     bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,

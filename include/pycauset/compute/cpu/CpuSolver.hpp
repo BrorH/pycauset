@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
 #include <memory>
@@ -32,11 +33,18 @@ bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& re
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
 void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
-// y = M x with one ?gemv. Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 /
-// complex128) with any transpose, conjugation and factor but no window; x a DenseVector<T>
-// (a factor allowed, not a conjugated complex one); y a DenseVector<T> of M's rows. The view
-// is folded into gemv's arguments (no copy). False when the classes are not these.
+// y = M x, one ?gemv a panel of stored rows (the panel product, src/compute/ooc/PanelProduct.cpp).
+// Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 / complex128) with any
+// transpose, conjugation, factor and window; x a DenseVector<T> (a factor allowed, not a
+// conjugated complex one); y a DenseVector<T> of M's rows. The view is folded into gemv's
+// arguments (no copy). False when the classes are not these.
 bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
+// The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
+// stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
+// antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.
+bool block_product(const MatrixBase& m, const double* x, uint64_t w, double* y);
+// Whether block_product takes `m`.
+bool block_product_ok(const MatrixBase& m);
 // Y = M X for w vectors at once (X, Y n x w row-major float64) from one pass over a lazy
 // closure k (C +- C^T)'s bits, max_parts digits a value (exact::kMaxParts: each column bit for
 // bit the closure's matrix_vector_multiply; exact::kOneDigit: the eigensolver's products).
@@ -56,18 +64,18 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     const std::string& output_path);
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
-enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq };
-// Refuses (pycauset::storage_error: MemoryError) when routine `w` on an m x n operand (with
-// nrhs right-hand sides for Solve / Lstsq) in LAPACK dtype `dt` needs more RAM than is free above
-// the memory reserve, instead of swapping the machine for hours or failing half-way. The entry
-// functions (math/) call it before they write anything for the call (a conversion of the operand,
-// an output, a right-hand side), so a refusal past RAM costs nothing; the kernels do not check
-// again. The eigen routines' message points to the top-k solvers, which work out of core.
-void require_lapack_ram(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
+enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
+// The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq) in
+// LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
+// the call. The entry functions (math/) make the plan before they write anything for the call (a
+// conversion of the operand, an output, a right-hand side), so a refusal past RAM costs nothing
+// and names the numbers; the kernels do not check again. The eigen routines' refusal points to
+// the top-k solvers, which work out of core.
+core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
 
 LuPivots lu_pivots(const MatrixBase& m);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
-void lu(const MatrixBase& in, MatrixBase& P, MatrixBase& L, MatrixBase& U);
+void lu(const MatrixBase& in, VectorBase& p, MatrixBase& L, MatrixBase& U);  // A = L[p] U
 void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
 void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
@@ -75,6 +83,26 @@ void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, b
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);
+
+// Matrix functions (CpuMatrixFunctions.cpp; the entries are math/MatrixFunctions.cpp).
+// e^A by Pade approximation with scaling and squaring (Al-Mohy & Higham 2009, as scipy.linalg's
+// expm). Contract: `a` a plain square DenseMatrix<T> (T float32 / float64 / complex64 /
+// complex128), `out` a DenseMatrix<T> of its size. `upper`: a's class is an upper triangle
+// (products and the solve triangular, the diagonal and superdiagonal formed directly at each
+// squaring); the result is then upper triangular too.
+void expm(const MatrixBase& a, MatrixBase& out, bool upper);
+// The principal square root (log = false) or logarithm (log = true) through a Schur form A =
+// Z T Z^H (?gees; `upper`: a is upper triangular and is its own Schur form), as scipy.linalg's
+// sqrtm / logm. Contract: `a` a plain square DenseMatrix<T> of a LAPACK dtype, finite (else
+// std::invalid_argument). The value is dense, of a's dtype when real input has a real result (no
+// eigenvalue on the negative real axis; logm's imaginary rounding is dropped then), else of its
+// complex dtype; upper triangular when `upper`. logm of a singular matrix raises linalg_error.
+struct SchurFunction {
+    std::unique_ptr<MatrixBase> value;
+    bool singular = false;         // an eigenvalue is exactly 0 (sqrtm: the root may not exist)
+    bool ill_conditioned = false;  // a Sylvester solve was perturbed (sqrtm)
+};
+SchurFunction schur_function(const MatrixBase& a, bool log, bool upper);
 
 // Eigen Solvers
 // Hermitian/Symmetric (Real eigenvalues)

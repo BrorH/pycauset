@@ -1,9 +1,12 @@
 // Matrix-vector and vector-matrix products, the outer product and the block products of the solvers.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "Values.hpp"
+#include "../compute/ooc/Panels.hpp"  // kPanelBytes
 
 namespace pycauset {
 
@@ -367,12 +370,13 @@ static std::unique_ptr<VectorBase> closure_int_matvec(const MatrixBase& m, const
     return as_vector(convert(*as_row_matrix(*up), target), false);
 }
 
-// Structure rule: a dense float / complex matrix (any transpose, conjugation, factor; no window)
-// times a vector of its dtype is one ?gemv with the view in its arguments (the general product
-// with an n x 1 right-hand side is a gemm, and writes a conjugated view out first).
+// Structure rule: a dense float / complex matrix (any transpose, conjugation, factor, window)
+// times a vector of its dtype is one ?gemv a panel of stored rows with the view in its arguments
+// (the panel product; the general product with an n x 1 right-hand side is a gemm, and wrote a
+// conjugated view or a window out first: 500).
 static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const VectorBase& v) {
     const DataType dt = m.get_data_type();
-    if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE || m.is_subview() ||
+    if (!lazy_float(dt) || v.get_data_type() != dt || m.get_structure() != Structure::DENSE ||
         (is_complex_dtype(dt) && v.is_conjugated()) || m.rows() == 0 || m.cols() == 0) {
         return nullptr;
     }
@@ -738,18 +742,35 @@ std::unique_ptr<VectorBase> single_precision_product(const MatrixBase& m, const 
 }  // namespace
 
 namespace {
-// The bound of a matrix-vector product's own storage (core/TempBudget.hpp): twice its operands'
-// storage and its result plus 64 MB, or half the memory free now, whichever is larger. A copy
-// of the matrix (a window written out, an int8 matrix widened for a float vector) runs while it
-// fits in memory; a temporary that would spill to disk (the bits of C written out as int64:
-// 320 GB at n = 200,000) is refused. It decides whether a call runs, never what it computes.
-uint64_t matvec_temp_budget(const MatrixBase& m, const VectorBase& v) {
+// The plan of a matrix-vector product (core/MemoryPlan.hpp). The RAM route has the matrix's
+// file in memory beside its result (its working memory: the file's bytes; nothing for storage
+// already in RAM); past the room, the out-of-core route reads the file once by panels of stored
+// rows (the panel product, ooc/Panels.hpp: one panel of working memory, a single front-to-back
+// scan). Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
+// copy of the matrix (an int8 matrix widened for a float vector) runs while it fits in the room;
+// a temporary that would spill to disk (the bits of C written out as int64: 320 GB at
+// n = 200,000) is refused. The plan decides whether a call runs and names its route; the panels
+// are the same on both routes, so it never decides what the call computes.
+core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
-    if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) ms = mp->get_data_size();
+    uint64_t file = 0;
+    if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) {
+        ms = mp->get_data_size();
+        if (m.is_file_backed()) file = ms;
+    }
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
-    const uint64_t own = 2 * (ms + vs) + (uint64_t{64} << 20);
-    const double ram = static_cast<double>(core::MemoryGovernor::instance().get_available_system_ram());
-    return std::max<uint64_t>(own, static_cast<uint64_t>(ram * core::temp_budget_ram_fraction()));
+    const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
+    core::Cost c;
+    c.op = left ? "vector @ matrix" : "matrix @ vector";
+    c.result_bytes = (left ? m.cols() : m.rows()) * 16;
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false};
+    c.n_routes = 1;
+    if (file) {
+        const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
+        c.routes[1] = core::Route{"ooc.panel_product", 0, 2 * panel, temps, 1.0, true};
+        c.n_routes = 2;
+    }
+    return c;
 }
 
 // A scaled bit matrix (k C, k an exact integer) times an integer or bool vector: k (C x), C x
@@ -903,7 +924,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         const auto p = block::matmul(m, *col);
         return as_vector(convert(*p, p->get_data_type()), false);
     }
-    const core::TempBudget budget(matvec_temp_budget(m, v), "matrix @ vector");
+    const core::Plan plan(matvec_cost(m, v, false));
     if (auto r = rect_identity_product(m, v, false)) return r;
     // A diagonal: D x is diag(D) * x (one term a row), the vector family's element-wise product,
     // O(n) in one pass, where its dtype is the product's (floats and complex; integers: int_matvec_rule's exact
@@ -1100,12 +1121,24 @@ double set_eigen_check_offset(double offset) { return g_eigen_check_offset.excha
 
 double eigen_check_offset() { return g_eigen_check_offset.load(std::memory_order_relaxed); }
 
+// Where the eigensolver multiplies blocks by the panel product (cpu::block_product): stored
+// float64 or integer classes read in float64, as their single products are (not float32, whose
+// products are float32's; not a view whose factor takes its values out of range).
+static bool stored_block_rule(const MatrixBase& m) {
+    return !cls::lazy_closure(m) && !block::grid_of(m) && !pending_product_view(m) && !view_leaves_range(m) &&
+           !factor_not_finite(m) &&
+           promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), DataType::FLOAT64).result_dtype ==
+               DataType::FLOAT64 &&
+           cpu::block_product_ok(m);
+}
+
 uint64_t matrix_block_width(const MatrixBase& m) {
-    if (!closure_block_rule(m)) return 1;
+    if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
     const uint64_t w = g_block_width.load();
     // 4 by default: out of core a 4-wide pass costs a single pass (the disk is the limit) and an
-    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (n = 10^6, 10 cores:
-    // BLOCK_EIGENSOLVER.md section 6); in RAM too. One width everywhere: the values (to rounding)
+    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (a closure at
+    // n = 10^6, 10 cores: BLOCK_EIGENSOLVER.md section 6); in RAM too. Stored classes read their
+    // file once for the four products (528). One width everywhere: the values (to rounding)
     // depend on it, and must not on the machine.
     return w ? w : 4;
 }
@@ -1115,6 +1148,8 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     if (m.rows() != m.cols()) throw std::invalid_argument("matrix_block_multiply: matrix must be square");
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
+    // A stored class: one read of its panels for the w products (OneDigit: to rounding).
+    if (sums == BlockSums::OneDigit && w > 1 && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {
@@ -1125,30 +1160,61 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     }
 }
 
-// A lazy closure M = L (C +- C^T) (real: D = (C - C^T) / 2, or complex with zero cells: the
-// Pauli-Jordan operator iD) times a thin X (at most 64 columns), M @ X, or X @ M = s (M X^T)^T with
-// M^T = s M: the columns of X (their real and imaginary parts, side by side) through
-// matrix_block_multiply's one pass over the bits for up to 16 columns, exact sums (each column as
-// the closure's matrix-vector product gives it), then L. The general product wrote M out dense,
-// n^2 x 16 bytes (iD @ X at n = 20,000, four columns: 25 s; four matrix-vector products 0.26 s).
-// Null: not this case (a float64 / complex128 result, finite X, an untransposed closure).
+// A bit operator M times a thin X (at most 64 columns), M @ X, or X @ M = (M^T X^T)^T: the columns
+// of X (their real and imaginary parts, side by side) through one pass over the bits for up to 16
+// columns, exact sums (each column as M's matrix-vector product gives it), then M's factor L. M is
+// a lazy closure L (C +- C^T) (real: D = (C - C^T) / 2, or complex with zero cells: the
+// Pauli-Jordan operator iD; matrix_block_multiply, M^T = s M) or a bit matrix C in either
+// orientation (order::product). The general product wrote M out dense, n^2 x 8-16 bytes (iD @ X
+// at n = 20,000, four columns: 25 s, four matrix-vector products 0.26 s; C @ X at 10,000: 0.8 GB
+// and 30x C @ v). Null: not this case (a float64 / complex128 result, finite X, no window).
 std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const MatrixBase& b) {
     using Z = std::complex<double>;
-    const bool left = cls::lazy_closure(a) != nullptr;
+    // Bits: a bool matrix whose relation the order layer has (stored or pending bits), or a cast
+    // view L C over one (k * C, C cast to a grid's dtype; not materialized, no diagonal shift),
+    // with its value L where a bit is set.
+    struct Bits {
+        std::shared_ptr<const order::Relation> rel;
+        Z L{1.0, 0.0};
+    };
+    auto bits_of = [](const MatrixBase& m) -> Bits {
+        if (m.is_subview() || cls::closure(m)) return {};
+        if (m.get_data_type() == DataType::BIT)
+            return m.get_scalar() == Z(1.0, 0.0) ? Bits{order::relation_of(m)} : Bits{};  // (a bool view holds no other factor)
+        const BitView* bv = cls::bit_view(m);
+        if (!bv || bv->is_materialized()) return {};
+        const BitView::Cells cells = bv->cells();
+        const Z L = view_value(cells.one, m.get_scalar(), m.is_conjugated());
+        if (cells.zero != Z(0.0, 0.0) || cells.diag || !std::isfinite(L.real()) || !std::isfinite(L.imag())) return {};
+        return Bits{order::relation_of(bv->bits()), L};
+    };
+    const bool left = cls::lazy_closure(a) != nullptr || (!cls::lazy_closure(b) && bits_of(a).rel);
     const MatrixBase& m = left ? a : b;
     const MatrixBase& x = left ? b : a;
     const BitClosureMatrix* cl = cls::lazy_closure(m);
-    if (!cl || cls::closure(x) || m.is_subview() || m.is_transposed() || m.rows() != m.cols() || m.rows() == 0)
+    const Bits bm = cl ? Bits{} : bits_of(m);
+    const auto& rel = bm.rel;
+    if ((!cl && !rel) || cls::closure(x) || bits_of(x).rel || m.is_subview() || (cl && m.is_transposed()) || m.rows() == 0 ||
+        m.cols() == 0)
         return nullptr;
-    const uint64_t n = m.rows(), w = left ? x.cols() : x.rows();
+    if (cl && m.rows() != m.cols()) return nullptr;
+    const uint64_t n = left ? m.rows() : m.cols(), nx = left ? m.cols() : m.rows(), w = left ? x.cols() : x.rows();
     if (w == 0 || w > 64) return nullptr;
+    // (Two integer or bit operands have an integer product, and some pairs none: int8 and uint64.)
+    if (is_integer_or_bit(a.get_data_type()) && is_integer_or_bit(b.get_data_type())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type()).result_dtype;
     if (rd != DataType::FLOAT64 && rd != DataType::COMPLEX_FLOAT64) return nullptr;
-    // The closure as L times a unit closure U whose products matrix_block_multiply takes in one pass.
+    // M as L times a unit operator U whose products take one pass over the bits.
     Z L(1.0, 0.0);
     std::optional<BitClosure<double>> own;
     const MatrixBase* unit = &m;
-    if (!closure_product_rule(m)) {
+    if (rel) {
+        // (A structured X keeps the general rules, whose result keeps the implied structure:
+        // C @ U is triangular.)
+        if (x.get_structure() != Structure::DENSE) return nullptr;
+        L = bm.L;
+        if (rd == DataType::FLOAT64 && L.imag() != 0.0) return nullptr;
+    } else if (!closure_product_rule(m)) {
         if (m.get_data_type() != DataType::COMPLEX_FLOAT64) return nullptr;
         const BitView::Cells cells = cl->cells();
         if (cells.zero != Z(0.0, 0.0)) return nullptr;
@@ -1158,10 +1224,10 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
         unit = &*own;
         if (!closure_product_rule(*unit)) return nullptr;
     }
-    // X as n x w (X^T for X @ M), its values.
-    std::vector<Z> xv(n * w);
-    if (left) read_rows(x, 0, n, xv.data());
-    else read_rows(*x.transpose(), 0, n, xv.data());
+    // X as nx x w (X^T for X @ M), its values.
+    std::vector<Z> xv(nx * w);
+    if (left) read_rows(x, 0, nx, xv.data());
+    else read_rows(*x.transpose(), 0, nx, xv.data());
     bool imag = false;
     for (const Z& z : xv) {
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return nullptr;  // (0 * inf: the general rules)
@@ -1171,29 +1237,31 @@ std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const Mat
     constexpr uint64_t kChunk = 16;
     std::vector<double> y(n * W);
     {
-        std::vector<double> xc(n * kChunk), yc(n * kChunk);
+        std::vector<double> xc(nx * kChunk), yc(n * kChunk);
         for (uint64_t c0 = 0; c0 < W; c0 += kChunk) {
             const uint64_t cw = std::min(kChunk, W - c0);
-            for (uint64_t i = 0; i < n; ++i)
+            for (uint64_t i = 0; i < nx; ++i)
                 for (uint64_t c = 0; c < cw; ++c) {
                     const uint64_t col = c0 + c;
                     const Z& z = xv[i * w + (col < w ? col : col - w)];
                     xc[i * cw + c] = col < w ? z.real() : z.imag();
                 }
-            matrix_block_multiply(*unit, xc.data(), cw, yc.data(), BlockSums::Exact);
+            // (Bits: M X untransposed is the gather over M's stored rows; X M = (M^T X^T)^T flips.)
+            if (rel) order::product<double>(*rel, m.is_transposed() != !left, xc.data(), cw, yc.data());
+            else matrix_block_multiply(*unit, xc.data(), cw, yc.data(), BlockSums::Exact);
             for (uint64_t i = 0; i < n; ++i)
                 for (uint64_t c = 0; c < cw; ++c) y[i * W + c0 + c] = yc[i * cw + c];
         }
     }
     // M @ X = L (U X); X @ M = s (M X^T)^T.
-    const double s = left ? 1.0 : static_cast<double>(cl->sign());
+    const double s = left || rel ? 1.0 : static_cast<double>(cl->sign());
     const uint64_t rows = left ? n : w, cols = left ? w : n;
     auto at = [&](uint64_t i, uint64_t j) { return left ? i * W + j : j * W + i; };  // (i, j) of the result in y
     std::unique_ptr<MatrixBase> out;
     if (rd == DataType::FLOAT64) {
         auto o = std::make_unique<DenseMatrix<double>>(rows, cols, std::string());
         for (uint64_t i = 0; i < rows; ++i)
-            for (uint64_t j = 0; j < cols; ++j) o->data()[i * cols + j] = s * y[at(i, j)];
+            for (uint64_t j = 0; j < cols; ++j) o->data()[i * cols + j] = s * L.real() * y[at(i, j)];
         out = std::move(o);
     } else {
         auto o = std::make_unique<DenseMatrix<Z>>(rows, cols, std::string());
@@ -1216,7 +1284,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         return as_vector(convert(*p, p->get_data_type()), v.is_transposed());
     }
     if (v.size() != m.rows()) throw std::invalid_argument("Vector size must match matrix rows");
-    const core::TempBudget budget(matvec_temp_budget(m, v), "vector @ matrix");
+    const core::Plan plan(matvec_cost(m, v, true));
     // x @ (k C) = ((k C)^T x)^T: the scaled bit matrix's own rule on its transpose (the general
     // integer product would write k C out dense).
     if (int_cast_view(m)) {

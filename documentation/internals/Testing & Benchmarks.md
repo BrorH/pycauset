@@ -28,7 +28,7 @@ a time, a compiler cache) runs its tests this way with N = 4; pytest-xdist is no
 because a sanitizer report goes to the failing process's own stderr and ends the process.
 Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, which the engine
 reads for its own count as well), so the parallel loops are sanitized too. A test that changes
-a process-wide setting (the thread count, the memory threshold, lazy evaluation) restores it:
+a process-wide setting (the thread count, the memory limit, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
 The workflow does not start for a push that changes only prose (`documentation/`,
 Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a

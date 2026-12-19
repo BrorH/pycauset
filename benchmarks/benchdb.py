@@ -52,7 +52,7 @@ DB = ROOT / "benchmarks" / "db"
 FORMAT_VERSION = "5.1.0"  # the pytest-benchmark file format these files follow
 BIG = 2000  # a run with more benchmarks than this is saved as .json.gz
 ENGINE_ENV = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "PYCAUSET_LAZY", "PYCAUSET_NUM_THREADS",
-              "PYCAUSET_MEMORY_THRESHOLD", "OPENBLAS_THREAD_TIMEOUT")
+              "PYCAUSET_MEMORY_LIMIT", "OPENBLAS_THREAD_TIMEOUT")
 
 
 # --- the machine, the software, the commit --------------------------------------------------

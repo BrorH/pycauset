@@ -1,15 +1,18 @@
+#include <array>
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/ElementwiseMath.hpp"
+#include "pycauset/math/Gather.hpp"
 #include "scalar_args.hpp"
 
 #include <functional>
 #include <optional>
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/MatrixFunctions.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "numpy_import.hpp"
@@ -135,6 +138,37 @@ void bind_math_ops(py::module_& m) {
         auto r = released_and_watched(static_cast<double>(a->rows()) * static_cast<double>(a->cols()), run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("a").none(false), py::arg("params"), "Internal: round, clip, nan_to_num, angle of a matrix.");
+    // Element-wise functions of three operands (math/Select.cpp): np.where(c, x, y) and np.clip
+    // with a matrix bound. A scalar operand is the 1 x 1 operand of NumPy's dtype for it against
+    // `like` (where's other value operand, or c; clip's a). Vectors come as their rows (python side).
+    m.def("_ternary", [](const std::string& name, const py::object& x0, const py::object& x1, const py::object& x2) {
+        pycauset::core::OperationName op(name.c_str());
+        std::array<py::object, 3> in{x0, x1, x2};
+        std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
+        for (size_t q = 0; q < 3; ++q)
+            if (py::isinstance<pycauset::MatrixBase>(in[q])) m[q] = in[q].cast<std::shared_ptr<pycauset::MatrixBase>>();
+        // Each scalar against: where's x / y the other value (else c), clip's bounds a.
+        const std::array<std::array<size_t, 2>, 3> like = name == "where" ? std::array<std::array<size_t, 2>, 3>{{{1, 2}, {2, 0}, {1, 0}}}
+                                                                           : std::array<std::array<size_t, 2>, 3>{{{0, 0}, {0, 0}, {0, 0}}};
+        for (size_t q = 0; q < 3; ++q) {
+            if (m[q] || in[q].is_none()) continue;
+            const auto& other = m[like[q][0]] ? m[like[q][0]] : m[like[q][1]];
+            pycauset::ScalarArg s;
+            if (!other || !to_scalar_arg(in[q], s))
+                throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
+            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*other, s).release());
+        }
+        if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
+        double work = 0;
+        for (const auto& x : m)
+            if (x) work = std::max(work, static_cast<double>(x->rows()) * static_cast<double>(x->cols()));
+        std::function<std::unique_ptr<pycauset::MatrixBase>()> run;
+        if (name == "where") run = [&] { return pycauset::where(*m[0], *m[1], *m[2]); };
+        else if (name == "clip") run = [&] { return pycauset::clip(*m[0], m[1].get(), m[2].get()); };
+        else throw py::type_error("'" + name + "' is not an element-wise function of three operands");
+        auto r = released_and_watched(work, run);
+        return std::shared_ptr<pycauset::MatrixBase>(r.release());
+    }, py::arg("name"), py::arg("x0"), py::arg("x1"), py::arg("x2"), "Internal: where(c, x, y) or clip(a, lo, hi) with matrix operands.");
     m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m, bool transposed) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), transposed).release());
     }, py::arg("m"), py::arg("transposed"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");
@@ -162,6 +196,33 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("a"), "Moore-Penrose pseudoinverse (NumPy's cutoff with rtol=None)");
 
     // Watched (bindings_common.hpp: Ctrl-C, the progress line; 2-norms and the rank are an SVD).
+    // Index results (math/Gather.hpp index_positions): pc.nonzero, pc.argwhere, pc.flatnonzero,
+    // pc.where(c). A vector is 1-D (one index vector; argwhere's n x 1), a transposed one its
+    // (1, n) row, as its indexing reads it. "count": the number of positions alone.
+    const auto index_result = [](const pycauset::MatrixBase& a, bool one_d, const std::string& what) -> py::object {
+        using pycauset::IndexForm;
+        const IndexForm form = what == "nonzero"       ? IndexForm::Pairs
+                               : what == "argwhere"    ? (one_d ? IndexForm::FlatColumn : IndexForm::Argwhere)
+                               : what == "flatnonzero" ? IndexForm::Flat
+                               : what == "count"       ? IndexForm::Count
+                                                       : throw py::value_error("_index_positions: unknown result '" + what + "'");
+        auto r = without_gil({&a}, [&] { return pycauset::index_positions(a, form); });
+        const auto vec = [](std::unique_ptr<pycauset::VectorBase>& v) { return py::cast(std::shared_ptr<pycauset::VectorBase>(v.release())); };
+        switch (form) {
+            case IndexForm::Count: return py::int_(r.count);
+            case IndexForm::Pairs: return one_d ? py::object(py::make_tuple(vec(r.cols))) : py::object(py::make_tuple(vec(r.rows), vec(r.cols)));
+            case IndexForm::Flat: return vec(r.flat);
+            default: return py::cast(std::shared_ptr<pycauset::MatrixBase>(r.matrix.release()));
+        }
+    };
+    m.def("_index_positions", [index_result](const pycauset::MatrixBase& a, const std::string& what) {
+        return index_result(a, false, what);
+    }, py::arg("x"), py::arg("what"),
+          "Internal: the non-zero positions of a matrix (pc.nonzero, pc.argwhere, pc.flatnonzero; what='count': their number).");
+    m.def("_index_positions", [index_result](const pycauset::VectorBase& v, const std::string& what) {
+        const auto row = pycauset::as_row_matrix(v);
+        return index_result(*row, !v.is_transposed(), what);
+    }, py::arg("x"), py::arg("what"));
     m.def("_matrix_norm", [](const pycauset::MatrixBase& a, const std::string& ord) {
         return without_gil({&a}, [&] { return pycauset::matrix_norm(a, ord); });
     }, py::arg("a"), py::arg("ord"), "NumPy matrix norm of order ord");
@@ -189,10 +250,10 @@ void bind_math_ops(py::module_& m) {
     m.def("lu", [](const pycauset::MatrixBase& a) {
         auto [p, l, u] = without_gil({&a}, [&] { return pycauset::lu(a); });
         return py::make_tuple(
-            std::shared_ptr<pycauset::MatrixBase>(p.release()),
+            std::shared_ptr<pycauset::VectorBase>(p.release()),
             std::shared_ptr<pycauset::MatrixBase>(l.release()),
             std::shared_ptr<pycauset::MatrixBase>(u.release()));
-    }, py::arg("a"), "Compute LU decomposition");
+    }, py::arg("a"), "LU decomposition: (p, L, U) with A = L[p] @ U");
 
     m.def("svd", [](const pycauset::MatrixBase& a, bool full_matrices, bool compute_uv) {
         auto [u, s, vt] = without_gil({&a}, [&] { return pycauset::svd(a, full_matrices, compute_uv); });
@@ -346,6 +407,20 @@ void bind_math_ops(py::module_& m) {
     // .invert() / .inverse() method.
     m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
           py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
+
+    // Matrix functions (math/MatrixFunctions.cpp): pycauset.expm / sqrtm / logm. _sqrtm returns
+    // (value, singular, ill_conditioned); the Python layer warns as scipy does.
+    m.def("_expm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil({&a}, [&] { return pycauset::expm(a); }).release()); },
+          py::arg("a").none(false));
+    m.def("_logm", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(without_gil({&a}, [&] { return pycauset::logm(a); }).release()); },
+          py::arg("a").none(false));
+    m.def(
+        "_sqrtm",
+        [](const MatrixBase& a) {
+            auto r = without_gil({&a}, [&] { return pycauset::sqrtm(a); });
+            return py::make_tuple(std::shared_ptr<MatrixBase>(r.value.release()), r.singular, r.ill_conditioned);
+        },
+        py::arg("a").none(false));
 
     m.def(
         "_compute_k_matrix",

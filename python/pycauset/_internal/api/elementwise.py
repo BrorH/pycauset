@@ -1,13 +1,17 @@
 """Element-wise functions with parameters and parts: `pc.round(M, 2)`, `pc.clip(M, 0, 1)`,
-`pc.nan_to_num(M)`, `pc.angle(M)`, `pc.real(M)`, `pc.imag(M)`, `pc.conjugate(M)`.
+`pc.nan_to_num(M)`, `pc.angle(M)`, `pc.real(M)`, `pc.imag(M)`, `pc.conjugate(M)`, and the
+functions of three operands `where(c, x, y)` (pc.where, indexing.py) and `pc.clip` with matrix bounds.
 
-The engine's map family (math/ElementwiseMath.hpp); `np.round(M)`, `np.clip(M, ...)`, `M.round()`,
-`M.clip()`, `round(M)`, `M.real` and `M.imag` call these too (methods.py installs the methods).
+The engine's map family (math/ElementwiseMath.hpp) and the zip family's N operands
+(math/Select.cpp); `np.round(M)`, `np.clip(M, ...)`, `M.round()`, `M.clip()`, `round(M)`, `M.real`
+and `M.imag` call these too (methods.py installs the methods).
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+import numpy as np
 
 from .. import ops as _ops
 from ..context import native as _ctx_native
@@ -75,7 +79,7 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
     `np.clip(M, lo, hi)` and `M.clip(lo, hi)` call this too. NumPy's
     `minimum(maximum(a, a_min), a_max)`: a NaN in `a` or a bound gives NaN, a_min above a_max
     gives a_max everywhere, None leaves that side open. Scalar bounds take one pass; matrix or
-    array bounds broadcast (two passes, `pc.maximum` then `pc.minimum`). The dtype is NumPy's
+    array bounds broadcast (one pass over the three operands). The dtype is NumPy's
     (a Python scalar bound takes the matrix's kind); an integer result widens only where a bound
     outside the dtype is reached. A triangle or diagonal keeps its class where 0 lies within the
     bounds.
@@ -113,8 +117,42 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
         lo = None if lo is None else _binary._scalar(lo)
         hi = None if hi is None else _binary._scalar(hi)
         return _on_rows(a, lambda m: _ctx_native._elementwise_params("clip", m, (lo, hi)))
-    r = a if lo is None else _binary.apply("maximum", a, lo)
-    return r if hi is None else _binary.apply("minimum", r, hi)
+    return _ternary("clip", a, lo, hi)
+
+
+def _ternary(name: str, *operands: Any) -> Any:
+    """The engine's `name` of three operands (scalars, None for an open clip bound, matrices,
+    vectors as their rows: a vector result where every matrix operand is a vector)."""
+    native = _ctx_native
+    rows, vector, row_vector = [], True, False
+    for v in operands:
+        if v is None or _binary._is_scalar(v):
+            rows.append(None if v is None else _binary._scalar(v))
+            continue
+        v = _ops._import_operand(v)
+        if isinstance(v, native.VectorBase):
+            row_vector = row_vector or bool(v.is_transposed())
+            rows.append(native._row_matrix(v))
+        else:
+            vector = False
+            rows.append(v)
+    out = native._ternary(name, *rows)
+    if vector and out.rows() == 1:
+        return native._vector_of_row(out, row_vector)
+    return out
+
+
+def where3(condition: Any, x: Any, y: Any) -> Any:
+    """`where(condition, x, y)`, NumPy's three-argument form (indexing.where documents it): one
+    pass of the zip family's N operands (math/Select.cpp)."""
+    if _binary._is_scalar(x) and _binary._is_scalar(y):
+        # Two scalars: NumPy's dtype of the strong one (a NumPy scalar's own, else x's default
+        # array dtype), the other one weak against it.
+        if isinstance(_binary._scalar(y), np.generic) and not isinstance(_binary._scalar(x), np.generic):
+            y = _ops._import_operand(np.asarray(y).reshape(1, 1))
+        else:
+            x = _ops._import_operand(np.asarray(x).reshape(1, 1))
+    return _ternary("where", condition, x, y)
 
 
 def nan_to_num(x: Any, copy: bool = True, nan: float = 0.0, posinf: float | None = None,

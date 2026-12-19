@@ -6,8 +6,9 @@ kernels run on it; the operating system pages data in and out.
 ## Placement
 
 Each object is placed once, when it is made ([[internals/Memory and Data|Memory and Data]]): in
-RAM when it is below the memory threshold and fits the free RAM (minus a safety margin; the
-container's or batch job's cgroup limit counts), otherwise in a memory-mapped temporary file.
+RAM when it fits the memory budget (the free RAM less the reserve and the working memory of
+running calls, within the memory limit if one is set; the container's or batch job's cgroup
+limit counts), otherwise in a memory-mapped temporary file.
 Nothing is moved later.
 
 ## Execution
@@ -18,6 +19,20 @@ pressure. Results of a call that does not fit in RAM are placed in files, so ele
 operations, reductions, matrix-vector products, `eigvals_arnoldi`, matmul and the causal-matrix
 products work on data larger than RAM (as fast as the disk and the access pattern allow). The
 kernels that scan a causal matrix front to back read it with explicit reads instead (below).
+
+Products with a few vectors read their matrix by **panels** (`src/compute/ooc/Panels.hpp`,
+MEMORY_PLAN.md §3.3): runs of about 64 MB of stored rows in storage order, the next panel's
+bytes asked for while the current one is computed, so a file is read front to back once a
+product. The panel product (`src/compute/ooc/PanelProduct.cpp`) is `M @ v` for dense storage
+(any transpose, factor, conjugation and window: one `?gemv` a panel, the view in its
+arguments) and the top-k eigensolvers' block product `M @ X` (four vectors a read: one `?gemm` a
+panel for dense float64 or integer storage, the packed kernel w columns wide for a float64
+triangle or symmetric / antisymmetric class). The panels are the same in RAM and in a file (they
+depend on the shape and the dtype only), so the values never depend on where the matrix lives.
+The matrix-vector plan names the route: `ram.matvec` while the file fits in the room,
+`ooc.panel_product` past it (`pc.last_io_trace(op)["plan"]`). The block solver's basis (2 n m
+doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
+numbers when even its projected problem does not fit.
 
 ## Explicit reads
 
@@ -91,8 +106,8 @@ floor: high below it, rising below twice it) and PyCauset's own share (private m
 its writers reported, the resident parts). A background thread reads it every 200-500 ms and:
 
 - runs a **pass** (write every registered mapping's dirty pages to disk, slice by slice, and
-  release them from the process) while the mapped files could fill the memory left above the
-  reserve, while memory is rising or high, and whenever the writers reported half their budget;
+  release them from the process) while the part of the mapped files not yet in memory could fill
+  the memory left above the reserve (the resident part is already outside the available figure), while memory is rising or high, and whenever the writers reported half their budget;
   under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
   programs find free memory instead of waiting for reclaim;
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per

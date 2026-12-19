@@ -209,6 +209,8 @@ std::optional<BinaryFn> binary_fn_by_name(std::string_view name) {
 
 const char* binary_fn_name(BinaryFn f) { return info(f).name; }
 
+DataType binary_function_dtype(BinaryFn f, DataType a, DataType b) { return result_dtype(info(f), a, b); }
+
 std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBase& b, BinaryFn f) {
     if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return binary_function(*t[0], *t[1], f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const FnInfo& fi = info(f);
