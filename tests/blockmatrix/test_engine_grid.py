@@ -146,3 +146,37 @@ def test_a_grids_symmetry_is_read_from_its_tiles_for_the_top_k_solvers():
     S2 = pc.BlockMatrix([[pc.matrix(a + a.T), pc.matrix(b)], [pc.matrix(b2), pc.matrix(c + c.T)]])
     with pytest.raises(ValueError, match="symmetric"):
         pc.eigvalsh(S2, k=3)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.complex128])
+def test_a_grid_product_adds_its_terms_into_one_tile(dtype):
+    """G @ G: each block's dense terms add into one tile (?gemm with beta 1), the leaves (windows
+    of one matrix) read where they are stored; a block with another class's term adds its
+    products in place. Values as NumPy's product of the assembled matrices."""
+    rng = np.random.default_rng(3)
+    a = rng.standard_normal((9, 9)).astype(dtype)
+    if np.iscomplexobj(a):
+        a = a + 1j * rng.standard_normal((9, 9))
+    A = pc.matrix(a)
+    G = BlockMatrix([[A[:4, :4], A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    tol = 1e-4 if dtype == np.float32 else 1e-12
+    np.testing.assert_allclose(np.asarray(G @ G), a @ a, rtol=tol, atol=tol)
+    np.testing.assert_allclose(np.asarray(G @ G.T), a @ a.T, rtol=tol, atol=tol)
+    # a causal leaf in one block row: that row's products added in place
+    C, c = _causal(4, 1)
+    H = BlockMatrix([[C, A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    h = np.block([[c.astype(dtype), a[:4, 4:]], [a[4:, :4], a[4:, 4:]]])
+    np.testing.assert_allclose(np.asarray(H @ G), h @ a, rtol=tol, atol=tol)
+    # 2 * leaf: a factor takes the term-by-term route
+    K = BlockMatrix([[2 * A[:4, :4], A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    k = a.copy()
+    k[:4, :4] *= 2
+    np.testing.assert_allclose(np.asarray(K @ G), k @ a, rtol=tol, atol=tol)
+
+
+def test_an_integer_grid_product_adds_in_place():
+    rng = np.random.default_rng(4)
+    a = rng.integers(-3, 4, (7, 7)).astype(np.int32)
+    A = pc.matrix(a)
+    G = BlockMatrix([[A[:3, :3], A[:3, 3:]], [A[3:, :3], A[3:, 3:]]])
+    np.testing.assert_array_equal(np.asarray(G @ G), a.astype(np.int64) @ a)

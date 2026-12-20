@@ -7,6 +7,7 @@
 #include <string>
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Gather.hpp"
@@ -112,6 +113,15 @@ std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& 
     return dispatch_matmul(a, b);
 }
 
+// acc + p, written over acc's storage where the sum has acc's class, dtype and shape (one tile
+// for a whole sum of products, not one a term: Destination.hpp), else the sum's own storage.
+std::unique_ptr<MatrixBase> added(std::unique_ptr<MatrixBase> acc, const MatrixBase& p) {
+    core::Destination into(*acc);
+    auto sum = add(*acc, p);
+    if (core::assign(*acc, *sum, into.taken())) return acc;
+    return sum;
+}
+
 }  // namespace
 
 bool any_grid(const std::vector<const MatrixBase*>& operands) {
@@ -211,8 +221,15 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
     std::vector<BlockMatrix::Leaf> leaves;
     for (uint64_t bi = 0; bi + 1 < rp.size(); ++bi)
         for (uint64_t bj = 0; bj + 1 < cp.size(); ++bj) {
-            // A fixed k order: the same sum on every call.
+            // A fixed k order: the same sum on every call. Dense terms wait for one sum of
+            // products (dense_product_sum: each term's ?gemm adds into one tile); any other
+            // term's product is added into the tile where the sum keeps its class and dtype.
             std::unique_ptr<MatrixBase> acc;
+            std::vector<std::pair<std::shared_ptr<MatrixBase>, std::shared_ptr<MatrixBase>>> waiting;
+            auto product = [&](const MatrixBase& x, const MatrixBase& y) {
+                auto p = leaf_product(x, y, float_result);
+                acc = acc ? added(std::move(acc), *p) : std::move(p);
+            };
             for (uint64_t k = 0; k + 1 < kp.size(); ++k) {
                 if (kp[k] == kp[k + 1] && a.cols() > 0) continue;  // an empty inner block adds nothing
                 auto ta = cut(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
@@ -225,9 +242,18 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
                     ta = tile_of(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
                     tb = tile_of(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
                 }
-                auto p = leaf_product(*ta, *tb, float_result);
-                acc = acc ? add(*acc, *p) : std::move(p);
+                if (float_result && !acc && ta->get_structure() == Structure::DENSE && tb->get_structure() == Structure::DENSE) {
+                    waiting.emplace_back(std::move(ta), std::move(tb));
+                    continue;
+                }
+                for (const auto& [x, y] : waiting) product(*x, *y);
+                waiting.clear();
+                product(*ta, *tb);
             }
+            std::vector<std::pair<const MatrixBase*, const MatrixBase*>> terms;  // (all of them, or none)
+            for (const auto& [x, y] : waiting) terms.emplace_back(x.get(), y.get());
+            if (!acc && !(acc = dense_product_sum(terms)))
+                for (const auto& [x, y] : waiting) product(*x, *y);
             leaves.push_back(shared(std::move(acc)));
         }
     return result_grid(rp, cp, std::move(leaves));

@@ -977,8 +977,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols()) {
         const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
                                                v.get_data_type()).result_dtype;
-        const bool wide = rd == DataType::FLOAT32 || rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT32 ||
-                          rd == DataType::COMPLEX_FLOAT64;
+        const bool wide = is_blas_dtype(rd);
         if (wide && promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, m.get_data_type(), v.get_data_type())
                             .result_dtype == rd) {
             auto out = binary_op(*diagonal_of(m, 0), v, VectorBinaryOp::Mul);

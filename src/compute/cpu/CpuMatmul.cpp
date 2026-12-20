@@ -46,7 +46,8 @@
 namespace pycauset {
 
 namespace {
-// C = op(A) op(B), row-major ?gemm (alpha 1, beta 0). A large product (from 2 x 10^10 flops: a
+// C = op(A) op(B), row-major ?gemm (alpha 1, beta 0; with `add` beta 1: C += op(A) op(B), one term
+// of a sum of products added where it is stored, no ?syrk). A large product (from 2 x 10^10 flops: a
 // tenth of a second here) runs as row panels of C, in blocks: Ctrl-C between the panels, and the
 // panels done are the progress line's fraction (core::long_run_tick). One call would not return
 // to Python for the whole product. The panels and their column blocks are ooc::gemm_grid's.
@@ -60,14 +61,17 @@ namespace {
 // is inf + 4.43j by cdotu, inf + nan j by cgemm).
 template <typename T>
 void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                  const T* b, blas_int ldb, T* c, blas_int ldc, uint64_t tiled = 0, ooc::GemmFiles files = {}) {
+                  const T* b, blas_int ldb, T* c, blas_int ldc, uint64_t tiled = 0, ooc::GemmFiles files = {},
+                  bool add = false) {
+    const T beta = add ? T(1) : T(0);
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
     const bool ca = ta == CblasConjNoTrans || ta == CblasConjTrans, cb = tb == CblasConjNoTrans || tb == CblasConjTrans;
     // op(A)'s row 0 and op(B)'s column 0 as strided vectors.
     const blas_int inc_a = a_rows ? 1 : lda, inc_b = b_rows ? ldb : 1;
     if (K == 0) {  // an empty inner dimension: zeros (?syrk's xerbla rejects its leading dimension 0)
-        for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
+        if (!add)
+            for (blas_int i = 0; i < M; ++i) std::fill_n(c + static_cast<size_t>(i) * ldc, N, T(0));
         return;
     }
     if (K == 1) {
@@ -75,17 +79,18 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         auto y = [&](blas_int j) { const T v = b[b_rows ? j : j * ldb]; return cb ? rules::Rules<T>::conj(v) : v; };
         auto row = [&](size_t i) {
             const T xi = x(static_cast<blas_int>(i));
-            for (blas_int j = 0; j < N; ++j) c[i * ldc + j] = T(0) + rules::Rules<T>::mul(xi, y(j));
+            for (blas_int j = 0; j < N; ++j) c[i * ldc + j] = (add ? c[i * ldc + j] : T(0)) + rules::Rules<T>::mul(xi, y(j));
         };
         if (double(M) * double(N) < 65536.0) for (blas_int i = 0; i < M; ++i) row(static_cast<size_t>(i));
         else ParallelFor(0, static_cast<size_t>(M), row);
         return;
     }
     if (M == 1 && N == 1) {
-        c[0] = blas::dot(K, a, inc_a, b, inc_b, ca, cb);
+        const T d = blas::dot(K, a, inc_a, b, inc_b, ca, cb);
+        c[0] = add ? c[0] + d : d;
         return;
     }
-    if (M > 1 && ooc::thin_product(N, K, b_rows, cb, ldb, ldc)) {  // a few columns: op(A) read once by panels
+    if (!add && M > 1 && ooc::thin_product(N, K, b_rows, cb, ldb, ldc)) {  // a few columns: op(A) read once by panels
         ooc::panel_gemm<T>(!a_rows, ca, a_rows ? M : K, a_rows ? K : M, a, lda, T(1), b, N, c, files.a);
         return;
     }
@@ -94,18 +99,18 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         // ?gemv. Leading dimensions at least 1: an empty inner dimension gives 0, which xerbla reports.)
         const blas_int la = std::max<blas_int>(lda, 1), lb = std::max<blas_int>(ldb, 1);
         if (N == 1)  // c = op(A) b: A as stored (M x K, or K x M transposed)
-            blas::gemv(CblasRowMajor, ta, a_rows ? M : K, a_rows ? K : M, T(1), a, la, b, std::max<blas_int>(inc_b, 1), T(0),
+            blas::gemv(CblasRowMajor, ta, a_rows ? M : K, a_rows ? K : M, T(1), a, la, b, std::max<blas_int>(inc_b, 1), beta,
                        c, std::max<blas_int>(ldc, 1));
         else  // c^T = op(B)^T a^T: B as stored (K x N, read transposed; or N x K)
             blas::gemv(CblasRowMajor, b_rows ? CblasTrans : CblasNoTrans, b_rows ? K : N, b_rows ? N : K, T(1), b, lb, a,
-                       std::max<blas_int>(inc_a, 1), T(0), c, 1);
+                       std::max<blas_int>(inc_a, 1), beta, c, 1);
         return;
     }
     // A A^T or A^T A of one stored matrix (unconjugated): NumPy's ?syrk on the upper triangle,
     // copied to the lower one (half the flops; exactly symmetric).
-    const bool gram = a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
+    const bool gram = !add && a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
     const ooc::GemmGrid grid = ooc::gemm_grid(M, N, K, rules::Rules<T>::is_complex, gram);
-    if (tiled && grid.rows < M) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, grid, tiled);
+    if (tiled && grid.rows < M) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, grid, tiled, add);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
     for (blas_int p0 = 0; p0 < M; p0 += grid.rows) {
@@ -113,7 +118,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         const T* ap = a_rows ? a + static_cast<size_t>(p0) * lda : a + p0;
         for (blas_int j0 = 0; j0 < N; j0 += grid.cols)
             ooc::gemm_block<T>(ta, tb, K, ap, lda, b_rows ? b + j0 : b + static_cast<size_t>(j0) * ldb, ldb, c, ldc, p0, p1,
-                               j0, std::min(N, j0 + grid.cols), gram);
+                               j0, std::min(N, j0 + grid.cols), gram, beta);
         if (grid.rows < M) {
             // The panel's rows of C, for the dirty-data budget when C is a file (the writer waits
             // past it for the write-behind; long_run_tick pauses while memory is short).
@@ -320,7 +325,7 @@ namespace {
     // handles itself.
     template <typename T>
     bool attempt_direct_path(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense,
-                             uint64_t tiled) {
+                             uint64_t tiled, bool add) {
         // Only supported for Float/Double where we have BLAS
         if constexpr (rules::Rules<T>::is_real) {
             // BLAS on the operands' storage, mapped or not (out of core the OS pages). No
@@ -341,9 +346,9 @@ namespace {
                 const int ldc = static_cast<int>(c_dense->base_cols());
 
                 gemm_watched<T>(t_a ? CblasTrans : CblasNoTrans, t_b ? CblasTrans : CblasNoTrans, M, N, K, a_data, lda,
-                                b_data, ldb, c_data, ldc, tiled, files_of(*a_dense, *b_dense));
+                                b_data, ldb, c_data, ldc, tiled, files_of(*a_dense, *b_dense), add);
 
-                c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
+                if (!add) c_dense->set_scalar(compose_factors(a_dense->get_scalar(), b_dense->get_scalar()));
                 return true;
             }
         }
@@ -351,7 +356,8 @@ namespace {
     }
 
     template <typename T>
-    void matmul_impl(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense, uint64_t tiled) {
+    void matmul_impl(const DenseMatrix<T>* a_dense, const DenseMatrix<T>* b_dense, DenseMatrix<T>* c_dense, uint64_t tiled,
+                     bool add) {
         const uint64_t m = a_dense->rows();
         const uint64_t k = a_dense->cols();
         if (b_dense->rows() != k) {
@@ -363,7 +369,7 @@ namespace {
         }
 
         // float / double: BLAS directly on the operands.
-        if (attempt_direct_path(a_dense, b_dense, c_dense, tiled)) {
+        if (attempt_direct_path(a_dense, b_dense, c_dense, tiled, add)) {
             return;
         }
 
@@ -447,7 +453,8 @@ namespace {
                 const auto tb = t_b ? (cb ? CblasConjTrans : CblasTrans) : (cb ? CblasConjNoTrans : CblasNoTrans);
                 gemm_watched<T>(ta, tb, static_cast<blas_int>(m), static_cast<blas_int>(n), static_cast<blas_int>(k), a_data,
                                 static_cast<blas_int>(lda), b_data, static_cast<blas_int>(ldb), c_data, static_cast<blas_int>(ldc),
-                                tiled, files_of(*a_dense, *b_dense));
+                                tiled, files_of(*a_dense, *b_dense), add);
+                if (add) return;
                 auto factor = [](const MatrixBase& x) { return x.is_conjugated() ? std::conj(x.get_scalar()) : x.get_scalar(); };
                 c_dense->set_scalar(compose_factors(factor(*a_dense), factor(*b_dense)));
                 return;
@@ -615,13 +622,14 @@ bool int_matmul_via_split_dgemm(const DenseMatrix<R>& a, const DenseMatrix<R>& b
 namespace {
 // --- Matmul kernels. Each states the inputs it accepts; dispatch_matmul
 // (src/math/LinearAlgebra.cpp) normalises every other operand to one of these contracts.
-// Common to all: no window (subview), no pending conjugation of complex values. Transposition
+// Common to all: no window (subview), except the dense float and complex kernel's operands (BLAS
+// reads a window with its base's stride); no pending conjugation of complex values. Transposition
 // and scalar factors are read by the kernels (the result scalar is the product of the
 // operand scalars).
 
 // Dense: DenseMatrix<T> x DenseMatrix<T> -> DenseMatrix<T>, T a float, complex or integer type.
 template <typename T>
-void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled) {
+void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled, bool add) {
     auto* A = &cls::expect<DenseMatrix<T>>(a);
     auto* B = &cls::expect<DenseMatrix<T>>(b);
     auto* C = &cls::expect<DenseMatrix<T>>(result);
@@ -637,7 +645,7 @@ void dense_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, 
     using Rl = rules::Rules<T>;
     const char kind = Rl::is_complex ? 'c' : Rl::is_real ? 'f' : Rl::kind == rules::Kind::Signed ? 'i' : 'u';
     debug_trace::set_last((std::string("cpu.matmul.") + kind + std::to_string(8 * sizeof(typename Rl::Real))).c_str());
-    matmul_impl(A, B, C, tiled);
+    matmul_impl(A, B, C, tiled, add);
 }
 
 // dst[j] += va * src[j]: the row update of the triangular kernel. The AVX2 copy is the same
@@ -1044,11 +1052,21 @@ void bit_x_bit_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& resu
 }
 }  // namespace
 
-void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled) {
+void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled, bool add) {
     if (a.cols() != b.rows() || result.rows() != a.rows() || result.cols() != b.cols()) {
         throw std::invalid_argument("Dimension mismatch");
     }
     require_blas_dims({a.rows(), a.cols(), b.cols()}, "matmul");
+    const DataType d = result.get_data_type();
+    const Structure s = result.get_structure();
+    // Three dense operands of one BLAS dtype: the dense kernel, which reads windows as stored.
+    const bool blas_dense = s == Structure::DENSE && a.get_structure() == s && b.get_structure() == s &&
+                            a.get_data_type() == d && b.get_data_type() == d && is_blas_dtype(d) && !cls::bit_view(a) &&
+                            !cls::bit_view(b) && !cls::bit_view(result);
+    const std::complex<double> one(1.0, 0.0);
+    if (add && (!blas_dense || result.is_transposed() || result.get_scalar() != one || a.get_scalar() != one ||
+                b.get_scalar() != one))
+        throw std::logic_error("matmul: a product added into its result takes three dense operands of one BLAS dtype, no factor");
     auto viewed = [](const MatrixBase& m) {
         const DataType d = m.get_data_type();
         const bool cplx = is_complex_dtype(d);
@@ -1056,15 +1074,13 @@ void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, u
         const Structure s = m.get_structure();
         return m.is_subview() || (m.is_conjugated() && cplx && s != Structure::DENSE && s != Structure::TRIANGULAR);
     };
-    if (viewed(a) || viewed(b) || result.is_subview()) {
+    if ((!blas_dense && (viewed(a) || viewed(b))) || result.is_subview()) {
         throw std::invalid_argument("matmul: windows and conjugated operands are written out by "
                                     "dispatch_matmul, not passed to the kernels");
     }
 
     // Three dense, or three triangular, operands of one float, complex or integer dtype (not
     // half precision, not bits): that dtype's kernel.
-    const DataType d = result.get_data_type();
-    const Structure s = result.get_structure();
     if ((s == Structure::DENSE || s == Structure::TRIANGULAR) && a.get_structure() == s && b.get_structure() == s &&
         a.get_data_type() == d && b.get_data_type() == d && !cls::bit_view(a) && !cls::bit_view(b) &&
         !cls::bit_view(result)) {
@@ -1072,7 +1088,7 @@ void cpu::matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, u
         visit_dtype(d, [&](auto tag) {
             using T = typename decltype(tag)::type;
             if constexpr (rules::is_blas_v<T> || rules::Rules<T>::is_int) {
-                if (s == Structure::DENSE) dense_kernel<T>(a, b, result, tiled);
+                if (s == Structure::DENSE) dense_kernel<T>(a, b, result, tiled, add);
                 else triangular_kernel<T>(a, b, result);
                 done = true;
             }
