@@ -62,7 +62,7 @@ double set_gemm_panel_flops(double flops) {
 
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
+                const T* b, blas_int ldb, const GemmOut<T>& out, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
                 bool add) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
@@ -83,14 +83,16 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     bool reported = false;
     const size_t total = static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws);
     size_t done = 0;
-    const bool tracked = core::write_behind_tracks(c);  // C is a file: its panels are reported
+    const bool tracked = core::write_behind_tracks(out.base());  // C is a file: its panels are reported
     for (blas_int h0 = 0; h0 < DH; h0 += wh) {
         const blas_int h1 = std::min(DH, h0 + wh);
         // (A Gram strip's rows are streamed next: not let go.)
         const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get(), !gram), h0, H.contiguous};
-        // The streamed strips: all of them, or a Gram product's from the held strip's first row.
+        // The streamed strips: all of them, or from the held rows' first column block when only the
+        // upper triangle is computed (a Gram product, a packed result).
         std::vector<uint64_t> starts;
-        for (blas_int s = gram ? h0 : 0; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
+        const blas_int from = hold_a && (gram || out.packed) ? h0 / grid.cols * grid.cols : 0;
+        for (blas_int s = from; s < DS; s += ws) starts.push_back(static_cast<uint64_t>(s));
         starts.push_back(static_cast<uint64_t>(DS));
         for_each_panel(
             starts, reinterpret_cast<const char*>(S.p), S.file && S.contiguous,
@@ -104,23 +106,21 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 const blas_int r0 = hold_a ? h0 : s0, r1 = hold_a ? h1 : s1, c0 = hold_a ? s0 : h0, c1 = hold_a ? s1 : h1;
                 for (blas_int p0 = r0; p0 < r1; p0 += grid.rows)
                     for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
-                        gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, c, ldc, p0, std::min(r1, p0 + grid.rows),
+                        gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, out, p0, std::min(r1, p0 + grid.rows),
                                       j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
                 // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
-                if (tracked)
-                    core::write_behind_account(c + static_cast<size_t>(r0) * ldc + c0,
-                                               static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - c0) * sizeof(T));
+                if (tracked) out.account(r0, r1, c0, c1);
                 core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
             });
-        if (gram)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
-            mirror_lower(c, static_cast<size_t>(ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
+        if (gram && !out.packed)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
+            mirror_lower(out.c, static_cast<size_t>(out.ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
     }
     if (reported) core::long_run_finish(started);
 }
 
 #define PYCAUSET_TILED_GEMM(T)                                                                                       \
     template void tiled_gemm<T>(CBLAS_TRANSPOSE, CBLAS_TRANSPOSE, blas_int, blas_int, blas_int, const T*, blas_int, \
-                                const T*, blas_int, T*, blas_int, GemmFiles, bool, GemmGrid, uint64_t, bool);
+                                const T*, blas_int, const GemmOut<T>&, GemmFiles, bool, GemmGrid, uint64_t, bool);
 PYCAUSET_TILED_GEMM(float)
 PYCAUSET_TILED_GEMM(double)
 PYCAUSET_TILED_GEMM(std::complex<float>)

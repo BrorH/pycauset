@@ -68,15 +68,17 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
 // payload section, an out=), else new storage. A BLAS product (float and complex, m, n > 1,
 // k > 0: ?gemm with beta = 0) writes every element: RAM storage is not zeroed first (42 us of a
 // 400 us float32 product at n = 384; NumPy's result is not zeroed either).
+// `st`: DENSE, or the symmetric / Hermitian class of a product known to have it (the BLAS dtypes:
+// the dense kernel writes its packed upper triangle, every element).
 static std::unique_ptr<MatrixBase> mm_dense_result(core::Destination::Aside& dest, const MatrixBase& a,
-                                                   const MatrixBase& b, uint64_t m, uint64_t n, DataType c) {
+                                                   const MatrixBase& b, uint64_t m, uint64_t n, DataType c, Structure st) {
     const uint64_t k = a.cols();
-    const bool whole = is_blas_dtype(c) && m > 1 && n > 1 && k > 0;
+    const bool whole = is_blas_dtype(c) && ((m > 1 && n > 1 && k > 0) || st != Structure::DENSE);
     const MatrixBase* operands[] = {&a, &b};
-    if (auto out = dest.take(m, n, c, Structure::DENSE, false, whole, operands)) return out;
+    if (auto out = dest.take(m, n, c, st, false, whole, operands)) return out;
     std::optional<UninitializedStorage> u;
     if (whole) u.emplace();
-    return ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
+    return ObjectFactory::create_matrix(m, n, c, st);
 }
 
 // Triangular kernel contract: upper TriangularMatrix<r>, no window, factor as above (a
@@ -893,7 +895,8 @@ static bool diag_dense_product(const MatrixBase& D, const MatrixBase& X, bool le
 // 0 * inf or 0 * nan would have produced nan.
 static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b);
 //   The class: a dense product is stored as the class the product's algebra gives it
-//   (structure::resolve_product_structure: X @ X.T symmetric, X @ X.H Hermitian, S @ S symmetric).
+//   (structure::resolve_product_structure: X @ X.T symmetric, X @ X.H Hermitian, S @ S symmetric);
+//   R5 writes it packed (packed_product), the integer products are packed here.
 static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixBase& b) {
     auto out = product_now(a, b);
     if (out->get_structure() != Structure::DENSE) return out;
@@ -936,6 +939,14 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
 // three strips of the grid's larger block side, wanted all of the operands and two 64 MB panels; B is read once per held strip. Both give the same bits (ooc/TiledGemm.hpp), so the
 // plan picks only how often the files are read. The temporaries: the written-out operands
 // (twice), a cast of the result and 64 MB.
+// The class R5 stores a dense product as (matmul_now): the symmetric or Hermitian class its
+// algebra gives it (X @ X.T, X @ X.H, S @ S), written packed by the kernel, for the BLAS dtypes.
+static Structure packed_product(const MatrixBase& a, const MatrixBase& b, DataType c) {
+    if (!is_blas_dtype(c)) return Structure::DENSE;
+    const Structure s = structure::resolve_product_structure(a, b, c).structure;
+    return s == Structure::SYMMETRIC || s == Structure::HERMITIAN ? s : Structure::DENSE;
+}
+
 static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType c, DataType r) {
     const uint64_t m = a.rows(), k = a.cols(), n = b.cols();
     uint64_t e = 0;  // the BLAS element's bytes (0: no tiled route)
@@ -965,7 +976,8 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
     auto passes = [&](uint64_t strips) { return (double(m * k) + double(k * n) * double(strips)) / ab; };
     core::Cost cost;
     cost.op = "matmul";
-    cost.result_bytes = m * n * ce;
+    // (A packed result: its upper triangle.)
+    cost.result_bytes = (packed_product(a, b, c) == Structure::DENSE ? m * n : m * (m + 1) / 2) * ce;
     const uint64_t temps = 2 * copies + (c != r ? m * n * 16 : 0) + ooc::kPanelBytes;
     cost.routes[0] = core::Route{"ram.gemm", 0, want, temps, want ? passes((rows + step - 1) / step) : 1.0, false};
     cost.n_routes = 1;
@@ -1303,7 +1315,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     const MatrixBase& A = ha ? *ha : a;
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
-    auto res = mm_dense_result(dest, a, b, m, n, c);
+    auto res = mm_dense_result(dest, a, b, m, n, c, packed_product(a, b, c));
     cpu::matmul(A, B, *res, tiled_work(plan));
     if (c != r) return convert(*res, r, Keep::Structure);
     return res;
