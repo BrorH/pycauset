@@ -958,7 +958,7 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
                       a.row_offset() == b.row_offset() && a.col_offset() == b.col_offset() && a.rows() == b.cols();
     const uint64_t rows = std::max<uint64_t>(m, 1);
     const ooc::GemmGrid grid = ooc::gemm_grid(static_cast<blas_int>(rows), static_cast<blas_int>(n), static_cast<blas_int>(k),
-                                              is_complex_dtype(c), gram);
+                                              is_complex_dtype(c), gram, ce);
     const uint64_t step = static_cast<uint64_t>(grid.rows);
     // Reads of the operands that do not stay in memory: A once, B once per strip of C's rows.
     const double ab = double(std::max<uint64_t>(m * k + k * n, 1));

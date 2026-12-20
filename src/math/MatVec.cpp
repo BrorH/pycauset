@@ -1410,9 +1410,13 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         }
         // (float32 / complex64 results too: the packed single-precision kernel; v @ S of a float32
         // symmetric S is far slower through the general product.)
-        // (Half-precision results too, dense included: matrix_vector_multiply's half rule.)
+        // (Half-precision results too, dense included: matrix_vector_multiply's half rule; and
+        // dense storage of another dtype than v's: its stored rows read once, a panel at a time,
+        // where the general product wrote the whole matrix out in the result's dtype and read it
+        // back past the memory: catalog 555.)
         const bool half = rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16;
-        if (((st != Structure::DENSE && st != Structure::IDENTITY) || (half && st == Structure::DENSE)) &&
+        const bool mixed = st == Structure::DENSE && m.get_data_type() != v.get_data_type();
+        if (((st != Structure::DENSE && st != Structure::IDENTITY) || ((half || mixed) && st == Structure::DENSE)) &&
             m.rows() > 0 &&
             (rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT64 || rd == DataType::FLOAT32 ||
              rd == DataType::COMPLEX_FLOAT32 || half) &&

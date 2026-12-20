@@ -18,6 +18,23 @@
 namespace pycauset {
 namespace core {
 
+namespace {
+// The runs of read_soon_runs one by one (`each(address, bytes)`), merged into one range when
+// they are less than a page apart.
+template <typename Each>
+void each_run(const void* p, int64_t stride, size_t bytes, size_t count, size_t page, Each&& each) {
+    if (!count || !bytes) return;
+    const auto* c = static_cast<const char*>(p);
+    const uint64_t gap = static_cast<uint64_t>(stride < 0 ? -stride : stride);
+    if (count == 1 || gap < bytes + page) {
+        const char* lo = stride < 0 ? c + static_cast<int64_t>(count - 1) * stride : c;
+        each(lo, static_cast<size_t>(gap * (count - 1) + bytes));
+        return;
+    }
+    for (size_t k = 0; k < count; ++k) each(c + static_cast<int64_t>(k) * stride, bytes);
+}
+}  // namespace
+
 IOAccelerator::IOAccelerator(MemoryMapper* mapper) : mapper_(mapper) {}
 
 IOAccelerator::~IOAccelerator() {}
@@ -88,6 +105,25 @@ void read_soon(const void* p, size_t bytes) {
     }
 }
 
+void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+    static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
+    if (!pPrefetch) return;
+    std::vector<WIN32_MEMORY_RANGE_ENTRY> entries;
+    entries.reserve(std::min<size_t>(count, 256));
+    auto flush = [&] {
+        if (!entries.empty()) pPrefetch(GetCurrentProcess(), static_cast<ULONG_PTR>(entries.size()), entries.data(), 0);
+        entries.clear();
+    };
+    each_run(p, stride, bytes, count, 4096, [&](const char* a, size_t len) {
+        WIN32_MEMORY_RANGE_ENTRY e;
+        e.VirtualAddress = const_cast<char*>(a);
+        e.NumberOfBytes = len;
+        entries.push_back(e);
+        if (entries.size() == 256) flush();
+    });
+    flush();  // a hint: a failure only means the OS's own read-around
+}
+
 void read_done(const void* p, size_t bytes) {
     // VirtualUnlock on pages that are not locked removes them from the working set (and fails
     // with ERROR_NOT_LOCKED, which is expected), as the write-behind trims a range.
@@ -135,6 +171,24 @@ void read_soon(const void* p, size_t bytes) {
     if (!bytes) return;
     const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
+}
+
+void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+    // One madvise for each run's pages, the next run's merged in when it shares or abuts them
+    // (a window's rows a few hundred bytes wide, a page or more apart, still one call a page).
+    PageRange cur{nullptr, 0};
+    each_run(p, stride, bytes, count, page_size(), [&](const char* a, size_t len) {
+        const auto r = pages_covering(const_cast<char*>(a), len);
+        auto* ra = static_cast<char*>(r.addr);
+        auto* ca = static_cast<char*>(cur.addr);
+        if (cur.len && ra >= ca && ra <= ca + cur.len) {
+            cur.len = std::max(cur.len, static_cast<size_t>(ra + r.len - ca));
+            return;
+        }
+        if (cur.len) madvise(cur.addr, cur.len, MADV_WILLNEED);
+        cur = r;
+    });
+    if (cur.len) madvise(cur.addr, cur.len, MADV_WILLNEED);  // a hint: a failure only means read-around
 }
 
 void read_done(const void* p, size_t bytes) {

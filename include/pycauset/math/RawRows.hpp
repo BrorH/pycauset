@@ -26,6 +26,7 @@
 #include <type_traits>
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -495,7 +496,12 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             const uint64_t bc = m.base_cols();
             const T* base = m.data() + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
-                for (uint64_t i = i0; i < i1; ++i) std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
+                // A window's runs of a file: their pages only (core::read_soon_runs).
+                core::runs_ahead(cols < bc && m.is_file_backed(), base, static_cast<int64_t>(bc * sizeof(T)), cols * sizeof(T),
+                                 i0, i1, [&](size_t k0, size_t k1) {
+                                     for (uint64_t i = k0; i < k1; ++i)
+                                         std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
+                                 });
             } else {
                 // Element (i, j) is base[j * bc + i]: storage row j read contiguously over i.
                 gather_dense_columns(dst, cols, i0, i1, base, bc);
