@@ -270,6 +270,24 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         std::vector<W> x(cols);
         read_rows(*as_row_matrix(v), 0, 1, x.data());
         W* y = out->data();
+        if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
+            // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
+            // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
+            // every stored row per block: a float64 file of 17 GB times a float32 vector past the
+            // memory read the file once per 4 rows (catalog 555: "30 h left").
+            const auto st = m.transposed_clone();
+            const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
+            const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
+            for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+                const uint64_t p1 = std::min(cols, p0 + pr);
+                read_rows(*st, p0, p1, buf.get());
+                blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
+                           static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
+            }
+            out->set_scalar(1.0);
+            debug_trace::set_last("cpu.matvec.stored_panels");
+            return true;
+        }
         const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
         ParallelFor(0, starts.size() - 1, [&](size_t blk) {
             const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
