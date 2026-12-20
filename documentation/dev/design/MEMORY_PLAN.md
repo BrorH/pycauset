@@ -478,6 +478,22 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
     own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
     MEMORY_SAFETY.md §5a.
+    *As built:* the budget's ledger holds two standing figures besides the calls' claims
+    (`budget::hold`, `Held::dirty` / `Held::resident`, counted in `claimed()` and so in `room()`):
+    the write-behind's unwritten reported bytes (at most its dirty budget; the whole budget held
+    while nothing was written took a small room from the tiled product's claim) and the views'
+    resident parts. The dirty budget is sized from `room_for_held()` (the room with those two
+    given back): two seconds of writing, at most a quarter of it, at least 256 MB, 64 MB under high
+    pressure (it was at most 1/16 of the RAM, whatever was free). `resident_share` (Windows) takes
+    three quarters of the same figure: its own reading of the governor (available less twice the
+    reserve) is deleted. The passes' `short_now` compares the files to come with
+    `room_for_files()`, the budget's available-less-reserve within the cap (`set_memory_limit`
+    now makes the passes run; the claims are not taken off, since what they allocated is already
+    out of the available figure: 521). Linux, the 17 GB matrix on 15 GB with the balloon, against
+    the build before the step (bb365cb): `A + 1` 23.6 s both, `A + A.T` 39.2 against 42.0, `save(A)`
+    16.1 both, `A += 1` 22.7 against 24.1 (runs 20261220T025657Z / 20261220T025456Z): the same, as
+    expected where the resident parts are Windows only. Not measured on Windows (the PC was off):
+    545 and 546 stay open for the PC run.
 
 Steps 1-3 are the root cause 1 and go first, in order. Steps 4-8 are root cause 2 and depend on
 3 only; 4 before 5-7 (they reuse the panel source). 9-11 can go in any order after 3. Expected

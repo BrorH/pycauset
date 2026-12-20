@@ -4,6 +4,7 @@
 #include <string>
 
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
@@ -67,8 +68,10 @@ struct State {
     // The dirty-data budget (MEMORY_SAFETY.md 3.3): bytes written into writable views since the
     // last pass began, as the writers report them (write_behind_account), and the most that may
     // be unwritten before writers wait for a pass. The budget follows the measured speed of the
-    // passes: about two seconds of writing, at least 256 MB, at most 1/16 of the RAM; 64 MB
-    // while memory is short.
+    // passes: about two seconds of writing, at most a quarter of the memory budget's room for
+    // it, at least 256 MB (smaller ones only made the passes more frequent); 64 MB while memory is
+    // short. The unwritten bytes are held in the budget's ledger (budget::Held::dirty,
+    // MEMORY_PLAN.md §3.7).
     std::atomic<uint64_t> pending{0};
     std::atomic<uint64_t> budget{uint64_t{512} << 20};
     std::atomic<uint64_t> budget_override{0};  // tests: a fixed budget (0: the measured one)
@@ -102,6 +105,8 @@ State& state() {
     if (g_forked.load(std::memory_order_relaxed)) [[unlikely]] {
         g_forked.store(false, std::memory_order_relaxed);
         g_state = new State();
+        budget::hold(budget::Held::dirty, 0);  // (the parent's views, not the child's)
+        budget::hold(budget::Held::resident, 0);
     }
     return *g_state;
 }
@@ -155,10 +160,17 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     }
 }
 
-// The resident part a new view gets: three quarters of the memory available above twice the
-// reserve, less what earlier views were given (their parts may not be in memory yet, so the
-// available figure still counts them). The rest stays free for the kernels'
-// own memory and the file cache of the streamed part.
+// The resident parts in the budget's ledger (budget::Held::resident): what the views keep.
+void hold_resident(const State& s) {
+    uint64_t kept = 0;
+    for (const View& v : s.views) kept += v.keep;
+    budget::hold(budget::Held::resident, kept);
+}
+
+// The resident part a new view gets: three quarters of the budget's room for held memory (the
+// room with the resident parts and the dirty budget given back) less what earlier views were
+// given, and nothing while memory is getting short. The rest stays free for the kernels' own
+// memory and the file cache of the streamed part. Held in the ledger from then on.
 // Windows only: elsewhere the kernel's page cache decides what stays, and a pass releases
 // the whole view (a part kept out of the release there only holds memory the reserve needs).
 size_t resident_share(const State& s, size_t bytes) {
@@ -167,30 +179,31 @@ size_t resident_share(const State& s, size_t bytes) {
     (void)bytes;
     return 0;
 #else
-    auto& gov = MemoryGovernor::instance();
-    const uint64_t avail = gov.get_available_system_ram(), reserve = gov.get_safety_margin();
-    if (reserve > gov.get_total_system_ram() / 2 || avail <= 2 * reserve) return 0;
-    if (gov.pressure() != MemoryPressure::none) return 0;  // getting short: no new resident part
-    uint64_t budget = (avail - 2 * reserve) / 4 * 3, given = 0;
+    if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
-    if (given >= budget) return 0;
-    return static_cast<size_t>(std::min<uint64_t>(budget - given, bytes));
+    const uint64_t share = budget::room_for_held() / 4 * 3;
+    if (given >= share) return 0;
+    return static_cast<size_t>(std::min<uint64_t>(share - given, bytes));
 #endif
 }
 
 constexpr uint64_t kMiB = uint64_t{1} << 20;
 
-// The budget from the measured write speed and the pressure.
-void update_budget(State& s, MemoryPressure level, uint64_t total) {
-    if (const uint64_t o = s.budget_override.load()) {
-        s.budget.store(o);
-        return;
+// The budget from the measured write speed, the budget's room and the pressure; what of it is
+// unwritten is held in the ledger.
+void update_budget(State& s, MemoryPressure level) {
+    uint64_t b = s.budget_override.load();
+    if (b == 0) {
+        b = s.write_speed > 0 ? static_cast<uint64_t>(2.0 * s.write_speed) : 512 * kMiB;
+        if (budget::known()) b = std::min<uint64_t>(b, budget::room_for_held() / 4);
+        b = std::max<uint64_t>(b, 256 * kMiB);
+        if (level == MemoryPressure::high) b = 64 * kMiB;
     }
-    uint64_t b = s.write_speed > 0 ? static_cast<uint64_t>(2.0 * s.write_speed) : 512 * kMiB;
-    b = std::max<uint64_t>(b, 256 * kMiB);
-    if (total != 0) b = std::min<uint64_t>(b, std::max<uint64_t>(total / 16, 64 * kMiB));
-    if (level == MemoryPressure::high) b = 64 * kMiB;
     s.budget.store(b);
+    // Held: the unwritten bytes the writers reported (at most the budget), not the whole budget:
+    // a budget held while nothing is written took a small room from the calls that needed it.
+    budget::hold(budget::Held::dirty, s.writable_views.load() > 0 ? std::min(s.pending.load(), b) : 0);
 }
 
 // One pass over every registered view, holding the list lock. The bytes the writers reported
@@ -265,7 +278,7 @@ void run(State& s) {
         PressureReading r = gov.read_pressure();
         const uint64_t reserve = r.floor;
         const bool high = r.level == MemoryPressure::high, rising = r.level != MemoryPressure::none;
-        update_budget(s, r.level, r.total);
+        update_budget(s, r.level);
         // Passes run while the mapped files could fill the memory left above the reserve (a
         // result larger than that), while memory is short by the OS's measure, and whenever the
         // writers have reported half their budget: early and often, so each pass has little to
@@ -282,8 +295,9 @@ void run(State& s) {
         // are already outside `available` (a cgroup's usage, MemAvailable, Windows' available
         // list). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
+        // The room is the budget's (budget::room_for_files: the one figure, the cap included).
         const uint64_t to_come = mapped - std::min(mapped, r.process_file_resident);
-        const bool short_now = to_come + reserve > r.available || r.available < 2 * reserve || r.os_low;
+        const bool short_now = to_come > budget::room_for_files() || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&
                           (short_now || high || (rising && r.available < 3 * reserve) ||
                            reported_now >= s.budget.load() / 2);
@@ -301,6 +315,7 @@ void run(State& s) {
                 else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
                 else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
             }
+            hold_resident(s);
         }
         // Pages are released only while the memory itself is short (short_now: the mapped files
         // could fill what is left above the reserve, or less than twice the reserve is available,
@@ -345,6 +360,7 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     std::lock_guard<std::mutex> lk(s.m);
     const size_t share = resident_share(s, bytes);
     s.views.push_back(View{view, bytes, writable, share, share});
+    hold_resident(s);
     if (writable) {
         s.writable_views.fetch_add(1);
         std::lock_guard<std::mutex> rl(s.ranges_m);
@@ -379,6 +395,8 @@ void write_behind_unregister(void* view) {
     }
     s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
                   s.views.end());
+    hold_resident(s);
+    if (s.writable_views.load() == 0) budget::hold(budget::Held::dirty, 0);
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
