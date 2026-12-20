@@ -1201,6 +1201,9 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
             auto packed = pycauset::pack_as(*w, st, has_diagonal);
             return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
         }
+        // Packed storage: its stored rows' first values, in its class (571).
+        if (auto w = pycauset::packed_principal_window(mat, static_cast<uint64_t>(r.start), r.length))
+            return py::cast(std::shared_ptr<MatrixBase>(w.release()));
         if (auto w = pycauset::window_copy(mat, rows, static_cast<uint64_t>(c.start), c.length)) {
             auto packed = pycauset::pack_as(*w, st, has_diagonal);
             return py::cast(std::shared_ptr<MatrixBase>(packed.release()));
