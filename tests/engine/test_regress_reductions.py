@@ -1126,3 +1126,34 @@ def test_axis_reductions_of_a_transpose_read_it_as_stored(dt, rng):
     assert native._debug_last_kernel_trace() == "reduce.rows"
     pc.sum(m.T, axis=1)
     assert native._debug_last_kernel_trace() == "reduce.columns"
+
+
+# Catalog 564: a Hermitian kind is reduced over its upper triangle, each span standing for its
+# conjugate mirror too (sum, nansum, mean, norm, count_nonzero), under a real factor and a
+# conjugation; a complex factor (k conj(x) is not conj(k x)) is read in full.
+@pytest.mark.parametrize("dt", [np.complex128, np.complex64])
+@pytest.mark.parametrize("n", [1, 2, 3, 65])
+def test_hermitian_reductions_read_the_upper_half_as_the_values_give(dt, n, rng):
+    a = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(dt)
+    m = pc.matrix(a)
+    tol = 1e-4 if dt == np.complex64 else 1e-12
+    for packed, ref, cls in [(m + m.H, a + a.conj().T, pc.HermitianMatrix), (m - m.H, a - a.conj().T, pc.SkewHermitianMatrix)]:
+        if n > 1:
+            assert type(packed) is cls
+        for view, r in [(packed, ref), (packed * 2, ref * 2), (packed * -0.5, ref * -0.5), (packed * 1j, ref * 1j),
+                        (packed.conj(), ref.conj())]:
+            for f, g in [(pc.sum, np.sum), (pc.nansum, np.nansum), (pc.mean, np.mean), (pc.norm, np.linalg.norm)]:
+                np.testing.assert_allclose(f(view), g(r), rtol=tol, atol=tol * n)
+            assert pc.count_nonzero(view) == np.count_nonzero(r)
+
+
+def test_hermitian_sum_keeps_an_inf_or_nan_part_of_the_mirror():
+    a = np.zeros((4, 4), complex)
+    a[0, 1] = complex(1.0, np.inf)
+    a[1, 2] = complex(np.nan, 1.0)
+    m = pc.matrix(a)
+    h = m + m.H
+    assert type(h) is pc.HermitianMatrix
+    ref = a + a.conj().T
+    np.testing.assert_array_equal(pc.sum(h), np.sum(ref))
+    np.testing.assert_array_equal(pc.nansum(h), np.nansum(ref))
