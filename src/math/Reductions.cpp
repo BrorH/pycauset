@@ -38,6 +38,9 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/BlockOps.hpp"
+#include "../compute/ooc/Panels.hpp"  // panel_rows
+#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -129,13 +132,48 @@ ReductionValue sum(const MatrixBase& m) {
 
 static ReductionValue trace_eager(const MatrixBase& m);
 
+// sum(L * R^T) by blocks (MEMORY_PLAN.md §3.4.2, step 7: bug catalog 493, 524's trace): each block
+// the zip family's product of L's window against R^T's (mirror tiles of R's storage), summed by
+// the reduce family; the blocks run in parallel (each on one thread) and their sums are added in
+// order. A block is one panel (ooc::kPanelBytes: RAM even while the memory pressure is high, where
+// a larger one went to a file) of whole rows, or kMirrorTile rows (a page of each of R's stored
+// rows) by as many columns. Past the memory, L and R are each read once and nothing is written:
+// two 9.25 GB operands on a 15 GB machine 14.1 s, against 15.7 s for A * B^T formed whole in RAM
+// (blocks one after another, each in parallel: 19.5 s; 2,048 rows: 19.8 s; whole rows, 246:
+// 22.4 s). The blocks are a function of the shape and the dtype only: the same in RAM and in a file,
+// whatever the thread count.
+static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBase& rt, DataType dt) {
+    uint64_t e = 1;
+    visit_dtype(dt, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    const uint64_t rows = l.rows(), k = l.cols();
+    uint64_t band = ooc::panel_rows(k * e), width = k;
+    if (band < ooc::kMirrorTile) {
+        band = ooc::kMirrorTile;
+        width = std::max<uint64_t>(ooc::kMirrorTile, ooc::kPanelBytes / (band * e) / ooc::kMirrorTile * ooc::kMirrorTile);
+    }
+    const uint64_t bands = (rows + band - 1) / band, spans = (k + width - 1) / width;
+    std::vector<ReductionValue> part(bands * spans);
+    ParallelFor(0, part.size(), [&](size_t q) {
+        const uint64_t r0 = q / spans * band, c0 = q % spans * width;
+        const uint64_t r1 = std::min(rows, r0 + band), c1 = std::min(k, c0 + width);
+        part[q] = sum(*elementwise_multiply(*block::cut(l, r0, r1, c0, c1), *block::cut(rt, r0, r1, c0, c1)));
+    });
+    ReductionValue out;
+    for (size_t q = 0; q < part.size(); ++q) {
+        const ReductionValue& v = part[q];
+        if (q == 0) out = v;
+        else if (v.kind == ReductionValue::Kind::Int) out.i += v.i;
+        else if (v.kind == ReductionValue::Kind::Real) out.r += v.r;
+        else out.c += v.c;
+    }
+    return out;
+}
+
 static ReductionValue trace_compute(const MatrixBase& m) {
     // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
     if (const auto p = pending_product_view(m); p && m.rows() == m.cols() &&
                                                 (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
-        const auto rt = p->right->transpose();
-        const auto had = elementwise_multiply(*p->left, *rt);
-        ReductionValue out = sum(*had);
+        ReductionValue out = sum_of_product_blocks(*p->left, *p->right->transpose(), m.get_data_type());
         if (product_counts(*p, m.get_data_type())) {
             out.kind = ReductionValue::Kind::Int;
         } else if (is_complex_dtype(m.get_data_type())) {
