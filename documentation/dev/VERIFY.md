@@ -1128,3 +1128,16 @@ Runs: row 12 20261220T051425Z-051509Z (r2 at :25, :35, :44, :54, :04; PR 224 the
 For the PC (B3): PR 224 picks the 16-wide block from the matrix's stored size alone. An 8.5 GB
 packed matrix that is held in RAM (64 GB) does about 4x the work per pass, and PR 224 measured
 60 s against 29 s for this at n = 30,000. Row 5 on the PC runs at both widths.
+
+### PR 238 before it merges: row 9 at 3.3x (2026-12-20, 06:57-07:09 UTC; Lane B item B5)
+Same session, same files, `--balloon 10`. r2 is at dcb721c (it includes PR 224), and PR 238 is at
+5e3667c (step 10: lazy sums, a relation's axis sums). Both were run by PR 238's `residency.py`.
+
+| Row | Operation | PR 238 | r2 (dcb721c) | State |
+|---|---|---|---|---|
+| 9 | `(A + A) @ v`, 17 GB file | 54.4-55.6 s (4 runs; a first run took 273 s), 30.5 GB read, nothing written | **44.9-46.4 s** (4 runs), 32.3 GB read, 16.1 GB written, ~150 write-behind passes | **slower here (+20%)**: two passes over the file, one per term, at this disk's ~565 MB/s (`A @ v` alone 28.6 s on both). PR 238 measured 18.1 s against 35.5 on a faster disk. Writing nothing is the row's point; one pass needs the terms' panels summed (not built, MEMORY_PLAN "As built") |
+| 9 | `sum(C, axis=1)`, n = 150,000 | **0.11-0.12 s**, +11 MB | 1.26-1.45 s, +1.36 GB | green |
+| 9 | `(C + 2C) @ v`, n = 100,000 | **0.11 s**, +11 MB, nothing written | 8.8-10.0 s, 4.8 GB written | green |
+
+Runs: 20261220T065716Z, 070253Z, 070504Z, 070651Z (PR 238) and 070154Z, 070353Z, 070602Z,
+070749Z (r2). `A @ v`: 070844Z (PR 238) and 070916Z (r2).
