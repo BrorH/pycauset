@@ -206,7 +206,8 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width", "hunt4_fixes")  # need the past-RAM files
+# The cases that need the past-RAM files.
+BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width", "hunt4_fixes")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
