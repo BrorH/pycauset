@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "pycauset/core/IOAccelerator.hpp"  // read_soon
+#include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/math/RawRows.hpp"        // gather_dense_columns
 
 namespace pycauset::ooc {
@@ -34,8 +34,10 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 template <typename T>
 void mirror_tile(const T* base, uint64_t stride, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, T* dst, bool file) {
     const T* rows = base + j0 * stride;
+    // One request for all the tile's runs (core::read_soon_runs): asked one run at a time,
+    // Windows read a 512-run tile at 0.26 GB/s, against 1.6 GB/s for the same runs in one call.
     if (file)
-        for (uint64_t j = j0; j < j1; ++j) core::read_soon(rows + (j - j0) * stride + i0, (i1 - i0) * sizeof(T));
+        core::read_soon_runs(rows + i0, static_cast<int64_t>(stride * sizeof(T)), (i1 - i0) * sizeof(T), j1 - j0);
     gather_dense_columns(dst, j1 - j0, i0, i1, rows, stride);
 }
 
