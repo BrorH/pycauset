@@ -251,3 +251,38 @@ def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
         s, v, ref = make(a), pc.vector(x), a.astype(np.int64)
         for got, want in [(s @ v, ref @ x), (s.T @ v, ref.T @ x), (v @ s, x @ ref), ((s * 3) @ v, 3 * ref @ x)]:
             np.testing.assert_array_equal(np.asarray(got), want)
+
+
+
+@pytest.mark.parametrize("vt", [np.float16, np.float64])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_half_packed_matvec_reads_the_stored_rows(vt, n):
+    # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
+    # reader, a stored row and its column at a time (a 4.2 GB float16 symmetric file at 1.2x the
+    # memory read 298 GB in 300 s); now the packed kernel, its rows converted as they are read.
+    rng = np.random.default_rng(n)
+    b = (rng.random((n, n)) - 0.5).astype(np.float16)
+    x = (rng.random(n) - 0.5).astype(vt)
+    kinds = [(pc.symmetric, b + b.T), (pc.antisymmetric, b - b.T), (lambda a: pc.triu(pc.matrix(a)), np.triu(b))]
+    for make, a in kinds:
+        s, v, ref, xr = make(a), pc.vector(x), a.astype(np.float64), x.astype(np.float64)
+        # (A float16 result is the float64 product rounded once; `s * 3` of float16 a rounded view.)
+        tol = 1e-3 if vt == np.float16 else 1e-12
+        for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
+            np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+        assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
+    c = rng.random((n, n)) + 1j * rng.random((n, n))
+    H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
+    ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
+    np.testing.assert_allclose(np.asarray(H @ pc.vector(z)), ref @ z, rtol=1e-12, atol=1e-12 * n)
+    assert _route(lambda: H @ pc.vector(z)) == "cpu.matvec.packed_half"
+
+
+def _route(product) -> str:
+    """The matrix-vector kernel a product ran (cpu.matvec.*; a half result's rounding is logged after it)."""
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return next(k for k in log if k.startswith("cpu.matvec.") and k != "cpu.matvec.rows_half")

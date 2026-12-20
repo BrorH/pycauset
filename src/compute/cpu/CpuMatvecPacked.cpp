@@ -343,10 +343,26 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
     return fused4_complex<R, G, S>;
 }
 
+// A stored row's run of T in W (packed_t's converted rows): half precision through floats, eight
+// per instruction (F16C; the scalar conversion made a float16 product at n = 1024 1.2x slower than
+// the half rows' reader it replaced), integers element by element. f: 2 * len floats of scratch.
+template <typename W, typename T>
+void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
+    if constexpr (std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>) {
+        constexpr uint64_t kParts = std::is_same_v<T, complex_half> ? 2 : 1;
+        using R = typename real_part_of<W>::type;
+        halves_to_floats(reinterpret_cast<const uint16_t*>(t), f, len * kParts);
+        R* dr = reinterpret_cast<R*>(d);
+        for (uint64_t k = 0; k < len * kParts; ++k) dr[k] = static_cast<R>(f[k]);
+    } else {
+        for (uint64_t k = 0; k < len; ++k) d[k] = static_cast<W>(t[k]);
+    }
+}
+
 // The packed product over the storage directly (W elements, not a window or a view over bits):
 // Y = M X for X of w columns (n x w row-major, in W), the stored elements of type T (W itself, or
-// integers read in W = double: each group's rows converted as they are read, w = 1; exact while
-// the partial sums are below 2^53, which the integer product rule bounds). A gather over each stored row (the upper
+// integers or half precision read in W: each group's rows converted as they are read, w = 1;
+// integers exact while the partial sums are below 2^53, which the integer product rule bounds). A gather over each stored row (the upper
 // triangle) and, for the mirrored classes, a scatter of the same rows (the lower one, A_ji =
 // mirror(A_ij)), each of the n^2/2 stored elements read once for all w columns; a transposed
 // triangle is the scatter alone. The rows are taken a panel at a time (ooc/Panels.hpp: about
@@ -356,7 +372,7 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 // such views (A^T = -A, A^H = A), so they take this path too. w > 1: real W only.
 template <typename W, typename T = W>
 bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
-    constexpr bool kConvert = rules::Rules<T>::is_int;  // (integer storage, read in W = double)
+    constexpr bool kConvert = !std::is_same_v<T, W>;  // (integer or half storage, read in W)
     const uint64_t n = m.rows();
     const std::complex<double> sv = m.get_scalar();
     const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
@@ -472,6 +488,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                 };
                 const uint64_t q_first = qa + (c + qchunks - qa % qchunks) % qchunks;
                 const core::PoolScratch<W> cvt(kConvert ? 4 * n : 0);  // (T rows in W)
+                const core::PoolScratch<float> halves(kConvert ? 2 * n : 0);
                 if constexpr (WD == 1)
                 for (uint64_t q = q_first; q < qb; q += qchunks) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
@@ -483,7 +500,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                         const T* t = row(i0 + q4) + (i1 - first(i0 + q4));
                         if constexpr (kConvert) {
                             W* d = cvt.get() + q4 * n;
-                            for (uint64_t k = 0; k < len; ++k) d[k] = static_cast<W>(t[k]);
+                            stored_in_wide(t, len, d, halves.get());
                             pr[q4] = d;
                         } else {
                             pr[q4] = t;
@@ -584,7 +601,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
     W* y = out->data();
     if (st == Structure::DIAGONAL) {
-        if constexpr (rules::Rules<T>::is_int) return false;  // (an integer diagonal: the product rule's own)
+        if constexpr (!std::is_same_v<T, W>) return false;  // (an integer or half diagonal: their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
         // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
         const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
@@ -610,6 +627,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     if (!packed_t<W, T>(m, x.data(), 1, y)) return false;
     out->set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
+                          : !std::is_same_v<T, W> ? "cpu.matvec.packed_half"
                           : std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
                           : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
                           : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
@@ -619,9 +637,15 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
 
 bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     bool done = false;
-    visit_dtype(m.get_data_type(), [&](auto tag) {  // integer storage read in double (a float64 result)
+    // Integer storage read in double (a float64 result); half precision in the result's type.
+    visit_dtype(m.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
+        else if constexpr (std::is_same_v<T, float16_t>)
+            done = packed_matvec_t<double, T>(m, v, result) || packed_matvec_t<float, T>(m, v, result);
+        else if constexpr (std::is_same_v<T, complex_half>)
+            done = packed_matvec_t<std::complex<double>, T>(m, v, result) ||
+                   packed_matvec_t<std::complex<float>, T>(m, v, result);
     });
     return done || packed_matvec_t<float>(m, v, result) || packed_matvec_t<std::complex<float>>(m, v, result) ||
            packed_matvec_t<double>(m, v, result) || packed_matvec_t<std::complex<double>>(m, v, result);
