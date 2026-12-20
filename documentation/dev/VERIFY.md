@@ -1047,6 +1047,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 579 | ooc / freeze | `eigvalsh(S, k=4)` of a float32 packed file nearly freezes | float32 packed 4.2 GB (n = 46,000) at 1.2x (`--balloon 11.5`): over 600 s, 968 GB read (230 passes), against `S @ v` 2.3 s (run 20261220T180806Z) | 528's (row 5: the eigensolver's block products over packed storage), in float32 | open: row 5 / 528 (#216) |
 | 580 | write | A whole-file element-wise result past the memory on Windows is written at a fraction of the read speed | PC, 51 GB file at 1.5x: `A + 1` 143 s (83 GB read: 1.6 passes, 51 GB result), `A.T.copy()` 208 s (69 GB read), against 21-34 s for one read pass of the same file (2.3 GB/s) | not traced: the write-behind on Windows (546's dirty pages; no MADV_PAGEOUT), and `A + 1` reads part of the file twice; rule broken: write once, at disk speed | open (rows 1 and 4, PC; for Lane A, with A4's write-behind) |
 | 581 | ooc / freeze | An integer packed file times a vector reads full rows: past the memory, a near-freeze | packed int32 symmetric 4.2 GB (n = 46,000) at 1.2x (`--balloon 11.5`): `S @ v` and `(S * 2) @ v` stopped at 300 s with 298 / 271 GB read, against `sum(S)` 1.9 s (run 20261220T194224Z); in memory n = 4,000 38 ms against 3.5 ms for a dense int32 matrix | the integer product rule's float64 product (`int_matvec_rule`, `cpu.matvec.int_via_f64`) took the blocked row reader for any non-float storage: a packed kind's rows in full, the lower half from the stored columns (569's cause, for products) | fixed (round 6): the packed kernel (`packed_t`, CpuMatvecPacked.cpp) reads integer storage, each group's stored rows converted to double as they are read (exact: the rule's 2^53 bound), one pass: `S @ v` 4.2 s, `(S * 2) @ v` 4.4 s, `S.T @ v` 4.4 s (two passes with the extremes' scan, run 20261220T195907Z); in memory 3.2 ms at n = 4,000 |
+| 582 | kernel | `for x in v` over a 1,000,000-element vector is about 1.5x slower than on Thursday's r2 (63d7e20) and than NumPy | same machine (Xeon 2.10 GHz, 4 cores), same session, r2's `benchmarks/parity.py` run on each build, alternating: 63d7e20 41-47 ms (1.12x / 0.98x NumPy), r2 4f0fb8f 66-71 ms (0.66x). The CI batch runs show the same step (0.94x on 2026-12-18 to 0.54-0.65x since). In the same runs `add`, `multiply` (n = 1,024, 4,096, 8,000) and `load+sum` at 4,096 and 8,000 are unchanged or faster; `load+sum` at n = 1,024 is ~0.1 ms slower (2.2-2.4x NumPy against 2.6-3.4x), inside its noise (runs 20261220T182631Z-182805Z, profiles `inram-old` / `inram-new` / `parity-old` / `parity-new`) | #151 (workstream 8.6, pandas iteration) gave matrices and vectors a Python `__iter__` (`_method_iter`, api/methods.py): a generator calling `self[i]` per element. Before it, iteration went through the native `__getitem__` sequence protocol with no generator frame per element | open: rule, in-RAM speed no worse than the old build (FINISH_R2_WEEK scorecard row 12's rule, applied to the Python surface); a vector's iteration stays native (for example one bulk read to Python values) while `Iterable` and pandas still see a list-like |
 | 583 | ooc | A float16 file's transposed and left products read it 8 times | float16 dense 4.2 GB (n = 46,000) at 1.2x: `v @ H` 45.3 s and `H.T @ v` 46.3 s, 32.3 GB read each, against `H @ v` 2.0 s, one pass (run 20261220T194224Z) | not traced: the storage-tier (half) route of a transposed product (`half_matvec`) reads the stored columns by row blocks of the view, as 555's before its fix | open: 555's rule (a transpose read as stored, a panel at a time) for the storage tier |
 | 584 | ooc / spill | A scaled float16 file is written whole before a product | the same file: `(H * 2) @ v` 20.2 s, 4.0 GB written, 12.1 GB read, 29 write-behind passes, against `H @ v` 2.0 s (same run) | not traced: the scaled view of a storage-tier matrix is converted (written) before the product | open: 501's rule (a scaled view's product on its own read) for the storage tier |
 
@@ -1135,7 +1136,7 @@ same harness and guard (`residency.py --n 80000 --cases scorecard --only ...`, `
 
 The old build cannot open a file past the RAM on Windows at all, so every row is new against
 nothing; against the goal, the reads of rows 1 and 2 are one pass at the disk's speed, and the
-two rows that write a 51 GB result or read a transposed term are not (568, 569).
+two rows that write a 51 GB result or read a transposed term are not (568, 580).
 
 **Rows 7, 10 and 12 on the PC (17:08-17:16 UTC).** Runs 20261220T170805Z (r2, a80k),
 20261220T171113Z (r2, a54k), 20261220T171336Z (84da1db, a54k); "wrote" is the process's.
@@ -1158,7 +1159,7 @@ by hand, so it has no numbers here.
 | 9 | `(A + A) @ v` / `sum(C, axis=1)`, 150k / `(C + 2C) @ v`, 100k | 16.7 s, one pass / 0.05 s / 0.06 s | green on the PC |
 | 11 | `det`, `solve`, `inv`, `eigvals_skew(PJ, 4)` | refused in under 10 ms each | green on the PC |
 
-**568 and 569 probed for Lane A (17:20-18:10 UTC).** A mapped file sized with SetEndOfFile and
+**568 and 580 probed for Lane A (17:20-18:10 UTC).** A mapped file sized with SetEndOfFile and
 written out of order by 8 threads reads nothing back and writes at 1.0-1.16 GB/s (16 GB; only a
 sparse file reads its 16 GB back), so the file's valid data length is not the cause. Of the 23 GB
 file (fresh process, the 51 GB file read first): `A + A.T` 124.6-129.9 s, 124.6-130.3 GB read,
@@ -1167,7 +1168,7 @@ file (fresh process, the 51 GB file read first): `A + A.T` 124.6-129.9 s, 124.6-
 (`_set_io_hints(True, True, False)`), and no page-file use (0.12 GB throughout). Both results are
 files: each is written 1.7-2.5 times.
 
-**569's cause, outside PyCauset (18:15-18:50 UTC).** 40 GB written into a new file (past the RAM),
+**580's cause, outside PyCauset (18:15-18:50 UTC).** 40 GB written into a new file (past the RAM),
 64 MB at a time, then flushed: through a mapping of the SetEndOfFile-sized file 54.6-75.4 s
 (0.53-0.73 GB/s) with 15-40 GB read, whatever the order (one writer front to back, eight writers in
 blocks), the write-behind's flushing on or off, each chunk flushed and released by its writer, or
