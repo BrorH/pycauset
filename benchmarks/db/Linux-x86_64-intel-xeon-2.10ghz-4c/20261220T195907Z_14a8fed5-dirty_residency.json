@@ -1,0 +1,240 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "14a8fed5ef7c0c430bb66c1636b8f27ac4e814c8",
+  "time": "2026-12-20T19:40:38+00:00",
+  "author_time": "2026-12-20T19:40:38+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-1iobt4",
+  "subject": "VERIFY 575: no unrecorded timings"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt6",
+   "name": "I32@v",
+   "fullname": "residency::hunt6::I32@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1864601600,
+    "peak_bytes": 1907109888,
+    "written_bytes": 0,
+    "read_bytes": 8473419776,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8473419776,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.226797291000366,
+    "max": 4.226797291000366,
+    "mean": 4.226797291000366,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.226797291000366,
+    "iqr": 0.0,
+    "q1": 4.226797291000366,
+    "q3": 4.226797291000366,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.226797291000366,
+    "hd15iqr": 4.226797291000366,
+    "ops": 0.23658574829911647,
+    "total": 4.226797291000366,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt6",
+   "name": "sum(I32)",
+   "fullname": "residency::hunt6::sum(I32)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1864450048,
+    "peak_bytes": 1906929664,
+    "written_bytes": 0,
+    "read_bytes": 4235055104,
+    "device_written_bytes": 0,
+    "device_read_bytes": 4236472320,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.7510766780005724,
+    "max": 1.7510766780005724,
+    "mean": 1.7510766780005724,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.7510766780005724,
+    "iqr": 0.0,
+    "q1": 1.7510766780005724,
+    "q3": 1.7510766780005724,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.7510766780005724,
+    "hd15iqr": 1.7510766780005724,
+    "ops": 0.5710772192693626,
+    "total": 1.7510766780005724,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt6",
+   "name": "I32*2@v",
+   "fullname": "residency::hunt6::I32*2@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1864617984,
+    "peak_bytes": 1907163136,
+    "written_bytes": 0,
+    "read_bytes": 8474001408,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8474001408,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.399966108000626,
+    "max": 4.399966108000626,
+    "mean": 4.399966108000626,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.399966108000626,
+    "iqr": 0.0,
+    "q1": 4.399966108000626,
+    "q3": 4.399966108000626,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.399966108000626,
+    "hd15iqr": 4.399966108000626,
+    "ops": 0.2272744779060143,
+    "total": 4.399966108000626,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt6",
+   "name": "I32.T@v",
+   "fullname": "residency::hunt6::I32.T@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1864630272,
+    "peak_bytes": 1907027968,
+    "written_bytes": 0,
+    "read_bytes": 8473604096,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8473604096,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.376066802999958,
+    "max": 4.376066802999958,
+    "mean": 4.376066802999958,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.376066802999958,
+    "iqr": 0.0,
+    "q1": 4.376066802999958,
+    "q3": 4.376066802999958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.376066802999958,
+    "hd15iqr": 4.376066802999958,
+    "ops": 0.22851570714470412,
+    "total": 4.376066802999958,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T19:59:07.864913+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/tmp/work",
+  "--cases",
+  "hunt6",
+  "--only",
+  "I32@v",
+  "I32*2@v",
+  "I32.T@v",
+  "sum(I32)",
+  "--balloon",
+  "11.5",
+  "--guard-each",
+  "512",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3865866240,
+  "guard_each_floor_mb": 512,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 16.924
+}

@@ -233,3 +233,21 @@ def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, d
     for _ in range(2):  # the second call reads the kept magnitudes
         got = np.asarray((k * A) @ v)
         np.testing.assert_allclose(got, want, rtol=1e-12, atol=0, equal_nan=True)
+
+
+@pytest.mark.parametrize("dt", [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
+    # Catalog 581: an integer packed matrix times a vector went through the row reader, full rows
+    # (the lower half from the stored columns: a 4.2 GB int32 file past the memory read 298 GB in
+    # 300 s); now the packed kernel, its rows read in double (exact: the product rule's bound).
+    rng = np.random.default_rng(n)
+    b = rng.integers(0, 5, (n, n)).astype(dt)
+    kinds = [(pc.symmetric, b + b.T)]
+    if np.issubdtype(dt, np.signedinteger):
+        kinds.append((pc.antisymmetric, (b.astype(np.int64) - b.T).astype(dt)))
+    x = rng.integers(0, 4, n).astype(np.int32)
+    for make, a in kinds:
+        s, v, ref = make(a), pc.vector(x), a.astype(np.int64)
+        for got, want in [(s @ v, ref @ x), (s.T @ v, ref.T @ x), (v @ s, x @ ref), ((s * 3) @ v, 3 * ref @ x)]:
+            np.testing.assert_array_equal(np.asarray(got), want)
