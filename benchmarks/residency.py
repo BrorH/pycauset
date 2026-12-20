@@ -203,7 +203,7 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")  # need the past-RAM files
+BIG_CASES = ("hunt4", "strided", "past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")  # need the past-RAM files
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -608,6 +608,45 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
     }
     out["scorecard"] = (sc, 1)
+    # Catalog 551: narrow reads of the 17 GB file (a column, a diagonal, a window of 8 or N/2
+    # columns): the read-around of each fault against the runs' own pages.
+    out["strided"] = ({
+        "A[:,5]": (big, "x = A[:, 5].copy(); x[0]", None),
+        "A.T[5]": (big, "x = A.T[5].copy(); x[0]", None),
+        "trace(A)": (big, "s = pc.trace(A)", None),
+        "diagonal(A)": (big, "s = pc.diagonal(A); s[0]", None),
+        "A[:,:8].copy()": (big, "C = A[:, :8].copy(); C[0, 0]", None),
+        "sum(A[:,:8])": (big, "s = pc.sum(A[:, :8])", None),
+        "A[:,:8]@v": (big, "w = A[:, :8] @ v[:8]", None),
+        "A[:,:N//2].copy()": (big, "C = A[:, :N // 2].copy(); C[0, 0]", None),
+        "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
+    }, 1)
+    # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
+    out["hunt4"] = ({
+        "A[:,:N//2]@v": (big, "w = A[:, :N // 2] @ v[:N // 2]", None),
+        "A[:N//2]@v": (big, "w = A[:N // 2] @ v", None),
+        "A[::2,::2]@v": (big, "w = A[::2, ::2] @ v[::2]", None),
+        "(2*A)@v": (big, "w = (2.0 * A) @ v", None),
+        "(A-A.T)@v": (big, "w = (A - A.T) @ v", None),
+        "v@A.T": (big, "w = v @ A.T", None),
+        "norm(A)": (big, "s = pc.norm(A)", None),
+        "max(A,axis=1)": (big, "s = pc.max(A, axis=1)", None),
+        "sum(A*A)": (big, "s = pc.sum(A * A)", None),
+        "count_nonzero(A)": (big, "s = pc.count_nonzero(A)", None),
+        "trace(A)": (big, "s = pc.trace(A)", None),
+        "diagonal(A)": (big, "s = pc.diagonal(A); s[0]", None),
+        "A==A": (big, "s = pc.all(A == A)", None),
+        "abs(A)": (big, "C = pc.abs(A); C[0, 0]", None),
+        "A.astype(f32)": (big, "C = A.astype(pc.float32); C[0, 0]", None),
+        "f32(A)@v": (big, "w = A.astype(pc.float32) @ v", None),
+        "A[:N//2].copy()": (big, "C = A[:N // 2].copy(); C[0, 0]", None),
+        "A.T[:N//2].copy()": (big, "C = A.T[:N // 2].copy(); C[0, 0]", None),
+        "save(A.T)": (big, "pc.save(A.T, 'tmp_out.pycauset')", None),
+        "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
+        "mean(A,axis=0)": (big, "s = pc.mean(A, axis=0)", None),
+        "A@A.T@v": (big, "w = A @ (A.T @ v)", None),
+        "(A@A.T)@v": (big, "w = (A @ A.T) @ v", None),
+    }, 1)
     # 528 (row 5): the same eigvalsh with wider blocks and a larger basis (the eigensolver's
     # block width is one setting, _set_eigen_block_width), so the passes over the 8.5 GB file can
     # be compared with row 5's (not default; one run each is 11-19 minutes on the cloud).
@@ -665,7 +704,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+    optional = ("hunt4", "strided", "matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "scorecard", "eig_width", "save_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):

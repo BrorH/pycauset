@@ -83,7 +83,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
                    [&](uint64_t i) { return i * row_bytes; }, [&](size_t, uint64_t i0, uint64_t i1) {
                        panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, a + i0 * static_cast<uint64_t>(ld), ld, f,
                                   x, w, y);
-                   });
+                   }, sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0);  // a window: its runs of each row
 }
 #define PYCAUSET_PANEL_GEMM(T) \
     template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool);

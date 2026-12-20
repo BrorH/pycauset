@@ -24,6 +24,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -336,13 +337,17 @@ std::unique_ptr<VectorBase> line_dense(const DenseMatrix<T>& a, bool row_fixed, 
     const int64_t first = t ? j0 * bc + i0 : i0 * bc + j0;
     const int64_t delta = step * ((row_fixed != t) ? 1 : bc);
     T* dst = out->data();
+    const bool file = delta != 1 && a.is_file_backed();  // a value of each stored row: their pages only
     run_loop(run, count, [&] {
         ParallelBlocks(count, 1, [&](size_t q0, size_t q1) {
             T* __restrict d = dst;
             if (delta == 1) {
                 std::memcpy(d + q0, base + first + static_cast<int64_t>(q0), (q1 - q0) * sizeof(T));
             } else {
-                for (size_t q = q0; q < q1; ++q) d[q] = base[first + static_cast<int64_t>(q) * delta];
+                core::runs_ahead(file, base + first, delta * static_cast<int64_t>(sizeof(T)), sizeof(T), q0, q1,
+                                 [&](size_t k0, size_t k1) {
+                                     for (size_t q = k0; q < k1; ++q) d[q] = base[first + static_cast<int64_t>(q) * delta];
+                                 });
             }
             if (k != 1)
                 for (size_t q = q0; q < q1; ++q) d[q] = scalar::wrap_scale(d[q], k);

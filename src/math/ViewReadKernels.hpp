@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -163,10 +164,11 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
-        for (uint64_t i = 0; i < n; ++i) {
-            const uint64_t r = r0 + i, c = c0 + i;
-            emit(i, base[tr ? c * bc + r : r * bc + c]);
-        }
+        const In* first = base + (tr ? c0 * bc + r0 : r0 * bc + c0);  // element i at first[i * (bc + 1)]
+        core::runs_ahead(a.is_file_backed(), first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
+                         [&](size_t k0, size_t k1) {
+                             for (uint64_t i = k0; i < k1; ++i) emit(i, first[i * (bc + 1)]);
+                         });
         flush();
     } else if constexpr (cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::Mirrored) {
         // Packed rows start at their diagonal element (a strict triangle stores none): the main

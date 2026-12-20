@@ -15,6 +15,7 @@
 // The helpers below (logical_of, logical_span, the patches) are the rule's span
 // forms shared with the row and diagonal readers (ViewReadKernels.hpp): one definition.
 
+#include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -445,6 +446,8 @@ private:
                                      std::is_same_v<Src, SymmetricMatrix<In>> || std::is_same_v<Src, DiagonalMatrix<In>>;
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
+            runs_file_ = !a_.is_transposed() && (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols() && typed.is_file_backed();
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
             if (a_.is_transposed()) block_fn_ = &Reader::block_typed<In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
@@ -549,7 +552,13 @@ private:
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
             const uint64_t bc = m.base_cols();
             const In* base = m.data() + m.row_offset() * bc + m.col_offset();
-            if (!m.is_transposed()) return base + i * bc + j0;
+            if (!m.is_transposed()) {
+                // A narrow window of a file: the next kRunsAhead rows' runs asked for (catalog 551).
+                if (runs_file_ && i % core::kRunsAhead == 0)
+                    core::read_soon_runs(base + i * bc + j0, static_cast<int64_t>(bc * sizeof(In)), (j1 - j0) * sizeof(In),
+                                         std::min<uint64_t>(core::kRunsAhead, a_.rows() - i));
+                return base + i * bc + j0;
+            }
             stride = static_cast<int64_t>(bc);  // (i, j) is base[j * bc + i]
             return base + j0 * bc + i;
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
@@ -645,6 +654,7 @@ private:
     RawFn raw_fn_ = nullptr;
     BlockFn block_fn_ = nullptr;
     bool cheap_ = false, mirrored_rows_ = false;
+    bool runs_file_ = false;  // a narrow window of a mapped file (stored(): its runs asked for ahead)
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
