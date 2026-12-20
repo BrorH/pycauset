@@ -67,8 +67,9 @@ def test_a_lazy_product_in_ram_is_saved_as_before(ab, tmp_path):
     a, b = ab
     C = pc.matrix(a) @ pc.matrix(b)
     pc.save(C, tmp_path / "c.pycauset")
-    np.testing.assert_array_equal(_payload_of(tmp_path / "c.pycauset"), a @ b)
-    np.testing.assert_array_equal(np.asarray(C), a @ b)
+    saved = _payload_of(tmp_path / "c.pycauset")
+    np.testing.assert_array_equal(saved, np.asarray(C))  # the same bytes
+    np.testing.assert_allclose(saved, a @ b, rtol=1e-12, atol=1e-12)  # NumPy's BLAS: to rounding
 
 
 def test_a_lazy_operand_of_an_in_place_sum_is_not_written_into_the_destination(ab):

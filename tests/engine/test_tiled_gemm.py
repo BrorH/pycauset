@@ -21,9 +21,9 @@ native = pc._native
 
 # The plan takes the tiled route where it reads the files fewer times than the RAM route, whose
 # row panels of C read B once each: two panels from twice a panel's flops (2 x 10^9 here, the
-# small_panels fixture; a Gram product's flops are half). C of 6,000 x 6,000 (288 MB) from an inner dimension of 600, and a complex one of 3,000
-# from 300: the room given below holds the tiled route's strips by a wide margin, but not the
-# operands and the result.
+# small_panels fixture; a Gram product's flops are half). C of 6,000 x 6,000 (288 MB) from an
+# inner dimension of 600, and a complex one of 3,000 from 300: the room given below holds the
+# tiled route's strips by a wide margin, but not the operands and the result.
 M, K, M_COMPLEX, K_COMPLEX = 6000, 600, 3000, 300
 MB = 1 << 20
 
