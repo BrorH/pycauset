@@ -74,7 +74,8 @@ uint64_t derived_share();
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
 // the bytes from its start that can stay in memory between passes, with `in_flight` more of it
 // in memory while a pass runs (the panel computed on and the next one asked for): the room plus
-// what of the range is in memory now (the room counts it as used), at most the machine's or
+// what of the range is in memory now (the room counts it as used) and the write-behind's resident
+// part of it (held for it in the ledger, so not a claim against it), at most the machine's or
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
 // Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a

@@ -185,7 +185,8 @@ constexpr structure::BinaryAlgebra algebra[] = {
 };
 
 // The one entry of the four element-wise operations (defined below).
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded = DataType::UNKNOWN);
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded = DataType::UNKNOWN,
+                                              OperandProbe* probe = nullptr);
 
 // `range` is the result's exact range (the operands' extremes): when the target holds all of it,
 // no element can overflow, so the products and sums are taken modulo 2^64 (exact there) with no
@@ -356,11 +357,28 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     }
     const DataType floor = promotion::resolve(bop, da, db).result_dtype;
     if (!is_int_dtype(floor)) return nullptr;
+    // An operand whose extremes would take a scan (a file read once for them, then again for the
+    // sum: catalog 558): the result computed in NumPy's dtype first, the rule never picking a
+    // narrower one, while the loop measures the operands; kept if the rule then picks that dtype
+    // (the common case), else computed again wider below (only for values near the dtype's edge).
+    std::unique_ptr<MatrixBase> optimistic;
+    const bool ma = measures_extremes(a), mb = measures_extremes(b);
+    // (Not into a destination, A += B: a wrapped value written there could not be taken back.)
+    if ((ma || mb) && floor != DataType::UINT64 && !core::Destination::open()) {
+        const uint64_t va = a.shared_mapper() ? a.shared_mapper()->version() : 0;
+        const uint64_t vb = b.shared_mapper() ? b.shared_mapper()->version() : 0;
+        OperandProbe probe;
+        optimistic = elementwise_entry(op, a, b, floor, &probe);
+        if (probe.whole) {
+            if (ma) remember_extremes(a, va, probe.seen[0]);
+            if (mb) remember_extremes(b, vb, probe.seen[1]);
+        }
+    }
     const auto ra = int_range(a), rb = int_range(b);
-    if (!ra || !rb) return nullptr;
+    if (!ra || !rb) return optimistic;
     const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
     const auto dt = bounded_int_dtype(r, floor);
-    if (dt && *dt == floor) return nullptr;
+    if (dt && *dt == floor) return optimistic;
     // The kernels compute in the wider dtype from the operands as they are (the strided and row
     // readers convert while reading): widening copies of both operands first cost two passes and
     // two operand-sized allocations (uint8 - uint8 into int16 at 2^20: 1.3 ms, NumPy's wrapping).
@@ -383,8 +401,9 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
 // C +- C^T, bool counts / AND on the packed words); then the result's dtype and structure from
 // the resolvers, and the kernel. Division is not structure-preserving (0 / 0 off a triangle):
 // its result is dense. `bounded`: the value-bounds dtype bounded_elementwise chose (UNKNOWN:
-// decide here).
-std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded) {
+// decide here). `probe`: the operands' values measured on the kernel's reads (bounded_elementwise).
+std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const MatrixBase& b, DataType bounded,
+                                              OperandProbe* probe) {
     if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return elementwise_entry(op, *t[0], *t[1], bounded); })) return g;  // a grid: per leaf (BlockOps.hpp)
     static constexpr const char* names[] = {"add", "subtract", "elementwise_multiply", "elementwise_divide"};
     static constexpr promotion::BinaryOp bops[] = {promotion::BinaryOp::Add, promotion::BinaryOp::Subtract,
@@ -408,7 +427,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
         if (auto r = bounded_elementwise(op, bop, a, b, name)) return r;
 
     if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs))
-        return elementwise_entry(op, *a.transpose(), *b.transpose())->transpose();
+        return elementwise_entry(op, *a.transpose(), *b.transpose(), bounded, probe)->transpose();
     if (op != Ew::Div)
         if (auto r = identity_pair(a, b, bop, name)) return r;
     if (op == Ew::Add || op == Ew::Sub) {
@@ -453,7 +472,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     static constexpr detail::Arith ariths[] = {detail::Arith::Add, detail::Arith::Sub, detail::Arith::Mul, detail::Arith::Div};
     const DataType compute = promotion::compute_dtype_for(res_dtype, res_dtype, promotion::Compute::Arithmetic);
     auto result = zip::run(name, a, b, res_dtype, rs, [&](const MatrixBase& x, const MatrixBase& y, MatrixBase& out) {
-        detail::zip_arithmetic(ariths[static_cast<int>(op)], x, y, out, compute);
+        detail::zip_arithmetic(ariths[static_cast<int>(op)], x, y, out, compute, probe);
     });
     // A structural zero times anything is 0 (documented rule; Differences from NumPy), but a kernel
     // reads it as a stored 0, so 0 * inf = nan where the other operand holds inf / nan: an
@@ -532,6 +551,10 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
     if (lazy_float(da) && lazy_float(db)) {
         if (!lazy_float(dt)) return nullptr;
     } else if (integer(da) && integer(db) && (da != DataType::BIT || db != DataType::BIT) && is_int_dtype(dt)) {
+        // Its dtype now would take a scan of an operand: computed now instead, the operands
+        // measured on the sum's own read (bounded_elementwise; one pass, not a scan and then
+        // the sum's: catalog 558).
+        if (measures_extremes(a) || measures_extremes(b)) return nullptr;
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) return nullptr;
         const auto bounded = bounded_int_dtype(op == Ew::Add ? range_add(*ra, *rb) : range_sub(*ra, *rb), dt);

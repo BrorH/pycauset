@@ -7,6 +7,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <memoryapi.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 // Link with kernel32.lib
 #else
 #include <sys/mman.h>
@@ -128,7 +130,23 @@ void read_done(const void* p, size_t bytes) {
     if (bytes) VirtualUnlock(const_cast<void*>(p), bytes);
 }
 
-uint64_t resident_bytes(const void*, size_t) { return 0; }
+// The range's pages in the process's working set (QueryWorkingSetEx; standby pages are counted
+// as available already). At most 65,536 pages are asked, evenly spaced: an estimate (it moves
+// reads, never values), a few milliseconds for a 12 GB range.
+uint64_t resident_bytes(const void* p, size_t bytes) {
+    if (!bytes) return 0;
+    constexpr uint64_t kPage = 4096, kMost = 65536;
+    const uint64_t a0 = reinterpret_cast<uintptr_t>(p) / kPage * kPage;
+    const uint64_t pages = (reinterpret_cast<uintptr_t>(p) + bytes - a0 + kPage - 1) / kPage;
+    const uint64_t step = (pages + kMost - 1) / kMost;
+    thread_local std::vector<PSAPI_WORKING_SET_EX_INFORMATION> q;
+    q.resize((pages + step - 1) / step);
+    for (size_t i = 0; i < q.size(); ++i) q[i].VirtualAddress = reinterpret_cast<void*>(a0 + i * step * kPage);
+    if (!QueryWorkingSetEx(GetCurrentProcess(), q.data(), static_cast<DWORD>(q.size() * sizeof q[0]))) return 0;
+    uint64_t valid = 0;
+    for (const auto& e : q) valid += e.VirtualAttributes.Valid;
+    return std::min<uint64_t>(valid * step * kPage, bytes);
+}
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {
     // Flush first, so the file holds the data, then offer the pages to the OS: it may drop

@@ -1,0 +1,158 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f898abff428949f0c96276565e4534d4357cdc05",
+  "time": "2026-12-20T12:47:32+01:00",
+  "author_time": "2026-12-20T12:47:32+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-c8bxqq",
+  "subject": "residency.py: scorecard_pc, row 3's A @ A on the big file (the PC's RAM holds the 30k operands)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "5:eigvalsh_k4(S)",
+   "fullname": "residency::scorecard::5:eigvalsh_k4(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 12214087680,
+    "peak_bytes": 12259221504,
+    "written_bytes": 500,
+    "read_bytes": 839892,
+    "device_written_bytes": 65921024,
+    "device_read_bytes": 12054637056,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 340.2663422000005,
+    "max": 340.2663422000005,
+    "mean": 340.2663422000005,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 340.2663422000005,
+    "iqr": 0.0,
+    "q1": 340.2663422000005,
+    "q3": 340.2663422000005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 340.2663422000005,
+    "hd15iqr": 340.2663422000005,
+    "ops": 0.002938874275764318,
+    "total": 340.2663422000005,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "eig_width",
+   "name": "eigvalsh_k4(S)[w4]",
+   "fullname": "residency::eig_width::eigvalsh_k4(S)[w4]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 11813306368,
+    "peak_bytes": 11858558976,
+    "written_bytes": 236,
+    "read_bytes": 839892,
+    "device_written_bytes": 27009024,
+    "device_read_bytes": 11677625344,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 158.42427470000075,
+    "max": 158.42427470000075,
+    "mean": 158.42427470000075,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 158.42427470000075,
+    "iqr": 0.0,
+    "q1": 158.42427470000075,
+    "q3": 158.42427470000075,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 158.42427470000075,
+    "hd15iqr": 158.42427470000075,
+    "ops": 0.006312163977986608,
+    "total": 158.42427470000075,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T13:46:30.294307+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_r2new\\python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "54000",
+  "--cases",
+  "scorecard",
+  "eig_width",
+  "--only",
+  "5:eigvalsh_k4(S)",
+  "eigvalsh_k4(S)[w4]"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2new\\python",
+  "measured_commit": "f898abff428949f0c96276565e4534d4357cdc05",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 26551504896,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004768,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a54k.pycauset"
+  ],
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 530.779
+}

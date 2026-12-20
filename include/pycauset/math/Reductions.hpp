@@ -92,6 +92,38 @@ void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
+// The integer extremes a kernel measured on its own read of an operand's logical values (the
+// optimistic rule of bug catalog 557 / 558: a product or sum computed in NumPy's dtype while its
+// operand's extremes are measured on the same read, then the value-bounds rule applied, instead of
+// a scan of the operand first). `measures_extremes(m)`: worth it (an integer operand of at most 32
+// bits, exact in double, whose extremes are not kept and would take a scan of its storage).
+// `remember_extremes` keeps what was measured (at the storage version read before), so the
+// rule's int_range(m) that follows reads them, not the storage.
+struct SeenInts {
+    double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
+    template <typename T>
+    void add(const T* p, uint64_t len) {
+        if (len == 0) return;
+        T l = p[0], h = p[0];
+        for (uint64_t k = 1; k < len; ++k) {
+            l = p[k] < l ? p[k] : l;
+            h = h < p[k] ? p[k] : h;
+        }
+        lo = std::min(lo, static_cast<double>(l));
+        hi = std::max(hi, static_cast<double>(h));
+    }
+    void merge(const SeenInts& o) { lo = std::min(lo, o.lo), hi = std::max(hi, o.hi); }
+};
+// Two operands' values as one loop read them (the zip family's run): whole when every value of
+// each was read, or (pair) when they are one storage read as each other's transpose, its halves
+// together the whole (A + A.T into a symmetric result: both sides then hold the union).
+struct OperandProbe {
+    SeenInts seen[2];
+    bool whole = false;
+};
+bool measures_extremes(const MatrixBase& m);
+void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s);
+
 // The magnitudes of m's stored values, without its view (whether a factor takes them
 // past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and
 // whether any is not finite. For float64 and complex128 storage (a bit view: its cells' values);
