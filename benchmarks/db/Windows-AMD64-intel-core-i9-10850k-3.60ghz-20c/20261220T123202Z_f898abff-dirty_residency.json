@@ -1,0 +1,424 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f898abff428949f0c96276565e4534d4357cdc05",
+  "time": "2026-12-20T12:47:32+01:00",
+  "author_time": "2026-12-20T12:47:32+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-c8bxqq",
+  "subject": "residency.py: scorecard_pc, row 3's A @ A on the big file (the PC's RAM holds the 30k operands)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "1:A@v",
+   "fullname": "residency::scorecard::1:A@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17253253120,
+    "peak_bytes": 17298190336,
+    "written_bytes": 0,
+    "read_bytes": 839892,
+    "device_written_bytes": 105562112,
+    "device_read_bytes": 23336628224,
+    "temp_files_peak": 0,
+    "write_behind_passes": 35,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.982713299999887,
+    "max": 8.982713299999887,
+    "mean": 8.982713299999887,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.982713299999887,
+    "iqr": 0.0,
+    "q1": 8.982713299999887,
+    "q3": 8.982713299999887,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.982713299999887,
+    "hd15iqr": 8.982713299999887,
+    "ops": 0.11132493786704876,
+    "total": 8.982713299999887,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "1:A.T@v",
+   "fullname": "residency::scorecard::1:A.T@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17550917632,
+    "peak_bytes": 17596567552,
+    "written_bytes": 0,
+    "read_bytes": 839892,
+    "device_written_bytes": 1142784,
+    "device_read_bytes": 23333615616,
+    "temp_files_peak": 0,
+    "write_behind_passes": 36,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.939702900000157,
+    "max": 8.939702900000157,
+    "mean": 8.939702900000157,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.939702900000157,
+    "iqr": 0.0,
+    "q1": 8.939702900000157,
+    "q3": 8.939702900000157,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.939702900000157,
+    "hd15iqr": 8.939702900000157,
+    "ops": 0.11186054068977869,
+    "total": 8.939702900000157,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "1:sum(A)",
+   "fullname": "residency::scorecard::1:sum(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17332588544,
+    "peak_bytes": 17378168832,
+    "written_bytes": 64,
+    "read_bytes": 839892,
+    "device_written_bytes": 1925120,
+    "device_read_bytes": 23343888384,
+    "temp_files_peak": 0,
+    "write_behind_passes": 61,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 14.054367900000216,
+    "max": 14.054367900000216,
+    "mean": 14.054367900000216,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 14.054367900000216,
+    "iqr": 0.0,
+    "q1": 14.054367900000216,
+    "q3": 14.054367900000216,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 14.054367900000216,
+    "hd15iqr": 14.054367900000216,
+    "ops": 0.07115225722815927,
+    "total": 14.054367900000216,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "1:sum(A,axis=0)",
+   "fullname": "residency::scorecard::1:sum(A,axis=0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17336438784,
+    "peak_bytes": 17381556224,
+    "written_bytes": 64,
+    "read_bytes": 839892,
+    "device_written_bytes": 1613824,
+    "device_read_bytes": 9930703872,
+    "temp_files_peak": 0,
+    "write_behind_passes": 24,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.717256599999928,
+    "max": 6.717256599999928,
+    "mean": 6.717256599999928,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.717256599999928,
+    "iqr": 0.0,
+    "q1": 6.717256599999928,
+    "q3": 6.717256599999928,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.717256599999928,
+    "hd15iqr": 6.717256599999928,
+    "ops": 0.14887029922305048,
+    "total": 6.717256599999928,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "1:sum(A.T,axis=0)",
+   "fullname": "residency::scorecard::1:sum(A.T,axis=0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17296666624,
+    "peak_bytes": 17342263296,
+    "written_bytes": 64,
+    "read_bytes": 839892,
+    "device_written_bytes": 929792,
+    "device_read_bytes": 9632386560,
+    "temp_files_peak": 0,
+    "write_behind_passes": 26,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.907517499999813,
+    "max": 6.907517499999813,
+    "mean": 6.907517499999813,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.907517499999813,
+    "iqr": 0.0,
+    "q1": 6.907517499999813,
+    "q3": 6.907517499999813,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.907517499999813,
+    "hd15iqr": 6.907517499999813,
+    "ops": 0.14476981057232605,
+    "total": 6.907517499999813,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "1:A+1",
+   "fullname": "residency::scorecard::1:A+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17569329152,
+    "peak_bytes": 17614614528,
+    "written_bytes": 149,
+    "read_bytes": 839892,
+    "device_written_bytes": 39855681536,
+    "device_read_bytes": 30380644352,
+    "temp_files_peak": 1,
+    "write_behind_passes": 60,
+    "pressure": 0,
+    "guard": [
+     "[guard] paused process 7012 (it resumes when the room is back): commit room 0.11 GiB, under the 2.00 GiB floor",
+     "[guard] resumed process 7012 after 0 s"
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 54.92833269999983,
+    "max": 54.92833269999983,
+    "mean": 54.92833269999983,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 54.92833269999983,
+    "iqr": 0.0,
+    "q1": 54.92833269999983,
+    "q3": 54.92833269999983,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 54.92833269999983,
+    "hd15iqr": 54.92833269999983,
+    "ops": 0.018205540762754723,
+    "total": 54.92833269999983,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "2:A@X4",
+   "fullname": "residency::scorecard::2:A@X4",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 16430497792,
+    "peak_bytes": 16480813056,
+    "written_bytes": 181,
+    "read_bytes": 0,
+    "device_written_bytes": 141926400,
+    "device_read_bytes": 181283711488,
+    "temp_files_peak": 0,
+    "write_behind_passes": 881,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 189.34130119999963,
+    "max": 189.34130119999963,
+    "mean": 189.34130119999963,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 189.34130119999963,
+    "iqr": 0.0,
+    "q1": 189.34130119999963,
+    "q3": 189.34130119999963,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 189.34130119999963,
+    "hd15iqr": 189.34130119999963,
+    "ops": 0.005281467876592378,
+    "total": 189.34130119999963,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "2:A@X64",
+   "fullname": "residency::scorecard::2:A@X64",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 17088401408,
+    "peak_bytes": 17169289216,
+    "written_bytes": 186,
+    "read_bytes": 0,
+    "device_written_bytes": 40026112,
+    "device_read_bytes": 116609931776,
+    "temp_files_peak": 0,
+    "write_behind_passes": 421,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 92.81288349999977,
+    "max": 92.81288349999977,
+    "mean": 92.81288349999977,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 92.81288349999977,
+    "iqr": 0.0,
+    "q1": 92.81288349999977,
+    "q3": 92.81288349999977,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 92.81288349999977,
+    "hd15iqr": 92.81288349999977,
+    "ops": 0.010774366254874546,
+    "total": 92.81288349999977,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T12:32:02.674669+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_old84\\python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "54000",
+  "--cases",
+  "scorecard",
+  "scorecard_pc",
+  "--only",
+  "1:A@v",
+  "1:A.T@v",
+  "1:sum(A)",
+  "1:sum(A,axis=0)",
+  "1:sum(A.T,axis=0)",
+  "1:A+1",
+  "2:A@X4",
+  "2:A@X64",
+  "4:A+A.T",
+  "4:A.T.copy()",
+  "4:symmetric(A)",
+  "3:A@A"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_old84\\python",
+  "measured_commit": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 26590048256,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004768,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "s54k.pycauset"
+  ],
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 456.83
+}

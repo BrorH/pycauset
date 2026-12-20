@@ -1007,7 +1007,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 |---|---|---|---|---|---|
 | 496 | ooc | (above) thin `A @ X` of a file past the memory | 3.3x past RAM: 507 s, 40 passes for 4 columns | one `?gemm` over the whole mapping; `gemm_grid` panels only from 2 x 10^10 flops | fixed (this PR): op(B) of at most 64 columns (`ooc::thin_product`) is the panel product on every route (`ooc::panel_gemm`, shared with the eigensolver's block product and `dense_gemv`): 10.8 s, 1 pass. In RAM the same or faster (n = 20,000, 16 columns 0.91 s against 1.41 s on 84da1db; runs 20261219T214630Z, 20261219T214714Z). `test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_file` |
 | 470, 494 | ooc | re-opened at scale: an element-wise op or a copy reading a transposed dense file | 3.3x past RAM: over 1500 s and 1.3 TB read for `A + A.T` and `A.T.copy()` (above), the old build the same | the transposed operand is read one result row (one stored column) per task: 8 bytes of each 4 KB page, with read-around, so the pages a column needs are evicted before the next 511 columns use them | fixed (memory plan step 6, #212: mirror tiles, 512 x 512 blocks of the transpose read as one 4 KB run per stored row, a band of rows at a time, read-around on). Same session, same file, 3.3x: `A + A.T` 39.2 s and 22.8 GB read against over 600 s and 526 GB on r2 before #212 (47e7963); `A.T.copy()` 50.5 s and 18.4 GB against over 600 s and 515 GB (runs 20261219T221351Z, 221435Z against 221840Z, 222842Z) |
-| 544 | kernel | `eigvalsh(S, k=4)` of a packed 11.7 GB S is 2x slower on Windows than before the memory plan, with the same bytes read | 348 s / 336 s against 173 s / 172 s (PC, n = 54,000) | the 4-column block loop of the packed product is scalar under MSVC (the revamp thread's diagnosis) | PR 213 (the loop over lanes); to re-measure on the PC |
+| 544 | kernel | `eigvalsh(S, k=4)` of a packed 11.7 GB S is 2x slower on Windows than before the memory plan, with the same bytes read | 348 s / 336 s against 173 s / 172 s (PC, n = 54,000) | the 4-column block loop of the packed product is scalar under MSVC (the revamp thread's diagnosis) | fixed (2026-12-20, B3): PR 213 was not enough (501 s on r2 7e713a2); the budget let the file go each pass, a read-ahead checked every page, the wide product left the cache: 83 s ("The scorecard on the PC") |
 | 545 | disk | On Windows the space of a deleted 23 GB result file comes back minutes later, or not at all with no process alive | after `A + 1` free disk fell to 16.6 GB and took ~8 min to recover; after `A.T.copy()` 21.7 GiB were still missing 7 min after the process ended, so the next `save(A)` was refused by the disk reserve (PC) | not known: a mapped view or the standby cache keeping the file's clusters; probe unmap, truncate to 0, then delete | open |
 | 546 | ram | `A + 1` of a 23 GB file on Windows took the available memory to 1.74 GiB, under the guard's floor for over 120 s (the guard stopped it) | first PC run; a re-run under a guard of its own finished in 63 s | the result's dirty pages outpace the write-behind on Windows (no MADV_PAGEOUT; its trimming is the working set only) | open (not reproduced on Linux at 3.3x: 22 s, 5 GB left throughout) |
 | 547 | bench | `benchmarks/guard.py -- cmd` and `residency.py --guard-each` never return on Linux once the command has ended | `guard.py -- python -c "print(1)"` still running after 10 s (killed by `timeout`); a `--guard-each` measurement of `A @ v` (9 s) sat for 6 min | `watch()` looped on `psutil.pid_exists(pid)`, true for its own ended child until `p.wait()` reaps it (a zombie); Windows reports an ended process as gone, so the PC runs did not see it | fixed (this PR): the loop asks whether the process still runs (`_running`: not a zombie) |
@@ -1015,6 +1015,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 549 | bench | The guard did not stop a fast allocation inside the container's memory cgroup: the old build's `eigvals_skew(PJ, 4)` at n = 50,000 (539, `vm.overcommit_memory = 1`) grew to 14 GB and the kernel's cgroup OOM killer took it and the balloon | scorecard run 20261219T234225Z (84da1db); r2 refuses it (44 GB asked, 1.7 GB free) | the guard reads the machine's available memory (psutil), not the cgroup's limit, and polls every 0.25 s | open (minor: a cloud-container effect; the PC has no cgroup) |
 
 | 550 | ooc | `trace(A @ A)` of the 17 GB file at 3.3x is slower after memory plan step 7 (#218), and it still writes a temporary | same session, same file, `--balloon 10`: a37dbcf (#218) 65.2 s / 63.1 s, 44.6 GB read, 12.2 GB written, 250 write-behind passes; bd15ccd (before it) 43.3 s / 43.5 s, 30.6 GB read, 8.4 GB written (runs 20261220T005336Z, 010242Z, 010328Z) | not traced: the block route of `trace` past the memory (a written operand or block result?) | open (row 6; for the step 7 thread) |
+| 551 | bench | `residency.py --timeout` did not stop a measurement on Windows: the old build's `A + A.T` of the 23 GB file sat idle (no CPU, no disk) for over 30 minutes after 464 CPU-s, and the harness waited with it | PC, `--guard-each 2048 --timeout 1500`, run 20261220T123202Z (84da1db) | not traced (the guard's child, or the wait in `measure`) | open (minor: the harness) |
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
@@ -1046,6 +1047,40 @@ measurement; r2 at bd15ccd (#215 in) against 84da1db (before the memory plan; `v
 | 12 | `A @ B` in RAM, n = 8,000 (no balloon) | 3.91 s | 3.68 s (6% faster) | open: the product's 124-call grid costs 26% against one call ("Rows 5 and 12 explained"; handed to Lane A); with the balloon the budget's rising rule puts the result in a file (548, by design) |
 
 Rows 10 (write-behind on the budget; Windows) and the PC column are not in this run: the PC was off.
+
+### The scorecard on the PC, rows 1-5 (2026-12-20, 11:45-14:00 UTC; Lane B item B3)
+The maintainer's PC (i9-10850K, 10 cores, 34 GB RAM, NVMe at about 2.7 GB/s), no cgroup, each
+measurement under a guard of its own (`--guard-each 2048`), below-normal priority, the largest
+other file of the directory read before each measurement (Windows has no drop_caches): the 23.3 GB
+n = 54,000 matrix `a54k` (0.68x the RAM) and its 11.7 GB packed A + A.T `s54k`. r2 at 7e713a2
+against 84da1db (before the memory plan), same session, same files; "read" is the device's
+(machine-wide; psutil misses mapped reads on Windows). Runs 20261220T114729Z, 115620Z, 115958Z,
+120829Z (r2), 123202Z (84da1db), 133240Z, 134006Z, 134630Z, 135634Z (row 5 with the fix below).
+
+| Row | Operation | r2 7e713a2 | 84da1db | State |
+|---|---|---|---|---|
+| 1 | `A @ v` / `A.T @ v` | 10.8 s / 9.8 s | 9.0 s / 8.9 s | to re-run on the fix (r2 kept 5.4 GB of the file in memory, the old build 16 GB) |
+| 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 11.1 / 7.9 / 7.9 s | 14.1 / 6.7 / 6.9 s | as above |
+| 1 | `A + 1` | 62.5 s | 54.9 s | as above |
+| 2 | `A @ X4` / `A @ X64` | **11.2 s** / **12.5 s**, 22 GB read | 189 s (173 GB) / 92.8 s (111 GB) | green (#215) |
+| 3 | `A @ A`, n = 54,000 (operand and result 47 GB together) | 939 s, 160 GB read | not run yet | |
+| 4 | `A + A.T` | **149 s**, 118 GB read | stopped by hand at 34 min: idle (no CPU, no disk) after 464 CPU-s; its 1,500 s timeout did not fire (551) | green |
+| 4 | `A.T.copy()` / symmetry check | 79.2 s, 21 GB read / 0.43 s | not run yet | |
+| 5 | `eigvalsh(S, k=4)`, 16-wide (the default from 8 GB stored) / 4-wide | 501 s / 478 s, the file read once | 170 s | **83 s / 95 s with the fix below**: green |
+
+**Row 5's three causes (all on Windows, the file in memory).** (a) `budget::keep_resident` counted
+the write-behind's resident part of the file (10.9 GB, held in the ledger as `Held::resident`)
+against keeping that same file, and `resident_bytes` was 0 on Windows: with 24 GB free each pass
+let the file go past its resident part and faulted it back (`A @ v` of `s54k` 2.4 s against 0.29
+s). (b) `ooc::for_each_panel` asked for a read-ahead of the whole file at every pass:
+PrefetchVirtualMemory checks every page, 0.42 s for a resident 11.7 GB. (c) The w-wide packed
+product streamed X and the scatter buffer (n x w each, 6.9 MB at w = 16) once per 4-row group: a
+16-wide product took 2.35 s. Fixed: the range's own resident part is given back and
+`resident_bytes` is its working-set pages (QueryWorkingSetEx, sampled), also for the write-behind's
+"still to come"; no read-ahead of a resident single panel; the wide product a tile of 8192 / w
+columns at a time for all of a chunk's groups. `A @ v` 0.31 s, a 4-wide product 0.32 s, a 16-wide
+one 0.49 s (`_matrix_block_multiply`, n = 54,000). The tiles are a function of n and w only (the
+sums still do not depend on the panels).
 
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
