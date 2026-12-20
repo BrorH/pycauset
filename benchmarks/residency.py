@@ -926,6 +926,36 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "Gram(X@X.T)": (gram, "G = X @ X.T; G[0, 0]", None),
         "sum(X@X.T)": (gram, "s = pc.sum(X @ X.T)", None),
     }, 1)
+    # Hunt round 9: a packed complex32 Hermitian (4.2 GB, n = 46,000, A + A.H of complex64 cast), a
+    # packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one), float16
+    # windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
+    h32 = ("H = pc.load('h46k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    bl = ("B = pc.load('b92k_bool.pycauset'); B[0, 0]; N = B.shape[0]\n"
+          "v = pc.vector(rng.random(N))\n")
+    out["hunt9"] = ({
+        "H32@z": (h32, "w = H @ z", None),
+        "H32.T@z": (h32, "w = H.T @ z", None),
+        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
+        "z@H32": (h32, "w = z @ H", None),
+        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
+        "H32[:N//2]@z": (h32, "w = H[:N // 2] @ z", None),
+        "save(H32)": (h32, "pc.save(H, 'tmp_out.pycauset')", None),
+        "B@v": (bl, "w = B @ v", None),
+        "sum(B)": (bl, "s = pc.sum(B)", None),
+        "sum(B,axis=1)": (bl, "s = pc.sum(B, axis=1)", None),
+        "~B": (bl, "C = ~B; C[0, 0]", None),
+        "sum(B&B)": (bl, "s = pc.sum(B & B)", None),
+        "B.astype(f32)@v": (bl + "u = pc.vector(rng.random(N).astype(np.float32))\n",
+                            "w = B.astype(pc.float32) @ u", None),
+        "save(B)": (bl, "pc.save(B, 'tmp_out.pycauset')", None),
+        "F16[:N//2]@v": (f16, "w = S[:N // 2] @ v", None),
+        "F16[N//2:,N//2:]@v": (f16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "sum(F16[:N//2],axis=1)": (f16, "s = pc.sum(S[:N // 2], axis=1)", None),
+        "An>0": (an, "C = A > 0; C[0, 0]", None),
+        "(An>0)@v": (an, "w = (A > 0) @ v", None),
+        "An*An": (an, "C = A * A; C[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -972,7 +1002,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
