@@ -104,6 +104,36 @@ sensor near 100 C), so the top-10 eigenvalues (31 passes, 12 minutes) gained onl
 throttled 27-44% of the time, at ~2.35 GB/s otherwise. The mapped route's ~1.8 GB/s stayed below
 that limit. A cooled drive keeps the full rate.
 
+## Explicit writes
+
+The mirror of explicit reads (`core/RangeWriter.hpp`). Every family writes its result through one
+sink, chosen once per call by `choose_write_route` from the storage and from what the call writes:
+a kernel asks the sink where a piece goes (`get`), writes it, and says it is written (`put`); the
+loop is the same on every route.
+
+- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
+  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+  to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+  go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
+  have all been put is written in one request by the sink's four writer threads (Windows: a direct,
+  write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor
+  kept from map time for such files only), and its buffer freed. Only whole 4 KiB units go straight to
+  the file: the data's partial first and last units go through the mapping, so no page is written
+  both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
+  wait only while 32 complete stripes wait for the writers.
+
+The reason: on Windows a result written through its mapping past the memory ran at about half the
+disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
+mapped file 0.53-0.73 GB/s, 15-40 GB read back), while an unbuffered, write-through `WriteFile` wrote
+the same bytes at 1.38 GB/s and read nothing (VERIFY.md on PR 258). A fresh result is "fresh" from
+its creation until its one call takes the write handle, any other write route is chosen for it, it is
+a destination (`out=`, in place) or a write passes the write gate: a byte is never written twice on
+the explicit route (a stripe asked for after it was written is a `logic_error`). The route is logged
+as `io.write.explicit` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 | 1 | 2)` switches it
+off, to the automatic rule (the default) or on for every fresh file (tests), and
+`_explicit_write_bytes()` counts the bytes written directly.
+
 ## Keeping the machine responsive: write-behind
 
 Pages a kernel writes into a mapped result stay in the process until the OS evicts them, and

@@ -586,6 +586,7 @@ void flush_view_for_reads(const void* base) {
 
 uint64_t resident_bytes() {
     State& s = state();
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;  // (switched off: nothing is kept, as write_behind_keep says)
     std::lock_guard<std::mutex> lk(s.m);
     uint64_t total = 0;
     for (const View& v : s.views) total += v.keep;
@@ -594,6 +595,7 @@ uint64_t resident_bytes() {
 
 uint64_t resident_part(const void* p, size_t bytes) {
     State& s = state();
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
     std::lock_guard<std::mutex> kl(s.kept_m);
     const auto* a = static_cast<const char*>(p);
     uint64_t total = 0;

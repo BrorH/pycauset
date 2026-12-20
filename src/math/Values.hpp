@@ -316,9 +316,11 @@ public:
     }
 
     // A transposed dense operand (its rows are its storage's columns): read by mirror tiles
-    // (ooc/MirrorTiles.hpp), block(i0, i1, j0, j1, dst) its rows [i0, i1) x columns [j0, j1)
-    // into dst (j1 - j0 wide), through the view.
-    bool tiles() const { return block_fn_ != nullptr; }
+    // (ooc/MirrorTiles.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns [j0, j1) into dst
+    // (j1 - j0 wide), through the view, for every dense operand (`blocks`): a routine tiled for a
+    // transposed operand reads its other dense operands by the same blocks.
+    bool tiles() const { return block_fn_ != nullptr && a_.is_transposed(); }
+    bool blocks() const { return block_fn_ != nullptr; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const { block_fn_(*this, i0, i1, j0, j1, dst); }
 
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
@@ -448,7 +450,7 @@ private:
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
             runs_file_ = !a_.is_transposed() && (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols() && typed.is_file_backed();
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
-            if (a_.is_transposed()) block_fn_ = &Reader::block_typed<In>;
+            block_fn_ = &Reader::block_typed<In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
@@ -541,7 +543,9 @@ private:
         const bool direct = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
         const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * (j1 - j0));
         In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
-        ooc::mirror_tile(m.data() + m.row_offset() * bc + m.col_offset(), bc, i0, i1, j0, j1, into, m.is_file_backed());
+        const In* base = m.data() + m.row_offset() * bc + m.col_offset();
+        if (m.is_transposed()) ooc::mirror_tile(base, bc, i0, i1, j0, j1, into, m.is_file_backed());
+        else ooc::straight_tile(base, bc, i0, i1, j0, j1, into, m.is_file_backed());
         if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * (j1 - j0), r.s_, r.conj_);
     }
 

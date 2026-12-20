@@ -57,6 +57,7 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
                           (m->is_subview() || m->is_transposed() || m->rows() != rows || m->cols() != cols)))
             return nullptr;
     }
+    storage->end_fresh();  // written by this call through its mapping or a sink: never an explicit write (RangeWriter.hpp)
     g_taken = true;
     auto out = d->view_clone();  // its storage, holding the plain values once written
     out->set_scalar(1.0);

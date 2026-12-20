@@ -968,6 +968,19 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     debug_trace::set_last(left ? "lazy.sum.vecmat" : "lazy.sum.matvec");
     return out;
 }
+
+// A pending stepped selection and a vector: S[rows, cols] x read where it is used (A15,
+// cpu::selection_gemv: the gathered copy's panels from S's selected stored rows, nothing written).
+// A vector of the selection's dtype without factor or conjugation; null otherwise (the selection
+// is gathered, then multiplied).
+std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const auto s = pending_selection_view(m);
+    if (!s || v.get_data_type() != m.get_data_type()) return nullptr;
+    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
+    if (!cpu::selection_gemv(*s->source, s->rows, s->cols, left, v, *out)) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
 }  // namespace
 
 // Matrix-vector products, NumPy's matmul with a 1-D operand: one path with matmul. The vector
@@ -1010,6 +1023,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
     if (auto out = lazy_sum_product(m, v, false)) return out;
+    if (auto out = lazy_selection_product(m, v, false)) return out;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
     // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
@@ -1370,6 +1384,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
     if (auto out = lazy_sum_product(m, v, true)) return out;
+    if (auto out = lazy_selection_product(m, v, true)) return out;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
     if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {

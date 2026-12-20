@@ -363,6 +363,11 @@ inline std::shared_ptr<MatrixBase> slice_dense_matrix(const DenseMatrix<T>& mat,
                                                     mat.is_conjugated());
         }
     }
+    // Slices with a step (A[::2], A[::-1, ::3]): the copy is pending, read where it is used (A15).
+    if (!r.is_array && !c.is_array && !r.is_scalar && !c.is_scalar)
+        if (auto lazy = pycauset::lazy_selection(mat, {static_cast<uint64_t>(r.start), r.step, r.length},
+                                                 {static_cast<uint64_t>(c.start), c.step, c.length}))
+            return std::shared_ptr<MatrixBase>(lazy.release());
     const auto rows = slice_positions(r), cols = slice_positions(c);
     auto out = pycauset::gather_dense(mat, rows, cols, release_gil_if_large);
     if (!out) throw std::logic_error("gather_dense did not read a dense matrix");

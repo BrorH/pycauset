@@ -646,6 +646,8 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
         return;
     }
     const bool has_diagonal = st == Structure::TRIANGULAR && cls::stored_diagonal(out);
+    // The values through one sink (map::OutRows); a bool result's words through the mapping.
+    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);
 
     if (st == Structure::DIAGONAL) {
         // n values: each operand's diagonal as a span (a diagonal's storage), or element by element.
@@ -662,10 +664,12 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
             const bool ka = A.row_bc && A.col_bc, kb = B.row_bc && B.col_bc && !ka;
             const C* x = ka ? nullptr : diag(A, i0, i1, xa.get(), sc.a, sc.sa);
             const C* y = kb ? nullptr : diag(B, i0, i1, xb.get(), sc.b, sc.sb);
-            Out* o = map::out_row<Out>(out, i0);
+            Out* o = dst.span(i0, i1 - i0);
             zip_span_or_k(x, A.k, y, B.k, o, i1 - i0, f);
             bounds.add(t, o, i1 - i0);
+            dst.put_span(o, i0, i1 - i0);
         });
+        dst.finish();
         bounds.record(out);
         return;
     }
@@ -696,6 +700,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
                     const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
                     whole_words(o + k0, k1 - k0, ka ? nullptr : sa.words + k0, 0, kb ? nullptr : sb.words + k0, 0, 0, t01, t10, t11);
                 });
+                dst.finish();
                 return;
             }
         }
@@ -708,16 +713,17 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
         // Stored in C as plain dense rows (or a constant): one span of rows * n values.
         constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
         const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
-        Out* o = nullptr;
-        if constexpr (!rules::Rules<Out>::is_bool) o = map::out_row<Out>(out, 0);
         Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
         ParallelFor(0, tasks, [&](size_t t) {
             const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
-            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o + k0, k1 - k0, f);
-            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o + k0, k1 - k0, f);
-            bounds.add(t, o + k0, k1 - k0);
+            Out* o = dst.flat(k0, k1 - k0);
+            if (fa && fb) zip_span_fast(fa + k0, fb + k0, o, k1 - k0, f);
+            else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o, k1 - k0, f);
+            bounds.add(t, o, k1 - k0);
+            dst.put_flat(o, k0, k1 - k0);
             if (probe) measure(fa ? fa + k0 : &A.k, fa ? k1 - k0 : 1, fb ? fb + k0 : &B.k, fb ? k1 - k0 : 1);
         });
+        dst.finish();
         bounds.record(out);
         if (probe) probe->whole = true;
         return;
@@ -735,7 +741,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
     const auto tiled = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.tiles(); };
     const bool tiled_a = tiled(A), tiled_b = tiled(B);
     const bool square = !mirror && (tiled_a || tiled_b) && (!bulk_a || tiled_a) && (!bulk_b || tiled_b);
-    const bool read_a = square ? tiled_a : bulk_a, read_b = square ? tiled_b : bulk_b;
+    // Under square tiles every dense operand is read by the same blocks (catalog 567).
+    const auto blocked = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.blocks(); };
+    const bool read_a = square ? blocked(A) : bulk_a, read_b = square ? blocked(B) : bulk_b;
     const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror, square);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
@@ -758,15 +766,18 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
             const C* bb = read_b ? blk_b.get() + (i - i0) * w : nullptr;
             if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
                 // A bool symmetric result: bytes.
-                zip_row(A, B, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, ba, bb, bj);
+                Out* o = dst.get(i, j0, j1, c.j0);
+                zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj);
+                dst.put(o, i, j0, j1, c.j0);
             } else if constexpr (rules::Rules<Out>::is_bool) {
                 const BitSink sink = bit_sink(out, i, c, je);
                 if (mirror) std::fill(sink.words, sink.words + i / 64 + 1, uint64_t{0});  // (the lower part: mirrored below)
                 zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, bj, &sink);
             } else {
-                Out* o = map::out_row<Out>(out, i) - c.j0;  // o[j] is (i, j)
+                Out* o = dst.get(i, j0, j1, c.j0);  // o[j] is (i, j)
                 if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj, nullptr, probe ? seen : nullptr)) bounds.add(t, o + j0, j1 - j0);
                 else bounds.drop();
+                dst.put(o, i, j0, j1, c.j0);
             }
         }
         if (probe) {
@@ -774,6 +785,7 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
             probe->seen[0].merge(seen[0]), probe->seen[1].merge(seen[1]);
         }
     });
+    dst.finish();
     if constexpr (rules::Rules<Out>::is_bool) {
         if (mirror) {
             auto& d = static_cast<DenseMatrix<bool>&>(out);
@@ -1001,6 +1013,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         }
         return;
     }
+    map::OutRows<Out> dst(out, !rules::Rules<Out>::is_bool);  // (as run's)
     if (st == Structure::DIAGONAL) {  // n values: each operand's diagonal as a span, or its constant
         constexpr uint64_t kChunk = uint64_t{1} << 12;
         ParallelFor(0, (rows + kChunk - 1) / kChunk, [&](size_t t) {
@@ -1012,8 +1025,11 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
                 sc.row[q].resize(in[q]->cols()), sc.span[q].resize(1);
                 x[q] = constant[q] ? nullptr : diagonal_of(S[q], i0, i1, spans.get() + q * m, sc.row[q], sc.span[q]);
             }
-            nary_span(x, kv, map::out_row<Out>(out, i0), m, f);
+            Out* o = dst.span(i0, m);
+            nary_span(x, kv, o, m, f);
+            dst.put_span(o, i0, m);
         });
+        dst.finish();
         return;
     }
 
@@ -1030,15 +1046,17 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         if ((dense || st == Structure::VECTOR) && all && any) {
             constexpr uint64_t kBlock = std::max<uint64_t>(32768 / sizeof(Out), 1024);
             const uint64_t total = rows * n, tasks = (total + kBlock - 1) / kBlock;
-            Out* o = map::out_row<Out>(out, 0);
             Bounds<Out> bounds(kKeepBounds<F> ? tasks : 0);
             ParallelFor(0, tasks, [&](size_t t) {
                 const uint64_t k0 = t * kBlock, k1 = std::min(total, k0 + kBlock);
                 std::array<const C*, N> x;
                 for (size_t q = 0; q < N; ++q) x[q] = flat[q] ? flat[q] + k0 : nullptr;
-                nary_span(x, kv, o + k0, k1 - k0, f);
-                bounds.add(t, o + k0, k1 - k0);
+                Out* o = dst.flat(k0, k1 - k0);
+                nary_span(x, kv, o, k1 - k0, f);
+                bounds.add(t, o, k1 - k0);
+                dst.put_flat(o, k0, k1 - k0);
             });
+            dst.finish();
             bounds.record(out);
             return;
         }
@@ -1052,7 +1070,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         const bool tiled = !S[q].row_bc && !S[q].col_bc && S[q].r.tiles();
         any_bulk = any_bulk || bulk[q], any_tiled = any_tiled || tiled;
         square = square && (!bulk[q] || tiled);  // (mirror tiles where no operand is read in whole rows)
-        read[q] = tiled;
+        read[q] = !S[q].row_bc && !S[q].col_bc && S[q].r.blocks();  // (square tiles: every dense operand by blocks, 567)
     }
     square = square && any_tiled;
     for (size_t q = 0; q < N; ++q) read[q] = square ? read[q] : bulk[q];
@@ -1088,17 +1106,21 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             std::array<const C*, N> blocks;
             for (size_t q = 0; q < N; ++q) blocks[q] = tile_rows[q] ? tile_rows[q] + (i - i0) * w : nullptr;
             if (std::is_same_v<Out, bool> && st != Structure::DENSE && st != Structure::TRIANGULAR) {
-                nary_row(S, i, j0, j1, map::out_row<Out>(out, i) - c.j0, f, sc, blocks, bj, nullptr);  // (bool symmetric: bytes)
+                Out* o = dst.get(i, j0, j1, c.j0);  // (bool symmetric: bytes)
+                nary_row(S, i, j0, j1, o, f, sc, blocks, bj, nullptr);
+                dst.put(o, i, j0, j1, c.j0);
             } else if constexpr (rules::Rules<Out>::is_bool) {
                 const BitSink sink = bit_sink(out, i, c, je);
                 nary_row(S, i, j0, j1, static_cast<bool*>(nullptr), f, sc, blocks, bj, &sink);
             } else {
-                Out* o = map::out_row<Out>(out, i) - c.j0;  // o[j] is (i, j)
+                Out* o = dst.get(i, j0, j1, c.j0);  // o[j] is (i, j)
                 if (nary_row(S, i, j0, j1, o, f, sc, blocks, bj, nullptr)) bounds.add(t, o + j0, j1 - j0);
                 else bounds.drop();
+                dst.put(o, i, j0, j1, c.j0);
             }
         }
     });
+    dst.finish();
     bounds.record(out);
     if constexpr (!rules::Rules<Out>::is_bool) map::structural_diagonal<Out>(out, st);
 }
