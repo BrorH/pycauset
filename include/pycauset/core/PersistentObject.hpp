@@ -47,6 +47,10 @@ public:
      * If the storage is shared (CoW), this triggers a deep copy.
      */
     void ensure_unique();
+    // The same for a write of these byte runs only (MemoryMapper::WriteRun): a loaded file's
+    // write is charged the pages it writes (MemoryMapper::private_charge), and the storage is
+    // copied first only when that charge does not fit the memory budget.
+    void ensure_unique(const std::vector<WriteRun>& runs);
 
     // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
     // it writes to its own copy of the storage, copy on write, never to this one's).

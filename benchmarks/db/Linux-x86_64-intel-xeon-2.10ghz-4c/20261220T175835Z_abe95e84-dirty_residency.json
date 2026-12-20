@@ -1,0 +1,200 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868487168,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "abe95e84e1b7fc6e07bbbc4cea31410057f8a288",
+  "time": "2026-12-20T17:48:39+01:00",
+  "author_time": "2026-12-20T17:48:39+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-n1pmer",
+  "subject": "Merge pull request #254 from BrorH/claude/project-thread-03p2pv"
+ },
+ "benchmarks": [
+  {
+   "group": "strided",
+   "name": "559:A[5]=1",
+   "fullname": "residency::strided::559:A[5]=1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1372160,
+    "peak_bytes": 44212224,
+    "written_bytes": 0,
+    "read_bytes": 1171456,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1171456,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0012868980002167518,
+    "max": 0.0012868980002167518,
+    "mean": 0.0012868980002167518,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0012868980002167518,
+    "iqr": 0.0,
+    "q1": 0.0012868980002167518,
+    "q3": 0.0012868980002167518,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0012868980002167518,
+    "hd15iqr": 0.0012868980002167518,
+    "ops": 777.0623622319487,
+    "total": 0.0012868980002167518,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "559:A[:,5]=1",
+   "fullname": "residency::strided::559:A[:,5]=1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 189411328,
+    "peak_bytes": 232214528,
+    "written_bytes": 0,
+    "read_bytes": 201699328,
+    "device_written_bytes": 0,
+    "device_read_bytes": 201838592,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.329545587999746,
+    "max": 2.329545587999746,
+    "mean": 2.329545587999746,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.329545587999746,
+    "iqr": 0.0,
+    "q1": 2.329545587999746,
+    "q3": 2.329545587999746,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.329545587999746,
+    "hd15iqr": 2.329545587999746,
+    "ops": 0.42926826809113683,
+    "total": 2.329545587999746,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "559:A[:,:8]=0.5",
+   "fullname": "residency::strided::559:A[:,:8]=0.5",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 189476864,
+    "peak_bytes": 232263680,
+    "written_bytes": 0,
+    "read_bytes": 201699328,
+    "device_written_bytes": 0,
+    "device_read_bytes": 201699328,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8871260490000168,
+    "max": 0.8871260490000168,
+    "mean": 0.8871260490000168,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8871260490000168,
+    "iqr": 0.0,
+    "q1": 0.8871260490000168,
+    "q3": 0.8871260490000168,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8871260490000168,
+    "hd15iqr": 0.8871260490000168,
+    "ops": 1.1272355277214738,
+    "total": 0.8871260490000168,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T17:58:35.093729+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--python",
+  "/home/user/pycauset/python",
+  "--dir",
+  "/home/user/work",
+  "--cases",
+  "strided",
+  "--only",
+  "559:A[5]=1",
+  "559:A[:,5]=1",
+  "559:A[:,:8]=0.5",
+  "--balloon",
+  "10",
+  "--timeout",
+  "900"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/pycauset/python",
+  "measured_commit": "abe95e84e1b7fc6e07bbbc4cea31410057f8a288",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004795,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5396348928,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 4.43
+}

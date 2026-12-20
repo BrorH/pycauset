@@ -1282,3 +1282,19 @@ Both were run by PR 238's `residency.py`, alternating, r2 first.
 Runs: 20261220T080347Z, 080451Z, 080551Z, 080647Z (PR 238) and 080303Z, 080407Z, 080509Z,
 080607Z (r2). `A @ v`: 080752Z (PR 238) and 080807Z (r2). The runs' `profile.measured_commit`
 names the build; the file name carries the harness tree (2107992d).
+
+### A write into a loaded file past the memory (catalog 559, #216 A13; 2026-12-20, cloud)
+The 17 GB n = 46,000 float64 file loaded, 10 GiB balloon (3.3x), `residency.py --cases strided
+--only 559:...`, r2 abe95e8 against this branch, same session. Runs 20261220T175721Z (r2),
+20261220T175835Z (new).
+
+| Write | r2 | new |
+|---|---|---|
+| `A[5] = 1.0` | 20.5 s, 16.1 GB read and written (the whole file copied) | 0.001 s, nothing written |
+| `A[:, 5] = 1.0` | 20.6 s, 16.4 GB written | 2.3 s, 0.2 GB read (a page of each row), nothing written |
+| `A[:, :8] = 0.5` | 19.9 s, 16.4 GB written | 0.89 s, 0.2 GB read, nothing written |
+
+Windows is unchanged: its copy-on-write view is charged to the commit limit whole at the first
+write and counted as private memory from then on, so that write still needs room for the whole
+file (else the copy, as before). The Windows half needs a view per written range.
+

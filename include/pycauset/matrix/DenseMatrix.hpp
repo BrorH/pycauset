@@ -98,12 +98,12 @@ public:
     }
 
     void set(uint64_t i, uint64_t j, T value) {
-        ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
         const uint64_t storage_col = col_offset() + (is_transposed() ? i : j);
         const uint64_t idx = storage_row * storage_cols + storage_col;
+        ensure_unique({WriteRun{idx * sizeof(T), sizeof(T), 0, 1}});  // (the write gate: this element)
         data()[idx] = value;
     }
 
