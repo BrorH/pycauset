@@ -203,7 +203,7 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")  # need the past-RAM files
+BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width")  # need the past-RAM files
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -608,6 +608,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
     }
     out["scorecard"] = (sc, 1)
+    # Row 3 where the 30k operands fit the RAM (the PC's 34 GB): A @ A of the big file, operand and
+    # result past the RAM together (n = 54,000: 2 x 23 GB on 34 GB). Not in `scorecard`: on the
+    # cloud's 4 cores at n = 46,000 it is hours.
+    out["scorecard_pc"] = ({"3:A@A": (big, "C = A @ A; C[0, 0]", None)}, 1)
     # 528 (row 5): the same eigvalsh with wider blocks and a larger basis (the eigensolver's
     # block width is one setting, _set_eigen_block_width), so the passes over the 8.5 GB file can
     # be compared with row 5's (not default; one run each is 11-19 minutes on the cloud).
@@ -666,7 +670,7 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "scorecard", "eig_width", "save_product")
+                "scorecard", "scorecard_pc", "eig_width", "save_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
