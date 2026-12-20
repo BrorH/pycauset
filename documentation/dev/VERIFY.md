@@ -1112,3 +1112,19 @@ head bb365cb (steps 8 and 9 and the 550 fix; it contains PR 220); runs 20261220T
 | 7 | `save(A)` | **16.2 s**, 16.2 GB read (one pass) | 31.0 s, 32.3 GB read (533's checksum pass) | green once 220 / 222 merge (runs 20261220T021124Z / 021047Z) |
 | 7 | `save_npy(A)` | **16.0 s**, one pass | refused (export to NumPy, 531) | green once they merge |
 | 8 | `A += 1` of a loaded file | 23.8 s, 16.1 GB read and written | 22.1 s, the same | open: a loaded file still gets a new storage (PR 222: its written pages would be private memory); the in-RAM and computed cases are PR 222's own table |
+
+### PR 224 before it merges: rows 5 and 12 (2026-12-20, 05:14-05:46 UTC; Lane B item B5)
+Same session, r2 at f1a512f against PR 224's head 76f711a (A6's fixes: a 16-wide eigensolver block
+for a stored class of 8 GB or more, and a `gemm_grid` panel per 2e11 flops), both run by PR 224's
+`residency.py` (`--python` per build).
+
+| Row | Operation | PR 224 | r2 (f1a512f) | State |
+|---|---|---|---|---|
+| 5 | `eigvalsh(S, k=4)`, 8.5 GB packed (n = 46,000), `--balloon 10` (1.6x) | **661 s**, 751 GB read | 1,137 s, 1.69 TB read | better (1.7x the speed, 2.2x fewer bytes): matches PR 224's 675 s; still ~89 passes, so it stays open against the PC's in-RAM time (B3) |
+| 12 | `A @ B`, n = 8,000 in RAM, no balloon, 5 runs alternating | **3.37-3.52 s** (min 3.37) | 3.87-4.28 s (min 3.87) | better (13%): one BLAS call took 3.1 s in round 3 (row 12's NumPy figure), so 224 is within ~9% of it |
+
+Runs: row 12 20261220T051425Z-051509Z (r2 at :25, :35, :44, :54, :04; PR 224 the others, profiles
+`row12-r2` / `row12-224`); row 5 20261220T051543Z (PR 224) and 20261220T052647Z (r2).
+For the PC (B3): PR 224 picks the 16-wide block from the matrix's stored size alone. An 8.5 GB
+packed matrix that is held in RAM (64 GB) does about 4x the work per pass, and PR 224 measured
+60 s against 29 s for this at n = 30,000. Row 5 on the PC runs at both widths.
