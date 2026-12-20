@@ -208,7 +208,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -679,6 +679,14 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
     }, 1)
+    # A16 (catalog 563): a uint8 file (n = 80,000, 6.4 GB; 1.3x at --balloon 10) negated, saved as
+    # u80k.pycauset by hand (random 0..199 values in 1000-row blocks of an .npy, then
+    # pc.save(pc.load_npy(.., mmap_mode='c'))). -A needs int16: one bounds pass, one map pass.
+    ub = "A = pc.load('u80k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["unsigned_file"] = ({
+        "sum(-uA)": (ub, "s = pc.sum(-A)", None),
+        "-uA": (ub, "C = -A; C[0, 0]", None),
+    }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
         "A[:,:N//2]@v": (big, "w = A[:, :N // 2] @ v[:N // 2]", None),
@@ -784,7 +792,7 @@ def main(argv=None) -> int:
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections")
+                "selections", "unsigned_file")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
