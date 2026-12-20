@@ -60,6 +60,11 @@ inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
     return file_backed && core::budget::keep_resident(p, bytes, 2 * kPanelBytes) < bytes;
 }
 
+// Whether [p, p + bytes) is in memory but for a panel's worth: then a read-ahead request for it
+// is only cost (Windows' PrefetchVirtualMemory checks every page: 0.42 s for a resident 11.7 GB
+// file, each pass of an eigensolver's products over it).
+inline bool in_memory(const char* p, uint64_t bytes) { return core::resident_bytes(p, bytes) + kPanelBytes >= bytes; }
+
 // Calls f(p, i0, i1) for each panel [i0, i1) of `starts` in order, the next panel's bytes
 // [offset(i1), offset(i2)) asked for first when the storage is a file. f runs on the calling
 // thread (its own ParallelFor inside). A file that does not stay in memory whole keeps its
@@ -83,7 +88,7 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
     for (size_t p = 0; p + 1 < starts.size(); ++p) {
         if (file_backed && p + 2 < starts.size())
             ask(starts[p + 1], starts[p + 2]);
-        else if (file_backed && p == 0)
+        else if (file_backed && p == 0 && !in_memory(base + offset(starts[0]), offset(starts[1]) - offset(starts[0])))
             ask(starts[0], starts[1]);
         f(p, starts[p], starts[p + 1]);
         const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);

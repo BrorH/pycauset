@@ -4,6 +4,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -83,9 +84,13 @@ uint64_t derived_share() { return room() / 2; }
 uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     const auto r = MemoryGovernor::instance().read_pressure();
     const uint64_t mine = resident_bytes(p, bytes);
+    // The write-behind's resident part of the range (Windows) is held for it in the ledger: a
+    // claim of this range, not against it (counted against it, an 11.7 GB file with 24 GB free
+    // was let go at every pass of eigvalsh: 501 s against 170).
+    const uint64_t held_for_it = std::min<uint64_t>(resident_part(p, bytes), held(Held::resident));
     const uint64_t others = less(r.process_file_resident, mine);
-    const uint64_t cap = less(r.total, r.process_private + others + claimed());
-    return less(std::min(cap, room() + mine), in_flight);
+    const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
+    return less(std::min(cap, room() + held_for_it + mine), in_flight);
 }
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what) {
