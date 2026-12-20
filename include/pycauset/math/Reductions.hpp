@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 // Reductions with NumPy's result kinds.
@@ -110,5 +111,20 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
 // values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300). Such an operand
 // is written out first. From stored_magnitudes (a scan a version); false where it has no answer.
 bool view_leaves_range(const MatrixBase& m);
+// The same test against magnitudes the caller measured (a kernel that read the storage anyway).
+bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& s);
+
+// Whether view_leaves_range(m) would scan the storage: a factor not 1 or -1 over whole float /
+// complex storage whose magnitudes are not kept. A kernel that reads the storage then measures
+// them on its way (span_magnitudes; the product as it stands is kept only if the range holds)
+// and keeps them (remember_magnitudes, at the storage version read before): one pass, not two
+// (bug catalog 501: (2 * A) @ v of a file read it twice).
+bool view_range_unknown(const MatrixBase& m);
+template <typename T>
+void span_magnitudes(StoredMagnitudes& acc, const T* p, uint64_t len);  // T float / double / complex
+inline void merge_magnitudes(StoredMagnitudes& acc, const StoredMagnitudes& o) {
+    acc = {std::min(acc.lo, o.lo), std::max(acc.hi, o.hi), acc.nonfinite || o.nonfinite};
+}
+void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s);
 
 }  // namespace pycauset
