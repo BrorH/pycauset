@@ -16,6 +16,7 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/StructureResolver.hpp"
@@ -159,9 +160,10 @@ std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixB
         const Structure st = rs.structure;
         const bool whole = result == DataType::BIT ? st == Structure::DENSE || st == Structure::TRIANGULAR
                                                    : st != Structure::IDENTITY;
+        out = core::Destination::take(rows, cols, result, st, rs.has_diagonal, whole, in);  // A += x, out=
         std::optional<UninitializedStorage> u;
         if (whole) u.emplace();
-        out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
+        if (!out) out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
     }
     auto whole_symmetric = [](const MatrixBase* m) { return m->get_structure() == Structure::SYMMETRIC && !m->is_subview(); };
     std::vector<ReadOperand> ops;

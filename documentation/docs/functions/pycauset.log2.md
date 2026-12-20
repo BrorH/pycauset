@@ -6,7 +6,7 @@ search:
 # pycauset.log2
 
 ```python
-pycauset.log2(x)
+pycauset.log2(x, out=None)
 ```
 
 Element-wise the base-2 logarithm: `np.log2` on PyCauset objects.
@@ -22,6 +22,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

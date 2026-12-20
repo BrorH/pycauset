@@ -262,22 +262,22 @@ deletes their private code.
 | 499 | open | §3.3: a lazy sum is a panel producer, so `(C + 2C) @ v` streams its terms (LAZY.md L3.4 through the routine); no int8 triangle on disk |
 | 500 | open | §3.3: a window is a panel with the base's stride; no copy |
 | 501 | open | §3.3: the scaled view's panels with the factor (2 * A: one pass); the reversal once a negative-stride view exists (LAZY.md L1) |
-| 502 | open | §3.5: one read, the checksum in the copy (as 533) |
+| 502 | fixed (step 8) | §3.5: one read, the checksum in the copy (as 533) |
 | 520 | open | §3.1-3.2: the threshold goes; RAM while the result fits the budget |
 | 521 | fixed | §3.7: the one figure is the budget's definition |
 | 522 | fixed (step 5) | §3.4.4: tiled GEMM past the memory |
 | 523 | open | §3.2 removes the file write while memory is free; the bits themselves go only with the order layer's row and column counts as a producer (§3.3) |
 | 524 | open | §3.3 producers (sums, windows) + §3.4.1 streams + 493's trace route |
-| 525 | opt-in | §3.5: `load_npy` maps (default: §9 decision 2) |
-| 526 | open | §3.6: in-place operators write into the owner's storage |
+| 525 | fixed (step 8) | §3.5: `load_npy` maps by default (§9 decision 2) |
+| 526 | fixed (step 9) | §3.6: in-place operators write into the owner's storage |
 | 527 | fixed #178 | §3.4.1: as 495 |
 | 528 | open | §3.4.3: a w-wide block product for every stored structure |
 | 529 | open | §3.2 for the files (RAM while it fits); the dense `P` is a decision (§9 decision 4) |
-| 530 | open | §3.5: the section is the plan's destination |
-| 531 | open | §3.5: header, then the payload streamed |
-| 532 | open | §3.5: the source mapped |
-| 533 | open | §3.5: checksum in the copy |
-| 534 | open | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
+| 530 | first write gone (#183) | §3.5: the section is the plan's destination; a pending product computed into it waits for step 9's destinations |
+| 531 | fixed (step 8) | §3.5: header, then the payload streamed |
+| 532 | fixed (step 8) | §3.5: the source mapped |
+| 533 | fixed (step 8) | §3.5: checksum in the copy |
+| 534 | fixed (step 8) | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
 
 Of the 50 entries: 29 are removed or kept removed by this design alone, 6 need it together with
 another layer's consumer (486, 489, 499, 501, 523, 524), 15 are not memory questions.
@@ -406,10 +406,63 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    block in parallel) read at about 1.0-1.1 GB/s: 19.5 s (512 rows), 19.8 s (2,048 rows), 22.4 s
    (whole rows, 246); a block larger than 64 MB went to a file under pressure (24.3 s, 2.6 GB
    written). In RAM n = 16,000: 0.30 s against 0.43 s.
+   *Then (550):* `trace(A @ A)` read A twice (as L and as R^T) and its block products went to
+   files at 3.3x the RAM (the balloon: high pressure, little room): 72.1 s, 48.6 GB read, 12.8 GB
+   written (run 20261220T012509Z; 43.3 s before #218). Now R^T over L's own storage takes square
+   8 MB tiles (I, J >= I), an off-diagonal one counted twice (each element read once), and every
+   block's product is written into a scratch matrix per thread made once in RAM under the call's
+   plan (a destination, step 9): 15.8 s, 19.7 GB read, nothing written (20261220T014018Z). In RAM
+   n = 12,000 0.083-0.088 s against 0.15-0.19; trace(A @ B) unchanged (two 9.25 GB files 14.4 s
+   against 14.7, 20261220T014121Z / 20261220T014105Z).
 8. **Save and load in one pass.** `stream_into` with the checksum; save of a lazy result into its
    section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
    checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
+   *As built:* save's write (bind_persistence.cpp `write_payload`) hashes each 64 MB chunk as it
+   copies it (`PayloadHash`, the same checksum; the separate pass after the copy is gone) and
+   reads the storage through the shared reader (RangeReader: read-ahead, explicit reads on
+   Windows), the next chunk read and hashed while a worker writes this one. `save_npy` /
+   `save_npz` write NumPy's header, then the payload a 64 MB panel of rows at a time (each the
+   engine's export of a row window, any class, dtype and view; a transposed matrix as its stored
+   rows, in Fortran order), or a plain storage straight through `write_payload`; the file is
+   staged and renamed as `save`'s is (no export guard, no whole array; `allow_huge` is gone).
+   `load_npy` maps by default (§9 decision 2; `mmap_mode=None` copies), `convert_file` maps its
+   source, and `load_npz` maps a stored member from the archive or streams a compressed one
+   (and a bool or byte-swapped `.npy`) into one storage a panel at a time. io.py's copy route
+   (`_array_to_pycauset`) is deleted. Past the memory with no cap, a 17 GB matrix (n = 46,000)
+   on a 15 GB machine, against r2 at b4da79a: `save` 15.4 s against 29.6, 16.2 GB read against
+   32.2 (runs 20261219T235600Z / 20261219T234014Z); `save_npy` 15.3 s, one read and one write,
+   against a MemoryError (20261219T235620Z / 20261219T234440Z); `load_npy` 1 ms against 21.8 s
+   and 16.1 GB written, `load_npy` + `sum` 8.2 s against 32.0, `convert_file(.npy)` 16.1 s and
+   16.1 GB written against 57.9 s and 32.3 GB (20261219T235638Z / 20261219T234122Z,
+   20261219T234223Z). With the memory free (a 1.95 GB file, n = 16,000): `save` 2.10 s against
+   2.35-2.45, `convert_file` 2.18 against 2.5-2.7, `save_npy` 1.83 against 1.56-1.68 at half the
+   peak memory (1.95 GB against 3.9): it now syncs the file before the rename, as `save` does
+   (1.39 s without the sync); `load_npz` of a 512 MB member 2 ms and +1 MB against 0.50 s and
+   +978 MB (20261219T235138Z / 20261219T235146Z, 20261219T234451Z / 20261219T234503Z).
+   Not done here: a pending product saved is still realized first (530 past the memory): its
+   computation into the section needs step 9's destinations.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
+   *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
+   element-wise families create their result (zip::run, map::run): the first result of exactly
+   the destination's class, dtype, shape and diagonal, written whole, is an object over the
+   destination's storage, which must hold its storage alone, not be a loaded snapshot, a window,
+   a transpose or a view over bits, and have no operand reading it at other positions (`A += A.T`
+   gets a new storage). Any other result is taken over: the destination adopts its storage and
+   view (`assign`, O(1): `A *= 2` stays a factor; a grid takes the result's grid). Python's
+   `inplace.py` holds the scope: `A op= x` (all but `@=`) and `out=` on `pc.add` / `subtract` /
+   `multiply` / `divide`, the element-wise math and binary functions and NumPy's ufuncs; the
+   result must have the output's class, dtype and shape (no casting; a dense output takes any
+   class), else TypeError / ValueError with the output unchanged. A route that wrote an
+   intermediate into the destination raises (a bug, not a fallback); the tests check `A op= x`
+   against `A op x` bit for bit on ~4,000 atlas cells. Against r2 + steps 7-8 (0c00dc4, the old
+   Python package on the same engine): n = 8,000 in RAM, `A += 1` 0.019 s and +0 MB against 0.043
+   s and +488 MB, `A *= B` 0.025 against 0.056, `A += A` 0.016 against 0.049 (runs
+   20261220T011006Z / 20261220T010957Z); a 17 GB computed matrix on a 15 GB machine, no cap,
+   `A += 1` 15.0 s, peak +0.8 GB, 6.4 GB read and no second file against 22.9 s, +6.8 GB, 15.7
+   GB read and a new 17 GB file; `A *= A` 18.2 s against 25.4 (20261220T011159Z /
+   20261220T011045Z). A loaded file still gets a new storage (its written pages would be
+   private memory). Net +207 lines in src and include, +134 in python/_internal (new code:
+   nothing was replaced).
 10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
     block layers' owners). (486, 499, 523's file, 524.)
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s

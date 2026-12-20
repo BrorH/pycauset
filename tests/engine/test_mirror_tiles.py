@@ -86,3 +86,22 @@ def test_trace_of_a_product_by_bands(file):
         if np.iscomplexobj(a):
             assert pc.trace(A @ B.H.H) == np.trace(a @ b)
         del A, B, P
+
+
+@requires_lazy
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+def test_trace_of_a_matrix_times_itself_reads_it_once(file):
+    # trace(A @ A) (550): R^T is L's own storage transposed, so tile (I, J) pairs with (J, I) and
+    # each element is read once (an off-diagonal tile counted twice). Integer values: exact.
+    rng = np.random.default_rng(12)
+    for n, dtype in ((2300, np.float64), (1500, np.complex128), (1200, np.float32)):
+        a = rng.integers(-9, 9, size=(n, n)).astype(dtype)
+        if np.iscomplexobj(a):
+            a = a + 1j * rng.integers(-9, 9, size=(n, n))
+        A = _make(a, file)
+        assert pc.trace(A @ A) == np.trace(a @ a)
+        assert native._debug_last_kernel_trace() == "lazy.trace"
+        assert pc.trace((3 * A) @ A) == 3 * np.trace(a @ a)
+        assert pc.trace(A.conj() @ A.conj()) == np.trace(a.conj() @ a.conj())
+        assert pc.trace(A.conj() @ A) == np.trace(a.conj() @ a)  # (conjugated unlike: the general route)
+        del A

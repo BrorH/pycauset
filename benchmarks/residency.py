@@ -37,7 +37,11 @@ read bytes over 1.95 GB are the passes):
 - `past_ram_pair`, `past_ram_pair_46k` (not default): `trace(A @ B)` of two 9.25 GB files (18.5 GB
   together on a 15 GB machine) and of two 17 GB ones (memory plan step 7);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
-  `load_npz`, `pickle`.
+  `load_npz`, `pickle`;
+- `past_ram_io`, `past_ram_npy`: save and save_npy, then load_npy and convert_file, of a 17 GB
+  matrix on a 15 GB machine;
+- `inplace_ram`, `past_ram_inplace`: `A += x` at n = 8,000 and of a 17 GB computed matrix (memory
+  plan step 9).
 Round 3 (entries 538-546): `retest`, `hunt`; `past_ram`, a random 17 GB float64 matrix
 (n = 46,000, `.pycauset`) past the machine's RAM without a cgroup; `past_ram_linalg`, top-k
 eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB operands).
@@ -513,6 +517,34 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     for case, tag in (("past_ram_pair", "34k"), ("past_ram_pair_46k", "46k")):
         pair = f"A = pc.load('a{tag}.pycauset'); B = pc.load('b{tag}.pycauset'); A[0, 0]; B[0, 0]\n"
         out[case] = ({"trace(A@B)": (pair, "t = pc.trace(A @ B)", None)}, 1)
+    # Save and load past the RAM (memory plan step 8): the 17 GB matrix saved, exported to .npy
+    # (a46k.npy is that export, kept by hand: two 17 GB files and a result do not fit the cloud
+    # disk at once, so the .pycauset is deleted before the .npy cases), the .npy loaded and
+    # converted back.
+    out["past_ram_io"] = ({
+        "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+        "save_npy(A)": (big, "pc.save_npy(A, 'tmp_out.npy')", None),
+    }, 1)
+    out["past_ram_npy"] = ({  # (a46k.npy: past_ram_io's save_npy output)
+        "load_npy": ("", "A = pc.load_npy('a46k.npy'); A[5, 5]", None),
+        "load_npy+sum": ("", "A = pc.load_npy('a46k.npy'); s = pc.sum(A)", None),
+        "convert_file(npy)": ("", "pc.convert_file('a46k.npy', 'tmp_out.pycauset')", None),
+    }, 1)
+    # In place (memory plan step 9, catalog 526): A += x written into A's storage. In RAM, n = 8,000
+    # (512 MB); past the RAM, a 17 GB matrix that is a computed result (a temporary file, written
+    # whole in the setup), not a loaded file (whose written pages would be private memory: there
+    # the result goes to a new file either way). The old build makes a new full matrix each time.
+    m8i = "N = 8000\nA = pc.matrix(rng.random((N, N))); B = pc.matrix(rng.random((N, N)))\n"
+    out["inplace_ram"] = ({
+        "A+=1[8k]": (m8i, "A += 1.0", None),
+        "A*=B[8k]": (m8i, "A *= B", None),
+        "A+=A[8k]": (m8i, "A += A", None),
+    }, 3)
+    full = f"N = {big_n}\nA = pc.full((N, N), 0.5); A[0, 0]\n"
+    out["past_ram_inplace"] = ({
+        "A+=1": (full, "A += 1.0; A[5, 5]", None),
+        "A*=A": (full, "A *= A; A[5, 5]", None),
+    }, 1)
     # Thin products in RAM (496's fix runs them as the panel product on every route): its cost
     # where everything fits, n = 8,000 (512 MB) and 20,000 (3.2 GB).
     thin = {}
@@ -621,7 +653,8 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "scorecard", "eig_width")
+    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+                "scorecard", "eig_width")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

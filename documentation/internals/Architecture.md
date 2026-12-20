@@ -119,7 +119,11 @@ switch; the engine itself does not read it.
    its elements. Otherwise it resolves the result dtype (`promotion::resolve`; a scalar
    operand takes part as an operand of one dtype, DType System §9) and structure
    (`StructureResolver`), normalises the operands (views read in place), and allocates the
-   result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`).
+   result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`). Under
+   `A += x` or `out=` (python `_internal/api/inplace.py`) the call has a destination
+   (`core/Destination.hpp`): the element-wise families' result is the destination's own storage
+   when its class, dtype and shape are the result's, and otherwise the destination takes the
+   result's storage.
 3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
    runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount

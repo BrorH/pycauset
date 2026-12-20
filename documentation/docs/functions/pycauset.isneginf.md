@@ -6,7 +6,7 @@ search:
 # pycauset.isneginf
 
 ```python
-pycauset.isneginf(x)
+pycauset.isneginf(x, out=None)
 ```
 
 Element-wise whether x is -inf (bool): `np.isneginf` on PyCauset objects.
@@ -20,6 +20,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

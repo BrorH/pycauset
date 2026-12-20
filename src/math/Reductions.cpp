@@ -39,6 +39,10 @@
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/core/Destination.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include <mutex>
 #include "../compute/ooc/Panels.hpp"  // panel_rows
 #include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
@@ -132,31 +136,99 @@ ReductionValue sum(const MatrixBase& m) {
 
 static ReductionValue trace_eager(const MatrixBase& m);
 
-// sum(L * R^T) by blocks (MEMORY_PLAN.md §3.4.2, step 7: bug catalog 493, 524's trace): each block
-// the zip family's product of L's window against R^T's (mirror tiles of R's storage), summed by
-// the reduce family; the blocks run in parallel (each on one thread) and their sums are added in
-// order. A block is one panel (ooc::kPanelBytes: RAM even while the memory pressure is high, where
-// a larger one went to a file) of whole rows, or kMirrorTile rows (a page of each of R's stored
-// rows) by as many columns. Past the memory, L and R are each read once and nothing is written:
-// two 9.25 GB operands on a 15 GB machine 14.1 s, against 15.7 s for A * B^T formed whole in RAM
-// (blocks one after another, each in parallel: 19.5 s; 2,048 rows: 19.8 s; whole rows, 246:
-// 22.4 s). The blocks are a function of the shape and the dtype only: the same in RAM and in a file,
-// whatever the thread count.
+// sum(L * R^T) by blocks (MEMORY_PLAN.md §3.4.2, step 7: bug catalog 493, 524's trace; 550): each
+// block the zip family's product of L's window against R^T's (mirror tiles of R's storage), summed
+// by the reduce family; the blocks run in parallel (each on one thread) and their sums are added
+// in order. The products are written into scratch matrices made once, in RAM, under the call's
+// plan (core/Destination.hpp: no block's storage is placed by the memory pressure: at 3.3x the
+// RAM each went to a file, 12 GB written for nothing). A block is one panel (ooc::kPanelBytes) of
+// whole rows, or kMirrorTile rows (a page of each of R's stored rows) by as many columns.
+//
+// R^T the transpose of L's own storage (trace(A @ A): the same view of one matrix, factors aside,
+// conjugated alike): L_ab R_ba is its mirror's term, so the blocks are square tiles (I, J) with
+// I <= J, an off-diagonal tile counted twice, and every element is read once (the block route
+// read A twice, as L and as R^T: 65 s against 43 at 3.3x).
+//
+// Past the memory, L and R are each read once and nothing is written: two 9.25 GB operands on a
+// 15 GB machine 14.1 s, against 15.7 s for A * B^T formed whole in RAM (blocks one after another,
+// each in parallel: 19.5 s; 2,048 rows: 19.8 s; whole rows, 246: 22.4 s). The blocks are a function
+// of the shape and the dtype only: the same in RAM and in a file, whatever the thread count.
 static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBase& rt, DataType dt) {
     uint64_t e = 1;
     visit_dtype(dt, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
     const uint64_t rows = l.rows(), k = l.cols();
+    const bool mirror = rows == k && l.shared_mapper() && l.shared_mapper() == rt.shared_mapper() && !l.is_subview() &&
+                        !rt.is_subview() && !l.is_transposed() && rt.is_transposed() &&
+                        l.is_conjugated() == rt.is_conjugated() && cls::bit_view(l) == nullptr;
+    // The blocks: bands of `band` rows by spans of `width` columns; mirrored, square tiles (I, J >= I).
     uint64_t band = ooc::panel_rows(k * e), width = k;
-    if (band < ooc::kMirrorTile) {
+    if (mirror) {
+        // 8 MB tiles (1,024 doubles a side): many blocks to balance, each row's piece two pages. 2,560 a
+        // side (a panel) took 0.43 s in RAM at n = 12,000 against 0.09, and read 6% more past it.
+        const uint64_t side = static_cast<uint64_t>(std::sqrt(static_cast<double>(ooc::kPanelBytes / 8 / e)));
+        band = width = std::max<uint64_t>(ooc::kMirrorTile, side / ooc::kMirrorTile * ooc::kMirrorTile);
+    } else if (band < ooc::kMirrorTile) {
         band = ooc::kMirrorTile;
         width = std::max<uint64_t>(ooc::kMirrorTile, ooc::kPanelBytes / (band * e) / ooc::kMirrorTile * ooc::kMirrorTile);
     }
     const uint64_t bands = (rows + band - 1) / band, spans = (k + width - 1) / width;
-    std::vector<ReductionValue> part(bands * spans);
+    struct Block { uint64_t r0, c0; bool twice; };
+    std::vector<Block> blocks;
+    for (uint64_t b = 0; b < bands; ++b)
+        for (uint64_t c = mirror ? b : 0; c < spans; ++c) blocks.push_back({b * band, c * width, mirror && c != b});
+
+    // Scratch for the whole blocks' products: one a thread, made here under a plan that claims them
+    // (RAM), each a destination while a block's product is written into it.
+    const DataType pd = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, l.get_data_type(),
+                                           rt.get_data_type()).result_dtype;
+    const uint64_t h = std::min(band, rows), w = std::min(width, k);
+    const uint64_t scratch_bytes = h * w * e, threads = std::min<uint64_t>(ThreadPool::get_num_threads(), blocks.size());
+    core::Cost cost;
+    cost.op = "trace";
+    cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes};
+    cost.bound_storage = false;
+    core::Plan plan(cost);
+    std::vector<std::unique_ptr<MatrixBase>> scratch;
+    if (pd != DataType::BIT)
+        for (uint64_t t = 0; t < threads && (t + 1) * scratch_bytes <= plan.claimed(); ++t)
+            scratch.push_back(ObjectFactory::create_matrix(h, w, pd, Structure::DENSE, ""));
+    std::mutex free_mutex;
+    std::vector<MatrixBase*> free;
+    for (auto& m : scratch) free.push_back(m.get());
+
+    std::vector<ReductionValue> part(blocks.size());
     ParallelFor(0, part.size(), [&](size_t q) {
-        const uint64_t r0 = q / spans * band, c0 = q % spans * width;
-        const uint64_t r1 = std::min(rows, r0 + band), c1 = std::min(k, c0 + width);
-        part[q] = sum(*elementwise_multiply(*block::cut(l, r0, r1, c0, c1), *block::cut(rt, r0, r1, c0, c1)));
+        const Block& b = blocks[q];
+        const uint64_t r1 = std::min(rows, b.r0 + band), c1 = std::min(k, b.c0 + width);
+        const auto x = block::cut(l, b.r0, r1, b.c0, c1), y = block::cut(rt, b.r0, r1, b.c0, c1);
+        MatrixBase* into = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(free_mutex);
+            if (!free.empty()) into = free.back(), free.pop_back();
+        }
+        ReductionValue v;
+        if (into) {
+            std::unique_ptr<MatrixBase> r;
+            bool taken = false;
+            {
+                core::Destination d(*into);
+                r = elementwise_multiply(*x, *y);
+                taken = d.taken();
+            }
+            v = sum(*r);
+            if (taken) core::assign(*into, *r, true);  // (its version moves: the next block's sum is its own)
+            r.reset();
+            std::lock_guard<std::mutex> lock(free_mutex);
+            free.push_back(into);
+        } else {
+            v = sum(*elementwise_multiply(*x, *y));
+        }
+        if (b.twice) {
+            if (v.kind == ReductionValue::Kind::Int) v.i = v.i + v.i;
+            else if (v.kind == ReductionValue::Kind::Real) v.r += v.r;
+            else v.c += v.c;
+        }
+        part[q] = v;
     });
     ReductionValue out;
     for (size_t q = 0; q < part.size(); ++q) {

@@ -6,7 +6,7 @@ search:
 # pycauset.degrees
 
 ```python
-pycauset.degrees(x)
+pycauset.degrees(x, out=None)
 ```
 
 Element-wise x in radians as degrees (x * 180 / pi): `np.rad2deg` on PyCauset objects.
@@ -23,6 +23,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 
