@@ -442,6 +442,43 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m) {
     return out;
 }
 
+std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols) {
+    const DataType dt = a.get_data_type();
+    if (a.get_structure() != Structure::DENSE || !lazy_float(dt) || cls::bit_view(a) || cls::closure(a) ||
+        (rows.step == 1 && cols.step == 1) || rows.step == 0 || cols.step == 0 ||
+        a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt)) || !a.shared_mapper() || a.shared_mapper()->is_pending() ||
+        std::min(rows.count, cols.count) < 16 || rows.count * cols.count < (uint64_t{1} << 16))
+        return nullptr;
+    auto recipe = std::make_shared<SelectionRecipe>();
+    recipe->source = keep_operand(a);
+    recipe->rows = rows;
+    recipe->cols = cols;
+    auto out = pending_result(std::move(recipe), Structure::DENSE, dt, rows.count, cols.count, false, "lazy selection",
+                              [](const SelectionRecipe& r) {
+                                  auto positions = [](const StepAxis& x) {
+                                      std::vector<uint64_t> p(x.count);
+                                      for (uint64_t q = 0; q < x.count; ++q)
+                                          p[q] = static_cast<uint64_t>(static_cast<int64_t>(x.first) + static_cast<int64_t>(q) * x.step);
+                                      return p;
+                                  };
+                                  const auto rp = positions(r.rows), cp = positions(r.cols);
+                                  return gather_dense(*r.source, rp, cp);
+                              });
+    debug_trace::set_last("lazy.selection");
+    return out;
+}
+
+std::optional<SelectionView> pending_selection_view(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) ||
+        (m.is_conjugated() && is_complex_dtype(m.get_data_type())))
+        return std::nullopt;
+    const auto r = std::dynamic_pointer_cast<const SelectionRecipe>(mp->recipe());
+    if (!r) return std::nullopt;
+    if (!m.is_transposed()) return SelectionView{r->source, r->rows, r->cols};
+    return SelectionView{std::shared_ptr<const MatrixBase>(r->source->transpose()), r->cols, r->rows};
+}
+
 std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s) {
     const DataType dt = v.get_data_type();
     if (!lazy_float(dt) || (s.imag() != 0.0 && !is_complex_dtype(dt)) || (v.is_conjugated() && is_complex_dtype(dt)))

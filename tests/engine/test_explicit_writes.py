@@ -1,0 +1,115 @@
+"""Explicit writes (core/RangeWriter.hpp; documentation/internals/Out of Core.md "Explicit writes").
+
+Every family writes its result through one sink. Past the memory a fresh result goes to its file in
+stripes written straight to the file (Windows: direct, write-through WriteFile; POSIX: pwrite), its
+partial first and last pages through the mapping. The values never depend on the route: each test
+runs the same calls with explicit writes forced on (every fresh file-backed result) and off, and
+requires bitwise-equal results and NumPy's, and checks from the kernel log that each route ran.
+"""
+from __future__ import annotations
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+native = pc._native
+
+
+class _Explicit:
+    """Inside: file-backed storage for every new object, a write handle for every fresh file."""
+
+    def __enter__(self):
+        self.threshold = native._set_thread_placement(-1)
+        self.explicit = native._explicit_reads()
+        native._set_thread_placement(0)
+        native._set_explicit_reads(self.explicit[0], 0)
+        native._set_derived_cache(False)
+        return self
+
+    def __exit__(self, *exc):
+        native._set_explicit_writes(1)
+        native._set_explicit_reads(*self.explicit)
+        native._set_thread_placement(self.threshold)
+        native._set_derived_cache(True)
+        return False
+
+
+def _routes(fn):
+    """fn() with explicit writes on (mode 2) and off: the values, and the io.write entries of each run's log."""
+    out = []
+    for mode in (2, 0):
+        native._set_explicit_writes(mode)
+        written = native._explicit_write_bytes()
+        native._debug_kernel_log_start()
+        vals = fn()
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        out.append((vals, log, native._explicit_write_bytes() - written))
+    native._set_explicit_writes(1)
+    return out
+
+
+def _ops(A, B, T):
+    """The map family (scalar, copy, mirror tiles, a packed class), the zip family (plain spans,
+    the square tiles of a transposed operand, a packed class) and N operands (where)."""
+    return [
+        A + 1.0,
+        A.T.copy(),
+        -A,
+        A.astype(pc.float32),
+        A + B,
+        A + A.T,
+        A * B.T,
+        T * 3.0,
+        T + T,
+        pc.where(A > 0, A, B),
+    ]
+
+
+@pytest.mark.parametrize("n", [1, 7, 513, 1500, 2100])
+def test_explicit_and_mapped_writes_give_the_same_values(n):
+    rng = np.random.default_rng(n)
+    a, b = rng.standard_normal((n, n)), rng.standard_normal((n, n))
+    with _Explicit():
+        A, B = pc.matrix(a), pc.matrix(b)
+        T = pc.triu(A)
+        (on, log_on, bytes_on), (off, log_off, _) = _routes(lambda: [np.asarray(x) for x in _ops(A, B, T)])
+        for x, y in zip(on, off, strict=True):
+            assert np.array_equal(x, y, equal_nan=True)
+        expected = [a + 1, a.T.copy(), -a, a.astype(np.float32), a + b, a + a.T, a * b.T, np.triu(a) * 3,
+                    np.triu(a) + np.triu(a), np.where(a > 0, a, b)]
+        for x, e in zip(on, expected, strict=True):
+            np.testing.assert_array_equal(x, e)
+        assert "io.write.explicit" in log_on
+        assert bytes_on > 0 or n * n * 8 < 8192  # (a result inside one page goes through the mapping)
+        assert "io.write.explicit" not in log_off and "io.write.mapped: explicit writes off" in log_off
+
+
+def test_a_result_is_written_explicitly_once_and_then_through_its_write_gate():
+    """A fresh result's write handle is taken by its one call; writing into it afterwards (in place,
+    an element) goes through the mapping, and reads see every write."""
+    n = 1100
+    a = np.arange(n * n, dtype=np.float64).reshape(n, n)
+    with _Explicit():
+        native._set_explicit_writes(2)
+        A = pc.matrix(a)
+        C = A + 1.0
+        native._debug_kernel_log_start()
+        C += 2.0
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert "io.write.explicit" not in log
+        C[3, 5] = -1.0
+        e = a + 3.0
+        e[3, 5] = -1.0
+        np.testing.assert_array_equal(np.asarray(C), e)
+        native._set_explicit_writes(1)
+
+
+def test_the_automatic_rule_keeps_results_that_fit_on_the_mapping():
+    with _Explicit():
+        native._set_explicit_writes(1)
+        A = pc.matrix(np.ones((600, 600)))
+        native._debug_kernel_log_start()
+        np.asarray(A + 1.0)
+        log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        assert log == {"io.write.mapped: fits in memory"}

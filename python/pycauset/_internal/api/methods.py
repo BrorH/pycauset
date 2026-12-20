@@ -121,11 +121,11 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
 
 
 def _method_iter(self: Any) -> Any:
-    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
-    not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
-    object (`pd.Series(v)` was one cell holding the vector)."""
-    for i in range(len(self)):
-        yield self[i]
+    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` until IndexError, CPython's
+    sequence iterator over the class's element slot). Defined, not only reached through
+    `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like object (`pd.Series(v)`
+    was one cell holding the vector)."""
+    return _native._sequence_iter(self)
 
 
 def _method_contains(self: Any, x: Any) -> bool:

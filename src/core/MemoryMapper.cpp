@@ -9,6 +9,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -374,6 +375,8 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(heap_bytes_, src.heap_bytes_);
     std::swap(hRead_, src.hRead_);
     std::swap(read_why_, src.read_why_);
+    std::swap(write_fd_, src.write_fd_);
+    fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
     {
@@ -470,6 +473,36 @@ void MemoryMapper::flush_for_reads() const {
     if (flushed_version_.load(std::memory_order_acquire) == v) return;
     pycauset::core::flush_view_for_reads(base_ptr_);
     flushed_version_.store(v, std::memory_order_release);
+}
+
+void* MemoryMapper::take_write_handle() {
+    ensure();
+    if (heap_ || private_ || !base_ptr_ || data_size_ < pycauset::core::explicit_read_min_bytes()) return nullptr;
+    if (!fresh_.exchange(false, std::memory_order_acq_rel)) return nullptr;
+#ifdef _WIN32
+    // Direct writes need requests and buffers in whole 4 KiB units (RangeWriter's), as the reads do.
+    FILE_STORAGE_INFO info{};
+    if (!GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) || info.LogicalBytesPerSector > 4096 ||
+        info.PhysicalBytesPerSectorForPerformance > 4096)
+        return nullptr;
+    HANDLE h = ReOpenFile(hFile_, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
+    return h == INVALID_HANDLE_VALUE ? nullptr : h;
+#else
+    if (write_fd_ < 0) return nullptr;
+    const int fd = write_fd_;
+    write_fd_ = -1;
+    return reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);
+#endif
+}
+
+void MemoryMapper::release_write_handle(void* handle) {
+    if (!handle) return;
+#ifdef _WIN32
+    CloseHandle(static_cast<HANDLE>(handle));
+#else
+    close(static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1);
+#endif
 }
 
 uint64_t MemoryMapper::resident_data_bytes() const {
@@ -813,6 +846,7 @@ void MemoryMapper::open_file(bool create_new) {
     // write-behind keeps them from filling the free memory (core/WriteBehind.hpp). A shared
     // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
     pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
+    fresh_.store((create_new || section_) && !private_, std::memory_order_release);  // (take_write_handle)
     // The explicit-read handle (core/RangeReader.hpp), now, while the file's name is this file.
     // Overlapped (several workers' reads in flight at once: a synchronous handle serializes
     // them), direct (no file-cache work: a cached read of cached pages cost ~1.5 CPU-seconds per
@@ -1081,6 +1115,16 @@ void MemoryMapper::open_file(bool create_new) {
 #endif
     
     const int mmap_errno = errno;
+    // A fresh result past the memory keeps a descriptor for its explicit writes (take_write_handle);
+    // every other file keeps none (one per object hit the 1,024 limit).
+    if (base_ptr_ != MAP_FAILED && !anonymous && !private_ && (create_new || section_) &&
+        data_size_ >= pycauset::core::explicit_read_min_bytes() &&
+        pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
+        (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
+         !pycauset::core::budget::fits(map_size))) {
+        write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        fresh_.store(write_fd_ >= 0, std::memory_order_release);
+    }
     close(fd);
     if (base_ptr_ == MAP_FAILED) {
         base_ptr_ = nullptr;
@@ -1098,6 +1142,10 @@ void MemoryMapper::close_file() {
         mapped_ptr_ = nullptr;
         heap_ = false;
         return;
+    }
+    if (write_fd_ >= 0) {
+        close(write_fd_);
+        write_fd_ = -1;
     }
     if (base_ptr_) {
         const size_t granularity = get_granularity();
