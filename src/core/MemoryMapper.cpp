@@ -386,11 +386,12 @@ uint64_t MemoryMapper::resident_data_bytes() const {
     return keep > lead ? std::min<uint64_t>(keep - lead, data_size_) : 0;
 }
 
-// A NumPy .npy file opened at its payload (`load_npy` maps the array's bytes, copy-on-write,
-// instead of copying them): NumPy's magic, and an offset past the 64 bytes read here (NumPy pads
-// its header to a multiple of 64). Its header is NumPy's, read by the caller.
+// A NumPy file opened at an array's payload (`load_npy` / `load_npz` map the array's bytes,
+// copy-on-write, instead of copying them): a .npy (NumPy's magic) or a .npz (a zip archive whose
+// member is stored uncompressed), and an offset past the 64 bytes read here (NumPy pads its
+// header to a multiple of 64). Its header is NumPy's, read by the caller.
 static bool npy_payload(const char* magic, size_t offset) {
-    return std::memcmp(magic, "\x93NUMPY", 6) == 0 && offset >= 64;
+    return (std::memcmp(magic, "\x93NUMPY", 6) == 0 || std::memcmp(magic, "PK\x03\x04", 4) == 0) && offset >= 64;
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).

@@ -11,6 +11,11 @@ pycauset.load_npz(path, *, key=None)
 
 Import one array of a NumPy `.npz` archive as a matrix (2-D) or vector (1-D).
 
+An array stored uncompressed (`np.savez`, `pc.save_npz`) is mapped copy-on-write from the
+archive, as `load_npy` maps a `.npy` file (the archive must then stay unchanged while the
+result is in use); a compressed one (`np.savez_compressed`) is decompressed into one new
+storage, a panel at a time.
+
 ## Parameters
 
 * **path** (*str or Path*): The `.npz` archive.

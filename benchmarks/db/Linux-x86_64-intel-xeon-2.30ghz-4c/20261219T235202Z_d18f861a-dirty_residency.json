@@ -1,0 +1,191 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d18f861aa4299a009ad13503d2e50fedb51623dc",
+  "time": "2026-12-19T23:37:29+00:00",
+  "author_time": "2026-12-19T23:37:29+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-lv6l5j",
+  "subject": "ruff"
+ },
+ "benchmarks": [
+  {
+   "group": "io",
+   "name": "save(file)[free]",
+   "fullname": "residency::io::save(file)[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2048290816,
+    "written_bytes": 2048348160,
+    "read_bytes": 2084950016,
+    "device_written_bytes": 2048155648,
+    "device_read_bytes": 2084982784,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.509685680000075,
+    "max": 2.509685680000075,
+    "mean": 2.509685680000075,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.509685680000075,
+    "iqr": 0.0,
+    "q1": 2.509685680000075,
+    "q3": 2.509685680000075,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.509685680000075,
+    "hd15iqr": 2.509685680000075,
+    "ops": 0.39845627202206857,
+    "total": 2.509685680000075,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "io",
+   "name": "save_npy(file)[free]",
+   "fullname": "residency::io::save_npy(file)[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 4096208896,
+    "written_bytes": 2048106496,
+    "read_bytes": 2048270336,
+    "device_written_bytes": 629252096,
+    "device_read_bytes": 2048270336,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5962890139999217,
+    "max": 1.5962890139999217,
+    "mean": 1.5962890139999217,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.5962890139999217,
+    "iqr": 0.0,
+    "q1": 1.5962890139999217,
+    "q3": 1.5962890139999217,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.5962890139999217,
+    "hd15iqr": 1.5962890139999217,
+    "ops": 0.6264529738848713,
+    "total": 1.5962890139999217,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "io",
+   "name": "convert_file(npy)[free]",
+   "fullname": "residency::io::convert_file(npy)[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 4096638976,
+    "written_bytes": 2048393216,
+    "read_bytes": 2085859328,
+    "device_written_bytes": 2048184320,
+    "device_read_bytes": 2085892096,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.918426510000245,
+    "max": 2.918426510000245,
+    "mean": 2.918426510000245,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.918426510000245,
+    "iqr": 0.0,
+    "q1": 2.918426510000245,
+    "q3": 2.918426510000245,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.918426510000245,
+    "hd15iqr": 2.918426510000245,
+    "ops": 0.34265039622324295,
+    "total": 2.918426510000245,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T23:52:02.588920+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/work46",
+  "--timeout",
+  "1200",
+  "--python",
+  "/home/user/r2base/python",
+  "--cases",
+  "io",
+  "--only",
+  "save(file)[free]",
+  "save_npy(file)[free]",
+  "convert_file(npy)[free]"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/r2base/python",
+  "measured_commit": "b4da79a20316a17d3eac3777fc0880aaebe7f2e1",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 8.52
+}

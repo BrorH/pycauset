@@ -262,22 +262,22 @@ deletes their private code.
 | 499 | open | §3.3: a lazy sum is a panel producer, so `(C + 2C) @ v` streams its terms (LAZY.md L3.4 through the routine); no int8 triangle on disk |
 | 500 | open | §3.3: a window is a panel with the base's stride; no copy |
 | 501 | open | §3.3: the scaled view's panels with the factor (2 * A: one pass); the reversal once a negative-stride view exists (LAZY.md L1) |
-| 502 | open | §3.5: one read, the checksum in the copy (as 533) |
+| 502 | fixed (step 8) | §3.5: one read, the checksum in the copy (as 533) |
 | 520 | open | §3.1-3.2: the threshold goes; RAM while the result fits the budget |
 | 521 | fixed | §3.7: the one figure is the budget's definition |
 | 522 | fixed (step 5) | §3.4.4: tiled GEMM past the memory |
 | 523 | open | §3.2 removes the file write while memory is free; the bits themselves go only with the order layer's row and column counts as a producer (§3.3) |
 | 524 | open | §3.3 producers (sums, windows) + §3.4.1 streams + 493's trace route |
-| 525 | opt-in | §3.5: `load_npy` maps (default: §9 decision 2) |
+| 525 | fixed (step 8) | §3.5: `load_npy` maps by default (§9 decision 2) |
 | 526 | open | §3.6: in-place operators write into the owner's storage |
 | 527 | fixed #178 | §3.4.1: as 495 |
 | 528 | open | §3.4.3: a w-wide block product for every stored structure |
 | 529 | open | §3.2 for the files (RAM while it fits); the dense `P` is a decision (§9 decision 4) |
-| 530 | open | §3.5: the section is the plan's destination |
-| 531 | open | §3.5: header, then the payload streamed |
-| 532 | open | §3.5: the source mapped |
-| 533 | open | §3.5: checksum in the copy |
-| 534 | open | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
+| 530 | first write gone (#183) | §3.5: the section is the plan's destination; a pending product computed into it waits for step 9's destinations |
+| 531 | fixed (step 8) | §3.5: header, then the payload streamed |
+| 532 | fixed (step 8) | §3.5: the source mapped |
+| 533 | fixed (step 8) | §3.5: checksum in the copy |
+| 534 | fixed (step 8) | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
 
 Of the 50 entries: 29 are removed or kept removed by this design alone, 6 need it together with
 another layer's consumer (486, 489, 499, 501, 523, 524), 15 are not memory questions.
@@ -409,6 +409,30 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 8. **Save and load in one pass.** `stream_into` with the checksum; save of a lazy result into its
    section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
    checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
+   *As built:* save's write (bind_persistence.cpp `write_payload`) hashes each 64 MB chunk as it
+   copies it (`PayloadHash`, the same checksum; the separate pass after the copy is gone) and
+   reads the storage through the shared reader (RangeReader: read-ahead, explicit reads on
+   Windows), the next chunk read and hashed while a worker writes this one. `save_npy` /
+   `save_npz` write NumPy's header, then the payload a 64 MB panel of rows at a time (each the
+   engine's export of a row window, any class, dtype and view; a transposed matrix as its stored
+   rows, in Fortran order), or a plain storage straight through `write_payload`; the file is
+   staged and renamed as `save`'s is (no export guard, no whole array; `allow_huge` is gone).
+   `load_npy` maps by default (§9 decision 2; `mmap_mode=None` copies), `convert_file` maps its
+   source, and `load_npz` maps a stored member from the archive or streams a compressed one
+   (and a bool or byte-swapped `.npy`) into one storage a panel at a time. io.py's copy route
+   (`_array_to_pycauset`) is deleted. Past the memory with no cap, a 17 GB matrix (n = 46,000)
+   on a 15 GB machine, against r2 at b4da79a: `save` 15.4 s against 29.6, 16.2 GB read against
+   32.2 (runs 20261219T235600Z / 20261219T234014Z); `save_npy` 15.3 s, one read and one write,
+   against a MemoryError (20261219T235620Z / 20261219T234440Z); `load_npy` 1 ms against 21.8 s
+   and 16.1 GB written, `load_npy` + `sum` 8.2 s against 32.0, `convert_file(.npy)` 16.1 s and
+   16.1 GB written against 57.9 s and 32.3 GB (20261219T235638Z / 20261219T234122Z,
+   20261219T234223Z). With the memory free (a 1.95 GB file, n = 16,000): `save` 2.10 s against
+   2.35-2.45, `convert_file` 2.18 against 2.5-2.7, `save_npy` 1.83 against 1.56-1.68 at half the
+   peak memory (1.95 GB against 3.9): it now syncs the file before the rename, as `save` does
+   (1.39 s without the sync); `load_npz` of a 512 MB member 2 ms and +1 MB against 0.50 s and
+   +978 MB (20261219T235138Z / 20261219T235146Z, 20261219T234451Z / 20261219T234503Z).
+   Not done here: a pending product saved is still realized first (530 past the memory): its
+   computation into the section needs step 9's destinations.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
 10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
     block layers' owners). (486, 499, 523's file, 524.)

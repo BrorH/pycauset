@@ -3,6 +3,7 @@ written in place, derived values and their checksums, the sections of points and
 container format is container.py."""
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import re
@@ -12,6 +13,7 @@ import stat
 import time
 import uuid
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -172,11 +174,13 @@ def _create_staging(path: Path) -> tuple[int, Path]:
     return fd, part
 
 
-def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> int:
-    """The engine's write of `obj`'s storage into the staging file; a failed write is NumPy's
-    OSError naming the target (a full disk: "[Errno 28] No space left on device: '<path>'")."""
+def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> tuple[int, str]:
+    """The engine's write of `obj`'s storage into the staging file: (bytes written, their
+    checksum, computed in the same pass). A failed write is NumPy's OSError naming the target
+    (a full disk: "[Errno 28] No space left on device: '<path>'")."""
     try:
-        return int(_native._write_payload(obj, handle, offset))
+        length, checksum = _native._write_payload(obj, handle, offset)
+        return int(length), format(int(checksum), "016x")
     except OSError as e:
         raise OSError(e.errno, e.strerror, str(path)) from None
 
@@ -392,15 +396,12 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # Identities and unit vectors store nothing (load refuses a payload under them). One
         # loaded from a file mapped that file past its header, and the engine copied those bytes
         # (the old file's metadata block) in as a payload.
-        payload_length = (0 if structure in ("identity", "unit_vector")
-                          else _write_payload(payload_obj, handle, payload_offset, path))
+        if structure in ("identity", "unit_vector"):
+            payload_length, payload_checksum = 0, format(int(_native._payload_checksum(payload_obj)), "016x")
+        else:
+            payload_length, payload_checksum = _write_payload(payload_obj, handle, payload_offset, path)
         if points_obj is not None and payload_obj is not points_obj:
-            offset = _align_up(payload_offset + payload_length, 64)
-            length = _write_payload(points_obj, handle, offset, path)
-            desc = _describe_section(points_obj)
-            desc.update(offset=offset, length=length,
-                        checksum=format(int(_native._payload_checksum(points_obj)), "016x"))
-            meta["points"] = desc
+            meta["points"] = _write_section(points_obj, handle, payload_offset + payload_length, path)
         labels = causet_obj._labels if causet_obj is not None else None
         if labels is not None and labels.dtype.kind == "U":  # names (a poset string's): in the metadata
             meta["label_names"] = labels.tolist()
@@ -412,12 +413,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             labels_obj = _pc.vector(np.asarray(labels, dtype=np.int64))
             last = meta["points"] if "points" in meta else None
             after = int(last["offset"]) + int(last["length"]) if last else payload_offset + payload_length
-            offset = _align_up(after, 64)
-            length = _write_payload(labels_obj, handle, offset, path)
-            desc = _describe_section(labels_obj)
-            desc.update(offset=offset, length=length,
-                        checksum=format(int(_native._payload_checksum(labels_obj)), "016x"))
-            meta["labels"] = desc
+            meta["labels"] = _write_section(labels_obj, handle, after, path)
         if "derived_engine" in meta and _native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -425,8 +421,8 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             derived_objects = []
         # The payload's checksum, in every file: load verifies the payload against it (a flipped
         # bit loaded silently as another matrix, or another causal set), and trusts the derived
-        # values only for these bytes. One read of the payload just written.
-        meta["payload_checksum"] = format(int(_native._payload_checksum(payload_obj)), "016x")
+        # values only for these bytes. Computed in the copy: the bytes the file holds.
+        meta["payload_checksum"] = payload_checksum
         end = payload_offset + payload_length
         for section in ("points", "labels"):
             if section in meta:
@@ -436,13 +432,9 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             for key, sig, objs in derived_objects:
                 parts = []
                 for o in objs:
-                    offset = _align_up(end, 64)
-                    length = _write_payload(o, handle, offset, path)
-                    desc = _describe_section(o)
-                    desc.update(offset=offset, length=length,
-                                checksum=format(int(_native._payload_checksum(o)), "016x"))
+                    desc = _write_section(o, handle, end, path)
                     parts.append(desc)
-                    end = offset + length
+                    end = int(desc["offset"]) + int(desc["length"])
                 entries.append({"key": key, "signature": sig, "parts": parts})
             meta["derived_objects"] = entries
         staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
@@ -476,6 +468,30 @@ def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, pa
     _fsync_dir(path.parent)
 
 
+@contextlib.contextmanager
+def staged(path: str | Path) -> Iterator[Any]:
+    """A binary file to write a whole file into (save_npy, save_npz): the staging file of `path`,
+    synced and renamed over it once the block completes, deleted if it raises. An object mapped
+    from the old file (load_npy) keeps reading it, where writing in place truncated it under the
+    mapping (SIGBUS at the next read)."""
+    target = _save_target(path)
+    fd, part = _create_staging(target)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as f:
+            yield f
+        os.fsync(fd)
+    except BaseException:
+        _abandon(fd, part)
+        raise
+    os.close(fd)
+    try:
+        _replace(part, target)
+    except BaseException:
+        _abandon(-1, part)
+        raise
+    _fsync_dir(target.parent)
+
+
 def _abandon(fd: int, part: Path | None) -> None:
     """A save that did not reach _commit: its staging file closed and deleted."""
     if fd >= 0:
@@ -490,10 +506,12 @@ def _abandon(fd: int, part: Path | None) -> None:
 def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
     """`o` written as a section after `end` (64-byte aligned), described for `_open_section`."""
     offset = _align_up(end, 64)
-    is_identity = _native._structure_of(o) in ("identity", "unit_vector")  # (they store nothing)
-    length = 0 if is_identity else _write_payload(o, handle, offset, path)
+    if _native._structure_of(o) in ("identity", "unit_vector"):  # (they store nothing)
+        length, checksum = 0, format(int(_native._payload_checksum(o)), "016x")
+    else:
+        length, checksum = _write_payload(o, handle, offset, path)
     desc = _describe_section(o)
-    desc.update(offset=offset, length=length, checksum=format(int(_native._payload_checksum(o)), "016x"))
+    desc.update(offset=offset, length=length, checksum=checksum)
     return desc
 
 

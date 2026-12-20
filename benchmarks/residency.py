@@ -37,7 +37,9 @@ read bytes over 1.95 GB are the passes):
 - `past_ram_pair`, `past_ram_pair_46k` (not default): `trace(A @ B)` of two 9.25 GB files (18.5 GB
   together on a 15 GB machine) and of two 17 GB ones (memory plan step 7);
 - `io`: `save` of a lazy sum and of a file-backed matrix, `save_npy`, `convert_file`,
-  `load_npz`, `pickle`.
+  `load_npz`, `pickle`;
+- `past_ram_io`, `past_ram_npy`: save and save_npy, then load_npy and convert_file, of a 17 GB
+  matrix on a 15 GB machine.
 Round 3 (entries 538-546): `retest`, `hunt`; `past_ram`, a random 17 GB float64 matrix
 (n = 46,000, `.pycauset`) past the machine's RAM without a cgroup; `past_ram_linalg`, top-k
 eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB operands).
@@ -509,6 +511,19 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     for case, tag in (("past_ram_pair", "34k"), ("past_ram_pair_46k", "46k")):
         pair = f"A = pc.load('a{tag}.pycauset'); B = pc.load('b{tag}.pycauset'); A[0, 0]; B[0, 0]\n"
         out[case] = ({"trace(A@B)": (pair, "t = pc.trace(A @ B)", None)}, 1)
+    # Save and load past the RAM (memory plan step 8): the 17 GB matrix saved, exported to .npy
+    # (a46k.npy is that export, kept by hand: two 17 GB files and a result do not fit the cloud
+    # disk at once, so the .pycauset is deleted before the .npy cases), the .npy loaded and
+    # converted back.
+    out["past_ram_io"] = ({
+        "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+        "save_npy(A)": (big, "pc.save_npy(A, 'tmp_out.npy')", None),
+    }, 1)
+    out["past_ram_npy"] = ({  # (a46k.npy: past_ram_io's save_npy output)
+        "load_npy": ("", "A = pc.load_npy('a46k.npy'); A[5, 5]", None),
+        "load_npy+sum": ("", "A = pc.load_npy('a46k.npy'); s = pc.sum(A)", None),
+        "convert_file(npy)": ("", "pc.convert_file('a46k.npy', 'tmp_out.pycauset')", None),
+    }, 1)
     # Thin products in RAM (496's fix runs them as the panel product on every route): its cost
     # where everything fits, n = 8,000 (512 MB) and 20,000 (3.2 GB).
     thin = {}
@@ -587,7 +602,7 @@ def main(argv=None) -> int:
                    "pc.save(pc.matrix(A + A.T), 's16k.pycauset')")
             subprocess.run([sys.executable, "-c", sym],
                            cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
-    if any(c in chosen for c in ("past_ram", "past_ram_linalg")) and not (work / an).exists():
+    if any(c in chosen for c in ("past_ram", "past_ram_linalg", "past_ram_io")) and not (work / an).exists():
         make_pycauset(work, an.split(".")[0], a.n, 5)  # random values (round 3's first run used a constant 1.5)
     if "past_ram_linalg" in chosen:
         if not (work / sn).exists():

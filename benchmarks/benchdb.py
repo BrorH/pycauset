@@ -293,9 +293,14 @@ class Run:
 
 def write(doc: dict, db: Path | str = DB) -> Path:
     c = doc["commit_info"]
-    stamp = _dt.datetime.fromisoformat(doc["datetime"]).astimezone(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    name = f"{stamp}_{c['id'][:8]}{'-dirty' if c.get('dirty') else ''}_{doc['suite']}.json"
-    path = Path(db) / machine_id(doc["machine_info"]) / name
+    when = _dt.datetime.fromisoformat(doc["datetime"]).astimezone(_dt.timezone.utc)
+    while True:  # two runs started in the same second (a refusal, then the next): the next second
+        dirty = "-dirty" if c.get("dirty") else ""
+        name = f"{when.strftime('%Y%m%dT%H%M%SZ')}_{c['id'][:8]}{dirty}_{doc['suite']}.json"
+        path = Path(db) / machine_id(doc["machine_info"]) / name
+        if not path.exists() and not path.with_suffix(".json.gz").exists():
+            break
+        when += _dt.timedelta(seconds=1)
     path.parent.mkdir(parents=True, exist_ok=True)
     if len(doc["benchmarks"]) > BIG:  # the atlas (~30,000 entries): compact and compressed
         path = path.with_suffix(".json.gz")
