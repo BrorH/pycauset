@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
 #include <memory>
@@ -54,6 +55,10 @@ bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredM
 // read of both terms by the sum's stored row panels: the eager sum's product bit for bit,
 // nothing n x n written. Contract at the definition (PanelProduct.cpp); false outside it.
 bool sum_gemv(const MatrixBase& a, const MatrixBase& b, bool subtract, bool tr, const VectorBase& x, VectorBase& y);
+// y = op(src[rows, cols]) x (op the transpose when `tr`) for a stepped selection of dense T
+// storage, read where it is used: the gathered copy's panels made from the selected stored rows,
+// nothing written. Contract at the definition (PanelProduct.cpp); false outside it.
+bool selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr, const VectorBase& x, VectorBase& y);
 // The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
 // stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
 // antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.

@@ -41,6 +41,17 @@ void mirror_tile(const T* base, uint64_t stride, uint64_t i0, uint64_t i1, uint6
     gather_dense_columns(dst, j1 - j0, i0, i1, rows, stride);
 }
 
+
+// Rows [i0, i1) x columns [j0, j1) of X itself into dst (j1 - j0 wide): the same block of a
+// routine's square tiles for an operand that is not transposed (catalog 567: read per element in
+// 512-column runs with no runs asked for, `A + A.T` read A 5.3 times past the memory).
+template <typename T>
+void straight_tile(const T* base, uint64_t stride, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, T* dst, bool file) {
+    const T* rows = base + i0 * stride + j0;
+    if (file) core::read_soon_runs(rows, static_cast<int64_t>(stride * sizeof(T)), (j1 - j0) * sizeof(T), i1 - i0);
+    for (uint64_t i = i0; i < i1; ++i)
+        std::copy(rows + (i - i0) * stride, rows + (i - i0) * stride + (j1 - j0), dst + (i - i0) * (j1 - j0));
+}
 }  // namespace
 
 }  // namespace pycauset::ooc

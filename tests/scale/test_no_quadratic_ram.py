@@ -87,6 +87,10 @@ def env(tmp_path_factory):
     saved = (native._get_ram_safety_margin(), native._set_thread_placement(0))
     pc.set_backing_dir(d)
     native._set_ram_safety_margin(1 << 62)
+    # The mapped route: the explicit write sink's stripe buffers (core/RangeWriter.hpp, a constant
+    # of 8 MiB stripes: the open ones, kWriters in flight, kQueue queued) are more than this budget
+    # at n = 3000 (25-33 MB); test_explicit_writes.py covers that route.
+    native._set_explicit_writes(0)
     warnings.simplefilter("ignore")
     rng = np.random.default_rng(7)
     a = rng.standard_normal((N, N))
@@ -105,6 +109,7 @@ def env(tmp_path_factory):
     sampler = _Sampler()
     yield ops, sampler
     sampler.close()
+    native._set_explicit_writes(1)
     native._set_ram_safety_margin(saved[0])
     native._set_thread_placement(saved[1])
 

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "pycauset/core/LazyRecipe.hpp"
+#include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
@@ -47,6 +48,26 @@ struct SumView {
     std::complex<double> factor{1.0, 0.0};
 };
 std::optional<SumView> pending_sum_view(const MatrixBase& m);
+
+// A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
+// transpose and window) for slices with a step other than 1 on some axis: the gather_dense
+// copy's class and values over pending storage (LAZY.md L3, "deferred storage"), the copy made on
+// the first read of its elements. A matrix-vector product reads the selection where it is used instead (A15,
+// cpu::selection_gemv). Null: not this case (the caller gathers now).
+std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols);
+// A pending stepped selection (lazy_selection): source[rows, cols], source a clone of
+// the selected matrix. SelectionView: m = source[rows, cols] for a pending selection m read whole
+// with no factor (its transpose: the source's transpose, the axes swapped); conjugated complex
+// views decline, as for products.
+struct SelectionRecipe : LazyRecipe {
+    std::shared_ptr<const MatrixBase> source;
+    StepAxis rows, cols;
+};
+struct SelectionView {
+    std::shared_ptr<const MatrixBase> source;
+    StepAxis rows, cols;
+};
+std::optional<SelectionView> pending_selection_view(const MatrixBase& m);
 
 // v * s as an O(1) view of v (no copy), for a lazy consumer applying a product's factor to its
 // vector operand; null when that view would not have v's dtype (a complex factor on a real
