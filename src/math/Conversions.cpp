@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "LinearAlgebraShared.hpp"
 #include "MapFamily.hpp"
 #include "Pattern.hpp"
 #include "ScalarOpsDetail.hpp"
@@ -136,6 +137,20 @@ std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep)
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a) {
     debug_trace::set_last("write_out");
     return convert(a, a.get_data_type(), Keep::Dense);
+}
+
+namespace {
+struct WriteOutRecipe : LazyRecipe {
+    std::shared_ptr<const MatrixBase> a;
+};
+}  // namespace
+
+std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a) {
+    auto r = std::make_shared<WriteOutRecipe>();
+    r->a = keep_operand(a);
+    r->depth = 1 + recipe_depth(a);
+    return pending_result(std::move(r), Structure::DENSE, a.get_data_type(), a.rows(), a.cols(), false, "write-out",
+                          [](const WriteOutRecipe& x) { return write_out(*x.a); });
 }
 
 

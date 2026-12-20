@@ -52,6 +52,8 @@ swap: it cannot be paged out), so the pressure is the whole machine's, as a user
 `scorecard`: the week's finish line (documentation/dev/FINISH_R2_WEEK.md), rows 1-12 in one
 group, past the RAM where the row is about files (names start with the row's number).
 `eig_width` (not default): row 5's eigvalsh with 8- and 16-wide blocks (528's passes).
+`hunt4_fixes` (not default): `(A - A.T) @ v`, `(2 * A) @ v` and `save(A[:, :N/2])` of the 17 GB file
+(catalog 552, 501, 553), with `A @ v` for one pass.
 `--python` measures another build (an older commit's worktree) on the same files.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
@@ -203,7 +205,7 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")  # need the past-RAM files
+BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width", "hunt4_fixes")  # need the past-RAM files
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -621,6 +623,14 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
     out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None)}, 1)
+    # Hunt round 4's extra passes (catalog 552, 553, 501) on the 17 GB file: a lazy sum with a
+    # transposed term, a window saved, a scaled view's product (A @ v for one pass).
+    out["hunt4_fixes"] = ({
+        "9:A@v": (big, "w = A @ v", None),
+        "9:(A-A.T)@v": (big, "w = (A - A.T) @ v", None),
+        "9:(2*A)@v": (big, "w = (2.0 * A) @ v", None),
+        "7:save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -665,7 +675,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+    optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "scorecard", "eig_width", "save_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):

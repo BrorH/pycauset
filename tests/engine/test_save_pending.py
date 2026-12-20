@@ -80,3 +80,24 @@ def test_a_lazy_operand_of_an_in_place_sum_is_not_written_into_the_destination(a
     assert P._pending
     X += P  # P is computed inside the sum, into its own storage
     np.testing.assert_array_equal(np.asarray(X), 1.0 + np.asarray(P))
+
+
+@pytest.mark.parametrize("window", ["columns", "rows", "transposed", "scaled"])
+def test_a_saved_window_is_written_once(tmp_path, force_disk, window):
+    # save(A[:, :N/2]) of a file wrote the window to a temporary storage, then copied that into
+    # the file (bug catalog 553): it is computed into the file's payload section now.
+    a = np.random.default_rng(9).standard_normal((300, 260))
+    A = pc.matrix(a)
+    V, want = {"columns": (A[:, :130], a[:, :130]), "rows": (A[10:200], a[10:200]),
+               "transposed": (A.T[:, 5:100], a.T[:, 5:100]), "scaled": ((2.0 * A)[:, 3:50], 2.0 * a[:, 3:50])}[window]
+    created = pc._native._files_created_bytes()
+    pc.save(V, tmp_path / "w.pycauset")
+    assert pc._native._files_created_bytes() == created  # no temporary storage
+    np.testing.assert_array_equal(_payload_of(tmp_path / "w.pycauset"), want)
+    np.testing.assert_array_equal(np.asarray(V), want)  # the window itself unchanged
+
+
+def test_a_saved_window_in_ram_is_its_values(tmp_path):
+    a = np.random.default_rng(10).standard_normal((200, 150))
+    pc.save(pc.matrix(a)[:, :70], tmp_path / "w.pycauset")
+    np.testing.assert_array_equal(_payload_of(tmp_path / "w.pycauset"), a[:, :70])

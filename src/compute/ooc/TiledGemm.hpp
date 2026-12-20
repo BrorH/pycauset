@@ -16,6 +16,10 @@
 
 #include "pycauset/compute/cpu/Blas.hpp"
 
+namespace pycauset {
+struct StoredMagnitudes;  // (math/Reductions.hpp)
+}
+
 namespace pycauset::ooc {
 
 // Where the operands live: a file is read ahead and let go after use.
@@ -105,10 +109,11 @@ inline bool thin_product(blas_int N, blas_int K, bool b_rows, bool b_conj, blas_
 // Y = f op(S) X (PanelProduct.cpp): S dense storage of `sr` stored rows of `sc` elements (leading
 // dimension ld), op S^T when `tr`, conjugated when `conj`; X (sc x w untransposed, sr x w
 // transposed) and Y row-major, exactly w wide. One BLAS call a panel of S's stored rows (?gemv for
-// w = 1); transposed, the panels' sums add into Y in panel order.
+// w = 1); transposed, the panels' sums add into Y in panel order. `seen` (ld == sc: whole
+// storage): the stored values' magnitudes measured too, each panel while it is read.
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
-                bool file_backed);
+                bool file_backed, StoredMagnitudes* seen = nullptr);
 
 // C = op(A) op(B) in strips (alpha 1, beta 0; row-major, ld* the stored strides): the grid's
 // blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of one storage

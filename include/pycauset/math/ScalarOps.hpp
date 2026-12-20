@@ -44,6 +44,10 @@ bool is_plain(const MatrixBase& a);
 // convert(a, a's dtype, Keep::Dense): same dtype (bit stays bit), view folded into storage. For
 // kernels that read storage directly.
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
+// write_out(a) as pending storage (the plain dense class, computed on its first read): what save
+// computes straight into the file's payload section (`_save_pending`), so a window is written once
+// (bug catalog 553: through a temporary storage it was written twice).
+std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a);
 
 // Whether a's values under its view are rounded products: half or single storage with a factor
 // other than +-1 (ViewValue.hpp's round_to_storage). A kernel that applies the factor
