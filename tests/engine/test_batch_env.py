@@ -45,8 +45,10 @@ def test_a_bad_value_stops_the_import_naming_the_variable(tmp_path, name, value)
     assert r.returncode != 0 and name in err
 
 
+# Each inv must be estimated at half a second or more, so that it runs watched and draws a line
+# (cpu::blocking): at n = 3000 a fast runner estimated less and drew none (PR 224's CI).
 LONG = ("import time, numpy as np, pycauset as pc; pc._native._set_progress_after(0);"
-        "a = pc.matrix(np.random.default_rng(0).random((3000, 3000))); t = time.time(); k = 0\n"
+        "a = pc.matrix(np.random.default_rng(0).random((4500, 4500))); t = time.time(); k = 0\n"
         "while k < 1 or time.time() - t < 2: pc.inv(a); k += 1\n"
         "print(k)")
 
