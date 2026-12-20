@@ -42,6 +42,8 @@ read bytes over 1.95 GB are the passes):
   matrix on a 15 GB machine;
 - `inplace_ram`, `past_ram_inplace`: `A += x` at n = 8,000 and of a 17 GB computed matrix (memory
   plan step 9).
+- `save_product`: `save(X @ Y)` of a lazy product (64-wide operands) at n = 12,000 and of a 17 GB
+  one, and the saved product read after (catalog 530).
 Round 3 (entries 538-546): `retest`, `hunt`; `past_ram`, a random 17 GB float64 matrix
 (n = 46,000, `.pycauset`) past the machine's RAM without a cgroup; `past_ram_linalg`, top-k
 eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB operands).
@@ -544,6 +546,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A+=1": (full, "A += 1.0; A[5, 5]", None),
         "A*=A": (full, "A *= A; A[5, 5]", None),
     }, 1)
+    # A lazy product saved (catalog 530): computed straight into the file's payload section, not
+    # into a temporary first. X @ Y of 64-wide operands, so the result's write is the cost: n =
+    # 12,000 (1.15 GB) with the memory free, and the 17 GB result (n = big_n) past the RAM.
+    def xy(n):
+        return f"N = {n}\nX = pc.matrix(rng.random((N, 64))); Y = pc.matrix(rng.random((64, N)))\n"
+    out["save_product"] = ({
+        "save(X@Y)[12k]": (xy(12000), "pc.save(X @ Y, 'tmp_out.pycauset')", None),
+        "save(X@Y)": (xy(big_n), "pc.save(X @ Y, 'tmp_out.pycauset')", None),
+        "save(C=X@Y)+sum(C)": (xy(big_n), "C = X @ Y; pc.save(C, 'tmp_out.pycauset'); C[5, 5]; s = pc.sum(C)", None),
+    }, 1)
     # Thin products in RAM (496's fix runs them as the panel product on every route): its cost
     # where everything fits, n = 8,000 (512 MB) and 20,000 (3.2 GB).
     thin = {}
@@ -643,7 +655,8 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace", "scorecard")
+    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace", "scorecard",
+                "save_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

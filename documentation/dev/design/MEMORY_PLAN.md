@@ -439,8 +439,18 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    peak memory (1.95 GB against 3.9): it now syncs the file before the rename, as `save` does
    (1.39 s without the sync); `load_npz` of a 512 MB member 2 ms and +1 MB against 0.50 s and
    +978 MB (20261219T235138Z / 20261219T235146Z, 20261219T234451Z / 20261219T234503Z).
-   Not done here: a pending product saved is still realized first (530 past the memory): its
-   computation into the section needs step 9's destinations.
+   A pending product saved past the memory (530, after step 9): the payload section of the
+   staging file is mapped as a section being written (`SectionStorage`: shared, writable, its
+   header not read) and is the call's destination while the product's producer runs
+   (`MemoryMapper::produce`); the product's dense result takes it (`mm_dense_result`, through
+   `Destination::Aside`, so operand copies never do), the checksum is read back, and after the
+   rename the lazy object takes the saved file's payload, mapped copy-on-write as a load maps it.
+   A product the budget places in RAM is computed there and written once, as before (a file
+   mapping's first writes fault page by page: 2.9 s against 0.74 at n = 12,000, run 20261220T021226Z). A realize inside
+   another call sets the destination aside (`A += B @ C` computes B @ C into its own storage). The
+   17 GB `save(X @ Y)` on a 15 GB machine, no cap: 39.5 s, 17.0 GB written against 54.9 s and
+   33.3 GB (runs 20261220T021016Z old, 20261220T021517Z new); n = 12,000 in RAM 0.77 s against
+   0.74.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
    *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
    element-wise families create their result (zip::run, map::run): the first result of exactly

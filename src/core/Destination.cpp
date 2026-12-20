@@ -59,6 +59,36 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
     return out;
 }
 
+Destination::Aside::Aside() : held_(g_dest), held_taken_(g_taken) {
+    g_dest = nullptr;
+    g_taken = false;
+}
+
+Destination::Aside::~Aside() {
+    g_dest = held_;
+    g_taken = held_taken_;
+}
+
+std::unique_ptr<MatrixBase> Destination::Aside::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
+                                                     bool has_diagonal, bool written_whole,
+                                                     std::span<const MatrixBase* const> operands) {
+    if (!held_ || held_taken_) return nullptr;
+    const auto storage = held_->shared_mapper();
+    for (const MatrixBase* m : operands) {  // (read whole: any operand over the storage refuses)
+        if (m->shared_mapper() == storage || (cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage))
+            return nullptr;
+    }
+    MatrixBase* inner = g_dest;
+    const bool inner_taken = g_taken;
+    g_dest = held_;
+    g_taken = false;
+    auto out = Destination::take(rows, cols, dtype, structure, has_diagonal, written_whole, {});
+    held_taken_ = g_taken;
+    g_dest = inner;
+    g_taken = inner_taken;
+    return out;
+}
+
 namespace {
 bool take_state(PersistentObject& dest, const PersistentObject& r) {
     if (dest.get_rows() != r.get_rows() || dest.get_cols() != r.get_cols()) return false;  // (another layout)

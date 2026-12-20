@@ -163,9 +163,10 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         path = resolve_backing_file(backing_file, fallback_prefix);
     }
 
-    // Create new file, no header space needed
-    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it.
-    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
+    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it; or,
+    // under SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
+    const bool section = !create_new && pycauset::SectionStorage::active();
+    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new, section);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);
