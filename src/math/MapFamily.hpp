@@ -29,6 +29,7 @@
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
@@ -156,10 +157,12 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         const Out z{};
         return std::memcmp(&*fz, &z, sizeof(Out)) == 0;
     }();
-    std::unique_ptr<MatrixBase> out;
-    if (zeroed) {
+    // The destination's storage where there is one (A += x, out=), else new storage.
+    const MatrixBase* operand = &a;
+    std::unique_ptr<MatrixBase> out = core::Destination::take(rows, n, out_dt, st, opts.has_diagonal, !zeroed, {&operand, 1});
+    if (!out && zeroed) {
         out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
-    } else {
+    } else if (!out) {
         UninitializedStorage u;  // every stored element is written below
         out = ObjectFactory::create_matrix(rows, n, out_dt, st, "", opts);
     }

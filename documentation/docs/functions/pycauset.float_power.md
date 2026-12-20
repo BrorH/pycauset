@@ -6,7 +6,7 @@ search:
 # pycauset.float_power
 
 ```python
-pycauset.float_power(x, y)
+pycauset.float_power(x, y, out=None)
 ```
 
 Element-wise x to the power y in float64 (complex128 for a complex operand): `np.float_power` on PyCauset objects.
@@ -23,6 +23,7 @@ triangle, diagonal or symmetric operand keeps its class where the function keeps
 
 * **x** (*matrix, vector, array-like or scalar*): The first operand; its view is applied.
 * **y** (*matrix, vector, array-like or scalar*): The second operand (at least one of the two a matrix or vector).
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

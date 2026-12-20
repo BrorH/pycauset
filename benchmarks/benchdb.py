@@ -288,22 +288,24 @@ class Run:
         if not self.record or not self.benchmarks:
             return None
         doc = self.document()
-        return write(doc, self.db)
+        # A run saved again as it goes (after each measurement) rewrites its own file.
+        self.path = write(doc, self.db, getattr(self, "path", None))
+        return self.path
 
 
-def write(doc: dict, db: Path | str = DB) -> Path:
+def write(doc: dict, db: Path | str = DB, path: Path | None = None) -> Path:
     c = doc["commit_info"]
     when = _dt.datetime.fromisoformat(doc["datetime"]).astimezone(_dt.timezone.utc)
-    while True:  # two runs started in the same second (a refusal, then the next): the next second
+    while path is None:  # two runs started in the same second (a refusal, then the next): the next second
         dirty = "-dirty" if c.get("dirty") else ""
         name = f"{when.strftime('%Y%m%dT%H%M%SZ')}_{c['id'][:8]}{dirty}_{doc['suite']}.json"
         path = Path(db) / machine_id(doc["machine_info"]) / name
-        if not path.exists() and not path.with_suffix(".json.gz").exists():
-            break
-        when += _dt.timedelta(seconds=1)
+        if path.exists() or path.with_suffix(".json.gz").exists():
+            path = None
+            when += _dt.timedelta(seconds=1)
     path.parent.mkdir(parents=True, exist_ok=True)
     if len(doc["benchmarks"]) > BIG:  # the atlas (~30,000 entries): compact and compressed
-        path = path.with_suffix(".json.gz")
+        path = path.with_suffix(".json.gz") if path.suffix == ".json" else path
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
     else:

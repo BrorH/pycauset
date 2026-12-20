@@ -6,7 +6,7 @@ search:
 # pycauset.abs
 
 ```python
-pycauset.abs(x)
+pycauset.abs(x, out=None)
 ```
 
 Element-wise the absolute value |x| (the modulus of a complex number, a real result): `np.absolute` on PyCauset objects.
@@ -23,6 +23,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

@@ -6,7 +6,7 @@ search:
 # pycauset.exp
 
 ```python
-pycauset.exp(x)
+pycauset.exp(x, out=None)
 ```
 
 Element-wise e to the power x: `np.exp` on PyCauset objects.
@@ -22,6 +22,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

@@ -3,6 +3,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/Destination.hpp"
 #include <cmath>
 #include <limits>
 #include "bindings_common.hpp"
@@ -565,6 +566,30 @@ void bind_matrix_classes(py::module_& m) {
             py::is_operator());
 
 
+
+    // A += x and out= (python/pycauset/_internal/api/inplace.py; core/Destination.hpp): the scope
+    // in which the families write their result into a matrix's own storage, and the state of a
+    // result taken over by the matrix or vector given.
+    struct DestinationScope {
+        std::shared_ptr<MatrixBase> dest;
+        std::unique_ptr<pycauset::core::Destination> scope;
+        bool taken = false;
+    };
+    py::class_<DestinationScope>(m, "_Destination", "Internal: with _Destination(M) as d: results written into M.")
+        .def(py::init([](std::shared_ptr<MatrixBase> d) { return DestinationScope{std::move(d), nullptr, false}; }),
+             py::arg("matrix"))
+        .def("__enter__", [](DestinationScope& d) -> DestinationScope& { d.scope = std::make_unique<pycauset::core::Destination>(*d.dest); return d; },
+             py::return_value_policy::reference)
+        .def("__exit__", [](DestinationScope& d, py::args) {
+            d.taken = d.scope && d.scope->taken();
+            d.scope.reset();
+            return false;
+        })
+        .def_readonly("taken", &DestinationScope::taken);
+    m.def("_assign", [](MatrixBase& dest, const MatrixBase& r, bool taken) { return pycauset::core::assign(dest, r, taken); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"), "Internal: dest takes the result's storage and view (False: it cannot).");
+    m.def("_assign", [](VectorBase& dest, const VectorBase& r, bool) { return pycauset::core::assign(dest, r); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"));
 
     // Native-side export ceiling so NumPy coercion paths (buffer protocol / native __array__)
     // honor the same policy as pycauset.to_numpy(...).

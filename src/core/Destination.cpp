@@ -1,0 +1,103 @@
+// The storage a call writes its result into (include/pycauset/core/Destination.hpp).
+#include "pycauset/core/Destination.hpp"
+
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/matrix/BlockMatrix.hpp"
+
+#include <stdexcept>
+
+namespace pycauset::core {
+
+namespace {
+thread_local MatrixBase* g_dest = nullptr;
+thread_local bool g_taken = false;
+
+// Whether a family can write m's values over its own storage: a matrix (a factor or conjugation
+// view too: its storage gets the plain values) that holds its storage alone, in its storage's
+// orientation and whole, not a loaded snapshot, and a class the families create.
+bool writable_in_place(const MatrixBase& m) {
+    const Structure s = m.get_structure();
+    return m.holds_storage_alone() && !m.shared_mapper()->is_private() && !m.is_subview() && !m.is_transposed() &&
+           cls::bit_view(m) == nullptr &&
+           s != Structure::IDENTITY && s != Structure::BLOCK && m.write_policy() != PersistentObject::WritePolicy::ReadOnly;
+}
+}  // namespace
+
+Destination::Destination(MatrixBase& m) : prev_(g_dest), prev_taken_(g_taken) {
+    g_dest = writable_in_place(m) ? &m : nullptr;
+    g_taken = false;
+}
+
+Destination::~Destination() {
+    g_dest = prev_;
+    g_taken = prev_taken_;
+}
+
+bool Destination::taken() const { return g_taken; }
+
+std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
+                                              bool has_diagonal, bool written_whole,
+                                              std::span<const MatrixBase* const> operands) {
+    MatrixBase* d = g_dest;
+    if (!d || g_taken || !written_whole) return nullptr;
+    if (d->rows() != rows || d->cols() != cols || d->get_data_type() != dtype || d->get_structure() != structure)
+        return nullptr;
+    if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
+    const auto storage = d->shared_mapper();
+    for (const MatrixBase* m : operands) {
+        // An operand over the same storage reads it where the result writes, or not at all.
+        const bool over_bits = cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage;
+        if (over_bits || (m->shared_mapper() == storage &&
+                          (m->is_subview() || m->is_transposed() || m->rows() != rows || m->cols() != cols)))
+            return nullptr;
+    }
+    g_taken = true;
+    auto out = d->view_clone();  // its storage, holding the plain values once written
+    out->set_scalar(1.0);
+    out->set_conjugated(false);
+    return out;
+}
+
+namespace {
+bool take_state(PersistentObject& dest, const PersistentObject& r) {
+    if (dest.get_rows() != r.get_rows() || dest.get_cols() != r.get_cols()) return false;  // (another layout)
+    const auto storage = r.shared_mapper();
+    if (storage != dest.shared_mapper()) {
+        if (!storage || !dest.shared_mapper()) return false;
+        dest.adopt_storage(storage);  // (throws for another size: the caller checked class, dtype and shape)
+    } else if (storage) {
+        storage->bump_version();  // a family wrote into dest's own storage: its derived values go
+    }
+    dest.set_scalar(r.get_scalar());
+    dest.set_conjugated(r.is_conjugated());
+    dest.set_transposed(r.is_transposed());
+    dest.set_view_origin(r.view_origin());
+    if (dest.write_policy() == PersistentObject::WritePolicy::Order) dest.set_order_checked(false);
+    return true;
+}
+}  // namespace
+
+bool assign(MatrixBase& dest, const MatrixBase& result, bool taken) {
+    if (dest.get_structure() == Structure::BLOCK && result.get_structure() == Structure::BLOCK &&
+        dest.get_data_type() == result.get_data_type()) {  // a grid takes the result's grid (the class's own state)
+        static_cast<BlockMatrix&>(dest).take_grid(static_cast<const BlockMatrix&>(result));
+        return true;
+    }
+    // A family that took the destination wrote the result there: any other object is a route
+    // that wrote an intermediate over the destination and may have read it after (a bug).
+    if (taken && result.shared_mapper() != dest.shared_mapper())
+        throw std::logic_error("in place: a result other than the call's was written into the destination");
+    if (dest.is_subview() || result.is_subview() || cls::bit_view(dest) || cls::bit_view(result) ||
+        dest.get_structure() == Structure::BLOCK || result.get_structure() != dest.get_structure() ||
+        result.get_data_type() != dest.get_data_type() || cls::stored_diagonal(dest) != cls::stored_diagonal(result))
+        return false;
+    return take_state(dest, result);
+}
+
+bool assign(VectorBase& dest, const VectorBase& result) {
+    if (result.get_structure() != dest.get_structure() || result.get_data_type() != dest.get_data_type()) return false;
+    return take_state(dest, result);
+}
+
+}  // namespace pycauset::core

@@ -269,7 +269,7 @@ deletes their private code.
 | 523 | open | §3.2 removes the file write while memory is free; the bits themselves go only with the order layer's row and column counts as a producer (§3.3) |
 | 524 | open | §3.3 producers (sums, windows) + §3.4.1 streams + 493's trace route |
 | 525 | fixed (step 8) | §3.5: `load_npy` maps by default (§9 decision 2) |
-| 526 | open | §3.6: in-place operators write into the owner's storage |
+| 526 | fixed (step 9) | §3.6: in-place operators write into the owner's storage |
 | 527 | fixed #178 | §3.4.1: as 495 |
 | 528 | open | §3.4.3: a w-wide block product for every stored structure |
 | 529 | open | §3.2 for the files (RAM while it fits); the dense `P` is a decision (§9 decision 4) |
@@ -434,6 +434,27 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    Not done here: a pending product saved is still realized first (530 past the memory): its
    computation into the section needs step 9's destinations.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
+   *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
+   element-wise families create their result (zip::run, map::run): the first result of exactly
+   the destination's class, dtype, shape and diagonal, written whole, is an object over the
+   destination's storage, which must hold its storage alone, not be a loaded snapshot, a window,
+   a transpose or a view over bits, and have no operand reading it at other positions (`A += A.T`
+   gets a new storage). Any other result is taken over: the destination adopts its storage and
+   view (`assign`, O(1): `A *= 2` stays a factor; a grid takes the result's grid). Python's
+   `inplace.py` holds the scope: `A op= x` (all but `@=`) and `out=` on `pc.add` / `subtract` /
+   `multiply` / `divide`, the element-wise math and binary functions and NumPy's ufuncs; the
+   result must have the output's class, dtype and shape (no casting; a dense output takes any
+   class), else TypeError / ValueError with the output unchanged. A route that wrote an
+   intermediate into the destination raises (a bug, not a fallback); the tests check `A op= x`
+   against `A op x` bit for bit on ~4,000 atlas cells. Against r2 + steps 7-8 (0c00dc4, the old
+   Python package on the same engine): n = 8,000 in RAM, `A += 1` 0.019 s and +0 MB against 0.043
+   s and +488 MB, `A *= B` 0.025 against 0.056, `A += A` 0.016 against 0.049 (runs
+   20261220T011006Z / 20261220T010957Z); a 17 GB computed matrix on a 15 GB machine, no cap,
+   `A += 1` 15.0 s, peak +0.8 GB, 6.4 GB read and no second file against 22.9 s, +6.8 GB, 15.7
+   GB read and a new 17 GB file; `A *= A` 18.2 s against 25.4 (20261220T011159Z /
+   20261220T011045Z). A loaded file still gets a new storage (its written pages would be
+   private memory). Net +207 lines in src and include, +134 in python/_internal (new code:
+   nothing was replaced).
 10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
     block layers' owners). (486, 499, 523's file, 524.)
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
