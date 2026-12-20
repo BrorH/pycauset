@@ -1141,3 +1141,16 @@ Same session, same files, `--balloon 10`. r2 is at dcb721c (it includes PR 224),
 
 Runs: 20261220T065716Z, 070253Z, 070504Z, 070651Z (PR 238) and 070154Z, 070353Z, 070602Z,
 070749Z (r2). `A @ v`: 070844Z (PR 238) and 070916Z (r2).
+
+### PR 238 with the one-pass sum: row 9 at 3.3x again (2026-12-20, 08:02-08:08 UTC; Lane B)
+Same recipe, a fresh session (this disk read the 17 GB file at ~1.45 GB/s). r2 is at 7deda7e and
+PR 238 at 2107992 (`(A + B) @ v` of two stored dense terms in one pass, each panel summed once).
+Both were run by PR 238's `residency.py`, alternating, r2 first.
+
+| Row | Operation | PR 238 (2107992) | r2 (7deda7e) | State |
+|---|---|---|---|---|
+| 9 | `(A + A) @ v`, 17 GB file | **13.0-15.7 s** (4 runs), 16.1 GB read (one pass), nothing written, +0.22 GB | 36.6-40.8 s (4 runs), 32.4 GB read, 16.1 GB written, 54-62 write-behind passes, +3.3 GB | **green: 2.7x faster**, one read of the file, nothing written. `A @ v` alone: 11.3 s (PR 238), 11.0 s (r2), so the sum costs 1.2-1.4x one read |
+
+Runs: 20261220T080347Z, 080451Z, 080551Z, 080647Z (PR 238) and 080303Z, 080407Z, 080509Z,
+080607Z (r2). `A @ v`: 080752Z (PR 238) and 080807Z (r2). The runs' `profile.measured_commit`
+names the build; the file name carries the harness tree (2107992d).
