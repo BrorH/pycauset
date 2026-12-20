@@ -653,7 +653,8 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace", "scorecard", "eig_width")
+    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+                "scorecard", "eig_width")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
