@@ -944,8 +944,9 @@ void bind_matrix_classes(py::module_& m) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
         }
         // A window's file must hold the window, not the whole storage it looks into (the view
-        // record has no offsets): saving A[1:4, 1:4] stored all of A.
-        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::write_out(*mat).release());
+        // record has no offsets): saving A[1:4, 1:4] stored all of A. Deferred: save computes it
+        // into the file (_save_pending), one write.
+        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::deferred_write_out(*mat).release());
         return mat;
     }, py::arg("matrix").none(false));
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
