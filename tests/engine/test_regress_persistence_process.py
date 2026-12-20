@@ -825,9 +825,14 @@ def test_storage_past_the_backing_disk_raises_memory_error_at_once(tmp_path):
     # with SIGBUS at the first write past it; causet(n=10**8) drew points for 68 s, then raised
     # RuntimeError. Both are MemoryError now, before any work, and the file is removed. (A
     # sprinkle's bits are built when read: 2 * 10**6 points, 250 GB of bits.)
+    import math
+    import shutil
     import time
 
-    big = _d2.sprinkle(2 * 10**6, seed=1)
+    # Points enough that the bits (n^2 / 16 bytes) pass the disk's free space 1.5 times over: 2 *
+    # 10**6 points (250 GB) fit a disk with 400 GB free, and the copy then wrote them (the PC).
+    n = max(2 * 10**6, math.isqrt(int(1.5 * 16 * shutil.disk_usage(tmp_path).free)))
+    big = _d2.sprinkle(n, seed=1)
     old_dir = pc._storage_root()
     pc.set_backing_dir(str(tmp_path))
     try:
