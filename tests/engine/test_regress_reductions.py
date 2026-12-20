@@ -1137,7 +1137,8 @@ def test_hermitian_reductions_read_the_upper_half_as_the_values_give(dt, n, rng)
     a = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(dt)
     m = pc.matrix(a)
     tol = 1e-4 if dt == np.complex64 else 1e-12
-    for packed, ref, cls in [(m + m.H, a + a.conj().T, pc.HermitianMatrix), (m - m.H, a - a.conj().T, pc.SkewHermitianMatrix)]:
+    pairs = [(m + m.H, a + a.conj().T, pc.HermitianMatrix), (m - m.H, a - a.conj().T, pc.SkewHermitianMatrix)]
+    for packed, ref, cls in pairs:
         if n > 1:
             assert type(packed) is cls
         for view, r in [(packed, ref), (packed * 2, ref * 2), (packed * -0.5, ref * -0.5), (packed * 1j, ref * 1j),
