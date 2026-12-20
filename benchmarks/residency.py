@@ -40,6 +40,7 @@ read bytes over 1.95 GB are the passes):
   `load_npz`, `pickle`;
 - `past_ram_io`, `past_ram_npy`: save and save_npy, then load_npy and convert_file, of a 17 GB
   matrix on a 15 GB machine;
+- `grid_product` (not default): `G @ G` of a 2 x 2 grid of windows of a 7.2 GB file, and `A @ A` of it;
 - `inplace_ram`, `past_ram_inplace`: `A += x` at n = 8,000 and of a 17 GB computed matrix (memory
   plan step 9).
 - `save_product`: `save(X @ Y)` of a lazy product (64-wide operands) at n = 12,000 and of a 17 GB
@@ -617,6 +618,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "eigvalsh_k4(S)[w16,m256]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(16)\n",
                                      "e = pc.eigvalsh(S, k=4, m=256)", None),
     }, 1)
+    # A grid's product (blocks-ooc item 5): G @ G of a 2 x 2 grid whose leaves are windows of the
+    # 7.2 GB n = 30,000 file, beside A @ A of the same file (the same flops, one product). Before:
+    # each leaf window copied for each of its products, a tile a product and a tile a sum.
+    g30 = ("A = pc.load('a30k.pycauset'); A[0, 0]; h = A.shape[0] // 2\n"
+           "G = pc.BlockMatrix([[A[:h, :h], A[:h, h:]], [A[h:, :h], A[h:, h:]]])\n")
+    out["grid_product"] = ({
+        "G@G[30k]": (g30, "C = pc.materialize(G @ G); C[0, 0]", None),
+        "A@A[30k]": (g30, "C = A @ A; C[0, 0]", None),
+    }, 1)
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
@@ -666,7 +676,7 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "scorecard", "eig_width", "save_product")
+                "scorecard", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

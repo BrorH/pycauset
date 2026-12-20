@@ -67,10 +67,6 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
 
 // Reductions of a pending product that never compute it. The kinds are the eager
 // ones: Int for an integer product (exact), Real / Complex for float / complex (tier A).
-static bool product_float(DataType d) {
-    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
-           d == DataType::COMPLEX_FLOAT64;
-}
 
 static bool product_counts(const ProductView& p, DataType dt) {  // C @ C': exact integer counts
     return is_int_dtype(dt) && p.left->get_data_type() == DataType::BIT && p.right->get_data_type() == DataType::BIT;
@@ -100,7 +96,7 @@ static std::optional<ReductionValue> with_factor(ReductionValue v, std::complex<
 static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     const auto pv = pending_product_view(m);
     const DataType dt = m.get_data_type();
-    if (!pv || !(product_float(dt) || product_counts(*pv, dt))) return std::nullopt;
+    if (!pv || !(is_blas_dtype(dt) || product_counts(*pv, dt))) return std::nullopt;
     const ProductView* p = &*pv;
     auto ones = [](uint64_t n) {
         auto v = std::make_unique<DenseVector<double>>(n, std::string());
@@ -244,7 +240,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
 static ReductionValue trace_compute(const MatrixBase& m) {
     // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
     if (const auto p = pending_product_view(m); p && m.rows() == m.cols() &&
-                                                (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
+                                                (is_blas_dtype(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
         ReductionValue out = sum_of_product_blocks(*p->left, *p->right->transpose(), m.get_data_type());
         if (product_counts(*p, m.get_data_type())) {
             out.kind = ReductionValue::Kind::Int;

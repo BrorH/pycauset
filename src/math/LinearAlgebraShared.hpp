@@ -67,10 +67,7 @@ namespace pycauset {
 namespace {
 // float32 / float64 / complex64 / complex128: the dtypes whose products the lazy consumers
 // reorder (tier A, LAZY.md §3). Integers keep the eager order unless exact (path counts).
-inline bool lazy_float(DataType d) {
-    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
-           d == DataType::COMPLEX_FLOAT64;
-}
+inline bool lazy_float(DataType d) { return is_blas_dtype(d); }
 
 // ---- Lazy results (LAZY.md L3, "deferred storage"): products (LinearAlgebra.cpp) and sums
 // (Elementwise.cpp). An operand is kept as a clone (shared storage, copy-on-write: later writes
