@@ -118,6 +118,15 @@ def _each(procs: list[psutil.Process], what: str) -> None:
             pass
 
 
+def _running(pid: int) -> bool:
+    """Whether `pid` still runs. An ended child of this process stays a zombie until it is reaped
+    (main() reaps it after watch() returns), and psutil.pid_exists() counts a zombie as existing."""
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.Error:
+        return False
+
+
 def watch(pid: int, disks: list[str], floor: int, sustain: float = 1.0, give_up: float = 120.0) -> str | None:
     """Polls until `pid` ends. A lasting breach pauses the run (it and its children are
     suspended: they stop growing, the machine keeps its reserve and slows down instead of
@@ -141,7 +150,7 @@ def watch(pid: int, disks: list[str], floor: int, sustain: float = 1.0, give_up:
         disks = [d for d in disks if d not in full]
     since = paused_at = None
     paused: list[psutil.Process] = []
-    while psutil.pid_exists(pid):
+    while _running(pid):
         if paused:
             # Resumed only with room to spare (twice the floor), so it does not stop at once again.
             if breach(disks, 2 * floor) is None:
