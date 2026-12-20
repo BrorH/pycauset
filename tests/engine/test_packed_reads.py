@@ -79,7 +79,8 @@ def test_a_window_of_packed_storage_times_a_vector_reads_it_where_it_is_used(kin
     if kind != "triangular":
         M[399, 398] = np.inf
         ref[399, 398] = np.inf
-        ref[398, 399] = np.conj(ref[399, 398]) if kind == "hermitian" else (-np.inf if kind == "antisymmetric" else np.inf)
+        mirror = {"hermitian": np.conj(ref[399, 398]), "antisymmetric": -np.inf}
+        ref[398, 399] = mirror.get(kind, np.inf)
     rng = np.random.default_rng(3)
     views = [(M, ref)] + ([(M.T, ref.T)] if kind != "hermitian" else [])
     for V, r in views:
