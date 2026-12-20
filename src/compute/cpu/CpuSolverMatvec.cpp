@@ -283,7 +283,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
                 const uint64_t p1 = std::min(cols, p0 + pr);
                 read_rows(*st, p0, p1, buf.get());
-                if constexpr (std::is_same_v<W, double>)
+                if constexpr (rules::Rules<W>::is_real)  // (seen: a float64 result's caller only)
                     if (seen) seen->add(buf.get(), (p1 - p0) * rows);
                 blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
                            static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
@@ -300,7 +300,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             read_rows(m, i0, i1, buf.get());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
             blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
-            if constexpr (std::is_same_v<W, double>)
+            if constexpr (rules::Rules<W>::is_real)
                 if (seen) {
                     SeenInts part;
                     part.add(buf.get(), (i1 - i0) * cols);
