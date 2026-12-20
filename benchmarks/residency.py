@@ -208,7 +208,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -654,6 +654,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "559:A[:,5]=1": (big, "A[:, 5] = 1.0", None),
         "559:A[:,:8]=0.5": (big, "A[:, :8] = 0.5", None),
     }, 1)
+    # A15 (catalog 501 variants): stepped selections times a vector, read where they are used
+    # (the gathered copy was written first: 8.5 GB for A[::2]).
+    out["selections"] = ({
+        "A[::2]@v": (big, "w = A[::2] @ v", None),
+        "A[:,::2]@v": (big, "w = A[:, ::2] @ v[::2]", None),
+        "A[::2,::2]@v": (big, "w = A[::2, ::2] @ v[::2]", None),
+        "A[::-1]@v": (big, "w = A[::-1] @ v", None),
+        "v@A[::2]": (big, "w = v[::2] @ A[::2]", None),
+        "A.T[::2]@v": (big, "w = A.T[::2] @ v", None),
+    }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
         f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
@@ -675,6 +685,14 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "iA@X4": (ib + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
         "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
+    }, 1)
+    # A16 (catalog 563): a uint8 file (n = 80,000, 6.4 GB; 1.3x at --balloon 10) negated, saved as
+    # u80k.pycauset by hand (random 0..199 values in 1000-row blocks of an .npy, then
+    # pc.save(pc.load_npy(.., mmap_mode='c'))). -A needs int16: one bounds pass, one map pass.
+    ub = "A = pc.load('u80k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["unsigned_file"] = ({
+        "sum(-uA)": (ub, "s = pc.sum(-A)", None),
+        "-uA": (ub, "C = -A; C[0, 0]", None),
     }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
@@ -885,7 +903,8 @@ def main(argv=None) -> int:
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6",
-                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes")
+                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
+                "selections", "unsigned_file")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

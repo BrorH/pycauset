@@ -228,9 +228,10 @@ class MatrixBase:
 
     def __iter__(self) -> typing.Any:
         """
-        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
-        not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
-        object (`pd.Series(v)` was one cell holding the vector).
+        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` until IndexError, CPython's
+        sequence iterator over the class's element slot). Defined, not only reached through
+        `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like object (`pd.Series(v)`
+        was one cell holding the vector).
 """
 
     def __itruediv__(self, other: typing.Any) -> typing.Any:
@@ -847,9 +848,10 @@ class VectorBase:
 
     def __iter__(self) -> typing.Any:
         """
-        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
-        not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
-        object (`pd.Series(v)` was one cell holding the vector).
+        `iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` until IndexError, CPython's
+        sequence iterator over the class's element slot). Defined, not only reached through
+        `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like object (`pd.Series(v)`
+        was one cell holding the vector).
 """
 
     def __itruediv__(self, other: typing.Any) -> typing.Any:
