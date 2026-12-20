@@ -348,8 +348,8 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 // the half rows' reader it replaced), integers element by element. f: 2 * len floats of scratch.
 template <typename W, typename T>
 void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
-    if constexpr (std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>) {
-        constexpr uint64_t kParts = std::is_same_v<T, complex_half> ? 2 : 1;
+    if constexpr (rules::Rules<T>::is_half) {
+        constexpr uint64_t kParts = rules::Rules<T>::parts;
         using R = typename real_part_of<W>::type;
         halves_to_floats(reinterpret_cast<const uint16_t*>(t), f, len * kParts);
         R* dr = reinterpret_cast<R*>(d);
@@ -372,7 +372,7 @@ void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
 // such views (A^T = -A, A^H = A), so they take this path too. w > 1: real W only.
 template <typename W, typename T = W>
 bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
-    constexpr bool kConvert = !std::is_same_v<T, W>;  // (integer or half storage, read in W)
+    constexpr bool kConvert = rules::Rules<T>::is_int || rules::Rules<T>::is_half;  // (read in W)
     const uint64_t n = m.rows();
     const std::complex<double> sv = m.get_scalar();
     const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
@@ -601,7 +601,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
     W* y = out->data();
     if (st == Structure::DIAGONAL) {
-        if constexpr (!std::is_same_v<T, W>) return false;  // (an integer or half diagonal: their rules' own)
+        if constexpr (rules::Rules<T>::is_int || rules::Rules<T>::is_half) return false;  // (their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
         // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
         const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
@@ -627,7 +627,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     if (!packed_t<W, T>(m, x.data(), 1, y)) return false;
     out->set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
-                          : !std::is_same_v<T, W> ? "cpu.matvec.packed_half"
+                          : rules::Rules<T>::is_half ? "cpu.matvec.packed_half"
                           : std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
                           : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
                           : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
@@ -641,9 +641,9 @@ bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     visit_dtype(m.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
-        else if constexpr (std::is_same_v<T, float16_t>)
+        else if constexpr (rules::Rules<T>::is_half && rules::Rules<T>::is_real)
             done = packed_matvec_t<double, T>(m, v, result) || packed_matvec_t<float, T>(m, v, result);
-        else if constexpr (std::is_same_v<T, complex_half>)
+        else if constexpr (rules::Rules<T>::is_half)
             done = packed_matvec_t<std::complex<double>, T>(m, v, result) ||
                    packed_matvec_t<std::complex<float>, T>(m, v, result);
     });
