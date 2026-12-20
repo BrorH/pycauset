@@ -8,6 +8,8 @@ complex of a one-element object. NumPy's functions call them (np.sum(x), np.std(
 dispatch to the object's method with NumPy's keywords), so they take NumPy's signature."""
 from __future__ import annotations
 
+import itertools
+import operator
 import pickle as _pickle
 import typing
 from typing import Any
@@ -123,9 +125,11 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
 def _method_iter(self: Any) -> Any:
     """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
     not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
-    object (`pd.Series(v)` was one cell holding the vector)."""
-    for i in range(len(self)):
-        yield self[i]
+    object (`pd.Series(v)` was one cell holding the vector). `operator.getitem` mapped over the
+    indices: no Python frame resumed per element, as a generator's (582); a bound `__getitem__`
+    of a pybind11 class is the slowest form (`map(v.__getitem__, ...)` of 10^6 elements 209 ms)."""
+    n = len(self)
+    return map(operator.getitem, itertools.repeat(self, n), range(n))
 
 
 def _method_contains(self: Any, x: Any) -> bool:

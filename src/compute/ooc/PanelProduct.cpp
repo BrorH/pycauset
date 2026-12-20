@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <type_traits>
@@ -171,6 +172,102 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out, 
         }
     });
     if (done) debug_trace::set_last("cpu.matvec.gemv");
+    return done;
+}
+
+// Kernel contract: src a DenseMatrix<T> (T float32 / float64 / complex64 / complex128; any
+// transpose, conjugation and window, no factor); rows and cols a stepped selection of its logical
+// rows and columns (any nonzero step, negative ones too); x a DenseVector<T> without factor or
+// conjugation; y a DenseVector<T>. y = op(src[rows, cols]) x, op the transpose when `tr` (x @
+// src[rows, cols]). The selection is read where it is used (catalog 501, A15): the panels of its
+// stored rows, the gathered copy's (row_panels of the selected width), each gathered into a
+// scratch panel, in the selection's order, from the stored rows it selects, then the panel's BLAS
+// call. So the copy's product is computed (the same panels, the same calls) without the copy:
+// a file's selected rows are read, each once, their selected span only, and nothing is written.
+namespace {
+int64_t last_of(const StepAxis& a) { return static_cast<int64_t>(a.first) + a.step * static_cast<int64_t>(a.count - 1); }
+
+// o[q] = s[q step] for q < n.
+template <typename T>
+void gather_run(const T* s, int64_t step, uint64_t n, T* o) {
+    if (step == 1) std::memcpy(static_cast<void*>(o), s, n * sizeof(T));
+    else for (uint64_t q = 0; q < n; ++q) o[q] = s[static_cast<int64_t>(q) * step];
+}
+
+// selection_gemv's work for one dtype (a function template, not a generic lambda: MSVC).
+template <typename T>
+void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool op_t, bool conj, const T* x, T* y) {
+    const T* base = src.data();
+    const uint64_t bc = src.base_cols(), n = sc.count;
+    const int64_t c_lo = std::min<int64_t>(static_cast<int64_t>(sc.first), last_of(sc));
+    const uint64_t span = static_cast<uint64_t>(std::abs(sc.step)) * (n - 1) + 1;  // a row's selected run
+    const int64_t pitch = sr.step * static_cast<int64_t>(bc);                   // its stored rows apart
+    const T* first = base + sr.first * bc;
+    auto row_at = [first, pitch](uint64_t i) { return first + static_cast<int64_t>(i) * pitch; };
+    const std::vector<uint64_t> starts = ooc::row_panels(sr.count, n * sizeof(T));
+    const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr.count) * n);
+    const bool file = src.is_file_backed();
+    const int64_t pitch_bytes = pitch * static_cast<int64_t>(sizeof(T));
+    const uint64_t run = span * sizeof(T);
+    auto ask = [&](uint64_t i0, uint64_t i1) {
+        if (file && i1 > i0) core::read_soon_runs(row_at(i0) + c_lo, pitch_bytes, run, i1 - i0);
+    };
+    // A file that does not stay in memory whole keeps its first keep_resident bytes of the
+    // selected rows there; a used panel's rows past them are let go (ooc::for_each_panel's rule).
+    const char* lo = reinterpret_cast<const char*>(row_at(sr.step > 0 ? 0 : sr.count - 1));
+    const uint64_t all = (static_cast<uint64_t>(std::abs(pitch)) * (sr.count - 1) + bc) * sizeof(T);
+    const uint64_t keep = file ? core::budget::keep_resident(lo, all, 2 * ooc::kPanelBytes) : all;
+    ask(starts[0], starts[1]);
+    T* out = panel.get();
+    for (size_t p = 0; p + 1 < starts.size(); ++p) {
+        const uint64_t i0 = starts[p], i1 = starts[p + 1];
+        if (p + 2 < starts.size()) ask(i1, starts[p + 2]);
+        ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
+            for (size_t i = r0; i < r1; ++i) gather_run(row_at(i) + sc.first, sc.step, n, out + (i - i0) * n);
+        }, std::max<size_t>(1, (size_t{1} << 14) / n));
+        ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
+        if (file && keep < all)
+            for (uint64_t i = i0; i < i1; ++i) {
+                const char* r = reinterpret_cast<const char*>(row_at(i) + c_lo);
+                if (static_cast<uint64_t>(r - lo) >= keep) core::read_done(r, run);
+            }
+    }
+}
+}  // namespace
+
+bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr, const VectorBase& x, VectorBase& y) {
+    const DataType d = src.get_data_type();
+    if (src.get_structure() != Structure::DENSE || src.get_scalar() != std::complex<double>(1.0, 0.0) ||
+        x.get_data_type() != d || y.get_data_type() != d || x.get_structure() != Structure::VECTOR ||
+        x.get_scalar() != std::complex<double>(1.0, 0.0) || x.is_conjugated() || rows.step == 0 || cols.step == 0)
+        return false;
+    // The selection in storage coordinates: its stored rows sr, its stored columns sc.
+    const bool st = src.is_transposed();
+    StepAxis sr = st ? cols : rows, sc = st ? rows : cols;
+    sr.first += src.row_offset();
+    sc.first += src.col_offset();
+    if (sr.count == 0 || sc.count == 0 || std::min<int64_t>(static_cast<int64_t>(sr.first), last_of(sr)) < 0 ||
+        std::min<int64_t>(static_cast<int64_t>(sc.first), last_of(sc)) < 0 ||
+        static_cast<uint64_t>(std::max<int64_t>(static_cast<int64_t>(sr.first), last_of(sr))) >= src.base_rows() ||
+        static_cast<uint64_t>(std::max<int64_t>(static_cast<int64_t>(sc.first), last_of(sc))) >= src.base_cols())
+        throw std::logic_error("selection_gemv: the selection is outside the storage");
+    const bool op_t = st != tr;  // the stored panels' product: transposed or not
+    require_blas_dims({sr.count, sc.count}, "matrix-vector product");
+    bool done = false;
+    visit_dtype(d, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>) {
+            const auto& X = cls::expect<DenseVector<T>>(x);
+            auto& Y = cls::expect<DenseVector<T>>(y);
+            if (X.size() != (op_t ? sr.count : sc.count) || Y.size() != (op_t ? sc.count : sr.count))
+                throw std::logic_error("selection_gemv: contract violated (sizes)");
+            selection_panels<T>(cls::expect<DenseMatrix<T>>(src), sr, sc, op_t,
+                                rules::Rules<T>::is_complex && src.is_conjugated(), X.data(), Y.data());
+            Y.set_scalar(1.0);
+            done = true;
+        }
+    });
+    if (done) debug_trace::set_last("cpu.matvec.selection_panels");
     return done;
 }
 

@@ -38,6 +38,14 @@ using LoopRunner = void (*)(uint64_t work, void (*loop)(const void* ctx), const 
 
 using Positions = std::span<const uint64_t>;
 
+// A slice of one axis: positions first + q step for q < count (step nonzero, negative allowed).
+struct StepAxis {
+    uint64_t first = 0;
+    int64_t step = 1;
+    uint64_t count = 0;
+};
+
+
 // A DenseMatrix's elements at rows x cols as a new dense matrix (rows.size() x cols.size()) of
 // its dtype, a's factor and conjugation kept. A row-major source is copied a row at a time
 // (memcpy for contiguous columns, a bit matrix's contiguous columns by window_copy); a transposed
