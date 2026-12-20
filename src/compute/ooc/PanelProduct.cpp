@@ -16,12 +16,14 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <mutex>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -70,7 +72,8 @@ std::vector<uint64_t> row_panels(uint64_t sr, uint64_t row_bytes) {
 
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
-                bool file_backed) {
+                bool file_backed, StoredMagnitudes* seen) {
+    if (seen && static_cast<uint64_t>(ld) != sc) throw std::logic_error("panel_gemm: magnitudes of a window");
     // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
     // "On entry to DGEMV parameter number 6 had an illegal value".
     ld = std::max<blas_int>(ld, 1);
@@ -81,12 +84,21 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     }
     for_each_panel(row_panels(sr, row_bytes), reinterpret_cast<const char*>(a), file_backed,
                    [&](uint64_t i) { return i * row_bytes; }, [&](size_t, uint64_t i0, uint64_t i1) {
-                       panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, a + i0 * static_cast<uint64_t>(ld), ld, f,
-                                  x, w, y);
+                       const T* p = a + i0 * static_cast<uint64_t>(ld);
+                       panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, p, ld, f, x, w, y);
+                       if (!seen) return;
+                       std::mutex lock;
+                       ParallelForRange(0, (i1 - i0) * sc, [&](size_t q0, size_t q1) {
+                           StoredMagnitudes part;
+                           span_magnitudes(part, p + q0, q1 - q0);
+                           const std::lock_guard<std::mutex> hold(lock);
+                           merge_magnitudes(*seen, part);
+                       });
                    }, sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0);  // a window: its runs of each row
 }
 #define PYCAUSET_PANEL_GEMM(T) \
-    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool);
+    template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool, \
+                                 StoredMagnitudes*);
 PYCAUSET_PANEL_GEMM(float)
 PYCAUSET_PANEL_GEMM(double)
 PYCAUSET_PANEL_GEMM(std::complex<float>)
@@ -98,12 +110,12 @@ namespace {
 // Y (rows x w) = f op(S) X over dense storage S of T (row-major, the base's stride; a window's
 // rows and columns), op one of S, S^T, conj(S), S^H as the view says (ooc::panel_gemm).
 template <typename T>
-void dense_panels(const MatrixBase& m, T f, const T* x, uint64_t w, T* y) {
+void dense_panels(const MatrixBase& m, T f, const T* x, uint64_t w, T* y, StoredMagnitudes* seen = nullptr) {
     const bool tr = m.is_transposed();
     const blas_int ld = static_cast<blas_int>(m.base_cols());
     const T* a = cls::expect<DenseMatrix<T>>(m).data() + m.row_offset() * static_cast<uint64_t>(ld) + m.col_offset();
     ooc::panel_gemm<T>(tr, rules::Rules<T>::is_complex && m.is_conjugated(), tr ? m.cols() : m.rows(),
-                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, m.is_file_backed());
+                       tr ? m.rows() : m.cols(), a, ld, f, x, w, y, m.is_file_backed(), seen);
 }
 
 // The factor of a dense view as T (the one view rule, ViewValue.hpp: value = conj?(raw * s),
@@ -138,7 +150,7 @@ BlockKind block_kind(const MatrixBase& m) {
 // Kernel contract: M a DenseMatrix<T> (T float32 / float64 / complex64 / complex128) with any
 // transpose, conjugation, factor and window; x a DenseVector<T> (a factor allowed, not a
 // conjugated complex one); y a DenseVector<T> of M's rows. One ?gemv a panel of stored rows.
-bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
+bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out, StoredMagnitudes* seen) {
     require_blas_dims({m.rows(), m.cols(), m.base_cols()}, "matrix-vector product");
     const DataType d = m.get_data_type();
     if (m.get_structure() != Structure::DENSE || v.get_structure() != Structure::VECTOR || v.get_data_type() != d ||
@@ -152,7 +164,8 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) 
             auto* Y = &cls::expect<DenseVector<T>>(out);
             if ((rules::Rules<T>::is_complex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
                 throw std::logic_error("dense_gemv: contract violated (conjugated vector or sizes)");
-            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data());
+            if (seen && m.is_subview()) throw std::logic_error("dense_gemv: magnitudes of a window");
+            dense_panels<T>(m, dense_alpha<T>(m, v.get_scalar()), X->data(), 1, Y->data(), seen);
             Y->set_scalar(1.0);
             done = true;
         }
