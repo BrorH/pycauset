@@ -49,6 +49,7 @@ eigenvalues of its 8.5 GB symmetric A + A.T and a product at n = 30,000 (7.2 GB 
 swap: it cannot be paged out), so the pressure is the whole machine's, as a user's would be;
 `scorecard`: the week's finish line (documentation/dev/FINISH_R2_WEEK.md), rows 1-12 in one
 group, past the RAM where the row is about files (names start with the row's number).
+`eig_width` (not default): row 5's eigvalsh with 8- and 16-wide blocks (528's passes).
 `--python` measures another build (an older commit's worktree) on the same files.
 (The first recorded run also had a `pressure` case: a 256 MB object's placement while another
 process read a file in a 256 MB cgroup. It saw no pressure, so it was dropped.)
@@ -200,7 +201,7 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("past_ram", "past_ram_linalg", "scorecard")  # the groups that need the past-RAM files
+BIG_CASES = ("past_ram", "past_ram_linalg", "scorecard", "eig_width")  # the groups that need the past-RAM files
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -595,6 +596,15 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
     }
     out["scorecard"] = (sc, 1)
+    # 528 (row 5): the same eigvalsh with wider blocks and a larger basis (the eigensolver's
+    # block width is one setting, _set_eigen_block_width), so the passes over the 8.5 GB file can
+    # be compared with row 5's (not default; one run each is 11-19 minutes on the cloud).
+    out["eig_width"] = ({
+        "eigvalsh_k4(S)[w8,m128]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(8)\n",
+                                    "e = pc.eigvalsh(S, k=4, m=128)", None),
+        "eigvalsh_k4(S)[w16,m256]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(16)\n",
+                                     "e = pc.eigvalsh(S, k=4, m=256)", None),
+    }, 1)
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
@@ -643,7 +653,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace", "scorecard")
+    optional = ("matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace", "scorecard", "eig_width")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
