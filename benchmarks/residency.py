@@ -205,7 +205,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 
 # (these need the past-RAM files)
-BIG_CASES = ("hunt4", "strided", "past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")
+BIG_CASES = ("hunt4", "strided", "mixed_matvec", "past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -630,6 +630,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
         for n in (30000, 46000)
     }, 1)
+    # Catalog 555: the 17 GB float64 file times a float32 vector (a float32 result), both sides.
+    v32 = big + "v = pc.vector(rng.random(N).astype(np.float32))\n"
+    out["mixed_matvec"] = ({
+        "A.T@v32": (v32, "w = A.T @ v", None),
+        "v32@A": (v32, "w = v @ A", None),
+        "A@v32": (v32, "w = A @ v", None),
+    }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
         "A[:,:N//2]@v": (big, "w = A[:, :N // 2] @ v[:N // 2]", None),
@@ -722,7 +729,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("hunt4", "strided", "gram_thin",
+    optional = ("hunt4", "strided", "gram_thin", "mixed_matvec",
                 "matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "scorecard", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
