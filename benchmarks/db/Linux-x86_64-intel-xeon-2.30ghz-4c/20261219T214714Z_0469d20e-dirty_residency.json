@@ -1,0 +1,430 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "0469d20e01334b64873d0d5b2e3fe3dbc0116724",
+  "time": "2026-12-19T21:45:56+00:00",
+  "author_time": "2026-12-19T21:45:56+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-2i40ok",
+  "subject": "Thin products: the panel product test (496)"
+ },
+ "benchmarks": [
+  {
+   "group": "thin_ram",
+   "name": "A@X2[8000]",
+   "fullname": "residency::thin_ram::A@X2[8000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 26025984,
+    "written_bytes": 0,
+    "read_bytes": 1806336,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1810432,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14126646899967454,
+    "max": 0.1568238059990108,
+    "mean": 0.14751575899936142,
+    "stddev": 0.00821734016676588,
+    "rounds": 3,
+    "median": 0.14445700199939893,
+    "iqr": 0.007778668499668129,
+    "q1": 0.14286173549953674,
+    "q3": 0.15064040399920486,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.14126646899967454,
+    "hd15iqr": 0.1568238059990108,
+    "ops": 6.778936750780158,
+    "total": 0.44254727699808427,
+    "iterations": 1,
+    "data": [
+     0.14126646899967454,
+     0.1568238059990108,
+     0.14445700199939893
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X4[8000]",
+   "fullname": "residency::thin_ram::A@X4[8000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 26288128,
+    "written_bytes": 0,
+    "read_bytes": 1806336,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1806336,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14645165799993265,
+    "max": 0.17212409499916248,
+    "mean": 0.1618701463327549,
+    "stddev": 0.013593118032457977,
+    "rounds": 3,
+    "median": 0.1670346859991696,
+    "iqr": 0.012836218499614915,
+    "q1": 0.15674317199955112,
+    "q3": 0.16957939049916604,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.14645165799993265,
+    "hd15iqr": 0.17212409499916248,
+    "ops": 6.1777914127804,
+    "total": 0.4856104389982647,
+    "iterations": 1,
+    "data": [
+     0.1670346859991696,
+     0.14645165799993265,
+     0.17212409499916248
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X16[8000]",
+   "fullname": "residency::thin_ram::A@X16[8000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 27172864,
+    "written_bytes": 0,
+    "read_bytes": 1908736,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1908736,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17557732800014492,
+    "max": 0.2068464900003164,
+    "mean": 0.19547606366722903,
+    "stddev": 0.01729130325107087,
+    "rounds": 3,
+    "median": 0.20400437300122576,
+    "iqr": 0.015634581000085745,
+    "q1": 0.18979085050068534,
+    "q3": 0.20542543150077108,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17557732800014492,
+    "hd15iqr": 0.2068464900003164,
+    "ops": 5.115715864333967,
+    "total": 0.5864281910016871,
+    "iterations": 1,
+    "data": [
+     0.17557732800014492,
+     0.2068464900003164,
+     0.20400437300122576
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X64[8000]",
+   "fullname": "residency::thin_ram::A@X64[8000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 30834688,
+    "written_bytes": 0,
+    "read_bytes": 1908736,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1908736,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.29634548599824484,
+    "max": 0.3147970059999352,
+    "mean": 0.3059392336660191,
+    "stddev": 0.00924775066501204,
+    "rounds": 3,
+    "median": 0.3066752089998772,
+    "iqr": 0.009225760000845185,
+    "q1": 0.301510347499061,
+    "q3": 0.3107361074999062,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.29634548599824484,
+    "hd15iqr": 0.3147970059999352,
+    "ops": 3.26862294847629,
+    "total": 0.9178177009980573,
+    "iterations": 1,
+    "data": [
+     0.3066752089998772,
+     0.3147970059999352,
+     0.29634548599824484
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X2[20000]",
+   "fullname": "residency::thin_ram::A@X2[20000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 63266816,
+    "written_bytes": 0,
+    "read_bytes": 1806336,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1806336,
+    "temp_files_peak": 1,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8425706119996903,
+    "max": 0.9131532849987707,
+    "mean": 0.881551019332619,
+    "stddev": 0.03586511066154755,
+    "rounds": 3,
+    "median": 0.8889291609993961,
+    "iqr": 0.035291336499540193,
+    "q1": 0.8657498864995432,
+    "q3": 0.9010412229990834,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.8425706119996903,
+    "hd15iqr": 0.9131532849987707,
+    "ops": 1.134364294374083,
+    "total": 2.644653057997857,
+    "iterations": 1,
+    "data": [
+     0.9131532849987707,
+     0.8889291609993961,
+     0.8425706119996903
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X4[20000]",
+   "fullname": "residency::thin_ram::A@X4[20000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 64061440,
+    "written_bytes": 0,
+    "read_bytes": 1806336,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1806336,
+    "temp_files_peak": 1,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.976398460999917,
+    "max": 1.0416589810010919,
+    "mean": 1.0082806886669762,
+    "stddev": 0.0326559722688201,
+    "rounds": 3,
+    "median": 1.0067846239999199,
+    "iqr": 0.03263026000058744,
+    "q1": 0.9915915424999184,
+    "q3": 1.0242218025005059,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.976398460999917,
+    "hd15iqr": 1.0416589810010919,
+    "ops": 0.9917873179958213,
+    "total": 3.0248420660009288,
+    "iterations": 1,
+    "data": [
+     1.0067846239999199,
+     1.0416589810010919,
+     0.976398460999917
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X16[20000]",
+   "fullname": "residency::thin_ram::A@X16[20000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 65572864,
+    "written_bytes": 0,
+    "read_bytes": 1908736,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1908736,
+    "temp_files_peak": 1,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4067469950005034,
+    "max": 1.5035339079986443,
+    "mean": 1.44337917933323,
+    "stddev": 0.05250627772790479,
+    "rounds": 3,
+    "median": 1.4198566350005422,
+    "iqr": 0.04839345649907045,
+    "q1": 1.4133018150005228,
+    "q3": 1.4616952714995932,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.4067469950005034,
+    "hd15iqr": 1.5035339079986443,
+    "ops": 0.69281863997924,
+    "total": 4.33013753799969,
+    "iterations": 1,
+    "data": [
+     1.4198566350005422,
+     1.5035339079986443,
+     1.4067469950005034
+    ]
+   }
+  },
+  {
+   "group": "thin_ram",
+   "name": "A@X64[20000]",
+   "fullname": "residency::thin_ram::A@X64[20000]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 43122688,
+    "written_bytes": 0,
+    "read_bytes": 1908736,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1908736,
+    "temp_files_peak": 1,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.8336478759993042,
+    "max": 1.924317876000714,
+    "mean": 1.8866290696666208,
+    "stddev": 0.04722981111359548,
+    "rounds": 3,
+    "median": 1.901921456999844,
+    "iqr": 0.045335000000704895,
+    "q1": 1.867784666499574,
+    "q3": 1.913119666500279,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.8336478759993042,
+    "hd15iqr": 1.924317876000714,
+    "ops": 0.5300458983051217,
+    "total": 5.659887208999862,
+    "iterations": 1,
+    "data": [
+     1.924317876000714,
+     1.901921456999844,
+     1.8336478759993042
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-19T21:47:14.971802+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--python",
+  "/tmp/wold/python",
+  "--cases",
+  "thin_ram",
+  "--dir",
+  "/home/user/resid"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/wold/python",
+  "measured_commit": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 79.112
+}
