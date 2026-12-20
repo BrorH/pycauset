@@ -728,6 +728,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(S,axis=0)": (ps, "s = pc.sum(S, axis=0)", None),
         "sum(S,axis=1)": (ps, "s = pc.sum(S, axis=1)", None),
         "max(S,axis=0)": (ps, "s = pc.max(S, axis=0)", None),
+        "argmax(S,axis=0)": (ps, "s = pc.argmax(S, axis=0)", None),
+        "var(S,axis=0)": (ps, "s = pc.var(S, axis=0)", None),
         "min(S)": (ps, "s = pc.min(S)", None),
         "mean(S,axis=1)": (ps, "s = pc.mean(S, axis=1)", None),
         "std(S)": (ps, "s = pc.std(S)", None),

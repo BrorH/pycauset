@@ -1208,6 +1208,42 @@ def test_line_reductions_of_a_packed_hermitian_kind_read_its_stored_rows(n, rng)
                     np.testing.assert_allclose(np.asarray(f(view, axis=axis)), g(r, axis=axis), rtol=1e-10, atol=1e-9)
 
 
+@pytest.mark.parametrize("dt", [np.float64, np.int32])
+def test_row_extremes_and_deviations_of_a_large_packed_kind(dt, rng):
+    # Rows of a packed kind by accumulators without lanes (extremes, positions, var) take the
+    # mirrored parts from n = 4,608 (below: full rows, faster in memory); ties for the positions.
+    n = 4700
+    base = rng.integers(-3, 4, (n, n)).astype(dt)
+    for make, ref in [(pc.symmetric, base + base.T), (pc.antisymmetric, base - base.T)]:
+        packed = make(ref)
+        for name, g in [("max", np.max), ("argmax", np.argmax), ("argmin", np.argmin), ("var", np.var)]:
+            for axis in (0, 1):
+                got, want = np.asarray(getattr(pc, name)(packed, axis=axis)), g(ref, axis=axis)
+                if name == "var":
+                    np.testing.assert_allclose(got, want, rtol=1e-12, err_msg=f"{make.__name__} {name} {axis}")
+                else:
+                    np.testing.assert_array_equal(got, want, err_msg=f"{make.__name__} {name} {axis}")
+
+
+@pytest.mark.parametrize("dt", [np.float32, np.complex64])
+def test_line_sums_of_a_lazy_narrow_float_difference_keep_numpy_accuracy(dt, rng):
+    # Catalog 575: sum(A - A.T, axis) of float32 was ones @ A - ones @ A.T, each rounded to float32
+    # first (4.6e-3 off at n = 3,000, values near 1, NumPy 1e-5): the terms' lines in double now.
+    n = 3000
+    a = (0.5 + rng.random((n, n))).astype(dt)
+    if dt == np.complex64:
+        a = a + 1j * (0.5 + rng.random((n, n))).astype(np.float32)
+    m = pc.matrix(a)
+    exact = a.astype(np.complex128 if dt == np.complex64 else np.float64)
+    for expr, ref in [(m - m.T, exact - exact.T), (m + m.T, exact + exact.T), ((m - m.T) * 3, 3 * (exact - exact.T)),
+                      (m - pc.matrix(a.T.copy()) + m, exact - exact.T + exact)]:
+        for axis in (0, 1):
+            got = getattr(pc, "sum")(expr, axis=axis)
+            assert str(got.dtype) == str(pc.matrix(a).dtype)
+            want = ref.sum(axis=axis)
+            np.testing.assert_allclose(np.asarray(got).astype(want.dtype), want, rtol=0, atol=4 * np.abs(want).max() * 6e-8)
+
+
 def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
     base = rng.integers(0, 3, (70, 70)).astype(np.float64)
     s = pc.symmetric(base + base.T)
