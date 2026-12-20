@@ -32,7 +32,11 @@ namespace {
 std::atomic<int> g_mode{static_cast<int>(ExplicitWrites::Auto)};
 std::atomic<uint64_t> g_written{0};
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
-constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB)
+#ifdef _WIN32
+constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
+#else
+constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB), issued in file order
+#endif
 constexpr size_t kQueue = 32;         // complete stripes waiting for the writers before workers wait
 
 uint64_t down(uint64_t x) { return x / kUnit * kUnit; }
@@ -111,18 +115,20 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     const uint64_t count = (r_.file_offset + r_.size - 1) / kStripe - first_ + 1;
     stripes_ = std::vector<std::atomic<Stripe*>>(count);
     written_ = std::vector<std::atomic<uint8_t>>(count);
+    ready_.assign(count, nullptr);
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });
 }
 
 RangeWriter::~RangeWriter() {
     if (!r_.explicit_route()) return;
     stop();
-    for (auto& a : stripes_) {
-        if (Stripe* st = a.load()) {
-            free_buffer(st->p);
-            delete st;
-        }
-    }
+    auto drop = [](Stripe* st) {
+        if (!st) return;
+        free_buffer(st->p);
+        delete st;
+    };
+    for (auto& a : stripes_) drop(a.load());
+    for (Stripe* st : ready_) drop(st);
     r_.mapper->release_write_handle(r_.handle);
 }
 
@@ -185,15 +191,28 @@ void RangeWriter::fill(uint64_t k, uint64_t bytes) {
     written_[k].store(1);
     stripes_[k].store(nullptr, std::memory_order_release);
     std::unique_lock<std::mutex> lk(m_);
-    room_.wait(lk, [&] { return queued_ < kQueue || failed_; });
     if (failed_) {
         free_buffer(st->p);
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
-    queue_.push_back(st);
-    ++queued_;
-    cv_.notify_one();
+    ready_[k] = st;
+    queue_ready();
+    // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
+    // (the worker that completes the earlier one may be the one that would wait).
+    room_.wait(lk, [&] { return queued_ < kQueue || failed_; });
+    if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
+}
+
+void RangeWriter::queue_ready() {
+    bool any = false;
+    for (; next_ < ready_.size() && ready_[next_]; ++next_) {
+        queue_.push_back(ready_[next_]);
+        ready_[next_] = nullptr;
+        ++queued_;
+        any = true;
+    }
+    if (any) cv_.notify_all();
 }
 
 void RangeWriter::write(Stripe& st) {
@@ -285,9 +304,15 @@ void RangeWriter::finish() {
         for (size_t k = 0; k < stripes_.size(); ++k) {
             if (Stripe* st = stripes_[k].exchange(nullptr)) {
                 written_[k].store(1);
-                queue_.push_back(st);
-                ++queued_;
+                ready_[k] = st;
             }
+        }
+        // In file order; a stripe never opened (no byte put) holds the fresh file's zeros already.
+        for (; next_ < ready_.size(); ++next_) {
+            if (!ready_[next_]) continue;
+            queue_.push_back(ready_[next_]);
+            ready_[next_] = nullptr;
+            ++queued_;
         }
     }
     cv_.notify_all();

@@ -56,7 +56,7 @@ def _scans(C, v):
 
 
 def _routes(fn, reads_expected=True):
-    """fn() with explicit reads on (mode 2) and off: (on, off, io entries of the kernel log on, off).
+    """fn() with explicit reads on (mode 2) and off: (on, off, read entries of the kernel log on, off).
     On the explicit run the file must really be read with direct reads (the read counter moves),
     unless it holds nothing to read (a 1-element causal matrix has no bits)."""
     out = []
@@ -65,7 +65,8 @@ def _routes(fn, reads_expected=True):
         reads = native._explicit_reads_issued()
         native._debug_kernel_log_start()
         vals = fn()
-        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.")})
+        # The read routes' entries (the write sink logs its own, io.write.*: a result's route).
+        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.") and not k.startswith("io.write.")})
         if mode == 2 and "io.explicit" in log and reads_expected:
             assert native._explicit_reads_issued() > reads, "the explicit route read nothing from the file"
         out.append((vals, log))

@@ -17,7 +17,11 @@
 // - explicit, for a fresh file-backed result past the memory that the call writes whole: the
 //   pieces go into stripes of the file (kStripe bytes, aligned in the file), each a buffer of its
 //   own; a stripe whose bytes have all been put is written by the sink's writer threads in one
-//   request (Windows: a direct, write-through WriteFile; POSIX: pwrite), its buffer freed. Whole
+//   request (Windows: a direct, write-through WriteFile; POSIX: pwrite), its buffer freed. The
+//   stripes are written in file order: a complete stripe waits for the earlier ones (a tile loop
+//   completes them out of order). On Windows one writer, so each write starts where the last one
+//   ended: NTFS fills a gap below a write past the file's valid data with zeros first, and the
+//   out-of-order stripes of `A + 1` wrote 44.6 GB to the disk for a 23.3 GB result (PC, PR 266). Whole
 //   4 KiB units only: the data's partial first and last units go through the mapping, so no page
 //   is ever written both ways (a page dirty in the mapping would be written over the direct
 //   bytes later). Workers wait only while the writers are a queue's worth behind.
@@ -93,11 +97,14 @@ private:
     WriteRoute r_;
     uint64_t first_ = 0;  // stripe index of data byte 0 (stripes are aligned in the file)
     std::vector<std::atomic<Stripe*>> stripes_;
-    std::vector<std::atomic<uint8_t>> written_;  // per stripe: 1 once queued (a later get() is a bug)
+    std::vector<std::atomic<uint8_t>> written_;  // per stripe: 1 once complete (a later get() is a bug)
     std::mutex m_;                // opening stripes, the queue
     std::condition_variable cv_, room_;
-    std::deque<Stripe*> queue_;
+    std::deque<Stripe*> queue_;   // the next stripes in file order, for the writers
     size_t queued_ = 0;
+    std::vector<Stripe*> ready_;  // complete stripes waiting for an earlier one
+    uint64_t next_ = 0;           // the next stripe to queue
+    void queue_ready();           // (m_ held) ready stripes from next_ on, in order
     bool stopping_ = false;
     std::exception_ptr failed_;
     std::vector<std::thread> threads_;
