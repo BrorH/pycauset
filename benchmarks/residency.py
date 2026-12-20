@@ -654,6 +654,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
         "iA+1": (ib, "C = A + 1; C[0, 0]", None),
         "abs(iA)": (ib, "C = abs(A); C[0, 0]", None),
+        "asarray(iA[:8000])": (ib, "x = np.asarray(A[:8000]); x[0, 0]", None),
+        "asarray(iA[:8000].T)": (ib, "x = np.asarray(A[:8000].T); x[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
     }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
