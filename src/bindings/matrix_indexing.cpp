@@ -1322,6 +1322,13 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
             return dense_getitem(typed, parsed);  // windows of dense matrices are views
         } else {
             if (auto w = principal_window(mat, parsed)) return *w;
+            // A window of packed storage: pending, read where it is used (571).
+            const SliceInfo& r = parsed.rows;
+            const SliceInfo& c = parsed.cols;
+            if (!r.is_array && !c.is_array && !r.is_scalar && !c.is_scalar)
+                if (auto lazy = pycauset::lazy_selection(mat, {static_cast<uint64_t>(r.start), r.step, r.length},
+                                                         {static_cast<uint64_t>(c.start), c.step, c.length}))
+                    return py::cast(std::shared_ptr<MatrixBase>(lazy.release()));
             const Selection sel = select(parsed);
             // Contiguous columns: rows read in bulk (window_copy); element by element, C[100:2000,
             // 50:3000] of a causal matrix took 74 ms.
