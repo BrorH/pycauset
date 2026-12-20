@@ -551,6 +551,10 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
     if (lazy_float(da) && lazy_float(db)) {
         if (!lazy_float(dt)) return nullptr;
     } else if (integer(da) && integer(db) && (da != DataType::BIT || db != DataType::BIT) && is_int_dtype(dt)) {
+        // Its dtype now would take a scan of an operand: computed now instead, the operands
+        // measured on the sum's own read (bounded_elementwise; one pass, not a scan and then
+        // the sum's: catalog 558).
+        if (measures_extremes(a) || measures_extremes(b)) return nullptr;
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) return nullptr;
         const auto bounded = bounded_int_dtype(op == Ew::Add ? range_add(*ra, *rb) : range_sub(*ra, *rb), dt);
