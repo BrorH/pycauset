@@ -271,11 +271,15 @@ std::unique_ptr<MatrixBase> bounded_scalar(const MatrixBase& a, ScalarOpKind op,
     if (!rk) return nullptr;
     // A pending product whose bound already gives `out` is not read (its exact range would).
     if (const auto pb = pending_int_bound(a); pb && bounded_int_dtype(range_of(op, *pb, *rk), out) == out) return nullptr;
+    // A + k in NumPy's dtype first where a's range would take a scan (`measured`, math/Reductions.hpp;
+    // A * k stays the O(1) factor view the rule's scan allows).
+    std::unique_ptr<MatrixBase> kept;
+    if (op != ScalarOpKind::Mul) kept = measured({&a}, [&] { return run_exact(a, out, op, s); });
     const auto ra = int_range(a);
-    if (!ra) return nullptr;
+    if (!ra) return kept;
     const IntRange r = range_of(op, *ra, *rk);
     const auto dt = bounded_int_dtype(r, out);
-    if (dt && *dt == out) return nullptr;
+    if (dt && *dt == out) return kept;
     // A two-valued operand into a wider dtype (300 * C is int16, 300 * (C - C^T) too): still a view
     // over its bits (map::two_valued).
     if (dt && lazy_enabled().load() && op == ScalarOpKind::Mul)
@@ -423,7 +427,9 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
                           (s.strong_dtype == DataType::UINT64 && is_signed_int_dtype(in)));
     DataType target = mixed64 ? DataType::INT64 : promotion::resolve_scalar(op, in, s);
     bool bounded = false;  // target holds every value of the exact result
+    std::unique_ptr<MatrixBase> kept;  // (NumPy's dtype first, measured: bounded_scalar's rule)
     if (int_arith && is_int_dtype(target)) {
+        if (op != ScalarOpKind::Mul && !mixed64) kept = measured({&a}, [&] { return run_exact(a, target, op, s); });
         const auto ra = int_range(a);
         const auto rk = int_range(s);
         if (ra && rk) {
@@ -441,6 +447,7 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
                 target = dt ? *dt : DataType::INT64;
             }
             bounded = true;
+            if (kept && kept->get_data_type() == target) return kept;
         }
     }
     // A * k keeping the dtype: the O(1) integer-factor view, as for the fast-tier integers.

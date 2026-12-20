@@ -309,15 +309,20 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
         const DataType r = d == DataType::BIT ? DataType::INT8 : d;
         return map::unary(a, algebra_of(f), promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic), r, Math<MathFn::Reciprocal>{}, "map.int");
     }
-    // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps).
+    // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps), in
+    // the operand's dtype first where its range would take a scan (`measured`, math/Reductions.hpp).
+    auto go = [&](DataType dt) {
+        const DataType c = promotion::compute_dtype_for(dt, d, promotion::Compute::Arithmetic);
+        return map::unary(a, algebra_of(f), c, dt, Math<MathFn::Abs>{}, "map.int");
+    };
+    auto kept = measured({&a}, [&] { return go(d); });
     const auto r = int_range(a);
     if (!r) throw std::logic_error("unary_math: integer range");
     const int128 hi = std::max(r->hi < 0 ? -r->hi : r->hi, r->lo < 0 ? -r->lo : r->lo);
     const auto dt = bounded_int_dtype(IntRange{0, hi}, d);
     if (!dt) throw std::overflow_error("absolute: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
     // (uint64 holds |int64|: the operand read modulo 2^64, a "negative" one is 0 - it.)
-    const DataType c = promotion::compute_dtype_for(*dt, d, promotion::Compute::Arithmetic);
-    return map::unary(a, algebra_of(f), c, *dt, Math<MathFn::Abs>{}, "map.int");
+    return kept && *dt == d ? std::move(kept) : go(*dt);
 }
 
 // ---- power: a ** s, s ** a (OPERATOR_LAYER.md §3.5) -----------------------------------------
@@ -382,28 +387,29 @@ struct IntRPow {
 // An integer result: exact under value bounds (the dtype widens where a value needs it; NumPy
 // wraps), computed in 64-bit modular arithmetic.
 std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType floor) {
-    const auto ar = int_range(a);
     const auto sr = int_range(s);
-    if (!ar || !sr) throw std::logic_error("power: integer range");
+    if (!sr) throw std::logic_error("power: integer range");
     const int128 sv = sr->lo;
-    IntRange r{};
-    pattern::Algebra alg{false, 0, true, false};
-    if (!reflected) {
-        if (sv < 0) negative_int_power();
-        const uint64_t k = static_cast<uint64_t>(sv);
-        r = range_power(*ar, {sv, sv});
-        alg = {k > 0, k == 0 || (k & 1) == 0 ? 2 : 1, true, false};
-    } else {
-        if (a.rows() * a.cols() > 0 && ar->lo < 0) negative_int_power();
-        r = a.rows() * a.cols() > 0 ? range_power({sv, sv}, *ar) : IntRange{1, 1};
-    }
+    if (!reflected && sv < 0) negative_int_power();
+    const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
+    const pattern::Algebra alg = reflected ? pattern::Algebra{false, 0, true, false}
+                                           : pattern::Algebra{sbits > 0, sbits == 0 || (sbits & 1) == 0 ? 2 : 1, true, false};
+    auto go = [&](DataType dt) {
+        const DataType c = promotion::compute_dtype_for(dt, a.get_data_type(), promotion::Compute::Arithmetic);
+        if (reflected) return map::unary(a, alg, c, dt, IntRPow{sbits}, "map.power.int");
+        if (sbits == 2) return map::unary(a, alg, c, dt, IntSquare{}, "map.power.int");
+        return map::unary(a, alg, c, dt, IntPow{sbits}, "map.power.int");
+    };
+    // (NumPy's dtype first where a's range would take a scan: `measured`, math/Reductions.hpp.)
+    auto kept = measured({&a}, [&] { return go(floor); });
+    const auto ar = int_range(a);
+    if (!ar) throw std::logic_error("power: integer range");
+    const bool empty = a.rows() * a.cols() == 0;
+    if (reflected && !empty && ar->lo < 0) negative_int_power();
+    const IntRange r = !reflected ? range_power(*ar, {sv, sv}) : !empty ? range_power({sv, sv}, *ar) : IntRange{1, 1};
     const auto dt = bounded_int_dtype(r, floor);
     if (!dt) throw std::overflow_error("power: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    const DataType c = promotion::compute_dtype_for(*dt, a.get_data_type(), promotion::Compute::Arithmetic);
-    const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
-    if (reflected) return map::unary(a, alg, c, *dt, IntRPow{sbits}, "map.power.int");
-    if (sbits == 2) return map::unary(a, alg, c, *dt, IntSquare{}, "map.power.int");
-    return map::unary(a, alg, c, *dt, IntPow{sbits}, "map.power.int");
+    return kept && *dt == floor ? std::move(kept) : go(*dt);
 }
 
 // A float or complex result, in its compute dtype (float16 in float32, as NumPy).

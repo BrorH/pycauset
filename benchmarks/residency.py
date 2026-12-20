@@ -648,6 +648,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "iA@iv": (ib + "v = pc.vector(np.ones(N, dtype=np.int32))\n", "w = A @ v", None),
         "iA@X4": (ib + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
         "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
+        "iA+1": (ib, "C = A + 1; C[0, 0]", None),
+        "abs(iA)": (ib, "C = abs(A); C[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
     }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.

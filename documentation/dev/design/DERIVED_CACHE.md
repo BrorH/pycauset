@@ -33,10 +33,11 @@ for NumPy's nan (VERIFY 186). Records are not saved with files. det(k A) with k^
 double range keeps the exponent apart. Tests: `test_L4_*` in tests/engine/test_derived_cache.py.
 The value range (`extremes`, the integer dtype rule's input) of an integer or bool transpose is
 kept under the untransposed view's key (the same values). An operation that reads an integer
-operand whole and needs its range (the bounded dtype of a product or sum) measures it on that
-read instead of a scan first (`SeenInts`, `remember_extremes`: Reductions.hpp); it computes in
-NumPy's dtype, which the rule never narrows, and again wider only where the values need it.
-A lazy integer sum whose dtype would take that scan is computed now (catalog 557 / 558).
+operand whole and needs its range (the bounded dtype of a product, sum or map) measures it on
+that read instead of a scan first (`measured`, `MeasuredReads`: Reductions.hpp; the value reader
+`values::Reader` adds what it hands a kernel, kept once it handed out every value); it computes
+in NumPy's dtype, which the rule never narrows, and again wider only where the values need it.
+A lazy integer sum whose dtype would take that scan is computed now (catalog 557 / 558 / 562).
 
 Replaces the removed Python cache (F-081: invalidated on `.set()` only, so `M[0,0] = 100`
 left `sum` and `det` stale; propagated values through `+` without computing them). The
