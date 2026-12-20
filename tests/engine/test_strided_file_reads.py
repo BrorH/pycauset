@@ -51,3 +51,11 @@ def test_narrow_windows_of_a_file_read_its_values(loaded):
     np.testing.assert_allclose(complex(pc.sum(m[:, 3:11])), a[:, 3:11].sum(), rtol=1e-5)
     np.testing.assert_allclose(to_np(m[:, :8] @ pc.vector(x)), a[:, :8] @ x, rtol=1e-5)
     np.testing.assert_array_equal(to_np(m[:, : N // 2].copy()), a[:, : N // 2])
+
+
+def test_points_of_a_file_read_its_values(loaded):
+    a, m = loaded
+    rng = np.random.default_rng(5510)
+    i, j = rng.integers(0, N, 3000), rng.integers(0, N, 3000)
+    np.testing.assert_array_equal(to_np(m[i, j]), a[i, j])
+    np.testing.assert_array_equal(to_np(m.T[i, j]), a.T[i, j])

@@ -294,11 +294,20 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
             } else if (cs == 0 && rs == 1 && t && is_run(rows)) {  // a column of a transposed one
                 std::memcpy(dst, base + cp[0] * bc + rp[0], count * sizeof(T));
             } else {
+                // Points of a file: each one's page asked for first, a chunk ahead of the reads
+                // (a fault's read-around read 32 pages a point: catalog 551).
+                const bool file = a.is_file_backed();
+                auto at = [&](size_t q) {
+                    const uint64_t i = rp[q * rs], j = cp[q * cs];
+                    return base + (t ? j * bc + i : i * bc + j);
+                };
                 ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                     T* __restrict d = dst;
-                    for (size_t q = k0; q < k1; ++q) {
-                        const uint64_t i = rp[q * rs], j = cp[q * cs];
-                        d[q] = t ? base[j * bc + i] : base[i * bc + j];
+                    for (size_t c0 = k0; c0 < k1; c0 += core::kRunsAhead) {
+                        const size_t c1 = std::min(k1, c0 + core::kRunsAhead);
+                        if (file)
+                            for (size_t q = c0; q < c1; ++q) core::read_soon(at(q), sizeof(T));
+                        for (size_t q = c0; q < c1; ++q) d[q] = *at(q);
                     }
                 });
             }

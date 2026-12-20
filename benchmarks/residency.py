@@ -622,6 +622,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A[:,:8]@v": (big, "w = A[:, :8] @ v[:8]", None),
         "A[:,:N//2].copy()": (big, "C = A[:, :N // 2].copy(); C[0, 0]", None),
         "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
+        "A[i,j][20k]": (big + "i = np.random.default_rng(1).integers(0, N, 20000)\n"
+                              "j = np.random.default_rng(2).integers(0, N, 20000)\n", "x = A[i, j]; x[0]", None),
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
