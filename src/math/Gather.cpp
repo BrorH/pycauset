@@ -1012,6 +1012,57 @@ void copy_bit_run(uint64_t* dst, uint64_t bit, const uint64_t* src, uint64_t n) 
     }
 }
 
+// The byte runs a scatter into d changes, for the write gate (a loaded file is charged the pages
+// it writes: PersistentObject::ensure_unique). A grid: each storage line it writes (a row, or a
+// column of a transposed target), from its first to its last written position; lines evenly
+// spaced (a slice) are one strided run. Pairs: a run of one element each (past 2^20 of them, the
+// whole storage). An upper bound of the pages written, never less.
+template <typename T>
+std::vector<WriteRun> scatter_runs(const DenseMatrix<T>& d, Positions rows, Positions cols, bool paired, uint64_t count,
+                                   bool listless, uint64_t run_start, uint64_t run_len) {
+    const bool t = d.is_transposed();
+    const uint64_t nr = rows.size(), nc = listless ? run_len : cols.size();
+    const auto col_at = [&](uint64_t k) { return listless ? run_start + k : cols[k]; };
+    // In bits: an element, a storage line, and storage element (0, 0) of the view.
+    uint64_t es, line, origin;
+    if constexpr (rules::Rules<T>::is_bool) {
+        es = 1, line = d.stride_bytes() * 8, origin = 0;  // (the bit loops' own addressing)
+    } else {
+        es = 8 * sizeof(T), line = d.base_cols() * es, origin = (d.row_offset() * d.base_cols() + d.col_offset()) * es;
+    }
+    const auto run_of = [&](uint64_t l, uint64_t lo, uint64_t hi) {
+        const uint64_t a = origin + l * line + lo * es, b = origin + l * line + (hi + 1) * es;
+        return WriteRun{a / 8, (b + 7) / 8 - a / 8, 0, 1};
+    };
+    std::vector<WriteRun> runs;
+    if (paired) {
+        if (count > (uint64_t{1} << 20)) return {WriteRun{0, d.require_mapper()->get_data_size(), 0, 1}};
+        runs.reserve(count);
+        for (uint64_t k = 0; k < count; ++k) {
+            const uint64_t i = rows[nr == 1 ? 0 : k], j = col_at(nc == 1 ? 0 : k);
+            runs.push_back(t ? run_of(j, i, i) : run_of(i, j, j));
+        }
+        return runs;
+    }
+    // Lines and the positions in them.
+    const uint64_t nl = t ? nc : nr, np = t ? nr : nc;
+    const auto line_at = [&](uint64_t k) { return t ? col_at(k) : rows[k]; };
+    const auto pos_at = [&](uint64_t k) { return t ? rows[k] : col_at(k); };
+    uint64_t lo = pos_at(0), hi = lo;
+    for (uint64_t k = 1; k < np; ++k) lo = std::min(lo, pos_at(k)), hi = std::max(hi, pos_at(k));
+    bool even = nl > 1 && line_at(1) > line_at(0);
+    const uint64_t step = even ? line_at(1) - line_at(0) : 0;
+    for (uint64_t k = 2; even && k < nl; ++k) even = line_at(k) - line_at(k - 1) == step;
+    if (nl == 1 || even) {
+        WriteRun r = run_of(line_at(0), lo, hi);
+        r.stride = step * line / 8, r.count = nl;
+        return {r};
+    }
+    runs.reserve(nl);
+    for (uint64_t k = 0; k < nl; ++k) runs.push_back(run_of(line_at(k), lo, hi));
+    return runs;
+}
+
 template <typename T>
 bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const ScatterValues& values,
                uint64_t run_start = 0, uint64_t run_len = 0) {
@@ -1067,7 +1118,8 @@ bool scatter_t(MatrixBase& a, Positions rows, Positions cols, bool paired, const
     } else {
         for (uint64_t rr = 1; distinct && rr < nr; ++rr) distinct = rows[rr] > rows[rr - 1];
     }
-    d->ensure_unique();  // the write gate, once (copy on write: a view sharing the storage keeps its values)
+    // The write gate, once (copy on write: a view sharing the storage keeps its values), told what it writes.
+    d->ensure_unique(scatter_runs(*d, rows, cols, paired, count, listless, run_start, run_len));
     const uint64_t* rp = rows.data();
     const uint64_t* cp = cols.data();
     if constexpr (rules::Rules<T>::is_bool) {
