@@ -34,8 +34,14 @@ std::atomic<uint64_t> g_written{0};
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
 #ifdef _WIN32
 constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
+constexpr bool kFileOrder = true;
 #else
-constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB), issued in file order
+constexpr int kWriters = 4;           // writes in flight per sink (4 x 8 MB)
+// A POSIX file takes writes in any order (no zero fill below them): a complete stripe is queued
+// at once. Held in file order, the stripes completed past a slower earlier one stayed in memory:
+// the span of the workers' chunks (ParallelFor's: a 16th of the result) of anonymous memory, and
+// tests/scale/test_no_quadratic_ram saw 25-33 MB of it at n = 3000.
+constexpr bool kFileOrder = false;
 #endif
 constexpr size_t kQueue = 32;         // complete stripes waiting for the writers before workers wait
 
@@ -196,8 +202,14 @@ void RangeWriter::fill(uint64_t k, uint64_t bytes) {
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
-    ready_[k] = st;
-    queue_ready();
+    if (kFileOrder) {
+        ready_[k] = st;
+        queue_ready();
+    } else {
+        queue_.push_back(st);
+        ++queued_;
+        cv_.notify_one();
+    }
     // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
     // (the worker that completes the earlier one may be the one that would wait).
     room_.wait(lk, [&] { return queued_ < kQueue || failed_; });

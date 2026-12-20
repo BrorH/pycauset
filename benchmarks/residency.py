@@ -828,6 +828,34 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "save(A.astype(f32))": (big, "pc.save(A.astype(pc.float32), 'tmp_out.pycauset')", None),
         "save(A.astype(c64))": (big, "pc.save(A.astype(pc.complex64), 'tmp_out.pycauset')", None),
     }, 1)
+    # Hunt round 6: storage-tier float16 (dense, 4.2 GB, n = 46,000, made through a .npy) and a
+    # packed int32 symmetric (s46k * 100 as int32, 4.2 GB); 1.2x at --balloon 11.5.
+    h16 = ("H = pc.load('h46k.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float16))\n")
+    i32 = ("S = pc.load('s46k_i32.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.int32))\n")
+    out["hunt6"] = ({
+        "H16@v": (h16, "w = H @ v", None),
+        "v@H16": (h16, "w = v @ H", None),
+        "sum(H16)": (h16, "s = pc.sum(H)", None),
+        "sum(H16,axis=0)": (h16, "s = pc.sum(H, axis=0)", None),
+        "max(H16,axis=1)": (h16, "s = pc.max(H, axis=1)", None),
+        "mean(H16)": (h16, "s = pc.mean(H)", None),
+        "H16.T@v": (h16, "w = H.T @ v", None),
+        "H16[:,:N//2]@v": (h16, "w = H[:, :N // 2] @ v[:N // 2]", None),
+        "H16*2@v": (h16, "w = (H * 2) @ v", None),
+        "count_nonzero(H16)": (h16, "s = pc.count_nonzero(H)", None),
+        "I32@v": (i32, "w = S @ v", None),
+        "sum(I32)": (i32, "s = pc.sum(S)", None),
+        "sum(I32,axis=1)": (i32, "s = pc.sum(S, axis=1)", None),
+        "max(I32,axis=0)": (i32, "s = pc.max(S, axis=0)", None),
+        "argmax(I32,axis=1)": (i32, "s = pc.argmax(S, axis=1)", None),
+        "argmax(I32)": (i32, "s = pc.argmax(S)", None),
+        "I32*2@v": (i32, "w = (S * 2) @ v", None),
+        "I32.T@v": (i32, "w = S.T @ v", None),
+        "var(I32,axis=0)": (i32, "s = pc.var(S, axis=0)", None),
+        "trace(I32)": (i32, "s = pc.trace(S)", None),
+    }, 1)
     return out
 
 
@@ -874,6 +902,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
+                "hunt6",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file")
     chosen = a.cases or [c for c in allc if c not in optional]

@@ -344,7 +344,9 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 }
 
 // The packed product over the storage directly (W elements, not a window or a view over bits):
-// Y = M X for X of w columns (n x w row-major, in W). A gather over each stored row (the upper
+// Y = M X for X of w columns (n x w row-major, in W), the stored elements of type T (W itself, or
+// integers read in W = double: each group's rows converted as they are read, w = 1; exact while
+// the partial sums are below 2^53, which the integer product rule bounds). A gather over each stored row (the upper
 // triangle) and, for the mirrored classes, a scatter of the same rows (the lower one, A_ji =
 // mirror(A_ij)), each of the n^2/2 stored elements read once for all w columns; a transposed
 // triangle is the scatter alone. The rows are taken a panel at a time (ooc/Panels.hpp: about
@@ -352,14 +354,15 @@ auto pick_fused4_complex() -> decltype(&fused4_complex<R, G, S>) {
 // once. The view: element = conj(raw * s) when conjugated, else raw * s (ViewValue.hpp), so
 // Y = s * (A_raw X), or conj(s) * conj(A_raw conj(X)). Transposed mirrored classes are often
 // such views (A^T = -A, A^H = A), so they take this path too. w > 1: real W only.
-template <typename W>
+template <typename W, typename T = W>
 bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
+    constexpr bool kConvert = rules::Rules<T>::is_int;  // (integer storage, read in W = double)
     const uint64_t n = m.rows();
     const std::complex<double> sv = m.get_scalar();
     const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
     const Structure st = m.get_structure();
     if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0) || n != m.cols() ||
-        m.get_data_type() != MatrixTraits<W>::data_type || cls::bit_view(m) ||
+        m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m) || (kConvert && w != 1) ||
         (st != Structure::TRIANGULAR && !is_symmetric_family(st)) || w < 1 ||
         (w > 1 && (rules::Rules<W>::is_complex || (w != 4 && w != 8 && w != 16))))
         return false;
@@ -397,7 +400,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
     }
     const MemoryMapper* mp = m.require_mapper();
     const char* base = static_cast<const char*>(mp->get_data());
-    auto row = [&](uint64_t i) { return reinterpret_cast<const W*>(base + tri->get_row_offset(i)); };
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + tri->get_row_offset(i)); };
     auto first = [&](uint64_t i) { return diag ? i : i + 1; };  // first stored column of row i
     auto offset = [&](uint64_t i) { return i < n ? tri->get_row_offset(i) : mp->get_data_size(); };
     // One pass over the stored rows, four at a time (every packed layout: the symmetric family
@@ -456,9 +459,9 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
                     for (uint64_t r = i0; r < i1; ++r) {
                         const uint64_t c0 = first(r);
-                        const W* rr = row(r);
+                        const T* rr = row(r);
                         for (uint64_t j = c0; j < i1; ++j) {
-                            const W v = rr[j - c0];
+                            const W v = static_cast<W>(rr[j - c0]);
                             for (int t = 0; t < WD; ++t) {
                                 if constexpr (G) acc[r * WD + t] += cmul(v, x[j * WD + t]);
                                 if constexpr (S)
@@ -468,6 +471,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                     }
                 };
                 const uint64_t q_first = qa + (c + qchunks - qa % qchunks) % qchunks;
+                const core::PoolScratch<W> cvt(kConvert ? 4 * n : 0);  // (T rows in W)
                 if constexpr (WD == 1)
                 for (uint64_t q = q_first; q < qb; q += qchunks) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
@@ -475,7 +479,16 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                     if (i1 >= n) continue;  // (only the last group can be short)
                     const uint64_t len = n - i1;
                     const W* pr[4];
-                    for (uint64_t q4 = 0; q4 < 4; ++q4) pr[q4] = row(i0 + q4) + (i1 - first(i0 + q4));  // columns i1 on
+                    for (uint64_t q4 = 0; q4 < 4; ++q4) {  // columns i1 on
+                        const T* t = row(i0 + q4) + (i1 - first(i0 + q4));
+                        if constexpr (kConvert) {
+                            W* d = cvt.get() + q4 * n;
+                            for (uint64_t k = 0; k < len; ++k) d[k] = static_cast<W>(t[k]);
+                            pr[q4] = d;
+                        } else {
+                            pr[q4] = t;
+                        }
+                    }
                     if constexpr (WD == 1) {
                         W xq[4];
                         for (uint64_t q4 = 0; q4 < 4; ++q4) xq[q4] = x[i0 + q4];
@@ -505,7 +518,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                 // and w only, so the sums still do not depend on the panels.
                 // Each scatter element still takes its terms in the groups' order (a group's corner
                 // where its tile comes: a tile is a multiple of 4 columns), so panels change nothing.
-                if constexpr (WD > 1) {
+                if constexpr (WD > 1 && !kConvert) {
                     constexpr uint64_t kTile = 8192 / WD;
                     static const auto f4 = pick_fused4_wide<W, G, S, WD>();
                     for (uint64_t k0 = q_first < qb ? 4 * q_first / kTile * kTile : n; k0 < n; k0 += kTile) {
@@ -553,7 +566,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
 
 // The matrix-vector product: a diagonal by its stored diagonal, every other packed class by
 // packed_t with one column.
-template <typename W>
+template <typename W, typename T = W>
 bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t n = m.rows();
     auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
@@ -565,12 +578,13 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     // blocked reader: a 4 x 6 one overran it).
     if (st == Structure::DENSE || n != m.cols()) return false;
     // Stored elements of W (diagonal, triangular or mirrored), not a view over bits.
-    if (m.get_data_type() != MatrixTraits<W>::data_type || cls::bit_view(m)) return false;
+    if (m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m)) return false;
     // x read in the wide type (the row reader's), then in W (float32 / complex64 results come
     // from operands float32 holds exactly: promotion widens anything else to 64 bits).
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;
     W* y = out->data();
     if (st == Structure::DIAGONAL) {
+        if constexpr (rules::Rules<T>::is_int) return false;  // (an integer diagonal: the product rule's own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
         // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
         const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
@@ -593,9 +607,10 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     read_rows(*as_row_matrix(v), 0, 1, xw.data());
     std::vector<W> x(n);
     for (uint64_t k = 0; k < n; ++k) x[k] = static_cast<W>(xw[k]);
-    if (!packed_t<W>(m, x.data(), 1, y)) return false;
+    if (!packed_t<W, T>(m, x.data(), 1, y)) return false;
     out->set_scalar(1.0);
-    debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
+    debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
+                          : std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
                           : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
                           : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
     return true;
@@ -603,7 +618,12 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
 }  // namespace
 
 bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
-    return packed_matvec_t<float>(m, v, result) || packed_matvec_t<std::complex<float>>(m, v, result) ||
+    bool done = false;
+    visit_dtype(m.get_data_type(), [&](auto tag) {  // integer storage read in double (a float64 result)
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
+    });
+    return done || packed_matvec_t<float>(m, v, result) || packed_matvec_t<std::complex<float>>(m, v, result) ||
            packed_matvec_t<double>(m, v, result) || packed_matvec_t<std::complex<double>>(m, v, result);
 }
 
