@@ -66,7 +66,8 @@ def _routes(fn, reads_expected=True):
         native._debug_kernel_log_start()
         vals = fn()
         # The read routes' entries (the write sink logs its own, io.write.*: a result's route).
-        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.") and not k.startswith("io.write.")})
+        entries = native._debug_kernel_log_stop()
+        log = sorted({k for k in entries if k.startswith("io.") and not k.startswith("io.write.")})
         if mode == 2 and "io.explicit" in log and reads_expected:
             assert native._explicit_reads_issued() > reads, "the explicit route read nothing from the file"
         out.append((vals, log))
