@@ -95,6 +95,16 @@ public:
     // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
     // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
     const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
+    // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
+    // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
+    // Given once: a fresh file (created here, shared, at least explicit_read_min_bytes()) that no
+    // write has gone through the write gate yet; null after that and for every other storage.
+    // The sink gives it back with release_write_handle when done.
+    void* take_write_handle();
+    void release_write_handle(void* handle);
+    // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
+    void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
@@ -171,6 +181,7 @@ public:
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
 
     void bump_version() {
+        fresh_.store(false, std::memory_order_release);  // (take_write_handle: no longer fresh)
         if (private_) {
             if (!writable_.load(std::memory_order_acquire)) make_writable();
             written_.store(true, std::memory_order_release);
@@ -254,6 +265,8 @@ private:
     // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
     mutable std::mutex written_pages_mutex_;
     std::vector<uint64_t> written_pages_;
+    std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;

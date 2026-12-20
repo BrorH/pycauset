@@ -8,6 +8,7 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -84,6 +85,15 @@ void bind_diagnostics(py::module_& m) {
                                     pycauset::core::explicit_read_min_bytes());
           },
           "Internal: the explicit-read (mode, min_bytes).");
+    m.def("_set_explicit_writes", [](int mode) {
+              if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_writes: mode is 0 (off), 1 (auto) or 2 (always)");
+              pycauset::core::set_explicit_writes(static_cast<pycauset::core::ExplicitWrites>(mode));
+          },
+          py::arg("mode"),
+          "Internal (tests, measurements): explicit writes of fresh results off (0), automatic (1, the default: "
+          "past the memory) or for every fresh result with a write handle (2).");
+    m.def("_explicit_write_bytes", []() { return pycauset::core::explicit_write_bytes(); },
+          "Internal (tests): bytes written by explicit writes so far in the process.");
     m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
           "Internal (tests): explicit reads issued so far in the process.");
 

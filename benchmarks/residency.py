@@ -208,7 +208,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -523,6 +523,17 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "symmetric(A)": (big, "r = pc._native._has_structure(A, 'symmetric', 1e-5, 1e-8)", None),
         "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
+    }, 1)
+    # The write route (core/RangeWriter.hpp, catalog 568 / 569): results past the RAM written
+    # through the call's sink, by explicit writes (the default) and through the mapping (writes off).
+    off = big + "pc._native._set_explicit_writes(0)\n"
+    out["past_ram_writes"] = ({
+        "A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "A+1[mapped]": (off, "C = A + 1.0; C[0, 0]", None),
+        "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "A.T.copy()[mapped]": (off, "C = A.T.copy(); C[0, 0]", None),
+        "A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "A+A.T[mapped]": (off, "C = A + A.T; C[0, 0]", None),
     }, 1)
     # Two operands past the RAM together (memory plan step 7): two 9.25 GB float64 matrices
     # (n = 34,000) on a 15 GB machine, each fitting alone, neither cached when the call starts.
@@ -874,7 +885,7 @@ def main(argv=None) -> int:
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6",
-                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
+                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
