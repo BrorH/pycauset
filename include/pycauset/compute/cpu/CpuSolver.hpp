@@ -41,6 +41,10 @@ void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase
 // conjugated complex one); y a DenseVector<T> of M's rows. The view is folded into gemv's
 // arguments (no copy). False when the classes are not these.
 bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
+// y = op(a +- b) x for a pending sum of two dense T terms (op the transpose when `tr`), from one
+// read of both terms by the sum's stored row panels: the eager sum's product bit for bit,
+// nothing n x n written. Contract at the definition (PanelProduct.cpp); false outside it.
+bool sum_gemv(const MatrixBase& a, const MatrixBase& b, bool subtract, bool tr, const VectorBase& x, VectorBase& y);
 // The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
 // stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
 // antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.

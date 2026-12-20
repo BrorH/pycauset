@@ -107,8 +107,10 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   and bool by the value bounds (a causal `C + 2 * C`), from the same size, return the eager
   class over pending storage with a `SumRecipe`; not while a destination is open (`A += B`).
   Both deferred kinds share `pending_result` (`LinearAlgebraShared.hpp`: the producer and its
-  check against the plan). A matrix-vector product reads the terms (`A x + B x`, each on its own
-  route: a relation's from the order layer, a stored file once), and axis sums through it.
+  check against the plan). A matrix-vector product of two stored dense terms reads both once by
+  the sum's row panels (`cpu::sum_gemv`: the eager values, bit for bit); otherwise it reads the
+  terms (`A x + B x`, each on its own route: a relation's from the order layer). Axis sums go
+  through it.
 
 The engine's switch is `lazy_enabled()` (`pc._native._set_lazy(False)` turns the bit views,
 the deferred products and integer factor views off; float factor views, transposes,

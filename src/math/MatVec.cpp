@@ -924,6 +924,16 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     };
     const DataType r = mv(m);
     if (!lazy_float(r) || mv(*s->left) != r || mv(*s->right) != r) return nullptr;
+    // Two stored dense terms of the sum's dtype, no factor on either side: the sum's stored row
+    // panels made from one read of both (its eager product, bit for bit; one pass a file).
+    if (m.get_scalar() == std::complex<double>(1.0, 0.0) && r == m.get_data_type()) {
+        const auto rc = std::static_pointer_cast<const SumRecipe>(m.shared_mapper()->recipe());
+        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
+        if (cpu::sum_gemv(*rc->a, *rc->b, rc->subtract, m.is_transposed() != left, v, *out)) {
+            if (left) out->set_transposed(v.is_transposed());
+            return out;
+        }
+    }
     std::unique_ptr<VectorBase> sv;
     if (s->factor != std::complex<double>(1.0, 0.0) && !(sv = scaled_vector_view(v, s->factor))) return nullptr;
     const VectorBase& x = sv ? *sv : v;

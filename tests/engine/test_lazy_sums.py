@@ -52,10 +52,11 @@ def test_products_with_a_vector_read_the_terms(dt):
     v = pc.vector(x, dtype=dt)
     S = A - B
     for f, want, kernel in (
-        (lambda: S @ v, (a - b) @ x, "lazy.sum.matvec"),
-        (lambda: v @ S, x @ (a - b), "lazy.sum.vecmat"),
-        (lambda: (2.5 * S) @ v, 2.5 * (a - b) @ x, "lazy.sum.matvec"),
-        (lambda: S.T @ v, (a - b).T @ x, "lazy.sum.matvec"),
+        (lambda: S @ v, (a - b) @ x, "cpu.matvec.sum_panels"),  # (stored terms: one pass)
+        (lambda: v @ S, x @ (a - b), "cpu.matvec.sum_panels"),
+        (lambda: (2.5 * S) @ v, 2.5 * (a - b) @ x, "lazy.sum.matvec"),  # (a factor: term by term)
+        (lambda: v @ (2.5 * S), 2.5 * x @ (a - b), "lazy.sum.vecmat"),
+        (lambda: S.T @ v, (a - b).T @ x, "cpu.matvec.sum_panels"),
     ):
         got = f()
         assert native._debug_last_kernel_trace() == kernel
@@ -130,3 +131,25 @@ def test_grid_of_causal_leaves_times_a_vector_reads_the_bits():
     # leaf converted for a matrix product.
     assert "cpu.matvec.bit" in log and not any(k.startswith("cpu.matmul") for k in log), log
     np.testing.assert_allclose(to_np(y), to_np(G).astype(float) @ x, rtol=1e-12)
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex_float64"])
+@pytest.mark.parametrize("sub", [False, True])
+def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
+    # Two dense terms of the sum's dtype: the sum's row panels from one read of both, so the
+    # product with a vector is the eager sum's, bit for bit, either side and transposed.
+    A, B = _mats(dt, seed=9)
+    rng = np.random.default_rng(10)
+    x = rng.standard_normal(N)
+    if dt.startswith("complex"):
+        x = x + 1j * rng.standard_normal(N)
+    v = pc.vector(x, dtype=dt)
+    S = A - B if sub else A + B
+    with eager():
+        E = A - B if sub else A + B
+    for f in (lambda M: M @ v, lambda M: v @ M, lambda M: M.T @ v):
+        got = f(S)
+        assert native._debug_last_kernel_trace() == "cpu.matvec.sum_panels"
+        np.testing.assert_array_equal(to_np(got), to_np(f(E)))
+    assert S.is_lazy
