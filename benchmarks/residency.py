@@ -640,6 +640,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "v32@A": (v32, "w = v @ A", None),
         "A@v32": (v32, "w = A @ v", None),
     }, 1)
+    # Hunt round 4: an int32 file (n = 46,000, 8.5 GB; 1.6x at --balloon 10), made from the 17 GB one
+    # as (A * 1000).astype(int32) and saved as i46k.pycauset (by hand; not made here).
+    ib = "A = pc.load('i46k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["int_file"] = ({
+        "iA@v": (ib + "v = pc.vector(np.ones(N))\n", "w = A @ v", None),
+        "iA@iv": (ib + "v = pc.vector(np.ones(N, dtype=np.int32))\n", "w = A @ v", None),
+        "iA@X4": (ib + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
+        "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
+        "max(iA)": (ib, "s = pc.max(A)", None),
+    }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
         "A[:,:N//2]@v": (big, "w = A[:, :N // 2] @ v[:N // 2]", None),
@@ -741,7 +751,7 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "hunt4", "strided", "gram_thin", "mixed_matvec",
+                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file",
                 "scorecard", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
