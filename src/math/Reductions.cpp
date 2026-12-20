@@ -479,11 +479,25 @@ Extremes extremes_compute(const MatrixBase& m) {
 
 }  // namespace
 
-Extremes extremes(const MatrixBase& m) {
+namespace {
+// A transpose holds the same values: its extremes are kept under the untransposed view (A and
+// A.T one scan, not two: catalog 558).
+template <typename F>
+auto untransposed(const MatrixBase& m, F&& f) {
+    // (Integers and bits: a float transpose's first nan is another element.)
+    const DataType dt = m.get_data_type();
+    if (m.is_transposed() && !m.is_subview() && (is_int_dtype(dt) || dt == DataType::BIT)) {
+        const auto t = m.transpose();
+        return f(*t);
+    }
+    return f(m);
+}
+
+Extremes extremes_kept(const MatrixBase& m) {
     return cached_when<Extremes>(derived_cache::ranges_on(), m, "extremes", "", [&] { return extremes_compute(m); });
 }
 
-void record_extremes(const MatrixBase& m, const Extremes& e) {
+void record_extremes_untransposed(const MatrixBase& m, const Extremes& e) {
     if (!derived_cache::ranges_on() || m.is_subview()) return;
     if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return;
     const auto mapper = m.shared_mapper();
@@ -491,7 +505,7 @@ void record_extremes(const MatrixBase& m, const Extremes& e) {
     mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
 }
 
-std::optional<Extremes> kept_extremes(const MatrixBase& m) {
+std::optional<Extremes> kept_extremes_untransposed(const MatrixBase& m) {
     if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
     if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
     const auto mapper = m.shared_mapper();
@@ -500,6 +514,42 @@ std::optional<Extremes> kept_extremes(const MatrixBase& m) {
     if (!mapper->cache_get(derived_cache::view_key(m, "extremes", ""), hit)) return std::nullopt;
     if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
     return std::nullopt;
+}
+
+void remember_extremes_untransposed(const MatrixBase& m, uint64_t version, const SeenInts& s) {
+    if (!derived_cache::ranges_on() || m.is_subview() || !(s.lo <= s.hi)) return;
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return;
+    Extremes e;
+    e.lo.kind = e.hi.kind = ReductionValue::Kind::Int;
+    e.lo.i = static_cast<int128>(static_cast<int64_t>(s.lo));
+    e.hi.i = static_cast<int128>(static_cast<int64_t>(s.hi));
+    mapper->cache_put(derived_cache::view_key(m, "extremes", ""), version, std::any(e));
+    derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+Extremes extremes(const MatrixBase& m) {
+    return untransposed(m, [](const MatrixBase& x) { return extremes_kept(x); });
+}
+void record_extremes(const MatrixBase& m, const Extremes& e) {
+    untransposed(m, [&](const MatrixBase& x) { record_extremes_untransposed(x, e); });
+}
+std::optional<Extremes> kept_extremes(const MatrixBase& m) {
+    return untransposed(m, [](const MatrixBase& x) { return kept_extremes_untransposed(x); });
+}
+void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s) {
+    untransposed(m, [&](const MatrixBase& x) { remember_extremes_untransposed(x, version, s); });
+}
+
+bool measures_extremes(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    if (!derived_cache::ranges_on() || m.is_subview() || m.get_structure() != Structure::DENSE || !is_int_dtype(dt) ||
+        dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
+        m.cols() == 0 || m.get_scalar() != std::complex<double>(1.0, 0.0))
+        return false;
+    return !kept_extremes(m);
 }
 
 namespace {
