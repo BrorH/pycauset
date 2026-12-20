@@ -1101,3 +1101,12 @@ it against one call on the PC too (20 cores: more threads per short call).
 
 **548 explained**: see the entry: the balloon leaves less than twice the reserve, so the budget's
 rising rule places even the inputs in files. Row 12 is measured without it.
+
+### PR 222 before it merges: rows 6 and 8 at 3.3x (2026-12-20, 02:07-02:12 UTC; Lane B item B5)
+Same session, same 17 GB file, `--balloon 10`, `--guard-each 1024`; r2 at a37dbcf against PR 222's
+head bb365cb (steps 8 and 9 and the 550 fix); runs 20261220T020752Z (r2) and 020928Z (PR 222).
+
+| Row | Operation | PR 222 | r2 (a37dbcf) | State |
+|---|---|---|---|---|
+| 6 | `trace(A @ A)` | **17.6 s**, 19.7 GB read (1.2 passes), nothing written | 66.9 s, 47.5 GB read, 12.5 GB written, 251 write-behind passes | green once merged (550 fixed; bd15ccd took 43.5 s) |
+| 8 | `A += 1` of a loaded file | 23.8 s, 16.1 GB read and written | 22.1 s, the same | open: a loaded file still gets a new storage (PR 222: its written pages would be private memory); the in-RAM and computed cases are PR 222's own table |
