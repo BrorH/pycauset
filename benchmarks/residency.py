@@ -707,7 +707,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
-    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None)}, 1)
+    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None),
+                             # The packed block product's width (PR 224's 16-wide block, PR 250's tiles).
+                             **{f"eigvalsh_k4[30k,w{w}]": (s30 + f"pc._native._set_eigen_block_width({w})\n",
+                                                          "e = pc.eigvalsh(S, k=4)", None) for w in (4, 16)}}, 1)
     # Hunt round 4's extra passes (catalog 552, 553, 501) on the 17 GB file: a lazy sum with a
     # transposed term, a window saved, a scaled view's product (A @ v for one pass).
     out["hunt4_fixes"] = ({

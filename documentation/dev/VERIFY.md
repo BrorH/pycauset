@@ -1177,6 +1177,22 @@ For the PC (B3): PR 224 picks the 16-wide block from the matrix's stored size al
 packed matrix that is held in RAM (64 GB) does about 4x the work per pass, and PR 224 measured
 60 s against 29 s for this at n = 30,000. Row 5 on the PC runs at both widths.
 
+### PR 250's tiled wide packed product in RAM on Linux (2026-12-20, 17:07-17:11 UTC; Lane B item, by Lane A)
+The cloud (4 cores, 15 GB), no balloon: `eigvalsh(S, k=4)` of the file-backed symmetric n = 30,000
+(3.6 GB packed, resident), the eigensolver's block width set by `_set_eigen_block_width`; r2 before
+PR 250 (its worktree at 16:10 UTC) against r2 with it plus PR 256, both by `residency.py --cases
+eig_below_ram` (runs 20261220T170739Z old, 170926Z new).
+
+| Width | before PR 250 | with PR 250 | State |
+|---|---|---|---|
+| 4 | 36.5 s (35.0 s in a second run) | 40.6 s (36.4 s) | the same within noise |
+| 16 | 70.0 s (61.9 s) | 63.7 s (59.6 s) | ~5-9% faster; still 1.6-1.75x the 4-wide time |
+
+So on Linux at n = 30,000 PR 250's tiles do not remove PR 224's in-RAM cost of the 16-wide block:
+X and the scatter buffer at 16 wide (3.8 MB each) still fit this machine's caches, where the PC's
+n = 54,000 (6.9 MB) did not. The width rule (16-wide from 8 GB stored, whatever is resident) is
+the open question for a resident matrix; the values agree to the digits printed at both widths.
+
 ### PR 238 before it merges: row 9 at 3.3x (2026-12-20, 06:57-07:09 UTC; Lane B item B5)
 Same session, same files, `--balloon 10`. r2 is at dcb721c (it includes PR 224), and PR 238 is at
 5e3667c (step 10: lazy sums, a relation's axis sums). Both were run by PR 238's `residency.py`.
