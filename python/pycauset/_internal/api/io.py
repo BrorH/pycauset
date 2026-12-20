@@ -345,7 +345,11 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
     vec = len(shape) == 1
     # The storage's shape: a Fortran-ordered matrix is stored as its transpose.
     srows, scols = (shape[0], 1) if vec else (shape[::-1] if fortran else shape)
-    if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0:
+    # Mapped only where the payload starts on a 64-byte boundary: a .npy's always does, a .npz
+    # member's only if its archive was written so (save_npz; np.savez leaves it anywhere, and a
+    # kernel's typed loads of a misaligned storage are undefined behaviour).
+    if (path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0
+            and f.tell() % 64 == 0):
         out = _native._open_storage("vector" if vec else "dense", _MAPPABLE_NPY[dtype.name], srows, scols,
                                     str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
@@ -608,7 +612,12 @@ def save_npz(
     # write into stdout and close it before Path(path) raised.
     path = Path(path)
     with _persistence.staged(path) as f, zipfile.ZipFile(f, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-        with z.open(f"{key}.npy", "w", force_zip64=True) as member:  # (np.savez's member name)
+        # The member's data aligned to 64 bytes (load_npz maps it): its local header (30 bytes, the
+        # name, the zip64 field of 20) padded by an extra field of an unused id.
+        info = zipfile.ZipInfo(f"{key}.npy")  # (np.savez's member name)
+        pad = -(30 + len(info.filename.encode()) + 20 + 4) % 64
+        info.extra = b"\x50\x43" + pad.to_bytes(2, "little") + bytes(pad)
+        with z.open(info, "w", force_zip64=True) as member:
             _write_npy(obj, member, dtype, f, path, "save_npz")
     return path
 

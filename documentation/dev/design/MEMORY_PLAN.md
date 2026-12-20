@@ -418,7 +418,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    rows, in Fortran order), or a plain storage straight through `write_payload`; the file is
    staged and renamed as `save`'s is (no export guard, no whole array; `allow_huge` is gone).
    `load_npy` maps by default (§9 decision 2; `mmap_mode=None` copies), `convert_file` maps its
-   source, and `load_npz` maps a stored member from the archive or streams a compressed one
+   source, and `load_npz` maps a stored member whose data is 64-byte aligned (`save_npz` writes it so) or streams the rest, a compressed one
    (and a bool or byte-swapped `.npy`) into one storage a panel at a time. io.py's copy route
    (`_array_to_pycauset`) is deleted. Past the memory with no cap, a 17 GB matrix (n = 46,000)
    on a 15 GB machine, against r2 at b4da79a: `save` 15.4 s against 29.6, 16.2 GB read against
@@ -429,8 +429,10 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    20261219T234223Z). With the memory free (a 1.95 GB file, n = 16,000): `save` 2.10 s against
    2.35-2.45, `convert_file` 2.18 against 2.5-2.7, `save_npy` 1.83 against 1.56-1.68 at half the
    peak memory (1.95 GB against 3.9): it now syncs the file before the rename, as `save` does
-   (1.39 s without the sync); `load_npz` of a 512 MB member 2 ms and +1 MB against 0.50 s and
-   +978 MB (20261219T235138Z / 20261219T235146Z, 20261219T234451Z / 20261219T234503Z).
+   (1.39 s without the sync); `load_npz` of a 512 MB `np.savez` member (not 64-byte aligned, so
+   streamed) 0.34 s and +634 MB against 0.50 s and +978 MB (20261220T004546Z / 20261219T234503Z;
+   `save_npz` pads its member's local header so its data is aligned and maps)
+   (20261219T235138Z / 20261219T235146Z).
    Not done here: a pending product saved is still realized first (530 past the memory): its
    computation into the section needs step 9's destinations.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
