@@ -30,6 +30,22 @@ struct ProductView {
 };
 std::optional<ProductView> pending_product_view(const MatrixBase& m);
 
+// A lazy sum's recipe (LAZY.md L3.4): a + b, or a - b, as the eager result's class with pending
+// storage; a and b clones of the operands, as a product's.
+struct SumRecipe : LazyRecipe {
+    std::shared_ptr<const MatrixBase> a, b;
+    bool subtract = false;
+};
+
+// m = factor * (left +- right) for a pending sum m read through a factor and / or a transpose
+// ((A + B)^T = A^T + B^T). Windows and conjugated complex views decline, as for products.
+struct SumView {
+    std::shared_ptr<const MatrixBase> left, right;
+    bool subtract = false;
+    std::complex<double> factor{1.0, 0.0};
+};
+std::optional<SumView> pending_sum_view(const MatrixBase& m);
+
 // v * s as an O(1) view of v (no copy), for a lazy consumer applying a product's factor to its
 // vector operand; null when that view would not have v's dtype (a complex factor on a real
 // vector, a conjugated complex vector, an integer vector with a non-integer factor).

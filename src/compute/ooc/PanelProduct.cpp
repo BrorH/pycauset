@@ -34,6 +34,40 @@ namespace pycauset {
 using namespace cpu_detail;
 
 namespace ooc {
+namespace {
+// One panel of stored rows [i0, i0 + k) at ap (leading dimension ld, sc columns): its outputs
+// (untransposed) or its sum into y (transposed; the first panel writes, the others add).
+template <typename T>
+void panel_call(bool tr, bool conj, uint64_t i0, blas_int k, uint64_t sc, const T* ap, blas_int ld, T f, const T* x,
+                uint64_t w, T* y) {
+    const blas_int c = static_cast<blas_int>(sc), W = static_cast<blas_int>(w);
+    const T beta = i0 ? T(1) : T(0);
+    if (w == 1) {
+        if (tr)  // y += S_p^T x_p (S_p^H with conj)
+            blas::gemv(CblasRowMajor, conj ? CblasConjTrans : CblasTrans, k, c, f, ap, ld, x + i0, 1, beta, y, 1);
+        else if (!conj)  // y_p = S_p x
+            blas::gemv(CblasRowMajor, CblasNoTrans, k, c, f, ap, ld, x, 1, T(0), y + i0, 1);
+        else  // y_p = conj(S_p) x: columns i0.. of the column-major S^T
+            blas::gemv(CblasColMajor, CblasConjTrans, c, k, f, ap, ld, x, 1, T(0), y + i0, 1);
+    } else if (tr) {  // Y += op(S_p)^T X_p
+        blas::gemm(CblasRowMajor, conj ? CblasConjTrans : CblasTrans, CblasNoTrans, c, W, k, f, ap, ld, x + i0 * w, W, beta,
+                   y, W);
+    } else {  // Y_p = op(S_p) X
+        blas::gemm(CblasRowMajor, conj ? CblasConjNoTrans : CblasNoTrans, CblasNoTrans, k, W, c, f, ap, ld, x, W, T(0),
+                   y + i0 * w, W);
+    }
+}
+
+// The panels of sr stored rows of row_bytes each: a function of the shape and dtype only.
+std::vector<uint64_t> row_panels(uint64_t sr, uint64_t row_bytes) {
+    const uint64_t pr = panel_rows(row_bytes);
+    std::vector<uint64_t> starts{0};
+    for (uint64_t i = pr; i < sr; i += pr) starts.push_back(i);
+    starts.push_back(sr);
+    return starts;
+}
+}  // namespace
+
 template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
                 bool file_backed) {
@@ -41,36 +75,15 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
     // "On entry to DGEMV parameter number 6 had an illegal value".
     ld = std::max<blas_int>(ld, 1);
     const uint64_t row_bytes = static_cast<uint64_t>(ld) * sizeof(T);
-    const blas_int c = static_cast<blas_int>(sc), W = static_cast<blas_int>(w);
     if (sr == 0) {
         if (tr) std::fill(y, y + sc * w, T(0));
         return;
     }
-    // One panel of stored rows [i0, i0 + k): its outputs (untransposed) or its sum into y.
-    auto panel = [&](uint64_t i0, blas_int k) {
-        const T* ap = a + i0 * static_cast<uint64_t>(ld);
-        const T beta = i0 ? T(1) : T(0);
-        if (w == 1) {
-            if (tr)  // y += S_p^T x_p (S_p^H with conj)
-                blas::gemv(CblasRowMajor, conj ? CblasConjTrans : CblasTrans, k, c, f, ap, ld, x + i0, 1, beta, y, 1);
-            else if (!conj)  // y_p = S_p x
-                blas::gemv(CblasRowMajor, CblasNoTrans, k, c, f, ap, ld, x, 1, T(0), y + i0, 1);
-            else  // y_p = conj(S_p) x: columns i0.. of the column-major S^T
-                blas::gemv(CblasColMajor, CblasConjTrans, c, k, f, ap, ld, x, 1, T(0), y + i0, 1);
-        } else if (tr) {  // Y += op(S_p)^T X_p
-            blas::gemm(CblasRowMajor, conj ? CblasConjTrans : CblasTrans, CblasNoTrans, c, W, k, f, ap, ld, x + i0 * w, W,
-                       beta, y, W);
-        } else {  // Y_p = op(S_p) X
-            blas::gemm(CblasRowMajor, conj ? CblasConjNoTrans : CblasNoTrans, CblasNoTrans, k, W, c, f, ap, ld, x, W, T(0),
-                       y + i0 * w, W);
-        }
-    };
-    const uint64_t pr = panel_rows(row_bytes);
-    std::vector<uint64_t> starts{0};
-    for (uint64_t i = pr; i < sr; i += pr) starts.push_back(i);
-    starts.push_back(sr);
-    for_each_panel(starts, reinterpret_cast<const char*>(a), file_backed, [&](uint64_t i) { return i * row_bytes; },
-                   [&](size_t, uint64_t i0, uint64_t i1) { panel(i0, static_cast<blas_int>(i1 - i0)); });
+    for_each_panel(row_panels(sr, row_bytes), reinterpret_cast<const char*>(a), file_backed,
+                   [&](uint64_t i) { return i * row_bytes; }, [&](size_t, uint64_t i0, uint64_t i1) {
+                       panel_call(tr, conj, i0, static_cast<blas_int>(i1 - i0), sc, a + i0 * static_cast<uint64_t>(ld), ld, f,
+                                  x, w, y);
+                   });
 }
 #define PYCAUSET_PANEL_GEMM(T) \
     template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool);
@@ -145,6 +158,76 @@ bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) 
         }
     });
     if (done) debug_trace::set_last("cpu.matvec.gemv");
+    return done;
+}
+
+// Kernel contract: a and b whole untransposed DenseMatrix<T> of one shape (T float32 / float64 /
+// complex64 / complex128; any real or complex factor, not conjugated) with storage of their own;
+// x a DenseVector<T> without factor or conjugation; y a DenseVector<T>. y = op(a +- b) x, op the
+// transpose when `tr`: the panels of the sum's stored rows (the panel product's, the shape's
+// only) made from one read of both terms' rows (their logical values, one add in T: the eager
+// sum's), then the panel's BLAS call. So the values are the eager sum's product, bit for bit,
+// and each file is read once, nothing n x n written (row 9, (A + A) @ v).
+bool cpu::sum_gemv(const MatrixBase& a, const MatrixBase& b, bool subtract, bool tr, const VectorBase& x, VectorBase& y) {
+    const DataType d = a.get_data_type();
+    auto plain = [d](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && m.get_data_type() == d && !m.is_subview() && !m.is_transposed() &&
+               !m.is_conjugated() && m.shared_mapper() && !m.shared_mapper()->is_pending();
+    };
+    if (!plain(a) || !plain(b) || b.rows() != a.rows() || b.cols() != a.cols() || x.get_data_type() != d ||
+        y.get_data_type() != d || x.get_structure() != Structure::VECTOR || x.get_scalar() != std::complex<double>(1.0, 0.0) ||
+        x.is_conjugated())
+        return false;
+    const uint64_t sr = a.rows(), sc = a.cols();
+    require_blas_dims({sr, sc}, "matrix-vector product");
+    bool done = false;
+    visit_dtype(d, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>) {
+            const T* xp = cls::expect<DenseVector<T>>(x).data();
+            auto* Y = &cls::expect<DenseVector<T>>(y);
+            if (Y->size() != (tr ? sc : sr) || cls::expect<DenseVector<T>>(x).size() != (tr ? sr : sc))
+                throw std::logic_error("sum_gemv: contract violated (sizes)");
+            T* yp = Y->data();
+            if (sr == 0) {
+                std::fill(yp, yp + Y->size(), T(0));
+            } else {
+                const uint64_t row_bytes = sc * sizeof(T);
+                const std::vector<uint64_t> starts = ooc::row_panels(sr, row_bytes);
+                const uint64_t rows = starts.size() > 2 ? starts[1] : sr;
+                const core::PoolScratch<T> pa(rows * sc), pb(rows * sc);
+                const MatrixBase* terms[2] = {&a, &b};
+                // The next panel's bytes asked for and a used panel let go, for each term in a file.
+                auto files = [&](uint64_t i0, uint64_t i1, bool done_with) {
+                    for (const MatrixBase* t : terms) {
+                        if (!t->is_file_backed() || i1 <= i0) continue;
+                        const char* base = reinterpret_cast<const char*>(cls::expect<DenseMatrix<T>>(*t).data());
+                        if (done_with) core::read_done(base + i0 * row_bytes, (i1 - i0) * row_bytes);
+                        else core::read_soon(base + i0 * row_bytes, (i1 - i0) * row_bytes);
+                    }
+                };
+                files(starts[0], starts[1], false);
+                for (size_t p = 0; p + 1 < starts.size(); ++p) {
+                    const uint64_t i0 = starts[p], i1 = starts[p + 1], len = (i1 - i0) * sc;
+                    if (p + 2 < starts.size()) files(i1, starts[p + 2], false);
+                    read_rows(a, i0, i1, pa.get());
+                    read_rows(b, i0, i1, pb.get());
+                    T* __restrict s = pa.get();
+                    const T* __restrict t = pb.get();
+                    ParallelForRange(0, len, [&](size_t q0, size_t q1) {
+                        if (subtract) for (size_t q = q0; q < q1; ++q) s[q] = s[q] - t[q];
+                        else for (size_t q = q0; q < q1; ++q) s[q] = s[q] + t[q];
+                    });
+                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, s, static_cast<blas_int>(sc), T(1), xp,
+                                    1, yp);
+                    files(i0, i1, true);
+                }
+            }
+            Y->set_scalar(1.0);
+            done = true;
+        }
+    });
+    if (done) debug_trace::set_last("cpu.matvec.sum_panels");
     return done;
 }
 

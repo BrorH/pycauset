@@ -28,6 +28,9 @@ public:
     explicit Destination(MatrixBase& m);  // none when m cannot be written into (see above)
     ~Destination();
     bool taken() const;  // a family wrote its result into the destination's storage
+    // Whether a Destination lives on this thread (writable or not): a call there computes its
+    // result now (a lazy sum declines: the destination is written now).
+    static bool open();
     Destination(const Destination&) = delete;
     Destination& operator=(const Destination&) = delete;
 

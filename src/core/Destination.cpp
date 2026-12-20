@@ -12,6 +12,7 @@ namespace pycauset::core {
 namespace {
 thread_local MatrixBase* g_dest = nullptr;
 thread_local bool g_taken = false;
+thread_local int g_open = 0;  // Destinations alive on this thread
 
 // Whether a family can write m's values over its own storage: a matrix (a factor or conjugation
 // view too: its storage gets the plain values) that holds its storage alone, in its storage's
@@ -27,12 +28,16 @@ bool writable_in_place(const MatrixBase& m) {
 Destination::Destination(MatrixBase& m) : prev_(g_dest), prev_taken_(g_taken) {
     g_dest = writable_in_place(m) ? &m : nullptr;
     g_taken = false;
+    ++g_open;
 }
 
 Destination::~Destination() {
     g_dest = prev_;
     g_taken = prev_taken_;
+    --g_open;
 }
+
+bool Destination::open() { return g_open > 0; }
 
 bool Destination::taken() const { return g_taken; }
 

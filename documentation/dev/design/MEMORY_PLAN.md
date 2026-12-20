@@ -478,6 +478,20 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    nothing was replaced).
 10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
     block layers' owners). (486, 499, 523's file, 524.)
+    *As built:* a lazy sum (LAZY.md L3.4: `SumRecipe`, `lazy_sum` in Elementwise.cpp, sharing
+    `pending_result` with the lazy product) is consumed by the matrix-vector products term by
+    term, each term on its own route (no n^2 sum formed; tier A rounding, as products), and the
+    axis sums go through them; a grid's leaf keeps its own class where the product's float
+    dtype is the same, and a 1-column product is the leaf's matrix-vector product; a pending
+    relation's axis sums take the product route (its row and column counts) and its extremes
+    the bit count. Two stored dense terms of the sum's dtype take the panel route
+    (`cpu::sum_gemv`): the sum's stored row panels made from one read of both terms, then the
+    panel product's BLAS call, so the values are the eager sum's product bit for bit and each file
+    is read once. Cloud, 17 GB file with the balloon: `(A + A) @ v` 29.5 s, one pass and nothing
+    written, against 43.9 s and 16 GB (`A @ v` 28-29 s in the same session; runs
+    20261220T073138Z, 20261220T073618Z; the term-by-term route made two passes: 54-56 s on this
+    disk, PR 242); `(C + 2C) @ v` at 100,000 0.10 s against 10.5 s and 4.8 GB; `sum(C, axis=1)`
+    at 150,000 0.11 s against 1.46 s and +1.36 GB (runs 20261220T050922Z, 20261220T050954Z).
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
     own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
     MEMORY_SAFETY.md §5a.

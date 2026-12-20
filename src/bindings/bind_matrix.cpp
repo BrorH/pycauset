@@ -1,3 +1,4 @@
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -958,8 +959,13 @@ void bind_matrix_classes(py::module_& m) {
         if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
             return std::shared_ptr<MatrixBase>(pycauset::convert(*mat, mat->get_data_type(), pycauset::Keep::Structure).release());
         }
-        // A deferred product: compute its storage now (through the runner, which releases the GIL).
+        // A deferred product or sum: compute its storage now (through the runner, which releases
+        // the GIL); a grid's, each deferred leaf's (G @ G's leaves are deferred sums).
         if (const auto mp = mat->shared_mapper(); mp && mp->is_pending()) mp->ensure();
+        if (const auto* g = pycauset::block::grid_of(*mat))
+            for (uint64_t r = 0; r < g->block_rows(); ++r)
+                for (uint64_t c = 0; c < g->block_cols(); ++c)
+                    if (const auto mp = g->leaf(r, c)->shared_mapper(); mp && mp->is_pending()) mp->ensure();
         return mat;
     }, py::arg("matrix"), "The matrix with its elements stored (views, closures and deferred products evaluated).");
     m.def("_debug_fill", [](MatrixBase& mat, py::array_t<std::complex<double>, py::array::c_style | py::array::forcecast> arr) {

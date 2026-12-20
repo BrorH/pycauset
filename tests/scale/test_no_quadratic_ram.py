@@ -154,8 +154,7 @@ CASES = {
     "G + G": (lambda o: o["G"] + o["G"], STREAM, D),
     "sum(G)": (lambda o: pc.sum(o["G"]), STREAM, 0),
     "sum(G, axis=1)": (lambda o: pc.sum(o["G"], axis=1), STREAM, VEC),
-    "G @ v": pytest.param(lambda o: o["G"] @ o["v"], STREAM, VEC,
-                          marks=_gap("grid @ v makes a temporary per leaf (blocks-ooc.md item 4)")),
+    "G @ v": (lambda o: o["G"] @ o["v"], STREAM, VEC),  # each leaf's own product (memory plan step 10)
     "G @ G": pytest.param(lambda o: o["G"] @ o["G"], STREAM, D,
                           marks=_gap("block::matmul allocates a tile per inner block (blocks-ooc.md item 3)")),
     # dense LAPACK past RAM: refused, before any work

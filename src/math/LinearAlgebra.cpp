@@ -313,18 +313,6 @@ static std::unique_ptr<MatrixBase> matmul_now(const MatrixBase& a, const MatrixB
 
 namespace {
 
-std::shared_ptr<const MatrixBase> keep_operand(const MatrixBase& m) {
-    auto c = m.clone();  // shares the storage, copy-on-write
-    return std::shared_ptr<const MatrixBase>(static_cast<MatrixBase*>(c.release()));
-}
-
-int recipe_depth(const MatrixBase& m) {
-    const auto mp = m.shared_mapper();
-    if (!mp || !mp->is_pending()) return 0;
-    const auto r = mp->recipe();
-    return r ? r->depth : 0;
-}
-
 // The planner: the class the eager product has, for the products L3.1 makes lazy; nothing
 // otherwise (eager). A pure function of the expression (LAZY.md §3 rule 1).
 struct ProductPlan {
@@ -360,28 +348,8 @@ std::unique_ptr<MatrixBase> lazy_product(const MatrixBase& a, const MatrixBase& 
     recipe->a = keep_operand(a);
     recipe->b = keep_operand(b);
     recipe->depth = depth;
-    const uint64_t m = a.rows(), n = b.cols();
-    const ProductPlan pl = *plan;
-    std::weak_ptr<const ProductRecipe> weak = recipe;  // the recipe owns the operands
-    auto producer = [weak, pl, m, n]() -> std::shared_ptr<MemoryMapper> {
-        const auto r = weak.lock();
-        if (!r) throw std::logic_error("lazy matmul: the recipe is gone before the product was computed");
-        auto res = matmul_now(*r->a, *r->b);
-        // The eager product of scaled operands carries their factors as a view factor; the
-        // pending storage holds the logical values (written out once: the same values).
-        if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
-            res = convert(*res, res->get_data_type(), Keep::Structure);
-        if (res->get_structure() != pl.structure || res->get_data_type() != pl.dtype || res->rows() != m ||
-            res->cols() != n || res->is_transposed() || res->is_subview() || res->is_conjugated() ||
-            res->get_scalar() != std::complex<double>(1.0, 0.0) ||
-            (pl.structure == Structure::TRIANGULAR && cls::stored_diagonal(*res))) {  // (the path count's)
-            throw std::logic_error("lazy matmul: the eager product is not the planned class (matmul rules changed?)");
-        }
-        return res->shared_mapper();
-    };
-    MatrixOptions opts;
-    opts.has_diagonal = false;
-    auto out = adopt_matrix(pl.structure, pl.dtype, MemoryMapper::pending(std::move(producer), recipe), m, n, opts);
+    auto out = pending_result(std::move(recipe), plan->structure, plan->dtype, a.rows(), b.cols(), false, "lazy matmul",
+                              [](const ProductRecipe& r) { return matmul_now(*r.a, *r.b); });
     debug_trace::set_last("lazy.matmul");
     return out;
 }
@@ -435,22 +403,40 @@ std::unique_ptr<MatrixBase> reordered_product(const MatrixBase& a, const MatrixB
 
 }  // namespace
 
-std::optional<ProductView> pending_product_view(const MatrixBase& m) {
+namespace {
+// The recipe R of m's pending storage, when m reads it whole (no window, no conjugated complex
+// view), with m's operands under its transposition: (a, b) as stored, or their transposes.
+template <typename R>
+std::shared_ptr<const R> pending_recipe(const MatrixBase& m, std::shared_ptr<const MatrixBase>& a,
+                                        std::shared_ptr<const MatrixBase>& b) {
     const auto mp = m.shared_mapper();
     if (!mp || !mp->is_pending() || m.is_subview() || (m.is_conjugated() && is_complex_dtype(m.get_data_type())))
-        return std::nullopt;
-    const auto r = std::dynamic_pointer_cast<const ProductRecipe>(mp->recipe());
-    if (!r) return std::nullopt;
-    auto shared = [](std::unique_ptr<MatrixBase> x) { return std::shared_ptr<const MatrixBase>(std::move(x)); };
-    ProductView out;
-    out.factor = m.get_scalar();
+        return nullptr;
+    auto r = std::dynamic_pointer_cast<const R>(mp->recipe());
+    if (!r) return nullptr;
+    a = r->a, b = r->b;
     if (m.is_transposed()) {
-        out.left = shared(r->b->transpose());
-        out.right = shared(r->a->transpose());
-    } else {
-        out.left = r->a;
-        out.right = r->b;
+        a = std::shared_ptr<const MatrixBase>(r->a->transpose());
+        b = std::shared_ptr<const MatrixBase>(r->b->transpose());
     }
+    return r;
+}
+}  // namespace
+
+std::optional<ProductView> pending_product_view(const MatrixBase& m) {
+    ProductView out;
+    if (!pending_recipe<ProductRecipe>(m, out.right, out.left)) return std::nullopt;
+    if (!m.is_transposed()) std::swap(out.left, out.right);  // (A @ B)^T = B^T @ A^T
+    out.factor = m.get_scalar();
+    return out;
+}
+
+std::optional<SumView> pending_sum_view(const MatrixBase& m) {
+    SumView out;
+    const auto r = pending_recipe<SumRecipe>(m, out.left, out.right);
+    if (!r) return std::nullopt;
+    out.subtract = r->subtract;
+    out.factor = m.get_scalar();
     return out;
 }
 

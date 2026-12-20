@@ -402,6 +402,39 @@ double frobenius_norm(const MatrixBase& m) {
 
 namespace {
 
+// A causal matrix whose bits are not built, or an integer cast view k C over them (no diagonal
+// shift, factor 1): its values are 0 (below the diagonal and on it), the clear cells' value where
+// a bit is clear and the set cells' where one is set, so the order layer's bit count answers which
+// occur, without building the bits (541; C + 2 C plans its dtype from them). Null otherwise.
+std::optional<Extremes> relation_extremes(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    if (m.get_structure() != Structure::TRIANGULAR || m.is_subview() || m.is_conjugated() ||
+        m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() != m.cols() || (dt != DataType::BIT && !is_int_dtype(dt)))
+        return std::nullopt;
+    const BitView* bv = m.as_bit_view();
+    if (dt != DataType::BIT && !bv) return std::nullopt;
+    const MatrixBase& bits = bv ? static_cast<const MatrixBase&>(bv->bits()) : m;
+    const auto rel = order::pending_relation(bits);
+    if (!rel || static_cast<const TriangularMatrixBase&>(bits).has_diagonal()) return std::nullopt;
+    int128 one = 1, zero = 0;
+    if (bv) {
+        const BitView::Cells c = bv->cells();
+        if (c.diag || bv->is_materialized()) return std::nullopt;
+        one = static_cast<int128>(c.one.real());
+        zero = static_cast<int128>(c.zero.real());
+    }
+    const uint64_t n = m.rows(), set = order::relation_count(*rel);
+    int128 lo = 0, hi = 0;  // (the diagonal's 0)
+    auto occurs = [&](int128 v) { lo = std::min(lo, v), hi = std::max(hi, v); };
+    if (set > 0) occurs(one);
+    if (n > 1 && set < n * (n - 1) / 2) occurs(zero);
+    ReductionValue l, h;
+    l.kind = h.kind = ReductionValue::Kind::Int;
+    l.i = lo, h.i = hi;
+    debug_trace::set_last("order.extremes");
+    return Extremes{l, h};
+}
+
 Extremes extremes_compute(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0)
         throw std::invalid_argument("zero-size array to reduction operation maximum which has no identity");
@@ -444,6 +477,7 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (nan) return {x, x};
         return neg ? Extremes{x, zero} : Extremes{zero, x};
     }
+    if (auto e = relation_extremes(m)) return *e;
     return reduce_extremes(m);
 }
 
