@@ -214,6 +214,17 @@ When you (or a thread) raise a new issue during the week:
 - **Ctrl-C keep-or-discard and resume: shelved** (PR 211).
 - **The lazy algebra of 488, 489, 491, 492, 497, 538, 540, 541:** outside the memory plan (§8);
   recorded in the catalog, deferred to after the week.
+- **The product planner (approved by you on 20 December, after the week):** one front end for
+  matmul, matvec, vecmat and dot, one question per stage, and a CI lock in
+  `tools/check_dispatch.py` (product guards outside the planner counted; the baseline only goes
+  down). Plan: https://claude.ai/artifact/QxhSbq7p3w5K21DofyYUFi. The first item after the
+  week, with `__array_function__`.
+- **Future work, later in R2 or R3 (not started now):** vectors as ndim-1 matrices instead of a
+  separate `VectorBase` model (about 140 conversion sites, `bind_vector.cpp` re-implementing
+  indexing and operators, about 80 Python vector / matrix branches). The element-wise operator
+  front's leftovers in the bindings (about eight operand ladders, four scalar rules; `M + [1, 2]`
+  raises where `M // [1, 2]` works) go in with it, or with group B's `where=` / `errstate`,
+  whichever comes first.
 - **New hunting outside the scorecard:** stopped. A new finding goes into the catalog in one line
   and is fixed this week only if it breaks a scorecard row.
 
