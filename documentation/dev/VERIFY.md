@@ -1014,6 +1014,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 548 | spill | Under a balloon (about 5 GB available) an in-RAM product of two 0.5 GB matrices writes its 0.5 GB result to a file | `A @ B`, n = 8,000, `--balloon 10`: 5.55 s, 493 MB written, 4 write-behind passes; without the balloon 3.91 s and nothing written (scorecard row 12, runs 20261219T232613Z, 20261220T004941Z) | not traced: the budget places the result in a file with ~5 GB free, or the product's working memory is counted against it | open (row 12) |
 | 549 | bench | The guard did not stop a fast allocation inside the container's memory cgroup: the old build's `eigvals_skew(PJ, 4)` at n = 50,000 (539, `vm.overcommit_memory = 1`) grew to 14 GB and the kernel's cgroup OOM killer took it and the balloon | scorecard run 20261219T234225Z (84da1db); r2 refuses it (44 GB asked, 1.7 GB free) | the guard reads the machine's available memory (psutil), not the cgroup's limit, and polls every 0.25 s | open (minor: a cloud-container effect; the PC has no cgroup) |
 
+| 550 | ooc | `trace(A @ A)` of the 17 GB file at 3.3x is slower after memory plan step 7 (#218), and it still writes a temporary | same session, same file, `--balloon 10`: a37dbcf (#218) 65.2 s / 63.1 s, 44.6 GB read, 12.2 GB written, 250 write-behind passes; bd15ccd (before it) 43.3 s / 43.5 s, 30.6 GB read, 8.4 GB written (runs 20261220T005336Z, 010242Z, 010328Z) | not traced: the block route of `trace` past the memory (a written operand or block result?) | open (row 6; for the step 7 thread) |
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
@@ -1033,7 +1034,7 @@ measurement; r2 at bd15ccd (#215 in) against 84da1db (before the memory plan; `v
 | 4 | `A + A.T` / `A.T.copy()` | **36.3 s** (23 GB read) / **49.0 s** (17.9 GB) | over 600 s (548 GB) / over 600 s (535 GB) | green (#212) |
 | 4 | symmetry check (random A) | 0.10 s | 0.07 s | green (the first mismatch ends it: not a pass test) |
 | 5 | `eigvalsh(S, k=4)`, packed 8.5 GB | over 600 s: 936 GB read (alone: 1128 s, 1.68 TB, run 20261219T223930Z) | over 600 s: 962 GB read | open (528: ~197 passes) |
-| 6 | `trace(A @ A)` | **43.5 s**, 31 GB read, 8.5 GB written | over 600 s, 549 GB read | improved (#212's tiles in `A * A.T`); the 8.5 GB temporary is step 7's |
+| 6 | `trace(A @ A)` | **43.5 s**, 31 GB read, 8.5 GB written; after step 7 (#218) 65.2 s, 12.2 GB written (550) | over 600 s, 549 GB read | improved (#212's tiles in `A * A.T`); open: 550 |
 | 7 | `save(A)` | 29.2 s, 32 GB read (2 passes, 533) | 28.0 s, the same | open (step 8) |
 | 7 | `save_npy(A)` | refused (export to NumPy, 531) | refused | open (step 8) |
 | 8 | `A += 1` | 22.4 s, a new 16 GB result | 22.6 s, the same | open (step 9) |
