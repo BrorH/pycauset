@@ -29,7 +29,9 @@ void read_soon(const void* p, size_t bytes);
 void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count);
 // The same for runs at any addresses (starts[0 .. count), in the walk's order): packed storage's
 // rows are not one stride apart (catalog 566: the trace of a packed file read about half of it).
+// Points (a gather's elements) are runs of their size; runs of their own lengths take `bytes` per run.
 void read_soon_runs(const char* const* starts, size_t bytes, size_t count);
+void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count);
 inline constexpr size_t kRunsAhead = 1024;
 // f(k0, k1) over the runs [q0, q1) of such a walk (run k at p + k * stride) in chunks of
 // kRunsAhead, each chunk's runs asked for first when the storage is a mapped file (`file`).

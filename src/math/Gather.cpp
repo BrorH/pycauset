@@ -304,12 +304,9 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                 };
                 ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                     T* __restrict d = dst;
-                    for (size_t c0 = k0; c0 < k1; c0 += core::kRunsAhead) {
-                        const size_t c1 = std::min(k1, c0 + core::kRunsAhead);
-                        if (file)
-                            for (size_t q = c0; q < c1; ++q) core::read_soon(at(q), sizeof(T));
+                    core::runs_ahead_at(file, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
                         for (size_t q = c0; q < c1; ++q) d[q] = *at(q);
-                    }
+                    });
                 });
             }
             if (k != 1) {
@@ -1572,13 +1569,23 @@ std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_
     if (cut.back() != len) cut.push_back(len);
     core::RangeWriter sink(om, true);
     const bool file = m.is_file_backed();
+    auto from_of = [&](uint64_t i) { return sb + src->get_row_offset(a + i); };
+    auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
     ParallelFor(0, cut.size() - 1, [&](size_t p) {
+        if (file) {  // the part's runs in one request
+            std::vector<const char*> at;
+            std::vector<size_t> by;
+            for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
+                at.push_back(from_of(i));
+                by.push_back(bytes_of(i));
+            }
+            core::read_soon_runs(at.data(), by.data(), at.size());
+        }
         for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
             const uint64_t o0 = dst->get_row_offset(i), span = end_of(i) - o0;
             if (!span) continue;
-            const uint64_t bytes = (len - i - (diag ? 0 : 1)) * esize;  // the window's part of row a + i
-            const char* from = sb + src->get_row_offset(a + i);
-            if (file) core::read_soon(from, bytes);
+            const uint64_t bytes = bytes_of(i);
+            const char* from = from_of(i);
             char* o = sink.get(o0, span);
             std::memcpy(o, from, bytes);
             std::memset(o + bytes, 0, span - bytes);
