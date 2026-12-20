@@ -827,6 +827,73 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "var(I32,axis=0)": (i32, "s = pc.var(S, axis=0)", None),
         "trace(I32)": (i32, "s = pc.trace(S)", None),
     }, 1)
+    # Hunt round 7: a packed complex64 Hermitian (4.1 GB, n = 32,000), a packed int8 symmetric (4.2 GB,
+    # n = 92,000) and a packed uint16 symmetric (4.2 GB, n = 65,000), each made as A + A.H / A + A.T of a
+    # random .npy; 1.2x at --balloon 11.5.
+    hc = ("H = pc.load('h32k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+          "v = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    i8 = ("S = pc.load('s92k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.integers(0, 3, N).astype(np.int8))\n")
+    u16 = ("S = pc.load('s65k_u16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.uint16))\n")
+    out["hunt7"] = ({
+        "Hc@v": (hc, "w = H @ v", None),
+        "v@Hc": (hc, "w = v @ H", None),
+        "Hc.T@v": (hc, "w = H.T @ v", None),
+        "Hc.conj()@v": (hc, "w = H.conj() @ v", None),
+        "sum(Hc)": (hc, "s = pc.sum(H)", None),
+        "sum(Hc,axis=0)": (hc, "s = pc.sum(H, axis=0)", None),
+        "sum(abs(Hc),axis=1)": (hc, "s = pc.sum(pc.abs(H), axis=1)", None),
+        "norm(Hc)": (hc, "s = pc.norm(H)", None),
+        "trace(Hc)": (hc, "s = pc.trace(H)", None),
+        "real(Hc)@v": (hc, "w = pc.real(H) @ pc.real(v)", None),
+        "(Hc*2j)@v": (hc, "w = (H * 2j) @ v", None),
+        "eigvalsh_k4(Hc)": (hc, "e = pc.eigvalsh(H, k=4)", None),
+        "I8@v": (i8, "w = S @ v", None),
+        "v@I8": (i8, "w = v @ S", None),
+        "sum(I8)": (i8, "s = pc.sum(S)", None),
+        "sum(I8,axis=0)": (i8, "s = pc.sum(S, axis=0)", None),
+        "max(I8,axis=1)": (i8, "s = pc.max(S, axis=1)", None),
+        "argmin(I8,axis=0)": (i8, "s = pc.argmin(S, axis=0)", None),
+        "mean(I8)": (i8, "s = pc.mean(S)", None),
+        "count_nonzero(I8)": (i8, "s = pc.count_nonzero(S)", None),
+        "I8@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "U16@v": (u16, "w = S @ v", None),
+        "sum(U16,axis=1)": (u16, "s = pc.sum(S, axis=1)", None),
+        "max(U16)": (u16, "s = pc.max(S)", None),
+        "var(U16,axis=0)": (u16, "s = pc.var(S, axis=0)", None),
+        "U16.T@v": (u16, "w = S.T @ v", None),
+    }, 1)
+    out["hunt7b"] = ({
+        "Hc[:N//2]@v": (hc, "w = H[:N // 2] @ v", None),
+        "Hc[:,:N//2]@v": (hc, "w = H[:, :N // 2] @ v[:N // 2]", None),
+        "diagonal(Hc)": (hc, "s = pc.diagonal(H); s[0]", None),
+        "Hc.H@v": (hc, "w = H.H @ v", None),
+        "Hc@X4": (hc + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = H @ X; Y[0, 0]", None),
+        "save(Hc)": (hc, "pc.save(H, 'tmp_out.pycauset')", None),
+        "Hc.astype(c128)@v": (hc, "w = H.astype(pc.complex128) @ v", None),
+        "max(abs(Hc))": (hc, "s = pc.max(pc.abs(H))", None),
+        "I8.astype(f32)@v": (i8 + "u = pc.vector(rng.random(N).astype(np.float32))\n", "w = S.astype(pc.float32) @ u", None),
+        "I8[:N//2]@v": (i8, "w = S[:N // 2] @ v", None),
+        "sum(I8>10)": (i8, "s = pc.sum(S > 10)", None),
+        "(I8+I8)@v": (i8, "w = (S + S) @ v", None),
+        "argmax(I8)": (i8, "s = pc.argmax(S)", None),
+        "std(I8,axis=1)": (i8, "s = pc.std(S, axis=1)", None),
+        "save(I8)": (i8, "pc.save(S, 'tmp_out.pycauset')", None),
+        "eigvalsh_k4(I8)": (i8, "e = pc.eigvalsh(S, k=4)", None),
+        "ptp(U16,axis=0)": (u16, "s = pc.ptp(S, axis=0)", None),
+        "U16@X4": (u16 + "X = pc.matrix(rng.random((N, 4)))\n", "Y = S @ X; Y[0, 0]", None),
+        "sum(U16*U16)": (u16, "s = pc.sum(S * S)", None),
+        "U16[N//2:,N//2:]@v": (u16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+    }, 1)
+    # Catalog 586 (a comparison of a packed file reduced: over 150 s, 134 GB read) beside its fix's
+    # other users (a mirrored bool result of two symmetric operands).
+    out["hunt7_compare"] = ({
+        "sum(I8>10)": (i8, "s = pc.sum(S > 10)", None),
+        "I8>10": (i8, "C = S > 10; C[0, 0]", None),
+        "sum(I8==I8)": (i8, "s = pc.sum(S == S)", None),
+        "sum(U16<20)": (u16, "s = pc.sum(S < 20)", None),
+    }, 1)
     return out
 
 
@@ -873,7 +940,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
