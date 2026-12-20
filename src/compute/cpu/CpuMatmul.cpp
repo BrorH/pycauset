@@ -109,7 +109,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
     // A A^T or A^T A of one stored matrix (unconjugated): NumPy's ?syrk on the upper triangle,
     // copied to the lower one (half the flops; exactly symmetric).
     const bool gram = !add && a == b && lda == ldb && M == N && !ca && !cb && a_rows != b_rows;
-    const ooc::GemmGrid grid = ooc::gemm_grid(M, N, K, rules::Rules<T>::is_complex, gram);
+    const ooc::GemmGrid grid = ooc::gemm_grid(M, N, K, rules::Rules<T>::is_complex, gram, sizeof(T));
     if (tiled && grid.rows < M) return ooc::tiled_gemm<T>(ta, tb, M, N, K, a, lda, b, ldb, c, ldc, files, gram, grid, tiled, add);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
@@ -129,11 +129,7 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
                                 reported);
         }
     }
-    if (gram)
-        ParallelFor(0, static_cast<size_t>(M), [&](size_t i) {
-            const size_t ld = static_cast<size_t>(ldc);
-            for (size_t j = 0; j < i; ++j) c[i * ld + j] = c[j * ld + i];
-        });
+    if (gram) ooc::mirror_lower(c, static_cast<size_t>(ldc), size_t{0}, static_cast<size_t>(M));
     if (reported) core::long_run_finish(started);
 }
 }  // namespace

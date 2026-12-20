@@ -623,6 +623,11 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "A[:,:N//2].copy()": (big, "C = A[:, :N // 2].copy(); C[0, 0]", None),
         "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
     }, 1)
+    # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
+    out["gram_thin"] = ({
+        f"X.T@X[8x{n // 1000}k]": (f"X = pc.matrix(rng.random((8, {n})))\n", "P = X.T @ X; P[0, 0]", None)
+        for n in (30000, 46000)
+    }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
         "A[:,:N//2]@v": (big, "w = A[:, :N // 2] @ v[:N // 2]", None),
@@ -715,7 +720,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("hunt4", "strided",
+    optional = ("hunt4", "strided", "gram_thin",
                 "matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "scorecard", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]

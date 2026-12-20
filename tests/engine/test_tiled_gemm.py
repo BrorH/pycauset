@@ -144,3 +144,13 @@ def test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_fil
     got, _ = _product(file, X, lambda: pc.set_memory_limit(1))
     assert np.array_equal(want, got)
     np.testing.assert_allclose(want, (a.T if transposed else a) @ x, rtol=1e-12, atol=1e-9)
+
+
+def test_a_thin_gram_product_in_a_file_is_numpys_and_exactly_symmetric():
+    # Catalog 554: the lower triangle is copied tile by tile, a band of rows at a time (the file's
+    # runs asked for first); 2,000 rows of C from an inner dimension of 8, as panels (the fixture).
+    x = np.random.default_rng(554).standard_normal((8, 2000))
+    out = _in_file(lambda: pc.matmul(pc.matrix(x).T, pc.matrix(x)))
+    got = np.asarray(out)
+    np.testing.assert_allclose(got, x.T @ x, rtol=1e-12, atol=1e-12)
+    assert np.array_equal(got, got.T)
