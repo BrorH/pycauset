@@ -253,7 +253,7 @@ deletes their private code.
 | 490 | fixed #176 | not this design (threads) |
 | 491 | open | not this design: integer consumers of a pending product (LAZY.md L3.1) |
 | 492 | open | not this design: the diagonal / window consumers of a product (LAZY.md L3) |
-| 493 | open | §3.4.2 + §3.4.1: `trace(A @ B)` as row panels of A against mirror tiles of B, summed; no `A * B.T` matrix |
+| 493 | fixed (step 7) | §3.4.2 + §3.4.1: `trace(A @ B)` as blocks of A against mirror tiles of B, summed; no `A * B.T` matrix |
 | 494 | open | §3.4.2: a transposed copy by mirror tiles |
 | 495 | fixed #176 | §3.4.1: storage-order streams are the reduce family's rule; the special case goes |
 | 496 | open | §3.4.3: X resident, A read once by row panels |
@@ -390,6 +390,22 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 7. **Streams for the families.** The map, zip and reduce families' out-of-core route is
    `stream_rows`; `sum_axis`'s transposed cases are deleted; `trace(A @ B)` as panels against
    mirror tiles. (493, 495 / 527 kept, 524's trace.)
+   *As built:* the map, zip and reduce families already read a file front to back once past the
+   memory (a 17 GB file on a 15 GB machine: `sum(A)`, the axis sums, `sum(A.T, axis=0)` 16.9 GB
+   read each, `A + 1` 16.9 read and written; run 20261219T160141Z), and #178 made every axis
+   reduction read a transpose as stored, so no `stream_rows` routine was added beside their loops.
+   `trace(A @ B)` (Reductions.cpp `sum_of_product_blocks`) is sum(A * B^T) by blocks: one panel
+   (64 MB: RAM even while the pressure is high) of whole rows, or 512 rows by as many columns; each
+   block the zip of A's window against B^T's (mirror tiles) and the reduce family's sum, the blocks
+   in parallel, their sums added in order (shape and dtype only). No n^2 temporary. Past the
+   memory with no cap, against r2 at b4da79a on the same files: two 9.25 GB operands (n = 34,000,
+   18.5 GB together, 15 GB machine) 14.1 / 14.8 s against 15.7 / 16.4 s (r2 held A * B^T, 9.25 GB,
+   in RAM), runs 20261219T230222Z, 20261219T230317Z / 20261219T225811Z, 20261219T230259Z; two
+   17 GB ones (n = 46,000) 24.0 s against 64.4 s, 32.6 GB read against 48.5, nothing written
+   against 16.2 GB (runs 20261219T230534Z, 20261219T230600Z). Blocks one after another (each
+   block in parallel) read at about 1.0-1.1 GB/s: 19.5 s (512 rows), 19.8 s (2,048 rows), 22.4 s
+   (whole rows, 246); a block larger than 64 MB went to a file under pressure (24.3 s, 2.6 GB
+   written). In RAM n = 16,000: 0.30 s against 0.43 s.
 8. **Save and load in one pass.** `stream_into` with the checksum; save of a lazy result into its
    section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
    checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
