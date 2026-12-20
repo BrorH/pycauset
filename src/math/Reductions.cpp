@@ -333,6 +333,13 @@ ReductionValue sum(const VectorBase& v) {
 //               if any element is nan; Complex: lexicographic, the first nan in row-major order.
 namespace {
 
+// An extremes loop's `bounded` flag, where it has one. A function template, not an `if constexpr`
+// in the caller's generic lambda: VS 18 (14.51) loses that lambda's captures inside it (C2065).
+template <class E>
+void set_bounded(E& e, bool bounded) {
+    if constexpr (requires { e.bounded; }) e.bounded = bounded;
+}
+
 Extremes reduce_extremes(const MatrixBase& m) {
     const ReductionValue::Kind k = value_kind(m);
     std::unique_ptr<MatrixBase> keep;
@@ -340,13 +347,11 @@ Extremes reduce_extremes(const MatrixBase& m) {
     const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
-    // (Read outside the generic lambda: VS 18 loses the capture `m` inside its `if constexpr`,
-    // error C2065.)
     const bool bits = m.get_data_type() == DataType::BIT;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
         ExtremesOf<C> init;
-        if constexpr (requires { init.bounded; }) init.bounded = bits;
+        set_bounded(init, bits);
         reduce::run<C>(a, init).store(lo, hi);
     });
     debug_trace::set_last("reduce.extremes");
