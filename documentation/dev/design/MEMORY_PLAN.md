@@ -442,8 +442,18 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    streamed) 0.34 s and +634 MB against 0.50 s and +978 MB (20261220T004546Z / 20261219T234503Z;
    `save_npz` pads its member's local header so its data is aligned and maps)
    (20261219T235138Z / 20261219T235146Z).
-   Not done here: a pending product saved is still realized first (530 past the memory): its
-   computation into the section needs step 9's destinations.
+   A pending product saved past the memory (530, after step 9): the payload section of the
+   staging file is mapped as a section being written (`SectionStorage`: shared, writable, its
+   header not read) and is the call's destination while the product's producer runs
+   (`MemoryMapper::produce`); the product's dense result takes it (`mm_dense_result`, through
+   `Destination::Aside`, so operand copies never do), the checksum is read back, and after the
+   rename the lazy object takes the saved file's payload, mapped copy-on-write as a load maps it.
+   A product the budget places in RAM is computed there and written once, as before (a file
+   mapping's first writes fault page by page: 2.9 s against 0.74 at n = 12,000, run 20261220T021226Z). A realize inside
+   another call sets the destination aside (`A += B @ C` computes B @ C into its own storage). The
+   17 GB `save(X @ Y)` on a 15 GB machine, no cap: 39.5 s, 17.0 GB written against 54.9 s and
+   33.3 GB (runs 20261220T021016Z old, 20261220T021517Z new); n = 12,000 in RAM 0.77 s against
+   0.74.
 9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
    *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
    element-wise families create their result (zip::run, map::run): the first result of exactly
@@ -471,6 +481,31 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
     own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
     MEMORY_SAFETY.md §5a.
+    *As built:* the budget's ledger holds two standing figures besides the calls' claims
+    (`budget::hold`, `Held::dirty` / `Held::resident`, counted in `claimed()` and so in `room()`):
+    the write-behind's unwritten reported bytes (at most its dirty budget; the whole budget held
+    while nothing was written took a small room from the tiled product's claim) and the views'
+    resident parts. The dirty budget is sized from `room_for_held()` (the room with those two
+    given back): two seconds of writing, at most a quarter of it, at least 256 MB, 64 MB under high
+    pressure (it was at most 1/16 of the RAM, whatever was free). `resident_share` (Windows) takes
+    three quarters of the same figure: its own reading of the governor (available less twice the
+    reserve) is deleted. The passes' `short_now` compares the files to come with
+    `room_for_files()`, the budget's available-less-reserve within the cap (`set_memory_limit`
+    now makes the passes run; the claims are not taken off, since what they allocated is already
+    out of the available figure: 521). Linux, the 17 GB matrix on 15 GB with the balloon, against
+    the build before the step (bb365cb): `A + 1` 23.6 s both, `A + A.T` 39.2 against 42.0, `save(A)`
+    16.1 both, `A += 1` 22.7 against 24.1 (runs 20261220T025657Z / 20261220T025456Z): the same, as
+    expected where the resident parts are Windows only. Not measured on Windows (the PC was off):
+    545 and 546 stay open for the PC run.
+    *A6 (Lane B's rows 5 and 12, VERIFY.md "Rows 5 and 12 explained"):* the eigensolver's block
+    width is 16 for a stored class of 8 GB stored or more (`matrix_block_width`), with a basis of 16
+    blocks (256), a fact of the matrix: the 8.5 GB packed n = 46,000 on 15 GB with the balloon
+    675 s and 761 GB read against 1,128 s and 1.68 TB (runs 20261220T040815Z / 20261219T223930Z).
+    The known price: such a matrix held in RAM pays about four times the work per pass (at n =
+    30,000, 3.6 GB, below the size: 60 s at w = 16 against 29 at 4). A product's grid makes a row
+    panel per 2 x 10^11 flops (was 2 x 10^10): n = 8,000 in RAM 20 BLAS calls instead of 124,
+    3.50-3.56 s against 3.97-4.19 (runs 20261220T031104Z-031137Z); past the RAM the products of
+    rows 3 and 6 already had 64 panels (the cap) and keep them.
 
 Steps 1-3 are the root cause 1 and go first, in order. Steps 4-8 are root cause 2 and depend on
 3 only; 4 before 5-7 (they reuse the panel source). 9-11 can go in any order after 3. Expected

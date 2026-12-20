@@ -1,6 +1,7 @@
 // Matrix products: the lazy product views, the dispatch and the kernels behind matmul.
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "../compute/ooc/Panels.hpp"      // kPanelBytes
 #include "../compute/ooc/TiledGemm.hpp"  // gemm_grid
@@ -61,14 +62,20 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
     return convert(x, c);
 }
 
-// The dense kernel's result, m x n of dtype c. A BLAS product (float and complex, m, n > 1,
+// The dense kernel's result, m x n of dtype c: the call's destination when it is one (a save's
+// payload section, an out=), else new storage. A BLAS product (float and complex, m, n > 1,
 // k > 0: ?gemm with beta = 0) writes every element: RAM storage is not zeroed first (42 us of a
 // 400 us float32 product at n = 384; NumPy's result is not zeroed either).
-static std::unique_ptr<MatrixBase> mm_dense_result(uint64_t m, uint64_t n, uint64_t k, DataType c) {
+static std::unique_ptr<MatrixBase> mm_dense_result(core::Destination::Aside& dest, const MatrixBase& a,
+                                                   const MatrixBase& b, uint64_t m, uint64_t n, DataType c) {
+    const uint64_t k = a.cols();
     const bool blas = (is_real_float_dtype(c) && c != DataType::FLOAT16) ||
                       c == DataType::COMPLEX_FLOAT32 || c == DataType::COMPLEX_FLOAT64;
+    const bool whole = blas && m > 1 && n > 1 && k > 0;
+    const MatrixBase* operands[] = {&a, &b};
+    if (auto out = dest.take(m, n, c, Structure::DENSE, false, whole, operands)) return out;
     std::optional<UninitializedStorage> u;
-    if (blas && m > 1 && n > 1 && k > 0) u.emplace();
+    if (whole) u.emplace();
     return ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
 }
 
@@ -990,6 +997,9 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     if (a.cols() != b.rows()) {
         throw std::invalid_argument("Dimension mismatch");
     }
+    // The call's destination is its result's alone (the dense kernel's): no operand copy or
+    // other step on the way writes into it.
+    core::Destination::Aside dest;
     const DataType da = a.get_data_type(), db = b.get_data_type();
     if ((da == DataType::UINT64 && is_signed_int_dtype(db)) || (db == DataType::UINT64 && is_signed_int_dtype(da))) {
         // uint64 with a signed integer (see bounded_elementwise): int64 when the bound fits it, else uint64 when the
@@ -1297,7 +1307,7 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     const MatrixBase& A = ha ? *ha : a;
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
-    auto res = mm_dense_result(m, n, a.cols(), c);
+    auto res = mm_dense_result(dest, a, b, m, n, c);
     // (A nested plan whose caller's claim covers the route has no claim of its own: the route's want.)
     const core::Route& route = plan.route();
     const uint64_t tiled = std::strcmp(route.name, "ooc.tiled_gemm") == 0 ? (plan.claimed() ? plan.claimed() : route.work_want) : 0;

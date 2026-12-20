@@ -1,4 +1,5 @@
 // The tiled GEMM: see TiledGemm.hpp (memory plan §3.4.4, bug catalog 522).
+#include <atomic>
 #include "TiledGemm.hpp"
 
 #include <algorithm>
@@ -49,6 +50,15 @@ struct Strip {
     const T* at(blas_int i) const { return contiguous ? p + static_cast<size_t>(i - base) * ld : p + (i - base); }
 };
 }  // namespace
+
+namespace {
+std::atomic<double> g_panel_flops{2e11};
+}  // namespace
+
+double gemm_panel_flops() { return g_panel_flops.load(std::memory_order_relaxed); }
+double set_gemm_panel_flops(double flops) {
+    return g_panel_flops.exchange(flops > 0 ? flops : 2e11, std::memory_order_relaxed);
+}
 
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,

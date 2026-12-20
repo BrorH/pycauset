@@ -12,6 +12,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/Destination.hpp"
 
 uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
     static std::atomic<uint64_t> counter{0};
@@ -24,6 +25,10 @@ thread_local int g_uninitialized_depth = 0;
 pycauset::UninitializedStorage::UninitializedStorage() { ++g_uninitialized_depth; }
 pycauset::UninitializedStorage::~UninitializedStorage() { --g_uninitialized_depth; }
 bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0; }
+thread_local int g_section_depth = 0;
+pycauset::SectionStorage::SectionStorage() { ++g_section_depth; }
+pycauset::SectionStorage::~SectionStorage() { --g_section_depth; }
+bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 
 #include <filesystem>
 #include <mutex>
@@ -52,12 +57,13 @@ bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0
 #endif
 
 MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t offset, bool create_new,
-                           bool private_writes)
+                           bool private_writes, bool section)
     : filename_(filename), data_size_(data_size), offset_(offset), mapped_ptr_(nullptr), base_ptr_(nullptr),
 #ifdef _WIN32
       hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr),
 #endif
-      private_(private_writes && !create_new && filename != ":memory:") {
+      private_(private_writes && !create_new && !section && filename != ":memory:"),
+      section_(section && !create_new && filename != ":memory:") {
     open_file(create_new);
     if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
@@ -290,30 +296,56 @@ void MemoryMapper::realize() const {
     realize_now();
 }
 
+std::shared_ptr<MemoryMapper> MemoryMapper::run_producer() const {
+    Producer produce;
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        produce = producer_;
+    }
+    if (!produce) return nullptr;  // realized meanwhile
+    // (The user's lazy result, not the storage of the operation that reads it: MemoryPlan.hpp.)
+    const pycauset::core::Plan::Outside user_storage;
+    std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
+    if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
+    return src;
+}
+
+void MemoryMapper::take_produced(std::shared_ptr<MemoryMapper> src) const {
+    if (!src) throw std::logic_error("deferred storage: no storage to take");
+    // Adopting takes the storage away from src: it must be src's alone (a cached result's
+    // clone shares its storage with the cache entry).
+    if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
+    // The object is not const (only this accessor is): the storage is filled in once.
+    auto* self = const_cast<MemoryMapper*>(this);
+    src->ensure();
+    self->adopt(*src);
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        producer_ = nullptr;
+        recipe_.reset();  // the operands go
+    }
+    pending_.store(false, std::memory_order_release);
+}
+
+std::shared_ptr<MemoryMapper> MemoryMapper::produce() const {
+    if (!is_pending()) return nullptr;
+    if (const auto r = recipe()) r->before_realize();
+    std::shared_ptr<MemoryMapper> out;
+    if (const Runner run = g_realize_runner.load(std::memory_order_acquire)) run([&] { out = run_producer(); });
+    else out = run_producer();
+    return out;
+}
+
+void MemoryMapper::fulfil(std::shared_ptr<MemoryMapper> src) const {
+    std::call_once(realize_once_, [&] { take_produced(std::move(src)); });
+}
+
 void MemoryMapper::realize_now() const {
     std::call_once(realize_once_, [this] {
-        Producer produce;
-        {
-            std::lock_guard<std::mutex> lock(pending_mutex_);
-            produce = producer_;
-        }
-        // (The user's lazy result, not the storage of the operation that reads it: MemoryPlan.hpp.)
-        const pycauset::core::Plan::Outside user_storage;
-        std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
-        if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
-        // Adopting takes the storage away from src: it must be src's alone (a cached result's
-        // clone shares its storage with the cache entry).
-        if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
-        // The object is not const (only this accessor is): the storage is filled in once.
-        auto* self = const_cast<MemoryMapper*>(this);
-        src->ensure();
-        self->adopt(*src);
-        {
-            std::lock_guard<std::mutex> lock(pending_mutex_);
-            producer_ = nullptr;
-            recipe_.reset();  // the operands go
-        }
-        pending_.store(false, std::memory_order_release);
+        // Nor is it the destination of that operation: a lazy operand of `A += B @ C` computed
+        // inside the sum is not written into A.
+        const pycauset::core::Destination::Aside not_the_destination;
+        take_produced(run_producer());
     });
 }
 
@@ -522,7 +554,9 @@ void MemoryMapper::open_file(bool create_new) {
         FileHeader header;
         DWORD bytesProcessed = 0;
         
-        if (create_new) {
+        if (section_) {
+            // (A section being written: its file's header comes later.)
+        } else if (create_new) {
             std::memcpy(header.magic, "PYCAUSET", 8);
             header.version = 1;
             std::memset(header.reserved, 0, sizeof(header.reserved));
@@ -578,7 +612,7 @@ void MemoryMapper::open_file(bool create_new) {
     LARGE_INTEGER liSize;
     liSize.QuadPart = total_required_size;
 
-    if (create_new) {
+    if (create_new || section_) {  // (a section: the file extended to its end, as a new file is sized)
         if (hFile_ != INVALID_HANDLE_VALUE) {
             // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
@@ -806,7 +840,9 @@ void MemoryMapper::open_file(bool create_new) {
             throw std::runtime_error("Failed to open file: " + filename_ + " (" + std::strerror(errno) + ")");
         }
         FileHeader header;
-        if (create_new) {
+        if (section_) {
+            // (A section being written: its file's header comes later.)
+        } else if (create_new) {
 
 
             std::memcpy(header.magic, "PYCAUSET", 8);
@@ -864,7 +900,7 @@ void MemoryMapper::open_file(bool create_new) {
     // in the :memory: branch above is already sized to data_size_ and has no header,
     // so neither the create_new resize nor the load-time fstat checks should run.
     if (filename_ != ":memory:") {
-        if (create_new) {
+        if (create_new || section_) {  // (a section: the file extended to its end, as a new file is sized)
             if (fd != -1) {
                 // Try fallocate first to pre-allocate blocks (avoids fragmentation and some metadata updates)
                 // 0 = default mode (allocate and initialize to zero)

@@ -20,8 +20,24 @@ namespace pycauset::core::budget {
 uint64_t room();
 // Whether the OS gives a figure at all (a platform without one: no check refuses on it).
 bool known();
-// Bytes claimed by running calls (the ledger; diagnostics and the governor's placement).
+// Bytes claimed by running calls and held by the engine's standing mechanisms (the ledger;
+// diagnostics and the governor's placement).
 uint64_t claimed();
+
+// Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
+// held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the
+// resident parts of its mappings (Windows). Each holder sets its own current figure.
+enum class Held { dirty, resident };
+void hold(Held kind, uint64_t bytes);
+uint64_t held(Held kind);
+// The room the held memory may use: room() with the held memory given back (what the write-behind
+// sizes its budget and the resident parts from, and the figure its passes are measured against).
+uint64_t room_for_held();
+// The memory a mapped file's pages may still fill: the available figure less the reserve, within
+// the cap. The claims are not taken off: what they allocated is already out of the available
+// figure, and counted again a product's own claim made the write-behind release the pages it
+// was writing (521). The write-behind's passes run while the files to come pass it.
+uint64_t room_for_files();
 
 // Whether `bytes` more fit: in the room, or (Margin::half) in the free memory less half the
 // reserve (at most half the default reserve), for an allocation that is not PyCauset's own (an export into NumPy): it may use

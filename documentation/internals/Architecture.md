@@ -123,7 +123,9 @@ switch; the engine itself does not read it.
    `A += x` or `out=` (python `_internal/api/inplace.py`) the call has a destination
    (`core/Destination.hpp`): the element-wise families' result is the destination's own storage
    when its class, dtype and shape are the result's, and otherwise the destination takes the
-   result's storage.
+   result's storage. A product's dense kernel result is one too (its operand copies never are:
+   `Destination::Aside`), and so is a pending product's payload section when `save` computes it
+   into its file (530); a lazy result computed inside another call is never that call's.
 3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
    runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount

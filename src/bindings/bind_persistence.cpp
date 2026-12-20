@@ -11,6 +11,10 @@
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/Destination.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
@@ -379,6 +383,56 @@ void bind_persistence(py::module_& m) {
     m.def("_write_payload", [write_payload](const pycauset::VectorBase& vec, int64_t handle, uint64_t offset) {
         return write_payload(vec.shared_mapper(), handle, offset);
     }, py::arg("obj"), py::arg("handle"), py::arg("offset"));
+    // A pending (lazy) result saved (530): computed straight into its payload section of the
+    // staging file `path` at `offset` (the section is the call's destination, core/Destination.hpp),
+    // then its checksum read back: (bytes, checksum). None when the storage is not pending, the
+    // budget would place it in RAM, or its route did not take the section (another class): save
+    // then writes it as it writes any storage (computed first, as a realize computes it).
+    m.def("_save_pending", [payload_checksum](const pycauset::MatrixBase& mat, const std::string& path,
+                                              uint64_t offset) -> py::object {
+        const auto mp = mat.shared_mapper();
+        if (!mp || !mp->is_pending() || mat.is_subview()) return py::none();
+        const bool t = mat.is_transposed();
+        const uint64_t rows = t ? mat.cols() : mat.rows(), cols = t ? mat.rows() : mat.cols();  // the storage's shape
+        const pycauset::MatrixOptions opts{pycauset::cls::stored_diagonal(mat)};
+        std::unique_ptr<pycauset::MatrixBase> section;
+        {
+            const pycauset::SectionStorage writing;
+            section = pycauset::open_matrix(mat.get_structure(), mat.get_data_type(), rows, cols, path, offset, 0, 1.0,
+                                            false, opts);
+        }
+        // A result the budget places in RAM is computed there and written once (the faster way:
+        // a file mapping's first writes fault page by page); one it sends to a file goes here.
+        if (pycauset::core::budget::place_in_ram(section->shared_mapper()->get_data_size())) return py::none();
+        std::shared_ptr<MemoryMapper> produced;
+        {
+            pycauset::core::Destination into(*section);
+            produced = mp->produce();
+        }
+        const bool taken = produced && produced == section->shared_mapper();
+        section.reset();
+        if (!taken) {
+            if (produced) mp->fulfil(std::move(produced));
+            return py::none();
+        }
+        const uint64_t checksum = payload_checksum(produced);
+        const uint64_t bytes = produced->get_data_size();
+        produced.reset();  // unmapped before the file is renamed
+        return py::make_tuple(bytes, checksum);
+    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
+    // The pending storage of a result `_save_pending` computed into its file takes that file's
+    // payload, mapped copy-on-write as a load maps it (the values are the same).
+    m.def("_take_saved", [](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
+        const auto mp = mat.shared_mapper();
+        if (!mp || !mp->is_pending()) return;
+        const bool t = mat.is_transposed();
+        const uint64_t rows = t ? mat.cols() : mat.rows(), cols = t ? mat.rows() : mat.cols();
+        auto opened = pycauset::open_matrix(mat.get_structure(), mat.get_data_type(), rows, cols, path, offset, 0, 1.0,
+                                            false, pycauset::MatrixOptions{pycauset::cls::stored_diagonal(mat)});
+        auto storage = opened->shared_mapper();
+        opened.reset();
+        mp->fulfil(std::move(storage));
+    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
     // The disk reserve's check for a write PyCauset does not make itself (save_npy, save_npz).
     m.def("_require_disk_room", [](int64_t handle, uint64_t bytes, const std::string& what) {
         pycauset::require_disk_room(handle, bytes, what);

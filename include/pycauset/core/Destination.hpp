@@ -37,6 +37,25 @@ public:
                                             bool has_diagonal, bool written_whole,
                                             std::span<const MatrixBase* const> operands);
 
+    // The thread's destination set aside while this lives: nothing inside takes it (a lazy
+    // result computed inside a call, a product's operand copies), except through take(), for
+    // a call whose result reads its operands whole (a product: none may be the destination's
+    // storage). Restored on destruction, taken if take() took it.
+    class Aside {
+    public:
+        Aside();
+        ~Aside();
+        Aside(const Aside&) = delete;
+        Aside& operator=(const Aside&) = delete;
+        std::unique_ptr<MatrixBase> take(uint64_t rows, uint64_t cols, DataType dtype, Structure structure,
+                                         bool has_diagonal, bool written_whole,
+                                         std::span<const MatrixBase* const> operands);
+
+    private:
+        MatrixBase* held_;
+        bool held_taken_;
+    };
+
 private:
     MatrixBase* prev_;
     bool prev_taken_;

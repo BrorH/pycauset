@@ -185,6 +185,22 @@ def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> tuple[int,
         raise OSError(e.errno, e.strerror, str(path)) from None
 
 
+def _save_pending(obj: Any, part: Path, offset: int, fd: int, path: Path) -> tuple[int, str] | None:
+    """A lazy product computed into the staging file's payload section at `offset` (530): its
+    (bytes, checksum), or None when `obj`'s storage is not pending or its route did not take the
+    section (then computed: save writes it as any storage, over the section's space)."""
+    if not isinstance(obj, _native.MatrixBase) or not obj._pending:
+        return None
+    try:
+        out = _native._save_pending(obj, str(part), offset)
+    except OSError as e:
+        raise OSError(e.errno, e.strerror, str(path)) from None
+    if out is None:
+        os.ftruncate(fd, offset)  # the section's space, given back before the storage is written
+        return None
+    return int(out[0]), format(int(out[1]), "016x")
+
+
 def _write_all(fd: int, data: bytes) -> None:
     """os.write until every byte is written (it may write fewer)."""
     view = memoryview(data)
@@ -396,8 +412,12 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # Identities and unit vectors store nothing (load refuses a payload under them). One
         # loaded from a file mapped that file past its header, and the engine copied those bytes
         # (the old file's metadata block) in as a payload.
+        # A lazy product is computed straight into its section (530): it is then the saved file's.
+        computed = _save_pending(payload_obj, part, payload_offset, fd, path)
         if structure in ("identity", "unit_vector"):
             payload_length, payload_checksum = 0, format(int(_native._payload_checksum(payload_obj)), "016x")
+        elif computed is not None:
+            payload_length, payload_checksum = computed
         else:
             payload_length, payload_checksum = _write_payload(payload_obj, handle, payload_offset, path)
         if points_obj is not None and payload_obj is not points_obj:
@@ -439,6 +459,8 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             meta["derived_objects"] = entries
         staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
         _commit(staged, staging, path, meta, payload_offset, payload_length, end)
+        if computed is not None:
+            _native._take_saved(payload_obj, str(path), payload_offset)
     finally:
         _abandon(fd, part)
 

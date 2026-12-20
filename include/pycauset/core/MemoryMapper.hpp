@@ -27,6 +27,19 @@ struct UninitializedStorage {
     static bool active();
 };
 
+// While one of these is alive on a thread, an existing file opened as an object's storage
+// (PersistentObject's open of a file at an offset) is a section being written, not a saved
+// snapshot: mapped shared and writable, the file extended to the section's end first (with the
+// disk reserve's check), and its first bytes not read (save's staging container gets its header
+// last). Save computes a pending result straight into its payload section this way (530).
+struct SectionStorage {
+    SectionStorage();
+    ~SectionStorage();
+    SectionStorage(const SectionStorage&) = delete;
+    SectionStorage& operator=(const SectionStorage&) = delete;
+    static bool active();
+};
+
 // The disk reserve's check for a writer other than a new backing file (MemoryMapper checks its
 // own): writing `bytes` more into the open file `os_handle` (a file descriptor on POSIX, the OS
 // handle on Windows) must leave the disk reserve free on its disk (5% of the disk, at most
@@ -44,8 +57,9 @@ public:
     // charges a copy-on-write view's every page to the commit limit when it is mapped, so a
     // loaded file that is only read charges nothing (535; a 41.5 GB file took 41.5 GB of commit
     // at each load). A private mapping cannot be remapped.
+    // section: bytes [offset, offset + data_size) of an existing file being written (SectionStorage).
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, bool create_new = false,
-                 bool private_writes = false);
+                 bool private_writes = false, bool section = false);
     ~MemoryMapper();
 
     void* get_data();
@@ -101,6 +115,13 @@ public:
     // its count, and its first element read computed the whole product.)
     bool count_recipe_read(int limit) const { return pending_reads_.fetch_add(1, std::memory_order_relaxed) < limit; }
     std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
+    // The producer run on its own (the runner's way, as a realize runs it): the storage it builds,
+    // not adopted. The caller fulfils with it, or with the same values elsewhere (save's file:
+    // the product was computed into its section). Null once realized.
+    std::shared_ptr<MemoryMapper> produce() const;
+    // This pending storage takes `src` (its values, the storage `src`'s alone) as a realize does;
+    // nothing when it is realized already.
+    void fulfil(std::shared_ptr<MemoryMapper> src) const;
     void ensure() const {
         if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
     }
@@ -222,6 +243,7 @@ private:
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;
+    bool section_ = false;  // a section of an existing file being written (SectionStorage)
     // A private mapping's writes: open once the write gate has passed (make_writable). Windows
     // then maps a second, copy-on-write view and keeps the read-only one (`ro_view_`) until the
     // storage closes: a reader that took its pointer before the gate goes on reading it.
@@ -242,6 +264,8 @@ private:
     explicit MemoryMapper(PendingTag);
     void realize() const;
     void realize_now() const;
+    std::shared_ptr<MemoryMapper> run_producer() const;   // null when realized meanwhile
+    void take_produced(std::shared_ptr<MemoryMapper> src) const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
     mutable std::atomic<bool> pending_{false};
     mutable std::atomic<int> pending_reads_{0};

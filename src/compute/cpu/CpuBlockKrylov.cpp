@@ -342,11 +342,11 @@ public:
 namespace cpu_detail {
 
 // The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
-// the operator's block width, at least 2 k + 2 w and at most n.
+// the operator's block width (16 blocks: 64 at w = 4, 256 at 16), at least 2 k + 2 w and at most n.
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(64, 2 * kk + 4 * static_cast<int64_t>(w)));
+    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w)));
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
