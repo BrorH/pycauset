@@ -59,10 +59,11 @@ namespace {
 // Gram product's diagonal block is ?syrk, a block left of it nothing (copied).
 template <typename T>
 void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap, blas_int lda, const T* bp,
-                blas_int ldb, T* c, blas_int ldc, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram) {
+                blas_int ldb, T* c, blas_int ldc, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram,
+                T beta = T(0)) {
     T* cp = c + static_cast<size_t>(p0) * ldc + j0;
-    if (gram && j0 == p0) blas::syrk(CblasRowMajor, CblasUpper, ta, p1 - p0, K, T(1), ap, lda, T(0), cp, ldc);
-    else if (!gram || j0 > p0) blas::gemm(CblasRowMajor, ta, tb, p1 - p0, j1 - j0, K, T(1), ap, lda, bp, ldb, T(0), cp, ldc);
+    if (gram && j0 == p0) blas::syrk(CblasRowMajor, CblasUpper, ta, p1 - p0, K, T(1), ap, lda, beta, cp, ldc);
+    else if (!gram || j0 > p0) blas::gemm(CblasRowMajor, ta, tb, p1 - p0, j1 - j0, K, T(1), ap, lda, bp, ldb, beta, cp, ldc);
 }
 }  // namespace
 
@@ -110,11 +111,13 @@ template <typename T>
 void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_int ld, T f, const T* x, uint64_t w, T* y,
                 bool file_backed);
 
-// C = op(A) op(B) in strips (alpha 1, beta 0; row-major, ld* the stored strides): the grid's
-// blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of one storage
-// (unconjugated). The grid has more than one panel; K >= 2 (gemm_watched's thin shapes are its own).
+// C = op(A) op(B) in strips (alpha 1, beta 0, or 1 with `add`: C += op(A) op(B); row-major, ld* the
+// stored strides): the grid's blocks, the strips sized from `work` bytes. `gram`: A A^T or A^T A of
+// one storage (unconjugated; not with `add`). The grid has more than one panel; K >= 2
+// (gemm_watched's thin shapes are its own).
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work);
+                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
+                bool add);
 
 }  // namespace pycauset::ooc
