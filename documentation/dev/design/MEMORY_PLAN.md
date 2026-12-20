@@ -406,6 +406,14 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    block in parallel) read at about 1.0-1.1 GB/s: 19.5 s (512 rows), 19.8 s (2,048 rows), 22.4 s
    (whole rows, 246); a block larger than 64 MB went to a file under pressure (24.3 s, 2.6 GB
    written). In RAM n = 16,000: 0.30 s against 0.43 s.
+   *Then (550):* `trace(A @ A)` read A twice (as L and as R^T) and its block products went to
+   files at 3.3x the RAM (the balloon: high pressure, little room): 72.1 s, 48.6 GB read, 12.8 GB
+   written (run 20261220T012509Z; 43.3 s before #218). Now R^T over L's own storage takes square
+   8 MB tiles (I, J >= I), an off-diagonal one counted twice (each element read once), and every
+   block's product is written into a scratch matrix per thread made once in RAM under the call's
+   plan (a destination, step 9): 15.8 s, 19.7 GB read, nothing written (20261220T014018Z). In RAM
+   n = 12,000 0.083-0.088 s against 0.15-0.19; trace(A @ B) unchanged (two 9.25 GB files 14.4 s
+   against 14.7, 20261220T014121Z / 20261220T014105Z).
 8. **Save and load in one pass.** `stream_into` with the checksum; save of a lazy result into its
    section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
    checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
