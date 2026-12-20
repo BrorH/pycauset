@@ -1125,6 +1125,26 @@ two rows that write a 51 GB result or read a transposed term are not (567, 568).
 | 10 | the deleted results' disk space | all back within two minutes of the last run (323.1 GiB free, the expected value with the three files left) | | | 545 not seen in these runs |
 | 12 | `A @ B`, n = 8,000, in RAM | 2.04 s | 2.06 s | 2.54 s | green |
 
+**Rows 6, 8, 9 and 11 on the PC (17:16-18:00 UTC), the 23 GB file.** Run 20261220T171642Z (r2).
+84da1db's run hung on its first measurement (`A += 1` idle after 505 CPU-s, 559) and was stopped
+by hand, so it has no numbers here.
+
+| Row | Operation | r2 | State |
+|---|---|---|---|
+| 6 | `trace(A @ A)` | 21.9 s, 22.3 GB read (one pass) | green on the PC |
+| 8 | `A += 1` | 57.1 s, 36.8 GB read | runs; as `A + 1` (568) |
+| 9 | `(A + A) @ v` / `sum(C, axis=1)`, 150k / `(C + 2C) @ v`, 100k | 16.7 s, one pass / 0.05 s / 0.06 s | green on the PC |
+| 11 | `det`, `solve`, `inv`, `eigvals_skew(PJ, 4)` | refused in under 10 ms each | green on the PC |
+
+**567 and 568 probed for Lane A (17:20-18:10 UTC).** A mapped file sized with SetEndOfFile and
+written out of order by 8 threads reads nothing back and writes at 1.0-1.16 GB/s (16 GB; only a
+sparse file reads its 16 GB back), so the file's valid data length is not the cause. Of the 23 GB
+file (fresh process, the 51 GB file read first): `A + A.T` 124.6-129.9 s, 124.6-130.3 GB read,
+29.8-30.6 GB written for an 11.7 GB packed result; `A + 1` 52.7-53.7 s, 38.4-38.5 GB read,
+40.1-40.8 GB written for a 23.3 GB result; the same with the resident part off
+(`_set_io_hints(True, True, False)`), and no page-file use (0.12 GB throughout). Both results are
+files: each is written 1.7-2.5 times.
+
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
 20261220T012122Z (row 5 at real scale, `residency.py --cases eig_width`, `--balloon 10`,
