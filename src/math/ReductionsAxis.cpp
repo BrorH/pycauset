@@ -75,6 +75,40 @@ std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& o
     return reduce_axis_order(m, op, by_rows);
 }
 
+// The line sums of a pending sum over stored terms, each term's lines read on its own (one pass,
+// a transpose as stored) and added in the accumulator's double precision, rounded once: the
+// product route (ones @ A +- ones @ B) rounds each term's sums to the dtype first, so a float32
+// difference cancelled to its terms' rounding (catalog 575: sum(A - A.T, axis=1) 4.6e-3 off,
+// NumPy 1e-5). Terms of the sum's dtype only (another pending sum recursively); false for
+// anything else (a pending product, a relation, a mixed dtype): the product route then.
+template <typename C>
+bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std::vector<typename SumOf<C>::Line>& out) {
+    if (const auto s = pending_sum_view(m)) {
+        const std::complex<double> f = k * s->factor;
+        return s->left->get_data_type() == m.get_data_type() && s->right->get_data_type() == m.get_data_type() &&
+               distributed_sums<C>(*s->left, axis, f, out) && distributed_sums<C>(*s->right, axis, s->subtract ? -f : f, out);
+    }
+    if (pending_product_view(m) || order::pending_relation(m)) return false;
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = as_stored(m, keep);
+    if (!reduce::reads_lines<C>(a)) return false;
+    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
+                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const auto acc = lines_of<C, SumOf<C>>(a, by_rows);
+    using Line = typename SumOf<C>::Line;
+    const Line f = [&] {
+        if constexpr (rules::Rules<C>::is_complex) return Line(k);
+        else return k.real();
+    }();
+    for (size_t q = 0; q < acc.size(); ++q) out[q] += f * acc[q].line();
+    return true;
+}
+
+// Whether a float dtype's sums are kept wider than it (float16 / float32 and their complex kinds).
+constexpr bool narrow_float(DataType d) {
+    return (is_real_float_dtype(d) || is_complex_dtype(d)) && d != DataType::FLOAT64 && d != DataType::COMPLEX_FLOAT64;
+}
+
 }  // namespace
 
 std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis) {
@@ -82,6 +116,20 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     // The sums of what has no storage yet, on the caller's product route (ones @ M): a pending
     // product's as (ones @ A) @ B, a pending float sum's as ones @ A + ones @ B, a causal matrix's
     // relation from the order layer (its row and column counts; its bits are not built, 523).
+    if (op == "sum" && narrow_float(m.get_data_type()) && pending_sum_view(m)) {
+        std::unique_ptr<VectorBase> out;
+        with_reduce_compute(m, value_kind(m), [&](auto c) {
+            using C = decltype(c);
+            if constexpr (!rules::Rules<C>::is_int) {
+                std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
+                if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, m.get_data_type(), "sum", axis);
+            }
+        });
+        if (out) {
+            debug_trace::set_last("lazy.sum.lines");
+            return out;
+        }
+    }
     if (op == "sum" && (pending_product_view(m) || order::pending_relation(m) ||
                         (pending_sum_view(m) && !is_integer_or_bit(m.get_data_type()))))
         return nullptr;

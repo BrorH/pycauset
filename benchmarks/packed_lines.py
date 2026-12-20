@@ -1,0 +1,86 @@
+"""Line reductions (along an axis) of packed kinds in memory, this build against others.
+
+    python benchmarks/packed_lines.py --n 1024 2048 4000 6000 [--against LABEL=PYTHON_DIR ...]
+                                      [--ops maxS0 argA1 ...] [--rounds 4] [--repeat 25]
+
+Each build (this tree's python/ as `this`, and every --against directory holding a built
+`pycauset` package, e.g. an r2 worktree's python/) runs in its own process, the builds taking
+turns for `--rounds` rounds; a benchmark's samples are every timed call of every round (`repeat`
+a round, after one warm call), its `min` the figure to compare (the machine's noise is one-sided).
+Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T) for a random float64 b (seed 0).
+Names: op, operand, axis (`argA1`: argmax(A, axis=1)).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import benchdb  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.max(S, axis=0)",
+       "maxA0": "pc.max(A, axis=0)", "maxA1": "pc.max(A, axis=1)", "minA0": "pc.min(A, axis=0)",
+       "argS0": "pc.argmax(S, axis=0)", "argA0": "pc.argmax(A, axis=0)", "argA1": "pc.argmax(A, axis=1)",
+       "cntA0": "pc.count_nonzero(A, axis=0)", "meanA1": "pc.mean(A, axis=1)", "varS0": "pc.var(S, axis=0)",
+       "varA0": "pc.var(A, axis=0)", "varA1": "pc.var(A, axis=1)", "prodS1": "pc.prod(S, axis=1)",
+       "prodA0": "pc.prod(A, axis=0)"}
+CHILD = r'''
+import json, sys, time
+import numpy as np, pycauset as pc
+n, repeat = int(sys.argv[1]), int(sys.argv[2])
+b = np.random.default_rng(0).random((n, n))
+S, A = pc.symmetric(b + b.T), pc.antisymmetric(b - b.T)
+out = {}
+for name, expr in json.loads(sys.argv[3]).items():
+    f = eval("lambda: " + expr)
+    f()
+    ts = []
+    for _ in range(repeat):
+        t = time.perf_counter(); f(); ts.append(time.perf_counter() - t)
+    out[name] = ts
+print(json.dumps(out))
+'''
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--n", type=int, nargs="+", default=[1024, 2048, 4000])
+    ap.add_argument("--against", nargs="*", default=[], metavar="LABEL=PYTHON_DIR")
+    ap.add_argument("--ops", nargs="*", default=list(OPS))
+    ap.add_argument("--rounds", type=int, default=4)
+    ap.add_argument("--repeat", type=int, default=25)
+    benchdb.add_arguments(ap)
+    a = ap.parse_args()
+    builds = [("this", str(ROOT / "python"))] + [tuple(s.split("=", 1)) for s in a.against]
+    ops = {k: OPS[k] for k in a.ops}
+    run = benchdb.Run("packed_lines", a)
+    for n in a.n:
+        samples: dict = {}
+        for _ in range(a.rounds):
+            for label, path in builds:
+                env = dict(os.environ, PYTHONPATH=path)
+                r = subprocess.run([sys.executable, "-c", CHILD, str(n), str(a.repeat), json.dumps(ops)],
+                                   env=env, capture_output=True, text=True, check=True)
+                for k, ts in json.loads(r.stdout).items():
+                    samples.setdefault((label, k), []).extend(ts)
+        for label, _ in builds:
+            row = []
+            for k in ops:
+                ts = samples[(label, k)]
+                run.add(k, ts, group=f"n={n}", params={"build": label, "n": n})
+                row.append(f"{k} {min(ts) * 1e3:.3f}")
+            print(f"{label:>8} n={n:<5} " + " ".join(row), flush=True)
+        run.save()
+    path = run.save()
+    if path:
+        print(f"[benchdb] recorded {len(run.benchmarks)} benchmarks: {path}")
+
+
+if __name__ == "__main__":
+    main()
