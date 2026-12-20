@@ -4,7 +4,9 @@
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h> / <lapacke.h>
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Errors.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -657,4 +659,117 @@ bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y) {
 }
 template bool packed_product<double>(const MatrixBase&, const double*, uint64_t, double*);
 
+namespace {
+// A X = B by substitution over a packed triangle's stored rows (row i: columns i .. n - 1), X and
+// B n x k row-major. An upper A (the triangle as stored) is solved bottom-up, rows last to first;
+// its transpose (lower) top-down, each stored row a column of A. Blocks of kSolveBlock rows: the
+// part of each row past its block in parallel (an upper A's rows dotted with the solved unknowns;
+// a lower A's columns into the unknowns still to come, by ranges of them), the block's own
+// triangle in order on one thread. Every sum is taken in one fixed order, so the bits depend on
+// neither the threads nor the panels. The rows are read once, a panel at a time past the memory
+// (backwards for an upper A), never written out: the dense ?trsm route wrote the triangle out
+// whole (twice its bytes) and read that a block of columns at a time (catalog 593: a 4.2 GB
+// float32 triangle at 1.2x, 181 s and 133 GB read). A zero on the diagonal: NumPy's error.
+constexpr uint64_t kSolveBlock = 256;
+
+template <typename T>
+void packed_solve_t(const TriangularMatrixBase& tri, const char* base, uint64_t data_bytes, bool file, bool lower,
+                    const T* b, uint64_t k, T* x) {
+    const uint64_t n = tri.rows();
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + tri.get_row_offset(i)) - i; };  // [j] = A_ij
+    auto offset = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : data_bytes; };
+    auto pivot = [](T d) {
+        if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
+        return d;
+    };
+    std::copy(b, b + n * k, x);  // (updated in place, then divided)
+    const std::vector<uint64_t> starts = ooc::read_by_panels(file, base + offset(0), offset(n) - offset(0))
+                                             ? ooc::panel_starts(n, kSolveBlock, offset)
+                                             : std::vector<uint64_t>{0, n};
+    const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
+    ooc::for_each_panel(starts, base, file, offset, [&](size_t, uint64_t p0, uint64_t p1) {
+        const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
+        for (uint64_t q = 0; q < nb; ++q) {
+            const uint64_t r0 = p0 + (lower ? q : nb - 1 - q) * kSolveBlock, r1 = std::min(p1, r0 + kSolveBlock);
+            if (!lower) {
+                // x_i -= sum_{j >= r1} A_ij x_j, the block's rows in parallel ...
+                ParallelFor(r0, r1, [&](size_t i) {
+                    const T* a = row(i);
+                    for (uint64_t c = 0; c < k; ++c) {
+                        T sum(0);
+                        for (uint64_t j = r1; j < n; ++j) sum += a[j] * x[j * k + c];
+                        x[i * k + c] -= sum;
+                    }
+                });
+                // ... then the block's triangle, last row first.
+                for (uint64_t i = r1; i-- > r0;) {
+                    const T* a = row(i);
+                    for (uint64_t c = 0; c < k; ++c) {
+                        T sum(0);
+                        for (uint64_t j = i + 1; j < r1; ++j) sum += a[j] * x[j * k + c];
+                        x[i * k + c] = (x[i * k + c] - sum) / pivot(a[i]);
+                    }
+                }
+                continue;
+            }
+            // The block's triangle first (A_ji is stored row i's column j) ...
+            for (uint64_t i = r0; i < r1; ++i) {
+                const T* a = row(i);
+                const T d = pivot(a[i]);
+                for (uint64_t c = 0; c < k; ++c) x[i * k + c] /= d;
+                for (uint64_t j = i + 1; j < r1; ++j)
+                    for (uint64_t c = 0; c < k; ++c) x[j * k + c] -= a[j] * x[i * k + c];
+            }
+            // ... then x_j -= sum_{i in the block} A_ji x_i for the unknowns past it, by ranges of
+            // them in parallel (each range's sums in the block's row order).
+            const uint64_t len = n - r1, parts = std::min<uint64_t>(threads, (len + 1023) / 1024);
+            if (parts == 0) continue;
+            ParallelFor(0, parts, [&](size_t t) {
+                const uint64_t j0 = r1 + len * t / parts, j1 = r1 + len * (t + 1) / parts;
+                for (uint64_t i = r0; i < r1; ++i) {
+                    const T* a = row(i);
+                    for (uint64_t c = 0; c < k; ++c) {
+                        const T xi = x[i * k + c];
+                        for (uint64_t j = j0; j < j1; ++j) x[j * k + c] -= a[j] * xi;
+                    }
+                }
+            });
+        }
+    }, 0, !lower);
+}
+}  // namespace
+
 }  // namespace pycauset::cpu_detail
+
+namespace pycauset::cpu {
+// Kernel contract: a square TriangularMatrix with its diagonal stored, plain (no factor, no
+// conjugation, not a window, not over bits), stored in float32 / float64 / complex64 / complex128,
+// as stored (upper) or transposed (lower); B and X dense, plain, n x k, of its dtype. False outside
+// it (the caller writes the triangle out for ?trsm).
+bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
+    const uint64_t n = a.rows();
+    const DataType dt = a.get_data_type();
+    auto plain_dense = [&](const MatrixBase& m) {
+        return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && !m.is_subview() && !m.is_transposed() &&
+               !m.is_conjugated() && m.get_scalar() == std::complex<double>(1.0, 0.0) && m.rows() == n;
+    };
+    if (a.get_structure() != Structure::TRIANGULAR || a.is_subview() || n != a.cols() || n == 0 ||
+        a.get_scalar() != std::complex<double>(1.0, 0.0) || a.is_conjugated() || cls::bit_view(a) ||
+        !cls::stored_diagonal(a) || !plain_dense(b) || !plain_dense(x) || x.cols() != b.cols())
+        return false;
+    bool done = false;
+    visit_dtype(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
+            const MemoryMapper* mp = a.require_mapper();
+            cpu_detail::packed_solve_t<T>(cls::expect<TriangularMatrixBase>(a), static_cast<const char*>(mp->get_data()),
+                                          mp->get_data_size(), a.is_file_backed(), a.is_transposed(),
+                                          cls::expect<DenseMatrix<T>>(b).data(), b.cols(),
+                                          cls::expect<DenseMatrix<T>>(x).data());
+            done = true;
+        }
+    });
+    if (done) debug_trace::set_last("cpu.solve.packed_triangular");
+    return done;
+}
+}  // namespace pycauset::cpu
