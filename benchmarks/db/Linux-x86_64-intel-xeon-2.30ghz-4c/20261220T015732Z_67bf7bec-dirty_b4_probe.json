@@ -1,0 +1,100 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "67bf7becb730333abcbe01256b96519c5f8a7dcb",
+  "time": "2026-12-20T01:56:44+00:00",
+  "author_time": "2026-12-20T02:56:44+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-dponxi",
+  "subject": "Scorecard: first cloud run, r2 vs the old build at 3.3x RAM; the guard returns on Linux (#221)"
+ },
+ "benchmarks": [
+  {
+   "group": "548",
+   "name": "A@B_ram_8k_balloon",
+   "fullname": "b4_probe::548::A@B_ram_8k_balloon",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "available_idle": 3204235264,
+    "available_after_inputs": 2654822400,
+    "floor": 1433820774,
+    "psi_some_after_inputs": 0.0605,
+    "psi_full_after_inputs": 0.0604,
+    "levels_seen": {
+     "rising": 245,
+     "high": 70
+    },
+    "result": "file (.pycauset-tmp)",
+    "inputs_private_bytes": 19849216
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.15,
+    "max": 9.15,
+    "mean": 9.15,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.15,
+    "iqr": 0.0,
+    "q1": 9.15,
+    "q3": 9.15,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.15,
+    "hd15iqr": 9.15,
+    "ops": 0.1092896174863388,
+    "total": 9.15,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T01:57:32.340518+00:00",
+ "version": "5.1.0",
+ "suite": "b4_probe",
+ "argv": [],
+ "profile": {
+  "name": "cloud-probe",
+  "timer": "time.perf_counter",
+  "build": "r2 a37dbcf, Release, probe patch (pass counter only)",
+  "measured": "2026-12-20 02:25 UTC",
+  "balloon_gib": 10,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.198
+}
