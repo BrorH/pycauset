@@ -1212,7 +1212,7 @@ The 17 GB n = 46,000 float64 file loaded, 10 GiB balloon (3.3x), `residency.py -
 | `A[:, 5] = 1.0` | 20.6 s, 16.4 GB written | 2.3 s, 0.2 GB read (a page of each row), nothing written |
 | `A[:, :8] = 0.5` | 19.9 s, 16.4 GB written | 0.89 s, 0.2 GB read, nothing written |
 
-Windows keeps the whole-view commit charge of its copy-on-write view: there the first write
-needs commit room for the view (else the copy, as before), and the pages it writes count
-against the budget as on Linux. Not measured on the PC yet.
+Windows is unchanged: its copy-on-write view is charged to the commit limit whole at the first
+write and counted as private memory from then on, so that write still needs room for the whole
+file (else the copy, as before). The Windows half needs a view per written range.
 

@@ -81,9 +81,10 @@ A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
   a bit per written page). Past the budget it first copies the storage into a temporary file
   of its own (`cow_copy`), which the write-behind writes back. The written pages are private
   memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
-  written; Windows does too, but charges the whole view to the commit limit when it becomes
-  writable (`FILE_MAP_COPY`), so its first write also needs that much commit room above the
-  memory reserve. Writers tell the gate their byte runs (a scatter its lines, `set` its
+  written. Windows charges the whole view to the commit limit when it becomes writable
+  (`FILE_MAP_COPY`), and counts it as the process's private memory from then on, so there the
+  first write still needs room for the whole file (charging a page at a time there needs a view
+  per written range: not done). Writers tell the gate their byte runs (a scatter its lines, `set` its
   element); one that does not is charged the whole storage.
 
 See [[guides/Storage and Memory]] for the user-facing policy.

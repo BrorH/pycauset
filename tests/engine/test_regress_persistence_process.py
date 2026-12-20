@@ -1341,7 +1341,9 @@ def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
         N[0, 1] = -5.0  # (its page written already)
     finally:
         pc.set_memory_limit(None)
-    assert "cow_copy" not in N.backing_file, N.backing_file  # copy-on-write: no file
+    # Copy-on-write, no file; Windows charges the view's whole commit at the first write (and
+    # counts it as private memory), so there the first write past the room still copies.
+    assert ("cow_copy" in N.backing_file) == (sys.platform == "win32"), N.backing_file
     want = ref.copy()
     want[0, 0], want[5], want[9, 100:200], want[0, 1] = -1.0, -2.0, -4.0, -5.0
     np.testing.assert_array_equal(np.asarray(N), want)

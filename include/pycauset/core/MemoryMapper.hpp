@@ -78,10 +78,10 @@ public:
     // The write gate of a copy-on-write (loaded) file (PersistentObject::ensure_unique): whether a
     // write of `runs` may go to its private pages, which it then records as written. A write costs
     // what it writes: the pages of the runs not written before must fit the memory budget (they
-    // are memory nothing releases; POSIX's MAP_NORESERVE and Windows both take a page when it is
-    // first written). Windows also charges the whole view to the commit limit when it becomes
-    // writable (FILE_MAP_COPY), so its first write needs that much commit room too. False: copy
-    // the storage first. True for a shared mapping or RAM storage.
+    // are memory nothing releases; POSIX's MAP_NORESERVE takes a page when it is first written).
+    // Windows charges the whole view to the commit limit when it becomes writable (FILE_MAP_COPY),
+    // counted in the process's private memory from then on: its first write needs room for the
+    // whole view, as before. False: copy the storage first. True for a shared mapping or RAM storage.
     bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 

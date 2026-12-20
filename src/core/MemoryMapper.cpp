@@ -12,7 +12,6 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Destination.hpp"
@@ -451,16 +450,14 @@ bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
     uint64_t pages = 0;
     each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { pages += clear_pages(written_pages_, p0, p1, false); });
     if (pages == 0) return true;
-    if (!pycauset::core::budget::fits(std::min(pages * page, limit))) return false;
 #ifdef _WIN32
-    if (!writable_.load(std::memory_order_acquire)) {
-        // The commit room (the commit limit less the commit charge) for the whole view, the
-        // memory reserve kept beside it: past it other programs' allocations would fail.
-        MEMORYSTATUSEX st{};
-        st.dwLength = sizeof(st);
-        const uint64_t reserve = pycauset::core::MemoryGovernor::instance().get_safety_margin();
-        if (!GlobalMemoryStatusEx(&st) || st.ullAvailPageFile < limit + reserve) return false;
-    }
+    // The view's whole commit is charged at its first write and counted in the process's private
+    // memory from then on (the budget's own figure there): that write needs room for all of it,
+    // the later ones nothing more. Page-granular charging needs a view per written range (A13's
+    // Windows half, not done).
+    if (!writable_.load(std::memory_order_acquire) && !pycauset::core::budget::fits(limit)) return false;
+#else
+    if (!pycauset::core::budget::fits(std::min(pages * page, limit))) return false;
 #endif
     each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { clear_pages(written_pages_, p0, p1, true); });
     return true;
