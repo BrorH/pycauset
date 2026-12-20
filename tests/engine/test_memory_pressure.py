@@ -34,6 +34,20 @@ class _NoRam:
         return False
 
 
+class _MappedWrites(_NoRam):
+    """_NoRam, with results written through their mappings (explicit writes off): the route whose
+    dirty pages the write-behind's budget governs (a result past the memory is otherwise written
+    straight to its file: core/RangeWriter.hpp, tested in test_explicit_writes.py)."""
+
+    def __enter__(self):
+        native._set_explicit_writes(0)
+        return super().__enter__()
+
+    def __exit__(self, *exc):
+        native._set_explicit_writes(1)
+        return super().__exit__(*exc)
+
+
 class _Pressure:
     """Every pressure reading reports `level` (0 none, 1 rising, 2 high) inside it."""
 
@@ -130,7 +144,7 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     native._write_behind_flush_now()  # other tests' open files: their reported bytes written first
     native._reset_write_behind_stats()
     try:
-        with _NoRam():
+        with _MappedWrites():
             cs = sp.sprinkle(n, seed=11)
             native._build_bits(cs.C)  # the sprinkle stores points: its bits are written here
         assert _in_file(cs.C)
@@ -293,7 +307,7 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
     threads = pc.get_num_threads()
     pc.set_num_threads(2)  # 50 MB a thread: reported whatever the step
     try:
-        with _NoRam():
+        with _MappedWrites():
             cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(40_000, seed=3)
             native._build_bits(cs.C)  # 100 MB of bits, from the points
         assert _in_file(cs.C)

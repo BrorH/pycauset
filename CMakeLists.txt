@@ -207,6 +207,7 @@ set(PYCAUSET_SOURCES
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/RangeWriter.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
