@@ -72,6 +72,48 @@ inline bool lazy_float(DataType d) {
            d == DataType::COMPLEX_FLOAT64;
 }
 
+// ---- Lazy results (LAZY.md L3, "deferred storage"): products (LinearAlgebra.cpp) and sums
+// (Elementwise.cpp). An operand is kept as a clone (shared storage, copy-on-write: later writes
+// to it do not change the result).
+inline std::shared_ptr<const MatrixBase> keep_operand(const MatrixBase& m) {
+    auto c = m.clone();
+    return std::shared_ptr<const MatrixBase>(static_cast<MatrixBase*>(c.release()));
+}
+
+// The nesting depth of m's recipe (0: not pending); deep trees are computed at once (LAZY.md §7).
+inline int recipe_depth(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending()) return 0;
+    const auto r = mp->recipe();
+    return r ? r->depth : 0;
+}
+
+// The planned class (st, dt, m x n, a stored diagonal or not) over pending storage whose producer
+// computes eager(recipe) once, on the first read of the storage: its logical values (a factor or
+// conjugation the eager result carries is written out), checked against the plan, so a change of
+// the eager rules cannot diverge silently. `what` names the operation in the errors.
+template <typename R, typename Eager>
+std::unique_ptr<MatrixBase> pending_result(std::shared_ptr<R> recipe, Structure st, DataType dt, uint64_t m, uint64_t n,
+                                           bool has_diagonal, const char* what, Eager eager) {
+    std::weak_ptr<const R> weak = recipe;  // the recipe owns the operands
+    auto producer = [weak, st, dt, m, n, has_diagonal, what, eager]() -> std::shared_ptr<MemoryMapper> {
+        const auto r = weak.lock();
+        if (!r) throw std::logic_error(std::string(what) + ": the recipe is gone before the result was computed");
+        auto res = eager(*r);
+        if (res->get_scalar() != std::complex<double>(1.0, 0.0) || res->is_conjugated())
+            res = convert(*res, res->get_data_type(), Keep::Structure);
+        if (res->get_structure() != st || res->get_data_type() != dt || res->rows() != m || res->cols() != n ||
+            res->is_transposed() || res->is_subview() || res->is_conjugated() ||
+            res->get_scalar() != std::complex<double>(1.0, 0.0) ||
+            (st == Structure::TRIANGULAR && cls::stored_diagonal(*res) != has_diagonal))
+            throw std::logic_error(std::string(what) + ": the eager result is not the planned class (its rules changed?)");
+        return res->shared_mapper();
+    };
+    MatrixOptions opts;
+    opts.has_diagonal = has_diagonal;
+    return adopt_matrix(st, dt, MemoryMapper::pending(std::move(producer), std::move(recipe)), m, n, opts);
+}
+
 inline bool is_identity(const MatrixBase& m) {
     return m.get_structure() == Structure::IDENTITY;
 }

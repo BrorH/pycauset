@@ -1,0 +1,132 @@
+"""Lazy sums (LAZY.md L3.4; memory plan step 10, "producers").
+
+`A + B` and `A - B` of two whole dense matrices or two triangles (float / complex, or integer and
+causal by their value bounds) return the eager result's class with pending storage. A
+matrix-vector product reads the terms (`(A + B) x = A x + B x`), an axis sum through it, and the
+sum itself is never formed; any other read computes it by the eager path, once. A grid's product
+reads its leaves in their own class, and a causal matrix's axis sums and extremes come from its
+relation without building the bits.
+"""
+from __future__ import annotations
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+from tests.conftest import eager, requires_lazy, to_np
+
+native = pc._native
+N = 300
+
+
+def _mats(dt, seed=3):
+    rng = np.random.default_rng(seed)
+    a, b = rng.standard_normal((N, N)), rng.standard_normal((N, N))
+    if dt.startswith("complex"):
+        a, b = a + 1j * rng.standard_normal((N, N)), b - 1j * rng.standard_normal((N, N))
+    return pc.matrix(a, dtype=dt), pc.matrix(b, dtype=dt)
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float64", "float32", "complex_float64"])
+@pytest.mark.parametrize("sub", [False, True])
+def test_sum_is_lazy_with_the_eager_class_and_values(dt, sub):
+    A, B = _mats(dt)
+    S = A - B if sub else A + B
+    assert S.is_lazy and native._debug_last_kernel_trace() == "lazy.sum"
+    with eager():
+        E = A - B if sub else A + B
+    assert not E.is_lazy and type(E) is type(S) and E.dtype == S.dtype == dt
+    np.testing.assert_array_equal(to_np(S), to_np(E))  # computed by the eager path: same bits
+    assert not S.is_lazy
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+def test_products_with_a_vector_read_the_terms(dt):
+    A, B = _mats(dt)
+    a, b = to_np(A), to_np(B)
+    rng = np.random.default_rng(4)
+    x = rng.standard_normal(N)
+    v = pc.vector(x, dtype=dt)
+    S = A - B
+    for f, want, kernel in (
+        (lambda: S @ v, (a - b) @ x, "lazy.sum.matvec"),
+        (lambda: v @ S, x @ (a - b), "lazy.sum.vecmat"),
+        (lambda: (2.5 * S) @ v, 2.5 * (a - b) @ x, "lazy.sum.matvec"),
+        (lambda: S.T @ v, (a - b).T @ x, "lazy.sum.matvec"),
+    ):
+        got = f()
+        assert native._debug_last_kernel_trace() == kernel
+        np.testing.assert_allclose(to_np(got), want, rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(to_np(pc.sum(S, axis=0)), (a - b).sum(0), rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(to_np(pc.sum(S, axis=1)), (a - b).sum(1), rtol=1e-10, atol=1e-10)
+    assert S.is_lazy  # never formed
+
+
+@requires_lazy
+def test_nested_sums_and_products_stay_lazy():
+    A, B = _mats("float64")
+    a, b = to_np(A), to_np(B)
+    x = np.random.default_rng(5).standard_normal(N)
+    S = (A + B) + A @ B - A
+    assert S.is_lazy
+    np.testing.assert_allclose(to_np(S @ pc.vector(x)), ((a + b) + a @ b - a) @ x, rtol=1e-9, atol=1e-9)
+    assert S.is_lazy
+
+
+@requires_lazy
+def test_operands_are_kept_by_value():
+    A, B = _mats("float64")
+    a, b = to_np(A), to_np(B)
+    S = A + B
+    A[0, 0] = 1e6  # after the sum: not in it
+    np.testing.assert_array_equal(to_np(S), a + b)
+
+
+@requires_lazy
+def test_in_place_operators_write_now():
+    A, B = _mats("float64")
+    want = to_np(A) + to_np(B)
+    A += B
+    assert not A.is_lazy
+    np.testing.assert_array_equal(to_np(A), want)
+
+
+@requires_lazy
+def test_causal_combination_times_a_vector_builds_no_bits():
+    n = 2000
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
+    C = c.C
+    x = np.random.default_rng(6).random(n)
+    native._debug_kernel_log_start()
+    S = C + 2 * C
+    w = S @ pc.vector(x)
+    s1, s0 = pc.sum(C, axis=1), pc.sum(C, axis=0)
+    hi = pc.max(C)
+    log = native._debug_kernel_log_stop()
+    assert S.is_lazy and S.dtype == "int8" and type(S) is pc.TriangularMatrix
+    assert not any(k.startswith("order.build") for k in log), log
+    cn = to_np(C).astype(np.int64)  # (builds the bits)
+    np.testing.assert_allclose(to_np(w), 3 * cn @ x, rtol=1e-12)
+    assert s1.dtype == s0.dtype == "int64"
+    np.testing.assert_array_equal(to_np(s1), cn.sum(1))
+    np.testing.assert_array_equal(to_np(s0), cn.sum(0))
+    assert hi is True and pc.min(2 * C) == 0
+    np.testing.assert_array_equal(to_np(S), 3 * cn)
+
+
+def test_grid_of_causal_leaves_times_a_vector_reads_the_bits():
+    n = 600
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=2).C
+    Z = pc.matrix(np.zeros((n, n), dtype=np.int8))
+    G = pc.BlockMatrix([[C, Z], [Z, C]])
+    x = np.random.default_rng(7).random(2 * n)
+    native._debug_kernel_log_start()
+    y = G @ pc.vector(x)
+    log = native._debug_kernel_log_stop()
+    # Each leaf's matrix-vector product: the causal leaves' bits, the int8 leaves by rows; no
+    # leaf converted for a matrix product.
+    assert "cpu.matvec.bit" in log and not any(k.startswith("cpu.matmul") for k in log), log
+    np.testing.assert_allclose(to_np(y), to_np(G).astype(float) @ x, rtol=1e-12)

@@ -910,6 +910,32 @@ static std::unique_ptr<VectorBase> with_carried_check(const MatrixBase& m, const
     return product(wm ? *wm : m, wv ? *wv : v);
 }
 
+namespace {
+// A pending sum and a vector: (A +- B) x = A x +- B x, x (A +- B) likewise (LAZY.md L3.4), each term
+// on its own route (recursively: a relation's from the order layer, a product's as two products,
+// a stored matrix's one pass), nothing n x n formed. Float / complex results whose terms give that
+// dtype with x (tier A: the terms' rounding, not the sum's; an integer sum is exact by its value
+// bounds); null otherwise (the sum is computed).
+std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const auto s = pending_sum_view(m);
+    if (!s) return nullptr;
+    auto mv = [&v](const MatrixBase& x) {
+        return promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, x.get_data_type(), v.get_data_type()).result_dtype;
+    };
+    const DataType r = mv(m);
+    if (!lazy_float(r) || mv(*s->left) != r || mv(*s->right) != r) return nullptr;
+    std::unique_ptr<VectorBase> sv;
+    if (s->factor != std::complex<double>(1.0, 0.0) && !(sv = scaled_vector_view(v, s->factor))) return nullptr;
+    const VectorBase& x = sv ? *sv : v;
+    auto times = [&](const MatrixBase& t) { return left ? vector_matrix_multiply(x, t) : matrix_vector_multiply(t, x); };
+    auto out = binary_op(*times(*s->left), *times(*s->right), s->subtract ? VectorBinaryOp::Sub : VectorBinaryOp::Add);
+    if (out->get_data_type() != r) throw std::logic_error("lazy sum product: the terms' products are not the planned dtype");
+    if (left) out->set_transposed(v.is_transposed());
+    debug_trace::set_last(left ? "lazy.sum.vecmat" : "lazy.sum.matvec");
+    return out;
+}
+}  // namespace
+
 // Matrix-vector products, NumPy's matmul with a 1-D operand: one path with matmul. The vector
 // is an n x 1 column (M @ v) or a 1 x n row (v @ M) over its own storage (as_row_matrix, its
 // view kept), so every structure, dtype, view and matmul rule (identity, bit-packed,
@@ -950,6 +976,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto r = real_complex_product(m, v, false)) return r;
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
+    if (auto out = lazy_sum_product(m, v, false)) return out;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
     // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
@@ -1309,6 +1336,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (auto r = real_complex_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
+    if (auto out = lazy_sum_product(m, v, true)) return out;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
     if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {

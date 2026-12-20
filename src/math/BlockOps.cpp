@@ -8,10 +8,12 @@
 
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/VectorOps.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
 namespace pycauset::block {
@@ -93,6 +95,21 @@ DataType result_dtype(const std::vector<BlockMatrix::Leaf>& leaves) {
 std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<uint64_t> cp, std::vector<BlockMatrix::Leaf> leaves) {
     const DataType dt = result_dtype(leaves);
     return BlockMatrix::of_leaves(std::move(rp), std::move(cp), std::move(leaves), dt);
+}
+
+// One leaf pair's product: a column (a grid times a vector) or a row (a vector times a grid)
+// with a float result through the leaf's matrix-vector product (its own route: a causal leaf's
+// bits, a dense integer leaf a panel of rows at a time; no operand converted for ?gemm), else
+// the matrix product.
+std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& b, bool float_result) {
+    if (float_result && b.cols() == 1 && b.rows() > 1 && !grid_of(b)) {
+        auto out = as_row_matrix(*matrix_vector_multiply(a, *as_vector(b.view_clone(), false)));
+        out->set_transposed(true);  // the n x 1 column
+        return out;
+    }
+    if (float_result && a.rows() == 1 && a.cols() > 1 && !grid_of(a))
+        return as_row_matrix(*vector_matrix_multiply(*as_vector(a.view_clone(), false), b));
+    return dispatch_matmul(a, b);
 }
 
 }  // namespace
@@ -188,6 +205,9 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
     const auto rp = parts_of(a, true), cp = parts_of(b, false);
     auto kp = refine({parts_of(a, false), parts_of(b, true)}, a.cols());
     if (kp.size() < 2) kp = {0, 0};
+    auto mm = [](DataType x, DataType y) { return promotion::resolve(promotion::BinaryOp::Matmul, x, y).result_dtype; };
+    const DataType want = mm(a.get_data_type(), b.get_data_type());
+    const bool float_result = is_real_float_dtype(want) || is_complex_dtype(want);
     std::vector<BlockMatrix::Leaf> leaves;
     for (uint64_t bi = 0; bi + 1 < rp.size(); ++bi)
         for (uint64_t bj = 0; bj + 1 < cp.size(); ++bj) {
@@ -195,9 +215,17 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
             std::unique_ptr<MatrixBase> acc;
             for (uint64_t k = 0; k + 1 < kp.size(); ++k) {
                 if (kp[k] == kp[k + 1] && a.cols() > 0) continue;  // an empty inner block adds nothing
-                const auto ta = tile_of(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
-                const auto tb = tile_of(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
-                auto p = dispatch_matmul(*ta, *tb);
+                auto ta = cut(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
+                auto tb = cut(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
+                // The leaves in their own class where their product has the grids' float dtype
+                // (a causal leaf of an int8 grid times a float64 vector: its bits, not an int8
+                // triangle written out, 486); otherwise in the grid's dtype (an integer product's
+                // dtype follows its operands' values).
+                if (!float_result || mm(ta->get_data_type(), tb->get_data_type()) != want) {
+                    ta = tile_of(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
+                    tb = tile_of(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
+                }
+                auto p = leaf_product(*ta, *tb, float_result);
                 acc = acc ? add(*acc, *p) : std::move(p);
             }
             leaves.push_back(shared(std::move(acc)));

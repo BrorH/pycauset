@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "ReduceAccumulators.hpp"
 
 namespace pycauset {
@@ -77,8 +79,12 @@ std::unique_ptr<VectorBase> axis_lines(const MatrixBase& m, const std::string& o
 
 std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis) {
     if (axis != 0 && axis != 1) throw std::invalid_argument("reduce_axis: axis must be 0 or 1");
-    // (A pending product's sums: (ones @ A) @ B, two matrix-vector products, on the caller's route.)
-    if (op == "sum" && pending_product_view(m)) return nullptr;
+    // The sums of what has no storage yet, on the caller's product route (ones @ M): a pending
+    // product's as (ones @ A) @ B, a pending float sum's as ones @ A + ones @ B, a causal matrix's
+    // relation from the order layer (its row and column counts; its bits are not built, 523).
+    if (op == "sum" && (pending_product_view(m) || order::pending_relation(m) ||
+                        (pending_sum_view(m) && !is_integer_or_bit(m.get_data_type()))))
+        return nullptr;
     const uint64_t len = axis == 1 ? m.cols() : m.rows();
     const bool identity = op == "sum" || op == "nansum" || op == "prod" || op == "any" || op == "all" ||
                           op == "count_nonzero" || op == "count_notnan" || op == "sqdev";

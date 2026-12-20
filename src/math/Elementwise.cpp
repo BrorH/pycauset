@@ -497,11 +497,66 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 }
 }  // namespace
 
+namespace {
+// Lazy sums (LAZY.md L3.4): A + B and A - B of one shape, at least 2^16 elements, returned as the
+// eager result's class with pending storage (pending_result): the first read of the elements
+// computes them by elementwise_entry, once; a matrix-vector product reads the terms instead
+// (MatVec.cpp: (A + B) x = A x + B x, nothing n x n written) and an axis sum through it. The
+// planner covers the sums whose eager result is the zip family's (no closure, no shortcut by
+// structure): two untransposed whole dense matrices or two triangles, both of float32 / float64 /
+// complex dtypes, or both integer (bool with an integer: a causal C + 2 C), the dtype by the
+// value bounds as the eager entry's (bounded_elementwise; their extremes, which a causal matrix
+// answers from its bit count). Not inside an in-place operator or `out=` (a destination is
+// written now). A pure function of the expression and the operands' values (LAZY.md §3 rule 1).
+std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBase& b) {
+    if (!lazy_enabled().load() || core::Destination::open()) return nullptr;
+    const uint64_t m = a.rows(), n = a.cols();
+    if (b.rows() != m || b.cols() != n || std::min(m, n) < 16 || m * n < (uint64_t{1} << 16)) return nullptr;
+    const Structure st = a.get_structure();
+    auto whole = [st](const MatrixBase& x) {
+        return x.get_structure() == st && !x.is_subview() && !x.is_transposed() && !cls::lazy_closure(x);
+    };
+    if ((st != Structure::DENSE && st != Structure::TRIANGULAR) || !whole(a) || !whole(b)) return nullptr;
+    const int depth = 1 + std::max(recipe_depth(a), recipe_depth(b));
+    if (depth > 8) return nullptr;  // deep trees are computed now (LAZY.md §7)
+    const promotion::BinaryOp bop = op == Ew::Add ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract;
+    const DataType da = a.get_data_type(), db = b.get_data_type();
+    DataType dt = promotion::resolve(bop, da, db).result_dtype;
+    auto integer = [](DataType d) { return d != DataType::UINT64 && (is_int_dtype(d) || d == DataType::BIT); };
+    if (lazy_float(da) && lazy_float(db)) {
+        if (!lazy_float(dt)) return nullptr;
+    } else if (integer(da) && integer(db) && (da != DataType::BIT || db != DataType::BIT) && is_int_dtype(dt)) {
+        const auto ra = int_range(a), rb = int_range(b);
+        if (!ra || !rb) return nullptr;
+        const auto bounded = bounded_int_dtype(op == Ew::Add ? range_add(*ra, *rb) : range_sub(*ra, *rb), dt);
+        if (!bounded || *bounded == DataType::UINT64) return nullptr;
+        dt = *bounded;
+    } else {
+        return nullptr;
+    }
+    const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, dt,
+                                      [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
+    if (rs.structure != st) return nullptr;
+    auto recipe = std::make_shared<SumRecipe>();
+    recipe->a = keep_operand(a);
+    recipe->b = keep_operand(b);
+    recipe->subtract = op == Ew::Sub;
+    recipe->depth = depth;
+    auto out = pending_result(std::move(recipe), st, dt, m, n, rs.has_diagonal, "lazy sum", [](const SumRecipe& r) {
+        return elementwise_entry(r.subtract ? Ew::Sub : Ew::Add, *r.a, *r.b);
+    });
+    debug_trace::set_last("lazy.sum");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {
+    if (auto out = lazy_sum(Ew::Add, a, b)) return out;
     return elementwise_entry(Ew::Add, a, b);
 }
 
 std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b) {
+    if (auto out = lazy_sum(Ew::Sub, a, b)) return out;
     return elementwise_entry(Ew::Sub, a, b);
 }
 
