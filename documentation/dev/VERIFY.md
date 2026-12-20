@@ -1025,6 +1025,8 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 558 | ooc | `A + A.T` of an int32 file reads it three times | int32 8.5 GB at 1.6x: 37.4 s, 25.8 GB read, 4.2 GB written (the packed result), against the float64 17 GB file's 1.4 passes (row 4; run 20261220T144140Z) | probable: as 557, the extremes for the bounded dtype (one pass), then the mirror sum | fixed (A12): A.T's extremes are A's (kept under the untransposed key); the sum computed in NumPy's dtype while the zip loop measures both operands (the symmetric result's two halves together), and a lazy integer sum whose dtype would take that scan computed now; 34.0 s / 25.5 GB read -> 19.5 s / 9.9 GB (same runs): the same test |
 | 501 | (3.3x) | `(2 * A) @ v` of the 17 GB file reads it twice: 20.1 s, 32.3 GB; `A[::2, ::2] @ v` gathers 4 GB to a file first, 19.3 s; `sum(A * A)` writes the product, 35.4 s, 16 GB written (524) | run 20261220T123518Z | the scaled view's range check (`view_leaves_range`: the stored magnitudes, one pass) before the product | `(2 * A) @ v` fixed (PR 249: the range measured on the product's own read; 11.9 s, one pass); the gather and `sum(A * A)` open |
 | 559 | bench | `residency.py --timeout` did not stop a measurement on Windows: the old build's `A + A.T` of the 23 GB file sat idle (no CPU, no disk) for over 30 minutes after 464 CPU-s, and the harness waited with it; again for its `A.T.copy()` (busy, 32 min) and its symmetry check (idle after 15 CPU-s: the old build itself stops, the harness then waits). With the measured process stopped by hand the guard stayed alive, and with the guard stopped too `residency.py` itself still waited (stopped by hand: its later measurements were lost) | PC, `--guard-each 2048 --timeout 1500`, runs 20261220T123202Z and the next (84da1db) | not traced: the wait in `measure` (communicate with a timeout) never returns on Windows under `--guard-each` | open (the harness; old-build runs on Windows are watched by hand meanwhile) |
+| 567 | ooc | `A + A.T` of a file past the memory on Windows reads it about seven times | PC, 51 GB n = 80,000 file (1.5x the RAM): 368 s, 368 GB device read; 23 GB file (0.68x): 149 s, 118 GB (5 passes); the cloud at 3.3x reads 1.4 passes (23 GB for 16 GB) | not traced: the mirror tiles' reads of the transposed term on Windows (a fault's read-around, or the tiles leaving the standby list before their second use); rule broken: read the right blocks, once, the same on Linux and Windows | open (row 4, PC; for Lane A) |
+| 568 | write | A whole-file element-wise result past the memory on Windows is written at a fraction of the read speed | PC, 51 GB file at 1.5x: `A + 1` 143 s (83 GB read: 1.6 passes, 51 GB result), `A.T.copy()` 208 s (69 GB read), against 21-34 s for one read pass of the same file (2.3 GB/s) | not traced: the write-behind on Windows (546's dirty pages; no MADV_PAGEOUT), and `A + 1` reads part of the file twice; rule broken: write once, at disk speed | open (rows 1 and 4, PC; for Lane A, with A4's write-behind) |
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
@@ -1092,6 +1094,26 @@ product streamed X and the scatter buffer (n x w each, 6.9 MB at w = 16) once pe
 columns at a time for all of a chunk's groups. `A @ v` 0.31 s, a 4-wide product 0.32 s, a 16-wide
 one 0.49 s (`_matrix_block_multiply`, n = 54,000). The tiles are a function of n and w only (the
 sums still do not depend on the panels).
+
+### The scorecard on the PC past the RAM, rows 1, 2, 4 (2026-12-20, 16:46-17:05 UTC; Lane B item B3)
+The PC as above, a 51.2 GB n = 80,000 matrix `a80k` (random values, 1.5x the 34 GB RAM), the
+same harness and guard (`residency.py --n 80000 --cases scorecard --only ...`, `--guard-each
+2048`, below-normal priority). r2 with PR 250 (27f6aabc's build, the package of 1dc99dc) against
+84da1db, same session, same file. Runs 20261220T164612Z (r2), 20261220T170443Z (84da1db).
+"Read" is the device's (machine-wide).
+
+| Row | Operation | r2 (PR 250) | 84da1db | State |
+|---|---|---|---|---|
+| 1 | `A @ v` / `A.T @ v` | 21.4 / 21.7 s, 48.8 GB read (2.3 GB/s) | refused: "Failed to map view of file" (535: the copy-on-write view's commit charge) | green (one pass at disk speed) |
+| 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 30.2 / 32.0 / 33.6 s, 48.9 GB read | refused (535) | green (one pass) |
+| 1 | `A + 1` | 143 s, 83 GB read, the 51 GB result | refused (535) | runs; slow write (568) |
+| 2 | `A @ X4` / `A @ X64` | 22.3 / 27.6 s, 48.8 GB read | refused (535) | green (one pass) |
+| 4 | `A + A.T` | 368 s, 368 GB read | refused (535) | runs; seven passes (567) |
+| 4 | `A.T.copy()` / symmetry check | 208 s, 69 GB read / 0.44 s | refused (535) | runs; slow write (568) / green |
+
+The old build cannot open a file past the RAM on Windows at all, so every row is new against
+nothing; against the goal, the reads of rows 1 and 2 are one pass at the disk's speed, and the
+two rows that write a 51 GB result or read a transposed term are not (567, 568).
 
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
