@@ -494,6 +494,15 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
     16.1 both, `A += 1` 22.7 against 24.1 (runs 20261220T025657Z / 20261220T025456Z): the same, as
     expected where the resident parts are Windows only. Not measured on Windows (the PC was off):
     545 and 546 stay open for the PC run.
+    *A6 (Lane B's rows 5 and 12, VERIFY.md "Rows 5 and 12 explained"):* the eigensolver's block
+    width is 16 for a stored class of 8 GB stored or more (`matrix_block_width`), with a basis of 16
+    blocks (256), a fact of the matrix: the 8.5 GB packed n = 46,000 on 15 GB with the balloon
+    675 s and 761 GB read against 1,128 s and 1.68 TB (runs 20261220T040815Z / 20261219T223930Z).
+    The known price: such a matrix held in RAM pays about four times the work per pass (at n =
+    30,000, 3.6 GB, below the size: 60 s at w = 16 against 29 at 4). A product's grid makes a row
+    panel per 2 x 10^11 flops (was 2 x 10^10): n = 8,000 in RAM 20 BLAS calls instead of 124,
+    3.50-3.56 s against 3.97-4.19 (runs 20261220T031104Z-031137Z); past the RAM the products of
+    rows 3 and 6 already had 64 panels (the cap) and keep them.
 
 Steps 1-3 are the root cause 1 and go first, in order. Steps 4-8 are root cause 2 and depend on
 3 only; 4 before 5-7 (they reuse the panel source). 9-11 can go in any order after 3. Expected
