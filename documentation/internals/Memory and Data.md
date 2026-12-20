@@ -75,13 +75,16 @@ result size and passes.
 A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
 
 - Loading it gives you a snapshot-backed view.
-- Mutating it does not overwrite the snapshot file. The object switches to a
-  copy-on-write working copy instead, while that copy fits the memory budget
-  (`PersistentObject::ensure_unique`); past it the first write copies the storage into a
-  temporary file of its own (`cow_copy`), which the write-behind writes back. A copy-on-write
-  view is charged to Windows' commit limit whole when it becomes writable, and its written
-  pages are private memory nothing releases (Linux maps it `MAP_NORESERVE`), so a loaded file
-  larger than the room took the commit room or the RAM to 0.
+- Mutating it does not overwrite the snapshot file. A write goes to the file's copy-on-write
+  pages while the pages it writes fit the memory budget: a write costs what it writes
+  (`PersistentObject::ensure_unique(runs)`, `MemoryMapper::admit_private_write`, which keeps
+  a bit per written page). Past the budget it first copies the storage into a temporary file
+  of its own (`cow_copy`), which the write-behind writes back. The written pages are private
+  memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
+  written; Windows does too, but charges the whole view to the commit limit when it becomes
+  writable (`FILE_MAP_COPY`), so its first write also needs that much commit room above the
+  memory reserve. Writers tell the gate their byte runs (a scatter its lines, `set` its
+  element); one that does not is charged the whole storage.
 
 See [[guides/Storage and Memory]] for the user-facing policy.
 

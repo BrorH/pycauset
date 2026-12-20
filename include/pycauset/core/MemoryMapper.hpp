@@ -48,6 +48,12 @@ struct SectionStorage {
 void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
 }  // namespace pycauset
 
+// Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
+// `bytes`, `stride` apart, from data byte `offset` (the storage's own layout, every view folded).
+struct WriteRun {
+    uint64_t offset = 0, bytes = 0, stride = 0, count = 1;
+};
+
 class MemoryMapper {
 public:
     // size is the size of the DATA section.
@@ -69,9 +75,14 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
-    // A private (copy-on-write) mapping not written yet: its first write makes it writable,
-    // which on Windows charges the whole view to the commit limit at once (make_writable).
-    bool private_unwritten() const { ensure(); return private_ && !writable_.load(std::memory_order_acquire); }
+    // The write gate of a copy-on-write (loaded) file (PersistentObject::ensure_unique): whether a
+    // write of `runs` may go to its private pages, which it then records as written. A write costs
+    // what it writes: the pages of the runs not written before must fit the memory budget (they
+    // are memory nothing releases; POSIX's MAP_NORESERVE and Windows both take a page when it is
+    // first written). Windows also charges the whole view to the commit limit when it becomes
+    // writable (FILE_MAP_COPY), so its first write needs that much commit room too. False: copy
+    // the storage first. True for a shared mapping or RAM storage.
+    bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
@@ -240,6 +251,9 @@ private:
     const char* read_why_ = "small";  // no_read_handle_reason()
     mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
     std::atomic<bool> written_{false};  // written_since_mapped()
+    // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
+    mutable std::mutex written_pages_mutex_;
+    std::vector<uint64_t> written_pages_;
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;

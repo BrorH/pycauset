@@ -1305,26 +1305,57 @@ def test_a_save_leaves_the_disk_reserve_free(tmp_path):
         native._require_disk_room(handle, 1, "save")
 
 
-def test_a_write_to_a_loaded_file_past_the_room_copies_it_into_a_file(tmp_path):
-    # A loaded file's first write is copy-on-write while the copy fits the memory budget; past
-    # it the storage is copied into a file of its own (a copy-on-write view is charged to
-    # Windows' commit limit whole, and its written pages are memory nothing releases).
+def _limit_with_room(room):
+    # A memory cap that leaves about `room` bytes of the budget's room (the cap less PyCauset's
+    # own private memory and its claims).
+    pc.set_memory_limit(None)
+    free = native._memory_budget()[0]
+    pc.set_memory_limit(free)  # room: the cap less the private memory, below the free figure
+    private = free - native._memory_budget()[0]
+    pc.set_memory_limit(private + room)
+
+
+def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
+    # A loaded file's write goes to its copy-on-write pages while the pages it writes fit the
+    # memory budget (catalog 559: one element written into a file past the memory copied all of
+    # it). Past it the storage is copied into a file of its own first (its written pages are
+    # memory nothing releases). Windows' first write also needs commit room for the whole view.
     path = tmp_path / "m.pycauset"
     ref = np.arange(2048 * 2048, dtype=np.float64).reshape(2048, 2048)  # 32 MiB
     pc.save(pc.matrix(ref), path)
     M = pc.load(path)
-    pc.set_memory_limit(1 << 20)  # no room
+    _limit_with_room(4 << 20)  # room for 4 MiB, not for the 32 MiB file
     try:
-        M[0, 0] = -1.0
+        M[0, 0] = -1.0  # a page
+        M[5] = -2.0  # a row: 16 KiB
+        M[:, 7] = -3.0  # a column: a page of each row, 8 MiB charged (more than the room)
     finally:
         pc.set_memory_limit(None)
-    assert "cow_copy" in M.backing_file, M.backing_file
-    assert M[0, 0] == -1.0 and M[0, 1] == 1.0 and M[2047, 2047] == ref[2047, 2047]
-    assert pc.load(path)[0, 0] == 0.0  # the file is unchanged
+    assert "cow_copy" in M.backing_file, M.backing_file  # (the column)
     N = pc.load(path)
-    N[0, 0] = -2.0  # with room: copy-on-write, no file
-    assert "cow_copy" not in N.backing_file, N.backing_file
-    assert N[0, 0] == -2.0 and pc.load(path)[0, 0] == 0.0
+    _limit_with_room(4 << 20)
+    try:
+        N[0, 0] = -1.0
+        N[5] = -2.0
+        N[9, 100:200] = -4.0
+        N[0, 1] = -5.0  # (its page written already)
+    finally:
+        pc.set_memory_limit(None)
+    assert "cow_copy" not in N.backing_file, N.backing_file  # copy-on-write: no file
+    want = ref.copy()
+    want[0, 0], want[5], want[9, 100:200], want[0, 1] = -1.0, -2.0, -4.0, -5.0
+    np.testing.assert_array_equal(np.asarray(N), want)
+    want[:, 7] = -3.0
+    want[9, 100:200], want[0, 1] = ref[9, 100:200], ref[0, 1]
+    np.testing.assert_array_equal(np.asarray(M), want)
+    np.testing.assert_array_equal(np.asarray(pc.load(path)), ref)  # the file is unchanged
+    O = pc.load(path)
+    pc.set_memory_limit(1 << 20)  # no room at all
+    try:
+        O[0, 0] = -1.0
+    finally:
+        pc.set_memory_limit(None)
+    assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
 
 
 def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):

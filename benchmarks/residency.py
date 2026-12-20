@@ -631,6 +631,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
         "A[i,j][20k]": (big + "i = np.random.default_rng(1).integers(0, N, 20000)\n"
                               "j = np.random.default_rng(2).integers(0, N, 20000)\n", "x = A[i, j]; x[0]", None),
+        # Catalog 559: writes into the loaded file (a write costs what it writes).
+        "559:A[5]=1": (big, "A[5] = 1.0", None),
+        "559:A[:,5]=1": (big, "A[:, 5] = 1.0", None),
+        "559:A[:,:8]=0.5": (big, "A[:, :8] = 0.5", None),
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
