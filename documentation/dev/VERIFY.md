@@ -1153,6 +1153,28 @@ file (fresh process, the 51 GB file read first): `A + A.T` 124.6-129.9 s, 124.6-
 (`_set_io_hints(True, True, False)`), and no page-file use (0.12 GB throughout). Both results are
 files: each is written 1.7-2.5 times.
 
+**569's cause, outside PyCauset (18:15-18:50 UTC).** 40 GB written into a new file (past the RAM),
+64 MB at a time, then flushed: through a mapping of the SetEndOfFile-sized file 54.6-75.4 s
+(0.53-0.73 GB/s) with 15-40 GB read, whatever the order (one writer front to back, eight writers in
+blocks), the write-behind's flushing on or off, each chunk flushed and released by its writer, or
+a sparse file (which reads every page even at 8 GB, in RAM); buffered WriteFile into the sized
+file 88.1 s and 80.3 GB written (twice); buffered WriteFile growing the file 34.6 s, 40 GB, nothing
+read; unbuffered WriteFile (FILE_FLAG_NO_BUFFERING | WRITE_THROUGH) into the sized file **28.9 s
+(1.38 GB/s), 40 GB written once, nothing read**. At 8-16 GB (in RAM) the mapped writes read
+nothing. So on Windows a result written through its mapping past the memory costs 0.75-1 extra
+pass of I/O (read back or written twice: `A.T.copy()` of the 23 GB file 69.5 s, 27 GB read, 40.7 GB
+written) and runs at about half the disk's write speed; the write-behind, the resident part and
+the read-ahead hints do not change it. Rule broken: write once, at disk speed. The fix this points
+to is explicit writes, the mirror of the explicit reads (RangeReader): a result past the memory
+written from the kernels' tile buffers with unbuffered writes at its offsets, never through the
+mapping's pages, chosen once per call by the shared layer. Probes: `win_write_probe2.py`,
+`wf_probe.py`, `wf_direct.py` (handoff folder, lane-b-8).
+
+**568: the same transposed operand, two families.** Same protocol: `A.T.copy()` (map family,
+`convert.map`, mirror tiles) reads 27 GB (1.16 passes); `A + A.T` (`zip.add`, the square route of
+mirror tiles, a packed symmetric result) reads 123-130 GB (5.3 passes), with the read-ahead hints
+off too (123 GB). The extra reads are the zip family's square route's, not the mirror tiles' own.
+
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
 20261220T012122Z (row 5 at real scale, `residency.py --cases eig_width`, `--balloon 10`,
