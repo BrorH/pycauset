@@ -444,7 +444,7 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
 }
 
 // The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
-inline constexpr uint64_t kMirroredRows = 4608;
+inline constexpr uint64_t kMirroredRows = 6144;
 
 // x's mirror element under m.
 template <typename C>
@@ -457,36 +457,19 @@ PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
     return x;
 }
 
-// f(std::integral_constant<Mirror, m>{}): a mirror fixed for an inner loop, picked once.
-template <typename F>
-void with_mirror(Mirror m, F&& f) {
-    switch (m) {
-        case Mirror::None: return f(std::integral_constant<Mirror, Mirror::None>{});
-        case Mirror::Same: return f(std::integral_constant<Mirror, Mirror::Same>{});
-        case Mirror::Negated: return f(std::integral_constant<Mirror, Mirror::Negated>{});
-        case Mirror::Conjugated: return f(std::integral_constant<Mirror, Mirror::Conjugated>{});
-        case Mirror::NegConjugated: return f(std::integral_constant<Mirror, Mirror::NegConjugated>{});
-    }
-}
-
-// acc over each line of a mirrored kind (line_mirror): one pass over the stored rows. Parts are
-// blocks of rows of about equal stored area by panels of columns (the triangle's parts, about 48
-// of 8 x 8; the parts in flight are a block's neighbouring panels, so the threads read the stored
-// rows about in order), each reading its rows' values in its panel once. A stored row there is a
-// row part of its row (the diagonal on) and gives each column right of it a value of its column
-// part (the block's rows, as one span, through a transposed tile; or a row at a time into lanes).
-// Line q is then its column parts in block order, then its row parts in panel order. The mirror
+// acc over each line of a mirrored kind (line_mirror): one pass over the stored rows, in blocks of
+// rows of about equal stored area. A block's stored rows give each of its rows its row part (the
+// diagonal on) and each column right of them a column part (a block's rows, as one span, through a
+// transposed tile); line q is then its column parts in block order, then its row part. The mirror
 // applies to the column parts of rows (axis 1) and to the off-diagonal row parts of columns
-// (axis 0). Positions are along the line. Few blocks, so a column part is a long span: 32 thin
-// blocks (16-32 rows at n = 1-2k) made max / argmax along an axis 1.6x slower than full rows.
-// Accumulators within 64 MB.
+// (axis 0). Positions are along the line. Block accumulators within 64 MB (at least 32 blocks).
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
-    const uint64_t cap = std::max<uint64_t>(1, (uint64_t{32} << 20) / (n * sizeof(Acc)));
-    const uint64_t parts = std::clamp<uint64_t>(n / 128, 1, std::min<uint64_t>(8, cap));
-    const uint64_t width = ((n + parts - 1) / parts + 63) / 64 * 64, np = (n + width - 1) / width, nb = parts;
+    std::vector<Acc> out = line_accumulators<Acc>(n, init);
+    const uint64_t cap = std::max<uint64_t>(32, (uint64_t{64} << 20) / (n * sizeof(Acc)));  // (32: ParallelFor's least)
+    const uint64_t nb = std::clamp<uint64_t>(n / 32, 1, std::min<uint64_t>(64, cap));
     // Block b's first row: the stored area above it is b / nb of the triangle's.
     std::vector<uint64_t> first(nb + 1, n);
     const double area = 0.5 * static_cast<double>(n) * static_cast<double>(n + 1);
@@ -496,112 +479,97 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
         first[b] = std::min<uint64_t>(n, b == 0 ? 0 : static_cast<uint64_t>(std::max(0.0, std::ceil(r))));
     }
     for (uint64_t b = 1; b <= nb; ++b) first[b] = std::max(first[b], first[b - 1]);
-    // Block b's column parts (columns from its first row), panel p's row parts (rows before its end).
-    std::vector<std::vector<Acc>> cols(nb), rowp(np);
-    std::vector<std::pair<uint64_t, uint64_t>> items;
-    for (uint64_t b = 0; b < nb; ++b) {
-        if (first[b] >= first[b + 1]) continue;
-        cols[b].reserve(n - first[b]);
-        for (uint64_t q = first[b]; q < n; ++q) cols[b].push_back(init(q));
-        for (uint64_t p = first[b] / width; p < np; ++p) items.emplace_back(b, p);
-    }
-    for (uint64_t p = 0; p < np; ++p) rowp[p] = line_accumulators<Acc>(std::min(n, (p + 1) * width), init);
+    std::vector<std::vector<Acc>> cols(nb);  // block b's column parts, for columns past its first row
     constexpr uint64_t kW = 64;
-    ParallelFor(0, items.size(), [&](size_t t) {
-        const uint64_t b = items[t].first, p = items[t].second;
-        const uint64_t c0 = p * width, c1 = std::min(n, c0 + width), w = c1 - c0;
-        const uint64_t i0 = first[b], i1 = std::min(first[b + 1], c1);  // (rows from c1: nothing in the panel)
-        const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / w, 8, 256), kS = th + 64 / sizeof(C);
-        Acc* col = cols[b].data() - i0;  // (col[c] for c >= i0)
-        Acc* row = rowp[p].data();
-        zip::Scratch<C> sc(w, S.r.segments_cheap() ? w : n, 1);
-        const core::PoolScratch<C> rows(th * w), T(lanes_v<Acc> ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : w);
+    const uint64_t th = std::clamp<uint64_t>((uint64_t{1} << 21) / n, 8, 256), kS = th + 64 / sizeof(C);
+    ParallelFor(0, nb, [&](size_t b) {
+        const uint64_t i0 = first[b], i1 = first[b + 1];
+        if (i0 >= i1) return;
+        cols[b].reserve(n - i0);
+        for (uint64_t q = i0; q < n; ++q) cols[b].push_back(init(q));
+        Acc* col = cols[b].data() - i0;  // (col[q] for q > i0)
+        zip::Scratch<C> sc(n, n, 1);
+        const core::PoolScratch<C> rows(th * n), T(lanes_v<Acc> ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
         using Lane = typename LaneOf<Acc, C>::type;  // (lanes: a column part a running value, a row at a time)
-        const core::PoolScratch<Lane> lanes(lanes_v<Acc> ? w : 0);
-        Lane* z = lanes.get() - c0;  // (z[c])
-        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(lanes.get()), 0, w * sizeof(Lane));
+        const core::PoolScratch<Lane> lanes(lanes_v<Acc> ? n : 0);
+        Lane* z = lanes.get();
+        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(z), 0, n * sizeof(Lane));
         uint64_t held = 0;
         const auto absorb = [&] {
             if constexpr (lanes_v<Acc>) {
-                for (uint64_t c = std::max(c0, i0 + 1); c < c1; ++c) col[c].absorb(z[c]), z[c] = Lane{};
+                for (uint64_t c = i0 + 1; c < n; ++c) col[c].absorb(z[c]), z[c] = Lane{};
             }
             held = 0;
         };
-        // x[j] for j in [j0, c1), mirrored by mm (x itself for none).
-        const auto mirrored = [&](const C* x, uint64_t j0, Mirror mm) -> const C* {
-            if (mm == Mirror::None) return x;
-            C* y = mir.get() - c0;
-            with_mirror(mm, [&](auto M) {
-                for (uint64_t j = j0; j < c1; ++j) y[j] = mirrored_value(x[j], M.value);
-            });
-            return y;
-        };
         for (uint64_t ra = i0; ra < i1; ra += th) {
             const uint64_t rb = std::min(i1, ra + th);
-            // The stored rows [ra, rb) in the panel from their diagonals (row r at rows + (r - ra) * w, by column).
+            // The stored rows [ra, rb) from their diagonals (row r at rows + (r - ra) * n, by column).
             for (uint64_t i = ra; i < rb; ++i) {
-                C* dst = rows.get() + (i - ra) * w - c0;
-                for (uint64_t j = std::max(i, c0); j < c1;) {
-                    const zip::Piece<C> pc = zip::piece_of(S, i, j, c1, sc.a);
-                    const uint64_t e = std::min(pc.end, c1);
-                    const C* x = zip::values_of(S, pc, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
+                C* dst = rows.get() + (i - ra) * n;
+                for (uint64_t j = i; j < n;) {
+                    const zip::Piece<C> p = zip::piece_of(S, i, j, n, sc.a);
+                    const uint64_t e = std::min(p.end, n);
+                    const C* x = zip::values_of(S, p, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
                     std::copy(x, x + (e - j), dst + j);
                     j = e;
                 }
                 // Row part: the diagonal, then the rest (mirrored for a column).
-                uint64_t j = std::max(i, c0);
-                if (j == i) {
-                    at(row[i], i);
-                    row[i].values(dst + i, 1, Mirror::None);
-                    ++j;
-                }
-                if (j < c1) {
-                    at(row[i], j);
-                    row[i].values(mirrored(dst, j, mr) + j, c1 - j, Mirror::None);
+                at(out[i], i);
+                out[i].values(dst + i, 1, Mirror::None);
+                if (i + 1 < n) {
+                    const C* x = dst + i + 1;
+                    if (mr != Mirror::None) {
+                        C* y = mir.get();
+                        for (uint64_t j = i + 1; j < n; ++j) y[j - i - 1] = mirrored_value(dst[j], mr);
+                        x = y;
+                    }
+                    at(out[i], i + 1);
+                    out[i].values(x, n - i - 1, Mirror::None);
                 }
             }
             // Column parts: column c takes rows [ra, min(rb, c)): a row at a time into the lanes, or
             // transposed 64 columns at a time.
             if constexpr (lanes_v<Acc>) {
-                for (uint64_t i = ra; i < rb; ++i) {
-                    const uint64_t j = std::max(c0, i + 1);
-                    if (j >= c1) continue;
-                    const C* x = mirrored(rows.get() + (i - ra) * w - c0, j, mc);
-                    Acc::lanes(z + j, x + j, c1 - j);
+                for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
+                    const C* x = rows.get() + (i - ra) * n + i + 1;
+                    if (mc != Mirror::None) {
+                        C* y = mir.get();
+                        for (uint64_t j = 0; j < n - i - 1; ++j) y[j] = mirrored_value(x[j], mc);
+                        x = y;
+                    }
+                    Acc::lanes(z + i + 1, x, n - i - 1);
                     if (++held >= kLaneRows) absorb();
                 }
                 continue;
             }
-            C* tt = T.get();
-            with_mirror(mc, [&](auto M) {
-                for (uint64_t k0 = std::max(c0, ra + 1); k0 < c1; k0 += kW) {
-                    const uint64_t k1 = std::min(c1, k0 + kW);
-                    for (uint64_t i = ra; i < rb && i + 1 < k1; ++i) {
-                        const C* x = rows.get() + (i - ra) * w - c0;
-                        C* y = tt + (i - ra) - k0 * kS;
-                        for (uint64_t c = std::max(k0, i + 1); c < k1; ++c) y[c * kS] = mirrored_value(x[c], M.value);
-                    }
-                    for (uint64_t c = k0; c < k1; ++c) {
-                        at(col[c], ra);
-                        col[c].values(tt + (c - k0) * kS, std::min(rb, c) - ra, Mirror::None);
-                    }
+            C* t = T.get();
+            for (uint64_t c0 = ra + 1; c0 < n; c0 += kW) {
+                const uint64_t c1 = std::min(n, c0 + kW);
+                for (uint64_t i = ra; i < rb && i + 1 < c1; ++i) {
+                    const C* x = rows.get() + (i - ra) * n;
+                    for (uint64_t c = std::max(c0, i + 1); c < c1; ++c) t[(c - c0) * kS + (i - ra)] = mirrored_value(x[c], mc);
                 }
-            });
+                for (uint64_t c = c0; c < c1; ++c) {
+                    const uint64_t h = std::min(rb, c) - ra;
+                    at(col[c], ra);
+                    col[c].values(t + (c - c0) * kS, h, Mirror::None);
+                }
+            }
         }
         absorb();
     });
-    // Line q: the column parts of the blocks above it, in order, then its row parts, in order.
-    std::vector<Acc> out = line_accumulators<Acc>(n, init);
+    // Line q: the column parts of the blocks above it, in order, then its row part.
     const uint64_t mcols = std::max<uint64_t>(16, (n + 63) / 64);
     ParallelFor(0, (n + mcols - 1) / mcols, [&](size_t t) {
         for (uint64_t q = t * mcols; q < std::min(n, (t + 1) * mcols); ++q) {
-            const Acc* parts_of[64];  // (at most nb + np)
-            uint64_t k = 0;
-            for (uint64_t b = 0; b < nb && first[b] < q; ++b)
-                if (first[b] < first[b + 1]) parts_of[k++] = &cols[b][q - first[b]];
-            for (uint64_t p = q / width; p < np; ++p) parts_of[k++] = &rowp[p][q];
-            out[q] = *parts_of[0];
-            for (uint64_t r = 1; r < k; ++r) out[q].merge(*parts_of[r]);
+            uint64_t b = 0;
+            while (b < nb && !(first[b] < q && first[b] < first[b + 1])) ++b;
+            if (b == nb) continue;  // (line 0: no column part)
+            Acc line = cols[b][q - first[b]];
+            for (++b; b < nb && first[b] < q; ++b)
+                if (first[b] < first[b + 1]) line.merge(cols[b][q - first[b]]);
+            line.merge(out[q]);
+            out[q] = std::move(line);
         }
     });
     return out;
@@ -621,8 +589,9 @@ std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) 
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
     // page of every stored row each): for an accumulator with lanes, and for the others from
     // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
-    // (the mirrored parts' spans are a block's height: argmax 1.6x, var 1.3x slower at n = 1,024,
-    // argmax 1.1x at 4,096; 1.3x faster from 6,000), and the stored triangle is at most 85 MB.
+    // (the mirrored column parts are spans of a block's height, 16-32 rows at n = 1-2k: argmax 1.6x,
+    // max 1.4x slower at n = 1,024, argmax 1.1x at 5,500; 1.1-1.2x faster from 6,000), and the
+    // stored triangle is at most 150 MB.
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)

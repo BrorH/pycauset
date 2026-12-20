@@ -1211,8 +1211,8 @@ def test_line_reductions_of_a_packed_hermitian_kind_read_its_stored_rows(n, rng)
 @pytest.mark.parametrize("dt", [np.float64, np.int32])
 def test_row_extremes_and_deviations_of_a_large_packed_kind(dt, rng):
     # Rows of a packed kind by accumulators without lanes (extremes, positions, var) take the
-    # mirrored parts from n = 4,608 (below: full rows, faster in memory); ties for the positions.
-    n = 4700
+    # mirrored parts from n = 6,144 (below: full rows, faster in memory); ties for the positions.
+    n = 6200
     base = rng.integers(-3, 4, (n, n)).astype(dt)
     for make, ref in [(pc.symmetric, base + base.T), (pc.antisymmetric, base - base.T)]:
         packed = make(ref)
