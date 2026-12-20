@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io as _io
 import os
+import struct
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -335,8 +336,8 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
     """The array whose .npy header `f` is at, as a matrix or vector: mapped copy-on-write from the
     file `path` (`f` open on it) where the dtype is stored as NumPy stores it (and not `copy`),
     else read once from the stream into one new storage (placed as any new object), a panel of
-    stored rows at a time, never the whole array in NumPy (a compressed .npz member, a bool
-    array, a byte-swapped or empty one)."""
+    stored rows at a time, never the whole array in NumPy (a compressed .npz member, a stored one
+    whose data is not aligned to its elements, a bool array, a byte-swapped or empty one)."""
     version = _np.lib.format.read_magic(f)
     read = _np.lib.format.read_array_header_1_0 if version == (1, 0) else _np.lib.format.read_array_header_2_0
     shape, fortran, dtype = read(f)
@@ -345,7 +346,11 @@ def _npy_array(f: Any, path: str | Path | None = None, *, copy: bool = False) ->
     vec = len(shape) == 1
     # The storage's shape: a Fortran-ordered matrix is stored as its transpose.
     srows, scols = (shape[0], 1) if vec else (shape[::-1] if fortran else shape)
-    if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0:
+    # Mapped only where the payload's offset keeps its elements aligned (a mapping starts on a page:
+    # a stored .npz member's data follows its zip header at any byte, and the kernels read whole
+    # elements; UBSan: a misaligned double).
+    aligned = f.tell() % dtype.alignment == 0
+    if path is not None and dtype.isnative and dtype.name in _MAPPABLE_NPY and srows * scols > 0 and aligned:
         out = _native._open_storage("vector" if vec else "dense", _MAPPABLE_NPY[dtype.name], srows, scols,
                                     str(Path(path).resolve()), f.tell(), 0, 1.0, fortran and not vec, False)
         return out.copy() if copy else out
@@ -459,7 +464,8 @@ def load_npz(path: str | Path, *, key: str | None = None) -> Any:
 
     An array stored uncompressed (`np.savez`, `pc.save_npz`) is mapped copy-on-write from the
     archive, as `load_npy` maps a `.npy` file (the archive must then stay unchanged while the
-    result is in use); a compressed one (`np.savez_compressed`) is decompressed into one new
+    result is in use), where its data starts at a multiple of its element size in the archive
+    (else it is read once, as a compressed one); a compressed one (`np.savez_compressed`) is decompressed into one new
     storage, a panel at a time.
 
     Parameters
@@ -608,7 +614,12 @@ def save_npz(
     # write into stdout and close it before Path(path) raised.
     path = Path(path)
     with _persistence.staged(path) as f, zipfile.ZipFile(f, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-        with z.open(f"{key}.npy", "w", force_zip64=True) as member:  # (np.savez's member name)
+        info = zipfile.ZipInfo(f"{key}.npy")  # (np.savez's member name)
+        # The local header (30 bytes, the name, zip64's 20-byte extra field) padded by an extra
+        # field of its own so the member's data starts on 64 bytes: load_npz can map it.
+        pad = -(f.tell() + 30 + len(info.filename.encode()) + 20 + 4) % 64
+        info.extra = struct.pack("<HH", 0x6370, pad) + bytes(pad)
+        with z.open(info, "w", force_zip64=True) as member:
             _write_npy(obj, member, dtype, f, path, "save_npz")
     return path
 
