@@ -154,3 +154,62 @@ def test_a_thin_gram_product_in_a_file_is_numpys_and_exactly_symmetric():
     got = np.asarray(out)
     np.testing.assert_allclose(got, x.T @ x, rtol=1e-12, atol=1e-12)
     assert np.array_equal(got, got.T)
+
+
+@pytest.mark.parametrize("route", ["ram", "tiled"])
+def test_a_gram_product_is_written_packed_with_the_dense_products_values(operands, route):
+    # Catalog 554 (A10): a product whose algebra makes it symmetric is computed into its packed
+    # upper triangle, row tiles from the diagonal (no dense C, no lower triangle), on both routes,
+    # the values those of the same product computed dense (np.matmul of the arrays: tolerance).
+    o = {k: v[0 if route == "ram" else 1] for k, v in operands.items()}
+    p = np.asarray(operands["p"][0])
+    out, routes = _product(o["p"], o["p"].T, None if route == "ram" else lambda: _limit_for_room(120 * MB))
+    assert routes == ["ram.gemm" if route == "ram" else "ooc.tiled_gemm"], _product.plans
+    np.testing.assert_allclose(out, p @ p.T, rtol=1e-12, atol=1e-9)
+    assert type(pc.matmul(o["p"], o["p"].T)) is pc.SymmetricMatrix
+
+
+def test_a_hermitian_product_is_packed_with_a_real_diagonal(operands):
+    z = operands["zp"][0]
+    out = pc.matmul(z, z.conj().T)
+    assert type(out) is pc.HermitianMatrix
+    want = np.asarray(operands["zp"][0]) @ np.asarray(operands["zp"][0]).conj().T
+    got = np.asarray(out)
+    np.testing.assert_allclose(got, want, rtol=1e-12, atol=1e-9)
+    assert np.all(np.diagonal(got).imag == 0)
+
+
+@pytest.mark.parametrize("k", [0, 1, 3])
+@pytest.mark.parametrize("n", [5, 70, 300])
+def test_a_packed_product_of_every_shape_is_numpys(k, n):
+    # The shapes the block grid does not run (an inner dimension of 0 or 1, a few columns) are the
+    # dense product's rows a tile at a time.
+    x = np.random.default_rng(k * 1000 + n).standard_normal((k, n))
+    m = pc.matrix(x)
+    out = pc.matmul(m.T, m)
+    assert k == 0 or type(out) is pc.SymmetricMatrix
+    np.testing.assert_allclose(np.asarray(out), x.T @ x, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int16, np.float32])
+@pytest.mark.parametrize("view", ["plain", "window", "scaled"])
+def test_a_thin_product_of_another_dtype_reads_a_by_panels(dtype, view):
+    # Catalog 556 (A11): A not stored in the product's dtype is read a block of rows at a time in
+    # it (no whole copy of A), B converted; NumPy's values.
+    rng = np.random.default_rng(556)
+    a = (rng.random((700, 600)) * 100).astype(dtype)
+    x = rng.random((600 if view != "window" else 300, 4))
+    A = pc.matrix(a)
+    if view == "window":
+        A, a = A[:, 100:400], a[:, 100:400]
+    elif view == "scaled":
+        A, a = 3 * A, 3 * a.astype(np.float64)
+    native._debug_kernel_log_start()
+    try:
+        out = np.asarray(pc.matmul(A, pc.matrix(x)))
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    if dtype != np.float32:  # (float32 storage is the product's dtype: its own kernels)
+        assert "cpu.matmul.panels" in log, log
+    want = a.astype(np.float64) @ x
+    np.testing.assert_allclose(out, want, rtol=1e-5 if dtype == np.float32 else 1e-12)

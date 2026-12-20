@@ -1,4 +1,5 @@
-// CPU kernel: integer products as float GEMM panels (cpu::int_product_panels).
+// CPU kernel: products as GEMM panels read through the shared reader (cpu::int_product_panels,
+// cpu::product_panels).
 //
 // An integer-valued float sum is exact while every partial sum is below 2^24 (float) or 2^53
 // (double) in magnitude, in any order. With |a| <= A and |b| <= B, a k-panel of kc terms keeps
@@ -94,6 +95,31 @@ bool cpu::int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBas
     });
     if (done) debug_trace::set_last(f32 ? "cpu.matmul.int_panels_f32" : "cpu.matmul.int_panels_f64");
     return done;
+}
+
+// Kernel contract: a and b any classes, dtypes and views; result a plain DenseMatrix<T> of a BLAS
+// dtype, a.rows() x b.cols(). The operands are read in T, A a block of its rows at a time over
+// the full K (B's k-panels when B is wide: a panel each), never written out whole; one ?gemm a
+// block. For a thin product of an operand not stored in T (catalog 556: an int32 file times a
+// float64 X of 4 columns was written out whole as float64, 16 GB, then read back): one pass.
+void cpu::product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result) {
+    if (b.rows() != a.cols() || result.rows() != a.rows() || result.cols() != b.cols() || result.is_subview() ||
+        result.is_transposed() || result.get_structure() != Structure::DENSE)
+        throw std::logic_error("product_panels: a plain dense result of a.rows() x b.cols()");
+    bool done = false;
+    visit_dtype(result.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>) {
+            auto& c = cls::expect<DenseMatrix<T>>(result);
+            T* out = c.data();
+            ParallelFor(0, c.rows(), [&](size_t i) { std::fill(out + i * c.cols(), out + (i + 1) * c.cols(), T(0)); });
+            if (a.cols() > 0) panels<T>(a, b, out, a.cols());
+            c.set_scalar(1.0);
+            done = true;
+        }
+    });
+    if (!done) throw std::logic_error("product_panels: a BLAS result dtype");
+    debug_trace::set_last("cpu.matmul.panels");
 }
 
 }  // namespace pycauset

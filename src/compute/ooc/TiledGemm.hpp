@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include "pycauset/compute/cpu/Blas.hpp"
+#include "pycauset/core/BufferPool.hpp"     // PoolScratch
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/core/ParallelUtils.hpp"  // ParallelFor
 #include "pycauset/core/WriteBehind.hpp"   // write_behind_tracks, write_behind_account
@@ -30,6 +31,69 @@ namespace pycauset::ooc {
 struct GemmFiles {
     bool a = false, b = false;
 };
+
+// Where a product's blocks go: a dense row-major C (leading dimension ldc), or the packed upper
+// triangle of a symmetric or Hermitian result (SymmetricMatrix<T>: row i's values from column i,
+// at byte offset rows[i] of `packed`, `bytes` in all), whose product is known to have that
+// structure (structure::resolve_product_structure). A packed result is written once, row by
+// row: no dense C, no lower triangle (catalog 554: X^T X of a thin X past the memory wrote a
+// 17 GB dense C, then 8.5 GB packed from it). `real_diagonal`: a Hermitian result keeps its
+// diagonal's real part, as the class does (pack_as).
+template <typename T>
+struct GemmOut {
+    T* c = nullptr;
+    blas_int ldc = 0;
+    char* packed = nullptr;
+    const uint64_t* rows = nullptr;
+    uint64_t bytes = 0;
+    bool real_diagonal = false;
+
+    GemmOut(T* c_, blas_int ldc_) : c(c_), ldc(ldc_) {}
+    GemmOut(char* p, const uint64_t* r, uint64_t b, bool real_diag) : packed(p), rows(r), bytes(b), real_diagonal(real_diag) {}
+    const void* base() const { return packed ? static_cast<const void*>(packed) : c; }
+    // The bytes of rows [r0, r1), columns from c0 (the part a packed row stores), for the
+    // dirty-data budget when the result is a file.
+    void account(blas_int r0, blas_int r1, blas_int c0, blas_int c1) const {
+        if (!packed) {
+            core::write_behind_account(c + static_cast<size_t>(r0) * ldc + c0,
+                                       static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - c0) * sizeof(T));
+            return;
+        }
+        const blas_int from = std::max(c0, r0);
+        if (from < c1)
+            core::write_behind_account(packed + rows[r0], static_cast<uint64_t>(r1 - r0) * static_cast<uint64_t>(c1 - from) * sizeof(T));
+    }
+};
+
+// The rows of a block (rows [p0, p1), columns [j0, j1)) of a packed result, a tile of at most
+// kPackedTileBytes at a time: `compute(q0, q1, s, tile, w)` writes op(A) op(B)'s rows [q0, q1),
+// columns [s, j1) into `tile` (leading dimension w = j1 - s; s = max(j0, q0): a row's part left
+// of the diagonal is never computed), which is then copied into the packed rows, each row from
+// its diagonal. The tiles are a function of the block only (the same calls on every route).
+inline constexpr uint64_t kPackedTileBytes = uint64_t{64} << 20;
+template <typename T, typename F>
+void packed_tiles(const GemmOut<T>& out, blas_int p0, blas_int p1, blas_int j0, blas_int j1, F&& compute) {
+    if (j1 <= p0) return;  // wholly below the diagonal
+    const uint64_t width = static_cast<uint64_t>(j1 - std::max(j0, p0));
+    const blas_int step = static_cast<blas_int>(
+        std::clamp<uint64_t>(kPackedTileBytes / (width * sizeof(T)), 1, static_cast<uint64_t>(p1 - p0)));
+    const core::PoolScratch<T> tile(static_cast<size_t>(step) * width);
+    for (blas_int q0 = p0; q0 < p1; q0 += step) {
+        const blas_int q1 = std::min(p1, q0 + step), s = std::max(j0, q0);
+        if (s >= j1) break;
+        const blas_int w = j1 - s;
+        compute(q0, q1, s, tile.get(), w);
+        ParallelFor(static_cast<size_t>(q0), static_cast<size_t>(q1), [&](size_t i) {
+            const blas_int from = std::max<blas_int>(s, static_cast<blas_int>(i));
+            if (from >= j1) return;
+            T* row = reinterpret_cast<T*>(out.packed + out.rows[i]);  // row[j - i] is (i, j)
+            const T* src = tile.get() + (i - static_cast<size_t>(q0)) * static_cast<size_t>(w) + static_cast<size_t>(from - s);
+            std::copy_n(src, static_cast<size_t>(j1 - from), row + (from - static_cast<blas_int>(i)));
+            if constexpr (requires(T z) { z.real(); })
+                if (out.real_diagonal && from == static_cast<blas_int>(i)) row[0] = T(row[0].real(), 0);
+        });
+    }
+}
 
 // The blocks of C = op(A) op(B) that a large product computes one BLAS call each, on every route
 // (gemm_watched in RAM, tiled_gemm past it): a function of the shape only, so the routes give the
@@ -98,13 +162,29 @@ void mirror_lower(T* c, size_t ld, size_t i0, size_t i1) {
     }
 }
 
+// A packed result's block is computed in tiles of its rows (packed_tiles), from the diagonal:
+// ?syrk on a Gram tile's square, ?gemm right of it.
 template <typename T>
 void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap, blas_int lda, const T* bp,
-                blas_int ldb, T* c, blas_int ldc, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram,
+                blas_int ldb, const GemmOut<T>& out, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram,
                 T beta = T(0)) {
-    T* cp = c + static_cast<size_t>(p0) * ldc + j0;
-    if (gram && j0 == p0) blas::syrk(CblasRowMajor, CblasUpper, ta, p1 - p0, K, T(1), ap, lda, beta, cp, ldc);
-    else if (!gram || j0 > p0) blas::gemm(CblasRowMajor, ta, tb, p1 - p0, j1 - j0, K, T(1), ap, lda, bp, ldb, beta, cp, ldc);
+    auto block = [&](const T* a0, const T* b0, T* cp, blas_int ldc, blas_int r, blas_int w, bool square) {
+        if (gram && square) blas::syrk(CblasRowMajor, CblasUpper, ta, r, K, T(1), a0, lda, beta, cp, ldc);
+        else blas::gemm(CblasRowMajor, ta, tb, r, w, K, T(1), a0, lda, b0, ldb, beta, cp, ldc);
+    };
+    if (!out.packed) {
+        if (!gram || j0 >= p0) block(ap, bp, out.c + static_cast<size_t>(p0) * out.ldc + j0, out.ldc, p1 - p0, j1 - j0, j0 == p0);
+        return;
+    }
+    if (beta != T(0)) throw std::logic_error("gemm_block: a packed result is not added into");
+    const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans, b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
+    auto row_of = [&](blas_int q) { return a_rows ? ap + static_cast<size_t>(q - p0) * lda : ap + (q - p0); };
+    auto col_of = [&](blas_int j) { return b_rows ? bp + (j - j0) : bp + static_cast<size_t>(j - j0) * ldb; };
+    packed_tiles(out, p0, p1, j0, j1, [&](blas_int q0, blas_int q1, blas_int s, T* tile, blas_int w) {
+        if (!gram || s != q0) return block(row_of(q0), col_of(s), tile, w, q1 - q0, w, false);
+        block(row_of(q0), col_of(q0), tile, w, q1 - q0, q1 - q0, true);  // the square on the diagonal
+        if (j1 > q1) block(row_of(q0), col_of(q1), tile + (q1 - q0), w, q1 - q0, j1 - q1, false);
+    });
 }
 }  // namespace
 
@@ -159,7 +239,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
 // (gemm_watched's thin shapes are its own).
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
+                const T* b, blas_int ldb, const GemmOut<T>& out, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
                 bool add);
 
 }  // namespace pycauset::ooc
