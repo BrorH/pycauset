@@ -517,7 +517,13 @@ static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
 
 template <typename C, bool kNan = false>
 struct ComplexSum {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = false, kConjugates = true;
+    // A span's sum v and its mirror's, added as the mirror's values would be (inf / nan parts kept).
+    static std::complex<double> mirrored(std::complex<double> v, Mirror m) {
+        if (m == Mirror::Conjugated) return v + std::conj(v);
+        if (m == Mirror::NegConjugated) return v - std::conj(v);
+        return m == Mirror::None ? v : 2.0 * v;
+    }
     using R = rules::Rules<C>;
     using Line = std::complex<double>;
     std::complex<double> s{};
@@ -538,7 +544,7 @@ struct ComplexSum {
         } else {
             v = complex_span_sum(reinterpret_cast<const typename R::Real*>(x), len);
         }
-        s += m == Mirror::None ? v : 2.0 * v;
+        s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
     using Lane = std::complex<double>;
@@ -559,8 +565,7 @@ struct ComplexSum {
     void absorb(const std::complex<double>& z) { s += z; }
     void repeat(C v, uint64_t count, Mirror m) {
         if (kNan && R::isnan(v)) return;
-        const std::complex<double> t = static_cast<double>(count) * std::complex<double>(v);
-        s += m == Mirror::None ? t : 2.0 * t;
+        s += mirrored(static_cast<double>(count) * std::complex<double>(v), m);
     }
     void scaled(const C*, uint64_t, double, Mirror) {}
     bool covers(C) const { return false; }
@@ -630,7 +635,7 @@ static double real_squares(const R* x, uint64_t len) {  // integers
 
 template <typename C>
 struct SquareSum {
-    static constexpr bool kCounts = true, kNegates = true;  // (a mirror's square is its own)
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (a mirror's square is its own)
     double s = 0.0;
     void add(double v, Mirror m) { s += m == Mirror::None ? v : 2 * v; }
     using R = rules::Rules<C>;
@@ -938,7 +943,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 // (nanmean's count). Bits by their popcount.
 template <typename C, bool kNan = false>
 struct Count {
-    static constexpr bool kCounts = true, kNegates = true;  // (-x is zero / nan iff x is)
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }

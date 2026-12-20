@@ -11,7 +11,11 @@
 //
 // A symmetric operand (C + C^T, a symmetric matrix) is read over its upper triangle only, each
 // off-diagonal span standing for itself and its mirror (Mirror::Same); an antisymmetric one may be
-// too (Mirror::Negated) where the accumulator says it can (`kNegates`).
+// too (Mirror::Negated) where the accumulator says it can (`kNegates`), and a Hermitian or
+// skew-Hermitian one under a real factor (Mirror::Conjugated, Mirror::NegConjugated: the mirror is
+// conj(x), -conj(x)) where it says `kConjugates`. Read in full, the lower half of packed storage is
+// its stored columns: a value of every stored row's page (a Hermitian file past the memory read
+// three times, a freshly written one over 100 GB for 7 GB).
 //
 // An accumulator is a struct with
 //     static constexpr bool kCounts;   // it needs how often each value occurs (a sum), or only
@@ -63,7 +67,7 @@
 
 namespace pycauset::reduce {
 
-enum class Mirror { None, Same, Negated };
+enum class Mirror { None, Same, Negated, Conjugated, NegConjugated };
 
 // The least work of a part (values, or 32-bit words of bits): ParallelFor runs fewer than 32
 // items on the calling thread, so an operand of 32 parts' work is cut into 32 to 64 of them.
@@ -120,6 +124,9 @@ template <typename Acc>
 inline constexpr bool positions_v = requires { requires Acc::kPositions; };
 template <typename Acc>
 inline constexpr bool lanes_v = requires { typename Acc::Lane; };
+// Whether Acc takes a span standing for its conjugate mirror too (kConjugates: a Hermitian kind).
+template <typename Acc>
+inline constexpr bool conjugates_v = requires { requires Acc::kConjugates; };
 
 // Tells a positional accumulator where its next call starts (nothing for the others).
 template <typename Acc>
@@ -146,6 +153,11 @@ inline Mirror mirror_of(const MatrixBase& a) {
     if (positions_v<Acc> || a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     if (a.get_structure() == Structure::SYMMETRIC) return Mirror::Same;
     if (a.get_structure() == Structure::ANTISYMMETRIC && Acc::kNegates) return Mirror::Negated;
+    // (A complex factor breaks the mirror: k conj(x) is not conj(k x).)
+    if (conjugates_v<Acc> && a.get_scalar().imag() == 0.0) {
+        if (a.get_structure() == Structure::HERMITIAN) return Mirror::Conjugated;
+        if (a.get_structure() == Structure::SKEW_HERMITIAN) return Mirror::NegConjugated;
+    }
     return Mirror::None;
 }
 
