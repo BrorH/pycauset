@@ -185,7 +185,7 @@ inline T int_fn(T x) {
         // uint64 holds |int64| (the int64 values cast modulo 2^64: a "negative" one is 0 - it).
         if constexpr (std::is_same_v<T, uint64_t>) return x >= (uint64_t{1} << 63) ? uint64_t{0} - x : x;
         else if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) return x;
-        else return x < 0 ? static_cast<T>(-x) : x;
+        else return x < 0 ? rules::Rules<T>::sub(T(0), x) : x;  // (wraps at the minimum: NumPy's dtype tried first)
     } else static_assert(F == MathFn::Sign, "not an integer map");
 }
 
@@ -370,7 +370,7 @@ struct IntSquare {
     template <typename C>
     static constexpr bool accepts = std::is_integral_v<C>;
     template <typename C>
-    C operator()(C x) const { return static_cast<C>(x * x); }
+    C operator()(C x) const { return rules::Rules<C>::mul(x, x); }  // (wraps: NumPy's dtype tried first)
 };
 struct IntRPow {
     uint64_t b;  // the base modulo 2^64
