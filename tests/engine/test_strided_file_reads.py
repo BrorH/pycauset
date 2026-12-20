@@ -4,10 +4,10 @@ each fault. The hint changes no value: these read the same as NumPy, from a file
 more than a page apart (n = 700 float64: 5.6 KB rows), forward and backward."""
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 from tests.conftest import to_np
 

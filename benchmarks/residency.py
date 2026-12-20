@@ -203,7 +203,8 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
-BIG_CASES = ("hunt4", "strided", "past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")  # need the past-RAM files
+# (these need the past-RAM files)
+BIG_CASES = ("hunt4", "strided", "past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -704,7 +705,8 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("hunt4", "strided", "matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+    optional = ("hunt4", "strided",
+                "matmul_ooc", "eig_below_ram", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "scorecard", "eig_width", "save_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
