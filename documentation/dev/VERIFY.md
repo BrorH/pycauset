@@ -1168,7 +1168,7 @@ the read-ahead hints do not change it. Rule broken: write once, at disk speed. T
 to is explicit writes, the mirror of the explicit reads (RangeReader): a result past the memory
 written from the kernels' tile buffers with unbuffered writes at its offsets, never through the
 mapping's pages, chosen once per call by the shared layer. Probes: `win_write_probe2.py`,
-`wf_probe.py`, `wf_direct.py` (handoff folder, lane-b-8).
+`wf_probe.py`, `wf_direct.py` (the project folder).
 
 **568: the same transposed operand, two families.** Same protocol: `A.T.copy()` (map family,
 `convert.map`, mirror tiles) reads 27 GB (1.16 passes); `A + A.T` (`zip.add`, the square route of
