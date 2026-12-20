@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace pycauset {
+struct StoredMagnitudes;  // (math/Reductions.hpp)
 class VectorBase; // Forward declaration
 template <typename T>
 class TriangularMatrix;
@@ -25,8 +26,9 @@ namespace cpu {
 
 // Core Operations
 // `tiled`: the plan's ooc.tiled_gemm working memory in bytes (0: the RAM route); dense float and
-// complex operands then run as tiles (same values).
-void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0);
+// complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
+// one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
+void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
 // An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
 // a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
@@ -39,8 +41,9 @@ void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase
 // Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 / complex128) with any
 // transpose, conjugation, factor and window; x a DenseVector<T> (a factor allowed, not a
 // conjugated complex one); y a DenseVector<T> of M's rows. The view is folded into gemv's
-// arguments (no copy). False when the classes are not these.
-bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
+// arguments (no copy). False when the classes are not these. `seen` (M not a window): the stored
+// values' magnitudes measured on the same read (view_range_unknown, Reductions.hpp).
+bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
 // y = op(a +- b) x for a pending sum of two dense T terms (op the transpose when `tr`), from one
 // read of both terms by the sum's stored row panels: the eager sum's product bit for bit,
 // nothing n x n written. Contract at the definition (PanelProduct.cpp); false outside it.

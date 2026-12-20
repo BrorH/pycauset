@@ -153,3 +153,38 @@ def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
         assert native._debug_last_kernel_trace() == "cpu.matvec.sum_panels"
         np.testing.assert_array_equal(to_np(got), to_np(f(E)))
     assert S.is_lazy
+
+
+@requires_lazy
+@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+def test_a_sum_with_a_transposed_term_is_lazy_and_its_product_reads_the_terms(dt):
+    # (A - A.T) @ v of a file past the memory wrote the n x n sum first (bug catalog 552): a
+    # transposed term is a term (two passes, A v - A.T v; nothing n x n formed).
+    A, B = _mats(dt)
+    a, b = to_np(A), to_np(B)
+    x = np.random.default_rng(6).standard_normal(N)
+    v = pc.vector(x, dtype=dt)
+    for make, s in ((lambda: A - A.T, a - a.T), (lambda: A + B.T, a + b.T), (lambda: A.T - B.T, a.T - b.T)):
+        S = make()
+        assert S._pending and native._debug_last_kernel_trace() == "lazy.sum"
+        np.testing.assert_allclose(to_np(S @ v), s @ x, rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(to_np(v @ S), x @ s, rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(to_np(pc.sum(S, axis=0)), s.sum(0), rtol=1e-10, atol=1e-10)
+        assert S._pending
+        np.testing.assert_array_equal(to_np(S), s)  # the eager sum, computed once
+        assert not S._pending
+    with eager():
+        E = A - A.T
+    assert not E.is_lazy and type(E) is type(A - A.T)
+
+
+@requires_lazy
+def test_triangles_of_opposite_sides_sum_to_the_eager_class():
+    rng = np.random.default_rng(8)
+    t = np.tril(rng.standard_normal((N, N)))
+    L = pc.matrix(t)
+    S = L + L.T
+    with eager():
+        E = L + L.T
+    assert type(S) is type(E)
+    np.testing.assert_array_equal(to_np(S), t + t.T)

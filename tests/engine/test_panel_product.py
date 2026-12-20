@@ -213,3 +213,23 @@ def test_a_block_krylov_problem_past_the_memory_is_refused_with_the_numbers():
             pc.eigvalsh(iD, k=1500)
     finally:
         pc.set_memory_limit(old)
+
+
+@pytest.mark.parametrize("k", [2.0, -0.5, 1e300, 1e-310, 0.0])
+@pytest.mark.parametrize("dt", ["float64", "complex_float64"])
+def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, dt):
+    # (2 * A) @ v of a file read it twice: the range test's scan, then the product (bug catalog
+    # 501). The magnitudes are measured on the product's own read; a factor that takes a value
+    # out of range still gives NumPy's product of the scaled values (computed again, written out).
+    rng = np.random.default_rng(11)
+    a = rng.standard_normal((257, 190)) * 1e10
+    a[3, 4] = 0.0
+    if dt.startswith("complex"):
+        a = a + 1j * rng.standard_normal(a.shape)
+    x = rng.standard_normal(190)
+    A, v = pc.matrix(a, dtype=dt), pc.vector(x, dtype=dt)
+    with np.errstate(all="ignore"):
+        want = (k * a) @ x
+    for _ in range(2):  # the second call reads the kept magnitudes
+        got = np.asarray((k * A) @ v)
+        np.testing.assert_allclose(got, want, rtol=1e-12, atol=0, equal_nan=True)

@@ -62,7 +62,8 @@ double set_gemm_panel_flops(double flops) {
 
 template <typename T>
 void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, blas_int K, const T* a, blas_int lda,
-                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work) {
+                const T* b, blas_int ldb, T* c, blas_int ldc, GemmFiles files, bool gram, GemmGrid grid, uint64_t work,
+                bool add) {
     const bool a_rows = ta == CblasNoTrans || ta == CblasConjNoTrans;  // op(A)'s rows are A's stored rows
     const bool b_rows = tb == CblasNoTrans || tb == CblasConjNoTrans;
     const Side<T> A{a, lda, a_rows, files.a}, B{b, ldb, !b_rows, files.b};
@@ -104,7 +105,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 for (blas_int p0 = r0; p0 < r1; p0 += grid.rows)
                     for (blas_int j0 = c0; j0 < c1; j0 += grid.cols)
                         gemm_block<T>(ta, tb, K, rs.at(p0), rs.ld, cs.at(j0), cs.ld, c, ldc, p0, std::min(r1, p0 + grid.rows),
-                                      j0, std::min(c1, j0 + grid.cols), gram);
+                                      j0, std::min(c1, j0 + grid.cols), gram, T(add ? 1 : 0));
                 // This panel of C for the dirty-data budget when C is a file (as the RAM route's).
                 if (tracked)
                     core::write_behind_account(c + static_cast<size_t>(r0) * ldc + c0,
@@ -122,7 +123,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
 
 #define PYCAUSET_TILED_GEMM(T)                                                                                       \
     template void tiled_gemm<T>(CBLAS_TRANSPOSE, CBLAS_TRANSPOSE, blas_int, blas_int, blas_int, const T*, blas_int, \
-                                const T*, blas_int, T*, blas_int, GemmFiles, bool, GemmGrid, uint64_t);
+                                const T*, blas_int, T*, blas_int, GemmFiles, bool, GemmGrid, uint64_t, bool);
 PYCAUSET_TILED_GEMM(float)
 PYCAUSET_TILED_GEMM(double)
 PYCAUSET_TILED_GEMM(std::complex<float>)

@@ -65,6 +65,11 @@ constexpr bool is_signed_int_dtype(DataType d) {
 constexpr bool is_unsigned_int_dtype(DataType d) {
     return d == DataType::UINT8 || d == DataType::UINT16 || d == DataType::UINT32 || d == DataType::UINT64;
 }
+// The dtypes BLAS computes in (?gemm and friends): single and double precision, real and complex.
+constexpr bool is_blas_dtype(DataType d) {
+    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
+           d == DataType::COMPLEX_FLOAT64;
+}
 constexpr bool is_int_dtype(DataType d) { return is_signed_int_dtype(d) || is_unsigned_int_dtype(d); }  // not bool
 constexpr bool is_integer_or_bit(DataType d) { return d == DataType::BIT || is_int_dtype(d); }
 

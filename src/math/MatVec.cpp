@@ -397,7 +397,10 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     // A half / single view's values are rounded products: not the factor as alpha (1e300 * A of
     // float32 is +-inf, not 1e300 times the sums). A float64 / complex128 view whose factor takes
     // its values out of range likewise.
-    if (view_rounds_values(m) || view_leaves_range(m)) return dense_gemv_rule(*write_out(m), v);
+    // A factor whose range test would scan the storage: the magnitudes measured on the product's
+    // own read and the product kept only if the range holds (501: one pass, not two).
+    const bool unknown = view_range_unknown(m);
+    if (view_rounds_values(m) || (!unknown && view_leaves_range(m))) return dense_gemv_rule(*write_out(m), v);
     if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
         return dense_gemv_rule(m, *as_vector(write_out(*rv), false));
     std::unique_ptr<VectorBase> out;
@@ -407,7 +410,13 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
             out = std::make_unique<DenseVector<T>>(m.rows(), std::string());
         }
     });
-    if (!out || !cpu::dense_gemv(m, v, *out)) return nullptr;
+    StoredMagnitudes seen;
+    const uint64_t version = unknown ? m.shared_mapper()->version() : 0;
+    if (!out || !cpu::dense_gemv(m, v, *out, unknown ? &seen : nullptr)) return nullptr;
+    if (unknown) {
+        remember_magnitudes(m, version, seen);
+        if (view_leaves_range(m, seen)) return dense_gemv_rule(*write_out(m), v);
+    }
     return out;
 }
 
@@ -968,8 +977,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols()) {
         const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(),
                                                v.get_data_type()).result_dtype;
-        const bool wide = rd == DataType::FLOAT32 || rd == DataType::FLOAT64 || rd == DataType::COMPLEX_FLOAT32 ||
-                          rd == DataType::COMPLEX_FLOAT64;
+        const bool wide = is_blas_dtype(rd);
         if (wide && promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, m.get_data_type(), v.get_data_type())
                             .result_dtype == rd) {
             auto out = binary_op(*diagonal_of(m, 0), v, VectorBinaryOp::Mul);

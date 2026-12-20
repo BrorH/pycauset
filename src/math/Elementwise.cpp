@@ -503,7 +503,8 @@ namespace {
 // computes them by elementwise_entry, once; a matrix-vector product reads the terms instead
 // (MatVec.cpp: (A + B) x = A x + B x, nothing n x n written) and an axis sum through it. The
 // planner covers the sums whose eager result is the zip family's (no closure, no shortcut by
-// structure): two untransposed whole dense matrices or two triangles, both of float32 / float64 /
+// structure): two whole dense matrices or two triangles, either transposed (A - A.T: the eager
+// result's class, antisymmetric there), both of float32 / float64 /
 // complex dtypes, or both integer (bool with an integer: a causal C + 2 C), the dtype by the
 // value bounds as the eager entry's (bounded_elementwise; their extremes, which a causal matrix
 // answers from its bit count). Not inside an in-place operator or `out=` (a destination is
@@ -514,9 +515,14 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
     if (b.rows() != m || b.cols() != n || std::min(m, n) < 16 || m * n < (uint64_t{1} << 16)) return nullptr;
     const Structure st = a.get_structure();
     auto whole = [st](const MatrixBase& x) {
-        return x.get_structure() == st && !x.is_subview() && !x.is_transposed() && !cls::lazy_closure(x);
+        return x.get_structure() == st && !x.is_subview() && !cls::lazy_closure(x);
     };
     if ((st != Structure::DENSE && st != Structure::TRIANGULAR) || !whole(a) || !whole(b)) return nullptr;
+    // The eager entry's orientation rule (A.T - B.T is (A - B).T): the same sum of the transposes.
+    if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs)) {
+        auto t = lazy_sum(op, *a.transpose(), *b.transpose());
+        return t ? t->transpose() : nullptr;
+    }
     const int depth = 1 + std::max(recipe_depth(a), recipe_depth(b));
     if (depth > 8) return nullptr;  // deep trees are computed now (LAZY.md §7)
     const promotion::BinaryOp bop = op == Ew::Add ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract;
@@ -536,13 +542,12 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
     }
     const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, dt,
                                       [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
-    if (rs.structure != st) return nullptr;
     auto recipe = std::make_shared<SumRecipe>();
     recipe->a = keep_operand(a);
     recipe->b = keep_operand(b);
     recipe->subtract = op == Ew::Sub;
     recipe->depth = depth;
-    auto out = pending_result(std::move(recipe), st, dt, m, n, rs.has_diagonal, "lazy sum", [](const SumRecipe& r) {
+    auto out = pending_result(std::move(recipe), rs.structure, dt, m, n, rs.has_diagonal, "lazy sum", [](const SumRecipe& r) {
         return elementwise_entry(r.subtract ? Ew::Sub : Ew::Add, *r.a, *r.b);
     });
     debug_trace::set_last("lazy.sum");

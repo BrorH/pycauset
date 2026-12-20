@@ -25,11 +25,13 @@ bool mm_factor_ok(const MatrixBase& m) {
     return s.imag() == 0.0;
 }
 
-// Dense kernel contract (cpu::matmul): DenseMatrix<c>, no window, factor as above.
+// Dense kernel contract (cpu::matmul): DenseMatrix<c>, factor as above; a window only of a BLAS
+// dtype (BLAS reads it with its base's stride; the integer kernels read whole storage).
 bool mm_dense_ready(const MatrixBase& m, DataType c) {
     // (A conjugated complex operand too: the dense kernel passes BLAS's conj op.)
     const bool conj_ok = (c == DataType::COMPLEX_FLOAT64 || c == DataType::COMPLEX_FLOAT32) && m.is_conjugated();
-    return m.get_structure() == Structure::DENSE && m.get_data_type() == c && !m.is_subview() && (mm_factor_ok(m) || conj_ok);
+    return m.get_structure() == Structure::DENSE && m.get_data_type() == c && (!m.is_subview() || is_blas_dtype(c)) &&
+           (mm_factor_ok(m) || conj_ok);
 }
 
 // An operand as DenseMatrix<c> for the dense kernel: nullptr when it is one already. A packed
@@ -69,9 +71,7 @@ static std::unique_ptr<MatrixBase> mm_dense_operand(const MatrixBase& x, DataTyp
 static std::unique_ptr<MatrixBase> mm_dense_result(core::Destination::Aside& dest, const MatrixBase& a,
                                                    const MatrixBase& b, uint64_t m, uint64_t n, DataType c) {
     const uint64_t k = a.cols();
-    const bool blas = (is_real_float_dtype(c) && c != DataType::FLOAT16) ||
-                      c == DataType::COMPLEX_FLOAT32 || c == DataType::COMPLEX_FLOAT64;
-    const bool whole = blas && m > 1 && n > 1 && k > 0;
+    const bool whole = is_blas_dtype(c) && m > 1 && n > 1 && k > 0;
     const MatrixBase* operands[] = {&a, &b};
     if (auto out = dest.take(m, n, c, Structure::DENSE, false, whole, operands)) return out;
     std::optional<UninitializedStorage> u;
@@ -948,11 +948,14 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         const auto mp = x->shared_mapper();
         const bool stored = mp && !mp->is_pending() && mm_dense_ready(*x, c);
         if (!stored) copies += x->rows() * x->cols() * ce;
-        want += stored ? (x->is_file_backed() ? mp->get_data_size() : 0) : x->rows() * x->cols() * ce;
+        // (A window is read at its base's stride: about its own rows' bytes.)
+        const uint64_t bytes = x->is_subview() ? x->rows() * x->cols() * ce : mp ? mp->get_data_size() : 0;
+        want += stored ? (x->is_file_backed() ? bytes : 0) : x->rows() * x->cols() * ce;
     }
-    // A A^T or A^T A of one storage (gemm_watched's ?syrk case).
+    // A A^T or A^T A of one storage (gemm_watched's ?syrk case: the same window of it).
     const bool gram = copies == 0 && a.shared_mapper() && a.shared_mapper() == b.shared_mapper() &&
-                      a.is_transposed() != b.is_transposed() && !a.is_conjugated() && !b.is_conjugated();
+                      a.is_transposed() != b.is_transposed() && !a.is_conjugated() && !b.is_conjugated() &&
+                      a.row_offset() == b.row_offset() && a.col_offset() == b.col_offset() && a.rows() == b.cols();
     const uint64_t rows = std::max<uint64_t>(m, 1);
     const ooc::GemmGrid grid = ooc::gemm_grid(static_cast<blas_int>(rows), static_cast<blas_int>(n), static_cast<blas_int>(k),
                                               is_complex_dtype(c), gram);
@@ -977,6 +980,13 @@ static core::Cost matmul_cost(const MatrixBase& a, const MatrixBase& b, DataType
         cost.n_routes = 2;
     }
     return cost;
+}
+
+// The tiled route's working memory in bytes, 0 for the RAM route (cpu::matmul's `tiled`). A nested
+// plan whose caller's claim covers the route has no claim of its own: the route's want.
+static uint64_t tiled_work(const core::Plan& plan) {
+    const core::Route& route = plan.route();
+    return std::strcmp(route.name, "ooc.tiled_gemm") == 0 ? (plan.claimed() ? plan.claimed() : route.work_want) : 0;
 }
 
 static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const MatrixBase& b) {
@@ -1294,11 +1304,35 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     std::unique_ptr<MatrixBase> at = same && ha && sa == Structure::SYMMETRIC ? ha->transpose() : nullptr;
     const MatrixBase& B = same ? (at ? *at : A) : (hb ? *hb : b);
     auto res = mm_dense_result(dest, a, b, m, n, c);
-    // (A nested plan whose caller's claim covers the route has no claim of its own: the route's want.)
-    const core::Route& route = plan.route();
-    const uint64_t tiled = std::strcmp(route.name, "ooc.tiled_gemm") == 0 ? (plan.claimed() ? plan.claimed() : route.work_want) : 0;
-    cpu::matmul(A, B, *res, tiled);
+    cpu::matmul(A, B, *res, tiled_work(plan));
     if (c != r) return convert(*res, r, Keep::Structure);
+    return res;
+}
+
+std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const MatrixBase*, const MatrixBase*>> terms) {
+    if (terms.size() < 2) return nullptr;
+    const MatrixBase& a0 = *terms[0].first;
+    const MatrixBase& b0 = *terms[0].second;
+    const DataType c = promotion::resolve(promotion::BinaryOp::Matmul, a0.get_data_type(), b0.get_data_type()).result_dtype;
+    if (!is_blas_dtype(c)) return nullptr;
+    const uint64_t m = a0.rows(), n = b0.cols();
+    for (const auto& [a, b] : terms) {
+        if (a->rows() != m || b->cols() != n || a->cols() != b->rows()) throw std::invalid_argument("Dimension mismatch");
+        for (const MatrixBase* x : {a, b}) {
+            const auto mp = x->shared_mapper();
+            if (!mp || mp->is_pending() || !mm_dense_ready(*x, c) || x->get_scalar() != std::complex<double>(1.0, 0.0))
+                return nullptr;
+        }
+    }
+    std::optional<UninitializedStorage> u;
+    if (m > 1 && n > 1 && a0.cols() > 0) u.emplace();  // the first term's ?gemm writes every element
+    auto res = ObjectFactory::create_matrix(m, n, c, Structure::DENSE);
+    u.reset();
+    for (size_t t = 0; t < terms.size(); ++t) {
+        const auto& [a, b] = terms[t];
+        const core::Plan plan(matmul_cost(*a, *b, c, c));
+        cpu::matmul(*a, *b, *res, tiled_work(plan), t > 0);
+    }
     return res;
 }
 

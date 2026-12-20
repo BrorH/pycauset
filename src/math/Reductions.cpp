@@ -67,10 +67,6 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
 
 // Reductions of a pending product that never compute it. The kinds are the eager
 // ones: Int for an integer product (exact), Real / Complex for float / complex (tier A).
-static bool product_float(DataType d) {
-    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
-           d == DataType::COMPLEX_FLOAT64;
-}
 
 static bool product_counts(const ProductView& p, DataType dt) {  // C @ C': exact integer counts
     return is_int_dtype(dt) && p.left->get_data_type() == DataType::BIT && p.right->get_data_type() == DataType::BIT;
@@ -100,7 +96,7 @@ static std::optional<ReductionValue> with_factor(ReductionValue v, std::complex<
 static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     const auto pv = pending_product_view(m);
     const DataType dt = m.get_data_type();
-    if (!pv || !(product_float(dt) || product_counts(*pv, dt))) return std::nullopt;
+    if (!pv || !(is_blas_dtype(dt) || product_counts(*pv, dt))) return std::nullopt;
     const ProductView* p = &*pv;
     auto ones = [](uint64_t n) {
         auto v = std::make_unique<DenseVector<double>>(n, std::string());
@@ -244,7 +240,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
 static ReductionValue trace_compute(const MatrixBase& m) {
     // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
     if (const auto p = pending_product_view(m); p && m.rows() == m.cols() &&
-                                                (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
+                                                (is_blas_dtype(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
         ReductionValue out = sum_of_product_blocks(*p->left, *p->right->transpose(), m.get_data_type());
         if (product_counts(*p, m.get_data_type())) {
             out.kind = ReductionValue::Kind::Int;
@@ -581,6 +577,29 @@ StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
 }
 }  // namespace
 
+template <typename T>
+void span_magnitudes(StoredMagnitudes& acc, const T* p, uint64_t len) {
+    Magnitudes<T> a{acc};
+    a.values(p, len, Mirror::None);
+    acc = a.m;
+}
+template void span_magnitudes<float>(StoredMagnitudes&, const float*, uint64_t);
+template void span_magnitudes<double>(StoredMagnitudes&, const double*, uint64_t);
+template void span_magnitudes<std::complex<float>>(StoredMagnitudes&, const std::complex<float>*, uint64_t);
+template void span_magnitudes<std::complex<double>>(StoredMagnitudes&, const std::complex<double>*, uint64_t);
+
+namespace {
+// The storage's, whatever the view: the key names the stored values only.
+std::string magnitudes_key(const MatrixBase& m) {
+    return std::string("magnitudes|") + dtype_name(m.get_data_type()) + "|" + std::to_string(static_cast<int>(m.get_structure()));
+}
+}  // namespace
+
+void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s) {
+    const auto mapper = m.shared_mapper();
+    if (mapper && !m.is_subview() && derived_cache::ranges_on()) mapper->cache_put(magnitudes_key(m), version, std::any(s));
+}
+
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
     if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
@@ -597,9 +616,7 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     }
     const auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;
-    // The storage's, whatever the view: the key names the stored values only.
-    const std::string key = std::string("magnitudes|") + dtype_name(dt) + "|" +
-                            std::to_string(static_cast<int>(m.get_structure()));
+    const std::string key = magnitudes_key(m);
     std::any hit;
     if (mapper->cache_get(key, hit))
         if (const auto* e = std::any_cast<StoredMagnitudes>(&hit)) return *e;
@@ -610,9 +627,23 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     return r;
 }
 
+namespace {
+std::complex<double> view_factor(const MatrixBase& m) {
+    return m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
+}
+bool unit_factor(std::complex<double> f) {
+    return f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0);
+}
+}  // namespace
+
+bool view_range_unknown(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    return !unit_factor(view_factor(m)) && !m.is_subview() && !values::bit_view(m) &&
+           (is_real_float_dtype(dt) || is_complex_dtype(dt)) && m.shared_mapper() && !stored_magnitudes(m, false);
+}
+
 bool view_leaves_range(const MatrixBase& m) {
-    const std::complex<double> f = m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
-    if (f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0)) return false;
+    if (unit_factor(view_factor(m))) return false;
     auto s = stored_magnitudes(m, true);
     // A window: its own stored values, read in blocks of rows from a clone without the factor
     // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window takes part
@@ -620,7 +651,13 @@ bool view_leaves_range(const MatrixBase& m) {
     if (!s && m.is_subview() && m.rows() > 0 && m.cols() > 0 &&
         (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type())))
         s = scan_magnitudes(m);
-    if (!s) return false;
+    return s && view_leaves_range(m, *s);
+}
+
+bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& magnitudes) {
+    const std::complex<double> f = view_factor(m);
+    if (unit_factor(f)) return false;
+    const StoredMagnitudes* s = &magnitudes;
     const double re = std::abs(f.real()), im = std::abs(f.imag());
     if (!std::isfinite(re) || !std::isfinite(im)) return true;
     // 0 * inf: a zero factor, or a zero part of the factor against an inf / nan. A complex value's
