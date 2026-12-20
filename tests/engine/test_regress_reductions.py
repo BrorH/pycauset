@@ -929,14 +929,13 @@ def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
             assert np.array_equal(np.asarray(v.sum(axis=axis)), np.asarray(c.sum(axis=axis))), (k, axis)
 
 
-def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
-    # The guard behind the fix above (core/MemoryPlan.hpp): a matrix-vector product's own
-    # storage is bounded by what its plan declares (twice its operands) or the room, whichever is
-    # larger; past it the call raises MemoryError before anything is written. A float32 triangular
-    # matrix times a complex64 vector still writes the matrix out as dense complex64 (4x its packed
-    # storage): with no room it is refused, with the default it runs and is right. (The
-    # routes this test used first are gone: the integer ones, are exact over the stored
-    # rows, and bits or integer classes times complex64, read their rows.)
+def test_a_product_of_another_dtype_needs_no_temporary_of_the_matrix():
+    # The guard behind the fix above (core/MemoryPlan.hpp) bounds a matrix-vector product's own
+    # storage by what its plan declares or the room. Its last case, a float32 triangular matrix
+    # times a complex64 vector, wrote the matrix out as dense complex64 (4x its packed storage) and
+    # was refused with no room; it now reads the matrix's rows a block at a time in complex64
+    # (cpu::product_panels, catalog 556) and runs with no room. (No route left writes a matrix-vector
+    # product's operand out: the guard has no case to refuse.)
     n = 5000
     F = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C.astype("float32")
     rng = np.random.default_rng(0)
@@ -945,12 +944,11 @@ def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
-        with pytest.raises(MemoryError, match="refused"):
-            F @ v
+        got = to_np(F @ v)
     finally:
         pc.set_memory_limit(old)
     want = to_np(F).astype(np.complex128) @ vn.astype(np.complex128)
-    np.testing.assert_allclose(to_np(F @ v), want, rtol=1e-4, atol=1e-3)
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-3)
 
 
 def test_float_sums_are_pairwise_as_numpys():

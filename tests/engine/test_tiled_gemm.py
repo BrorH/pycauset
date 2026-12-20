@@ -189,3 +189,27 @@ def test_a_packed_product_of_every_shape_is_numpys(k, n):
     out = pc.matmul(m.T, m)
     assert k == 0 or type(out) is pc.SymmetricMatrix
     np.testing.assert_allclose(np.asarray(out), x.T @ x, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int16, np.float32])
+@pytest.mark.parametrize("view", ["plain", "window", "scaled"])
+def test_a_thin_product_of_another_dtype_reads_a_by_panels(dtype, view):
+    # Catalog 556 (A11): A not stored in the product's dtype is read a block of rows at a time in
+    # it (no whole copy of A), B converted; NumPy's values.
+    rng = np.random.default_rng(556)
+    a = (rng.random((700, 600)) * 100).astype(dtype)
+    x = rng.random((600 if view != "window" else 300, 4))
+    A = pc.matrix(a)
+    if view == "window":
+        A, a = A[:, 100:400], a[:, 100:400]
+    elif view == "scaled":
+        A, a = 3 * A, 3 * a.astype(np.float64)
+    native._debug_kernel_log_start()
+    try:
+        out = np.asarray(pc.matmul(A, pc.matrix(x)))
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    if dtype != np.float32:  # (float32 storage is the product's dtype: its own kernels)
+        assert "cpu.matmul.panels" in log, log
+    want = a.astype(np.float64) @ x
+    np.testing.assert_allclose(out, want, rtol=1e-5 if dtype == np.float32 else 1e-12)

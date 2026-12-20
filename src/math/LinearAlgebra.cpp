@@ -1306,6 +1306,17 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
 
     // R5 dense.
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    // A thin product (a few columns) whose A is not stored as DenseMatrix<c>: A's rows read in c a
+    // block at a time, B whole, in one pass (cpu::product_panels), where A was written out whole in
+    // c first (catalog 556). (A thin B is converted: small.) A transposed dense A is converted (its
+    // stored order).
+    if (is_blas_dtype(c) && n <= static_cast<uint64_t>(ooc::kThinColumns) && m > 1 && a.cols() > 1 &&
+        !mm_dense_ready(a, c) && !(a.get_structure() == Structure::DENSE && a.is_transposed())) {
+        auto res = mm_dense_result(dest, a, b, m, n, c, Structure::DENSE);
+        cpu::product_panels(a, b, *res);
+        if (c != r) return convert(*res, r, Keep::Structure);
+        return res;
+    }
     const core::Plan plan(matmul_cost(a, b, c, r));
     // Operands as DenseMatrix<c> (mm_dense_operand). One operand used twice (A @ A) is written
     // out once; a symmetric one is S @ S^T, one stored matrix with its transpose (?syrk).

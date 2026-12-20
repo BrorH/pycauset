@@ -33,6 +33,9 @@ void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64
 // a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
 bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
+// A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
+// panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
+void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
 // ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
