@@ -757,8 +757,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(S==S.T)": (ps, "s = pc.sum(S == S.T)", None),
     }, 1)
     # Hunt round 5: a random complex64 file of 12.8 GB (n = 40,000, 2.5x at --balloon 10; made by
-    # hand through a .npy as c40k.pycauset); a float32 packed symmetric (s46k as float32, 4.2 GB: 1.2x at --balloon 11.5).
-    cz = "A = pc.load('c40k.pycauset'); A[0, 0]; N = A.shape[0]\nv = pc.vector((rng.random(N) + 0j).astype(np.complex64))\n"
+    # hand through a .npy as c40k.pycauset); a float32 packed symmetric (s46k as float32, 4.2 GB:
+    # 1.2x at --balloon 11.5).
+    cz = ("A = pc.load('c40k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+          "v = pc.vector((rng.random(N) + 0j).astype(np.complex64))\n")
     out["hunt5_c64"] = ({
         "cA@v": (cz, "w = A @ v", None),
         "cA.T@v": (cz, "w = A.T @ v", None),
