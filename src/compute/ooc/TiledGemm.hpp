@@ -12,9 +12,13 @@
 // widths (whole blocks of the grid), never a value.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "pycauset/compute/cpu/Blas.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
+#include "pycauset/core/ParallelUtils.hpp"  // ParallelFor
+#include "pycauset/core/WriteBehind.hpp"   // write_behind_tracks, write_behind_account
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
@@ -46,12 +50,19 @@ struct GemmGrid {
 // grid on small operands. Process-wide; returns the previous setting.
 double gemm_panel_flops();
 double set_gemm_panel_flops(double flops);
-inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool gram) {
+// A result of more than 1 GiB (`elem` bytes an element) is also at least one panel per 256 MiB of
+// it, whatever its flops: one call over a C past the memory (X^T X of a thin X, n = 46,000: 17 GB
+// from 1.7 x 10^10 flops) wrote it in OpenBLAS's column blocks, each a walk over every row's
+// pages (catalog 554: over 13 minutes and 134 GB read).
+inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool gram, uint64_t elem) {
     const double flops = 2.0 * double(M) * double(N) * double(K) * (complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
     const double per_panel = gemm_panel_flops();
+    const double bytes = double(M) * double(N) * double(elem);
+    double want = flops > per_panel ? flops / per_panel : 1.0;
+    if (bytes > double(uint64_t{1} << 30)) want = std::max(want, std::ceil(bytes / double(uint64_t{256} << 20)));
     blas_int panels = 1;
-    if (flops > per_panel && M >= 512)
-        panels = std::clamp<blas_int>(static_cast<blas_int>(flops / per_panel), 2, std::min<blas_int>(64, M / 256));
+    if (want > 1.0 && M >= 512)
+        panels = std::clamp<blas_int>(static_cast<blas_int>(want), 2, std::min<blas_int>(64, M / 256));
     const blas_int rows = (M + panels - 1) / panels;
     if (panels == 1) return {M, N};
     if (gram) return {rows, rows};
@@ -61,6 +72,32 @@ inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool
 namespace {
 // Block (rows [p0, p1), columns [j0, j1)) of C: `ap` op(A)'s row p0, `bp` op(B)'s column j0. A
 // Gram product's diagonal block is ?syrk, a block left of it nothing (copied).
+// Rows [i0, i1) of a Gram product's lower triangle from its upper one: c[i][j] = c[j][i], j < i, a
+// band of kMirrorTile rows at a time, its tiles in parallel. A tile reads a 4 KB run of
+// kMirrorTile stored rows (the band's column strip of the upper triangle: each of its pages once
+// for the whole copy); a row at a time read one value of every stored row's page, which past the
+// memory re-read the result (catalog 554).
+// In a file C (a mapping the write-behind tracks) a tile's runs are asked for first, their pages
+// only (core::read_soon_runs: a fault's read-around, 32 pages, would read the strip's
+// neighbours, evicted before the next band uses them), and each band's rows go to the dirty-data
+// budget as the panels' do.
+template <typename T>
+void mirror_lower(T* c, size_t ld, size_t i0, size_t i1) {
+    constexpr size_t B = 512;  // (ooc::kMirrorTile)
+    const bool file = core::write_behind_tracks(c);
+    for (size_t b0 = i0; b0 < i1; b0 += B) {
+        const size_t b1 = std::min(i1, b0 + B);
+        ParallelFor(0, (b1 + B - 1) / B, [&](size_t t) {
+            const size_t j0 = t * B, j1 = std::min(b1, j0 + B);
+            if (file && j0 < j1)
+                core::read_soon_runs(c + j0 * ld + b0, static_cast<int64_t>(ld * sizeof(T)), (b1 - b0) * sizeof(T), j1 - j0);
+            for (size_t i = b0; i < b1; ++i)
+                for (size_t j = j0; j < std::min(j1, i); ++j) c[i * ld + j] = c[j * ld + i];
+        });
+        if (file) core::write_behind_account(c + b0 * ld, static_cast<uint64_t>(b1 - b0) * ld * sizeof(T));
+    }
+}
+
 template <typename T>
 void gemm_block(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int K, const T* ap, blas_int lda, const T* bp,
                 blas_int ldb, T* c, blas_int ldc, blas_int p0, blas_int p1, blas_int j0, blas_int j1, bool gram,

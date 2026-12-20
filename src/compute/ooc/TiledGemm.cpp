@@ -113,10 +113,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
                 core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
             });
         if (gram)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
-            ParallelFor(static_cast<size_t>(h0), static_cast<size_t>(h1), [&](size_t i) {
-                const size_t ld = static_cast<size_t>(ldc);
-                for (size_t j = 0; j < i; ++j) c[i * ld + j] = c[j * ld + i];
-            });
+            mirror_lower(c, static_cast<size_t>(ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
     }
     if (reported) core::long_run_finish(started);
 }

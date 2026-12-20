@@ -65,8 +65,15 @@ inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
 // thread (its own ParallelFor inside). A file that does not stay in memory whole keeps its
 // first budget::keep_resident bytes there: the panels past them are let go first once used
 // (core::read_done), so the next pass finds that part in memory and reads only the rest.
+// `run`: the bytes read of each row, when that is less than the row (a window of a matrix,
+// rows offset(i + 1) - offset(i) apart): only those runs' pages are asked for (catalog 551).
 template <typename Offset, typename F>
-void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool file_backed, Offset&& offset, F&& f) {
+void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool file_backed, Offset&& offset, F&& f,
+                    uint64_t run = 0) {
+    auto ask = [&](uint64_t i0, uint64_t i1) {
+        if (run && i1 > i0) core::read_soon_runs(base + offset(i0), static_cast<int64_t>(offset(i0 + 1) - offset(i0)), run, i1 - i0);
+        else core::read_soon(base + offset(i0), offset(i1) - offset(i0));
+    };
     uint64_t keep = UINT64_MAX;  // the byte offset past which a used panel is let go
     if (file_backed && starts.size() > 2) {
         const uint64_t b0 = offset(starts.front()), b1 = offset(starts.back());
@@ -75,9 +82,9 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
     }
     for (size_t p = 0; p + 1 < starts.size(); ++p) {
         if (file_backed && p + 2 < starts.size())
-            core::read_soon(base + offset(starts[p + 1]), offset(starts[p + 2]) - offset(starts[p + 1]));
+            ask(starts[p + 1], starts[p + 2]);
         else if (file_backed && p == 0)
-            core::read_soon(base + offset(starts[0]), offset(starts[1]) - offset(starts[0]));
+            ask(starts[0], starts[1]);
         f(p, starts[p], starts[p + 1]);
         const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);
         if (to > from) core::read_done(base + from, to - from);

@@ -94,7 +94,7 @@ void panel_gemm(bool tr, bool conj, uint64_t sr, uint64_t sc, const T* a, blas_i
                            const std::lock_guard<std::mutex> hold(lock);
                            merge_magnitudes(*seen, part);
                        });
-                   });
+                   }, sc < static_cast<uint64_t>(ld) ? sc * sizeof(T) : 0);  // a window: its runs of each row
 }
 #define PYCAUSET_PANEL_GEMM(T) \
     template void panel_gemm<T>(bool, bool, uint64_t, uint64_t, const T*, blas_int, T, const T*, uint64_t, T*, bool, \
