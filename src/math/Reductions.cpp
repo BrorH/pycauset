@@ -479,27 +479,72 @@ Extremes extremes_compute(const MatrixBase& m) {
 
 }  // namespace
 
+namespace {
+// Where m's extremes are kept: its storage's cache under its view's key, a transpose's under the
+// untransposed view's (the same values: A and A.T one scan, not two; catalog 558; integers and
+// bits only: a float transpose's first nan is another element). None without a cache.
+struct ExtremesSlot {
+    std::shared_ptr<MemoryMapper> mapper;
+    std::string key;
+};
+std::optional<ExtremesSlot> extremes_slot(const MatrixBase& m) {
+    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
+    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
+    auto mapper = m.shared_mapper();
+    if (!mapper) return std::nullopt;
+    const DataType dt = m.get_data_type();
+    if (m.is_transposed() && (is_int_dtype(dt) || dt == DataType::BIT))
+        return ExtremesSlot{std::move(mapper), derived_cache::view_key(*m.transpose(), "extremes", "")};
+    return ExtremesSlot{std::move(mapper), derived_cache::view_key(m, "extremes", "")};
+}
+void put(const ExtremesSlot& slot, uint64_t version, const Extremes& e) {
+    slot.mapper->cache_put(slot.key, version, std::any(e));
+    derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
+}
+}  // namespace
+
+std::optional<Extremes> kept_extremes(const MatrixBase& m) {
+    const auto slot = extremes_slot(m);
+    std::any hit;
+    if (!slot || !slot->mapper->cache_get(slot->key, hit)) return std::nullopt;
+    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
+    return std::nullopt;
+}
+
 Extremes extremes(const MatrixBase& m) {
-    return cached_when<Extremes>(derived_cache::ranges_on(), m, "extremes", "", [&] { return extremes_compute(m); });
+    if (const auto e = kept_extremes(m)) {
+        derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
+        return *e;
+    }
+    const auto slot = extremes_slot(m);
+    const uint64_t version = slot ? slot->mapper->version() : 0;
+    const Extremes e = extremes_compute(m);
+    if (slot) put(*slot, version, e);
+    return e;
 }
 
 void record_extremes(const MatrixBase& m, const Extremes& e) {
-    if (!derived_cache::ranges_on() || m.is_subview()) return;
-    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return;
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return;
-    mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
+    // (A writer's values: not counted as a measured store.)
+    if (const auto slot = extremes_slot(m)) slot->mapper->cache_put(slot->key, slot->mapper->version(), std::any(e));
 }
 
-std::optional<Extremes> kept_extremes(const MatrixBase& m) {
-    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
-    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return std::nullopt;
-    std::any hit;
-    if (!mapper->cache_get(derived_cache::view_key(m, "extremes", ""), hit)) return std::nullopt;
-    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
-    return std::nullopt;
+void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s) {
+    const auto slot = extremes_slot(m);
+    if (!slot || !(s.lo <= s.hi)) return;
+    Extremes e;
+    e.lo.kind = e.hi.kind = ReductionValue::Kind::Int;
+    e.lo.i = static_cast<int128>(static_cast<int64_t>(s.lo));
+    e.hi.i = static_cast<int128>(static_cast<int64_t>(s.hi));
+    put(*slot, version, e);
+}
+
+bool measures_extremes(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    if (!derived_cache::ranges_on() || m.is_subview() || m.get_structure() != Structure::DENSE || !is_int_dtype(dt) ||
+        dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
+        m.cols() == 0 || m.get_scalar() != std::complex<double>(1.0, 0.0))
+        return false;
+    return !kept_extremes(m);
 }
 
 namespace {
