@@ -1048,25 +1048,27 @@ measurement; r2 at bd15ccd (#215 in) against 84da1db (before the memory plan; `v
 
 Rows 10 (write-behind on the budget; Windows) and the PC column are not in this run: the PC was off.
 
-### The scorecard on the PC, rows 1-5 (2026-12-20, 11:45-14:00 UTC; Lane B item B3)
+### The scorecard on the PC, rows 1-5 (2026-12-20, 11:45-15:00 UTC; Lane B item B3)
 The maintainer's PC (i9-10850K, 10 cores, 34 GB RAM, NVMe at about 2.7 GB/s), no cgroup, each
 measurement under a guard of its own (`--guard-each 2048`), below-normal priority, the largest
-other file of the directory read before each measurement (Windows has no drop_caches): the 23.3 GB
-n = 54,000 matrix `a54k` (0.68x the RAM) and its 11.7 GB packed A + A.T `s54k`. r2 at 7e713a2
-against 84da1db (before the memory plan), same session, same files; "read" is the device's
-(machine-wide; psutil misses mapped reads on Windows). Runs 20261220T114729Z, 115620Z, 115958Z,
-120829Z (r2), 123202Z (84da1db), 133240Z, 134006Z, 134630Z, 135634Z (row 5 with the fix below).
+other file of the directory read before each measurement (Windows has no drop_caches; at 0.68x the
+RAM that leaves a varying part of the file cached, so row 1's device reads differ run to run): the
+23.3 GB n = 54,000 matrix `a54k` (0.68x the RAM) and its 11.7 GB packed A + A.T `s54k`. r2 at
+7e713a2, the same with PR 250 (5ed74ee, the fix below), and 84da1db (before the memory plan),
+same session, same files; "read" is the device's (machine-wide; psutil misses mapped reads on
+Windows). Runs 20261220T114729Z, 115620Z, 115958Z, 120829Z (r2), 123202Z (84da1db), 133240Z,
+134006Z, 134630Z, 135634Z (row 5 on the way to the fix), 144148Z (PR 250).
 
-| Row | Operation | r2 7e713a2 | 84da1db | State |
-|---|---|---|---|---|
-| 1 | `A @ v` / `A.T @ v` | 10.8 s / 9.8 s | 9.0 s / 8.9 s | to re-run on the fix (r2 kept 5.4 GB of the file in memory, the old build 16 GB) |
-| 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 11.1 / 7.9 / 7.9 s | 14.1 / 6.7 / 6.9 s | as above |
-| 1 | `A + 1` | 62.5 s | 54.9 s | as above |
-| 2 | `A @ X4` / `A @ X64` | **11.2 s** / **12.5 s**, 22 GB read | 189 s (173 GB) / 92.8 s (111 GB) | green (#215) |
-| 3 | `A @ A`, n = 54,000 (operand and result 47 GB together) | 939 s, 160 GB read | not run yet | |
-| 4 | `A + A.T` | **149 s**, 118 GB read | stopped by hand at 34 min: idle (no CPU, no disk) after 464 CPU-s; its 1,500 s timeout did not fire (551) | green |
-| 4 | `A.T.copy()` / symmetry check | 79.2 s, 21 GB read / 0.43 s | not run yet | |
-| 5 | `eigvalsh(S, k=4)`, 16-wide (the default from 8 GB stored) / 4-wide | 501 s / 478 s, the file read once | 170 s | **83 s / 95 s with the fix below**: green |
+| Row | Operation | r2 7e713a2 | PR 250 | 84da1db | State |
+|---|---|---|---|---|---|
+| 1 | `A @ v` / `A.T @ v` | 10.8 / 9.8 s | 9.6 / 10.9 s | 9.0 / 8.9 s | same disk rate (1.6-2.3 GB/s); a clean old-vs-new needs the past-RAM size |
+| 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 11.1 / 7.9 / 7.9 s | 10.1 / 9.6 / 10.1 s (14 GB read) | 14.1 / 6.7 / 6.9 s (9.4 GB read) | as above |
+| 1 | `A + 1` | 62.5 s | 54.6 s | 54.9 s | same |
+| 2 | `A @ X4` / `A @ X64` | **11.2 / 12.5 s**, 22 GB read | 9.8 / 11.2 s | 189 s (173 GB) / 92.8 s (111 GB) | green (#215) |
+| 3 | `A @ A`, n = 54,000 (operand and result 47 GB together) | 939 s, 160 GB read | 1,005 s, 109 GB read | running | |
+| 4 | `A + A.T` | **149 s**, 118 GB read | 152 s | stopped by hand at 34 min: idle (no CPU, no disk) after 464 CPU-s; its 1,500 s timeout did not fire (551) | green |
+| 4 | `A.T.copy()` / symmetry check | 79.2 s, 21 GB read / 0.43 s | 84.0 s / 0.43 s | running | |
+| 5 | `eigvalsh(S, k=4)`, 16-wide (the default from 8 GB stored) / 4-wide | 501 s / 478 s, the file read once | **82.7 s / 95.2 s** | 170 s | green with PR 250 |
 
 **Row 5's three causes (all on Windows, the file in memory).** (a) `budget::keep_resident` counted
 the write-behind's resident part of the file (10.9 GB, held in the ledger as `Held::resident`)
