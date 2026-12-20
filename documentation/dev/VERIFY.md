@@ -1033,6 +1033,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 566 | ooc | The trace of a packed file reads about half of it | saved 7.2 GB Hermitian at 2.9x: `trace(H)` 2.7 s, 3.4 GB read for 30,000 values; float64 8.5 GB packed at 1.6x: `trace(S)`, `diagonal(S)` 3.3 s, 4.7 GB read (run 20261220T171229Z) | each diagonal value of packed storage is on a page of its own; a fault reads around it | open: 551's rule (the runs' pages only, `read_soon_runs`) for packed storage |
 | 501 | (3.3x) | `(2 * A) @ v` of the 17 GB file reads it twice: 20.1 s, 32.3 GB; `A[::2, ::2] @ v` gathers 4 GB to a file first, 19.3 s; `sum(A * A)` writes the product, 35.4 s, 16 GB written (524) | run 20261220T123518Z | the scaled view's range check (`view_leaves_range`: the stored magnitudes, one pass) before the product | `(2 * A) @ v` fixed (PR 249: the range measured on the product's own read; 11.9 s, one pass); the gather and `sum(A * A)` open |
 | 567 | bench | `residency.py --timeout` did not stop a measurement on Windows: the old build's `A + A.T` of the 23 GB file sat idle (no CPU, no disk) for over 30 minutes after 464 CPU-s, and the harness waited with it; again for its `A.T.copy()` (busy, 32 min) and its symmetry check (idle after 15 CPU-s: the old build itself stops, the harness then waits). With the measured process stopped by hand the guard stayed alive, and with the guard stopped too `residency.py` itself still waited (stopped by hand: its later measurements were lost) | PC, `--guard-each 2048 --timeout 1500`, runs 20261220T123202Z and the next (84da1db) | not traced: the wait in `measure` (communicate with a timeout) never returns on Windows under `--guard-each` | open (the harness; old-build runs on Windows are watched by hand meanwhile) |
+| 568 | ooc | `A + A.T` of a file past the memory on Windows reads it about seven times | PC, 51 GB n = 80,000 file (1.5x the RAM): 368 s, 368 GB device read; 23 GB file (0.68x): 149 s, 118 GB (5 passes); the cloud at 3.3x reads 1.4 passes (23 GB for 16 GB) | not traced: the mirror tiles' reads of the transposed term on Windows (a fault's read-around, or the tiles leaving the standby list before their second use); rule broken: read the right blocks, once, the same on Linux and Windows | open (row 4, PC; for Lane A) |
 | 569 | ooc / freeze | Line reductions of a packed symmetric file past the memory read it 11-37 times | 8.5 GB packed float64 (n = 46,000) at 1.6x (`--balloon 10`, r2 abe95e8, run 20261220T171229Z): `sum(S, axis=1)` 287 s, 298 GB read; `sum(S, axis=0)` 132 s, 149 GB; `count_nonzero(S, axis=0)` 123 s, 150 GB; `mean(S, axis=1)` 125 s, 154 GB; `max(S, axis=0)` 72 s, 91 GB; against `sum(S)` 3.8 s, one pass | `each_row` read each line in full: its lower half is the stored column, a value of every stored row's page (565's cause, here 11-37 passes) | fixed (this PR): `mirrored_lines`, one pass over the stored rows for every line reduction of a packed kind (symmetric, antisymmetric, Hermitian, skew-Hermitian under a real factor): line q is column q above the diagonal (mirrored for rows), then row q from the diagonal (mirrored for columns), blocks of equal stored area merged in order (positions kept). Same session: 3.5-3.9 s, 8.1 GB read each (run 20261220T173930Z). In memory (round 6): parts are 8 blocks by 8 column panels (32 thin blocks made the column parts spans of 16-32 rows: argmax along an axis 1.6x, max 1.4x slower than r2 at n = 1,024); accumulators without lanes (extremes, positions, var's deviations, products) read rows as full rows below n = 4,608, where those are faster (argmax 1.1x at 4,096, 1.3x faster from 6,000). Against r2, min of 25 x 4 interleaved runs: n = 1,024-4,096 every line reduction on par (within the machine's 5-10% noise) or faster (sums, counts, var / prod by columns 1.2-2x) |
 | 570 | ooc / freeze | `argmax` / `argmin` of a packed symmetric file reads it 13 times | the same file: `argmax(S)` 83 s, 103 GB read (run 20261220T171229Z) | `mirror_of` gave positional accumulators no mirror, so the whole matrix was read row by row (the lower half from the stored columns) | fixed (this PR): a symmetric matrix's first of equal values is in its upper triangle (an upper element comes before its mirror in C order): read over the upper half at its flat positions; 3.3 s, one pass (run 20261220T173930Z) |
 | 571 | ooc / freeze | A window of a packed symmetric file past the memory is gathered from full rows: `S[:, :N/2] @ v` reads it 15 times | the same file: `S[:, :N/2] @ v` 102 s, 120 GB read, 8.1 GB written; `S[N/2:, N/2:] @ v` 62 s, 57 GB, 6.1 GB; `S[:N/2] @ v` 19 s, 18 GB, 8.1 GB (against `S @ v` 4.8 s) | the window is copied to a file (501's gather) row by row of the logical matrix, its lower part from the stored columns | open: rules, a selection is read where it is used (A15) and a packed kind is read by its stored rows (569's) |
@@ -1044,6 +1045,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 577 | ooc / spill | A complex factor of a complex file is written whole before a product | complex64 12.8 GB (n = 40,000) at 2.5x: `(A * 2j) @ v` sizes a 12.8 GB temporary (refused: the disk), against `A @ v` 6.9 s, one pass (run 20261220T180506Z) | the scaled view under a complex factor is materialized (the product reads only real factors through) | open: 501's rule (a scaled view's product on its own read) for complex factors |
 | 578 | ooc | `A + A.H` of a complex64 file reads it twice | complex64 12.8 GB at 2.5x: 32.0 s, 25.4 GB read, 6.5 GB written (the packed sum), against `A @ v` 6.9 s (same run) | not traced: as 558's mirror sum before PR 254, for the conjugate | open: the one-pass mirror sum (A12's) for Hermitian sums |
 | 579 | ooc / freeze | `eigvalsh(S, k=4)` of a float32 packed file nearly freezes | float32 packed 4.2 GB (n = 46,000) at 1.2x (`--balloon 11.5`): over 600 s, 968 GB read (230 passes), against `S @ v` 2.3 s (run 20261220T180806Z) | 528's (row 5: the eigensolver's block products over packed storage), in float32 | open: row 5 / 528 (#216) |
+| 580 | write | A whole-file element-wise result past the memory on Windows is written at a fraction of the read speed | PC, 51 GB file at 1.5x: `A + 1` 143 s (83 GB read: 1.6 passes, 51 GB result), `A.T.copy()` 208 s (69 GB read), against 21-34 s for one read pass of the same file (2.3 GB/s) | not traced: the write-behind on Windows (546's dirty pages; no MADV_PAGEOUT), and `A + 1` reads part of the file twice; rule broken: write once, at disk speed | open (rows 1 and 4, PC; for Lane A, with A4's write-behind) |
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
@@ -1111,6 +1113,78 @@ product streamed X and the scatter buffer (n x w each, 6.9 MB at w = 16) once pe
 columns at a time for all of a chunk's groups. `A @ v` 0.31 s, a 4-wide product 0.32 s, a 16-wide
 one 0.49 s (`_matrix_block_multiply`, n = 54,000). The tiles are a function of n and w only (the
 sums still do not depend on the panels).
+
+### The scorecard on the PC past the RAM, rows 1, 2, 4 (2026-12-20, 16:46-17:05 UTC; Lane B item B3)
+The PC as above, a 51.2 GB n = 80,000 matrix `a80k` (random values, 1.5x the 34 GB RAM), the
+same harness and guard (`residency.py --n 80000 --cases scorecard --only ...`, `--guard-each
+2048`, below-normal priority). r2 with PR 250 (27f6aabc's build, the package of 1dc99dc) against
+84da1db, same session, same file. Runs 20261220T164612Z (r2), 20261220T170443Z (84da1db).
+"Read" is the device's (machine-wide).
+
+| Row | Operation | r2 (PR 250) | 84da1db | State |
+|---|---|---|---|---|
+| 1 | `A @ v` / `A.T @ v` | 21.4 / 21.7 s, 48.8 GB read (2.3 GB/s) | refused: "Failed to map view of file" (535: the copy-on-write view's commit charge) | green (one pass at disk speed) |
+| 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 30.2 / 32.0 / 33.6 s, 48.9 GB read | refused (535) | green (one pass) |
+| 1 | `A + 1` | 143 s, 83 GB read, the 51 GB result | refused (535) | runs; slow write (580) |
+| 2 | `A @ X4` / `A @ X64` | 22.3 / 27.6 s, 48.8 GB read | refused (535) | green (one pass) |
+| 4 | `A + A.T` | 368 s, 368 GB read | refused (535) | runs; seven passes (568) |
+| 4 | `A.T.copy()` / symmetry check | 208 s, 69 GB read / 0.44 s | refused (535) | runs; slow write (580) / green |
+
+The old build cannot open a file past the RAM on Windows at all, so every row is new against
+nothing; against the goal, the reads of rows 1 and 2 are one pass at the disk's speed, and the
+two rows that write a 51 GB result or read a transposed term are not (568, 569).
+
+**Rows 7, 10 and 12 on the PC (17:08-17:16 UTC).** Runs 20261220T170805Z (r2, a80k),
+20261220T171113Z (r2, a54k), 20261220T171336Z (84da1db, a54k); "wrote" is the process's.
+
+| Row | Operation | r2, 51 GB (1.5x) | r2, 23 GB (0.68x) | 84da1db, 23 GB | State |
+|---|---|---|---|---|---|
+| 7 | `save(A)` | 62.6 s, 48.8 GB written, 48.9 GB read | **28.2 s**, 22.2 GB written, 22.3 GB read | 70.9 s, 22.2 GB written, 27.4 GB read | green (one pass) |
+| 7 | `save_npy(A)` | 63.8 s, 48.8 GB written | **29.5 s**, one pass | refused: NumPy could not allocate 21.7 GiB | green (streamed) |
+| 10 | the deleted results' disk space | all back within two minutes of the last run (323.1 GiB free, the expected value with the three files left) | | | 545 not seen in these runs |
+| 12 | `A @ B`, n = 8,000, in RAM | 2.04 s | 2.06 s | 2.54 s | green |
+
+**Rows 6, 8, 9 and 11 on the PC (17:16-18:00 UTC), the 23 GB file.** Run 20261220T171642Z (r2).
+84da1db's run hung on its first measurement (`A += 1` idle after 505 CPU-s, 567) and was stopped
+by hand, so it has no numbers here.
+
+| Row | Operation | r2 | State |
+|---|---|---|---|
+| 6 | `trace(A @ A)` | 21.9 s, 22.3 GB read (one pass) | green on the PC |
+| 8 | `A += 1` | 57.1 s, 36.8 GB read | runs; as `A + 1` (580) |
+| 9 | `(A + A) @ v` / `sum(C, axis=1)`, 150k / `(C + 2C) @ v`, 100k | 16.7 s, one pass / 0.05 s / 0.06 s | green on the PC |
+| 11 | `det`, `solve`, `inv`, `eigvals_skew(PJ, 4)` | refused in under 10 ms each | green on the PC |
+
+**568 and 569 probed for Lane A (17:20-18:10 UTC).** A mapped file sized with SetEndOfFile and
+written out of order by 8 threads reads nothing back and writes at 1.0-1.16 GB/s (16 GB; only a
+sparse file reads its 16 GB back), so the file's valid data length is not the cause. Of the 23 GB
+file (fresh process, the 51 GB file read first): `A + A.T` 124.6-129.9 s, 124.6-130.3 GB read,
+29.8-30.6 GB written for an 11.7 GB packed result; `A + 1` 52.7-53.7 s, 38.4-38.5 GB read,
+40.1-40.8 GB written for a 23.3 GB result; the same with the resident part off
+(`_set_io_hints(True, True, False)`), and no page-file use (0.12 GB throughout). Both results are
+files: each is written 1.7-2.5 times.
+
+**569's cause, outside PyCauset (18:15-18:50 UTC).** 40 GB written into a new file (past the RAM),
+64 MB at a time, then flushed: through a mapping of the SetEndOfFile-sized file 54.6-75.4 s
+(0.53-0.73 GB/s) with 15-40 GB read, whatever the order (one writer front to back, eight writers in
+blocks), the write-behind's flushing on or off, each chunk flushed and released by its writer, or
+a sparse file (which reads every page even at 8 GB, in RAM); buffered WriteFile into the sized
+file 88.1 s and 80.3 GB written (twice); buffered WriteFile growing the file 34.6 s, 40 GB, nothing
+read; unbuffered WriteFile (FILE_FLAG_NO_BUFFERING | WRITE_THROUGH) into the sized file **28.9 s
+(1.38 GB/s), 40 GB written once, nothing read**. At 8-16 GB (in RAM) the mapped writes read
+nothing. So on Windows a result written through its mapping past the memory costs 0.75-1 extra
+pass of I/O (read back or written twice: `A.T.copy()` of the 23 GB file 69.5 s, 27 GB read, 40.7 GB
+written) and runs at about half the disk's write speed; the write-behind, the resident part and
+the read-ahead hints do not change it. Rule broken: write once, at disk speed. The fix this points
+to is explicit writes, the mirror of the explicit reads (RangeReader): a result past the memory
+written from the kernels' tile buffers with unbuffered writes at its offsets, never through the
+mapping's pages, chosen once per call by the shared layer. Probes: `win_write_probe2.py`,
+`wf_probe.py`, `wf_direct.py` (the project folder).
+
+**568: the same transposed operand, two families.** Same protocol: `A.T.copy()` (map family,
+`convert.map`, mirror tiles) reads 27 GB (1.16 passes); `A + A.T` (`zip.add`, the square route of
+mirror tiles, a packed symmetric result) reads 123-130 GB (5.3 passes), with the read-ahead hints
+off too (123 GB). The extra reads are the zip family's square route's, not the mirror tiles' own.
 
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
@@ -1219,3 +1293,19 @@ Both were run by PR 238's `residency.py`, alternating, r2 first.
 Runs: 20261220T080347Z, 080451Z, 080551Z, 080647Z (PR 238) and 080303Z, 080407Z, 080509Z,
 080607Z (r2). `A @ v`: 080752Z (PR 238) and 080807Z (r2). The runs' `profile.measured_commit`
 names the build; the file name carries the harness tree (2107992d).
+
+### A write into a loaded file past the memory (catalog 559, #216 A13; 2026-12-20, cloud)
+The 17 GB n = 46,000 float64 file loaded, 10 GiB balloon (3.3x), `residency.py --cases strided
+--only 559:...`, r2 abe95e8 against this branch, same session. Runs 20261220T175721Z (r2),
+20261220T175835Z (new).
+
+| Write | r2 | new |
+|---|---|---|
+| `A[5] = 1.0` | 20.5 s, 16.1 GB read and written (the whole file copied) | 0.001 s, nothing written |
+| `A[:, 5] = 1.0` | 20.6 s, 16.4 GB written | 2.3 s, 0.2 GB read (a page of each row), nothing written |
+| `A[:, :8] = 0.5` | 19.9 s, 16.4 GB written | 0.89 s, 0.2 GB read, nothing written |
+
+Windows is unchanged: its copy-on-write view is charged to the commit limit whole at the first
+write and counted as private memory from then on, so that write still needs room for the whole
+file (else the copy, as before). The Windows half needs a view per written range.
+

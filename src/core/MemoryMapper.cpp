@@ -4,6 +4,8 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+
+#include <bit>
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/RangeReader.hpp"
@@ -374,6 +376,10 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(read_why_, src.read_why_);
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
+    {
+        std::scoped_lock lock(written_pages_mutex_, src.written_pages_mutex_);
+        written_pages_.swap(src.written_pages_);
+    }
 }
 
 // The write gate's first pass over a private mapping: its writes become possible (copies of
@@ -402,6 +408,59 @@ void MemoryMapper::make_writable() {
         throw std::runtime_error("mprotect failed: " + std::string(std::strerror(errno)));
 #endif
     writable_.store(true, std::memory_order_release);
+}
+
+namespace {
+// The pages [p0, p1) of a page bitmap: how many are clear, and (mark) set them. Word by word.
+uint64_t clear_pages(std::vector<uint64_t>& bits, uint64_t p0, uint64_t p1, bool mark) {
+    uint64_t clear = 0;
+    while (p0 < p1) {
+        const uint64_t w = p0 / 64, b = p0 % 64, n = std::min<uint64_t>(64 - b, p1 - p0);
+        const uint64_t m = (n == 64 ? ~uint64_t{0} : ((uint64_t{1} << n) - 1)) << b;
+        clear += static_cast<uint64_t>(std::popcount(~bits[w] & m));
+        if (mark) bits[w] |= m;
+        p0 += n;
+    }
+    return clear;
+}
+
+// Each run's pages, counted from the view's base (`lead`: the data's offset in it), to f(p0, p1).
+template <typename F>
+void each_page_range(const std::vector<WriteRun>& runs, uint64_t lead, uint64_t limit, uint64_t page, F&& f) {
+    for (const WriteRun& r : runs) {
+        if (r.bytes == 0) continue;
+        for (uint64_t k = 0; k < r.count; ++k) {
+            const uint64_t a = lead + r.offset + k * r.stride;
+            if (a >= limit) break;
+            const uint64_t e = std::min(limit, a + r.bytes);
+            f(a / page, (e + page - 1) / page);
+        }
+    }
+}
+}  // namespace
+
+bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
+    ensure();
+    if (!private_ || heap_ || !base_ptr_) return true;
+    const uint64_t lead = static_cast<uint64_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));
+    const uint64_t page = 4096, limit = data_size_ + lead;
+    std::lock_guard<std::mutex> lock(written_pages_mutex_);
+    if (written_pages_.empty()) written_pages_.assign(((limit + page - 1) / page + 63) / 64, 0);
+    // Counted before marking: overlapping runs of one call may count a page twice (an upper bound).
+    uint64_t pages = 0;
+    each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { pages += clear_pages(written_pages_, p0, p1, false); });
+    if (pages == 0) return true;
+#ifdef _WIN32
+    // The view's whole commit is charged at its first write and counted in the process's private
+    // memory from then on (the budget's own figure there): that write needs room for all of it,
+    // the later ones nothing more. Page-granular charging needs a view per written range (A13's
+    // Windows half, not done).
+    if (!writable_.load(std::memory_order_acquire) && !pycauset::core::budget::fits(limit)) return false;
+#else
+    if (!pycauset::core::budget::fits(std::min(pages * page, limit))) return false;
+#endif
+    each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { clear_pages(written_pages_, p0, p1, true); });
+    return true;
 }
 
 void MemoryMapper::flush_for_reads() const {
