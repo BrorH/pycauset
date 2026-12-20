@@ -85,6 +85,10 @@ void gemm_watched(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N
         c[0] = blas::dot(K, a, inc_a, b, inc_b, ca, cb);
         return;
     }
+    if (M > 1 && ooc::thin_product(N, K, b_rows, cb, ldb, ldc)) {  // a few columns: op(A) read once by panels
+        ooc::panel_gemm<T>(!a_rows, ca, a_rows ? M : K, a_rows ? K : M, a, lda, T(1), b, N, c, files.a);
+        return;
+    }
     if ((M == 1 || N == 1) && !ca && !cb) {
         // (OpenBLAS 0.3.26 ran ?gemm with one column through the full packing, 5x slower than
         // ?gemv. Leading dimensions at least 1: an empty inner dimension gives 0, which xerbla reports.)
