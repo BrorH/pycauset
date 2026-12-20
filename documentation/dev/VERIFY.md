@@ -1024,7 +1024,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 557 | ooc | An int32 file times an int32 vector reads the file twice | int32 8.5 GB at 1.6x: `A @ iv` 9.3 s, 16.1 GB read, against `A @ v` (float64 v) 4.5 s, 8.1 GB (run 20261220T144140Z) | probable: the integer result's dtype by the value bounds (`int_range`: the extremes read the file) before the product (491's rule, here on a plain file) | open |
 | 558 | ooc | `A + A.T` of an int32 file reads it three times | int32 8.5 GB at 1.6x: 37.4 s, 25.8 GB read, 4.2 GB written (the packed result), against the float64 17 GB file's 1.4 passes (row 4; run 20261220T144140Z) | probable: as 557, the extremes for the bounded dtype (one pass), then the mirror sum | open |
 | 501 | (3.3x) | `(2 * A) @ v` of the 17 GB file reads it twice: 20.1 s, 32.3 GB; `A[::2, ::2] @ v` gathers 4 GB to a file first, 19.3 s; `sum(A * A)` writes the product, 35.4 s, 16 GB written (524) | run 20261220T123518Z | the scaled view's range check (`view_leaves_range`: the stored magnitudes, one pass) before the product | `(2 * A) @ v` fixed (PR 249: the range measured on the product's own read; 11.9 s, one pass); the gather and `sum(A * A)` open |
-| 559 | bench | `residency.py --timeout` did not stop a measurement on Windows: the old build's `A + A.T` of the 23 GB file sat idle (no CPU, no disk) for over 30 minutes after 464 CPU-s, and the harness waited with it | PC, `--guard-each 2048 --timeout 1500`, run 20261220T123202Z (84da1db) | not traced (the guard's child, or the wait in `measure`) | open (minor: the harness) |
+| 559 | bench | `residency.py --timeout` did not stop a measurement on Windows: the old build's `A + A.T` of the 23 GB file sat idle (no CPU, no disk) for over 30 minutes after 464 CPU-s, and the harness waited with it; again for its `A.T.copy()` (busy, 32 min) and its symmetry check (idle after 15 CPU-s: the old build itself stops, the harness then waits). With the measured process stopped by hand the guard stayed alive, and with the guard stopped too `residency.py` itself still waited (stopped by hand: its later measurements were lost) | PC, `--guard-each 2048 --timeout 1500`, runs 20261220T123202Z and the next (84da1db) | not traced: the wait in `measure` (communicate with a timeout) never returns on Windows under `--guard-each` | open (the harness; old-build runs on Windows are watched by hand meanwhile) |
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
@@ -1074,9 +1074,9 @@ Windows). Runs 20261220T114729Z, 115620Z, 115958Z, 120829Z (r2), 123202Z (84da1d
 | 1 | `sum(A)` / `sum(A, axis=0)` / `sum(A.T, axis=0)` | 11.1 / 7.9 / 7.9 s | 10.1 / 9.6 / 10.1 s (14 GB read) | 14.1 / 6.7 / 6.9 s (9.4 GB read) | as above |
 | 1 | `A + 1` | 62.5 s | 54.6 s | 54.9 s | same |
 | 2 | `A @ X4` / `A @ X64` | **11.2 / 12.5 s**, 22 GB read | 9.8 / 11.2 s | 189 s (173 GB) / 92.8 s (111 GB) | green (#215) |
-| 3 | `A @ A`, n = 54,000 (operand and result 47 GB together) | 939 s, 160 GB read | 1,005 s, 109 GB read | running | |
+| 3 | `A @ A`, n = 54,000 (operand and result 47 GB together) | 939 s, 160 GB read | 1,005 s, 109 GB read | not measured (its runs hang on this PC: 559; the cloud's n = 30,000 took over 600 s) | as r2 |
 | 4 | `A + A.T` | **149 s**, 118 GB read | 152 s | stopped by hand at 34 min: idle (no CPU, no disk) after 464 CPU-s; its 1,500 s timeout did not fire (559) | green |
-| 4 | `A.T.copy()` / symmetry check | 79.2 s, 21 GB read / 0.43 s | 84.0 s / 0.43 s | running | |
+| 4 | `A.T.copy()` / symmetry check | 79.2 s, 21 GB read / 0.43 s | 84.0 s / 0.43 s | stopped by hand at 32 min (reading at 0.2 GB/s, 697 CPU-s; 559) / idle after 15 CPU-s for 10 min, stopped by hand | green |
 | 5 | `eigvalsh(S, k=4)`, 16-wide (the default from 8 GB stored) / 4-wide | 501 s / 478 s, the file read once | **82.7 s / 95.2 s** | 170 s | green with PR 250 |
 
 **Row 5's three causes (all on Windows, the file in memory).** (a) `budget::keep_resident` counted
