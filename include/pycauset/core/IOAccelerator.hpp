@@ -25,8 +25,9 @@ void read_soon(const void* p, size_t bytes);
 // (Linux MADV_PAGEOUT, else MADV_COLD; Windows: out of the working set, to the standby list).
 // Mapped file pages only: they stay valid, and a later read finds them or reads them back.
 void read_done(const void* p, size_t bytes);
-// The bytes of [p, p + bytes) in memory now (Linux and macOS mincore; 0 on Windows, whose
-// available figure counts a file's standby pages as available already).
+// The bytes of [p, p + bytes) in memory now and outside the available figure: Linux and macOS
+// mincore; Windows the range's pages in the process's working set (its standby pages are counted
+// as available already), sampled.
 uint64_t resident_bytes(const void* p, size_t bytes);
 
 class IOAccelerator {

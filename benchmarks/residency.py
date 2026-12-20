@@ -616,6 +616,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # block width is one setting, _set_eigen_block_width), so the passes over the 8.5 GB file can
     # be compared with row 5's (not default; one run each is 11-19 minutes on the cloud).
     out["eig_width"] = ({
+        "eigvalsh_k4(S)[w4]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(4)\n",
+                               "e = pc.eigvalsh(S, k=4)", None),  # the width below 8 GB stored
         "eigvalsh_k4(S)[w8,m128]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(8)\n",
                                     "e = pc.eigvalsh(S, k=4, m=128)", None),
         "eigvalsh_k4(S)[w16,m256]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(16)\n",

@@ -103,6 +103,9 @@ void flush_view_for_reads(const void* base);
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident = true);
 // The bytes the registered views keep resident in total (diagnostics and tests).
 uint64_t resident_bytes();
+// The bytes of [p, p + bytes) inside the registered views' resident parts (Windows: the memory
+// the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
+uint64_t resident_part(const void* p, size_t bytes);
 
 // Write-behind passes run so far (diagnostics and tests).
 uint64_t write_behind_passes();
