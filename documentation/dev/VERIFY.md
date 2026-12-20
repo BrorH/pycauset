@@ -1115,6 +1115,16 @@ The old build cannot open a file past the RAM on Windows at all, so every row is
 nothing; against the goal, the reads of rows 1 and 2 are one pass at the disk's speed, and the
 two rows that write a 51 GB result or read a transposed term are not (567, 568).
 
+**Rows 7, 10 and 12 on the PC (17:08-17:16 UTC).** Runs 20261220T170805Z (r2, a80k),
+20261220T171113Z (r2, a54k), 20261220T171336Z (84da1db, a54k); "wrote" is the process's.
+
+| Row | Operation | r2, 51 GB (1.5x) | r2, 23 GB (0.68x) | 84da1db, 23 GB | State |
+|---|---|---|---|---|---|
+| 7 | `save(A)` | 62.6 s, 48.8 GB written, 48.9 GB read | **28.2 s**, 22.2 GB written, 22.3 GB read | 70.9 s, 22.2 GB written, 27.4 GB read | green (one pass) |
+| 7 | `save_npy(A)` | 63.8 s, 48.8 GB written | **29.5 s**, one pass | refused: NumPy could not allocate 21.7 GiB | green (streamed) |
+| 10 | the deleted results' disk space | all back within two minutes of the last run (323.1 GiB free, the expected value with the three files left) | | | 545 not seen in these runs |
+| 12 | `A @ B`, n = 8,000, in RAM | 2.04 s | 2.06 s | 2.54 s | green |
+
 ### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
 Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
 20261220T012122Z (row 5 at real scale, `residency.py --cases eig_width`, `--balloon 10`,
