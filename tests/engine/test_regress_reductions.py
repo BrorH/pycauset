@@ -1238,10 +1238,11 @@ def test_line_sums_of_a_lazy_narrow_float_difference_keep_numpy_accuracy(dt, rng
     for expr, ref in [(m - m.T, exact - exact.T), (m + m.T, exact + exact.T), ((m - m.T) * 3, 3 * (exact - exact.T)),
                       (m - pc.matrix(a.T.copy()) + m, exact - exact.T + exact)]:
         for axis in (0, 1):
-            got = getattr(pc, "sum")(expr, axis=axis)
+            got = pc.sum(expr, axis=axis)
             assert str(got.dtype) == str(pc.matrix(a).dtype)
             want = ref.sum(axis=axis)
-            np.testing.assert_allclose(np.asarray(got).astype(want.dtype), want, rtol=0, atol=4 * np.abs(want).max() * 6e-8)
+            tol = 4 * np.abs(want).max() * 6e-8  # (a few float32 ulps of the largest line)
+            np.testing.assert_allclose(np.asarray(got).astype(want.dtype), want, rtol=0, atol=tol)
 
 
 def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
