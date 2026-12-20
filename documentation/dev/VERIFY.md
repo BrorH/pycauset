@@ -1006,7 +1006,109 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | # | Kind | Symptom | Measured | Cause | Status |
 |---|---|---|---|---|---|
 | 496 | ooc | (above) thin `A @ X` of a file past the memory | 3.3x past RAM: 507 s, 40 passes for 4 columns | one `?gemm` over the whole mapping; `gemm_grid` panels only from 2 x 10^10 flops | fixed (this PR): op(B) of at most 64 columns (`ooc::thin_product`) is the panel product on every route (`ooc::panel_gemm`, shared with the eigensolver's block product and `dense_gemv`): 10.8 s, 1 pass. In RAM the same or faster (n = 20,000, 16 columns 0.91 s against 1.41 s on 84da1db; runs 20261219T214630Z, 20261219T214714Z). `test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_file` |
-| 470, 494 | ooc | re-opened at scale: an element-wise op or a copy reading a transposed dense file | 3.3x past RAM: over 1500 s and 1.3 TB read for `A + A.T` and `A.T.copy()` (above), the old build the same | the transposed operand is read one result row (one stored column) per task: 8 bytes of each 4 KB page, with read-around, so the pages a column needs are evicted before the next 511 columns use them. The fix is the pattern of 469 (#157): strips of 512 stored columns (one page of each row), read-around off, one strip in flight | open (the highest-value one left) |
+| 470, 494 | ooc | re-opened at scale: an element-wise op or a copy reading a transposed dense file | 3.3x past RAM: over 1500 s and 1.3 TB read for `A + A.T` and `A.T.copy()` (above), the old build the same | the transposed operand is read one result row (one stored column) per task: 8 bytes of each 4 KB page, with read-around, so the pages a column needs are evicted before the next 511 columns use them | fixed (memory plan step 6, #212: mirror tiles, 512 x 512 blocks of the transpose read as one 4 KB run per stored row, a band of rows at a time, read-around on). Same session, same file, 3.3x: `A + A.T` 39.2 s and 22.8 GB read against over 600 s and 526 GB on r2 before #212 (47e7963); `A.T.copy()` 50.5 s and 18.4 GB against over 600 s and 515 GB (runs 20261219T221351Z, 221435Z against 221840Z, 222842Z) |
 | 544 | kernel | `eigvalsh(S, k=4)` of a packed 11.7 GB S is 2x slower on Windows than before the memory plan, with the same bytes read | 348 s / 336 s against 173 s / 172 s (PC, n = 54,000) | the 4-column block loop of the packed product is scalar under MSVC (the revamp thread's diagnosis) | PR 213 (the loop over lanes); to re-measure on the PC |
 | 545 | disk | On Windows the space of a deleted 23 GB result file comes back minutes later, or not at all with no process alive | after `A + 1` free disk fell to 16.6 GB and took ~8 min to recover; after `A.T.copy()` 21.7 GiB were still missing 7 min after the process ended, so the next `save(A)` was refused by the disk reserve (PC) | not known: a mapped view or the standby cache keeping the file's clusters; probe unmap, truncate to 0, then delete | open |
 | 546 | ram | `A + 1` of a 23 GB file on Windows took the available memory to 1.74 GiB, under the guard's floor for over 120 s (the guard stopped it) | first PC run; a re-run under a guard of its own finished in 63 s | the result's dirty pages outpace the write-behind on Windows (no MADV_PAGEOUT; its trimming is the working set only) | open (not reproduced on Linux at 3.3x: 22 s, 5 GB left throughout) |
+| 547 | bench | `benchmarks/guard.py -- cmd` and `residency.py --guard-each` never return on Linux once the command has ended | `guard.py -- python -c "print(1)"` still running after 10 s (killed by `timeout`); a `--guard-each` measurement of `A @ v` (9 s) sat for 6 min | `watch()` looped on `psutil.pid_exists(pid)`, true for its own ended child until `p.wait()` reaps it (a zombie); Windows reports an ended process as gone, so the PC runs did not see it | fixed (this PR): the loop asks whether the process still runs (`_running`: not a zombie) |
+| 548 | spill | Under a balloon (about 5 GB available) an in-RAM product of two 0.5 GB matrices writes its 0.5 GB result to a file | `A @ B`, n = 8,000, `--balloon 10`: 5.55 s, 493 MB written, 4 write-behind passes; without the balloon 3.91 s and nothing written (scorecard row 12, runs 20261219T232613Z, 20261220T004941Z) | the budget's own rule (MemoryBudget.cpp `place_in_ram`): with the balloon the engine reads 2.7-3.2 GB available against a 1.43 GB floor, so the level is rising (below twice the floor; making the inputs also stalls reclaim, PSI some / full 6%), where an object stays in memory only with twice the reserve free above it, and high (64 MB at most) for a fifth of the product; the inputs went to files too (run 20261220T015732Z) | explained (B4): by design at that pressure; row 12 is an in-RAM row, measured without the balloon |
+| 549 | bench | The guard did not stop a fast allocation inside the container's memory cgroup: the old build's `eigvals_skew(PJ, 4)` at n = 50,000 (539, `vm.overcommit_memory = 1`) grew to 14 GB and the kernel's cgroup OOM killer took it and the balloon | scorecard run 20261219T234225Z (84da1db); r2 refuses it (44 GB asked, 1.7 GB free) | the guard reads the machine's available memory (psutil), not the cgroup's limit, and polls every 0.25 s | open (minor: a cloud-container effect; the PC has no cgroup) |
+
+| 550 | ooc | `trace(A @ A)` of the 17 GB file at 3.3x is slower after memory plan step 7 (#218), and it still writes a temporary | same session, same file, `--balloon 10`: a37dbcf (#218) 65.2 s / 63.1 s, 44.6 GB read, 12.2 GB written, 250 write-behind passes; bd15ccd (before it) 43.3 s / 43.5 s, 30.6 GB read, 8.4 GB written (runs 20261220T005336Z, 010242Z, 010328Z) | not traced: the block route of `trace` past the memory (a written operand or block result?) | open (row 6; for the step 7 thread) |
+
+### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
+`residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
+5.0 GB left of 15 GB, no swap), `--guard-each 1024`, `--timeout 600`, caches dropped before each
+measurement; r2 at bd15ccd (#215 in) against 84da1db (before the memory plan; `vm.overcommit_memory
+= 1`, 543), same session, same files: the 17 GB n = 46,000 matrix (3.3x), its 8.5 GB packed A + A.T
+(1.6x), a 7.2 GB n = 30,000 matrix for row 3. Runs 20261219T232613Z (r2), 20261219T234225Z (old),
+20261220T003417Z / 003940Z (row 3), 20261220T004941Z / 004947Z (row 12 without the balloon).
+"Read" is the process's read bytes; the file is 16.1 GB (row 3: 7.2 GB; row 5: 8.5 GB).
+
+| Row | Operation | r2 | 84da1db | State |
+|---|---|---|---|---|
+| 1 | `A @ v`, `A.T @ v`, `sum(A)`, `sum(A, axis=0)`, `sum(A.T, axis=0)` | 8.2-11.3 s, 16.1 GB read | 8.1-12.0 s, the same | green (disk speed, one pass) |
+| 1 | `A + 1` | 22.0 s, 16.1 GB read and written | 21.9 s, the same | green |
+| 2 | `A @ X4` / `A @ X64` | **9.4 s** / 11.0 s, one pass | **456 s** (643 GB read) / 12.2 s | green (#215) |
+| 3 | `A @ A`, n = 30,000 | **318 s**, 82 GB read, 15.7 GB written | over 600 s: 286 GB read, 133 GB written | green (step 5) |
+| 4 | `A + A.T` / `A.T.copy()` | **36.3 s** (23 GB read) / **49.0 s** (17.9 GB) | over 600 s (548 GB) / over 600 s (535 GB) | green (#212) |
+| 4 | symmetry check (random A) | 0.10 s | 0.07 s | green (the first mismatch ends it: not a pass test) |
+| 5 | `eigvalsh(S, k=4)`, packed 8.5 GB | over 600 s: 936 GB read (alone: 1128 s, 1.68 TB, run 20261219T223930Z) | over 600 s: 962 GB read | open (528: ~197 passes, the spectrum's; 16-wide blocks 690 s, handed to Lane A: "Rows 5 and 12 explained") |
+| 6 | `trace(A @ A)` | **43.5 s**, 31 GB read, 8.5 GB written; after step 7 (#218) 65.2 s, 12.2 GB written (550) | over 600 s, 549 GB read | improved (#212's tiles in `A * A.T`); open: 550 |
+| 7 | `save(A)` | 29.2 s, 32 GB read (2 passes, 533) | 28.0 s, the same | open (step 8) |
+| 7 | `save_npy(A)` | refused (export to NumPy, 531) | refused | open (step 8) |
+| 8 | `A += 1` | 22.4 s, a new 16 GB result | 22.6 s, the same | open (step 9) |
+| 9 | `(A + A) @ v` | 32.4 s, 32 GB read, 16 GB written (524) | 35.5 s, the same | open (step 10) |
+| 9 | `sum(C, axis=1)`, n = 150,000 causal | 1.24 s, nothing written | 2.93 s, 1.3 GB written | improved (523: the bits remain) |
+| 9 | `(C + 2C) @ v`, n = 100,000 | 9.6 s, 4.8 GB written (499) | 9.4 s, the same | open (step 10) |
+| 11 | `det`, `solve`, `inv` of the 17 GB A | refused in 1-2 ms | refused in 1-2 ms | green (471) |
+| 11 | `eigvals_skew(PJ, 4)`, n = 50,000 | refused after 6.3 s (the skew check first) | grew to 14 GB, killed by the OOM killer (549) | improved: refuses; 539's "before the check" open |
+| 12 | `A @ B` in RAM, n = 8,000 (no balloon) | 3.91 s | 3.68 s (6% faster) | open: the product's 124-call grid costs 26% against one call ("Rows 5 and 12 explained"; handed to Lane A); with the balloon the budget's rising rule puts the result in a file (548, by design) |
+
+Rows 10 (write-behind on the budget; Windows) and the PC column are not in this run: the PC was off.
+
+### Rows 5 and 12 explained (2026-12-20, 01:20-02:40 UTC; Lane B item B4)
+Same cloud machine class as the scorecard (4 cores, 15 GB), r2 at a37dbcf; runs
+20261220T012122Z (row 5 at real scale, `residency.py --cases eig_width`, `--balloon 10`,
+`--guard-each 1024`), 20261220T015726Z and 015732Z (in-RAM probes; a counter of the block
+passes and the product's grid from environment variables were patched into a probe build and
+taken out again).
+
+**Row 5 (528): the passes are the spectrum's, the block width is the lever.** `S = A + A.T` of a
+uniform [0, 1) matrix has one outlier (about n) and the rest on a semicircle with edges at about ±0.82 √n (entry
+variance 1/6), so the next three wanted values sit at both edges a few hundredths apart (n = 16,000: -103.095, -103.073,
+103.188), relative gaps near 2e-4, which any Krylov method pays for. In RAM the block solver's
+passes grow slowly with n and stay below ARPACK's single products at the same tolerance (1e-6):
+
+| n | PyCauset passes, w = 4, m = 64 (default) | w = 8, m = 128 | w = 16, m = 256 | ARPACK products (ncv 20 / 64 / 128) |
+|---|---|---|---|---|
+| 4,000 | 103 | 74 | 56 | 278 / 182 / 251 |
+| 8,000 | 121 | 85 | 68 | 313 / 241 / 252 |
+| 16,000 | 146 | 108 | 87 | 313 / 298 / 373 |
+| 46,000 (row 5, past the RAM) | ~197 (1,128 s, 1.68 TB read) | ~142 (**910 s**, 1.21 TB) | ~97 (**690 s**, 826 GB) | |
+
+Past the RAM a pass is the file read: 5.7 s at w = 4, 6.4 s at 8, 7.1 s at 16, so the 16-wide
+pass with a 256 basis (188 MB at n = 46,000) is 1.63x faster overall. In RAM the wider block is
+slower (n = 16,000: 21.2 s against 7.9 s; the work per pass grows, the pass costs nothing to
+read), and the values depend on the width to rounding, which is why it is one setting today
+(MatVec.cpp `matrix_block_width`: "the values must not depend on the machine"). The fix handed
+to Lane A (A6): choose the width and the basis from the matrix's own facts, the same on every
+machine (for example a stored class past a size, or the plan's route when the operand cannot be
+held), w = 16, m = 256 where a pass is a read. No pass is wasted beyond that: the block solver
+already reads less than ARPACK would.
+
+**Row 12: the product's block grid, not the panel height.** `A @ B` at n = 8,000 in RAM, five
+runs each, two sessions (s, min to max):
+
+| `gemm_grid` (TiledGemm.hpp) | calls | time |
+|---|---|---|
+| r2: a panel per 2e10 flops (31 panels of 259 rows), 2,048-column blocks | 124 | 3.88-4.25 |
+| the same panels, whole rows | 31 | 3.66-3.83 |
+| a panel per 2e11 flops, 2,048-column blocks | 20 | 3.32-3.55 |
+| a panel per 1e11 flops, whole rows | 10 | 3.25-3.31 |
+| a panel per 2e11 flops, whole rows | 5 | 3.21-3.29 |
+| one call (no grid) | 1 | 3.09-3.27 |
+| NumPy | 1 | 3.09-3.11 |
+
+Each call repacks its operands and starts OpenBLAS's threads on a short panel: 124 calls cost
+26% over one call on this machine (the 6% of the scorecard was against the old build on another
+session). The grid is a function of the shape only, so the in-RAM and tiled routes give the same
+bits; a coarser grid changes only products below 64 panels' worth (about 1.3e13 flops at 2e11 a
+panel, n up to ~18,000 square), which run in RAM anyway. The fix handed to Lane A (A6): a panel
+per ~2e11 flops (about 0.6 s a call here, still fine for Ctrl-C and progress) and whole rows
+where the panel fits, the 2,048-column blocks only where the tiled route holds strips; measure
+it against one call on the PC too (20 cores: more threads per short call).
+
+**548 explained**: see the entry: the balloon leaves less than twice the reserve, so the budget's
+rising rule places even the inputs in files. Row 12 is measured without it.
+
+### PRs 220 and 222 before they merge: rows 6, 7 and 8 at 3.3x (2026-12-20, 02:07-02:12 UTC; Lane B item B5)
+Same session, same 17 GB file, `--balloon 10`, `--guard-each 1024`; r2 at a37dbcf against PR 222's
+head bb365cb (steps 8 and 9 and the 550 fix; it contains PR 220); runs 20261220T020752Z (r2) and 020928Z (PR 222).
+
+| Row | Operation | PR 222 | r2 (a37dbcf) | State |
+|---|---|---|---|---|
+| 6 | `trace(A @ A)` | **17.6 s**, 19.7 GB read (1.2 passes), nothing written | 66.9 s, 47.5 GB read, 12.5 GB written, 251 write-behind passes | green once merged (550 fixed; bd15ccd took 43.5 s) |
+| 7 | `save(A)` | **16.2 s**, 16.2 GB read (one pass) | 31.0 s, 32.3 GB read (533's checksum pass) | green once 220 / 222 merge (runs 20261220T021124Z / 021047Z) |
+| 7 | `save_npy(A)` | **16.0 s**, one pass | refused (export to NumPy, 531) | green once they merge |
+| 8 | `A += 1` of a loaded file | 23.8 s, 16.1 GB read and written | 22.1 s, the same | open: a loaded file still gets a new storage (PR 222: its written pages would be private memory); the in-RAM and computed cases are PR 222's own table |

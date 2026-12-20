@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "2485b09e801f56e0266bb02334237392ebe5e871",
+  "time": "2026-12-19T21:55:08+00:00",
+  "author_time": "2026-12-19T21:55:08+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "pr215",
+  "subject": "residency.py: line lengths (ruff)"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "A+A.T",
+   "fullname": "residency::past_ram::A+A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3245584384,
+    "peak_bytes": 3287146496,
+    "written_bytes": 8867954688,
+    "read_bytes": 23954690048,
+    "device_written_bytes": 8749875200,
+    "device_read_bytes": 23956275200,
+    "temp_files_peak": 1,
+    "write_behind_passes": 9,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 39.190035152000064,
+    "max": 39.190035152000064,
+    "mean": 39.190035152000064,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 39.190035152000064,
+    "iqr": 0.0,
+    "q1": 39.190035152000064,
+    "q3": 39.190035152000064,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 39.190035152000064,
+    "hd15iqr": 39.190035152000064,
+    "ops": 0.025516690559767588,
+    "total": 39.190035152000064,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T22:13:51.318880+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/pr",
+  "--cases",
+  "past_ram",
+  "--only",
+  "A+A.T",
+  "--balloon",
+  "10",
+  "--timeout",
+  "1500",
+  "--python",
+  "/home/user/w212/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/w212/python",
+  "measured_commit": "31f1d3e1b1f5335ae2067389741f74f02dd586c4",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004789,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5626314752,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 42.019
+}

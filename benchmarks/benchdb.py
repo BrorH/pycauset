@@ -245,6 +245,7 @@ class Run:
                         "timer": "time.perf_counter", **(settings or {})}
         self.argv = sys.argv[1:]
         self.started = _dt.datetime.now(_dt.timezone.utc)
+        self.commit = commit_info()  # the tree measured is the one at the start (a run may save midway)
         self.benchmarks: list[dict] = []
 
     def add(self, name: str, samples: list[float] | float, *, group: str | None = None,
@@ -277,7 +278,7 @@ class Run:
     def document(self) -> dict:
         env = {k: os.environ[k] for k in ENGINE_ENV if k in os.environ}
         return {
-            "machine_info": machine_info(), "commit_info": commit_info(),
+            "machine_info": machine_info(), "commit_info": self.commit,
             "benchmarks": self.benchmarks, "datetime": self.started.isoformat(), "version": FORMAT_VERSION,
             "suite": self.suite, "argv": self.argv, "profile": {**self.profile, "env": env},
             "software": software_info(),
