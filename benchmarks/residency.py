@@ -308,6 +308,13 @@ def start_balloon(gib: float) -> subprocess.Popen:
     return p
 
 
+def _balloon_alive(balloon: subprocess.Popen | None) -> None:
+    """A timed run under --balloon means nothing once the balloon is gone (a build beside it can
+    OOM it): checked before and after every measurement, and the run stops."""
+    if balloon is not None and balloon.poll() is not None:
+        raise SystemExit(f"the balloon died (exit {balloon.returncode}): the measurements since are not under pressure")
+
+
 def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
     """A random float64 n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
     make_npy(work / f"{name}.npy", n, seed)
@@ -727,6 +734,82 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "9:(2*A)@v": (big, "w = (2.0 * A) @ v", None),
         "7:save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
     }, 1)
+    # Hunt round 5 (2026-12-20): the packed symmetric 8.5 GB file (1.6x at --balloon 10), each kind
+    # of question not yet asked of packed storage past the memory (S @ v for one pass).
+    ps = f"S = pc.load('{sn}'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    out["hunt5_packed"] = ({
+        "S@v": (ps, "w = S @ v", None),
+        "sum(S)": (ps, "s = pc.sum(S)", None),
+        "sum(S,axis=0)": (ps, "s = pc.sum(S, axis=0)", None),
+        "sum(S,axis=1)": (ps, "s = pc.sum(S, axis=1)", None),
+        "max(S,axis=0)": (ps, "s = pc.max(S, axis=0)", None),
+        "argmax(S,axis=0)": (ps, "s = pc.argmax(S, axis=0)", None),
+        "var(S,axis=0)": (ps, "s = pc.var(S, axis=0)", None),
+        "min(S)": (ps, "s = pc.min(S)", None),
+        "mean(S,axis=1)": (ps, "s = pc.mean(S, axis=1)", None),
+        "std(S)": (ps, "s = pc.std(S)", None),
+        "ptp(S)": (ps, "s = pc.ptp(S)", None),
+        "argmax(S)": (ps, "s = pc.argmax(S)", None),
+        "count_nonzero(S,axis=0)": (ps, "s = pc.count_nonzero(S, axis=0)", None),
+        "norm(S)": (ps, "s = pc.norm(S)", None),
+        "trace(S)": (ps, "s = pc.trace(S)", None),
+        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
+        "v@S": (ps, "w = v @ S", None),
+        "S.T@v": (ps, "w = S.T @ v", None),
+        "S@X4": (ps + "X = pc.matrix(rng.random((N, 4)))\n", "Y = S @ X; Y[0, 0]", None),
+        "(2*S)@v": (ps, "w = (2.0 * S) @ v", None),
+        "(S+S)@v": (ps, "w = (S + S) @ v", None),
+        "sum(S*S)": (ps, "s = pc.sum(S * S)", None),
+        "sum(abs(S))": (ps, "s = pc.sum(pc.abs(S))", None),
+        "sum(S>1)": (ps, "s = pc.sum(S > 1.0)", None),
+        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
+        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
+        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "asarray(S[:4000])": (ps, "a = np.asarray(S[:4000]); a[0, 0]", None),
+        "S[:,5]": (ps, "c = np.asarray(S[:, 5]); c[0]", None),
+        "tril(S)": (ps, "C = pc.tril(S); C[0, 0]", None),
+        "save(S)": (ps, "pc.save(S, 'tmp_out.pycauset')", None),
+        "S.astype(f32)": (ps, "C = S.astype(pc.float32); C[0, 0]", None),
+        "S+1": (ps, "C = S + 1.0; C[0, 0]", None),
+        "sum(S==S.T)": (ps, "s = pc.sum(S == S.T)", None),
+    }, 1)
+    # Hunt round 5: a random complex64 file of 12.8 GB (n = 40,000, 2.5x at --balloon 10; made by
+    # hand through a .npy as c40k.pycauset); a float32 packed symmetric (s46k as float32, 4.2 GB:
+    # 1.2x at --balloon 11.5).
+    cz = ("A = pc.load('c40k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+          "v = pc.vector((rng.random(N) + 0j).astype(np.complex64))\n")
+    out["hunt5_c64"] = ({
+        "cA@v": (cz, "w = A @ v", None),
+        "cA.T@v": (cz, "w = A.T @ v", None),
+        "cA.H@v": (cz, "w = A.H @ v", None),
+        "v@cA": (cz, "w = v @ A", None),
+        "cA@v64": (cz + "u = pc.vector(rng.random(N))\n", "w = A @ u", None),
+        "sum(cA)": (cz, "s = pc.sum(A)", None),
+        "sum(cA,axis=0)": (cz, "s = pc.sum(A, axis=0)", None),
+        "sum(cA.H,axis=0)": (cz, "s = pc.sum(A.H, axis=0)", None),
+        "norm(cA)": (cz, "s = pc.norm(A)", None),
+        "sum(abs(cA))": (cz, "s = pc.sum(pc.abs(A))", None),
+        "abs(cA)": (cz, "C = pc.abs(A); C[0, 0]", None),
+        "real(cA)": (cz, "C = pc.real(A); C[0, 0]", None),
+        "cA.conj()@v": (cz, "w = A.conj() @ v", None),
+        "cA@X4": (cz + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = A @ X; Y[0, 0]", None),
+        "cA+cA.H": (cz, "C = A + A.H; C[0, 0]", None),
+        "trace(cA)": (cz, "s = pc.trace(A)", None),
+        "count_nonzero(cA)": (cz, "s = pc.count_nonzero(A)", None),
+        "cA[:,:N//2]@v": (cz, "w = A[:, :N // 2] @ v[:N // 2]", None),
+        "save(cA.T)": (cz, "pc.save(A.T, 'tmp_out.pycauset')", None),
+        "cA*2j@v": (cz, "w = (A * 2j) @ v", None),
+    }, 1)
+    f32 = "S = pc.load('s46k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N).astype(np.float32))\n"
+    out["hunt5_f32"] = ({
+        "S32@v": (f32, "w = S @ v", None),
+        "eigvalsh_k4(S32)": (f32, "e = pc.eigvalsh(S, k=4)", None),
+        "sum(S32,axis=0)": (f32, "s = pc.sum(S, axis=0)", None),
+        "S32@v64": (f32 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "S32.astype(f64)@v": (f32, "w = S.astype(pc.float64) @ v", None),
+        "save(A.astype(f32))": (big, "pc.save(A.astype(pc.float32), 'tmp_out.pycauset')", None),
+        "save(A.astype(c64))": (big, "pc.save(A.astype(pc.complex64), 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -772,7 +855,7 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file",
+                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
@@ -857,7 +940,9 @@ def main(argv=None) -> int:
             try:
                 rs = []
                 for _ in range(repeat):
+                    _balloon_alive(balloon)
                     rs.append(measure(setup, code, work, limit, a.timeout))
+                    _balloon_alive(balloon)
                     for f in ("tmp_out.pycauset", "tmp_out.npy"):  # (a saved result: the disk is the limit)
                         (work / f).unlink(missing_ok=True)
             except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason
