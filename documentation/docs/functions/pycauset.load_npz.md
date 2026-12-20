@@ -13,7 +13,8 @@ Import one array of a NumPy `.npz` archive as a matrix (2-D) or vector (1-D).
 
 An array stored uncompressed (`np.savez`, `pc.save_npz`) is mapped copy-on-write from the
 archive, as `load_npy` maps a `.npy` file (the archive must then stay unchanged while the
-result is in use); a compressed one (`np.savez_compressed`) is decompressed into one new
+result is in use), where its data starts at a multiple of its element size in the archive
+(else it is read once, as a compressed one); a compressed one (`np.savez_compressed`) is decompressed into one new
 storage, a panel at a time.
 
 ## Parameters

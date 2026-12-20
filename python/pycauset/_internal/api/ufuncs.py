@@ -17,6 +17,7 @@ from .. import ops as _ops
 from ..context import native as _ctx_native
 from . import binary as _binary
 from . import elementwise as _elementwise
+from . import inplace as _inplace
 
 # name -> (what it computes, whether f(0) = 0: the class of a triangle or a diagonal is kept)
 FUNCTIONS: dict[str, tuple[str, bool]] = {
@@ -102,15 +103,18 @@ _OPERATORS: dict[str, tuple[Any, Any]] = {
 _UNARY_OPERATORS = {"negative": operator.neg, "positive": operator.pos, "invert": operator.invert}
 
 
-def apply(name: str, x: Any) -> Any:
+def apply(name: str, x: Any, out: Any = None) -> Any:
     """f(x) for the function `name` of FUNCTIONS, x a matrix, vector or array-like."""
-    return _ctx_native._unary_math(_ops._import_operand(x), name)
+    return _inplace.maybe_into(out, lambda: _ctx_native._unary_math(_ops._import_operand(x), name), name)
 
 
-def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, **kwargs: Any) -> Any:
-    """NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it)."""
+def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, out: Any = None, **kwargs: Any) -> Any:
+    """NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it); `out=` a
+    PyCauset matrix of the result's class, dtype and shape (inplace.py)."""
     if method != "__call__" or kwargs:
         return NotImplemented
+    if out is not None:
+        return _inplace.maybe_into(out, lambda: array_ufunc(self, ufunc, method, *inputs), ufunc.__name__)
     name = ALIASES.get(ufunc.__name__, ufunc.__name__)
     native = (_ctx_native.MatrixBase, _ctx_native.VectorBase)
     if len(inputs) == 1:
@@ -155,8 +159,8 @@ def _make(name: str, what: str, keeps: bool) -> Any:
         else "A triangle, a diagonal or an identity gives a dense result (f(0) is not 0); "
     )
 
-    def fn(x: Any) -> Any:
-        return apply(name, x)
+    def fn(x: Any, out: Any = None) -> Any:
+        return apply(name, x, out)
 
     fn.__name__ = fn.__qualname__ = name
     if name in PREDICATES:
@@ -195,6 +199,9 @@ def _make(name: str, what: str, keeps: bool) -> Any:
     ----------
     x : matrix, vector or array-like
         The input; its view (transpose, factor, conjugation, window) is applied.
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting). Returned.
 
     Returns
     -------

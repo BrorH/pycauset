@@ -123,6 +123,11 @@ def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypa
             np.testing.assert_array_equal(np.asarray(loaded), ref)
         if ref.dtype != bool:
             assert pc.load_npz(npz).backing_file == str(npz.resolve())  # mapped from the archive
+    # np.savez puts a member's data after its zip header at any byte: mapped only where its
+    # elements are aligned (a misaligned double is undefined behaviour), else read once.
+    for name in ("k", "kk", "kkk", "kkkk", "kkkkkkk"):
+        np.savez(tmp_path / "n.npz", **{name: a})
+        np.testing.assert_array_equal(np.asarray(pc.load_npz(tmp_path / "n.npz")), a)
     pc.save_npy(A.T, tmp_path / "t.npy")
     with open(tmp_path / "t.npy", "rb") as f:
         np.lib.format.read_magic(f)

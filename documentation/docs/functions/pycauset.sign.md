@@ -6,7 +6,7 @@ search:
 # pycauset.sign
 
 ```python
-pycauset.sign(x)
+pycauset.sign(x, out=None)
 ```
 
 Element-wise the sign: -1, 0 or 1 (x / |x| for complex numbers): `np.sign` on PyCauset objects.
@@ -22,6 +22,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

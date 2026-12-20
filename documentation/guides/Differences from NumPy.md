@@ -115,6 +115,37 @@ DenseMatrix([[1., 3.],
 DenseVector([1., 4.], dtype=float64)
 ```
 
+### `A += x` and `out=` take no casting
+
+`A += x` (and `-= *= /= //= %= **= &= |= ^= <<= >>=`) writes the result into `A`, as NumPy
+does: the same object, and where the element-wise operation writes its result
+itself, the same storage (no new matrix, no new file past the memory). `out=` does the same on
+the element-wise functions and NumPy's ufuncs ([`pc.exp(A, out=B)`](../docs/functions/pycauset.exp.md), `np.add(A, B, out=C)`,
+[`pc.maximum(A, B, out=C)`](../docs/functions/pycauset.maximum.md)). `A += x` is
+[`pc.add(A, x, out=A)`](../docs/functions/pycauset.add.md).
+
+The output must have the result's class, dtype and shape exactly; NumPy casts within a kind
+(`float32 += float64`), PyCauset does not, and raises `TypeError` with `A` unchanged. So an
+integer matrix plus a float, a triangle plus a dense matrix, and an integer sum that PyCauset
+widens rather than wrap (`int8` 100 + 100) raise. A dense output is the exception: it holds any
+class's values, so `A += A.T` (a symmetric result) works on a dense `A`.
+
+```pycon
+>>> A = pc.matrix([ [1, 2], [3, 4] ])
+>>> A += 1
+>>> A
+DenseMatrix([[2, 3],
+             [4, 5]], dtype=int32)
+>>> A += 0.5
+Traceback (most recent call last):
+  ...
+TypeError: add: the result is a DenseMatrix of dtype float64 and shape (2, 2); the output is a DenseMatrix of dtype int32 and shape (2, 2) (no casting)
+```
+
+As with any write, a copy that shares `A`'s storage keeps its values (copy on write): `B = A.copy();
+A += 1` leaves `B` as it was. `A @= B` is `A = A @ B`, a new matrix (NumPy writes the product
+into `A`).
+
 ### Operators do not take lists
 
 `+`, `-`, `*` and `/` take PyCauset objects, NumPy arrays and scalars, and raise `TypeError` for

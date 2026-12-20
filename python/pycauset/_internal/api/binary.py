@@ -16,6 +16,7 @@ import numpy as np
 
 from .. import ops as _ops
 from ..context import native as _ctx_native
+from . import inplace as _inplace
 
 # name -> what it computes (the function's docstring)
 FUNCTIONS: dict[str, str] = {
@@ -103,8 +104,8 @@ def divmod_(x: Any, y: Any) -> tuple[Any, Any]:
 
 
 def _make(name: str, what: str) -> Any:
-    def fn(x: Any, y: Any) -> Any:
-        return apply(name, x, y)
+    def fn(x: Any, y: Any, out: Any = None) -> Any:
+        return _inplace.maybe_into(out, lambda: apply(name, x, y), name)
 
     fn.__name__ = fn.__qualname__ = name
     fn.__doc__ = f"""Element-wise {what}: `np.{name}` on PyCauset objects.
@@ -123,6 +124,9 @@ def _make(name: str, what: str) -> Any:
         The first operand; its view is applied.
     y : matrix, vector, array-like or scalar
         The second operand (at least one of the two a matrix or vector).
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting). Returned.
 
     Returns
     -------

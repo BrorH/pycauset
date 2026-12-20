@@ -11,6 +11,7 @@ from ..debug import debug as _debug
 from ..debug import debug_time as _debug_time
 from ..debug import enabled as _debug_enabled
 from ..debug import matrix_desc as _matrix_desc
+from . import inplace as _inplace
 
 
 def matmul(a: Any, b: Any) -> Any:
@@ -165,7 +166,7 @@ def dot(a: Any, b: Any) -> Any:
     return _ops.matmul(a, b)  # vector @ matrix is 1-D, as np.dot
 
 
-def add(a: Any, b: Any) -> Any:
+def add(a: Any, b: Any, out: Any = None) -> Any:
     """The element-wise sum `a + b` with NumPy's broadcasting (the `+` operator's function form).
 
     Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
@@ -182,6 +183,9 @@ def add(a: Any, b: Any) -> Any:
         The left operand.
     b : matrix, vector, array-like or scalar
         The right operand.
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
     Returns
     -------
@@ -219,10 +223,10 @@ def add(a: Any, b: Any) -> Any:
     matmul : the matrix product, not element-wise
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x + y, a, b, "add")
+    return _inplace.maybe_into(out, lambda: _ops.elementwise(lambda x, y: x + y, a, b, "add"), "add")
 
 
-def subtract(a: Any, b: Any) -> Any:
+def subtract(a: Any, b: Any, out: Any = None) -> Any:
     """The element-wise difference `a - b` with NumPy's broadcasting (the `-` operator's function form).
 
     Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
@@ -239,6 +243,9 @@ def subtract(a: Any, b: Any) -> Any:
         The left operand.
     b : matrix, vector, array-like or scalar
         The right operand.
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
     Returns
     -------
@@ -272,10 +279,10 @@ def subtract(a: Any, b: Any) -> Any:
     divide : element-wise quotient
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x - y, a, b, "subtract")
+    return _inplace.maybe_into(out, lambda: _ops.elementwise(lambda x, y: x - y, a, b, "subtract"), "subtract")
 
 
-def multiply(a: Any, b: Any) -> Any:
+def multiply(a: Any, b: Any, out: Any = None) -> Any:
     """The element-wise product `a * b` with NumPy's broadcasting (the `*` operator's function form).
 
     Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
@@ -292,6 +299,9 @@ def multiply(a: Any, b: Any) -> Any:
         The left operand.
     b : matrix, vector, array-like or scalar
         The right operand.
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
     Returns
     -------
@@ -328,10 +338,10 @@ def multiply(a: Any, b: Any) -> Any:
     matmul : the matrix product, not element-wise
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x * y, a, b, "multiply")
+    return _inplace.maybe_into(out, lambda: _ops.elementwise(lambda x, y: x * y, a, b, "multiply"), "multiply")
 
 
-def divide(a: Any, b: Any) -> Any:
+def divide(a: Any, b: Any, out: Any = None) -> Any:
     """The element-wise quotient `a / b` with NumPy's broadcasting (the `/` operator's function form).
 
     Matrices, vectors, NumPy arrays and nested lists are accepted (array-likes are imported); one
@@ -348,6 +358,9 @@ def divide(a: Any, b: Any) -> Any:
         The left operand.
     b : matrix, vector, array-like or scalar
         The right operand.
+    out : matrix or vector, optional
+        Where the result is written: a PyCauset object of exactly the result's class, dtype and
+        shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
     Returns
     -------
@@ -378,7 +391,7 @@ def divide(a: Any, b: Any) -> Any:
     multiply : element-wise product
     [[guides/Differences from NumPy.md|Differences from NumPy]]
     """
-    return _ops.elementwise(lambda x, y: x / y, a, b, "divide")
+    return _inplace.maybe_into(out, lambda: _ops.elementwise(lambda x, y: x / y, a, b, "divide"), "divide")
 
 
 def materialize(a: Any) -> Any:
