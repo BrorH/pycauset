@@ -231,6 +231,7 @@ void pass_locked(State& s, bool drop = false, bool release = true) {
         s.write_speed = s.write_speed > 0 ? 0.7 * s.write_speed + 0.3 * speed : speed;
     }
     s.passes.fetch_add(1, std::memory_order_relaxed);
+    budget::hold(budget::Held::dirty, std::min(s.pending.load(), s.budget.load()));  // (what is still unwritten)
     {
         std::lock_guard<std::mutex> lk(s.throttle_m);
         s.throttle_cv.notify_all();

@@ -20,8 +20,8 @@ import pytest
 native = pc._native
 
 # The plan takes the tiled route where it reads the files fewer times than the RAM route, whose
-# row panels of C read B once each: two panels from 4 x 10^10 flops (a Gram product's flops are
-# half). C of 6,000 x 6,000 (288 MB) from an inner dimension of 600, and a complex one of 3,000
+# row panels of C read B once each: two panels from twice a panel's flops (2 x 10^9 here, the
+# small_panels fixture; a Gram product's flops are half). C of 6,000 x 6,000 (288 MB) from an inner dimension of 600, and a complex one of 3,000
 # from 300: the room given below holds the tiled route's strips by a wide margin, but not the
 # operands and the result.
 M, K, M_COMPLEX, K_COMPLEX = 6000, 600, 3000, 300
@@ -61,6 +61,15 @@ def _product(x, y, limit=None):
     plans = [k for k in log if k.startswith("plan: ") and "gemm;" in k]
     _product.plans = plans
     return np.asarray(out), [k.split("route ")[1].split(";")[0] for k in plans]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def small_panels():
+    # The grid of these small products as at a hundred times their size: a panel per 2 x 10^9
+    # flops (the default is 2 x 10^11), so they run as row panels and the tiled route applies.
+    previous = native._set_gemm_panel_flops(2e9)
+    yield
+    native._set_gemm_panel_flops(previous)
 
 
 @pytest.fixture(scope="module")

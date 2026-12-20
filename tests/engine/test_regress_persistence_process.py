@@ -1466,9 +1466,13 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
         b = pc.matrix(rng.standard_normal((4000, 4000)))
         threading.Timer(0.3, _thread.interrupt_main).start()
         t = time.perf_counter()
-        with pytest.raises(KeyboardInterrupt):
-            for _ in range(50):
-                pc.materialize(b @ b)
+        previous = native._set_gemm_panel_flops(2e10)  # panels of a tenth of a second here
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                for _ in range(50):
+                    pc.materialize(b @ b)
+        finally:
+            native._set_gemm_panel_flops(previous)
         assert time.perf_counter() - t < 20
         assert "stopping (Ctrl-C)" in capsys.readouterr().err
         np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(np.diag([2.0, 4.0])))), np.diag([0.5, 0.25]))

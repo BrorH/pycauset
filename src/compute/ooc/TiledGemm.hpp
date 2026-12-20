@@ -28,19 +28,26 @@ struct GemmFiles {
 // same bits. OpenBLAS's sum for one element depends on K, and also on where the element falls in
 // the call's thread partition and edge kernels, which depend on the call's M and N (the AVX2
 // kernels' narrower edge kernels give other last bits): so both routes make the same calls.
-// From 2 x 10^10 flops (a tenth of a second here) C runs as row panels (at most 64, 256 rows or
-// more; Ctrl-C and progress between them), each in blocks of 2,048 columns (n = 8,000 in RAM:
-// 4.1 s against 3.9 s in whole rows, 4.7 s at 512; a Gram product's blocks are the panels'
-// squares: ?syrk on the diagonal one, ?gemm right of it, the lower triangle copied). Below
-// that, one call.
+// From 2 x 10^11 flops (about a second here) C runs as row panels, one per 2 x 10^11 flops (at
+// most 64, 256 rows or more; Ctrl-C and progress between them), each in blocks of 2,048 columns
+// (the tiled route streams the other operand in strips of whole blocks; a Gram product's blocks
+// are the panels' squares: ?syrk on the diagonal one, ?gemm right of it, the lower triangle
+// copied). Below that, one call. Each call repacks its operands and starts OpenBLAS's threads:
+// at n = 8,000 in RAM, 124 calls (a panel per 2 x 10^10 flops) cost 26% over one call, 20 calls
+// (these) 8% (VERIFY.md, "Rows 5 and 12 explained").
 struct GemmGrid {
     blas_int rows, cols;
 };
+// The flops of one panel: 2 x 10^11; tests set a smaller one (set_gemm_panel_flops) to see the
+// grid on small operands. Process-wide; returns the previous setting.
+double gemm_panel_flops();
+double set_gemm_panel_flops(double flops);
 inline GemmGrid gemm_grid(blas_int M, blas_int N, blas_int K, bool complex, bool gram) {
     const double flops = 2.0 * double(M) * double(N) * double(K) * (complex ? 4.0 : 1.0) / (gram ? 2.0 : 1.0);
+    const double per_panel = gemm_panel_flops();
     blas_int panels = 1;
-    if (flops > 2e10 && M >= 512)
-        panels = std::clamp<blas_int>(static_cast<blas_int>(flops / 2e10), 2, std::min<blas_int>(64, M / 256));
+    if (flops > per_panel && M >= 512)
+        panels = std::clamp<blas_int>(static_cast<blas_int>(flops / per_panel), 2, std::min<blas_int>(64, M / 256));
     const blas_int rows = (M + panels - 1) / panels;
     if (panels == 1) return {M, N};
     if (gram) return {rows, rows};

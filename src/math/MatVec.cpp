@@ -1132,15 +1132,24 @@ static bool stored_block_rule(const MatrixBase& m) {
            cpu::block_product_ok(m);
 }
 
+static constexpr uint64_t kWideBlockBytes = uint64_t{8000} * 1000 * 1000;  // 8 GB stored: 16-wide blocks
+
 uint64_t matrix_block_width(const MatrixBase& m) {
     if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
     const uint64_t w = g_block_width.load();
-    // 4 by default: out of core a 4-wide pass costs a single pass (the disk is the limit) and an
-    // 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (a closure at
-    // n = 10^6, 10 cores: BLOCK_EIGENSOLVER.md section 6); in RAM too. Stored classes read their
-    // file once for the four products (528). One width everywhere: the values (to rounding)
-    // depend on it, and must not on the machine.
-    return w ? w : 4;
+    if (w) return w;
+    // 4 by default: out of core a 4-wide pass of a closure costs a single pass (the disk is the
+    // limit) and an 8-wide one 1.4-1.5, so 17-18 passes of width 4 beat 13-14 of width 8 (n = 10^6,
+    // 10 cores: BLOCK_EIGENSOLVER.md section 6). A stored class reads its storage once for the
+    // block's products (528), and from 8 GB stored takes 16: where a pass is a read of the file,
+    // 16-wide blocks with a 256 basis need half the passes (row 5, the 8.5 GB packed n = 46,000
+    // on 15 GB: 690 s against 1,128), and in memory a pass costs about four times the work (n =
+    // 30,000 in RAM: 60 s against 29; on a machine that holds such a matrix, that is the price).
+    // A fact of the matrix, never of the machine: the values (to rounding) depend on the width.
+    if (const auto mp = m.shared_mapper();
+        mp && !mp->is_pending() && stored_block_rule(m) && mp->get_data_size() >= kWideBlockBytes)
+        return 16;
+    return 4;
 }
 
 void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums) {
