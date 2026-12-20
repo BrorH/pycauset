@@ -97,8 +97,8 @@ bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std
     const auto acc = lines_of<C, SumOf<C>>(a, by_rows);
     using Line = typename SumOf<C>::Line;
     const Line f = [&] {
-        if constexpr (std::is_same_v<Line, double>) return k.real();
-        else return Line(k);
+        if constexpr (rules::Rules<C>::is_complex) return Line(k);
+        else return k.real();
     }();
     for (size_t q = 0; q < acc.size(); ++q) out[q] += f * acc[q].line();
     return true;
@@ -120,7 +120,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
         std::unique_ptr<VectorBase> out;
         with_reduce_compute(m, value_kind(m), [&](auto c) {
             using C = decltype(c);
-            if constexpr (!std::is_integral_v<C>) {
+            if constexpr (!rules::Rules<C>::is_int) {
                 std::vector<typename SumOf<C>::Line> v(axis == 1 ? m.rows() : m.cols());
                 if (distributed_sums<C>(m, axis, 1.0, v)) out = SumOf<C>::lines(v, m.get_data_type(), "sum", axis);
             }
