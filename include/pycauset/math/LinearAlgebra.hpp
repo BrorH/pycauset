@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <utility>
 
 #include "pycauset/core/LazyRecipe.hpp"
 #include "pycauset/core/Types.hpp"
@@ -62,6 +64,12 @@ std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> elementwise_divide(const MatrixBase& a, const MatrixBase& b);
 std::unique_ptr<MatrixBase> dispatch_matmul(const MatrixBase& a, const MatrixBase& b);
+// sum_t A_t @ B_t (two terms or more, one shape) in one dense result: each term's ?gemm adds into
+// it where it is stored (beta 1 after the first), no product of its own. Only when the products'
+// dtype is a BLAS one and every operand is a stored dense matrix of it with no factor (a window
+// too, read as stored); otherwise nullptr, and the caller adds the terms' products (a grid's
+// product, block::matmul).
+std::unique_ptr<MatrixBase> dense_product_sum(std::span<const std::pair<const MatrixBase*, const MatrixBase*>> terms);
 // matrix_power a^e (e >= 2) of a non-negative integer or bool square matrix whose value bound
 // n^(e-1) max^e passes int64 (uint64 for unsigned dtypes): exact, with every intermediate power
 // capped at 64 bits, OverflowError where an entry of the result does not fit. nullptr when the

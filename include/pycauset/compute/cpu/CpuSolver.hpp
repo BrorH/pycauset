@@ -25,8 +25,9 @@ namespace cpu {
 
 // Core Operations
 // `tiled`: the plan's ooc.tiled_gemm working memory in bytes (0: the RAM route); dense float and
-// complex operands then run as tiles (same values).
-void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0);
+// complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
+// one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
+void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
 // An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
 // a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.

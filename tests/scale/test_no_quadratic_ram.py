@@ -155,8 +155,7 @@ CASES = {
     "sum(G)": (lambda o: pc.sum(o["G"]), STREAM, 0),
     "sum(G, axis=1)": (lambda o: pc.sum(o["G"], axis=1), STREAM, VEC),
     "G @ v": (lambda o: o["G"] @ o["v"], STREAM, VEC),  # each leaf's own product (memory plan step 10)
-    "G @ G": pytest.param(lambda o: o["G"] @ o["G"], STREAM, D,
-                          marks=_gap("block::matmul allocates a tile per inner block (blocks-ooc.md item 3)")),
+    "G @ G": (lambda o: o["G"] @ o["G"], STREAM, D),  # one tile a block, the leaves read in place
     # dense LAPACK past RAM: refused, before any work
     "det(A)": (lambda o: pc.det(o["A"]), REFUSE, 0),
     "slogdet(A)": (lambda o: pc.slogdet(o["A"]), REFUSE, 0),
