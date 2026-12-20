@@ -107,7 +107,9 @@ jobs:
         run: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} --show-stats
 
       - name: Run tests
-        timeout-minutes: 10
+        # The suite takes ~10 minutes on the Windows runner (9,227 tests in 600 s on PR 220): 10 cut it
+        # at random; 15 leaves room while a hang still ends the job early.
+        timeout-minutes: 15
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is
         # for source-tree development): CI tests what pip built, without copying the extension
         # into the source tree. testpaths: tests/engine and tests/blockmatrix.
