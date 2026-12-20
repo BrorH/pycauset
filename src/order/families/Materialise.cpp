@@ -25,7 +25,7 @@ std::unique_ptr<TriangularMatrix<bool>> materialise(const Relation& m) {
     if (n < 2) return out;
     for (uint64_t i = 0; i < n; ++i)
         if (out->get_row_offset(i) != L.offset(i)) throw std::logic_error("materialise: the row layouts differ");
-        const uint64_t total = L.row_end(n - 1), parts = std::min<uint64_t>(n, 256);
+    const uint64_t total = L.row_end(n - 1), parts = std::min<uint64_t>(n, 256);
     std::vector<uint64_t> cut{0};
     for (uint64_t i = 0, k = 1; i < n && k < parts; ++i)
         if (L.row_end(i) * parts >= total * k) {

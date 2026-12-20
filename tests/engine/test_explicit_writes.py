@@ -8,10 +8,10 @@ requires bitwise-equal results and NumPy's, and checks from the kernel log that 
 """
 from __future__ import annotations
 
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 native = pc._native
 
