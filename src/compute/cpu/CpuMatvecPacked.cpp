@@ -451,9 +451,9 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                     if (p == 0) part[c].assign(n * WD, W(0));
                     dq = part[c].data();
                 }
-                for (uint64_t q = qa + (c + qchunks - qa % qchunks) % qchunks; q < qb; q += qchunks) {
+                // The corner of group q: its rows among its own columns [i0, i1).
+                auto corner = [&](uint64_t q) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
-                    // The corner among the group's own columns [i0, i1).
                     for (uint64_t r = i0; r < i1; ++r) {
                         const uint64_t c0 = first(r);
                         const W* rr = row(r);
@@ -466,17 +466,17 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                             }
                         }
                     }
+                };
+                const uint64_t q_first = qa + (c + qchunks - qa % qchunks) % qchunks;
+                if constexpr (WD == 1)
+                for (uint64_t q = q_first; q < qb; q += qchunks) {
+                    const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
+                    corner(q);
                     if (i1 >= n) continue;  // (only the last group can be short)
                     const uint64_t len = n - i1;
                     const W* pr[4];
                     for (uint64_t q4 = 0; q4 < 4; ++q4) pr[q4] = row(i0 + q4) + (i1 - first(i0 + q4));  // columns i1 on
-                    if constexpr (WD > 1) {
-                        W a[4 * WD] = {};
-                        static const auto f4 = pick_fused4_wide<W, G, S, WD>();
-                        f4(pr[0], pr[1], pr[2], pr[3], x + i1 * WD, S ? dq + i1 * WD : nullptr, len, x + i0 * WD, a);
-                        if constexpr (G)
-                            for (int t = 0; t < 4 * WD; ++t) acc[i0 * WD + t] += a[t];
-                    } else {
+                    if constexpr (WD == 1) {
                         W xq[4];
                         for (uint64_t q4 = 0; q4 < 4; ++q4) xq[q4] = x[i0 + q4];
                         W a[4] = {W(0), W(0), W(0), W(0)};
@@ -495,6 +495,34 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y) {
                             f4(pr[0], pr[1], pr[2], pr[3], x + i1, S ? dq + i1 : nullptr, len, xq, a);
                         }
                         if constexpr (G) for (uint64_t q4 = 0; q4 < 4; ++q4) acc[i0 + q4] += a[q4];
+                    }
+                }
+                // w > 1: the columns past the corners a tile at a time, all of the chunk's groups
+                // through each tile, so X's and the scatter buffer's rows of the tile (2 x 64 KB)
+                // stay in the core's cache while the stored rows stream past. Group by group over
+                // all columns, they were reread from memory for every group: at n = 54,000 a
+                // 16-wide product took 2.3 s, four 4-wide ones 2.2. The tiles are a function of n
+                // and w only, so the sums still do not depend on the panels.
+                // Each scatter element still takes its terms in the groups' order (a group's corner
+                // where its tile comes: a tile is a multiple of 4 columns), so panels change nothing.
+                if constexpr (WD > 1) {
+                    constexpr uint64_t kTile = 8192 / WD;
+                    static const auto f4 = pick_fused4_wide<W, G, S, WD>();
+                    for (uint64_t k0 = q_first < qb ? 4 * q_first / kTile * kTile : n; k0 < n; k0 += kTile) {
+                        const uint64_t k1 = std::min(n, k0 + kTile);
+                        for (uint64_t q = q_first; q < qb; q += qchunks) {
+                            const uint64_t i0 = 4 * q, i1 = i0 + 4;
+                            if (i0 >= k1) break;  // the groups' first columns only grow
+                            if (i0 >= k0) corner(q);
+                            if (i1 >= k1) continue;  // (the corner was the group's part of this tile)
+                            const uint64_t lo = std::max(i1, k0);
+                            const W* pr[4];
+                            for (uint64_t q4 = 0; q4 < 4; ++q4) pr[q4] = row(i0 + q4) + (lo - first(i0 + q4));
+                            W a[4 * WD] = {};
+                            f4(pr[0], pr[1], pr[2], pr[3], x + lo * WD, S ? dq + lo * WD : nullptr, k1 - lo, x + i0 * WD, a);
+                            if constexpr (G)
+                                for (int t = 0; t < 4 * WD; ++t) acc[i0 * WD + t] += a[t];
+                        }
                     }
                 }
             });

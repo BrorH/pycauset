@@ -207,7 +207,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 
 # The cases that need the past-RAM files.
-BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "eig_width", "hunt4_fixes",
+BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
              "hunt4", "strided", "mixed_matvec")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
@@ -613,6 +613,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "12:A@B[ram,8k]": (m8, "C = A @ B; C[0, 0]", None),
     }
     out["scorecard"] = (sc, 1)
+    # Row 3 where the 30k operands fit the RAM (the PC's 34 GB): A @ A of the big file, operand and
+    # result past the RAM together (n = 54,000: 2 x 23 GB on 34 GB). Not in `scorecard`: on the
+    # cloud's 4 cores at n = 46,000 it is hours.
+    out["scorecard_pc"] = ({"3:A@A": (big, "C = A @ A; C[0, 0]", None)}, 1)
     # Catalog 551: narrow reads of the 17 GB file (a column, a diagonal, a window of 8 or N/2
     # columns): the read-around of each fault against the runs' own pages.
     out["strided"] = ({
@@ -680,6 +684,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # block width is one setting, _set_eigen_block_width), so the passes over the 8.5 GB file can
     # be compared with row 5's (not default; one run each is 11-19 minutes on the cloud).
     out["eig_width"] = ({
+        "eigvalsh_k4(S)[w4]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(4)\n",
+                               "e = pc.eigvalsh(S, k=4)", None),  # the width below 8 GB stored
         "eigvalsh_k4(S)[w8,m128]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(8)\n",
                                     "e = pc.eigvalsh(S, k=4, m=128)", None),
         "eigvalsh_k4(S)[w16,m256]": (f"S = pc.load('{sn}'); S[0, 0]; pc._native._set_eigen_block_width(16)\n",
@@ -752,7 +758,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file",
-                "scorecard", "eig_width", "save_product", "grid_product")
+                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
