@@ -754,7 +754,42 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "save(S)": (ps, "pc.save(S, 'tmp_out.pycauset')", None),
         "S.astype(f32)": (ps, "C = S.astype(pc.float32); C[0, 0]", None),
         "S+1": (ps, "C = S + 1.0; C[0, 0]", None),
-        "S==S.T": (ps, "s = pc.all(S == S.T)", None),
+        "sum(S==S.T)": (ps, "s = pc.sum(S == S.T)", None),
+    }, 1)
+    # Hunt round 5: a random complex64 file of 12.8 GB (n = 40,000, 2.5x at --balloon 10; made by
+    # hand through a .npy as c40k.pycauset); a float32 packed symmetric (s46k as float32, 4.2 GB: 1.2x at --balloon 11.5).
+    cz = "A = pc.load('c40k.pycauset'); A[0, 0]; N = A.shape[0]\nv = pc.vector((rng.random(N) + 0j).astype(np.complex64))\n"
+    out["hunt5_c64"] = ({
+        "cA@v": (cz, "w = A @ v", None),
+        "cA.T@v": (cz, "w = A.T @ v", None),
+        "cA.H@v": (cz, "w = A.H @ v", None),
+        "v@cA": (cz, "w = v @ A", None),
+        "cA@v64": (cz + "u = pc.vector(rng.random(N))\n", "w = A @ u", None),
+        "sum(cA)": (cz, "s = pc.sum(A)", None),
+        "sum(cA,axis=0)": (cz, "s = pc.sum(A, axis=0)", None),
+        "sum(cA.H,axis=0)": (cz, "s = pc.sum(A.H, axis=0)", None),
+        "norm(cA)": (cz, "s = pc.norm(A)", None),
+        "sum(abs(cA))": (cz, "s = pc.sum(pc.abs(A))", None),
+        "abs(cA)": (cz, "C = pc.abs(A); C[0, 0]", None),
+        "real(cA)": (cz, "C = pc.real(A); C[0, 0]", None),
+        "cA.conj()@v": (cz, "w = A.conj() @ v", None),
+        "cA@X4": (cz + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = A @ X; Y[0, 0]", None),
+        "cA+cA.H": (cz, "C = A + A.H; C[0, 0]", None),
+        "trace(cA)": (cz, "s = pc.trace(A)", None),
+        "count_nonzero(cA)": (cz, "s = pc.count_nonzero(A)", None),
+        "cA[:,:N//2]@v": (cz, "w = A[:, :N // 2] @ v[:N // 2]", None),
+        "save(cA.T)": (cz, "pc.save(A.T, 'tmp_out.pycauset')", None),
+        "cA*2j@v": (cz, "w = (A * 2j) @ v", None),
+    }, 1)
+    f32 = "S = pc.load('s46k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N).astype(np.float32))\n"
+    out["hunt5_f32"] = ({
+        "S32@v": (f32, "w = S @ v", None),
+        "eigvalsh_k4(S32)": (f32, "e = pc.eigvalsh(S, k=4)", None),
+        "sum(S32,axis=0)": (f32, "s = pc.sum(S, axis=0)", None),
+        "S32@v64": (f32 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "S32.astype(f64)@v": (f32, "w = S.astype(pc.float64) @ v", None),
+        "save(A.astype(f32))": (big, "pc.save(A.astype(pc.float32), 'tmp_out.pycauset')", None),
+        "save(A.astype(c64))": (big, "pc.save(A.astype(pc.complex64), 'tmp_out.pycauset')", None),
     }, 1)
     return out
 
@@ -801,7 +836,7 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed",
+                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
