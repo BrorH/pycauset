@@ -3,6 +3,7 @@
 #include "pycauset/core/Errors.hpp"
 #include <string>
 
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
@@ -15,6 +16,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -57,6 +59,10 @@ struct State {
     };
     std::mutex ranges_m;
     std::vector<Range> ranges;
+    // The resident parts [p, p + keep) as hold_resident last set them, for resident_part: its own
+    // lock, so the budget's reading in a kernel never waits for a pass either.
+    std::mutex kept_m;
+    std::vector<std::pair<const char*, size_t>> kept;
     uint64_t next_range_id = 1;  // (ranges_m)
     std::condition_variable wake;
     bool started = false;
@@ -161,9 +167,17 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
 }
 
 // The resident parts in the budget's ledger (budget::Held::resident): what the views keep.
-void hold_resident(const State& s) {
+void hold_resident(State& s) {
     uint64_t kept = 0;
-    for (const View& v : s.views) kept += v.keep;
+    std::vector<std::pair<const char*, size_t>> parts;
+    for (const View& v : s.views) {
+        kept += v.keep;
+        if (v.keep) parts.emplace_back(static_cast<const char*>(v.p), v.keep);
+    }
+    {
+        std::lock_guard<std::mutex> kl(s.kept_m);
+        s.kept.swap(parts);
+    }
     budget::hold(budget::Held::resident, kept);
 }
 
@@ -297,7 +311,15 @@ void run(State& s) {
         // list). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
-        const uint64_t to_come = mapped - std::min(mapped, r.process_file_resident);
+        uint64_t in_memory = r.process_file_resident;
+#ifdef _WIN32
+        // Windows gives no such figure (MemoryGovernor): the views' pages in the working set.
+        // Counted whole, an 11.7 GB file with 24 GB free was released past its resident part at
+        // every pass (eigvalsh(S, k=4): 501 s against 170 before the memory plan).
+        in_memory = 0;
+        for (const View& v : s.views) in_memory += resident_bytes(v.p, v.n);
+#endif
+        const uint64_t to_come = mapped - std::min(mapped, in_memory);
         const bool short_now = to_come > budget::room_for_files() || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&
                           (short_now || high || (rising && r.available < 3 * reserve) ||
@@ -567,6 +589,19 @@ uint64_t resident_bytes() {
     std::lock_guard<std::mutex> lk(s.m);
     uint64_t total = 0;
     for (const View& v : s.views) total += v.keep;
+    return total;
+}
+
+uint64_t resident_part(const void* p, size_t bytes) {
+    State& s = state();
+    std::lock_guard<std::mutex> kl(s.kept_m);
+    const auto* a = static_cast<const char*>(p);
+    uint64_t total = 0;
+    for (const auto& [k0, keep] : s.kept) {
+        const char* lo = std::max(a, k0);
+        const char* hi = std::min(a + bytes, k0 + keep);
+        if (hi > lo) total += static_cast<uint64_t>(hi - lo);
+    }
     return total;
 }
 
