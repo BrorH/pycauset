@@ -752,6 +752,13 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "9:(2*A)@v": (big, "w = (2.0 * A) @ v", None),
         "7:save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
     }, 1)
+    # A14 (catalog 560): a view of the big file exported to NumPy (the array owns the written-out
+    # values: one copy of the result in memory, not two); `asarray(A[0])` for the plain row.
+    out["export_view"] = ({
+        "asarray(A[:4000])": (big, "a = pc.to_numpy(A[:4000], allow_huge=True); a[0, 0]", None),
+        "asarray((2*A)[:4000])": (big, "a = pc.to_numpy((2.0 * A)[:4000], allow_huge=True); a[0, 0]", None),
+        "asarray(A[:,:2000])": (big, "a = pc.to_numpy(A[:, :2000], allow_huge=True); a[0, 0]", None),
+    }, 1)
     # Hunt round 5 (2026-12-20): the packed symmetric 8.5 GB file (1.6x at --balloon 10), each kind
     # of question not yet asked of packed storage past the memory (S @ v for one pass).
     ps = f"S = pc.load('{sn}'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
@@ -1283,7 +1290,7 @@ def main(argv=None) -> int:
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
-                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half")
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half", "export_view")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
