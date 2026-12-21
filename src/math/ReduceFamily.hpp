@@ -67,10 +67,18 @@
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
+#include "pycauset/math/Access.hpp"
+#include "pycauset/matrix/SymmetricMatrix.hpp"
 
 namespace pycauset::reduce {
 
 enum class Mirror { None, Same, Negated, Conjugated, NegConjugated };
+
+// An antisymmetric element's mirror: the class's one rule (an integer's negation wraps).
+template <typename C>
+PYCAUSET_SCALAR_INLINE C negated(C v) {
+    return SymmetricMatrix<C>::template mirror_as<Structure::ANTISYMMETRIC>(v);
+}
 
 // The least work of a part (values, or 32-bit words of bits): ParallelFor runs fewer than 32
 // items on the calling thread, so an operand of 32 parts' work is cut into 32 to 64 of them.
@@ -541,7 +549,7 @@ PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
         if (m == Mirror::Conjugated) return std::conj(x);
         if (m == Mirror::NegConjugated) return -std::conj(x);
     }
-    if (m == Mirror::Negated) return C(0) - x;
+    if (m == Mirror::Negated) return negated(x);
     return x;
 }
 
@@ -682,6 +690,33 @@ std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) 
     // stored triangle is at most 150 MB.
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
+    // Whole rows that read their storage's columns (a transposed dense operand, the symmetric
+    // family): bands of rows in the planner's pieces (math/Access.hpp), each stored page read about
+    // once a band, the band's rows then reduced from the band. Tiles of rows read by the reader's
+    // rows were 16-64 rows tall, each reading a run that short of every stored row: a page of each
+    // read by every tile over it (axis reductions of a symmetric n = 1448 read it 16 times through
+    // the read gate).
+    if (!S.bits && S.r.tiles()) {
+        const access::Layout& L = S.r.layout();
+        const uint64_t h = access::band_rows(L, sizeof(C)), parts = 64;
+        const core::PoolScratch<C> band(std::min(rows, h) * n);
+        for (uint64_t i0 = 0; i0 < rows; i0 += h) {
+            const access::Region g{i0, std::min(rows, i0 + h), 0, n};
+            const auto pieces = access::plan(L, g);
+            ParallelFor(0, pieces.size(), [&](size_t t) {
+                S.r.piece(g, pieces[t], [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                    std::copy(x, x + (b - a), band.get() + (i - i0) * n + a);
+                });
+            });
+            const uint64_t k = g.i1 - i0, per = (k + parts - 1) / parts;
+            ParallelFor(0, (k + per - 1) / per, [&](size_t t) {
+                zip::Scratch<C> sc(n, n, 1);
+                for (uint64_t i = i0 + t * per; i < std::min(g.i1, i0 + (t + 1) * per); ++i)
+                    reduce_row(S, i, 0, n, out[i], sc, band.get() + (i - i0) * n, Mirror::None);
+            });
+        }
+        return out;
+    }
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
     const bool bulk = !S.bits && S.r.reads_rows();
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
@@ -782,7 +817,12 @@ std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& ini
     // values read as stored: panels of a long row cost twice the time at n = 4096) one panel.
     // Their accumulators within 64 MB.
     const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
-    uint64_t np = panels ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
+    // A panel at least a page of each row wide (4 KB of values, of bits): narrower panels shared
+    // each stored page, which every part over it read again in turn, and how often depended on
+    // which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35 times its
+    // pages through the read gate on 1 thread, 4.7 on 20).
+    const uint64_t page = S.bits ? 4096 * 8 : 4096 / sizeof(C);
+    uint64_t np = panels ? std::clamp<uint64_t>(n / std::max<uint64_t>(64, page), 1, 64) : 1;
     const uint64_t width = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
     np = (n + width - 1) / width;
     // (Blocks of at least 32 rows (64 for bits): one panel of 1024 rows is 32 parts, which
