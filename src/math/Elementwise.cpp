@@ -517,34 +517,41 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
 }  // namespace
 
 namespace {
-// Lazy sums (LAZY.md L3.4): A + B and A - B of one shape, at least 2^16 elements, returned as the
-// eager result's class with pending storage (pending_result): the first read of the elements
-// computes them by elementwise_entry, once; a matrix-vector product reads the terms instead
-// (MatVec.cpp: (A + B) x = A x + B x, nothing n x n written) and an axis sum through it. The
-// planner covers the sums whose eager result is the zip family's (no closure, no shortcut by
-// structure): two whole dense matrices or two triangles, either transposed (A - A.T: the eager
-// result's class, antisymmetric there), both of float32 / float64 /
-// complex dtypes, or both integer (bool with an integer: a causal C + 2 C), the dtype by the
-// value bounds as the eager entry's (bounded_elementwise; their extremes, which a causal matrix
-// answers from its bit count). Not inside an in-place operator or `out=` (a destination is
-// written now). A pure function of the expression and the operands' values (LAZY.md §3 rule 1).
-std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBase& b) {
-    if (!lazy_enabled().load() || core::Destination::open()) return nullptr;
+// Lazy element-wise results (LAZY.md L3.4, L5): A + B, A - B and A * B of one shape, at least 2^16
+// elements, returned as the eager result's class with pending storage (pending_result): the first
+// read of the elements computes them by elementwise_entry, once; a matrix-vector product reads
+// the terms of a sum instead (MatVec.cpp: (A + B) x = A x + B x, nothing n x n written), an axis
+// sum through it, and a routine reading the storage by panels the operands' rows where they share
+// the result's storage (elementwise_rows: (S + S) @ v, sum(S * S) of a packed file, one pass). The
+// planner covers the results that are the zip family's (no closure, no shortcut by structure): two
+// whole operands of one class, dense, triangles or of the symmetric family, either transposed
+// (A - A.T: the eager result's class, antisymmetric there), both of float32 / float64 / complex
+// dtypes, or both integer (bool with an integer: a causal C + 2 C), the dtype by the value bounds
+// as the eager entry's (bounded_elementwise; their extremes, which a causal matrix answers from
+// its bit count). Not inside an in-place operator or `out=` (a destination is written now). A pure
+// function of the expression and the operands' values (LAZY.md §3 rule 1).
+using EwOp = ElementwiseRecipe::Op;
+
+std::unique_ptr<MatrixBase> lazy_zip(Ew op, const MatrixBase& a, const MatrixBase& b) {
+    if (!lazy_enabled().load() || core::Destination::open() || op == Ew::Div) return nullptr;
     const uint64_t m = a.rows(), n = a.cols();
     if (b.rows() != m || b.cols() != n || std::min(m, n) < 16 || m * n < (uint64_t{1} << 16)) return nullptr;
     const Structure st = a.get_structure();
     auto whole = [st](const MatrixBase& x) {
         return x.get_structure() == st && !x.is_subview() && !cls::lazy_closure(x);
     };
-    if ((st != Structure::DENSE && st != Structure::TRIANGULAR) || !whole(a) || !whole(b)) return nullptr;
-    // The eager entry's orientation rule (A.T - B.T is (A - B).T): the same sum of the transposes.
+    if ((st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)) || !whole(a) || !whole(b))
+        return nullptr;
+    // The eager entry's orientation rule (A.T - B.T is (A - B).T): the same result of the transposes.
     if (zip::runs_transposed(a, b, algebra[static_cast<int>(op)].absorbs)) {
-        auto t = lazy_sum(op, *a.transpose(), *b.transpose());
+        auto t = lazy_zip(op, *a.transpose(), *b.transpose());
         return t ? t->transpose() : nullptr;
     }
     const int depth = 1 + std::max(recipe_depth(a), recipe_depth(b));
     if (depth > 8) return nullptr;  // deep trees are computed now (LAZY.md §7)
-    const promotion::BinaryOp bop = op == Ew::Add ? promotion::BinaryOp::Add : promotion::BinaryOp::Subtract;
+    const promotion::BinaryOp bop = op == Ew::Add   ? promotion::BinaryOp::Add
+                                    : op == Ew::Sub ? promotion::BinaryOp::Subtract
+                                                    : promotion::BinaryOp::ElementwiseMultiply;
     const DataType da = a.get_data_type(), db = b.get_data_type();
     DataType dt = promotion::resolve(bop, da, db).result_dtype;
     auto integer = [](DataType d) { return d != DataType::UINT64 && (is_int_dtype(d) || d == DataType::BIT); };
@@ -552,12 +559,13 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
         if (!lazy_float(dt)) return nullptr;
     } else if (integer(da) && integer(db) && (da != DataType::BIT || db != DataType::BIT) && is_int_dtype(dt)) {
         // Its dtype now would take a scan of an operand: computed now instead, the operands
-        // measured on the sum's own read (bounded_elementwise; one pass, not a scan and then
-        // the sum's: catalog 558).
+        // measured on the result's own read (bounded_elementwise; one pass, not a scan and then
+        // the result's: catalog 558).
         if (measures_extremes(a) || measures_extremes(b)) return nullptr;
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) return nullptr;
-        const auto bounded = bounded_int_dtype(op == Ew::Add ? range_add(*ra, *rb) : range_sub(*ra, *rb), dt);
+        const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
+        const auto bounded = bounded_int_dtype(r, dt);
         if (!bounded || *bounded == DataType::UINT64) return nullptr;
         dt = *bounded;
     } else {
@@ -565,30 +573,209 @@ std::unique_ptr<MatrixBase> lazy_sum(Ew op, const MatrixBase& a, const MatrixBas
     }
     const auto rs = zip::result_class(algebra[static_cast<int>(op)], a, b, dt,
                                       [op](const MatrixBase& x, const MatrixBase& y) { return elementwise_entry(op, x, y); });
-    auto recipe = std::make_shared<SumRecipe>();
+    auto recipe = std::make_shared<ElementwiseRecipe>();
     recipe->a = keep_operand(a);
     recipe->b = keep_operand(b);
-    recipe->subtract = op == Ew::Sub;
+    recipe->op = op == Ew::Add ? EwOp::Add : op == Ew::Sub ? EwOp::Sub : EwOp::Mul;
     recipe->depth = depth;
-    auto out = pending_result(std::move(recipe), rs.structure, dt, m, n, rs.has_diagonal, "lazy sum", [](const SumRecipe& r) {
-        return elementwise_entry(r.subtract ? Ew::Sub : Ew::Add, *r.a, *r.b);
-    });
-    debug_trace::set_last("lazy.sum");
+    auto out = pending_result(std::move(recipe), rs.structure, dt, m, n, rs.has_diagonal, "lazy element-wise",
+                              [](const ElementwiseRecipe& r) {
+                                  return elementwise_entry(r.op == EwOp::Add ? Ew::Add : r.op == EwOp::Sub ? Ew::Sub : Ew::Mul,
+                                                           *r.a, *r.b);
+                              });
+    debug_trace::set_last(op == Ew::Mul ? "lazy.multiply" : "lazy.sum");
     return out;
 }
+
+uint64_t element_bytes(DataType d) {
+    return visit_dtype(d, [](auto t) -> uint64_t { return sizeof(typename decltype(t)::type); });
+}
+
+// Whether x's storage holds its logical values as `like` (of dtype dt) holds its own: whole, plain
+// (no factor, conjugation, transpose or window), laid out as `like` (dense of one shape; the
+// symmetric family; a triangle storing the same diagonal), of dt or of a dtype of its kind that
+// dt holds exactly (an integer one for an integer dt: int8 + int8 as int16; float32 for float64).
+// A pending x: its own rows made so too.
+bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt) {
+    const Structure sx = x.get_structure(), sl = like.get_structure();
+    const DataType dx = x.get_data_type();
+    const bool holds = dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
+                       (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||
+                       (dx == DataType::COMPLEX_FLOAT32 && dt == DataType::COMPLEX_FLOAT64) ||
+                       (dx == DataType::FLOAT64 && dt == DataType::COMPLEX_FLOAT64) ||
+                       (dx == DataType::FLOAT32 && dt == DataType::COMPLEX_FLOAT32);
+    if (!holds || x.rows() != like.rows() || x.cols() != like.cols() || x.is_subview() || x.is_transposed() ||
+        x.is_conjugated() || x.get_scalar() != std::complex<double>(1.0, 0.0) || cls::bit_view(x) || cls::closure(x) ||
+        !x.shared_mapper())
+        return false;
+    if (x.shared_mapper()->is_pending() && !elementwise_rows(x)) return false;
+    if (sl == Structure::DENSE) return sx == Structure::DENSE;
+    if (x.rows() != x.cols()) return false;
+    if (is_symmetric_family(sl)) return is_symmetric_family(sx);
+    return sl == Structure::TRIANGULAR && sx == Structure::TRIANGULAR && cls::stored_diagonal(x) == cls::stored_diagonal(like);
+}
+
+// One element of the result in T (the eager zip / map family's operation in the result's dtype).
+template <typename T>
+void rows_op(EwOp op, const T* x, const T* y, T* out, uint64_t len) {
+    using R = rules::Rules<T>;
+    switch (op) {
+        case EwOp::Add: for (uint64_t k = 0; k < len; ++k) out[k] = R::add(x[k], y[k]); break;
+        case EwOp::Sub: for (uint64_t k = 0; k < len; ++k) out[k] = R::sub(x[k], y[k]); break;
+        case EwOp::Mul: for (uint64_t k = 0; k < len; ++k) out[k] = R::mul(x[k], y[k]); break;
+        case EwOp::Abs:
+            if constexpr (rules::Rules<T>::is_real) for (uint64_t k = 0; k < len; ++k) out[k] = std::fabs(x[k]);
+            else throw std::logic_error("make_rows: abs of this dtype");
+            break;
+    }
+}
+
+// The element types make_rows computes in, and the operand types it reads them from.
+template <typename T>
+constexpr bool kRowsType = rules::is_blas_v<T> || (rules::Rules<T>::is_int && !std::is_same_v<T, bool>);
+template <typename X, typename T>
+constexpr bool kRowsFrom = kRowsType<X> && (std::is_same_v<X, T> || (rules::Rules<X>::is_int == rules::Rules<T>::is_int &&
+                                                                       sizeof(X) < sizeof(T)));
 }  // namespace
 
+std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || m.is_subview()) return std::nullopt;
+    const auto r = std::dynamic_pointer_cast<const ElementwiseRecipe>(mp->recipe());
+    const DataType dt = m.get_data_type();
+    if (!r || !(lazy_float(dt) || (is_int_dtype(dt) && r->op != EwOp::Abs)) || (r->op == EwOp::Abs) != !r->b) return std::nullopt;
+    // (m's class as stored: its own view is the reader's.)
+    const auto stored = m.clone();
+    auto* plain = static_cast<MatrixBase*>(stored.get());
+    plain->set_transposed(false);
+    if (!same_storage(*r->a, *plain, dt) || (r->b && !same_storage(*r->b, *plain, dt))) return std::nullopt;
+    ElementwiseRows out{r->a, r->b, r->op, dt, 0, nullptr};
+    if (m.get_structure() == Structure::DENSE) {
+        out.bytes = m.rows() * m.cols() * element_bytes(dt);
+    } else {
+        out.layout = cls::expect<TriangularMatrixBase>(m).layout();
+        if (!out.layout) return std::nullopt;
+        out.bytes = out.layout->size_in_bytes;
+    }
+    return out;
+}
+
+// An operand's scratch for a panel: its size rounded up to 16 MiB, so the panels of one pass
+// (about 64 MiB each, a little more or less) take the same pooled block again.
+static uint64_t scratch_bytes(uint64_t bytes) {
+    constexpr uint64_t kStep = uint64_t{16} << 20;
+    return (bytes + kStep - 1) / kStep * kStep;
+}
+
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next) {
+    if (to <= from) return;
+    visit_dtype(s.dtype, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (kRowsType<T>) {
+            // The rows [r0, r1) whose bytes these are, for operands of another layout (packed rows
+            // of another element size: their own offsets and padding).
+            auto rows_of = [&](uint64_t& r0, uint64_t& r1) {
+                const auto& off = s.layout->row_offsets;
+                r0 = std::lower_bound(off.begin(), off.end(), from) - off.begin();
+                r1 = to >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), to) - off.begin();
+            };
+            // An operand's bytes [from, to) in T: its storage, or made into scratch (pending, or
+            // stored in another dtype).
+            auto operand = [&](const MatrixBase& x, std::optional<core::PoolScratch<char>>& buf) -> const T* {
+                if (const auto inner = x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt) {
+                    if (inner->dtype != s.dtype) throw std::logic_error("make_rows: a pending operand of another dtype");
+                    buf.emplace(scratch_bytes(to - from));
+                    make_rows(*inner, from, to, buf->get(), next);
+                    return reinterpret_cast<const T*>(buf->get());
+                }
+                const char* base = static_cast<const char*>(x.require_mapper()->get_data());
+                if (x.get_data_type() == s.dtype) {
+                    if (x.is_file_backed() && next > to) core::read_soon(base + to, next - to);
+                    return reinterpret_cast<const T*>(base + from);
+                }
+                buf.emplace(scratch_bytes(to - from));
+                T* d = reinterpret_cast<T*>(buf->get());
+                visit_dtype(x.get_data_type(), [&](auto xt) {
+                    using X = typename decltype(xt)::type;
+                    if constexpr (kRowsFrom<X, T>) {
+                        if (!s.layout) {  // dense: the same elements
+                            const X* p = reinterpret_cast<const X*>(base) + from / sizeof(T);
+                            if (x.is_file_backed() && next > to)
+                                core::read_soon(p + (to - from) / sizeof(T), (next - to) / sizeof(T) * sizeof(X));
+                            ParallelForRange(0, (to - from) / sizeof(T), [&](size_t k0, size_t k1) {
+                                for (size_t k = k0; k < k1; ++k) d[k] = static_cast<T>(p[k]);
+                            }, 1 << 14);
+                            return;
+                        }
+                        const auto& tri = cls::expect<TriangularMatrixBase>(x);
+                        uint64_t r0 = 0, r1 = 0;
+                        rows_of(r0, r1);
+                        const uint64_t n = x.cols();
+                        const bool diag = x.get_structure() != Structure::TRIANGULAR || tri.has_diagonal();
+                        auto xoff = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : x.require_mapper()->get_data_size(); };
+                        if (x.is_file_backed() && next > to) {
+                            uint64_t q0 = r1, q1 = r1;
+                            const auto& off = s.layout->row_offsets;
+                            q1 = next >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), next) - off.begin();
+                            if (q1 > q0) core::read_soon(base + xoff(q0), xoff(q1) - xoff(q0));
+                        }
+                        ParallelFor(r0, r1, [&](size_t i) {
+                            const X* p = reinterpret_cast<const X*>(base + tri.get_row_offset(i));
+                            T* q = reinterpret_cast<T*>(reinterpret_cast<char*>(d) + (s.layout->row_offsets[i] - from));
+                            for (uint64_t k = 0, len = n - (diag ? i : i + 1); k < len; ++k) q[k] = static_cast<T>(p[k]);
+                        });
+                    } else {
+                        throw std::logic_error("make_rows: an operand dtype it does not read");
+                    }
+                });
+                return d;
+            };
+            std::optional<core::PoolScratch<char>> ba, bb;
+            const T* x = operand(*s.a, ba);
+            // (One storage twice, S + S: read once.)
+            const bool twice = s.b && s.b->shared_mapper() == s.a->shared_mapper() && s.b->get_data_type() == s.a->get_data_type();
+            const T* y = s.b && !twice ? operand(*s.b, bb) : x;
+            T* o = static_cast<T*>(out);
+            ParallelForRange(0, (to - from) / sizeof(T), [&](size_t k0, size_t k1) {
+                rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
+            }, 1 << 14);
+            // The used bytes let go past what stays resident (ooc::for_each_panel's rule).
+            for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
+                if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
+                const char* base = static_cast<const char*>(t->require_mapper()->get_data());
+                const uint64_t total = t->require_mapper()->get_data_size();
+                uint64_t lo = from, hi = to;  // (its own bytes of these rows)
+                if (t->get_data_type() != s.dtype) {
+                    if (!s.layout) {
+                        lo = from / sizeof(T) * element_bytes(t->get_data_type()), hi = to / sizeof(T) * element_bytes(t->get_data_type());
+                    } else {
+                        uint64_t r0 = 0, r1 = 0;
+                        rows_of(r0, r1);
+                        const auto& tri = cls::expect<TriangularMatrixBase>(*t);
+                        lo = tri.get_row_offset(r0), hi = r1 < t->cols() ? tri.get_row_offset(r1) : total;
+                    }
+                }
+                const uint64_t keep = core::budget::keep_resident(base, total, 2 * (uint64_t{64} << 20));
+                if (hi > std::max(lo, keep)) core::read_done(base + std::max(lo, keep), hi - std::max(lo, keep));
+            }
+        } else {
+            throw std::logic_error("make_rows: not a dtype of element-wise rows");
+        }
+    });
+}
+
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {
-    if (auto out = lazy_sum(Ew::Add, a, b)) return out;
+    if (auto out = lazy_zip(Ew::Add, a, b)) return out;
     return elementwise_entry(Ew::Add, a, b);
 }
 
 std::unique_ptr<MatrixBase> subtract(const MatrixBase& a, const MatrixBase& b) {
-    if (auto out = lazy_sum(Ew::Sub, a, b)) return out;
+    if (auto out = lazy_zip(Ew::Sub, a, b)) return out;
     return elementwise_entry(Ew::Sub, a, b);
 }
 
 std::unique_ptr<MatrixBase> elementwise_multiply(const MatrixBase& a, const MatrixBase& b) {
+    if (auto out = lazy_zip(Ew::Mul, a, b)) return out;
     return elementwise_entry(Ew::Mul, a, b);
 }
 

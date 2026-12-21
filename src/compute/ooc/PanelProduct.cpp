@@ -16,6 +16,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"  // (ElementwiseRows)
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
@@ -281,73 +282,47 @@ bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bo
     return done;
 }
 
-// Kernel contract: a and b whole untransposed DenseMatrix<T> of one shape (T float32 / float64 /
-// complex64 / complex128; any real or complex factor, not conjugated) with storage of their own;
-// x a DenseVector<T> without factor or conjugation; y a DenseVector<T>. y = op(a +- b) x, op the
-// transpose when `tr`: the panels of the sum's stored rows (the panel product's, the shape's
-// only) made from one read of both terms' rows (their logical values, one add in T: the eager
-// sum's), then the panel's BLAS call. So the values are the eager sum's product, bit for bit,
-// and each file is read once, nothing n x n written (row 9, (A + A) @ v).
-bool cpu::sum_gemv(const MatrixBase& a, const MatrixBase& b, bool subtract, bool tr, const VectorBase& x, VectorBase& y) {
-    const DataType d = a.get_data_type();
-    auto plain = [d](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && m.get_data_type() == d && !m.is_subview() && !m.is_transposed() &&
-               !m.is_conjugated() && m.shared_mapper() && !m.shared_mapper()->is_pending();
-    };
-    if (!plain(a) || !plain(b) || b.rows() != a.rows() || b.cols() != a.cols() || x.get_data_type() != d ||
-        y.get_data_type() != d || x.get_structure() != Structure::VECTOR || x.get_scalar() != std::complex<double>(1.0, 0.0) ||
-        x.is_conjugated())
+// Kernel contract: s the stored rows of a pending dense element-wise result of `rows` x `cols`
+// (elementwise_rows; T float32 / float64 / complex64 / complex128); x a DenseVector<T> without
+// factor or conjugation; y a DenseVector<T>. y = op(R) x for R the result's storage, op the
+// transpose when `tr`: the panels of its stored rows (the panel product's, the shape's only) made
+// from one read of the operands' rows (make_rows: the eager result's values), then the panel's
+// BLAS call. So the values are the eager result's product, bit for bit, and each file is read
+// once, nothing n x n written (row 9, (A + A) @ v).
+bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr, const VectorBase& x, VectorBase& y) {
+    const DataType d = s.dtype;
+    if (x.get_data_type() != d || y.get_data_type() != d || x.get_structure() != Structure::VECTOR ||
+        x.get_scalar() != std::complex<double>(1.0, 0.0) || x.is_conjugated())
         return false;
-    const uint64_t sr = a.rows(), sc = a.cols();
     require_blas_dims({sr, sc}, "matrix-vector product");
     bool done = false;
     visit_dtype(d, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
+            if (s.bytes != sr * sc * sizeof(T)) return;  // (not dense rows of this shape)
             const T* xp = cls::expect<DenseVector<T>>(x).data();
             auto* Y = &cls::expect<DenseVector<T>>(y);
             if (Y->size() != (tr ? sc : sr) || cls::expect<DenseVector<T>>(x).size() != (tr ? sr : sc))
-                throw std::logic_error("sum_gemv: contract violated (sizes)");
+                throw std::logic_error("rows_gemv: contract violated (sizes)");
             T* yp = Y->data();
             if (sr == 0) {
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
                 const uint64_t row_bytes = sc * sizeof(T);
                 const std::vector<uint64_t> starts = ooc::row_panels(sr, row_bytes);
-                const uint64_t rows = starts.size() > 2 ? starts[1] : sr;
-                const core::PoolScratch<T> pa(rows * sc), pb(rows * sc);
-                const MatrixBase* terms[2] = {&a, &b};
-                // The next panel's bytes asked for and a used panel let go, for each term in a file.
-                auto files = [&](uint64_t i0, uint64_t i1, bool done_with) {
-                    for (const MatrixBase* t : terms) {
-                        if (!t->is_file_backed() || i1 <= i0) continue;
-                        const char* base = reinterpret_cast<const char*>(cls::expect<DenseMatrix<T>>(*t).data());
-                        if (done_with) core::read_done(base + i0 * row_bytes, (i1 - i0) * row_bytes);
-                        else core::read_soon(base + i0 * row_bytes, (i1 - i0) * row_bytes);
-                    }
-                };
-                files(starts[0], starts[1], false);
+                const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr) * sc);
                 for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                    const uint64_t i0 = starts[p], i1 = starts[p + 1], len = (i1 - i0) * sc;
-                    if (p + 2 < starts.size()) files(i1, starts[p + 2], false);
-                    read_rows(a, i0, i1, pa.get());
-                    read_rows(b, i0, i1, pb.get());
-                    T* __restrict s = pa.get();
-                    const T* __restrict t = pb.get();
-                    ParallelForRange(0, len, [&](size_t q0, size_t q1) {
-                        if (subtract) for (size_t q = q0; q < q1; ++q) s[q] = s[q] - t[q];
-                        else for (size_t q = q0; q < q1; ++q) s[q] = s[q] + t[q];
-                    });
-                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, s, static_cast<blas_int>(sc), T(1), xp,
-                                    1, yp);
-                    files(i0, i1, true);
+                    const uint64_t i0 = starts[p], i1 = starts[p + 1];
+                    make_rows(s, i0 * row_bytes, i1 * row_bytes, panel.get(), p + 2 < starts.size() ? starts[p + 2] * row_bytes : 0);
+                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, panel.get(), static_cast<blas_int>(sc), T(1),
+                                    xp, 1, yp);
                 }
             }
             Y->set_scalar(1.0);
             done = true;
         }
     });
-    if (done) debug_trace::set_last("cpu.matvec.sum_panels");
+    if (done) debug_trace::set_last("cpu.matvec.rows_panels");
     return done;
 }
 
