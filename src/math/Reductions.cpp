@@ -32,6 +32,7 @@
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
+#include "Values.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -556,21 +557,18 @@ MeasuredReads::~MeasuredReads() {
     for (int k = 0; k < count_; ++k) {
         const Entry& e = entries_[k];
         const auto slot = extremes_slot(*e.m);
-        // A packed kind (a square triangle, the symmetric family): measured on its stored values
-        // at least (a kernel writing a symmetric or triangular result reads only them), its
-        // logical extremes theirs with a triangle's zeros, an antisymmetric matrix's negated
-        // mirror and zero diagonal (logical values measured: the same).
-        const Structure st = e.m->get_structure();
-        const uint64_t n = e.m->rows();
-        const bool strict = st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(*e.m).has_diagonal();
-        const uint64_t need = st == Structure::DENSE ? n * e.m->cols() : strict ? n * (n - 1) / 2 : n * (n + 1) / 2;
-        if (!slot || e.probe.count.load() < need || e.probe.count.load() == 0) continue;
+        // Measured on its stored values at least (a kernel writing a symmetric or triangular
+        // result reads only them); its logical extremes theirs with what its Layout does not store
+        // (a triangle's structural zeros) and their mirror by the class's rule (Reader::mirror).
+        const values::Reader<double> r(*e.m);
+        const access::Layout& L = r.layout();
+        const uint64_t count = e.probe.count.load();
+        if (!slot || !r.blocks() || count < L.stored() || count == 0) continue;
         int64_t lo = e.probe.lo.load(), hi = e.probe.hi.load();
-        if (st == Structure::TRIANGULAR && n > 1) lo = std::min<int64_t>(lo, 0), hi = std::max<int64_t>(hi, 0);
-        if (st == Structure::ANTISYMMETRIC) {
-            const int64_t l = lo;
-            lo = std::min({l, -hi, int64_t{0}}), hi = std::max({hi, -l, int64_t{0}});
-        }
+        if (L.zeros && L.stored() < L.rows * L.cols) lo = std::min<int64_t>(lo, 0), hi = std::max<int64_t>(hi, 0);
+        const int64_t a = static_cast<int64_t>(r.mirror(static_cast<double>(lo)));
+        const int64_t b = static_cast<int64_t>(r.mirror(static_cast<double>(hi)));
+        lo = std::min({lo, a, b}), hi = std::max({hi, a, b});
         Extremes x;
         x.lo.kind = x.hi.kind = ReductionValue::Kind::Int;
         x.lo.i = lo, x.hi.i = hi;
@@ -590,15 +588,16 @@ ReadProbe* MeasuredReads::of(const MatrixBase& m) {
 
 bool measures_extremes(const MatrixBase& m, bool packed) {
     const DataType dt = m.get_data_type();
-    const Structure st = m.get_structure();
-    const bool kind = st == Structure::DENSE ||
-                      (packed && m.rows() == m.cols() &&
-                       (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC));
-    if (!derived_cache::ranges_on() || m.is_subview() || !kind || !is_int_dtype(dt) ||
-        dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
-        m.cols() == 0 ||
-        // (a packed kind's -1 too: an antisymmetric transpose, the kernel negates what it measured)
-        (m.get_scalar() != std::complex<double>(1.0, 0.0) && !(st != Structure::DENSE && m.get_scalar() == -1.0)))
+    if (!derived_cache::ranges_on() || m.is_subview() || !is_int_dtype(dt) || dt == DataType::INT64 ||
+        dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 || m.cols() == 0)
+        return false;
+    // A storage the planner reads (its Layout): dense, or with `packed` a packed one (a square
+    // triangle, the symmetric family), its factor 1 (a packed one's -1 too: an antisymmetric
+    // transpose, the kernel negates what it measured).
+    const values::Reader<double> r(m);
+    const bool folded = r.layout().packed();
+    if (!r.blocks() || (folded && !packed) ||
+        (m.get_scalar() != std::complex<double>(1.0, 0.0) && !(folded && m.get_scalar() == -1.0)))
         return false;
     return !kept_extremes(m);
 }

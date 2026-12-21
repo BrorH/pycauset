@@ -359,6 +359,12 @@ public:
     // region it planned, f(i, j0, j1, x) for each logical row of it (x[j - j0] is (i, j)). Pieces
     // of one region may be read in parallel.
     const access::Layout& layout() const { return layout_; }
+    // The value a folded layout's (j, i) holds where (i, j) holds v (the class's mirror rule,
+    // SymmetricMatrix::mirror_as); v for any other layout.
+    C mirror(C v) const {
+        if (layout_.folded()) mirror_run(mirror_kind_, &v, 1);
+        return v;
+    }
     // (Each run measured as it is handed over, under a MeasuredReads scope.)
     template <typename F>
     void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
@@ -510,7 +516,7 @@ private:
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
-            layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+            layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>, mirror_kind_ = typed.kind();
         // A byte triangle (no window): its transpose's whole rows are its stored columns.
         if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
             if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
@@ -622,6 +628,24 @@ private:
         else return Structure::DENSE;
     }
 
+    // The mirror rule of kind `kind` on x[0, len) in place (DENSE, SYMMETRIC: none).
+    template <typename T>
+    static void mirror_run(Structure kind, T* x, uint64_t len) {
+        using S = SymmetricMatrix<T>;
+        switch (kind) {
+            case Structure::ANTISYMMETRIC:
+                for (uint64_t q = 0; q < len; ++q) x[q] = S::template mirror_as<Structure::ANTISYMMETRIC>(x[q]);
+                break;
+            case Structure::HERMITIAN:
+                for (uint64_t q = 0; q < len; ++q) x[q] = S::template mirror_as<Structure::HERMITIAN>(x[q]);
+                break;
+            case Structure::SKEW_HERMITIAN:
+                for (uint64_t q = 0; q < len; ++q) x[q] = S::template mirror_as<Structure::SKEW_HERMITIAN>(x[q]);
+                break;
+            default: break;
+        }
+    }
+
     template <typename Src, typename In>
     static void piece_typed(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
         const auto& m = *static_cast<const Src*>(r.typed_);
@@ -650,20 +674,7 @@ private:
             }
             const bool diagonal = kind != Structure::DENSE && kind != Structure::SYMMETRIC && j0 <= i && i < j1;
             if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
-                if (mirrored && kind != Structure::SYMMETRIC) {  // (run is the piece's scratch)
-                    In* x = const_cast<In*>(run);
-                    switch (kind) {
-                        case Structure::ANTISYMMETRIC:
-                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::ANTISYMMETRIC>(x[q]);
-                            break;
-                        case Structure::HERMITIAN:
-                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::HERMITIAN>(x[q]);
-                            break;
-                        default:
-                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::SKEW_HERMITIAN>(x[q]);
-                            break;
-                    }
-                }
+                if (mirrored) mirror_run(kind, const_cast<In*>(run), len);  // (run is the piece's scratch)
             }
             if (plain && !diagonal) return sink.call(sink.ctx, i, j0, j1, reinterpret_cast<const C*>(run));
             logical_span<C>(run, 1, buf.get(), len, r.s_, r.conj_);
@@ -819,6 +830,7 @@ private:
     bool closure_ = false, has_diag_const_ = false;
     const C* flat_ = nullptr;
     ReadProbe* probe_ = nullptr;
+    Structure mirror_kind_ = Structure::DENSE;  // (a folded layout's class: mirror())
     void measure(const C* p, uint64_t len) const {
         if constexpr (std::is_arithmetic_v<C>)
             if (probe_) probe_->add(p, len);

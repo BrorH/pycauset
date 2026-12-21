@@ -431,6 +431,39 @@ std::vector<uint64_t> chunks(Positions p, const std::vector<uint64_t>& o, uint64
     return at;
 }
 
+// The selection readers' one walk of the planner's pieces (rows_into, points_pieces): entries in
+// order, entry q at row pos(q) (ascending), read in bands of rows spanning at most h rows (each
+// stored page read about once a band: piece_band_rows), a band ending at a gap wider than `gap`
+// rows too (~0: none); band(i0, i1, at) with row i's entries [at[i - i0], at[i - i0 + 1]).
+template <typename Pos, typename Band>
+void row_bands(uint64_t count, const Pos& pos, uint64_t h, uint64_t gap, const Band& band) {
+    const auto first_from = [&](uint64_t q, uint64_t e, uint64_t i) {  // the first of [q, e) at a row from i
+        while (q < e) {
+            const uint64_t mid = q + (e - q) / 2;
+            if (pos(mid) < i) q = mid + 1;
+            else e = mid;
+        }
+        return q;
+    };
+    std::vector<uint64_t> at;
+    for (uint64_t q0 = 0; q0 < count;) {
+        const uint64_t i0 = pos(q0);
+        uint64_t q1 = first_from(q0, count, i0 + h);
+        if (gap != ~uint64_t{0})
+            for (uint64_t q = q0 + 1; q < q1; ++q)
+                if (pos(q) - pos(q - 1) > gap) {
+                    q1 = q;
+                    break;
+                }
+        const uint64_t i1 = pos(q1 - 1) + 1;
+        at.resize(i1 - i0 + 1);
+        ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_from(q0, q1, i0 + r); });
+        at[i1 - i0] = q1;
+        band(i0, i1, at);
+        q0 = q1;
+    }
+}
+
 // Up to this many consecutive selected rows are read as one tile (a symmetric row's mirrored
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
@@ -460,16 +493,11 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
         debug_trace::set_last("gather_rows.pieces");
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
-        const std::vector<uint64_t> rc = chunks(rows, ro, piece_band_rows<R>(a, sizeof(T)), gap);
         const std::vector<uint64_t> cc = chunks(cols, co, ~uint64_t{0}, access::kTile);
         std::vector<uint64_t> cpos(co.size());  // the selected columns' positions, ascending
         for (uint64_t c = 0; c < co.size(); ++c) cpos[c] = cp[co[c]];
-        std::vector<uint64_t> at;
-        for (uint64_t x = 0; x + 1 < rc.size(); ++x) {
-            const uint64_t r0 = rc[x], r1 = rc[x + 1], i0 = rows[ro[r0]], i1 = rows[ro[r1 - 1]] + 1;
-            at.assign(i1 - i0 + 1, r0);  // row i's entries of ro: [at[i - i0], at[i - i0 + 1])
-            for (uint64_t q = r0; q < r1; ++q) ++at[rows[ro[q]] - i0 + 1];
-            for (uint64_t k = 1; k < at.size(); ++k) at[k] += at[k - 1] - r0;
+        const auto pos = [&](uint64_t q) { return rows[ro[q]]; };
+        row_bands(ro.size(), pos, piece_band_rows<R>(a, sizeof(T)), gap, [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             for (uint64_t y = 0; y + 1 < cc.size(); ++y) {
                 const uint64_t* const cb = cpos.data() + cc[y];
                 const uint64_t* const ce = cpos.data() + cc[y + 1];
@@ -481,7 +509,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
                     }
                 });
             }
-        }
+        });
         return;
     }
     const bool contiguous = is_run(cols);
@@ -510,7 +538,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
 // Points (rows[k], cols[k]) of a class whose whole rows read its storage's columns (reads_by_tiles)
 // in the access planner's pieces, where they are many (at least 1 / 64 of the matrix: a mask's
 // selection; fewer are read one by one): taken sorted by row and column, in bands of rows
-// spanning at most piece_band_rows, each band's region read once and its points picked from the
+// spanning at most piece_band_rows (row_bands), each band's region read once and its points picked from the
 // pieces (A.T[A.T != 0] read its storage 16 times and more through the read gate, a row of
 // every stored row's page a point). Values through the view, rounded to T once. Null where the
 // pieces do not apply. (One position of rows or cols: the same for every point.)
@@ -538,30 +566,14 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
             out = std::make_unique<DenseVector<T>>(count, std::string());
         }
         T* const dst = out->data();
-        const uint64_t h = piece_band_rows<R>(a, sizeof(T));
-        std::vector<uint64_t> at;
-        // The first point in order from q at a row from i (rows ascend in order).
-        const auto first_at_row = [&](uint64_t q, uint64_t i) {
-            uint64_t hi = count;
-            while (q < hi) {
-                const uint64_t mid = q + (hi - q) / 2;
-                if (row(pt(mid)) < i) q = mid + 1;
-                else hi = mid;
-            }
-            return q;
-        };
-        for (uint64_t q0 = 0; q0 < count;) {
-            const uint64_t i0 = row(pt(q0));
-            const uint64_t q1 = first_at_row(q0, i0 + h), i1 = row(pt(q1 - 1)) + 1;
+        row_bands(count, [&](uint64_t q) { return row(pt(q)); }, piece_band_rows<R>(a, sizeof(T)), ~uint64_t{0},
+                  [&](uint64_t i0, uint64_t i1, const std::vector<uint64_t>& at) {
             // (Columns: sorted points, many, the whole width; the points' span otherwise.)
             uint64_t j0 = 0, j1 = a.cols();
             if (!sorted) {
-                j0 = col(pt(q0)), j1 = j0 + 1;
-                for (uint64_t q = q0; q < q1; ++q) j0 = std::min(j0, col(pt(q))), j1 = std::max(j1, col(pt(q)) + 1);
+                j0 = col(pt(at[0])), j1 = j0 + 1;
+                for (uint64_t q = at[0]; q < at[i1 - i0]; ++q) j0 = std::min(j0, col(pt(q))), j1 = std::max(j1, col(pt(q)) + 1);
             }
-            at.resize(i1 - i0 + 1);  // row i's points: pt(at[i - i0]) .. pt(at[i - i0 + 1] - 1), by column
-            ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_at_row(q0, i0 + r); });
-            at[i1 - i0] = q1;
             for_each_piece_row<R>(a, i0, i1, j0, j1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
                 uint64_t lo = at[i - i0], hi = at[i - i0 + 1];
                 while (lo < hi) {  // the row's first point at a column from x0
@@ -575,8 +587,7 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
                     dst[k] = narrow<T>(v[c - x0]);
                 }
             });
-            q0 = q1;
-        }
+        });
         return out;
     }
 }

@@ -64,6 +64,12 @@ struct Layout {
     // Stored rows: a packed storage's rows are its logical rows' (a triangle's transposition is a
     // reading of the same rows); a transposed dense storage has cols of them.
     uint64_t stored_rows() const { return packed() || !transposed ? rows : cols; }
+    // Stored values (packed: square, row r holds [first(r), cols)).
+    uint64_t stored() const {
+        if (!packed()) return rows * cols;
+        const uint64_t w = cols > skip ? cols - skip : 0;  // (row 0's)
+        return w * (w + 1) / 2;
+    }
     // The first stored column of stored row r.
     uint64_t first(uint64_t r) const { return packed() ? r + skip : 0; }
     // Stored row r's byte offset from the storage's start, offset(stored_rows()) its size: the
