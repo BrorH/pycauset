@@ -136,6 +136,18 @@ void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 
+// The GIL audit (tests, bug catalog 617): every engine call that does real work releases the GIL
+// and runs watched (the bindings' without_gil / released_and_watched / maybe_without_gil). A
+// binding that forgot it held the GIL, and Ctrl-C and the progress line, for the whole call
+// (`A.copy()`, `A == B`, `v @ C`, `fill`, `outer`, `flip`: seconds past the memory). While the
+// audit is on, the points where work fans out (a parallel loop on the pool, a large copy, a
+// blocking step) call the bindings' probe, which records the Python caller when this thread
+// holds the GIL. Off: one relaxed load per point.
+using GilProbe = void (*)(const char* where);
+void set_gil_probe(GilProbe probe);
+void set_gil_audit(bool on);
+void gil_audit_point(const char* where);
+
 // Bindings release the GIL and watch an engine call only from this many operand elements on
 // (default 2^18: smaller calls take less than the release and re-acquire); tests set 0.
 void set_watch_from_elements(double elements);

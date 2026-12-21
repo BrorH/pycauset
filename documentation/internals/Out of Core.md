@@ -153,7 +153,8 @@ its writers reported, the resident parts). A background thread reads it every 20
 
 - runs a **pass** (write every registered mapping's dirty pages to disk, slice by slice, and
   release them from the process) while the part of the mapped files not yet in memory could fill
-  the memory left above the reserve (the resident part is already outside the available figure), while memory is rising or high, and whenever the writers reported half their budget;
+  the memory left above the reserve (the resident part is already outside the available figure,
+  on every system: MemoryGovernor), while memory is rising or high, and whenever the writers reported half their budget;
   under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
   programs find free memory instead of waiting for reclaim;
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
@@ -183,6 +184,9 @@ Values never depend on any of it. The proof is `tests/scale/test_memory_safety.p
 Reading fills the memory the same way: pages read through a mapping stay in the process until
 something releases them. The passes therefore release read pages too, and cover opened files
 (copy-on-write mappings: nothing to write, their untouched pages go back to the file cache).
+Every file mapping registers once, on both systems: a shared one as writable, an opened file's
+copy-on-write one to be released only (Linux registered shared ones only; Windows registered an
+opened file twice once it was written, its read-only view and the copy-on-write one beside it).
 Before that, scans of an opened 62.5 GB causal matrix on the 32 GB machine took the available
 memory to 0.1 GB and 42-71 s each; with the release 36 s, at least 19 GB available.
 

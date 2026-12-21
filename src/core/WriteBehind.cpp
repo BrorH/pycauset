@@ -341,18 +341,15 @@ void run(State& s) {
         // left to the kernel's own writeback until it is high: a pass then made a product that
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
         // Only the part of the mappings not yet in memory can still fill it: the resident pages
-        // are already outside `available` (a cgroup's usage, MemAvailable, Windows' available
-        // list). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // are already outside `available` (Windows' available list; MemoryGovernor takes them off
+        // Linux's MemAvailable and a cgroup's inactive cache, which count them in). Counted whole, a product whose files fit ran 126 passes and wrote its result
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
-        uint64_t in_memory = r.process_file_resident;
-#ifdef _WIN32
-        // Windows gives no such figure (MemoryGovernor): the views' pages in the working set.
-        // Counted whole, an 11.7 GB file with 24 GB free was released past its resident part at
-        // every pass (eigvalsh(S, k=4): 501 s against 170 before the memory plan).
-        in_memory = 0;
-        for (const View& v : s.views) in_memory += resident_bytes(v.p, v.n);
-#endif
+        // One reading on every system (MemoryGovernor): Linux statm's shared pages, Windows the
+        // working set above the private one. (Windows walked every view's pages instead, each
+        // reading, while its figure was the commit: counted whole, an 11.7 GB file with 24 GB
+        // free was released past its resident part at every pass, eigvalsh(S, k=4) 501 s against 170.)
+        const uint64_t in_memory = r.process_file_resident;
         const uint64_t to_come = mapped - std::min(mapped, in_memory);
         const bool short_now = to_come > budget::room_for_files() || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&

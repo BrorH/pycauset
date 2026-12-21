@@ -483,7 +483,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     if (!out) {
         const auto b = compare_operand(weak_scalar(v.get_data_type(), other));
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
-        out = pycauset::compare(*row, *b, op);
+        out = without_gil({row.get(), b.get()}, [&] { return pycauset::compare(*row, *b, op); });
     }
     // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
     if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
@@ -618,6 +618,7 @@ void bind_vector_classes(py::module_& m) {
                     pycauset::visit_matrix(*row, [&](auto& typed) {
                         using M = std::remove_reference_t<decltype(typed)>;
                         if constexpr (requires { typed.fill(pycauset_bindings::indexing::element_from_py<M>(value)); }) {
+                            GilKept write;  // (a write keeps the GIL: Bindings & Dispatch.md)
                             typed.fill(pycauset_bindings::indexing::element_from_py<M>(value));
                             done = true;
                         }
@@ -814,11 +815,11 @@ void bind_vector_classes(py::module_& m) {
 
     // pycauset.materialize of a vector: a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
     // and a unit vector (it stores nothing: its factor is its value, as an identity's), as they are.
-    m.def("materialize", [](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
+    m.def("materialize", watched([](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
         if (v->get_structure() == pycauset::Structure::UNIT_VECTOR ||
             (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()))
             return v;
         auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
         return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row), v->is_transposed()).release());
-    }, py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
+    }), py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
 }

@@ -82,6 +82,13 @@ kernel) is [[internals/Compute Architecture]].
   Python thread polls Ctrl-C and draws the progress line
   ([[internals/Out of Core|Out of Core]], "Ctrl-C and progress"). Nothing in the call may touch
   Python: warnings are emitted before it, exceptions propagate after the GIL is back.
+  A binding whose body is engine work on its arguments says so once: `watched([](const
+  MatrixBase& a, ...) { ... })` pins and sizes its engine-object arguments and runs the body as
+  `without_gil`'s (a Python parameter does not compile). The GIL audit
+  (`core::set_gil_audit`, `tests/engine/test_gil_audit.py`) records each parallel loop, copy past
+  4 MB and blocking step that runs while its thread holds the GIL; a binding that keeps it by
+  rule (a write, below) holds a `GilKept`. Each binding deciding for itself left a dozen holding
+  it (bug catalog 617).
 - **The GIL around engine loops.** A kernel takes everything from the engine objects with the
   GIL held: the result, `ensure_unique` (the write gate, which can replace the storage), the
   storage pins (`shared_mapper()` copies) and the data pointers. A gather then runs its loop over

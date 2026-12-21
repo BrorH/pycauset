@@ -192,10 +192,12 @@ private:
 // the call runs watched (core::run_watched, on this thread: Ctrl-C and the progress line, named by
 // the outermost OperationName on this thread's stack: the Python layer's or the operator's).
 template <typename F>
-auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
+auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, F&& f) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
-    pins.reserve(operands.size());
-    for (const auto* o : operands) {
+    pins.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const PersistentObject* o = operands[i];
+        if (o == nullptr) continue;
         pins.push_back(o->shared_mapper());
         elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
     }
@@ -209,6 +211,11 @@ auto without_gil_sized(double elements, std::initializer_list<const PersistentOb
         pycauset::core::run_watched([&] { out.emplace(f()); });
         return std::move(*out);
     }
+}
+
+template <typename F>
+auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
+    return without_gil_over(elements, operands.begin(), operands.size(), std::forward<F>(f));
 }
 
 template <typename F>
@@ -244,6 +251,60 @@ auto maybe_without_gil(uint64_t elements, std::initializer_list<const Persistent
     for (const auto* o : operands) pins.push_back(o->shared_mapper());
     GilRelease release;
     return f();
+}
+
+// A binding that keeps the GIL over engine work by rule (a write: another thread could otherwise
+// take a view of the storage being written and see part of the write, Bindings & Dispatch.md):
+// the GIL audit leaves its work out while one lives on the thread (bindings.cpp).
+extern thread_local int t_gil_kept;
+struct GilKept {
+    GilKept() { ++t_gil_kept; }
+    ~GilKept() { --t_gil_kept; }
+    GilKept(const GilKept&) = delete;
+    GilKept& operator=(const GilKept&) = delete;
+};
+
+// One adapter for a binding whose body is engine work on its arguments (bug catalog 617):
+// `m.def("outer", watched([](const VectorBase& a, const VectorBase& b) { ... }))`. Its engine-object
+// arguments (PersistentObject's family, by reference or shared_ptr) are pinned and sized, and the
+// body runs as without_gil's: the GIL released and the call watched (Ctrl-C, the progress line)
+// from core::watch_from_elements() elements on. A body that takes a Python object does not compile
+// (it would touch Python without the GIL): convert the object first, as the binding's own wrapper.
+// Bindings that each decided for themselves left ~10 entries holding the GIL over seconds of work
+// (round 14's gil.py; the audit test, tests/engine/test_gil_audit.py, finds the next one).
+namespace detail {
+template <class T>
+constexpr bool is_python_arg_v = std::is_base_of_v<py::handle, std::decay_t<T>>;
+template <class T>
+struct is_shared_ptr : std::false_type {};
+template <class T>
+struct is_shared_ptr<std::shared_ptr<T>> : std::true_type {};
+template <class T>
+const PersistentObject* engine_operand(const T& x) {
+    using D = std::decay_t<T>;
+    if constexpr (std::is_base_of_v<PersistentObject, D>) {
+        return &x;
+    } else if constexpr (is_shared_ptr<D>::value) {
+        if constexpr (std::is_base_of_v<PersistentObject, typename D::element_type>) return x.get();
+        else return nullptr;
+    } else {
+        return nullptr;
+    }
+}
+template <class F, class R, class... Args>
+auto watched_call(F f, R (F::*)(Args...) const) {
+    static_assert(!(is_python_arg_v<Args> || ...),
+                  "watched(): the body takes a Python object, which it may not touch without the GIL");
+    return [f](Args... args) -> R {
+        const PersistentObject* operands[] = {engine_operand(args)..., nullptr};
+        return without_gil_over(0.0, operands, sizeof...(Args), [&]() -> R { return f(std::forward<Args>(args)...); });
+    };
+}
+}  // namespace detail
+
+template <class F>
+auto watched(F f) {
+    return detail::watched_call(std::move(f), &F::operator());
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's

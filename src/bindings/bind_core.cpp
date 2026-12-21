@@ -198,15 +198,19 @@ void bind_core(py::module_& m) {
     m.def("_cast", [](const pycauset::MatrixBase& a, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));  // the one dtype parser
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
-        return std::shared_ptr<pycauset::MatrixBase>(pycauset::convert(a, dt, pycauset::Keep::Structure).release());
+        return without_gil({&a}, [&] {
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::convert(a, dt, pycauset::Keep::Structure).release());
+        });
     }, py::arg("a"), py::arg("dtype"));
     m.def("_cast", [](const pycauset::VectorBase& v, const std::string& dtype) {
         const auto dt = dtype_arg(py::str(dtype));
         if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_cast: no cast to bool");
         // Through the vector's row (the one conversion), back to a vector of the same orientation.
-        auto row = pycauset::as_row_matrix(v);
-        return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
+        return without_gil({&v}, [&] {
+            auto row = pycauset::as_row_matrix(v);
+            return std::shared_ptr<pycauset::VectorBase>(
+                pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
+        });
     }, py::arg("a"), py::arg("dtype"));
 
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
@@ -214,23 +218,23 @@ void bind_core(py::module_& m) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());
     }, py::arg("v"), "Internal: a vector as the 1 x n matrix of its row (its values, factor and conjugation kept).");
     // Shapes (python/pycauset/_internal/api/shapes.py): copies through the row reader (Gather.hpp).
-    m.def("_ravel", [](const pycauset::MatrixBase& a) {
+    m.def("_ravel", watched([](const pycauset::MatrixBase& a) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::gather_flat(a).release());
-    }, py::arg("a"), "Internal: a's values in C order as a new vector of its dtype (NumPy's ravel).");
-    m.def("_reshape", [](const pycauset::MatrixBase& a, uint64_t rows, uint64_t cols) {
+    }), py::arg("a"), "Internal: a's values in C order as a new vector of its dtype (NumPy's ravel).");
+    m.def("_reshape", watched([](const pycauset::MatrixBase& a, uint64_t rows, uint64_t cols) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_reshaped(a, rows, cols).release());
-    }, py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a's values in C order as a new rows x cols dense matrix.");
-    m.def("_band", [](const pycauset::MatrixBase& a, int64_t lo, int64_t hi) {
+    }), py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a's values in C order as a new rows x cols dense matrix.");
+    m.def("_band", watched([](const pycauset::MatrixBase& a, int64_t lo, int64_t hi) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_band(a, lo, hi).release());
-    }, py::arg("a"), py::arg("lo"), py::arg("hi"), "Internal: a's values where lo <= j - i <= hi, zero elsewhere (dense).");
-    m.def("_flip", [](const pycauset::MatrixBase& a, bool rows, bool cols) {
+    }), py::arg("a"), py::arg("lo"), py::arg("hi"), "Internal: a's values where lo <= j - i <= hi, zero elsewhere (dense).");
+    m.def("_flip", watched([](const pycauset::MatrixBase& a, bool rows, bool cols) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_flipped(a, rows, cols).release());
-    }, py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a with its rows and / or columns reversed (dense).");
-    m.def("_flip", [](const pycauset::VectorBase& v) {
+    }), py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a with its rows and / or columns reversed (dense).");
+    m.def("_flip", watched([](const pycauset::VectorBase& v) {
         auto row = pycauset::as_row_matrix(v);
         return std::shared_ptr<pycauset::VectorBase>(
             pycauset::as_vector(pycauset::gather_flipped(*row, false, true), v.is_transposed()).release());
-    }, py::arg("v"), "Internal: v reversed, its orientation kept.");
+    }), py::arg("v"), "Internal: v reversed, its orientation kept.");
     m.def("_linear_vector", [](const pycauset::VectorBase& seed, uint64_t n, bool difference) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::linear_vector(seed, n, difference).release());
     }, py::arg("seed"), py::arg("n"), py::arg("difference"),

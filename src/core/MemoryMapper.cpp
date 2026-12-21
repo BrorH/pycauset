@@ -421,9 +421,13 @@ void MemoryMapper::make_writable() {
     at.QuadPart = offset_ - adjustment;
     void* view = MapViewOfFile(hMapping_, FILE_MAP_COPY, at.HighPart, at.LowPart, map_size);
     if (view == NULL) throw std::runtime_error(map_view_error(filename_, map_size, GetLastError()));
-    // (The read-only view stays registered: the pages read through it are released by the
-    // write-behind's passes as before, until the storage closes.)
+    // One registration per file range (write_behind_register): the copy-on-write view takes the
+    // read-only one's place, whose pages read so far leave the working set now. Both registered,
+    // the write-behind counted the file twice (its mapped bytes and the resident parts given).
+    // (A reader that took the read-only pointer before the gate still reads through it.)
     ro_view_ = base_ptr_;
+    pycauset::core::write_behind_unregister(ro_view_);
+    VirtualUnlock(ro_view_, map_size);  // (fails with ERROR_NOT_LOCKED, expected: the documented trim)
     base_ptr_ = view;
     mapped_ptr_ = static_cast<char*>(view) + adjustment;
     pycauset::core::write_behind_register(base_ptr_, map_size, false);
@@ -929,6 +933,11 @@ void MemoryMapper::close_file() {
         heap_ = false;
         return;
     }
+    if (ro_view_) {  // (unregistered when the copy-on-write view replaced it; before the Closer's
+                     // early return, which left it mapped)
+        UnmapViewOfFile(ro_view_);
+        ro_view_ = nullptr;
+    }
     if (base_ptr_ && unlinked_ && data_size_ >= kAsyncCloseBytes) {  // (see Closer)
         pycauset::core::write_behind_unregister(base_ptr_);
         if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_, pycauset::core::resident_bytes(base_ptr_, data_size_)})) {
@@ -945,11 +954,6 @@ void MemoryMapper::close_file() {
         UnmapViewOfFile(base_ptr_);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
-    }
-    if (ro_view_) {
-        pycauset::core::write_behind_unregister(ro_view_);
-        UnmapViewOfFile(ro_view_);
-        ro_view_ = nullptr;
     }
     if (hRead_) {
         CloseHandle(hRead_);
@@ -1186,7 +1190,11 @@ void MemoryMapper::open_file(bool create_new) {
     }
 
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
-    if (!anonymous && !private_) pycauset::core::write_behind_register(base_ptr_, map_size);  // (see the Windows branch)
+    // Every file mapping registers, once, as on Windows (see there): a shared one as writable, a
+    // copy-on-write one (an opened file) to be released only. Linux registered shared ones only,
+    // so an opened file's resident pages, outside the available figure (MemoryGovernor), were
+    // never given back by the passes and never counted in the files still to come.
+    if (!anonymous) pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
 }
 
 void MemoryMapper::close_file() {

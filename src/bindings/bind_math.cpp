@@ -19,13 +19,13 @@
 
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
-    m.def("_transitive_reduction", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
+    m.def("_transitive_reduction", watched([](const std::shared_ptr<pycauset::MatrixBase>& c) {
         const auto* tri = pycauset::cls::causal(*c);
         if (tri == nullptr) {
             throw py::type_error("_transitive_reduction expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
-    }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
+    }), py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
         const auto* tri = pycauset::cls::causal(*c);
         if (tri == nullptr) {
@@ -176,13 +176,13 @@ void bind_math_ops(py::module_& m) {
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))
 
-    m.def("norm", [](const pycauset::MatrixBase& m) {
+    m.def("norm", watched([](const pycauset::MatrixBase& m) {
         return pycauset::norm(m);
-    }, py::arg("x"), "Compute the Frobenius norm of a matrix");
+    }), py::arg("x"), "Compute the Frobenius norm of a matrix");
 
-    m.def("norm", [](const pycauset::VectorBase& v) {
+    m.def("norm", watched([](const pycauset::VectorBase& v) {
         return pycauset::norm(v);
-    }, py::arg("x"), "Compute the L2 norm of a vector");
+    }), py::arg("x"), "Compute the L2 norm of a vector");
 
     m.def("qr", [](const pycauset::MatrixBase& a, bool complete) {
         auto [q, r] = without_gil({&a}, [&] { return pycauset::qr(a, complete); });
@@ -239,13 +239,13 @@ void bind_math_ops(py::module_& m) {
        "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
        "(None when the bound fits: matmul squaring is exact then).");
 
-    m.def("outer", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
+    m.def("outer", watched([](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::outer_product(a, b).release());
-    }, py::arg("a"), py::arg("b"), "Outer product a[i] * b[j] (NumPy's multiply dtype)");
+    }), py::arg("a"), py::arg("b"), "Outer product a[i] * b[j] (NumPy's multiply dtype)");
 
-    m.def("cross", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
+    m.def("cross", watched([](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::cross_product(a, b).release());
-    }, py::arg("a"), py::arg("b"), "Cross product of two 3-vectors (NumPy's multiply dtype)");
+    }), py::arg("a"), py::arg("b"), "Cross product of two 3-vectors (NumPy's multiply dtype)");
 
     m.def("lu", [](const pycauset::MatrixBase& a) {
         auto [p, l, u] = without_gil({&a}, [&] { return pycauset::lu(a); });

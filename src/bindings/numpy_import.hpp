@@ -103,7 +103,7 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
 inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
     pycauset::core::OperationName name("vector-matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
-    return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
+    return without_gil({&a, &m}, [&] { return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release()); });
 }
 
 // --- NumPy -> engine: one importer -------------------------------------
