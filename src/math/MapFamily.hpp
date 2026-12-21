@@ -36,30 +36,26 @@
 #include "pycauset/core/MatrixTraits.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/ViewRead.hpp"
 
 namespace pycauset::map {
 
-// Row i's stored values in a result the family created (its class is known: no cast is a guess).
+// Row i's stored values in a result the family created (its class is known: no cast is a guess);
+// a packed result's rows are the access planner's (Access.hpp).
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
     if constexpr (rules::Rules<Out>::is_bool) {  // bit storage but for a diagonal's or a symmetric matrix's bytes
         if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
         if (m.get_structure() != Structure::SYMMETRIC) throw std::logic_error("out_row: a bool result is bits");
-        auto& s = static_cast<SymmetricMatrix<bool>&>(m);
-        return reinterpret_cast<bool*>(static_cast<char*>(s.require_mapper()->get_data()) + s.get_row_offset(i));
+        return reinterpret_cast<bool*>(access::layout_of(static_cast<SymmetricMatrix<bool>&>(m)).writable_row(i));
     } else {
         switch (m.get_structure()) {
             case Structure::DENSE: return static_cast<DenseMatrix<Out>&>(m).data() + i * m.cols();
             case Structure::DIAGONAL: return static_cast<DiagonalMatrix<Out>&>(m).data() + i;
-            case Structure::TRIANGULAR: {
-                auto& t = static_cast<TriangularMatrix<Out>&>(m);
-                return reinterpret_cast<Out*>(static_cast<char*>(t.require_mapper()->get_data()) + t.get_row_offset(i));
-            }
-            default: {
-                auto& s = static_cast<SymmetricMatrix<Out>&>(m);
-                return reinterpret_cast<Out*>(static_cast<char*>(s.require_mapper()->get_data()) + s.get_row_offset(i));
-            }
+            case Structure::TRIANGULAR:
+                return reinterpret_cast<Out*>(access::layout_of(static_cast<TriangularMatrix<Out>&>(m)).writable_row(i));
+            default: return reinterpret_cast<Out*>(access::layout_of(static_cast<SymmetricMatrix<Out>&>(m)).writable_row(i));
         }
     }
 }
@@ -71,8 +67,7 @@ inline uint64_t* out_bits(MatrixBase& m, uint64_t i) {
         auto& d = static_cast<DenseMatrix<bool>&>(m);
         return d.data() + i * (d.stride_bytes() / 8);
     }
-    auto& t = static_cast<TriangularMatrix<bool>&>(m);
-    return reinterpret_cast<uint64_t*>(static_cast<char*>(t.require_mapper()->get_data()) + t.get_row_offset(i));
+    return reinterpret_cast<uint64_t*>(access::layout_of(static_cast<TriangularMatrix<bool>&>(m)).writable_row(i));
 }
 
 // A result's stored values written through the call's sink (core/RangeWriter.hpp): every family

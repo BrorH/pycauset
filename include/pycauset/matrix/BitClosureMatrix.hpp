@@ -38,6 +38,7 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -294,16 +295,15 @@ private:
         };
         const T v1 = val(one_), v0 = val(zero_);
         const T diag = sign_ < 0 ? T(0) : v0;  // the antisymmetric diagonal is +0
-        char* base = reinterpret_cast<char*>(m->data());
-        const auto* words = reinterpret_cast<const char*>(bits_->data());
+        const access::Layout Lm = access::layout_of(*m), Lc = access::layout_of(*bits_);  // rows written, C's rows
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (row i holds n - i values: equal work per
         // chunk). Parallel, as a serial pass over n^2 / 2 cells is slow.
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // row[j - i] is (i, j)
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // row[j - i] is (i, j)
             row[0] = diag;
             const uint64_t nb = bits_->row_bits(i), first = bits_->first_col(i);  // first = i + 1
-            const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
+            const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
             T* dst = row + (first - i);
             const T tab[2] = {v0, v1};
             spread_bits(w, nb, tab, dst);
@@ -464,15 +464,14 @@ private:
         };
         const T v1 = val(one_), v0 = val(zero_);
         const T vd = diag_ ? val(*diag_) : T(0);
-        char* base = reinterpret_cast<char*>(m->data());
-        const auto* words = reinterpret_cast<const char*>(bits_->data());
+        const access::Layout Lm = access::layout_of(*m), Lc = access::layout_of(*bits_);  // rows written, C's rows
         // Rows on the pool, visited 0, n-1, 1, n-2, ... (equal work per chunk).
         ParallelFor(0, n, [&](size_t r) {
             const uint64_t i = (r & 1) ? n - 1 - r / 2 : r / 2;
-            T* row = reinterpret_cast<T*>(base + m->get_row_offset(i));  // from column has_diagonal_ ? i : i + 1
+            T* row = reinterpret_cast<T*>(Lm.writable_row(i));  // from column has_diagonal_ ? i : i + 1
             if (diag_) *row++ = vd;  // the shift's diagonal (C strict)
             const uint64_t nb = bits_->row_bits(i);
-            const auto* w = reinterpret_cast<const uint64_t*>(words + bits_->get_row_offset(i));
+            const auto* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
             const T tab[2] = {v0, v1};
             spread_bits(w, nb, tab, row);
         });

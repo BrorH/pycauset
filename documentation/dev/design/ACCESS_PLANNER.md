@@ -193,3 +193,27 @@ made rows (`ReduceFamily.hpp`), and the bindings' bit triangle export and order 
 `tools/check_dispatch.py`'s `packed_offsets`: 61 -> 39. Left: Gather.cpp (step 3's), MapFamily,
 Values.hpp, ViewReadKernels, RawRows, Elementwise's made rows, BitClosureMatrix and the order
 layer's BitRows (its own table of the same offsets).
+
+### As built: step 5, part 2 (2026-12-21): every packed row but Gather.cpp's
+
+The rest of the engine reads and writes packed rows through a `Layout`: the map family's result
+rows (`MapFamily.hpp` `out_row` / `out_bits`: `writable_row`), the diagonal reads
+(`ViewReadKernels.hpp` `diagonal_at`: `at` for byte rows, `stored_row` for bit rows), the raw
+rows of triangles, the symmetric family and the bit views (`RawRows.hpp`), the value reader's
+bit runs and packed row spans (`Values.hpp`), the element-wise operands converted from another
+element size (`Elementwise.cpp` `make_rows`: `packed_layout(...).offset` and `rebased`), the bit
+views' packed forms (`BitClosureMatrix.hpp`), and the order layer's closure and restriction
+outputs and its stored bits.
+
+The order layer's producers (`Edges.cpp`, `EmbeddedPoints.cpp`) no longer compute their own copy
+of the bit triangle's offsets: `Relation::strict_triangle(n)` takes the table from
+`triangular_layout(n, false, 1, 64)` (TriangularMatrix.hpp), the one formula every triangle's
+`init_layout` uses. A relation's rows are then a causal matrix's rows by construction, so the
+three checks that compared the two tables row by row (`materialise`, `relation_matrix`,
+`moved_matrix`) are gone. `packed_offsets`: 39 -> 9, all in `Gather.cpp` (step 3's lane).
+
+A new kernel that reads or writes packed rows takes them from `access::layout_of(m)` (or
+`packed_layout(m, elem, nullptr, bytes, false)` for a pending operand, whose data would be
+computed by asking for it): `at(r, c)`, `stored_row(r)`, `writable_row(r)`, `first(r)`,
+`offset(r)`. Never the class's `get_row_offset` / `row_offsets_data`, and never a table of its
+own: `tools/check_dispatch.py` fails above the baseline.

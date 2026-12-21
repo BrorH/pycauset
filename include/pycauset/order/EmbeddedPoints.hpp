@@ -39,7 +39,6 @@ public:
 private:
     std::shared_ptr<const CausalSpacetime> space_;
     std::vector<double> coords_;
-    std::vector<uint64_t> offsets_;  // the triangle layout's row offsets in bytes
     std::unique_ptr<DominanceChart> chart_;  // where the space has one
 };
 
