@@ -15,7 +15,7 @@ namespace pycauset::core::budget {
 
 namespace {
 std::atomic<uint64_t> g_claimed{0};
-std::atomic<uint64_t> g_held[2]{0, 0};  // Held::dirty, Held::resident
+std::atomic<uint64_t> g_held[3]{0, 0, 0};  // Held::dirty, Held::resident, Held::closing
 std::atomic<uint64_t> g_limit{0};
 thread_local int64_t t_request = -1;
 
@@ -33,7 +33,9 @@ uint64_t free_less(uint64_t keep) {
 uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
 void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
 
-uint64_t claimed() { return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident); }
+uint64_t claimed() {
+    return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
+}
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
@@ -42,7 +44,9 @@ uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin(
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin()); }
 
 uint64_t room_for_held() {
-    return free_less(MemoryGovernor::instance().get_safety_margin() + g_claimed.load(std::memory_order_relaxed));
+    // (The closing temporaries are not the write-behind's to give back.)
+    return free_less(MemoryGovernor::instance().get_safety_margin() + g_claimed.load(std::memory_order_relaxed) +
+                     held(Held::closing));
 }
 
 bool fits(uint64_t bytes, Margin margin) {

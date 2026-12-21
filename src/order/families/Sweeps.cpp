@@ -153,8 +153,8 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
     const uint64_t n = ch.a.size();
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
-    const NearCone near(rel, ch);
-    if (!chart_pays(near, n)) return false;  // the rows (the same values)
+    const NearCone cone(rel, ch);
+    if (!chart_pays(cone, n)) return false;  // the rows (the same values)
     // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i). Two sweeps over the elements by a:
     // up, i descending, the j with a_j > hi(a_i) inserted at b_j's rank, then the sum over those with
     // b_j > hi(b_i) (all inserted minus the ranks <= hi(b_i)); down, j ascending, the i with
@@ -240,7 +240,7 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
         }
     });
     core::long_run_check_interrupt();
-    near.each([&](uint64_t i, uint64_t j) {
+    cone.each([&](uint64_t i, uint64_t j) {
         for (uint64_t c = 0; c < L; ++c) {
             if (up) up[i * L + c] += x[j * L + c];
             if (down) down[j * L + c] += x[i * L + c];
@@ -276,12 +276,12 @@ bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* ra
     const uint64_t n = ch.a.size();
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
-    const NearCone near(rel, ch);
+    const NearCone cone(rel, ch);
     // The near-cone predecessors of every element are held at once (CSR by the later element):
     // bounded as well, at 2^24 pairs.
-    if (!chart_pays(near, n) || near.windows() > (uint64_t{1} << 24)) return false;
+    if (!chart_pays(cone, n) || cone.windows() > (uint64_t{1} << 24)) return false;
     std::vector<std::pair<uint64_t, uint64_t>> pairs;
-    near.each([&](uint64_t i, uint64_t j) { pairs.emplace_back(j, i); });
+    cone.each([&](uint64_t i, uint64_t j) { pairs.emplace_back(j, i); });
     std::sort(pairs.begin(), pairs.end());
     std::vector<uint64_t> start(n + 1, 0);
     for (const auto& pr : pairs) ++start[pr.first + 1];
@@ -414,9 +414,9 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
     if (n >= (uint64_t{1} << 32)) return nullptr;  // (the lists hold 32-bit columns)
-    const NearCone near(rel, ch);
-    if (!chart_pays(near, n)) return nullptr;
-    if (!near.order_is_relation()) {
+    const NearCone cone(rel, ch);
+    if (!chart_pays(cone, n)) return nullptr;
+    if (!cone.order_is_relation()) {
         debug_trace::log_only("order.rows: the chart's order differs near the cone");
         return nullptr;
     }

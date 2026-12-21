@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 // Reductions with NumPy's result kinds.
@@ -92,39 +94,77 @@ void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
-// The integer extremes a kernel measured on its own read of an operand's logical values (the
-// optimistic rule of bug catalog 557 / 558: a product or sum computed in NumPy's dtype while its
-// operand's extremes are measured on the same read, then the value-bounds rule applied, instead of
-// a scan of the operand first). `measures_extremes(m)`: worth it (an integer operand of at most 32
-// bits, exact in double, whose extremes are not kept and would take a scan of its storage).
-// `remember_extremes` keeps what was measured (at the storage version read before), so the
-// rule's int_range(m) that follows reads them, not the storage.
-struct SeenInts {
-    double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
-    template <typename T>
-    void add(const T* p, uint64_t len) {
+// The value-bounds rule without a scan first (bug catalog 557 / 558 / 562): an integer op whose
+// dtype needs an operand's range, where that range would take a scan of its storage (a file
+// read once for it, then again for the op), computes in NumPy's dtype (the rule never narrows
+// it) while the value readers measure the operands on the op's own read; the rule's int_range
+// then reads what they measured, and the caller computes again wider only where the rule picks
+// another dtype (values near the dtype's edge).
+//
+// measured(operands, compute, packed): compute() under a MeasuredReads scope, where one of the
+// operands would take a scan (measures_extremes: an integer operand of at most 32 bits, exact in
+// double, dense or with `packed` a square packed class, whose extremes are not kept); null,
+// compute not run, otherwise. Not into a destination (A += B: a wrapped value written there could
+// not be taken back).
+//
+// The scope: every values::Reader built on this thread over one of the operands' storage (no
+// window, the operand's factor; in a compute type that holds its values exactly) adds the values
+// it hands a kernel to the storage's probe, and the packed matrix-vector kernel the logical range
+// of the stored rows it read (add_range: a triangle's zeros, an antisymmetric mirror). When the
+// scope ends, a storage whose readers handed out at least as many values as it holds keeps their
+// extremes (at the version read before), so int_range reads them, not the storage. (A kernel
+// reads each value it needs once, or all of a broadcast operand each time; one storage read as a
+// pair of transposes, A + A.T into a symmetric result, is its two halves.)
+struct ReadProbe {
+    std::atomic<int64_t> lo{std::numeric_limits<int64_t>::max()}, hi{std::numeric_limits<int64_t>::min()};
+    std::atomic<uint64_t> count{0};
+    template <typename C>
+    void add(const C* p, uint64_t len) {
         if (len == 0) return;
-        T l = p[0], h = p[0];
+        C l = p[0], h = p[0];
         for (uint64_t k = 1; k < len; ++k) {
             l = p[k] < l ? p[k] : l;
             h = h < p[k] ? p[k] : h;
         }
-        lo = std::min(lo, static_cast<double>(l));
-        hi = std::max(hi, static_cast<double>(h));
+        add_range(static_cast<int64_t>(l), static_cast<int64_t>(h), len);
     }
-    void merge(const SeenInts& o) { lo = std::min(lo, o.lo), hi = std::max(hi, o.hi); }
+    // `count` logical values in [l, h].
+    void add_range(int64_t l, int64_t h, uint64_t n) {
+        for (int64_t v = lo.load(std::memory_order_relaxed); l < v && !lo.compare_exchange_weak(v, l, std::memory_order_relaxed);) {}
+        for (int64_t v = hi.load(std::memory_order_relaxed); h > v && !hi.compare_exchange_weak(v, h, std::memory_order_relaxed);) {}
+        count.fetch_add(n, std::memory_order_relaxed);
+    }
 };
-// Two operands' values as one loop read them (the zip family's run): whole when every value of
-// each was read, or (pair) when they are one storage read as each other's transpose, its halves
-// together the whole (A + A.T into a symmetric result: both sides then hold the union).
-struct OperandProbe {
-    SeenInts seen[2];
-    bool whole = false;
+class MeasuredReads {
+public:
+    explicit MeasuredReads(std::initializer_list<const MatrixBase*> operands, bool packed = false);
+    ~MeasuredReads();
+    MeasuredReads(const MeasuredReads&) = delete;
+    MeasuredReads& operator=(const MeasuredReads&) = delete;
+    bool any() const { return count_ > 0; }
+    // The probe a reader of m on this thread adds m's values to (m no window, with the measured
+    // operand's factor, not conjugated), or null.
+    static ReadProbe* of(const MatrixBase& m);
+
+private:
+    struct Entry {
+        const MatrixBase* m;
+        uint64_t version;
+        ReadProbe probe;
+    };
+    Entry entries_[2];
+    int count_ = 0;
+    MeasuredReads* outer_;
 };
-// `packed`: a square triangle or the real symmetric family too (the packed kernel measures its
-// stored rows: the matrix-vector product's caller only).
+// `packed`: a square triangle or the real symmetric family too (factor 1 or -1: the packed
+// matrix-vector kernel measures its stored rows).
 bool measures_extremes(const MatrixBase& m, bool packed = false);
-void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s);
+template <typename F>
+auto measured(std::initializer_list<const MatrixBase*> operands, F&& compute, bool packed = false) -> decltype(compute()) {
+    MeasuredReads scope(operands, packed);
+    if (!scope.any()) return nullptr;
+    return compute();
+}
 
 // The magnitudes of m's stored values, without its view (whether a factor takes them
 // past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and

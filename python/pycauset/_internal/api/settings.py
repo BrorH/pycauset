@@ -37,13 +37,21 @@ _UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 
 def _env_bytes(name: str, text: str) -> int:
     """`PYCAUSET_MEMORY_LIMIT`'s value: bytes, or a number with K, M, G or T (powers of 1024;
-    `8G`, `512MiB`, `1.5G`)."""
-    m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?)\s*([KMGT]?)(?:I?B)?\s*", text, re.IGNORECASE)
+    `8G`, `512MiB`, `1.5G`, `4e9`), under set_memory_limit's rule: a whole number of bytes, not 0
+    (the variable unset is no limit). The two disagreed: `4e9` was refused here and `0` meant no
+    limit, against set_memory_limit(4e9) accepted and set_memory_limit(0) refused."""
+    m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?(?:e[+]?[0-9]+)?)\s*([KMGT]?)(?:I?B)?\s*", text, re.IGNORECASE)
     if not m:
         raise ValueError(f"{name}={text!r}: expected a number of bytes, optionally with K, M, G or T (e.g. 8G)")
-    value = float(m.group(1)) * _UNITS[m.group(2).upper()] if "." in m.group(1) else \
-        int(m.group(1)) * _UNITS[m.group(2).upper()]
-    return _coercion.byte_count(int(value), name)
+    number, unit = m.group(1), _UNITS[m.group(2).upper()]
+    value = float(number) * unit if any(c in number for c in ".eE") else int(number) * unit
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"{name}={text!r}: not a whole number of bytes")
+        value = int(value)
+    if value == 0:
+        raise ValueError(f"{name}={text!r}: a limit of 0 bytes; leave it unset for no limit")
+    return _coercion.byte_count(value, name)
 
 
 def _progress_log_default() -> bool:
