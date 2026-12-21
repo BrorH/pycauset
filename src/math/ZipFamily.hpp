@@ -737,8 +737,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
     const Structure reads = mirror ? Structure::SYMMETRIC : Structure::DENSE;
     auto bulk = [&](const Side<C>& s) { return dense && !s.row_bc && !s.col_bc && !s.bits && s.r.reads_rows(reads); };
     const bool bulk_a = bulk(A), bulk_b = bulk(B);
-    // A transposed dense operand by mirror tiles (where no other operand is read in whole rows).
-    const auto tiled = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.tiles(); };
+    // A transposed dense operand, or the symmetric family under a dense result, by mirror tiles
+    // (where no other operand is read in whole rows).
+    const auto tiled = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.tiles(st); };
     const bool tiled_a = tiled(A), tiled_b = tiled(B);
     const bool square = !mirror && (tiled_a || tiled_b) && (!bulk_a || tiled_a) && (!bulk_b || tiled_b);
     // Under square tiles every dense operand is read by the same blocks (catalog 567).
@@ -1067,7 +1068,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     bool any_bulk = false, any_tiled = false, square = true;
     for (size_t q = 0; q < N; ++q) {
         bulk[q] = dense && !S[q].row_bc && !S[q].col_bc && !S[q].bits && S[q].r.reads_rows();
-        const bool tiled = !S[q].row_bc && !S[q].col_bc && S[q].r.tiles();
+        const bool tiled = !S[q].row_bc && !S[q].col_bc && S[q].r.tiles(st);
         any_bulk = any_bulk || bulk[q], any_tiled = any_tiled || tiled;
         square = square && (!bulk[q] || tiled);  // (mirror tiles where no operand is read in whole rows)
         read[q] = !S[q].row_bc && !S[q].col_bc && S[q].r.blocks();  // (square tiles: every dense operand by blocks, 567)
