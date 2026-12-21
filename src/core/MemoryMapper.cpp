@@ -12,6 +12,7 @@
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
@@ -575,6 +576,7 @@ constexpr size_t kMaxPendingCloses = 4;
 struct PendingClose {
     void* view;
     HANDLE read, mapping, file;
+    uint64_t resident;  // its pages in memory when offered (held in the budget until closed)
 };
 void close_now(const PendingClose& c) {
     if (c.view) UnmapViewOfFile(c.view);
@@ -586,6 +588,7 @@ void close_now(const PendingClose& c) {
 struct PendingClose {
     void* view;
     size_t bytes;
+    uint64_t resident;  // its pages in memory when offered (held in the budget until closed)
 };
 void close_now(const PendingClose& c) {
     if (c.view) munmap(c.view, c.bytes);
@@ -596,6 +599,7 @@ struct Closer {
     std::condition_variable work, idle;
     std::deque<PendingClose> queue;
     size_t busy = 0;
+    uint64_t holding = 0;  // the pending closes' resident bytes (budget::Held::closing)
     // The thread is the process's that made it: in a forked child (no such thread, perhaps a
     // mutex held at the fork) every close is the caller's own.
     const decltype(mapper_process_id()) pid = mapper_process_id();
@@ -614,6 +618,8 @@ struct Closer {
                 {
                     std::lock_guard<std::mutex> lk(m);
                     --busy;
+                    holding -= c.resident;
+                    pycauset::core::budget::hold(pycauset::core::budget::Held::closing, holding);
                 }
                 idle.notify_all();
             }
@@ -625,6 +631,10 @@ struct Closer {
             std::lock_guard<std::mutex> lk(m);
             if (queue.size() + busy >= kMaxPendingCloses) return false;
             queue.push_back(c);
+            // Its pages stay in memory until the close: counted as held, so the budget does not
+            // see them as free the moment `del` returns.
+            holding += c.resident;
+            pycauset::core::budget::hold(pycauset::core::budget::Held::closing, holding);
         }
         work.notify_one();
         return true;
@@ -921,7 +931,7 @@ void MemoryMapper::close_file() {
     }
     if (base_ptr_ && unlinked_ && data_size_ >= kAsyncCloseBytes) {  // (see Closer)
         pycauset::core::write_behind_unregister(base_ptr_);
-        if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_})) {
+        if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_, pycauset::core::resident_bytes(base_ptr_, data_size_)})) {
             base_ptr_ = nullptr;
             mapped_ptr_ = nullptr;
             hRead_ = nullptr;
@@ -1198,7 +1208,7 @@ void MemoryMapper::close_file() {
         // A temporary (deleted, or deleted by the destructor right after this) of
         // kAsyncCloseBytes or more is unmapped on the closer's thread (see Closer).
         const bool temporary = unlinked_ || unlink_on_close_;
-        if (!(temporary && data_size_ >= kAsyncCloseBytes && closer().offer({base_ptr_, data_size_ + adjustment})))
+        if (!(temporary && data_size_ >= kAsyncCloseBytes && closer().offer({base_ptr_, data_size_ + adjustment, pycauset::core::resident_bytes(base_ptr_, data_size_ + adjustment)})))
             munmap(base_ptr_, data_size_ + adjustment);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
