@@ -194,7 +194,8 @@ def write_report(rows: list[dict]) -> None:
     by_op: dict[str, list[dict]] = {}
     for r in bad:
         by_op.setdefault(r["op"], []).append(r)
-    lines += ["", "## By operation", "", "| operation | cells | worst reads | structure / view (cells) |", "|---|---|---|---|"]
+    lines += ["", "## By operation", "", "| operation | cells | worst reads | structure / view (cells) |",
+              "|---|---|---|---|"]
     for o, rs in sorted(by_op.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         groups: dict[str, int] = {}
         for r in rs:
@@ -203,7 +204,8 @@ def write_report(rows: list[dict]) -> None:
         desc = ", ".join(f"{g} ({k})" for g, k in sorted(groups.items(), key=lambda kv: -kv[1]))
         lines.append(f"| {o} | {len(rs)} | {'>= ' if any(r['capped'] for r in rs) else ''}{worst:.1f} | {desc} |")
     twice = [r for r in rows if r["outcome"] == "twice"]
-    lines += ["", f"{len(twice)} cells read 1.5-2.5 times (`twice`: tiled routes at these sizes, see the module's note); "
+    lines += ["", f"{len(twice)} cells read 1.5-2.5 times (`twice`: tiled routes at these sizes, see the "
+              "module's note); "
               "every cell's reads are in `reads.json.gz`."]
     with open(os.path.join(OUT, "READS.md"), "w") as f:
         f.write("\n".join(lines) + "\n")

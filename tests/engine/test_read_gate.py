@@ -1,8 +1,8 @@
 """The read gate (core/ReadGate.hpp): page reads counted through a window of accessible pages."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 nat = pc._native
 pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux only")
