@@ -581,7 +581,7 @@ Memory]]. For linear algebra:
 |---|---|
 | products, element-wise arithmetic, comparisons, bitwise logic | works through a matrix stored in a file; a large result is stored in a file too |
 | sums, maxima, minima, traces | one pass over the matrix |
-| the eigenvalue functions with `k` | the n x k result and a working set a few times that size (a basis of about 2k vectors and their products, refused up front with `MemoryError` when it does not fit); the matrix stays where it is |
+| the eigenvalue functions with `k` | the n x k result and a working set a few times that size (a basis of about 2k vectors and their products: past RAM, a symmetric or antisymmetric matrix's basis goes to a file, and a general one is refused up front with `MemoryError`); the matrix stays where it is |
 | solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
