@@ -96,6 +96,13 @@ std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool 
 std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
                                         uint64_t width);
 
+// The principal window [a, a + len) x [a, a + len) of packed storage (a triangle, not transposed,
+// or a symmetric-family class; not bits nor a view over them) in its own class: each stored row's
+// first stored values, copied through the result's sink, the view kept (catalog 571: the window
+// was gathered as dense logical rows, its lower part from the stored columns, then packed). Null
+// for anything else.
+std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len);
+
 // A NumPy bool array as a 2-D mask: one byte per element, rows x cols, `byte_stride` bytes a row.
 // The caller keeps it alive.
 struct MaskRows {

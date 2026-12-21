@@ -29,6 +29,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -303,12 +304,9 @@ std::unique_ptr<VectorBase> points_dense(const DenseMatrix<T>& a, Positions rows
                 };
                 ParallelBlocks(count, 1, [&](size_t k0, size_t k1) {
                     T* __restrict d = dst;
-                    for (size_t c0 = k0; c0 < k1; c0 += core::kRunsAhead) {
-                        const size_t c1 = std::min(k1, c0 + core::kRunsAhead);
-                        if (file)
-                            for (size_t q = c0; q < c1; ++q) core::read_soon(at(q), sizeof(T));
+                    core::runs_ahead_at(file, at, sizeof(T), k0, k1, [&](size_t c0, size_t c1) {
                         for (size_t q = c0; q < c1; ++q) d[q] = *at(q);
-                    }
+                    });
                 });
             }
             if (k != 1) {
@@ -1539,6 +1537,66 @@ std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<u
     std::vector<uint64_t> cols(width);
     for (uint64_t j = 0; j < width; ++j) cols[j] = c0 + j;
     return gather_rows(a, rows, cols);  // rows read in bulk in a's own type (bits: values::bit_words)
+}
+
+std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len) {
+    const Structure st = m.get_structure();
+    const DataType dt = m.get_data_type();
+    if ((st != Structure::TRIANGULAR && !is_symmetric_family(st)) || dt == DataType::BIT || cls::bit_view(m) ||
+        cls::closure(m) || m.is_subview() || (st == Structure::TRIANGULAR && m.is_transposed()) || len == 0 ||
+        a + len > m.rows() || !m.shared_mapper() || m.shared_mapper()->is_pending())
+        return nullptr;
+    const auto* src = &cls::expect<TriangularMatrixBase>(m);
+    MatrixOptions opts;
+    opts.has_diagonal = cls::stored_diagonal(m);
+    auto out = ObjectFactory::create_matrix(len, len, dt, st, "", opts);
+    const auto* dst = &cls::expect<TriangularMatrixBase>(*out);
+    const bool diag = st != Structure::TRIANGULAR || opts.has_diagonal;
+    const uint64_t esize = visit_dtype(dt, [](auto tag) -> uint64_t { return sizeof(typename decltype(tag)::type); });
+    MemoryMapper& om = *out->require_mapper();
+    const uint64_t total = om.get_data_size();
+    auto end_of = [&](uint64_t i) { return i + 1 < len ? dst->get_row_offset(i + 1) : total; };
+    const char* sb = static_cast<const char*>(m.require_mapper()->get_data());
+    debug_trace::set_last("gather.packed_principal_window");
+    // Parts of about equal bytes (rows shrink), each row's span written whole (its padding zeros).
+    const uint64_t parts = std::min<uint64_t>(len, 256);
+    std::vector<uint64_t> cut{0};
+    for (uint64_t i = 0, k = 1; i < len && k < parts; ++i)
+        if (end_of(i) * parts >= total * k) {
+            cut.push_back(i + 1);
+            while (k < parts && end_of(i) * parts >= total * k) ++k;
+        }
+    if (cut.back() != len) cut.push_back(len);
+    core::RangeWriter sink(om, true);
+    const bool file = m.is_file_backed();
+    auto from_of = [&](uint64_t i) { return sb + src->get_row_offset(a + i); };
+    auto bytes_of = [&](uint64_t i) { return (len - i - (diag ? 0 : 1)) * esize; };  // the window's part of row a + i
+    ParallelFor(0, cut.size() - 1, [&](size_t p) {
+        if (file) {  // the part's runs in one request
+            std::vector<const char*> at;
+            std::vector<size_t> by;
+            for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
+                at.push_back(from_of(i));
+                by.push_back(bytes_of(i));
+            }
+            core::read_soon_runs(at.data(), by.data(), at.size());
+        }
+        for (uint64_t i = cut[p]; i < cut[p + 1]; ++i) {
+            const uint64_t o0 = dst->get_row_offset(i), span = end_of(i) - o0;
+            if (!span) continue;
+            const uint64_t bytes = bytes_of(i);
+            const char* from = from_of(i);
+            char* o = sink.get(o0, span);
+            std::memcpy(o, from, bytes);
+            std::memset(o + bytes, 0, span - bytes);
+            sink.put(o, o0, span);
+        }
+    });
+    sink.finish();
+    out->set_scalar(m.get_scalar());
+    out->set_conjugated(m.is_conjugated());
+    out->set_transposed(m.is_transposed());
+    return out;
 }
 
 }  // namespace pycauset

@@ -208,7 +208,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -924,6 +924,22 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(I8==I8)": (i8, "s = pc.sum(S == S)", None),
         "sum(U16<20)": (u16, "s = pc.sum(S < 20)", None),
     }, 1)
+    # Lane A (catalog 566, 571, 590): packed storage read by its stored rows, the 8.5 GB packed file
+    # (1.6x at --balloon 10) and its uint16 copy (u16s46k.pycauset, 4.2 GB: made by hand,
+    # save(S.astype(uint16))); random points of the 17 GB file.
+    pu = "S = pc.load('u16s46k.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    pts = big + "I = rng.integers(0, N, 20000); J = rng.integers(0, N, 20000)\n"
+    out["packed_windows"] = ({
+        "trace(S)": (ps, "s = pc.trace(S)", None),
+        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
+        "S[N//2:,N//2:]": (ps, "W = S[N // 2:, N // 2:]; W[0, 0]", None),
+        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
+        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
+        "v@S[:,:N//2]": (ps, "w = v @ S[:, :N // 2]", None),
+        "u16:S[N//2:,N//2:]@v": (pu, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "A[I,J]": (pts, "p = A[I, J]; p[0]", None),
+    }, 1)
     return out
 
 
@@ -972,7 +988,7 @@ def main(argv=None) -> int:
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections", "unsigned_file")
+                "selections", "unsigned_file", "packed_windows")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
