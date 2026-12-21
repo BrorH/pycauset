@@ -1,6 +1,6 @@
 # R2: one memory plan (design; approved 2026-12-18)
 
-The week's speed and memory hunt (bug catalog 468-502, 520-534; VERIFY.md, "The week's speed and
+The week's speed and memory hunt (bug catalog 468-502, 520-534; BUG_CATALOG.md, "The week's speed and
 memory hunt") and the residency audit (RESIDENCY_AUDIT.md, #173) found the same two root causes
 behind most of their entries. This page proposes the revamp that removes them: one memory budget
 that every placement and kernel draws from, a plan made at the operation's entry that knows the
@@ -535,7 +535,7 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
     16.1 both, `A += 1` 22.7 against 24.1 (runs 20261220T025657Z / 20261220T025456Z): the same, as
     expected where the resident parts are Windows only. Not measured on Windows (the PC was off):
     545 and 546 stay open for the PC run.
-    *A6 (Lane B's rows 5 and 12, VERIFY.md "Rows 5 and 12 explained"):* the eigensolver's block
+    *A6 (Lane B's rows 5 and 12, BUG_CATALOG.md "Rows 5 and 12 explained"):* the eigensolver's block
     width is 16 for a stored class of 8 GB stored or more (`matrix_block_width`), with a basis of 16
     blocks (256), a fact of the matrix: the 8.5 GB packed n = 46,000 on 15 GB with the balloon
     675 s and 761 GB read against 1,128 s and 1.68 TB (runs 20261220T040815Z / 20261219T223930Z).

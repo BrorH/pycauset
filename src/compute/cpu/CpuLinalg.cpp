@@ -280,7 +280,7 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     // NumPy's route: ?potrf('L') on A in column-major order (umath_linalg copies A to Fortran
     // order). The 'U' form on the row-major buffer (A^T) gives the same factor in exact arithmetic
     // but other nan / inf parts: inf + nan j for a complex infinite off-diagonal, NumPy inf + 0j
-    // (VERIFY 191). The buffer is transposed in place; L comes back column-major.
+    // (catalog 191). The buffer is transposed in place; L comes back column-major.
     auto transpose_row = [&](size_t i) {
         for (size_t j = 0; j < i; ++j) std::swap(a[i * n + j], a[j * n + i]);
     };

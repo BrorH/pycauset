@@ -240,7 +240,7 @@ def test_3_6_C17_triangular_solve_is_one_trsm():
         rhs = b[: ref.shape[0]]
         pc._debug_clear_kernel_trace()
         x = pc.solve_triangular(M, rhs)
-        # (A diagonal matrix is answered from its diagonal: VERIFY 363; a thin right-hand side
+        # (A diagonal matrix is answered from its diagonal: catalog 363; a thin right-hand side
         # by substitution over the stored rows: catalog 593.)
         want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.packed_triangular"
         assert pc._debug_last_kernel_trace() == want
@@ -1155,7 +1155,7 @@ def test_a_half_precision_structured_matrix_keeps_its_class_under_a_complex_fact
                    (I, "DiagonalMatrix" if dt == "float16" else "IdentityMatrix")):  # complex: its factor view
         for s in (1j, 2.5 + 1j):
             R = s * X
-            # float16 with a Python complex is complex64 as in NumPy (VERIFY 305).
+            # float16 with a Python complex is complex64 as in NumPy (catalog 305).
             want_dt = "complex_float32" if dt == "float16" else "complex_float16"
             assert type(R).__name__ == cls and str(R.dtype) == want_dt
             want = np.asarray(X).astype(np.complex128) * s
@@ -1810,8 +1810,8 @@ def test_structured_matrices_times_a_factor_past_int64_keep_their_class():
 def test_scaled_causal_and_identity_products_take_the_dense_dtype_and_diagonal_norms_read_n():
     """(2 C) @ uint8 v was uint8 (NumPy and the dense copy int16; uint16 -> int32,
     uint32 -> int64, bool -> int32 for int8, and v @ (2 C) with uint64 v uint64 for int64).
-    VERIFY 406: identity(int8) @ uint64 X was uint64 where a dense eye and `I * X` give int64.
-    VERIFY 407: norm(D, 1 / -1 / inf / -inf) of a diagonal read all n^2 elements (10^6: 30 min)."""
+    catalog 406: identity(int8) @ uint64 X was uint64 where a dense eye and `I * X` give int64.
+    catalog 407: norm(D, 1 / -1 / inf / -inf) of a diagonal read all n^2 elements (10^6: 30 min)."""
     C = pc.causal_matrix(np.triu(np.ones((5, 5), dtype=bool), 1))
     for K in (2 * C, (2 * C).T, 300 * C, -3 * C):
         dense = pc.matrix(np.asarray(K))
@@ -2034,9 +2034,9 @@ def test_a_new_factor_folds_into_a_complex_view_only_where_the_fold_is_exact(dt,
                     np.testing.assert_array_equal(to_np((M * f0) * k), want, err_msg=f"({structure} * {f0}) * {k}")
 
 
-def test_verify_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
+def test_catalog_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
     """?potrf('L') on the column-major A, as NumPy: inf + 0j below the pivot, not 'U' on A^T's
-    inf + nan j (VERIFY 191). Finite float64 / complex128 factors are NumPy's bit for bit."""
+    inf + nan j (catalog 191). Finite float64 / complex128 factors are NumPy's bit for bit."""
     import warnings
 
     h = np.array([[4, np.inf], [np.inf, 9]], dtype=complex)

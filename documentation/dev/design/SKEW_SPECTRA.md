@@ -71,7 +71,7 @@ What physicists use past RAM, and which route serves it:
 
 | need | route | cost |
 |---|---|---|
-| top k pairs (the SJ modes, the truncation, the "knee") | the block Krylov-Schur solver on D's block product (built) | ~15 passes for k ≤ 20; k ≈ 200 measured at 87 s, n = 10⁵ in RAM (VERIFY 463) |
+| top k pairs (the SJ modes, the truncation, the "knee") | the block Krylov-Schur solver on D's block product (built) | ~15 passes for k ≤ 20; k ≈ 200 measured at 87 s, n = 10⁵ in RAM (catalog 463) |
 | many pairs: everything above a cutoff, k up to ~10⁴ | **Chebyshev-filtered subspace iteration** (ChFSI, Zhou and Saad 2007) on the same block product; the filter is a polynomial in DᵀD that damps σ < cutoff | degree × outer iterations block passes; each pass carries k + guard vectors (a "wide product", R2.md §3 "wider blocks") |
 | the spectral density, the knee's position, eigenvalue counts in a window | **stochastic Lanczos quadrature** (Ubaru, Chen and Saad 2017) or the kernel polynomial method (Weiße et al. 2006): w random probes, m Lanczos (or Chebyshev) steps on DᵀD | m passes per w probes: m = 100, w = 8 is 100 passes (n = 10⁶ on stored bits, Windows: ~30 min; 2D from points: seconds) |
 | every eigenvalue and vector for n ≈ 10⁵-2·10⁵ | out-of-core two-stage dense: tile band reduction streamed from disk, band to tridiagonal in RAM, §2 from there | 4/3 n³ flops (n = 2·10⁵: ~10 h at 300 GFLOP/s) and 320 GB of disk for D; vectors 2x more |
