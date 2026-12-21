@@ -517,7 +517,21 @@ std::unique_ptr<MatrixBase> nonfinite_matmul_t(const MatrixBase& a, const Matrix
     const uint64_t m = a.rows(), n = b.cols();
     using Entry = NonfiniteEntryT<W>;
     std::vector<Entry> bad_a, bad_b;
-    if (!nonfinite_entries(a, ra, bad_a) || !nonfinite_entries(b, rb, bad_b)) return nullptr;
+    // A real result: an operand's non-finite value is wrong only against the other's zeros that
+    // a kernel does not multiply as stored (its structural zeros, or a bool's: the bit kernels
+    // add its set entries only); against stored values every kernel gives NumPy's term. So an
+    // operand is scanned first only where the other has such zeros, and the other one too once
+    // the first has any (its entries are zeroed below, and a non-finite value of the other
+    // against them is a term to add): T @ X of a packed float32 file and a finite dense X read T
+    // twice past the memory, once for this scan (catalog 596). A complex term's value depends on
+    // the kernel's formula (inf + 0j), so both are scanned there.
+    auto meets_zeros = [](const MatrixBase& other, const StructuralRule& r) {
+        return !rules::Rules<W>::is_real || r.kind != StructuralRule::None || other.get_data_type() == DataType::BIT;
+    };
+    const bool scan_a = meets_zeros(b, rb), scan_b = meets_zeros(a, ra);
+    if ((scan_a && !nonfinite_entries(a, ra, bad_a)) || (scan_b && !nonfinite_entries(b, rb, bad_b))) return nullptr;
+    if ((!scan_a && !bad_b.empty() && !nonfinite_entries(a, ra, bad_a)) || (!scan_b && !bad_a.empty() && !nonfinite_entries(b, rb, bad_b)))
+        return nullptr;
     if (bad_a.empty() && bad_b.empty()) return nullptr;
 
     // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries
