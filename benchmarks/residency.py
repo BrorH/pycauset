@@ -1029,6 +1029,42 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "sum(K+K.H)": (sk, "s = pc.sum(K + K.H)", None),
         "save(K)": (sk, "pc.save(K, 'tmp_out.pycauset')", None),
     }, 1)
+    # Round 10: the packed float32 triangle again and a packed float32 symmetric (4.2 GB, n = 46,000,
+    # A + A.T); diagonal readers, norms, statistics along axes, thin products; 1.2x at --balloon 11.5.
+    sy = ("S = pc.load('s46k_f32.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    thin = "X = pc.matrix(rng.random((N, 8)).astype(np.float32))\n"
+    out["hunt10"] = ({
+        "det(T)": (tr, "d = pc.det(T)", None),
+        "slogdet(T)": (tr, "d = pc.slogdet(T)", None),
+        "trace(T)": (tr, "d = pc.trace(T)", None),
+        "diagonal(T)": (tr, "d = pc.diagonal(T); d[0]", None),
+        "diagonal(T,5)": (tr, "d = pc.diagonal(T, 5); d[0]", None),
+        "T@X8": (tr + thin, "Y = T @ X; Y[0, 0]", None),
+        "T.T@X8": (tr + thin, "Y = T.T @ X; Y[0, 0]", None),
+        "solve_triangular(T,X8)": (tr + thin, "Y = pc.solve_triangular(T, X); Y[0, 0]", None),
+        "norm(T)": (tr, "d = pc.norm(T)", None),
+        "norm(T,1)": (tr, "d = pc.norm(T, 1)", None),
+        "norm(T,inf)": (tr, "d = pc.norm(T, np.inf)", None),
+        "mean(T,axis=0)": (tr, "d = pc.mean(T, axis=0)", None),
+        "std(T,axis=1)": (tr, "d = pc.std(T, axis=1)", None),
+        "argmax(T,axis=1)": (tr, "d = pc.argmax(T, axis=1)", None),
+        "count_nonzero(T,axis=0)": (tr, "d = pc.count_nonzero(T, axis=0)", None),
+        "sum(clip(T,0,.5))": (tr, "d = pc.sum(pc.clip(T, 0, 0.5))", None),
+        "clip(T,0,.5)": (tr, "C = pc.clip(T, 0, 0.5); C[0, 0]", None),
+        "abs(T)": (tr, "C = pc.abs(T); C[0, 0]", None),
+        "minimum(T,.5)": (tr, "C = pc.minimum(T, 0.5); C[0, 0]", None),
+        "T+T": (tr, "C = T + T; C[0, 0]", None),
+        "S+S": (sy, "C = S + S; C[0, 0]", None),
+        "abs(S)": (sy, "C = pc.abs(S); C[0, 0]", None),
+        "trace(S)": (sy, "d = pc.trace(S)", None),
+        "norm(S,1)": (sy, "d = pc.norm(S, 1)", None),
+        "std(S,axis=0)": (sy, "d = pc.std(S, axis=0)", None),
+        "var(S)": (sy, "d = pc.var(S)", None),
+        "argmax(S,axis=0)": (sy, "d = pc.argmax(S, axis=0)", None),
+        "count_nonzero(S>1)": (sy, "d = pc.count_nonzero(S > 1)", None),
+        "where(S>1,S,0)@v": (sy, "w = pc.where(S > 1, S, 0) @ v", None),
+    }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
     # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
     # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
@@ -1175,7 +1211,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled")
