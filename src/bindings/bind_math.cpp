@@ -283,6 +283,35 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(
             pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::solve(a, *col); }), /*transposed=*/false).release());
     }, py::arg("a"), py::arg("b"), "Solve linear system Ax=b for a vector b");
+    m.def("lu_factor", [](const pycauset::MatrixBase& a) {
+        auto [f, piv] = without_gil({&a}, [&] { return pycauset::lu_factor(a); });
+        return py::make_tuple(std::shared_ptr<pycauset::MatrixBase>(f.release()),
+                              std::shared_ptr<pycauset::VectorBase>(piv.release()));
+    }, py::arg("a"), "SciPy's lu_factor: (LU, piv), cached with the matrix");
+    m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::MatrixBase& b,
+                         int trans) {
+        auto out = without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, b, trans); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve");
+    m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::VectorBase& b,
+                         int trans) {
+        auto col = pycauset::as_row_matrix(b);
+        col->set_transposed(true);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, *col, trans); }),
+                                /*transposed=*/false).release());
+    }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve for a vector b");
+    m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::MatrixBase& b) {
+        auto out = without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, b); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve");
+    m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::VectorBase& b) {
+        auto col = pycauset::as_row_matrix(b);
+        col->set_transposed(true);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, *col); }),
+                                /*transposed=*/false).release());
+    }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve for a vector b");
     m.def("lstsq", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, b); }).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b (NumPy's lstsq x, ?gelsd)");

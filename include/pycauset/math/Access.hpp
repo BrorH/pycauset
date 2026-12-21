@@ -170,6 +170,8 @@ inline uint64_t band_rows(const Layout& L, uint64_t out_bytes) {
     return std::max<uint64_t>(1, std::min({run, std::max(kTile, held), L.rows}));
 }
 
+// (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
+// stored_row(), its structural zeros the caller's.)
 // The pieces of region g in stored order (stored rows ascending; a row's direct run before the
 // mirror piece over it). Each logical element of g is in exactly one piece. A triangle (`zeros`) is
 // planned as a dense storage of its transposition: direct rows, or mirror pieces of a transpose

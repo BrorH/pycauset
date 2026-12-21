@@ -143,19 +143,26 @@ precision and bool bytes converted as their rows are read), the packed substitut
 (`MatVec.cpp` `bool_symmetric_counts`). Their own offset lambdas over `get_row_offset` are gone.
 Panels stay `ooc/Panels.hpp`'s (`panel_starts` / `for_each_panel` over `Layout::offset`).
 
-Transposed operands are read in stored panels, every block of outputs through one panel before
-the next (the panel fits the cache, so each stored page is read once):
-- float16 / complex32 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 1 MB panels read in place,
-  16 MB when copied (a file, a rounded view); each output block keeps its sums across panels.
-  Read gate: 16 -> 1.0.
-- bit matrices `A.T @ x` with a bool x (`order/families/Counts.cpp` `count_product`): the
-  selected rows in bands of 256 KB (at least 64 rows, a multiple of 8 for the adder tree), the
-  32 column blocks through each band. Read gate: 8 -> 1.0.
+Transposed operands are read in stored panels in one round of the pool: each worker takes its
+share of the output blocks through every panel in order, so the workers go down the stored rows
+together and each panel's pages are read once (a round of the pool per panel, a barrier each, cost
+1.4-2x the time in RAM; 16 MB panels walked by each block read RAM storage 16 times through the
+gate's window):
+- float16 / complex32 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 256 KB panels read in
+  place; a copied panel (a file's, a rounded view's values) stays 16 MB, copied across the pool.
+  Read gate 16 -> 1.0; RAM 2.5-4x faster from n = 2,896 (0.37 vs 1.46 ms; n = 8,192 2.5 vs
+  7.5 ms), the same at n = 1,024.
+- bit matrices `A.T @ x` with a bool x (`order/families/Counts.cpp` `count_product`): bands of
+  256 KB of selected rows (at least 64, a multiple of 8 for the adder tree). Read gate 8 -> 1.0
+  (`x @ B` 2.2: the workers drift apart over 4,096 rows of 512 bytes); RAM the same to 1.3x
+  faster (n = 32,768: 8.2 vs 10.8 ms).
 
-A scaled float16 / complex32 view of a packed class or a diagonal whose product is half precision
-(`(2 * S) @ v`) is rounded in its own class first (one pass in stored order:
-`MatVec.cpp` `half_view_values`) instead of the range test's scan and a dense write-out
-(3-16 reads -> 1.0).
+A structured view whose values are rounded products (a scaled half or single view: `(2.5 * S) @ v`)
+is made in its own class first, one pass in stored order, by the products' existing "values
+first, class kept" rule (`MatVec.cpp`, matrix_vector_multiply and vector_matrix_multiply), which now
+takes rounded views besides out-of-range factors, without the range test's scan; it was scanned,
+then written out dense (3-16 reads -> 1.0; RAM 2-2.4x faster: `(2.5 * S) @ v` n = 2,896 17-21 vs
+37-41 ms).
 
 Gate, matvec and vecmat (550 cells): 18 over 2.5 reads -> 6. Left: `C + C^T` closures with a
 bool vector (2.8-3.0: two bit passes, `C x` and `C^T x`, plus the closure's integer range), and
@@ -169,7 +176,8 @@ those files onto `Layout`.
 For whoever adds a product or a solve: read a packed operand through `access::Layout`
 (`stored_row`, `offset`, `at`), never the class's offset table; take its rows by
 `ooc::for_each_panel` over `Layout::offset`; read a transposed operand's stored rows a panel at a
-time with every output block through the panel before the next one; measure what the product
+time, the workers each with their output blocks through every panel in order (one round of the
+pool, not one per panel); measure what the product
 needs (magnitudes, integer range) on the product's own read; and run
 `python -m tests.atlas.reads matvec vecmat` before and after.
 

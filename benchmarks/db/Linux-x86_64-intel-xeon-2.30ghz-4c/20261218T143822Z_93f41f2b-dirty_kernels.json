@@ -1,0 +1,507 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868499456,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "93f41f2bc980a68d68e883dc36ac8c3b0a4d21c2",
+  "time": "2026-12-18T14:06:21+00:00",
+  "author_time": "2026-12-18T15:06:21+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-eczmft",
+  "subject": "Benchmark database: every run kept, with machine, commit, date and profile (#135)"
+ },
+ "benchmarks": [
+  {
+   "group": "popcount",
+   "name": "interval_abundances(10)[d=4,n=40000]",
+   "fullname": "kernels::popcount::interval_abundances(10)[d=4,n=40000]",
+   "params": {
+    "d": 4,
+    "n": 40000
+   },
+   "param": "4,40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.691231076000122,
+    "max": 1.7821690160001253,
+    "mean": 1.7378503643334018,
+    "stddev": 0.04551260187755348,
+    "rounds": 3,
+    "median": 1.7401510009999583,
+    "iqr": 0.04546897000000172,
+    "q1": 1.7156910385000401,
+    "q3": 1.7611600085000418,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.691231076000122,
+    "hd15iqr": 1.7821690160001253,
+    "ops": 0.5754235350312087,
+    "total": 5.213551093000206,
+    "iterations": 1,
+    "data": [
+     1.7821690160001253,
+     1.7401510009999583,
+     1.691231076000122
+    ]
+   }
+  },
+  {
+   "group": "popcount",
+   "name": "interval_abundances()[d=2,n=20000]",
+   "fullname": "kernels::popcount::interval_abundances()[d=2,n=20000]",
+   "params": {
+    "d": 2,
+    "n": 20000
+   },
+   "param": "2,20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.1121112050000193,
+    "max": 1.1309611710000809,
+    "mean": 1.1215190350000437,
+    "stddev": 0.00942502982632402,
+    "rounds": 3,
+    "median": 1.1214847290000307,
+    "iqr": 0.009424983000030807,
+    "q1": 1.116797967000025,
+    "q3": 1.1262229500000558,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.1121112050000193,
+    "hd15iqr": 1.1309611710000809,
+    "ops": 0.8916478176404389,
+    "total": 3.364557105000131,
+    "iterations": 1,
+    "data": [
+     1.1214847290000307,
+     1.1309611710000809,
+     1.1121112050000193
+    ]
+   }
+  },
+  {
+   "group": "popcount",
+   "name": "bit dot[n=100000000]",
+   "fullname": "kernels::popcount::bit dot[n=100000000]",
+   "params": {
+    "n": 100000000
+   },
+   "param": "100000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00033358299992869433,
+    "max": 0.001132535000124335,
+    "mean": 0.0006910026666749521,
+    "stddev": 0.00040606314801898364,
+    "rounds": 3,
+    "median": 0.0006068899999718269,
+    "iqr": 0.00039947600009782036,
+    "q1": 0.0004702364999502606,
+    "q3": 0.000869712500048081,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00033358299992869433,
+    "hd15iqr": 0.001132535000124335,
+    "ops": 1447.1724180340975,
+    "total": 0.0020730080000248563,
+    "iterations": 1,
+    "data": [
+     0.0006068899999718269,
+     0.001132535000124335,
+     0.00033358299992869433
+    ]
+   }
+  },
+  {
+   "group": "popcount",
+   "name": "bit @ bit (int32)[n=4096]",
+   "fullname": "kernels::popcount::bit @ bit (int32)[n=4096]",
+   "params": {
+    "n": 4096
+   },
+   "param": "4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.12738888900003076,
+    "max": 0.13214783500006888,
+    "mean": 0.13033079266673062,
+    "stddev": 0.002571162484614439,
+    "rounds": 3,
+    "median": 0.13145565400009218,
+    "iqr": 0.002379473000019061,
+    "q1": 0.12942227150006147,
+    "q3": 0.13180174450008053,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.12738888900003076,
+    "hd15iqr": 0.13214783500006888,
+    "ops": 7.672783841322165,
+    "total": 0.3909923780001918,
+    "iterations": 1,
+    "data": [
+     0.12738888900003076,
+     0.13214783500006888,
+     0.13145565400009218
+    ]
+   }
+  },
+  {
+   "group": "popcount",
+   "name": "C.sum() (bit count)[d=4,n=40000]",
+   "fullname": "kernels::popcount::C.sum() (bit count)[d=4,n=40000]",
+   "params": {
+    "d": 4,
+    "n": 40000
+   },
+   "param": "4,40000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0018648830000529415,
+    "max": 0.003026787999942826,
+    "mean": 0.0024074693333204777,
+    "stddev": 0.0005847407078601879,
+    "rounds": 3,
+    "median": 0.0023307369999656657,
+    "iqr": 0.0005809524999449422,
+    "q1": 0.0020978100000093036,
+    "q3": 0.002678762499954246,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0018648830000529415,
+    "hd15iqr": 0.003026787999942826,
+    "ops": 415.3739306912625,
+    "total": 0.007222407999961433,
+    "iterations": 1,
+    "data": [
+     0.0023307369999656657,
+     0.003026787999942826,
+     0.0018648830000529415
+    ]
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "block(C-C.T) pass, w=4[d=2,n=100000]",
+   "fullname": "kernels::sweep::block(C-C.T) pass, w=4[d=2,n=100000]",
+   "params": {
+    "d": 2,
+    "n": 100000
+   },
+   "param": "2,100000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01929942599986134,
+    "max": 0.020502543000020523,
+    "mean": 0.01990564299997762,
+    "stddev": 0.0006016126111425712,
+    "rounds": 3,
+    "median": 0.019914960000050996,
+    "iqr": 0.0006015585000795909,
+    "q1": 0.01960719299995617,
+    "q3": 0.02020875150003576,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.01929942599986134,
+    "hd15iqr": 0.020502543000020523,
+    "ops": 50.237010680897086,
+    "total": 0.05971692899993286,
+    "iterations": 1,
+    "data": [
+     0.01929942599986134,
+     0.019914960000050996,
+     0.020502543000020523
+    ]
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "C @ x[d=2,n=100000]",
+   "fullname": "kernels::sweep::C @ x[d=2,n=100000]",
+   "params": {
+    "d": 2,
+    "n": 100000
+   },
+   "param": "2,100000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.012209889999894585,
+    "max": 0.012590089000013904,
+    "mean": 0.01233923499997521,
+    "stddev": 0.0002172812640934337,
+    "rounds": 3,
+    "median": 0.012217726000017137,
+    "iqr": 0.00019009950005965948,
+    "q1": 0.012213807999955861,
+    "q3": 0.01240390750001552,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.012209889999894585,
+    "hd15iqr": 0.012590089000013904,
+    "ops": 81.04230124493205,
+    "total": 0.03701770499992563,
+    "iterations": 1,
+    "data": [
+     0.012217726000017137,
+     0.012590089000013904,
+     0.012209889999894585
+    ]
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "eigvalsh(iD, k=10)[d=2,n=100000]",
+   "fullname": "kernels::sweep::eigvalsh(iD, k=10)[d=2,n=100000]",
+   "params": {
+    "d": 2,
+    "n": 100000
+   },
+   "param": "2,100000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7999053030000596,
+    "max": 0.7999053030000596,
+    "mean": 0.7999053030000596,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7999053030000596,
+    "iqr": 0.0,
+    "q1": 0.7999053030000596,
+    "q3": 0.7999053030000596,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7999053030000596,
+    "hd15iqr": 0.7999053030000596,
+    "ops": 1.2501479815791714,
+    "total": 0.7999053030000596,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "block(C-C.T) pass, w=4[d=2,n=1000000]",
+   "fullname": "kernels::sweep::block(C-C.T) pass, w=4[d=2,n=1000000]",
+   "params": {
+    "d": 2,
+    "n": 1000000
+   },
+   "param": "2,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3688761420000901,
+    "max": 0.43157170699987546,
+    "mean": 0.39182370399998945,
+    "stddev": 0.034559724839849384,
+    "rounds": 3,
+    "median": 0.37502326300000277,
+    "iqr": 0.031347782499892674,
+    "q1": 0.37194970250004644,
+    "q3": 0.4032974849999391,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.3688761420000901,
+    "hd15iqr": 0.43157170699987546,
+    "ops": 2.552168206750521,
+    "total": 1.1754711119999683,
+    "iterations": 1,
+    "data": [
+     0.37502326300000277,
+     0.43157170699987546,
+     0.3688761420000901
+    ]
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "C @ x[d=2,n=1000000]",
+   "fullname": "kernels::sweep::C @ x[d=2,n=1000000]",
+   "params": {
+    "d": 2,
+    "n": 1000000
+   },
+   "param": "2,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17689429300003212,
+    "max": 0.17837834100009786,
+    "mean": 0.17782827700004114,
+    "stddev": 0.0008131085667961698,
+    "rounds": 3,
+    "median": 0.17821219699999347,
+    "iqr": 0.0007420240000328704,
+    "q1": 0.1775532450000128,
+    "q3": 0.17829526900004566,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17689429300003212,
+    "hd15iqr": 0.17837834100009786,
+    "ops": 5.623402626792412,
+    "total": 0.5334848310001234,
+    "iterations": 1,
+    "data": [
+     0.17689429300003212,
+     0.17837834100009786,
+     0.17821219699999347
+    ]
+   }
+  },
+  {
+   "group": "sweep",
+   "name": "eigvalsh(iD, k=10)[d=2,n=1000000]",
+   "fullname": "kernels::sweep::eigvalsh(iD, k=10)[d=2,n=1000000]",
+   "params": {
+    "d": 2,
+    "n": 1000000
+   },
+   "param": "2,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.798593714999924,
+    "max": 11.798593714999924,
+    "mean": 11.798593714999924,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.798593714999924,
+    "iqr": 0.0,
+    "q1": 11.798593714999924,
+    "q3": 11.798593714999924,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.798593714999924,
+    "hd15iqr": 11.798593714999924,
+    "ops": 0.08475586363556772,
+    "total": 11.798593714999924,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-18T14:38:22.553499+00:00",
+ "version": "5.1.0",
+ "suite": "kernels",
+ "argv": [
+  "--only",
+  "popcount",
+  "sweep"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "repeat": 3,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 41.762
+}
