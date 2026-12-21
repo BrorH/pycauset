@@ -2,6 +2,7 @@
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
+#include "Values.hpp"
 #include "ZipEntry.hpp"
 
 namespace pycauset {
@@ -591,24 +592,31 @@ uint64_t element_bytes(DataType d) {
     return visit_dtype(d, [](auto t) -> uint64_t { return sizeof(typename decltype(t)::type); });
 }
 
-// Whether x's storage holds its logical values as `like` (of dtype dt) holds its own: whole, plain
-// (no factor, conjugation, transpose or window), laid out as `like` (dense of one shape; the
-// symmetric family; a triangle storing the same diagonal), of dt or of a dtype of its kind that
-// dt holds exactly (an integer one for an integer dt: int8 + int8 as int16; float32 for float64).
-// A pending x: its own rows made so too.
-bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt) {
+// Whether x's storage gives its logical values where `like` (of dtype dt) holds its own: whole
+// (no transpose or window; a factor and a conjugation are read through, the value reader's
+// rule), laid out as `like` (dense of one shape; the symmetric family; a triangle storing the same
+// diagonal), of dt or of a dtype of its kind that dt holds exactly (an integer one for an integer
+// dt: int8 + int8 as int16; float32 for float64), or for a cast (`cast`) of any dtype the cast
+// into dt reads (integers, float16, float32 / float64, complex into complex). A pending x: its
+// own rows made so too.
+bool plain_view(const MatrixBase& x) {
+    return x.get_scalar() == std::complex<double>(1.0, 0.0) && !(x.is_conjugated() && is_complex_dtype(x.get_data_type()));
+}
+
+bool same_storage(const MatrixBase& x, const MatrixBase& like, DataType dt, bool cast = false) {
     const Structure sx = x.get_structure(), sl = like.get_structure();
     const DataType dx = x.get_data_type();
-    const bool holds = dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
-                       (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||
-                       (dx == DataType::COMPLEX_FLOAT32 && dt == DataType::COMPLEX_FLOAT64) ||
-                       (dx == DataType::FLOAT64 && dt == DataType::COMPLEX_FLOAT64) ||
-                       (dx == DataType::FLOAT32 && dt == DataType::COMPLEX_FLOAT32);
+    const bool holds = cast ? dx != DataType::BIT && dx != DataType::COMPLEX_FLOAT16 && lazy_float(dt) &&
+                                  (!is_complex_dtype(dx) || is_complex_dtype(dt))
+                            : dx == dt || (is_int_dtype(dx) && is_int_dtype(dt) && element_bytes(dx) < element_bytes(dt)) ||
+                                  (dx == DataType::FLOAT32 && (dt == DataType::FLOAT64 || dt == DataType::COMPLEX_FLOAT64)) ||
+                                  (dx == DataType::COMPLEX_FLOAT32 && dt == DataType::COMPLEX_FLOAT64) ||
+                                  (dx == DataType::FLOAT64 && dt == DataType::COMPLEX_FLOAT64) ||
+                                  (dx == DataType::FLOAT32 && dt == DataType::COMPLEX_FLOAT32);
     if (!holds || x.rows() != like.rows() || x.cols() != like.cols() || x.is_subview() || x.is_transposed() ||
-        x.is_conjugated() || x.get_scalar() != std::complex<double>(1.0, 0.0) || cls::bit_view(x) || cls::closure(x) ||
-        !x.shared_mapper())
+        cls::bit_view(x) || cls::closure(x) || !x.shared_mapper())
         return false;
-    if (x.shared_mapper()->is_pending() && !elementwise_rows(x)) return false;
+    if (x.shared_mapper()->is_pending() && (!plain_view(x) || !elementwise_rows(x))) return false;
     if (sl == Structure::DENSE) return sx == Structure::DENSE;
     if (x.rows() != x.cols()) return false;
     if (is_symmetric_family(sl)) return is_symmetric_family(sx);
@@ -627,15 +635,28 @@ void rows_op(EwOp op, const T* x, const T* y, T* out, uint64_t len) {
             if constexpr (rules::Rules<T>::is_real) for (uint64_t k = 0; k < len; ++k) out[k] = std::fabs(x[k]);
             else throw std::logic_error("make_rows: abs of this dtype");
             break;
+        case EwOp::Cast: std::copy(x, x + len, out); break;  // (make_rows reads it converted into out)
     }
 }
 
-// The element types make_rows computes in, and the operand types it reads them from.
+// The element types make_rows computes in, and the operand types it reads them from (same_storage
+// says which pairs an operation reads; values::logical_span reads them, the view rule applied).
 template <typename T>
 constexpr bool kRowsType = rules::is_blas_v<T> || (rules::Rules<T>::is_int && !std::is_same_v<T, bool>);
 template <typename X, typename T>
-constexpr bool kRowsFrom = kRowsType<X> && (std::is_same_v<X, T> || (rules::Rules<X>::is_int == rules::Rules<T>::is_int &&
-                                                                       sizeof(X) < sizeof(T)));
+constexpr bool kRowsFrom = kRowsType<T> && !rules::Rules<X>::is_bool && !(rules::Rules<X>::is_half && rules::Rules<X>::is_complex) &&
+                           (!rules::Rules<X>::is_complex || rules::Rules<T>::is_complex);
+// rows with m's storage: its size, and its packed rows' offsets.
+std::optional<ElementwiseRows> with_storage(const MatrixBase& m, ElementwiseRows rows) {
+    if (m.get_structure() == Structure::DENSE) {
+        rows.bytes = m.rows() * m.cols() * element_bytes(rows.dtype);
+    } else {
+        rows.layout = cls::expect<TriangularMatrixBase>(m).layout();
+        if (!rows.layout) return std::nullopt;
+        rows.bytes = rows.layout->size_in_bytes;
+    }
+    return rows;
+}
 }  // namespace
 
 std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m) {
@@ -643,21 +664,25 @@ std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m) {
     if (!mp || !mp->is_pending() || m.is_subview()) return std::nullopt;
     const auto r = std::dynamic_pointer_cast<const ElementwiseRecipe>(mp->recipe());
     const DataType dt = m.get_data_type();
-    if (!r || !(lazy_float(dt) || (is_int_dtype(dt) && r->op != EwOp::Abs)) || (r->op == EwOp::Abs) != !r->b) return std::nullopt;
+    const bool map = r && (r->op == EwOp::Abs || r->op == EwOp::Cast);
+    if (!r || !(lazy_float(dt) || (is_int_dtype(dt) && !map)) || map != !r->b) return std::nullopt;
     // (m's class as stored: its own view is the reader's.)
     const auto stored = m.clone();
     auto* plain = static_cast<MatrixBase*>(stored.get());
     plain->set_transposed(false);
-    if (!same_storage(*r->a, *plain, dt) || (r->b && !same_storage(*r->b, *plain, dt))) return std::nullopt;
+    if (!same_storage(*r->a, *plain, dt, r->op == EwOp::Cast) || (r->b && !same_storage(*r->b, *plain, dt))) return std::nullopt;
     ElementwiseRows out{r->a, r->b, r->op, dt, 0, nullptr};
-    if (m.get_structure() == Structure::DENSE) {
-        out.bytes = m.rows() * m.cols() * element_bytes(dt);
-    } else {
-        out.layout = cls::expect<TriangularMatrixBase>(m).layout();
-        if (!out.layout) return std::nullopt;
-        out.bytes = out.layout->size_in_bytes;
-    }
-    return out;
+    return with_storage(m, out);
+}
+
+std::optional<ElementwiseRows> view_rows(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || mp->is_pending() || m.is_subview() || !lazy_float(m.get_data_type()) || cls::bit_view(m) || cls::closure(m))
+        return std::nullopt;
+    auto c = m.clone();
+    std::shared_ptr<MatrixBase> stored(static_cast<MatrixBase*>(c.release()));
+    stored->set_transposed(false);
+    return with_storage(m, ElementwiseRows{std::move(stored), nullptr, EwOp::Cast, m.get_data_type(), 0, nullptr});
 }
 
 // An operand's scratch for a panel: its size rounded up to 16 MiB, so the panels of one pass
@@ -672,57 +697,63 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
     visit_dtype(s.dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (kRowsType<T>) {
-            // The rows [r0, r1) whose bytes these are, for operands of another layout (packed rows
-            // of another element size: their own offsets and padding).
-            auto rows_of = [&](uint64_t& r0, uint64_t& r1) {
+            // The byte of x's storage where the result's byte b (a row's first, or the end) is:
+            // the same in its dtype; else the same element (dense) or row (packed rows of another
+            // element size: their own offsets and padding).
+            auto own = [&](const MatrixBase& x, uint64_t b) -> uint64_t {
+                const uint64_t ex = element_bytes(x.get_data_type());
+                if (ex == sizeof(T) || b == 0) return b / sizeof(T) * ex;
+                if (!s.layout) return b / sizeof(T) * ex;
                 const auto& off = s.layout->row_offsets;
-                r0 = std::lower_bound(off.begin(), off.end(), from) - off.begin();
-                r1 = to >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), to) - off.begin();
+                const uint64_t i = b >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), b) - off.begin();
+                return i < x.cols() ? cls::expect<TriangularMatrixBase>(x).get_row_offset(i) : x.require_mapper()->get_data_size();
             };
-            // An operand's bytes [from, to) in T: its storage, or made into scratch (pending, or
-            // stored in another dtype).
-            auto operand = [&](const MatrixBase& x, std::optional<core::PoolScratch<char>>& buf) -> const T* {
+            // An operand's elements of bytes [from, to) in T: its storage, or made into dest or
+            // scratch (pending: its own rows; stored in another dtype: read converted).
+            auto operand = [&](const MatrixBase& x, std::optional<core::PoolScratch<char>>& buf, T* dest) -> const T* {
+                const DataType dx = x.get_data_type();
+                const uint64_t lo = own(x, from), hi = own(x, to);
+                const bool as_is = dx == s.dtype && !dest && plain_view(x);
+                std::optional<core::PoolScratch<char>> made;
+                auto& raw = as_is ? buf : made;
+                const char* src = nullptr;
                 if (const auto inner = x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt) {
-                    if (inner->dtype != s.dtype) throw std::logic_error("make_rows: a pending operand of another dtype");
+                    raw.emplace(scratch_bytes(hi - lo));
+                    make_rows(*inner, lo, hi, raw->get(), next > to ? own(x, next) : 0);
+                    src = raw->get();
+                } else {
+                    const char* base = static_cast<const char*>(x.require_mapper()->get_data());
+                    if (x.is_file_backed() && next > to) core::read_soon(base + hi, own(x, next) - hi);
+                    src = base + lo;
+                }
+                if (as_is) return reinterpret_cast<const T*>(src);
+                T* d = dest;
+                if (!d) {
                     buf.emplace(scratch_bytes(to - from));
-                    make_rows(*inner, from, to, buf->get(), next);
-                    return reinterpret_cast<const T*>(buf->get());
+                    d = reinterpret_cast<T*>(buf->get());
                 }
-                const char* base = static_cast<const char*>(x.require_mapper()->get_data());
-                if (x.get_data_type() == s.dtype) {
-                    if (x.is_file_backed() && next > to) core::read_soon(base + to, next - to);
-                    return reinterpret_cast<const T*>(base + from);
-                }
-                buf.emplace(scratch_bytes(to - from));
-                T* d = reinterpret_cast<T*>(buf->get());
-                visit_dtype(x.get_data_type(), [&](auto xt) {
+                visit_dtype(dx, [&](auto xt) {
                     using X = typename decltype(xt)::type;
                     if constexpr (kRowsFrom<X, T>) {
-                        if (!s.layout) {  // dense: the same elements
-                            const X* p = reinterpret_cast<const X*>(base) + from / sizeof(T);
-                            if (x.is_file_backed() && next > to)
-                                core::read_soon(p + (to - from) / sizeof(T), (next - to) / sizeof(T) * sizeof(X));
+                        const X* p = reinterpret_cast<const X*>(src);
+                        const std::complex<double> f = x.get_scalar();
+                        const bool conj = x.is_conjugated();
+                        if (!s.layout || sizeof(X) == sizeof(T)) {  // the same elements
                             ParallelForRange(0, (to - from) / sizeof(T), [&](size_t k0, size_t k1) {
-                                for (size_t k = k0; k < k1; ++k) d[k] = static_cast<T>(p[k]);
+                                values::logical_span<T>(p + k0, 1, d + k0, k1 - k0, f, conj);
                             }, 1 << 14);
                             return;
                         }
                         const auto& tri = cls::expect<TriangularMatrixBase>(x);
-                        uint64_t r0 = 0, r1 = 0;
-                        rows_of(r0, r1);
+                        const auto& off = s.layout->row_offsets;
+                        const uint64_t r0 = std::lower_bound(off.begin(), off.end(), from) - off.begin();
+                        const uint64_t r1 = to >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), to) - off.begin();
                         const uint64_t n = x.cols();
                         const bool diag = x.get_structure() != Structure::TRIANGULAR || tri.has_diagonal();
-                        auto xoff = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : x.require_mapper()->get_data_size(); };
-                        if (x.is_file_backed() && next > to) {
-                            uint64_t q0 = r1, q1 = r1;
-                            const auto& off = s.layout->row_offsets;
-                            q1 = next >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), next) - off.begin();
-                            if (q1 > q0) core::read_soon(base + xoff(q0), xoff(q1) - xoff(q0));
-                        }
                         ParallelFor(r0, r1, [&](size_t i) {
-                            const X* p = reinterpret_cast<const X*>(base + tri.get_row_offset(i));
-                            T* q = reinterpret_cast<T*>(reinterpret_cast<char*>(d) + (s.layout->row_offsets[i] - from));
-                            for (uint64_t k = 0, len = n - (diag ? i : i + 1); k < len; ++k) q[k] = static_cast<T>(p[k]);
+                            const X* q = reinterpret_cast<const X*>(src + (tri.get_row_offset(i) - lo));
+                            T* o = reinterpret_cast<T*>(reinterpret_cast<char*>(d) + (off[i] - from));
+                            values::logical_span<T>(q, 1, o, n - (diag ? i : i + 1), f, conj);
                         });
                     } else {
                         throw std::logic_error("make_rows: an operand dtype it does not read");
@@ -730,31 +761,27 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                 });
                 return d;
             };
-            std::optional<core::PoolScratch<char>> ba, bb;
-            const T* x = operand(*s.a, ba);
-            // (One storage twice, S + S: read once.)
-            const bool twice = s.b && s.b->shared_mapper() == s.a->shared_mapper() && s.b->get_data_type() == s.a->get_data_type();
-            const T* y = s.b && !twice ? operand(*s.b, bb) : x;
             T* o = static_cast<T*>(out);
-            ParallelForRange(0, (to - from) / sizeof(T), [&](size_t k0, size_t k1) {
-                rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
-            }, 1 << 14);
+            if (s.op == EwOp::Cast) {  // (read converted straight into out)
+                std::optional<core::PoolScratch<char>> unused;
+                operand(*s.a, unused, o);
+            } else {
+                std::optional<core::PoolScratch<char>> ba, bb;
+                const T* x = operand(*s.a, ba, nullptr);
+                // (One storage twice, S + S: read once.)
+                const bool twice = s.b && s.b->shared_mapper() == s.a->shared_mapper() && s.b->get_data_type() == s.a->get_data_type() &&
+                               s.b->get_scalar() == s.a->get_scalar() && s.b->is_conjugated() == s.a->is_conjugated();
+                const T* y = s.b && !twice ? operand(*s.b, bb, nullptr) : x;
+                ParallelForRange(0, (to - from) / sizeof(T), [&](size_t k0, size_t k1) {
+                    rows_op<T>(s.op, x + k0, y + k0, o + k0, k1 - k0);
+                }, 1 << 14);
+            }
             // The used bytes let go past what stays resident (ooc::for_each_panel's rule).
             for (const MatrixBase* t : {s.a.get(), s.b.get()}) {
                 if (!t || !t->is_file_backed() || t->shared_mapper()->is_pending()) continue;
                 const char* base = static_cast<const char*>(t->require_mapper()->get_data());
                 const uint64_t total = t->require_mapper()->get_data_size();
-                uint64_t lo = from, hi = to;  // (its own bytes of these rows)
-                if (t->get_data_type() != s.dtype) {
-                    if (!s.layout) {
-                        lo = from / sizeof(T) * element_bytes(t->get_data_type()), hi = to / sizeof(T) * element_bytes(t->get_data_type());
-                    } else {
-                        uint64_t r0 = 0, r1 = 0;
-                        rows_of(r0, r1);
-                        const auto& tri = cls::expect<TriangularMatrixBase>(*t);
-                        lo = tri.get_row_offset(r0), hi = r1 < t->cols() ? tri.get_row_offset(r1) : total;
-                    }
-                }
+                const uint64_t lo = own(*t, from), hi = own(*t, to);
                 const uint64_t keep = core::budget::keep_resident(base, total, 2 * (uint64_t{64} << 20));
                 if (hi > std::max(lo, keep)) core::read_done(base + std::max(lo, keep), hi - std::max(lo, keep));
             }

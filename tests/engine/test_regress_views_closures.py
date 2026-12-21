@@ -286,13 +286,17 @@ def test_dense_matvec_is_one_gemv_with_the_view_folded_in(dt):
     views = {"plain": (A, a), "T": (A.T, a.T), "conj": (A.conj(), a.conj()), "H": (A.conj().T, a.conj().T),
              "scaled": (A * 3, a * 3), "scaled_conj": ((A * 2).conj().T, (a * 2).conj().T)}
     for name, (M, ref) in views.items():
+        # (A single-precision view under a factor: its values are rounded products, read a panel
+        # of them at a time, then the same ?gemv: catalog 577.)
+        rounded = name.startswith("scaled") and dt in (np.float32, np.complex64)
+        kernel = "cpu.matvec.rows_panels" if rounded else "cpu.matvec.gemv"
         x = rng.standard_normal(ref.shape[1]).astype(dt)
         y = M @ pc.vector(x)
-        assert pc._debug_last_kernel_trace() == "cpu.matvec.gemv", name
+        assert pc._debug_last_kernel_trace() == kernel, name
         np.testing.assert_allclose(to_np(y), ref @ x, err_msg=name, **tol)
         w = rng.standard_normal(ref.shape[0]).astype(dt)
         z = pc.vector(w) @ M
-        assert pc._debug_last_kernel_trace() == "cpu.matvec.gemv", name
+        assert pc._debug_last_kernel_trace() == kernel, name
         np.testing.assert_allclose(to_np(z), w @ ref, err_msg=name, **tol)
         s = pc.vector(x) * 2  # a scaled vector: its factor folds into alpha too
         np.testing.assert_allclose(to_np(M @ s), ref @ (2 * x), err_msg=name, **tol)
