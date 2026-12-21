@@ -690,13 +690,14 @@ std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) 
     // stored triangle is at most 150 MB.
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
-    // Whole rows that read their storage's columns (a transposed dense operand, the symmetric
-    // family): bands of rows in the planner's pieces (math/Access.hpp), each stored page read about
-    // once a band, the band's rows then reduced from the band. Tiles of rows read by the reader's
-    // rows were 16-64 rows tall, each reading a run that short of every stored row: a page of each
-    // read by every tile over it (axis reductions of a symmetric n = 1448 read it 16 times through
-    // the read gate).
-    if (!S.bits && S.r.tiles()) {
+    // A transposed dense operand (whole rows read its storage's columns; a file of any size):
+    // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
+    // band, the band's rows then reduced from the band. Tiles of rows read by the reader's rows
+    // were 16-64 rows tall, each reading a run that short of every stored row: a page of each read
+    // by every tile over it. (The symmetric family below kMirroredRows keeps the reader's rows: at
+    // most 150 MB stored, and the band's extra pass through memory made max(S, axis=1) 1.7x
+    // slower at n = 1448.)
+    if (!S.bits && S.r.tiles() && a.get_structure() == Structure::DENSE) {
         const access::Layout& L = S.r.layout();
         const uint64_t h = access::band_rows(L, sizeof(C)), parts = 64;
         const core::PoolScratch<C> band(std::min(rows, h) * n);
@@ -817,11 +818,13 @@ std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& ini
     // values read as stored: panels of a long row cost twice the time at n = 4096) one panel.
     // Their accumulators within 64 MB.
     const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
-    // A panel at least a page of each row wide (4 KB of values, of bits): narrower panels shared
-    // each stored page, which every part over it read again in turn, and how often depended on
-    // which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35 times its
+    // A file's panels at least a page of each row wide (4 KB of values, of bits): narrower panels
+    // shared each stored page, which every part over it read again in turn, and how often depended
+    // on which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35 times its
     // pages through the read gate on 1 thread, 4.7 on 20).
-    const uint64_t page = S.bits ? 4096 * 8 : 4096 / sizeof(C);
+    // (A file only: in memory 64-column panels balance better, argmax(A, axis=0) at n = 1448 1.6x
+    // faster than page-wide ones.)
+    const uint64_t page = !a.is_file_backed() ? 64 : S.bits ? 4096 * 8 : 4096 / sizeof(C);
     uint64_t np = panels ? std::clamp<uint64_t>(n / std::max<uint64_t>(64, page), 1, 64) : 1;
     const uint64_t width = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
     np = (n + width - 1) / width;

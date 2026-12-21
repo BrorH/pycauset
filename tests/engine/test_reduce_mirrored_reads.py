@@ -1,6 +1,7 @@
 """Reductions that read mirrored storage once or about once: an antisymmetric integer matrix's whole
 reductions from its stored half (each element standing for its mirror, the class's negation), and
-the rows of the symmetric family and of transposed storage through the access planner's bands."""
+the rows of transposed storage through the access planner's bands (the symmetric family's
+rows: their values)."""
 import numpy as np
 import pytest
 
@@ -56,7 +57,7 @@ def test_row_reductions_of_mirrored_storage_by_the_planner(kind, op):
 
 
 @pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
-@pytest.mark.parametrize("kind", ["symmetric", "transposed"])
+@pytest.mark.parametrize("kind", ["transposed"])
 def test_row_reductions_of_mirrored_storage_read_each_page_about_twice(kind):
     m, _ = _mirrored(kind)
     nat._debug_read_gate_start([m], 1 / 8, 16)
