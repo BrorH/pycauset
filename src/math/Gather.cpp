@@ -30,6 +30,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
+#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -66,6 +67,14 @@ bool is_run(Positions p) {
     for (size_t k = 1; k < p.size(); ++k)
         if (p[k] != p[0] + k) return false;
     return !p.empty();
+}
+
+// +1 for an increasing run (is_run), -1 for a decreasing one (p[k] = p[0] - k: a flip), 0 otherwise.
+int run_step(Positions p) {
+    if (is_run(p)) return 1;
+    for (size_t k = 1; k < p.size(); ++k)
+        if (p[k] + k != p[0]) return 0;
+    return p.size() > 1 ? -1 : 0;
 }
 
 void check_positions(Positions p, uint64_t dim, const char* what) {
@@ -414,6 +423,31 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
+    // Runs of rows and columns (either way: a window, a flip) of a class whose whole rows read its
+    // storage's columns (the symmetric family, a transposed dense matrix): by mirror tiles, a band
+    // of selected rows at a time (read_tile), not rows a value of every stored row at a time
+    // (catalog 601: flip(S) of a 4.2 GB symmetric float32 file past the memory read 481 GB in
+    // 600 s and had not finished; a reversed row is a run of one row).
+    if (const int rs = run_step(rows), cs = run_step(cols); rs != 0 && cs != 0 && reads_by_tiles<R>(a)) {
+        debug_trace::set_last("gather_rows.tiles");
+        constexpr uint64_t b = ooc::kMirrorTile;
+        const uint64_t nr = rows.size(), spans = (nc + b - 1) / b;
+        ParallelFor(0, (nr + b - 1) / b * spans, [&](size_t t) {
+            const uint64_t r0 = t / spans * b, r1 = std::min(nr, r0 + b), c0 = t % spans * b, c1 = std::min(nc, c0 + b);
+            // The tile's stored rows and columns, increasing; (q, c) of the selection is
+            // (q - r0, c - c0) of it, counted from its other end where the run decreases.
+            const uint64_t i0 = rs > 0 ? rows[r0] : rows[r1 - 1], j0 = cs > 0 ? cp[c0] : cp[c1 - 1];
+            const uint64_t h = r1 - r0, w = c1 - c0;
+            const core::PoolScratch<R> tile(h * w);
+            read_tile<R>(a, i0, i0 + h, j0, j0 + w, tile.get());
+            for (uint64_t q = 0; q < h; ++q) {
+                const R* src = tile.get() + (rs > 0 ? q : h - 1 - q) * w;
+                T* d = dst + (r0 + q) * nc + c0;
+                for (uint64_t c = 0; c < w; ++c) d[c] = narrow<T>(src[cs > 0 ? c : w - 1 - c]);
+            }
+        });
+        return;
+    }
     const bool contiguous = is_run(cols);
     ParallelBlocks(rows.size(), sc, [&](size_t r0, size_t r1) {
         core::PoolScratch<R> buf(kRowTile * sc);
