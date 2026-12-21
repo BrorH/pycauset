@@ -240,10 +240,15 @@ def test_3_6_C17_triangular_solve_is_one_trsm():
         rhs = b[: ref.shape[0]]
         pc._debug_clear_kernel_trace()
         x = pc.solve_triangular(M, rhs)
-        # (A diagonal matrix is answered from its diagonal: VERIFY 363.)
-        want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.trsm"
+        # (A diagonal matrix is answered from its diagonal: VERIFY 363; a thin right-hand side
+        # by substitution over the stored rows: catalog 593.)
+        want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.packed_triangular"
         assert pc._debug_last_kernel_trace() == want
         np.testing.assert_allclose(np.asarray(x), np.linalg.solve(ref, rhs))
+    wide = rng.standard_normal((6, 65))  # past the thin limit: ?trsm on the dense form
+    pc._debug_clear_kernel_trace()
+    np.testing.assert_allclose(np.asarray(pc.solve_triangular(T, wide)), np.linalg.solve(U, wide))
+    assert pc._debug_last_kernel_trace() == "cpu.solve.trsm"
     for S in (pc.TriangularMatrix(3), pc.diag([1.0, 0.0, 2.0])):  # strictly triangular / a zero pivot
         with pytest.raises(np.linalg.LinAlgError, match="Singular"):
             pc.solve(S, np.ones((3, 1)))
@@ -1434,6 +1439,42 @@ def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():
         finally:
             pc._native._set_eigen_check_offset(old)
         assert len(pc.eigvals_arnoldi(pc.matrix(sym), 4)) == 4
+
+
+@pytest.mark.parametrize("dt", ["float32", "float64", "complex64", "complex128", "int32", "float16"])
+@pytest.mark.parametrize("n", [1, 5, 300, 1001])
+def test_a_triangular_solve_reads_the_stored_rows(dt, n):
+    # Catalog 593: a triangle was written out dense for ?trsm, which read it a block of columns at
+    # a time (a 4.2 GB float32 file at 1.2x the memory: 181 s, 133 GB read). A thin right-hand
+    # side is now a substitution over the stored rows (blocks of 256 rows: n = 300 and 1001 cross
+    # them), upper bottom-up, lower (a transposed triangle) top-down; another dtype or a view as a
+    # packed copy in the solve's dtype.
+    rng = np.random.default_rng(n)
+    u = np.triu(rng.random((n, n)) - 0.5) + 2 * np.eye(n)
+    if dt.startswith("complex"):
+        u = u + 1j * np.triu(rng.random((n, n)) - 0.5)
+    if dt == "int32":
+        u = np.triu(rng.integers(-3, 4, (n, n))) + 8 * np.eye(n)
+    u = u.astype(dt)
+    T = pc.triu(pc.matrix(u))
+    ref = u.astype(np.complex128 if dt.startswith("complex") else np.float64)
+    single = dt in ("float32", "complex64", "float16")
+    tol = 2e-3 if single else 1e-10
+    views = [(T, ref), (T.T, ref.T), (T * 2, 2 * ref)]
+    if dt.startswith("complex"):
+        views.append((T.conj(), ref.conj()))
+    for k in (None, 3):
+        b = rng.random(n) if k is None else rng.random((n, k))
+        for M, a in views:
+            pc._native._debug_kernel_log_start()
+            try:
+                x = np.asarray(pc.solve_triangular(M, b))
+            finally:
+                log = list(pc._native._debug_kernel_log_stop())
+            assert "cpu.solve.packed_triangular" in log and "cpu.solve.trsm" not in log
+            want = np.linalg.solve(a, b)
+            assert x.shape == want.shape
+            np.testing.assert_allclose(x, want, rtol=tol, atol=tol * np.abs(want).max())
 
 
 def test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve():

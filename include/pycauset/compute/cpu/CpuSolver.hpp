@@ -100,6 +100,9 @@ void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
 void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
 void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
+// A X = B by substitution over a packed TriangularMatrix's stored rows, read once (contract at
+// the definition, CpuMatvecPacked.cpp); false outside it.
+bool solve_triangular_packed(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);

@@ -971,6 +971,64 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "Gram(X@X.T)": (gram, "G = X @ X.T; G[0, 0]", None),
         "sum(X@X.T)": (gram, "s = pc.sum(X @ X.T)", None),
     }, 1)
+    # Hunt round 9: a packed complex32 Hermitian (4.2 GB, n = 46,000, A + A.H of complex64 cast), a
+    # packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one), float16
+    # windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
+    h32 = ("H = pc.load('h46k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    bl = ("B = pc.load('b92k_bool.pycauset'); B[0, 0]; N = B.shape[0]\n"
+          "v = pc.vector(rng.random(N))\n")
+    out["hunt9"] = ({
+        "H32@z": (h32, "w = H @ z", None),
+        "H32.T@z": (h32, "w = H.T @ z", None),
+        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
+        "z@H32": (h32, "w = z @ H", None),
+        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
+        "H32[:N//2]@z": (h32, "w = H[:N // 2] @ z", None),
+        "save(H32)": (h32, "pc.save(H, 'tmp_out.pycauset')", None),
+        "B@v": (bl, "w = B @ v", None),
+        "sum(B)": (bl, "s = pc.sum(B)", None),
+        "sum(B,axis=1)": (bl, "s = pc.sum(B, axis=1)", None),
+        "~B": (bl, "C = ~B; C[0, 0]", None),
+        "sum(B&B)": (bl, "s = pc.sum(B & B)", None),
+        "B.astype(f32)@v": (bl + "u = pc.vector(rng.random(N).astype(np.float32))\n",
+                            "w = B.astype(pc.float32) @ u", None),
+        "save(B)": (bl, "pc.save(B, 'tmp_out.pycauset')", None),
+        "F16[:N//2]@v": (f16, "w = S[:N // 2] @ v", None),
+        "F16[N//2:,N//2:]@v": (f16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "sum(F16[:N//2],axis=1)": (f16, "s = pc.sum(S[:N // 2], axis=1)", None),
+        "An>0": (an, "C = A > 0; C[0, 0]", None),
+        "(An>0)@v": (an, "w = (A > 0) @ v", None),
+        "An*An": (an, "C = A * A; C[0, 0]", None),
+    }, 1)
+    # Round 9b: a packed float32 upper triangle (4.2 GB, n = 46,000, triu of a random file) and a
+    # packed complex64 skew-Hermitian (4.2 GB, n = 32,500, A - A.H); 1.2x at --balloon 11.5.
+    tr = ("T = pc.load('t46k_f32.pycauset'); T[0, 0]; N = T.shape[0]\n"
+          "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    sk = ("K = pc.load('k32k_c64.pycauset'); K[0, 1]; N = K.shape[0]\n"
+          "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    out["hunt9b"] = ({
+        "T@v": (tr, "w = T @ v", None),
+        "v@T": (tr, "w = v @ T", None),
+        "T.T@v": (tr, "w = T.T @ v", None),
+        "T@v64": (tr + "u = pc.vector(rng.random(N))\n", "w = T @ u", None),
+        "(T*2)@v": (tr, "w = (T * 2) @ v", None),
+        "sum(T,axis=0)": (tr, "s = pc.sum(T, axis=0)", None),
+        "max(T,axis=1)": (tr, "s = pc.max(T, axis=1)", None),
+        "sum(T>0.5)": (tr, "s = pc.sum(T > 0.5)", None),
+        "T[:N//2]@v": (tr, "w = T[:N // 2] @ v", None),
+        "solve_triangular(T)": (tr, "w = pc.solve_triangular(T, v)", None),
+        "solve_triangular(T.T)": (tr, "w = pc.solve_triangular(T.T, v)", None),
+        "save(T)": (tr, "pc.save(T, 'tmp_out.pycauset')", None),
+        "K@z": (sk, "w = K @ z", None),
+        "z@K": (sk, "w = z @ K", None),
+        "K.H@z": (sk, "w = K.H @ z", None),
+        "sum(K,axis=1)": (sk, "s = pc.sum(K, axis=1)", None),
+        "(K*1j)@z": (sk, "w = (K * 1j) @ z", None),
+        "max(abs(K))": (sk, "s = pc.max(pc.abs(K))", None),
+        "sum(K+K.H)": (sk, "s = pc.sum(K + K.H)", None),
+        "save(K)": (sk, "pc.save(K, 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -1017,7 +1075,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows")
     chosen = a.cases or [c for c in allc if c not in optional]
