@@ -237,6 +237,16 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
 
 bool cpu::selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr, const VectorBase& x, VectorBase& y) {
     const DataType d = src.get_data_type();
+    if (src.get_structure() != Structure::DENSE) {
+        // Packed storage, a window (571): the packed kernel over the stored rows it reaches; the
+        // transpose's window for op = T (src^T[cols, rows]).
+        if (rows.step != 1 || cols.step != 1 || x.get_scalar() != std::complex<double>(1.0, 0.0) || x.is_conjugated())
+            return false;
+        const auto t = tr ? src.transpose() : nullptr;
+        if (tr) std::swap(rows, cols);
+        return cpu_detail::packed_window_matvec(tr ? *t : src, {rows.first, rows.first + rows.count, cols.first,
+                                                               cols.first + cols.count}, x, y);
+    }
     if (src.get_structure() != Structure::DENSE || src.get_scalar() != std::complex<double>(1.0, 0.0) ||
         x.get_data_type() != d || y.get_data_type() != d || x.get_structure() != Structure::VECTOR ||
         x.get_scalar() != std::complex<double>(1.0, 0.0) || x.is_conjugated() || rows.step == 0 || cols.step == 0)

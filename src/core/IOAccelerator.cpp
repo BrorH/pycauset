@@ -19,19 +19,26 @@ namespace pycauset {
 namespace core {
 
 namespace {
-// The runs of read_soon_runs one by one (`each(address, bytes)`), merged into one range when
-// they are less than a page apart.
-template <typename Each>
-void each_run(const void* p, int64_t stride, size_t bytes, size_t count, size_t page, Each&& each) {
-    if (!count || !bytes) return;
-    const auto* c = static_cast<const char*>(p);
-    const uint64_t gap = static_cast<uint64_t>(stride < 0 ? -stride : stride);
-    if (count == 1 || gap < bytes + page) {
-        const char* lo = stride < 0 ? c + static_cast<int64_t>(count - 1) * stride : c;
-        each(lo, static_cast<size_t>(gap * (count - 1) + bytes));
-        return;
+// Runs at(k), len(k) bytes long, k < count, one by one (`each(address, bytes)`), a run merged
+// into the range before it when they are less than a page apart.
+template <typename At, typename Len, typename Each>
+void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
+    const char* lo = nullptr;
+    const char* hi = nullptr;
+    for (size_t k = 0; k < count; ++k) {
+        const char* a = at(k);
+        const size_t b = len(k);
+        if (!b) continue;
+        if (lo && a + b + page > lo && a < hi + page) {
+            lo = std::min(lo, a);
+            hi = std::max(hi, a + b);
+            continue;
+        }
+        if (lo) each(lo, static_cast<size_t>(hi - lo));
+        lo = a;
+        hi = a + b;
     }
-    for (size_t k = 0; k < count; ++k) each(c + static_cast<int64_t>(k) * stride, bytes);
+    if (lo) each(lo, static_cast<size_t>(hi - lo));
 }
 }  // namespace
 
@@ -105,7 +112,9 @@ void read_soon(const void* p, size_t bytes) {
     }
 }
 
-void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+namespace {
+template <typename At, typename Len>
+void ask_runs(At at, Len len, size_t count) {
     static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
     if (!pPrefetch) return;
     std::vector<WIN32_MEMORY_RANGE_ENTRY> entries;
@@ -114,7 +123,7 @@ void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
         if (!entries.empty()) pPrefetch(GetCurrentProcess(), static_cast<ULONG_PTR>(entries.size()), entries.data(), 0);
         entries.clear();
     };
-    each_run(p, stride, bytes, count, 4096, [&](const char* a, size_t len) {
+    each_run(at, len, count, 4096, [&](const char* a, size_t len) {
         WIN32_MEMORY_RANGE_ENTRY e;
         e.VirtualAddress = const_cast<char*>(a);
         e.NumberOfBytes = len;
@@ -123,6 +132,7 @@ void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
     });
     flush();  // a hint: a failure only means the OS's own read-around
 }
+}  // namespace
 
 void read_done(const void* p, size_t bytes) {
     // VirtualUnlock on pages that are not locked removes them from the working set (and fails
@@ -173,11 +183,13 @@ void read_soon(const void* p, size_t bytes) {
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
 }
 
-void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+namespace {
+template <typename At, typename Len>
+void ask_runs(At at, Len len, size_t count) {
     // One madvise for each run's pages, the next run's merged in when it shares or abuts them
     // (a window's rows a few hundred bytes wide, a page or more apart, still one call a page).
     PageRange cur{nullptr, 0};
-    each_run(p, stride, bytes, count, page_size(), [&](const char* a, size_t len) {
+    each_run(at, len, count, page_size(), [&](const char* a, size_t len) {
         const auto r = pages_covering(const_cast<char*>(a), len);
         auto* ra = static_cast<char*>(r.addr);
         auto* ca = static_cast<char*>(cur.addr);
@@ -190,6 +202,7 @@ void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
     });
     if (cur.len) madvise(cur.addr, cur.len, MADV_WILLNEED);  // a hint: a failure only means read-around
 }
+}  // namespace
 
 void read_done(const void* p, size_t bytes) {
     // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
@@ -231,6 +244,17 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 }
 
 #endif
+
+void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+    ask_runs([c = static_cast<const char*>(p), stride](size_t k) { return c + static_cast<int64_t>(k) * stride; },
+             [bytes](size_t) { return bytes; }, count);
+}
+void read_soon_runs(const char* const* starts, size_t bytes, size_t count) {
+    ask_runs([starts](size_t k) { return starts[k]; }, [bytes](size_t) { return bytes; }, count);
+}
+void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count) {
+    ask_runs([starts](size_t k) { return starts[k]; }, [bytes](size_t k) { return bytes[k]; }, count);
+}
 
 } // namespace core
 } // namespace pycauset

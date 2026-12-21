@@ -444,8 +444,13 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m) {
 
 std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols) {
     const DataType dt = a.get_data_type();
-    if (a.get_structure() != Structure::DENSE || !lazy_float(dt) || cls::bit_view(a) || cls::closure(a) ||
-        (rows.step == 1 && cols.step == 1) || rows.step == 0 || cols.step == 0 ||
+    const Structure st = a.get_structure();
+    // Dense storage: stepped selections (a window is a view). Packed storage (571): windows (the
+    // stored rows they reach, cpu::selection_gemv); a principal one is copied in its class first.
+    const bool packed = st == Structure::TRIANGULAR || is_symmetric_family(st);
+    const bool unit = rows.step == 1 && cols.step == 1;
+    if ((st != Structure::DENSE && !packed) || (packed && (!unit || a.rows() != a.cols())) || !lazy_float(dt) ||
+        cls::bit_view(a) || cls::closure(a) || (!packed && unit) || rows.step == 0 || cols.step == 0 ||
         a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt)) || !a.shared_mapper() || a.shared_mapper()->is_pending() ||
         std::min(rows.count, cols.count) < 16 || rows.count * cols.count < (uint64_t{1} << 16))
         return nullptr;
@@ -462,6 +467,8 @@ std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, S
                                       return p;
                                   };
                                   const auto rp = positions(r.rows), cp = positions(r.cols);
+                                  if (r.source->get_structure() != Structure::DENSE)
+                                      return window_copy(*r.source, rp, r.cols.first, r.cols.count);
                                   return gather_dense(*r.source, rp, cp);
                               });
     debug_trace::set_last("lazy.selection");
