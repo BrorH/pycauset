@@ -3,14 +3,22 @@ written in place, derived values and their checksums, the sections of points and
 container format is container.py."""
 from __future__ import annotations
 
+import contextlib
 import math
 import os
-import tempfile
+import re
+import secrets
+import socket
+import stat
+import time
 import uuid
+import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from ..causet import CausalSet
+from . import provenance as _provenance
 from .container import (
     _ELEMENT_BITS,
     _HEADER_BYTES,
@@ -67,8 +75,8 @@ def _save_target(path: str | os.PathLike[str]) -> Path:
     replaces the file, not the link). Not `Path.resolve()` on every save: on Windows it opens the
     file to ask for its final name (0.25-0.4 ms, a tenth of a small save). A relative path stays
     relative: the staging file and the rename resolve it as `open` would, against the current
-    directory. A path with `..` is resolved: mkstemp collapses `..` by text (`os.path.abspath`)
-    and the rename by following the directories, so `lnk/../x` would stage beside `lnk` and land
+    directory. A path with `..` is resolved: `os.path.abspath` collapses `..` by text and the
+    rename by following the directories, so `lnk/../x` would stage beside `lnk` and land
     beside its target, and `missing/../x` would stage and then fail to rename."""
     p = Path(path)
     if ".." in p.parts or p.is_symlink():  # one lstat
@@ -76,27 +84,121 @@ def _save_target(path: str | os.PathLike[str]) -> Path:
     return p
 
 
+# A staging file's name: `.<target name>.<host>-<pid>.<random>.part`. The host and pid say who
+# wrote it, so a save can delete the files a killed save on this machine left behind (`_sweep`).
+_HOST = format(zlib.crc32(socket.gethostname().encode("utf-8", "replace")), "08x")
+_STAGING = re.compile(r"^\..+\.([0-9a-f]{8})-(\d+)\.[0-9a-f]{16}\.part$")
+_STARTED = time.time()  # (about) when this process started: the import
+_swept: set[str] = set()
+
+
+def _writer_alive(pid: int) -> bool:
+    """Whether process `pid` on this machine still runs (POSIX). On Windows the writer's open
+    handle refuses the delete instead (`_sweep`)."""
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # another user's process
+        return True
+    return True
+
+
+def _sweep(directory: Path) -> None:
+    """Delete the staging files a killed save left in `directory` (kill -9, an OOM kill, a batch
+    system's time limit, a power cut: the save never reached its cleanup), once per directory and
+    process: only names of PyCauset's own pattern, written on this machine by a process that no
+    longer runs, and older than this process. A save in progress elsewhere (another machine on a
+    shared file system, a live process) is never touched."""
+    key = os.path.abspath(directory)
+    if key in _swept:
+        return
+    _swept.add(key)
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for e in entries:
+        m = _STAGING.match(e.name)
+        if not m or m.group(1) != _HOST or _writer_alive(int(m.group(2))):
+            continue
+        try:
+            if e.stat(follow_symlinks=False).st_mtime >= _STARTED:
+                continue
+            os.unlink(e.path)
+        except OSError:  # gone meanwhile, or still open (Windows), or not ours to delete
+            pass
+
+
 def _create_staging(path: Path) -> tuple[int, Path]:
-    """The staging file of a save: a new, uniquely named, hidden sibling of `path` (`.<name>.XXXX.part`),
-    open for writing. A missing directory is created (`save` creates the directories it needs); it is
-    looked for only when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows). A parent
-    that is a file fails the create too (NotADirectoryError on POSIX); mkdir then raises what it
-    raised before the create was tried first (FileExistsError)."""
+    """The staging file of a save: a new, uniquely named, hidden sibling of `path`
+    (`.<name>.<host>-<pid>.<random>.part`), open for writing. It gets the permissions a new file
+    gets there (mode 0666 less the umask, the directory's default ACL), or the file it will replace
+    keeps its mode and group (a save over a shared 0644 file left it 0600: `mkstemp`'s mode). A
+    missing directory is created (`save` creates the directories it needs); it is looked for only
+    when the create fails, not on every save (Path.mkdir: 0.2 ms on Windows). A parent that is a
+    file fails the create too (NotADirectoryError on POSIX); mkdir then raises what it raised
+    before the create was tried first (FileExistsError)."""
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0) \
+        | getattr(os, "O_CLOEXEC", 0)
+    prefix = f".{path.name}.{_HOST}-{os.getpid()}."
+    while True:
+        part = path.parent / f"{prefix}{secrets.token_hex(8)}.part"
+        try:
+            fd = os.open(part, flags, 0o666)
+        except FileExistsError:
+            continue
+        except (FileNotFoundError, NotADirectoryError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(part, flags, 0o666)
+        break
     try:
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    except (FileNotFoundError, NotADirectoryError):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
-    return fd, Path(name)
+        _sweep(path.parent)
+        try:
+            st = os.stat(path)
+        except OSError:
+            st = None
+        if st is not None and os.name != "nt":
+            os.fchmod(fd, stat.S_IMODE(st.st_mode))
+            try:
+                os.fchown(fd, -1, st.st_gid)
+            except OSError:  # not a member of that group
+                pass
+    except BaseException:
+        _abandon(fd, part)
+        raise
+    return fd, part
 
 
-def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> int:
-    """The engine's write of `obj`'s storage into the staging file; a failed write is NumPy's
-    OSError naming the target (a full disk: "[Errno 28] No space left on device: '<path>'")."""
+def _write_payload(obj: Any, handle: int, offset: int, path: Path) -> tuple[int, str]:
+    """The engine's write of `obj`'s storage into the staging file: (bytes written, their
+    checksum, computed in the same pass). A failed write is NumPy's OSError naming the target
+    (a full disk: "[Errno 28] No space left on device: '<path>'")."""
     try:
-        return int(_native._write_payload(obj, handle, offset))
+        length, checksum = _native._write_payload(obj, handle, offset)
+        return int(length), format(int(checksum), "016x")
     except OSError as e:
         raise OSError(e.errno, e.strerror, str(path)) from None
+
+
+def _save_pending(obj: Any, part: Path, offset: int, fd: int, path: Path) -> tuple[int, str] | None:
+    """A lazy product computed into the staging file's payload section at `offset` (530): its
+    (bytes, checksum), or None when `obj`'s storage is not pending or its route did not take the
+    section (then computed: save writes it as any storage, over the section's space)."""
+    if not isinstance(obj, _native.MatrixBase) or not obj._pending:
+        return None
+    try:
+        out = _native._save_pending(obj, str(part), offset)
+    except OSError as e:
+        raise OSError(e.errno, e.strerror, str(path)) from None
+    if out is None:
+        os.ftruncate(fd, offset)  # the section's space, given back before the storage is written
+        return None
+    return int(out[0]), format(int(out[1]), "016x")
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -164,13 +266,24 @@ def _open_section(desc: dict[str, Any], path: Path) -> Any:
     return o
 
 
-def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
+def _stamp(meta: dict[str, Any], attrs: dict[str, Any] | None) -> dict[str, Any]:
+    """Every file's provenance: the writer record, the time and the user's attrs (`pc.info`)."""
+    meta["writer"] = _provenance.writer()
+    meta["created"] = _provenance.created()
+    if attrs:
+        meta["attrs"] = attrs
+    return meta
+
+
+def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[str, Any] | None = None) -> None:
     """Save a matrix or vector to a file (one file: the .pycauset container). A causal set of
     stored points saves its points (and the derived values of its causal matrix), its bits only
-    with `keep_matrix` (the points then as a section of the same file)."""
+    with `keep_matrix` (the points then as a section of the same file). `attrs`: the user's
+    metadata, checked before anything is written."""
+    attrs = None if attrs is None else _provenance.user_attrs(attrs)
     path = _save_target(path)
     if isinstance(obj, _native.BlockMatrix):
-        _save_grid(obj, path)
+        _save_grid(obj, path, attrs)
         return
 
     causet_obj: Any | None = None
@@ -224,14 +337,14 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
         else:
             view["scalar"] = float(scalar)
 
-        meta: dict[str, Any] = {
+        meta: dict[str, Any] = _stamp({
             "rows": int(rows),
             "cols": int(cols),
             "seed": int(getattr(payload_obj, "seed", 0)),
             "payload_uuid": uuid.uuid4().hex,
             "view": view,
             "payload_layout": {"kind": "raw_native", "params": {}},
-        }
+        }, attrs)
 
         # Derived values (determinant, sums, norms, ...) of the
         # storage being saved, keyed by view: the payload is that storage's bytes as they are.
@@ -268,9 +381,9 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
                 # bits and the points are a section (desc in meta["points"]).
                 meta["representation"] = "points+bits" if payload_obj is not points_obj else "points"
                 if causet_obj._seed_kept:  # the sampler that drew these points from the seed
-                    from ..spacetime import _SAMPLER_VERSION
+                    from ..spacetime import _sampler_version
 
-                    meta["sampler"] = _SAMPLER_VERSION
+                    meta["sampler"] = _sampler_version(causet_obj.spacetime)
 
         # Structure and dtype come straight from the object (one class per structure).
         structure = _native._structure_of(payload_obj)
@@ -299,15 +412,16 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
         # Identities and unit vectors store nothing (load refuses a payload under them). One
         # loaded from a file mapped that file past its header, and the engine copied those bytes
         # (the old file's metadata block) in as a payload.
-        payload_length = (0 if structure in ("identity", "unit_vector")
-                          else _write_payload(payload_obj, handle, payload_offset, path))
+        # A lazy product is computed straight into its section (530): it is then the saved file's.
+        computed = _save_pending(payload_obj, part, payload_offset, fd, path)
+        if structure in ("identity", "unit_vector"):
+            payload_length, payload_checksum = 0, format(int(_native._payload_checksum(payload_obj)), "016x")
+        elif computed is not None:
+            payload_length, payload_checksum = computed
+        else:
+            payload_length, payload_checksum = _write_payload(payload_obj, handle, payload_offset, path)
         if points_obj is not None and payload_obj is not points_obj:
-            offset = _align_up(payload_offset + payload_length, 64)
-            length = _write_payload(points_obj, handle, offset, path)
-            desc = _describe_section(points_obj)
-            desc.update(offset=offset, length=length,
-                        checksum=format(int(_native._payload_checksum(points_obj)), "016x"))
-            meta["points"] = desc
+            meta["points"] = _write_section(points_obj, handle, payload_offset + payload_length, path)
         labels = causet_obj._labels if causet_obj is not None else None
         if labels is not None and labels.dtype.kind == "U":  # names (a poset string's): in the metadata
             meta["label_names"] = labels.tolist()
@@ -319,12 +433,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
             labels_obj = _pc.vector(np.asarray(labels, dtype=np.int64))
             last = meta["points"] if "points" in meta else None
             after = int(last["offset"]) + int(last["length"]) if last else payload_offset + payload_length
-            offset = _align_up(after, 64)
-            length = _write_payload(labels_obj, handle, offset, path)
-            desc = _describe_section(labels_obj)
-            desc.update(offset=offset, length=length,
-                        checksum=format(int(_native._payload_checksum(labels_obj)), "016x"))
-            meta["labels"] = desc
+            meta["labels"] = _write_section(labels_obj, handle, after, path)
         if "derived_engine" in meta and _native._storage_version(payload_obj) != version_before:
             # Written meanwhile: not this payload's.
             meta.pop("derived", None)
@@ -332,8 +441,8 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
             derived_objects = []
         # The payload's checksum, in every file: load verifies the payload against it (a flipped
         # bit loaded silently as another matrix, or another causal set), and trusts the derived
-        # values only for these bytes. One read of the payload just written.
-        meta["payload_checksum"] = format(int(_native._payload_checksum(payload_obj)), "016x")
+        # values only for these bytes. Computed in the copy: the bytes the file holds.
+        meta["payload_checksum"] = payload_checksum
         end = payload_offset + payload_length
         for section in ("points", "labels"):
             if section in meta:
@@ -343,17 +452,15 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False) -> None:
             for key, sig, objs in derived_objects:
                 parts = []
                 for o in objs:
-                    offset = _align_up(end, 64)
-                    length = _write_payload(o, handle, offset, path)
-                    desc = _describe_section(o)
-                    desc.update(offset=offset, length=length,
-                                checksum=format(int(_native._payload_checksum(o)), "016x"))
+                    desc = _write_section(o, handle, end, path)
                     parts.append(desc)
-                    end = offset + length
+                    end = int(desc["offset"]) + int(desc["length"])
                 entries.append({"key": key, "signature": sig, "parts": parts})
             meta["derived_objects"] = entries
         staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
         _commit(staged, staging, path, meta, payload_offset, payload_length, end)
+        if computed is not None:
+            _native._take_saved(payload_obj, str(path), payload_offset)
     finally:
         _abandon(fd, part)
 
@@ -383,6 +490,32 @@ def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, pa
     _fsync_dir(path.parent)
 
 
+@contextlib.contextmanager
+def staged(path: str | Path) -> Iterator[Any]:
+    """A binary file to write a whole file into (save_npy, save_npz): the staging file of `path`,
+    synced and renamed over it once the block completes, deleted if it raises. An object mapped
+    from the old file (load_npy) keeps reading it, where writing in place truncated it under the
+    mapping (SIGBUS at the next read). The file's `part` attribute is the staging file's path (the
+    engine writes a payload into it by name: save_npy)."""
+    target = _save_target(path)
+    fd, part = _create_staging(target)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as f:
+            f.part = part
+            yield f
+        os.fsync(fd)
+    except BaseException:
+        _abandon(fd, part)
+        raise
+    os.close(fd)
+    try:
+        _replace(part, target)
+    except BaseException:
+        _abandon(-1, part)
+        raise
+    _fsync_dir(target.parent)
+
+
 def _abandon(fd: int, part: Path | None) -> None:
     """A save that did not reach _commit: its staging file closed and deleted."""
     if fd >= 0:
@@ -397,14 +530,16 @@ def _abandon(fd: int, part: Path | None) -> None:
 def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
     """`o` written as a section after `end` (64-byte aligned), described for `_open_section`."""
     offset = _align_up(end, 64)
-    is_identity = _native._structure_of(o) in ("identity", "unit_vector")  # (they store nothing)
-    length = 0 if is_identity else _write_payload(o, handle, offset, path)
+    if _native._structure_of(o) in ("identity", "unit_vector"):  # (they store nothing)
+        length, checksum = 0, format(int(_native._payload_checksum(o)), "016x")
+    else:
+        length, checksum = _write_payload(o, handle, offset, path)
     desc = _describe_section(o)
-    desc.update(offset=offset, length=length, checksum=format(int(_native._payload_checksum(o)), "016x"))
+    desc.update(offset=offset, length=length, checksum=checksum)
     return desc
 
 
-def _save_grid(grid: Any, path: Path) -> None:
+def _save_grid(grid: Any, path: Path, attrs: dict[str, Any] | None) -> None:
     """A block matrix: no payload of its own, one section per leaf (a nested grid's leaves
     too), and the grid (partitions, each leaf's section) in the metadata."""
     fd, part = _create_staging(path)
@@ -427,8 +562,8 @@ def _save_grid(grid: Any, path: Path) -> None:
             return {"row_partitions": list(g.row_partitions), "col_partitions": list(g.col_partitions),
                     "dtype": str(g.dtype), "leaves": leaves}
 
-        meta = {"matrix_type": "BLOCK", "rows": int(grid.rows()), "cols": int(grid.cols()), "dtype": str(grid.dtype),
-                "payload_uuid": uuid.uuid4().hex, "block": describe(grid)}
+        meta = _stamp({"matrix_type": "BLOCK", "rows": int(grid.rows()), "cols": int(grid.cols()),
+                       "dtype": str(grid.dtype), "payload_uuid": uuid.uuid4().hex, "block": describe(grid)}, attrs)
         staged, fd, staging, part = fd, -1, part, None  # _commit owns them now
         _commit(staged, staging, path, meta, _HEADER_BYTES, 0, end)
     finally:
@@ -457,6 +592,41 @@ def _load_grid(desc: Any, path: Path, dtype: Any = None) -> Any:
             or list(grid.col_partitions) != list(desc["col_partitions"])):
         raise ValueError("invalid file: the blocks' shapes do not match the grid's partitions")
     return grid
+
+
+def info(path: str | Path) -> dict[str, Any]:
+    """What a `.pycauset` file holds and where it comes from, from its header and metadata only
+    (no payload is read or mapped): `pc.info`."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"File not found: {path}")
+    if not _is_container(path):
+        raise ValueError("unsupported file format (expected a .pycauset container)")
+    slot, _, meta = _read_active_slot_and_typed_metadata(path)
+    if meta.get("matrix_type") == "BLOCK":
+        kind, structure = "block matrix", "block"
+    elif meta.get("object_type") == "CausalSet":
+        kind, structure = "causal set", meta.get("structure")
+    else:
+        structure = meta.get("structure")
+        kind = "vector" if structure in ("vector", "unit_vector") else "matrix"
+    rows, cols = meta.get("rows"), meta.get("cols")
+    out: dict[str, Any] = {
+        "kind": kind,
+        "shape": (meta.get("n"), meta.get("n")) if kind == "causal set"
+        else (rows,) if kind == "vector" else (rows, cols),
+        "dtype": "bool" if kind == "causal set" else meta.get("dtype"),
+        "structure": structure,
+        "format": int(slot["format"]),
+        "bytes": path.stat().st_size,
+        "created": meta.get("created"),
+        "writer": meta.get("writer"),
+        "attrs": _provenance.restore_attrs(meta.get("attrs", {})),
+    }
+    if kind == "causal set":
+        out["spacetime"] = meta.get("spacetime")
+        out["representation"] = meta.get("representation", "bits")
+    return out
 
 
 def _file_identity(path: Path) -> tuple[int, ...]:
@@ -503,6 +673,10 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
+        if active_slot["format"] == 1:
+            raise ValueError(f"{path} is a block matrix saved by PyCauset 0.8 (file format revision 1), whose "
+                             "block layout this version does not read: load it with 0.8 and save its blocks "
+                             "one by one, or save_npy the assembled matrix")
         return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
     if "rows" not in metadata or "cols" not in metadata:
@@ -694,16 +868,17 @@ def _load_causet(obj: Any, metadata: dict, path: Path) -> Any:
         P = _native._EmbeddedPoints(spacetime._native_spacetime(), np.asarray(points))
         seed = int(metadata["seed"]) if metadata.get("seed_kept", False) else None
         if seed is not None:
-            from ..spacetime import _SAMPLER_VERSION
+            from ..spacetime import _sampler_version
 
             sampler = metadata.get("sampler", 1)  # files before the sampler was recorded: version 1
-            if sampler != _SAMPLER_VERSION:
+            if sampler != _sampler_version(spacetime):
                 # The points are kept; the seed is not, since this PyCauset's sprinkle(n, seed)
                 # gives other points from it (c.seed would promise to make the set again).
                 from .warnings import PyCausetStorageWarning, warn
 
                 warn(f"{path}: its points were sprinkled with seed {seed} by sampler version {sampler}; this "
-                     f"PyCauset samples with version {_SAMPLER_VERSION}, where that seed gives other points. "
+                     f"PyCauset samples with version {_sampler_version(spacetime)}, where that seed gives other "
+                     f"points. "
                      f"The points are loaded as saved, without the seed (c.seed is None)", PyCausetStorageWarning)
                 seed = None
         c = CausalSet._from_points(spacetime, P, seed, matrix=bits)

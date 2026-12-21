@@ -8,7 +8,7 @@
 
 #include "bindings_common.hpp"
 #include "numpy_dtypes.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -62,10 +62,10 @@ inline void ensure_numpy_export_allowed_impl(uint64_t elem_count, pycauset::Data
         }
         return;
     }
-    // Free RAM as the system reports it, without PyCauset's reserve: the reserve keeps room for
-    // PyCauset's own objects, and an export is NumPy's allocation (with the reserve, a 32-byte
-    // export would be refused on a machine with less free RAM than the reserve).
-    if (pycauset::core::MemoryGovernor::instance().get_available_system_ram() <= bytes) {
+    // The free memory less half the reserve: an export is NumPy's allocation and may use
+    // PyCauset's half of the reserve (with all of it, a 32-byte export was refused on a machine
+    // with less free RAM than the reserve), never the machine's half.
+    if (!pycauset::core::budget::fits(bytes, pycauset::core::budget::Margin::half)) {
         refuse_export("Export to NumPy (" + std::to_string(bytes) + " bytes) would not fit in free RAM" + hint);
     }
 }

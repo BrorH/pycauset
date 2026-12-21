@@ -96,7 +96,6 @@ __attribute__((target("avx2"))) void minkowski_row_avx2(const double* __restrict
 }
 #define PYCAUSET_HAVE_AVX2_ROW 1
 #endif
-#undef PYCAUSET_FORCE_INLINE
 
 using RowKernel = void (*)(const double*, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t*, int);
 
@@ -117,7 +116,65 @@ RowKernels pick_all() {
     return {pick<2, L>(), pick<3, L>(), pick<4, L>(), pick<0, L>()};
 }
 
+// One block of eight list points [k0, k0 + 8) against v, per pair exactly causality(list k, v):
+// dt = t_v - t_k, dx2 summed over (x_v - x_k)^2 in coordinate order, dt > 0 and dt^2 > dx2.
+// List points [p0, p1) against v, per pair exactly causality(list k, v): dt = t_v - t_k, dx2
+// summed over (x_v - x_k)^2 in coordinate order, dt > 0 and dt^2 > dx2. Eight at a time (one
+// vectorised block), stopping after the first block with a hit.
+template <int D>
+PYCAUSET_FORCE_INLINE bool any_body(const double* __restrict list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                    const double* __restrict v, int dim) {
+    const int d = D ? D : dim;
+    const double vt = v[0];
+    for (uint64_t k0 = p0; k0 < p1; k0 += 8) {
+        const uint64_t k1 = k0 + 8 < p1 ? k0 + 8 : p1;
+        int hit = 0;
+#pragma omp simd reduction(| : hit)
+        for (uint64_t k = k0; k < k1; ++k) {
+            double dx2 = 0.0;
+            for (int c = 1; c < d; ++c) {
+                const double e = v[c] - list[c * stride + k];
+                dx2 += e * e;
+            }
+            const double dt = vt - list[k];
+            hit |= (dt > 0.0) & (dt * dt > dx2);
+        }
+        if (hit) return true;
+    }
+    return false;
+}
+
+template <int D>
+bool any_generic(const double* list, uint64_t stride, uint64_t p0, uint64_t p1, const double* v, int dim) {
+    return any_body<D>(list, stride, p0, p1, v, dim);
+}
+#ifdef PYCAUSET_HAVE_AVX2_ROW
+template <int D>
+__attribute__((target("avx2"))) bool any_avx2(const double* list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                              const double* v, int dim) {
+    return any_body<D>(list, stride, p0, p1, v, dim);
+}
+#endif
+
+using AnyKernel = bool (*)(const double*, uint64_t, uint64_t, uint64_t, const double*, int);
+template <int D>
+AnyKernel pick_any() {
+#ifdef PYCAUSET_HAVE_AVX2_ROW
+    if (cpu_detail::cpu_has_avx2()) return any_avx2<D>;
+#endif
+    return any_generic<D>;
+}
+
+#undef PYCAUSET_FORCE_INLINE
+
 }  // namespace
+
+bool MinkowskiDiamond::any_precedes(const double* list, uint64_t stride, uint64_t p0, uint64_t p1,
+                                    const double* v) const {
+    static const AnyKernel k2 = pick_any<2>(), k3 = pick_any<3>(), k4 = pick_any<4>(), kd = pick_any<0>();
+    const AnyKernel k = dim_ == 2 ? k2 : dim_ == 3 ? k3 : dim_ == 4 ? k4 : kd;
+    return k(list, stride, p0, p1, v, dim_);
+}
 
 void MinkowskiDiamond::row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
                                 uint64_t* bits) const {
@@ -302,8 +359,8 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
     if (!(c > 0.0) || !std::isfinite(q)) throw std::invalid_argument("ConformalDiamond: needs c > 0 and a finite q");
     const int d = dimension;
     // Omega^d is monotonic in eta on a side of 0: its largest value is at an end.
-    wmax_ = std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d));
-    if (!std::isfinite(wmax_)) throw std::invalid_argument("ConformalDiamond: the volume element overflows");
+    if (!std::isfinite(std::max(std::pow(omega(eta0), d), std::pow(omega(eta1), d))))
+        throw std::invalid_argument("ConformalDiamond: the volume element overflows");
     // V = V_{d-1} * integral of Omega(eta)^d r(eta)^(d-1), r = min(eta - eta0, eta1 - eta): two
     // halves (the integrand is smooth on each), each by adaptive 20-point Gauss-Legendre: a panel
     // is accepted when its own estimate and its two halves' agree to a relative 1e-13 of the
@@ -321,26 +378,54 @@ ConformalDiamond::ConformalDiamond(int dimension, double q, double c, double eta
     const double kd = d - 1;
     const double ball = std::pow(std::numbers::pi, kd / 2.0) / std::tgamma(kd / 2.0 + 1.0);
     volume_ = ball * total;
+
+    // The sampler's slabs: edges geometric in |eta| from |eta0| to |eta1| (one side of 0), the
+    // ends exact. On a slab Omega^d is monotonic (its bound is at an end) and r is largest at an
+    // end or, on the slab holding mid, at mid: bound_ >= Omega^d r^(d-1) everywhere on it.
+    edges_.resize(kSlabs + 1);
+    bound_.resize(kSlabs);
+    mass_.assign(kSlabs + 1, 0.0);
+    const double sign = eta0 < 0.0 ? -1.0 : 1.0, a0 = std::fabs(eta0), a1 = std::fabs(eta1);
+    for (int k = 0; k <= kSlabs; ++k) edges_[k] = sign * a0 * std::pow(a1 / a0, double(k) / kSlabs);
+    edges_.front() = eta0;
+    edges_.back() = eta1;
+    auto r_at = [&](double eta) { return std::max(0.0, std::min(eta - eta0, eta1 - eta)); };
+    for (int k = 0; k < kSlabs; ++k) {
+        const double lo = edges_[k], hi = edges_[k + 1];
+        const double w = std::max(std::pow(omega(lo), d), std::pow(omega(hi), d));
+        const double r = (lo <= mid && mid <= hi) ? 0.5 * (eta1 - eta0) : std::max(r_at(lo), r_at(hi));
+        bound_[k] = w * std::pow(r, d - 1);
+        mass_[k + 1] = mass_[k] + bound_[k] * (hi - lo);
+    }
 }
 
-// Uniform in the conformal diamond, then kept with probability Omega(eta)^d / max: uniform in
-// the spacetime volume Omega^d d eta d^(d-1) x.
+// Uniform in the spacetime volume Omega^d d eta d^(d-1) x: eta from its density Omega(eta)^d
+// r(eta)^(d-1) (a slab by its bound's mass, eta uniform on it, kept with probability density /
+// bound: exact), then x uniform in the ball of radius r(eta). One rejection over the whole
+// diamond (kept with probability Omega^d / its maximum) accepted about one point in 10^5 for de
+// Sitter from eta = -10 to -0.1 in 4D: 100 points took 46 s. (std::pow is the C library's: a
+// last-bit difference between libraries can move a point accepted within one ulp of the bound;
+// the uniforms themselves are exact.)
 std::vector<double> ConformalDiamond::generate_point(std::mt19937_64& rng) const {
     const int d = dimension();
-    const double h = eta1_ - eta0_;
     std::vector<double> p(d);
+    double r = 0.0;
     for (;;) {
-        p[0] = uniform(rng, eta0_, eta1_);
+        const double m = uniform01(rng) * mass_.back();
+        const int k = std::clamp(static_cast<int>(std::upper_bound(mass_.begin() + 1, mass_.end(), m) - (mass_.begin() + 1)),
+                                 0, kSlabs - 1);
+        p[0] = uniform(rng, edges_[k], edges_[k + 1]);
+        r = std::min(p[0] - eta0_, eta1_ - p[0]);
+        if (!(r > 0.0)) continue;
+        if (uniform01(rng) * bound_[k] < std::pow(omega(p[0]), d) * std::pow(r, d - 1)) break;
+    }
+    for (;;) {
         double r2 = 0.0;
         for (int i = 1; i < d; ++i) {
-            p[i] = uniform(rng, -0.5 * h, 0.5 * h);
+            p[i] = uniform(rng, -r, r);
             r2 += p[i] * p[i];
         }
-        const double r = std::min(p[0] - eta0_, eta1_ - p[0]);
-        if (!(r2 < r * r)) continue;
-        // (std::pow is the C library's: a last-bit difference between libraries can move a
-        // point accepted within one ulp of the bound; the uniforms themselves are exact.)
-        if (uniform01(rng) * wmax_ < std::pow(omega(p[0]), d)) return p;
+        if (r2 < r * r) return p;
     }
 }
 

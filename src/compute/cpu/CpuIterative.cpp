@@ -6,6 +6,7 @@
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -23,7 +24,6 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -361,7 +361,12 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader reads the matrix in one call.
+        // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
+        // that reaches n comes here at any n): past RAM refused before the copy is written.
+        const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
+                                                       : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
+        const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
+                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);

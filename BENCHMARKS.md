@@ -58,11 +58,25 @@ its BLAS), the script (`suite`) and its arguments. The machine is named by its h
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
 | `python benchmarks/bit_products.py [--n N ...]` | bit-matrix products with float vectors (`C @ x`, `(C - C.T) @ x`, the block product) |
 | `python benchmarks/out_of_core.py --dir D [--n N]` | causal sets bigger than RAM: wall time, peak memory, file sizes |
+| `python benchmarks/overhead.py [--label L]` | the machine-headroom checks in normal use (element writes, a loaded file's first write, products, save, export, the skew eigensolver): run once per build, compare the medians |
+| `python benchmarks/headroom.py [--causal-n N ...] [--dense-n N ...]` | heavy calls: wall time and the memory they leave the machine (lowest available, peak working set, disk writes) |
 | `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
 | `python benchmarks/benchdb.py list` | the database: every run recorded (above) |
 
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
 spinning BLAS threads, Performance Guide); `parity.py` and `causal.py` refuse to run otherwise.
+
+**Every run is guarded** (`benchmarks/guard.py`). The machine may slow down and stutter; it
+must not freeze. A watcher process pauses (suspends) the run when the available memory or
+(Windows) the commit room is under half the engine's memory reserve for 1 s, or a local disk
+falls under half the disk reserve, and resumes it once there is twice that room again; only a
+pause of 2 minutes (`--give-up`) ends the run. The run runs below normal priority, so the
+desktop, the mouse and the audio keep their time. On Windows the run's committed memory is
+also capped at the RAM less twice the reserve (the last line: an allocation past it fails
+instead of paging the machine to a stop). Scripts that record into the database are guarded by `benchdb`;
+any other heavy or past-the-memory run goes through `python benchmarks/guard.py -- <command>`.
+(2026-12-19: a before/after comparison script that ran an old build at n = 200,000 wrote a
+~320 GB temporary and froze the PC for minutes; its own watchdog waited for 30 s under 400 MB.)
 
 Ratios are `numpy_time / pycauset_time`: above 1 means PyCauset is faster. Compare runs on
 the same machine only; BLAS timings differ a lot between machines and OpenBLAS builds.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
@@ -32,6 +34,16 @@ struct ResultStructure {
 // (ZipEntry.hpp, the orientation rule).
 ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBase& a, const MatrixBase& b,
                                          DataType result_dtype);
+
+// The class of f of N operands of one square shape (pc.where, clip with matrix bounds), anything
+// else dense, by the operands' roles:
+//   values     f is 0 where all of them are 0 (f.zero; the rest anything): their zero patterns'
+//              union; and the result mirrors theirs where all share one sign s (s = -1 for an odd
+//              f, f.negate = 1; the Hermitian kinds for f.conj)
+//   selectors  their values only pick (where's condition): they must be symmetric to keep a mirror
+//   constant   a non-zero 1 x 1 value operand (as its 1 x 1 matrix in neither list): s = +1 only.
+ResultStructure resolve_result_structure(const BinaryAlgebra& f, std::span<const MatrixBase* const> values,
+                                         std::span<const MatrixBase* const> selectors, bool constant, DataType result_dtype);
 
 // The class of the product a @ b as `result_dtype`: a matrix with its own transpose, X X^T or
 // X^T X, is symmetric (X X^H Hermitian); a mirrored matrix times itself, M M, is symmetric

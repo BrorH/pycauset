@@ -150,9 +150,9 @@ def test_lu_reconstructs(dtype, shape):
     a = (rng.integers(-5, 6, shape) if dtype == "int8" else rng.standard_normal(shape)).astype(dtype)
     p, l, u = pc.lu(pc.matrix(a))
     k = min(shape)
-    assert p.shape == (shape[0], shape[0]) and l.shape == (shape[0], k) and u.shape == (k, shape[1])
+    assert p.shape == (shape[0],) and l.shape == (shape[0], k) and u.shape == (k, shape[1])
     pp, ll, uu = to_np(p), to_np(l), to_np(u)
-    np.testing.assert_allclose(pp @ ll @ uu, a, atol=1e-4)
+    np.testing.assert_allclose((ll @ uu)[pp], a, atol=1e-4)
     np.testing.assert_allclose(np.tril(ll), ll)
     np.testing.assert_allclose(np.triu(uu), uu)
 

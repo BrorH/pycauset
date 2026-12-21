@@ -1,5 +1,5 @@
 // Bindings of the engine's settings and small helpers: threads, the buffer pool, memory
-// thresholds, sums and extremes, casts, the promotion resolver, lazy results, the memory governor.
+// budget, sums and extremes, casts, the promotion resolver, lazy results, the memory governor.
 #include "pycauset/compute/cpu/Blas.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -13,12 +13,13 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/core/TempBudget.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -79,15 +80,24 @@ void bind_core(py::module_& m) {
         return before;
     }, py::arg("bytes"));
     m.def("_memory_pool", []() { return py::make_tuple(pycauset::core::pool_limit(), pycauset::core::pool_held()); });
-    m.def("set_memory_threshold", &pycauset::set_memory_threshold, py::arg("bytes"));
-    m.def("get_memory_threshold", &pycauset::get_memory_threshold);
-    m.def("_set_thread_memory_threshold", &pycauset::set_thread_memory_threshold, py::arg("bytes"));
+    // The memory budget (core/MemoryBudget.hpp): the one figure the Python side asks too.
+    m.def("_memory_fits", [](uint64_t bytes, bool reserve) {
+        return pycauset::core::budget::fits(bytes, reserve ? pycauset::core::budget::Margin::reserve
+                                                           : pycauset::core::budget::Margin::half);
+    }, py::arg("bytes"), py::arg("reserve") = true);
+    m.def("_memory_budget", []() {
+        return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
+    });
+    m.def("_set_memory_limit", &pycauset::core::budget::set_limit, py::arg("bytes"));
+    m.def("_memory_limit", &pycauset::core::budget::limit);
+    // The calling thread's placement request: files above `bytes` (0: every object; -1: none).
+    m.def("_set_thread_placement", &pycauset::core::budget::set_thread_request, py::arg("bytes"));
 
     // Storage root for auto-created backing files (.pycauset-tmp). Public API lives in Python:
     // pycauset.set_backing_dir(...)
     m.def(
         "_set_storage_root",  // internal: pycauset.set_backing_dir keeps Python and the engine in step
-        [](const std::string& path) { pycauset::set_storage_root(std::filesystem::path(path)); },
+        [](const std::string& path) { pycauset::set_storage_root(pycauset::path_from_utf8(path)); },
         py::arg("path"));
     // Internal: this process's live temporary backing files (set_backing_dir's warning, tests).
     // On POSIX their names are removed from the directory once mapped.
@@ -106,12 +116,44 @@ void bind_core(py::module_& m) {
     },
           py::arg("x"));
 
-    m.def("_sum_axis", [](const pycauset::MatrixBase& mat, int axis) -> py::object {
-        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::sum_axis(mat, axis); });
+    m.def("_reduce_axis", [](const pycauset::MatrixBase& mat, const std::string& op, int axis) -> py::object {
+        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::reduce_axis(mat, op, axis); });
         if (!out) return py::none();
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
-    }, py::arg("x").none(false), py::arg("axis"),
-          "Internal: a matrix's sum along an axis (pc.sum); None where the product route reads it.");
+    }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
+          "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
+    // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
+    // without the GIL, to_py converts with it.
+    const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {
+        m.def(name, [f, to_py](const pycauset::MatrixBase& mat) {
+            return to_py(::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return f(mat); }));
+        }, py::arg("x"), doc);
+        m.def(name, [f, to_py](const pycauset::VectorBase& v) {
+            return to_py(::maybe_without_gil(v.size(), {&v}, [&] { return f(v); }));
+        }, py::arg("x"));
+    };
+    const auto value_to_py = [](const pycauset::ReductionValue& r) { return pycauset_bindings::reduction_to_py(r); };
+    const auto pair_to_py = [](const pycauset::Extremes& e) {
+        return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
+    };
+    whole("_prod", [](const auto& x) { return pycauset::prod(x); }, value_to_py, "Internal: the product of the elements (pc.prod).");
+    whole("_nansum", [](const auto& x) { return pycauset::nansum(x); }, value_to_py, "Internal: the sum with nan as 0 (pc.nansum).");
+    whole("_nanextremes", [](const auto& x) { return pycauset::nanextremes(x); }, pair_to_py,
+          "Internal: (min, max) with nan passed over (pc.nanmin / pc.nanmax).");
+    whole("_sq_deviations", [](const auto& x) { return pycauset::sq_deviations(x); }, [](double s) { return py::float_(s); },
+          "Internal: the sum of |x - mean|^2 (pc.var / pc.std).");
+    m.def("_count", [](const pycauset::MatrixBase& mat, bool not_nan) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::count(mat, not_nan); });
+    }, py::arg("x"), py::arg("not_nan"), "Internal: the non-zero elements (pc.count_nonzero), or those not nan.");
+    m.def("_count", [](const pycauset::VectorBase& v, bool not_nan) {
+        return ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::count(v, not_nan); });
+    }, py::arg("x"), py::arg("not_nan"));
+    m.def("_arg_extreme", [](const pycauset::MatrixBase& mat, bool max) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::arg_extreme(mat, max); });
+    }, py::arg("x"), py::arg("max"), "Internal: the flat position of the first largest / least element (pc.argmax / pc.argmin).");
+    m.def("_arg_extreme", [](const pycauset::VectorBase& v, bool max) {
+        return ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::arg_extreme(v, max); });
+    }, py::arg("x"), py::arg("max"));
     m.def("_extremes", [](const pycauset::MatrixBase& mat) {
         const auto e = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::extremes(mat); });
         return py::make_tuple(pycauset_bindings::reduction_to_py(e.lo), pycauset_bindings::reduction_to_py(e.hi));
@@ -167,13 +209,40 @@ void bind_core(py::module_& m) {
             pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
     }, py::arg("a"), py::arg("dtype"));
 
-    m.def("_set_temp_budget_ram_fraction", [](double f) { return pycauset::core::set_temp_budget_ram_fraction(f); },
-          py::arg("f"), "Internal (tests): the part of the free memory an operation's temporary-storage bound may "
-          "use beside its own (default 0.5); returns the previous value.");
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
         // A transposed vector's shape is (1, n): the 1 x n matrix it is to NumPy (norm, svd, ...).
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());
     }, py::arg("v"), "Internal: a vector as the 1 x n matrix of its row (its values, factor and conjugation kept).");
+    // Shapes (python/pycauset/_internal/api/shapes.py): copies through the row reader (Gather.hpp).
+    m.def("_ravel", [](const pycauset::MatrixBase& a) {
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::gather_flat(a).release());
+    }, py::arg("a"), "Internal: a's values in C order as a new vector of its dtype (NumPy's ravel).");
+    m.def("_reshape", [](const pycauset::MatrixBase& a, uint64_t rows, uint64_t cols) {
+        return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_reshaped(a, rows, cols).release());
+    }, py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a's values in C order as a new rows x cols dense matrix.");
+    m.def("_band", [](const pycauset::MatrixBase& a, int64_t lo, int64_t hi) {
+        return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_band(a, lo, hi).release());
+    }, py::arg("a"), py::arg("lo"), py::arg("hi"), "Internal: a's values where lo <= j - i <= hi, zero elsewhere (dense).");
+    m.def("_flip", [](const pycauset::MatrixBase& a, bool rows, bool cols) {
+        return std::shared_ptr<pycauset::MatrixBase>(pycauset::gather_flipped(a, rows, cols).release());
+    }, py::arg("a"), py::arg("rows"), py::arg("cols"), "Internal: a with its rows and / or columns reversed (dense).");
+    m.def("_flip", [](const pycauset::VectorBase& v) {
+        auto row = pycauset::as_row_matrix(v);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(pycauset::gather_flipped(*row, false, true), v.is_transposed()).release());
+    }, py::arg("v"), "Internal: v reversed, its orientation kept.");
+    m.def("_linear_vector", [](const pycauset::VectorBase& seed, uint64_t n, bool difference) {
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::linear_vector(seed, n, difference).release());
+    }, py::arg("seed"), py::arg("n"), py::arg("difference"),
+       "Internal: n values seed[0] + i * d of seed's dtype, d = seed[1] - seed[0] (difference) or seed[1].");
+    // `iter(x)` of a matrix or vector: CPython's sequence iterator over x[0], x[1], ... until IndexError,
+    // so each element is read by the class's sq_item slot (fast_subscript.hpp; 582: a Python generator
+    // calling x[i] made `for x in v` of 10^6 elements 1.5x slower).
+    m.def("_sequence_iter", [](const py::object& x) {
+        PyObject* it = PySeqIter_New(x.ptr());
+        if (!it) throw py::error_already_set();
+        return py::reinterpret_steal<py::object>(it);
+    }, py::arg("x"));
     m.def("_is_subview", [](const pycauset::MatrixBase& a) { return a.is_subview(); }, py::arg("a"),
           "Internal: whether a is a window of another matrix's storage.");
     m.def("_diagonal", [](const pycauset::MatrixBase& a, int64_t offset) {

@@ -1,0 +1,148 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "83ed0afc74b3ee3b2d9eb8f99c5bf55b6522fd89",
+  "time": "2026-12-20T11:39:29+00:00",
+  "author_time": "2026-12-20T11:39:29+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-wiudy4",
+  "subject": "Grid products: one tile a block, dense windows read in place (blocks-ooc item 5)"
+ },
+ "benchmarks": [
+  {
+   "group": "grid_product",
+   "name": "G@G[30k]",
+   "fullname": "residency::grid_product::G@G[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14226898944,
+    "peak_bytes": 14270095360,
+    "written_bytes": 54995931136,
+    "read_bytes": 395057709056,
+    "device_written_bytes": 55002304512,
+    "device_read_bytes": 395061563392,
+    "temp_files_peak": 5,
+    "write_behind_passes": 3290,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1013.820525222,
+    "max": 1013.820525222,
+    "mean": 1013.820525222,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1013.820525222,
+    "iqr": 0.0,
+    "q1": 1013.820525222,
+    "q3": 1013.820525222,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1013.820525222,
+    "hd15iqr": 1013.820525222,
+    "ops": 0.0009863678778657852,
+    "total": 1013.820525222,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "grid_product",
+   "name": "A@A[30k]",
+   "fullname": "residency::grid_product::A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14227668992,
+    "peak_bytes": 14269300736,
+    "written_bytes": 7644045312,
+    "read_bytes": 14270660608,
+    "device_written_bytes": 7617445888,
+    "device_read_bytes": 14271258624,
+    "temp_files_peak": 1,
+    "write_behind_passes": 37,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 241.52693482500035,
+    "max": 241.52693482500035,
+    "mean": 241.52693482500035,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 241.52693482500035,
+    "iqr": 0.0,
+    "q1": 241.52693482500035,
+    "q3": 241.52693482500035,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 241.52693482500035,
+    "hd15iqr": 241.52693482500035,
+    "ops": 0.004140324973380527,
+    "total": 241.52693482500035,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T11:50:10.231224+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "grid_product",
+  "--dir",
+  "/home/user/work",
+  "--timeout",
+  "3600",
+  "--python",
+  "../r2base/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/r2base/python",
+  "measured_commit": "7e713a20be6979efe52015d387fe1230d8ba2370",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 1259.039
+}

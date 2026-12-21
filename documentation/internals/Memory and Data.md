@@ -15,8 +15,8 @@ in one of two places:
 - **Disk** — a memory-mapped file, either a temporary session file (`.pycauset-tmp`) or a
   persisted `.pycauset` snapshot.
 
-Each object is placed once, at creation: in RAM when it is below the memory threshold and
-the `MemoryGovernor` has room, otherwise in a file (or when you ask, `storage="disk"`). It
+Each object is placed once, at creation: in RAM when it fits the memory budget, otherwise in
+a file (or when you ask, `storage="disk"` or `max_in_ram_bytes`). It
 is never moved later: kernels hold raw pointers into their operands (F-120).
 
 ## PersistentObject
@@ -47,25 +47,45 @@ siblings share one) and the view metadata.
   (`Closer` in MemoryMapper.cpp, at most 4 waiting, else the caller closes its own): `del`
   returns at once, and a new file short of disk space waits for those closes first.
 
-### The temporary-storage bound
+### The plan at the entry
 
-`core/TempBudget.hpp`: an operation that returns a small result opens a `TempBudget` scope (the
-matrix-vector entries of math/MatVec.cpp: twice its operands' storage and its result
-plus 64 MB, or a share of the free memory, 0.5 by default, whichever is larger). Every storage
-created on that thread under the scope (`PersistentObject` construction, RAM or file) is charged;
-past the bound it throws `storage_error` (MemoryError) before allocating. The outermost scope
-governs; realizing a lazy result (the user's object) pauses the count. Set after a route wrote a
-causal matrix out as dense int64 inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB
-machine's memory and disk. `_set_temp_budget_ram_fraction(0)` lets tests see a
-refusal at small sizes.
+`core/MemoryPlan.hpp` (design: `documentation/dev/design/MEMORY_PLAN.md` §3.2): an operation's
+entry declares its cost as data (`Cost`: the result's size and its routes; a `Route`: working
+memory, minimum and wanted, the storage it writes out for itself, its passes over the operands)
+and makes a `Plan` on the calling thread before its first allocation. The plan picks the route
+(the first, the RAM route, while it and the result fit the budget's room; otherwise the fewest
+passes among the routes whose minimum fits), claims its working memory from the budget
+(`core/MemoryBudget.hpp`) for the call, or refuses with the numbers (`storage_error`:
+MemoryError) before anything is written. Today the matrix-vector entries (math/MatVec.cpp) and the
+LAPACK entries (`cpu::lapack_cost`: the copies of the operand each routine holds) plan; the rest
+follow with the out-of-core routines (MEMORY_PLAN.md §6).
+
+While a plan lives, every storage created on its thread (`PersistentObject` construction, RAM or
+file) is charged to the outermost plan: drawn from its claim first (then placed in RAM), and, where
+the cost says `bound_storage`, refused past the larger of what it declared (result and
+temporaries) and the room at the plan. Set after a route wrote a causal matrix out as dense int64
+inside `(2 * C) @ x` and a 200,000-element run filled a 32 GB machine's memory and disk. A nested
+plan draws from its caller's claim where that covers it; realizing a lazy result (the user's
+object) is outside the call (`Plan::Outside`). `pc.set_memory_limit(1)` (no room) lets tests see a
+refusal at small sizes. `pc.last_io_trace(op)["plan"]` records the route, the claim, the declared
+result size and passes.
 
 ### Snapshot immutability
 
 A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
 
 - Loading it gives you a snapshot-backed view.
-- Mutating it does not overwrite the snapshot file. The object switches to a
-  copy-on-write working copy instead.
+- Mutating it does not overwrite the snapshot file. A write goes to the file's copy-on-write
+  pages while the pages it writes fit the memory budget: a write costs what it writes
+  (`PersistentObject::ensure_unique(runs)`, `MemoryMapper::admit_private_write`, which keeps
+  a bit per written page). Past the budget it first copies the storage into a temporary file
+  of its own (`cow_copy`), which the write-behind writes back. The written pages are private
+  memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
+  written. Windows charges the whole view to the commit limit when it becomes writable
+  (`FILE_MAP_COPY`), and counts it as the process's private memory from then on, so there the
+  first write still needs room for the whole file (charging a page at a time there needs a view
+  per written range: not done). Writers tell the gate their byte runs (a scatter its lines, `set` its
+  element); one that does not is charged the whole storage.
 
 See [[guides/Storage and Memory]] for the user-facing policy.
 
@@ -74,7 +94,9 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
 - **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
-  physical memory on Windows, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
+  physical memory on Windows, or its commit room if that is smaller: private memory past the
+  commit limit makes Windows grow the page file and page the machine; a loaded file charges no
+  commit until it is written, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
@@ -83,25 +105,25 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
   "Keeping the machine responsive"); the write-behind and placement use it.
-- **Placement.** A new object (or a copy-on-write copy) goes to RAM when it is below the
-  memory threshold and `can_fit_in_ram(size)` (`available > size + margin`; twice the margin
-  while the pressure is rising; while it is high only objects up to 64 MB), otherwise
-  to a temporary file. There is no registry: the OS's figure already counts PyCauset's
-  own memory. Nothing already allocated is spilled: a running kernel holds raw pointers
-  into its operands, and spilling one under it crashed (F-120).
+- **Placement.** A new object (or a copy-on-write copy) goes to RAM when
+  `budget::place_in_ram(size)` says so (`core/MemoryBudget.hpp`), otherwise to an auto-named
+  temporary file in the backing directory. The rule, in order: the calling thread's placement
+  request (below); below 1 MiB, RAM always (a file would free next to nothing and cost its
+  creation and removal); otherwise the size must fit the budget's `room()`: the available
+  figure less the reserve, less the working memory running calls have claimed, and, when a
+  memory limit is set (`pycauset.set_memory_limit`, `PYCAUSET_MEMORY_LIMIT`), at most the
+  limit less the process's private memory less those claims. While the pressure is rising
+  twice the reserve is kept free; while it is high only objects up to 64 MB go to RAM. There
+  is no registry: the OS's figure already counts PyCauset's own memory. Nothing already
+  allocated is spilled: a running kernel holds raw pointers into its operands, and spilling
+  one under it crashed (F-120).
 
-```cpp
-// PersistentObject.cpp
-static bool place_in_ram(uint64_t bytes) {
-    return bytes <= placement_threshold() && MemoryGovernor::instance().can_fit_in_ram(bytes);
-}
-```
-
-`placement_threshold()` (`core/StorageUtils.cpp`) is the process-wide memory threshold
-(`pycauset.set_memory_threshold`, 1 GiB by default) unless the calling thread has an
-override (`_native._set_thread_memory_threshold`; Python's
-`temporary_native_memory_threshold`, which `storage="ram"` /
-`"disk"` use for one call without changing the setting under other threads).
+The placement request is per thread (`budget::set_thread_request(ram_up_to)`: a new storage
+of more than `ram_up_to` bytes goes to a file, 0 sends every one, -1 is none and the default;
+it returns the previous request). `storage="disk"` and `max_in_ram_bytes` set it for one call
+through Python's `matrix_api.files_above(bytes)` (native `_native._set_thread_placement`),
+without touching other threads; an operation's worker thread takes on its caller's request
+(`run_step_watched`, `LongRun.cpp`).
 
 ## The RAM buffer pool
 
@@ -121,7 +143,8 @@ written and freed per tile, cost 33-200 us on the Windows heap.
 ### Execution on mapped storage
 
 Kernels run directly on the storage, RAM or mapped file (BLAS on the mapped pages; the OS
-pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core]]).
+pager does the I/O). Past the memory the routines of [[internals/Out of Core|Out of Core]] read by panels
+and tiles instead (the panel product, the tiled GEMM).
 
 ## IO Accelerator
 
@@ -131,7 +154,11 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
   past it. Every platform checks the free space first (`fstatvfs`; Windows
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
-  it failed, so other writers to that disk saw it full for a moment. Linux then uses
+  it failed, so other writers to that disk saw it full for a moment. The check keeps the **disk
+  reserve** free as well: 5% of the disk, at most 10 GiB, for the operating system and other
+  programs (a full system disk stops the whole machine: the page file cannot grow). Saves
+  check the same reserve before their first byte (`pycauset::require_disk_room`: `pc.save`'s
+  payloads, `save_npy`, `save_npz`). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the
@@ -140,7 +167,7 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
 - **Read:** `PrefetchVirtualMemory` (Windows) / `madvise(MADV_WILLNEED)` or
   `MAP_POPULATE` (Linux) pulls pages into the page cache before the CPU faults on
   them.
-- **Discard:** `OfferVirtualMemory` (Windows) / `MADV_DONTNEED` (Linux) lets the
+- **Discard:** a flush and `VirtualUnlock` (Windows) / `MADV_DONTNEED` (Linux) lets the
   OS drop pages that will not be reused. Only shared file pages, which read back from the
   file: RAM storage and copy-on-write snapshots (written pages exist only in memory) are
   skipped, and only whole pages inside the range are dropped.
@@ -157,7 +184,9 @@ The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 
 A large object converted naively to a NumPy array would blow up RAM. The export guard
 (`src/bindings/numpy_export_guard.hpp`, `_internal/export_guard.py`) is by size only: an export that would not fit in free RAM, or that exceeds
-the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. Whether the object is
+the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. "Free" keeps half the
+reserve (at most half the default one, `budget::Margin::half`): the export may use PyCauset's
+share of the reserve, never the machine's. Whether the object is
 in RAM or in a file does not matter: file backing is automatic, so it is no reason to refuse
 (F-016). See [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]].
 

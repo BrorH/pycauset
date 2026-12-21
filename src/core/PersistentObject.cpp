@@ -1,14 +1,15 @@
 #include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 
 #include <stdexcept>
 #include <cstring>
 
 #include "pycauset/core/StorageUtils.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 
 PersistentObject::PersistentObject() = default;
 
@@ -38,6 +39,11 @@ std::string PersistentObject::get_backing_file() const {
     return "";
 }
 
+bool PersistentObject::is_file_backed() const {
+    const std::string f = get_backing_file();
+    return !f.empty() && f != ":memory:";
+}
+
 void PersistentObject::close() {
     // The storage (and its temporary file, if any) goes with its last owner: other views of
     // it keep it alive.
@@ -48,29 +54,44 @@ void PersistentObject::close() {
 
 void PersistentObject::ensure_unique() {
     if (!mapper_) return;
+    ensure_unique({WriteRun{0, mapper_->get_data_size(), 0, 1}});
+}
+
+void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
+    if (!mapper_) return;
     if (policy_ == WritePolicy::ReadOnly)
         throw std::invalid_argument(
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
             "generator (its source); write to a copy (c.C.copy()) and make a new set from it");
     if (policy_ == WritePolicy::Order && !in_checked_write_) order_checked_ = false;
-    if (mapper_.use_count() > 1) copy_storage_now();
+    // A loaded file's write: copy-on-write while what it adds fits the memory budget's room (the
+    // room, not the thread's placement request: storage="disk" is for new objects), else first a
+    // copy into a file of its own (written back by the write-behind). A write costs what it
+    // writes: the written pages of a copy-on-write mapping are private memory that nothing
+    // releases (POSIX: MAP_NORESERVE, charged a page at a time as written; Windows charges the
+    // whole view to the commit limit when it becomes writable): MemoryMapper::admit_private_write. (Charged the whole file at its first
+    // write, one element written into a 17 GB file past the memory copied all of it: 559.)
+    if (mapper_.use_count() > 1 || !mapper_->admit_private_write(runs)) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change).
     mapper_->bump_version();
 }
 
-// Placement of a new storage: RAM when under the memory threshold and it fits, otherwise
-// an auto-named temporary file. One rule for new objects and copies (a
-// copy of a loaded snapshot went to a file that was never deleted, however small).
-// Below 1 MiB an object stays in RAM whatever the free memory: as a file it frees next to
-// nothing and costs a file's creation and removal (milliseconds), so below the reserve a loop
-// of 2 x 2 results or row reads took seconds. The threshold still decides.
-constexpr uint64_t kAlwaysInRamBytes = uint64_t{1} << 20;
-
-static bool place_in_ram(uint64_t bytes) {
-    return bytes <= pycauset::placement_threshold() &&
-           (bytes < kAlwaysInRamBytes || pycauset::core::MemoryGovernor::instance().can_fit_in_ram(bytes));
+// Placement of a new storage: RAM while the budget has room for it (MemoryBudget.hpp), otherwise
+// an auto-named temporary file. One rule for new objects and copies (a copy of a loaded snapshot
+// went to a file that was never deleted, however small).
+static bool place_in_ram(uint64_t bytes, bool claimed = false) {
+    if (pycauset::core::budget::place_in_ram(bytes, claimed)) return true;
+    if (pycauset::debug_trace::events_on()) {
+        const int64_t request = pycauset::core::budget::thread_request();
+        pycauset::debug_trace::event(
+            "storage", std::to_string(bytes) + " bytes in a file in the backing directory (" +
+                           (request >= 0 && bytes > static_cast<uint64_t>(request)
+                                ? "requested: files above " + std::to_string(request) + " bytes"
+                                : std::string("not in the memory budget's room")) + ")");
+    }
+    return false;
 }
 
 void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
@@ -133,22 +154,23 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         final_size = min_size_bytes;
     }
     
-    // An operation under a temporary-storage bound (TempBudget.hpp) refuses here, before anything
-    // is allocated or written.
-    if (create_new) pycauset::core::temp_budget_charge(final_size);
+    // A storage the call's plan bounds refuses here, before anything is allocated or written; one
+    // its claim covers is placed in RAM (MemoryPlan.hpp).
+    const bool claimed = create_new && pycauset::core::Plan::charge(final_size);
 
     std::string path;
     bool use_ram = false;
     if (backing_file.empty() || backing_file == ":memory:") {
-        use_ram = place_in_ram(final_size);
+        use_ram = place_in_ram(final_size, claimed);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
         path = resolve_backing_file(backing_file, fallback_prefix);
     }
 
-    // Create new file, no header space needed
-    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it.
-    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
+    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it; or,
+    // under SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
+    const bool section = !create_new && pycauset::SectionStorage::active();
+    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new, section);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);
@@ -156,7 +178,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
 #ifdef _WIN32
     // Prefetch a new file that fits in RAM to populate page tables before it is written
     // (Linux: MAP_POPULATE in MemoryMapper, same condition).
-    if (create_new && !use_ram && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(final_size)) {
+    if (create_new && !use_ram && pycauset::core::budget::fits(final_size)) {
         get_accelerator()->prefetch(0, final_size);
     }
 #endif

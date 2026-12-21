@@ -130,6 +130,24 @@ void BlockMatrix::set_leaf(uint64_t r, uint64_t c, const MatrixBase& m) {
     data_type_ = block_dtype(leaves_);
 }
 
+void BlockMatrix::take_grid(const BlockMatrix& g) {
+    const auto r = g.resolved();
+    std::vector<Leaf> leaves;
+    leaves.reserve(r->leaves_.size());
+    for (const Leaf& l : r->leaves_) leaves.push_back(std::shared_ptr<MatrixBase>(l->view_clone().release()));
+    ensure_unique();  // the write gate: this grid's derived values go
+    row_parts_ = r->row_parts_;
+    col_parts_ = r->col_parts_;
+    leaves_ = std::move(leaves);
+    rows_ = r->rows();
+    cols_ = r->cols();
+    set_view(rows_, cols_, 0, 0);
+    set_scalar(1.0);
+    set_transposed(false);
+    set_conjugated(false);
+    data_type_ = r->get_data_type();
+}
+
 bool BlockMatrix::plain() const {
     return !is_transposed() && !is_conjugated() && get_scalar() == std::complex<double>(1.0, 0.0) && !is_subview();
 }

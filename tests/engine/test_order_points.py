@@ -91,6 +91,23 @@ def test_the_row_test_is_the_pair_test_bit_for_bit_in_both_directions(d, kind):
 
 
 @pytest.mark.parametrize("d", [2, 3, 4, 5])
+@pytest.mark.parametrize("kind", ["sprinkled", "near_null"])
+def test_any_precedes_is_the_pair_test(d, kind):
+    # The space's list test (the links' probe): some point of points[p0:p1] precedes v, exactly
+    # as causality() says, for ranges of every length around the eight-point blocks.
+    space = _space(d)
+    n = 200
+    pts = _points(space, n, 6) if kind == "sprinkled" else _near_null(d, n, 6)
+    rng = np.random.default_rng(d + 10)
+    for _ in range(300):
+        j = int(rng.integers(0, n))
+        p0 = int(rng.integers(0, n))
+        p1 = min(n, p0 + int(rng.choice([0, 1, 7, 8, 9, 16, 17, 40, n])))
+        want = any(space.causality(list(pts[k]), list(pts[j])) for k in range(p0, p1))
+        assert native._any_precedes(space, pts, p0, p1, pts[j]) == want, (j, p0, p1)
+
+
+@pytest.mark.parametrize("d", [2, 3, 4, 5])
 def test_near_null_pairs_are_decided_both_ways(d):
     # The suite's near-null points hold related and unrelated pairs at the cone's edge (|dx| / dt
     # within 1e-12 of 1), else the test above would not be probing the edge.
@@ -267,6 +284,9 @@ def _route(fn):
     return out, sorted({k for k in native._debug_kernel_log_stop() if k.startswith("order.")})
 
 
+LINKS_DIFFER = "order.rows: the chart's order differs near the cone"
+
+
 def _scaled(pts, s):
     return pts * s
 
@@ -303,10 +323,16 @@ def test_the_chart_routes_give_the_pair_tests_values_on_hard_points(kind, route)
     C = _stored_from_pair_test(space, pts)
     n = len(pts)
     for fam, kw in _family_cases(n, np.random.default_rng(1)):
-        if fam in ("links", "materialise"):
+        if fam == "materialise":
             continue  # no chart shortcut (the rows)
         got, log = _route(lambda fam=fam, kw=kw: native._order_family(P, fam, **kw))
-        assert log == [route], (fam, log)
+        # The links' sweep also needs the chart's own order to be the pair test's near the cone:
+        # points within an ulp of the cone (near_null, and huge, scaled from them) take the rows.
+        # Where the chart declines the links, they come from the probe (the walk over points).
+        want = [LINKS_DIFFER if fam == "links" and kind in ("near_null", "huge") else route]
+        if fam == "links" and want[0] != "order.sweep":
+            want.append("order.links: probe")
+        assert sorted(log) == sorted(want), (fam, log)
         np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(C, fam, **kw)),
                                       err_msg=f"{kind} {fam}")
 
@@ -326,9 +352,104 @@ def test_the_chart_and_the_rows_agree_on_a_sprinkle(n):
     x = np.random.default_rng(2).standard_normal((n, 8))
     for fam, kw in [("product", dict(x=x[:, 0])), ("product", dict(x=x, transposed=True)),
                     ("closure", dict(x=x, sign=-1, one_digit=True)), ("relation_count", {}),
-                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {})]:
+                    ("count_product", dict(x=x[:, 1] > 0, transposed=True)), ("chain_ranks", {}), ("links", {})]:
         np.testing.assert_array_equal(np.asarray(native._order_family(P, fam, **kw)),
                                       np.asarray(native._order_family(R, fam, **kw)), err_msg=fam)
+
+
+def test_the_links_sweep_does_not_depend_on_the_thread_count():
+    # The sweep runs in slabs of the elements by a, one per thread from 2^14 elements a slab.
+    space = _space(2)
+    pts = _points(space, 70000, 5)
+    before = pc.get_num_threads()
+    got = []
+    try:
+        for threads in (1, 3, before):
+            pc.set_num_threads(threads)
+            out, log = _route(lambda: native._order_family(native._EmbeddedPoints(space, pts), "links"))
+            assert log == ["order.sweep"]
+            got.append(np.asarray(out))
+    finally:
+        pc.set_num_threads(before)
+    for g in got[1:]:
+        np.testing.assert_array_equal(g, got[0])
+
+
+@pytest.mark.parametrize("m", [3, 40000, None])
+def test_the_links_sweep_on_a_dominance_square_with_ties(m):
+    # KOrder(2)'s points (the cube's chart, delta = 0) on a grid of m values a coordinate: ties in a
+    # and b relate nothing. A coarse grid puts most pairs in the windows (the probe); a fine one has
+    # a hundred ties (the sweep's path for ties); continuous values (None) its path without.
+    cube = native._DominanceCube(2)
+    rng = np.random.default_rng(7)
+    pts = rng.random((3000, 2)) if m is None else rng.integers(0, m, (3000, 2)) / m
+    pts = pts[np.argsort(pts[:, 0], kind="stable")]
+    dense = (pts[None, :, 0] > pts[:, None, 0]) & (pts[None, :, 1] > pts[:, None, 1])
+    got, log = _route(lambda: native._order_family(native._EmbeddedPoints(cube, pts), "links"))
+    assert sorted(log) == (["order.links: probe", "order.rows: near-cone pairs"] if m == 3 else ["order.sweep"])
+    np.testing.assert_array_equal(np.asarray(got), np.asarray(native._order_family(pc.causal_matrix(dense), "links")))
+
+
+def test_a_2d_sprinkles_links_come_from_the_sweep_without_its_bits():
+    # The public call: the links of a 2D sprinkle never build the causal matrix's bits (the sweep
+    # needs none); forcing the bits gives the same links.
+    st = pc.spacetime.MinkowskiDiamond(2)
+    c = st.sprinkle(5000, seed=3)
+    native._debug_kernel_log_start()
+    L = np.asarray(c.links())
+    assert "order.sweep" in native._debug_kernel_log_stop()
+    assert c.C._pending
+    before = pc.set_order_route("bits")
+    try:
+        want = np.asarray(st.sprinkle(5000, seed=3).links())
+    finally:
+        pc.set_order_route(before)
+    np.testing.assert_array_equal(L, want)
+
+
+@pytest.mark.parametrize("d", [3, 4, 5])
+def test_links_of_near_null_points_are_the_stored_bits_links(d):
+    # The probe's walk (points without a chart) against the walk over the stored bits of the same
+    # points, on points at the cone's edge.
+    space = _space(d)
+    pts = _near_null(d, 600, 11)
+    P = native._EmbeddedPoints(space, pts)
+    bits = pc.causal_matrix(_dense_of(P))
+    np.testing.assert_array_equal(np.asarray(native._order_family(P, "links")),
+                                  np.asarray(native._order_family(bits, "links")))
+
+
+def _dense_of(P):
+    n = len(P)
+    return np.array([[bool(P.pair(i, j)) for j in range(n)] for i in range(n)])
+
+
+def test_a_large_4d_sprinkles_links_are_probed_without_its_bits():
+    # From 2^16 elements the planner takes the probe over building the bits (n^2 / 16 bytes): the
+    # public call leaves the causal matrix pending, and a smaller set's bits route agrees.
+    st = pc.spacetime.MinkowskiDiamond(4)
+    c = st.sprinkle(1 << 16, seed=8)
+    native._debug_kernel_log_start()
+    L = c.links()
+    assert "order.links: probe" in native._debug_kernel_log_stop()
+    assert c.C._pending
+    assert int(pc.sum(L)) > 0
+
+
+def test_a_4d_sprinkles_probed_links_are_its_bits_links():
+    st = pc.spacetime.MinkowskiDiamond(4)
+    before = pc.set_order_route("points")
+    try:
+        c = st.sprinkle(3000, seed=9)
+        native._debug_kernel_log_start()
+        L = np.asarray(c.links())
+        assert "order.links: probe" in native._debug_kernel_log_stop()
+        assert c.C._pending
+        pc.set_order_route("bits")
+        want = np.asarray(st.sprinkle(3000, seed=9).links())
+    finally:
+        pc.set_order_route(before)
+    np.testing.assert_array_equal(L, want)
 
 
 def test_materialised_points_are_the_sprinkles_stored_bits_word_for_word():

@@ -37,7 +37,7 @@ flowchart LR
     pc --> cls["Structure classes<br/>DenseMatrix, TriangularMatrix, ..."]
     pc --> la["Linear algebra<br/>matmul, solve, inv, eigh, svd ..."]
     pc --> io["Files and NumPy<br/>save, load, to_numpy ..."]
-    pc --> st["Storage and threads<br/>memory threshold, reserve, progress"]
+    pc --> st["Storage and threads<br/>memory limit, reserve, progress"]
     pc --> cs["Causal sets<br/>causet, CausalSet, spacetime, synthetic, vis"]
     make --> cls
     cls --> la
@@ -255,6 +255,7 @@ matrix is. [[guides/Numpy Integration.md|Numpy Integration]] covers the details.
 | :-- | :-- |
 | [[docs/functions/pycauset.save.md|save]] | Write a matrix, vector, block matrix or causal set to a `.pycauset` file. |
 | [[docs/functions/pycauset.load.md|load]] | Open a `.pycauset` file: memory-mapped in milliseconds, its checksum verified with `verify=True`. |
+| [[docs/functions/pycauset.info.md|info]] | What a file holds and where it comes from, without loading it. |
 | [[docs/functions/pycauset.save_npy.md|save_npy]], [[docs/functions/pycauset.save_npz.md|save_npz]] | Export to NumPy's `.npy` and `.npz` formats. |
 | [[docs/functions/pycauset.load_npy.md|load_npy]], [[docs/functions/pycauset.load_npz.md|load_npz]] | Import them. |
 | [[docs/functions/pycauset.convert_file.md|convert_file]] | Convert a file between `.pycauset`, `.npy` and `.npz`. |
@@ -264,12 +265,12 @@ The [[guides/Saving and Loading Data.md|Saving and Loading Data]] guide and
 
 ## Storage, memory and threads
 
-Small objects live in RAM, large ones in memory-mapped files; these settings move the line and
-say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
+New objects live in RAM while they fit in the free memory, and in memory-mapped files
+otherwise; these settings bound the memory PyCauset takes and say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.set_memory_threshold.md|set_memory_threshold]], [[docs/functions/pycauset.get_memory_threshold.md|get_memory_threshold]] | The size from which new objects live in files. |
+| [[docs/functions/pycauset.set_memory_limit.md|set_memory_limit]], [[docs/functions/pycauset.get_memory_limit.md|get_memory_limit]] | The most memory PyCauset holds; past it new objects live in files. |
 | [[docs/functions/pycauset.set_backing_dir.md|set_backing_dir]] | The directory of those files. |
 | [[docs/functions/pycauset.set_memory_reserve.md|set_memory_reserve]], [[docs/functions/pycauset.get_memory_reserve.md|get_memory_reserve]] | RAM PyCauset leaves free for the rest of the machine. |
 | [[docs/functions/pycauset.set_memory_pool.md|set_memory_pool]], [[docs/functions/pycauset.get_memory_pool.md|get_memory_pool]] | How much freed result storage is kept for reuse. |
@@ -332,7 +333,6 @@ Causal sets built as orders, without a spacetime ([[docs/functions/pycauset.synt
 | `synthetic.chain(n)` | The total order. |
 | `synthetic.antichain(n)` | No relations. |
 | `synthetic.transitive_percolation(p, n, seed)` | Random relations with probability `p`, then transitively closed. |
-| `synthetic.random_dag_order(p, n, seed)` | Another name for `transitive_percolation`. |
 | `synthetic.product_order(dims)` | The grid poset, a product of chains. |
 | `synthetic.poset(relations, n)` | An order from explicit `(i, j)` pairs, transitively closed. |
 

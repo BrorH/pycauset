@@ -74,7 +74,7 @@ def vector(
         array keeps its dtype and Python ints are int32 (NumPy: int64).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -168,7 +168,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -216,6 +216,16 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     return out
 
 
+def _refuse_sparse(source: Any) -> None:
+    """A SciPy sparse matrix, refused with the way to pass it (it iterates as 1 x n rows, and
+    failed with "expects 1-D or 2-D input" or a 0-D object array)."""
+    if type(source).__module__.startswith("scipy.sparse"):
+        raise TypeError(
+            f"a SciPy sparse matrix ({type(source).__name__}, {source.shape[0]} x {source.shape[1]}) is not "
+            "read directly: PyCauset has no sparse class, so pass its dense values, S.toarray() "
+            "(networkx: nx.to_numpy_array(G))")
+
+
 def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
     """A vector from 1-D data or a matrix from 2-D data (NumPy's `np.array`).
 
@@ -233,7 +243,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -274,6 +284,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     if not isinstance(source, _np.ndarray):
         if _is_scalar_0d(source):
             raise TypeError(_SCALAR_INPUT)
+        _refuse_sparse(source)
         source = _typed_buffer(source)
     if isinstance(source, _np.ndarray):
         if source.ndim == 0:
@@ -410,7 +421,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -464,7 +475,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -516,7 +527,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -953,6 +964,7 @@ def asarray(a: Any, dtype: Any = None) -> Any:
     ):
         return a
     target = _matrix_api.dtype_or_raise(dtype)
+    _refuse_sparse(a)
     if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
         # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
         # complex into a float raise, not wrapped or cast silently. An array's

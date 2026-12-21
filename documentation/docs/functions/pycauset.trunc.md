@@ -6,7 +6,7 @@ search:
 # pycauset.trunc
 
 ```python
-pycauset.trunc(x)
+pycauset.trunc(x, out=None)
 ```
 
 Element-wise x rounded toward zero: `np.trunc` on PyCauset objects.
@@ -22,6 +22,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 
@@ -29,4 +30,4 @@ symmetric).
 
 ## Raises
 
-* **TypeError**: For a dtype NumPy has no loop for (np.trunc of complex for floor, ceil, trunc and cbrt; sign of bool).
+* **TypeError**: For a complex input: NumPy has no loop for it.

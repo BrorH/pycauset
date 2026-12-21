@@ -47,6 +47,36 @@ from ._internal.api.arithmetic import (
     subtract,
     vecdot,
 )
+from ._internal.api.binary import (
+    arctan2,
+    copysign,
+    float_power,
+    floor_divide,
+    fmax,
+    fmin,
+    fmod,
+    gcd,
+    heaviside,
+    hypot,
+    lcm,
+    ldexp,
+    left_shift,
+    logaddexp,
+    logaddexp2,
+    logical_and,
+    logical_or,
+    logical_xor,
+    maximum,
+    minimum,
+    mod,
+    nextafter,
+    power,
+    remainder,
+    right_shift,
+)
+from ._internal.api.binary import (
+    divmod_ as divmod,  # noqa: A004 (NumPy's name)
+)
 from ._internal.api.build import build
 from ._internal.api.construct import (
     antisymmetric,
@@ -76,8 +106,21 @@ from ._internal.api.eigen import (
     eigvals_skew,
     eigvalsh,
 )
+from ._internal.api.elementwise import (
+    angle,
+    around,
+    clip,
+    conj,
+    conjugate,
+    imag,
+    nan_to_num,
+    real,
+    round,  # noqa: A004 (NumPy's name)
+)
+from ._internal.api.indexing import argwhere, flatnonzero, nonzero, where
 from ._internal.api.io import (
     convert_file,
+    info,
     load,
     load_npy,
     load_npz,
@@ -91,7 +134,9 @@ from ._internal.api.linalg import (
     cholesky,
     cond,
     determinant,
+    expm,
     inv,
+    logm,
     lstsq,
     lu,
     matrix_power,
@@ -101,35 +146,66 @@ from ._internal.api.linalg import (
     slogdet,
     solve,
     solve_triangular,
+    sqrtm,
     svd,
     svdvals,
 )
 from ._internal.api.plots import plot, plot_causal_matrix, plot_embedding, plot_hasse, show
 from ._internal.api.reductions import (  # noqa: A004 (NumPy's names: sum, max, min)
+    argmax,
+    argmin,
+    count_nonzero,
     max,
+    mean,
     min,
+    nanmax,
+    nanmean,
+    nanmin,
+    nansum,
     norm,
+    prod,
+    ptp,
+    std,
     sum,
     trace,
+    var,
 )
 from ._internal.api.settings import (
     clear_io_traces,
     get_bool_print,
+    get_memory_limit,
     get_memory_pool,
     get_memory_reserve,
-    get_memory_threshold,
     last_io_trace,
     set_backing_dir,
     set_bool_print,
     set_io_trace,
+    set_memory_limit,
     set_memory_pool,
     set_memory_reserve,
-    set_memory_threshold,
     set_num_threads,
     set_order_route,
     set_progress,
 )
 from ._internal.api.settings import storage_root as _storage_root  # noqa: F401 (tests, diagnostics)
+from ._internal.api.shapes import (
+    arange,
+    block,
+    concatenate,
+    eye,
+    flip,
+    fliplr,
+    flipud,
+    full,
+    hstack,
+    linspace,
+    ravel,
+    reshape,
+    tri,
+    tril,
+    triu,
+    vstack,
+)
 from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     abs,
     absolute,
@@ -143,19 +219,31 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     ceil,
     cos,
     cosh,
+    deg2rad,
+    degrees,
     exp,
     exp2,
     expm1,
+    fabs,
     floor,
+    iscomplex,
     isfinite,
     isinf,
     isnan,
+    isneginf,
+    isposinf,
+    isreal,
     log,
     log1p,
     log2,
     log10,
+    logical_not,
+    rad2deg,
+    radians,
+    reciprocal,
     rint,
     sign,
+    signbit,
     sin,
     sinh,
     sqrt,
@@ -166,6 +254,9 @@ from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
 )
 from ._internal.warnings import (
     PyCausetDTypeWarning as PyCausetDTypeWarning,
+)
+from ._internal.warnings import (
+    PyCausetLinAlgWarning as PyCausetLinAlgWarning,
 )
 from ._internal.warnings import (
     PyCausetOverflowRiskWarning as PyCausetOverflowRiskWarning,
@@ -216,10 +307,16 @@ complex64 = "complex_float32"
 complex128 = "complex_float64"
 
 
-# When True, pycauset prints one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
-# load (not for operators such as A @ B), and
-# per change of the memory threshold or backing directory (_internal/debug.py, debug_mode.md).
-debug_mode: bool = False
+# `pc.debug_mode = True`: one line to stderr per call of pc.matmul, pc.inv, pc.solve, save and
+# load (not for operators such as A @ B), per change of the memory limit or backing directory
+# (_internal/debug.py, debug_mode.md), and the engine's own decisions as it makes them: the
+# routine each call chose, an object placed in a file instead of RAM (DebugTrace.hpp's events).
+# A property of the module, so that setting it switches the engine's events too.
+import sys as _sys  # noqa: E402
+
+from ._internal.debug import PycausetModule as _PycausetModule  # noqa: E402
+
+_sys.modules[__name__].__class__ = _PycausetModule
 
 BlockMatrix = _native.BlockMatrix
 DenseMatrix = _native.DenseMatrix
@@ -247,6 +344,10 @@ rank = matrix_rank
 def __getattr__(name):
     if name == "bool":
         return "bool"
+    if name == "vis":  # the plots' module, imported on first use (it imports plotly)
+        import importlib
+
+        return importlib.import_module(".vis", __name__)
     try:
         return getattr(_native, name)
     except AttributeError:
@@ -264,24 +365,30 @@ def __dir__():
 # warning classes stay out (documentation/internals/Public API Contract.md).
 __all__ = [
     "AntiSymmetricMatrix", "BlockMatrix", "DenseMatrix", "DenseVector", "DiagonalMatrix", "HermitianMatrix",
-    "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix",
-    "UnitVector", "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals",
-    "eigvals_arnoldi", "eigvals_skew", "eigvalsh", "get_memory_threshold", "get_num_threads",
-    "lstsq", "lu", "materialize", "matrix_rank", "max", "min", "norm", "outer", "pinv", "qr",
-    "set_memory_threshold", "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot",
-    "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
-    "synthetic", "save", "load", "to_numpy", "set_export_max_bytes", "set_backing_dir",
-    "last_io_trace", "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool",
-    "set_memory_reserve", "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve",
-    "matrix", "vector", "zeros", "ones", "empty", "load_npy", "load_npz", "save_npy", "save_npz",
-    "convert_file", "causal_matrix", "natural_labelling", "matmul", "dot", "array", "asarray", "add", "subtract",
-    "multiply", "divide", "compute_k", "bitwise_not", "bitwise_and", "bitwise_or", "bitwise_xor",
-    "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "invert", "slogdet", "cond",
-    "solve_triangular", "trace", "determinant", "det", "svdvals", "rank", "matrix_power", "vecdot",
-    "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I", "debug_mode",
-    "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log",
-    "log2", "log10", "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
-    "arcsinh", "arccosh", "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite",
+    "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix", "UnitVector",
+    "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
+    "eigvalsh", "get_memory_limit", "get_num_threads", "lstsq", "lu", "materialize", "matrix_rank", "max", "min",
+    "norm", "outer", "pinv", "qr", "prod", "mean", "std", "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum",
+    "nanmax", "nanmin", "nanmean", "set_memory_limit", "set_num_threads", "solve", "sum", "svd", "plot_embedding",
+    "plot", "plot_hasse", "plot_causal_matrix", "show", "build", "causet", "pauli_jordan", "CausalSet", "spacetime",
+    "synthetic", "save", "load", "info", "to_numpy", "set_export_max_bytes", "set_backing_dir", "last_io_trace",
+    "clear_io_traces", "set_io_trace", "set_order_route", "set_memory_pool", "get_memory_pool", "set_memory_reserve",
+    "set_progress", "set_bool_print", "get_bool_print", "get_memory_reserve", "matrix", "vector", "zeros", "ones",
+    "empty", "load_npy", "load_npz", "save_npy", "save_npz", "convert_file", "causal_matrix", "natural_labelling",
+    "matmul", "dot", "array", "asarray", "add", "subtract", "multiply", "divide", "compute_k", "bitwise_not",
+    "bitwise_and", "bitwise_or", "bitwise_xor", "bitwise_nand", "bitwise_nor", "bitwise_xnor", "inv", "expm", "sqrtm",
+    "logm", "invert", "slogdet", "cond", "solve_triangular", "trace", "determinant", "det", "svdvals", "rank",
+    "matrix_power", "vecdot", "identity", "diag", "diagonal", "symmetric", "antisymmetric", "hermitian", "I",
+    "debug_mode", "abs", "absolute", "sign", "sqrt", "cbrt", "square", "exp", "exp2", "expm1", "log", "log2", "log10",
+    "log1p", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh",
+    "arctanh", "floor", "ceil", "trunc", "rint", "isnan", "isinf", "isfinite", "reshape", "ravel", "triu", "tril",
+    "tri", "eye", "full", "arange", "linspace", "flip", "flipud", "fliplr", "concatenate", "hstack", "vstack",
+    "block", "signbit", "isposinf", "isneginf", "logical_not", "isreal", "iscomplex", "floor_divide", "remainder",
+    "mod", "fmod", "left_shift", "right_shift", "power", "divmod", "float_power", "maximum", "minimum", "fmax",
+    "fmin", "gcd", "lcm", "logical_and", "logical_or", "logical_xor", "hypot", "arctan2", "copysign", "logaddexp",
+    "logaddexp2", "heaviside", "nextafter", "ldexp", "reciprocal", "fabs", "deg2rad", "rad2deg", "radians", "degrees",
+    "round", "around", "clip", "nan_to_num", "angle", "real", "imag", "conjugate", "conj", "nonzero", "argwhere",
+    "flatnonzero", "where",
 ]
 
 # Every public function, causal-set method and heavy matrix method names its operation for the

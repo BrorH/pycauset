@@ -10,6 +10,7 @@
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -38,20 +39,29 @@ void format_seconds(double s, char* out, size_t n) {
 // One line, rewritten in place (at most twice a second; the watcher draws it so):
 //   pycauset eigenvalues          [########------------]  41%  12 s spent, ~17 s left
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
+// In log style (stderr is a file: a batch job's log), the same text as a plain line once a
+// minute, nothing erased: `\r` frames twice a second filled a 10-hour job's log with ~70,000.
 constexpr int kBarWidth = 20;
 constexpr int kLineWidth = 120;
+constexpr int64_t kBarInterval = 400'000'000, kLogInterval = 60'000'000'000;
 std::atomic<int64_t> g_last_draw_ns{0};
+std::atomic<bool> g_progress_log{false};
 
 void python_progress(const char* name, double fraction, double elapsed, double remaining, bool done) {
     if (!g_progress_on.load()) return;
+    const bool log = g_progress_log.load();
     char line[256];
     if (done) {
+        if (log) {  // the next call's first line is not held back by this one's last
+            g_last_draw_ns.store(0);
+            return;
+        }
         std::snprintf(line, sizeof line, "\r%*s\r", kLineWidth, "");
     } else {
         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                 std::chrono::steady_clock::now().time_since_epoch()).count();
         int64_t last = g_last_draw_ns.load();
-        if (now - last < 400'000'000 || !g_last_draw_ns.compare_exchange_strong(last, now)) return;
+        if (now - last < (log ? kLogInterval : kBarInterval) || !g_last_draw_ns.compare_exchange_strong(last, now)) return;
         char bar[kBarWidth + 1], pct[8] = "", spent[32], left[48] = "";
         if (fraction >= 0.0) {
             const int filled = std::clamp(static_cast<int>(fraction * kBarWidth + 0.5), 0, kBarWidth);
@@ -72,13 +82,25 @@ void python_progress(const char* name, double fraction, double elapsed, double r
         } else {  // -2: none to come
             std::snprintf(left, sizeof left, ", time left unknown");
         }
-        std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
+        if (log) std::snprintf(line, sizeof line, "pycauset %s [%s] %s  %s spent%s\n", name, bar, pct, spent, left);
+        else std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;
     PyGILState_STATE st{};
     if (!held) st = PyGILState_Ensure();
     PySys_WriteStderr("%s", line);
+    if (!held) PyGILState_Release(st);
+}
+
+// pycauset.debug_mode's engine events (DebugTrace.hpp): one "[pycauset] kind: text" line each on
+// stderr, from whichever thread decided (it takes the GIL to write, as the progress line).
+void python_event(const char* kind, const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    PySys_WriteStderr("[pycauset] %.40s: %.900s\n", kind, text);
     if (!held) PyGILState_Release(st);
 }
 
@@ -118,6 +140,12 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    m.def("_set_debug_events", [](bool on) {
+        pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
+    }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
+    m.def("_set_progress_log", [](bool log) { return g_progress_log.exchange(log); }, py::arg("log"),
+          "Internal: progress as a plain line a minute (True: stderr is a log file) or the bar "
+          "rewritten in place; returns the previous style.");
     m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
           "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
     m.def("_set_watch_from_elements", [](double e) { pycauset::core::set_watch_from_elements(e); },

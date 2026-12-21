@@ -1,8 +1,10 @@
 """What the package adds to the engine classes (`install()`, once at import): the guarded NumPy
 export (`__array__`), pickling, the `.dtype` wrapper, `save`, and a few ndarray methods, each
-the module function or one engine call (no NumPy computation): x.sum(axis), x.mean(axis),
-x.any(axis), x.all(axis), x.astype(dtype), x.copy(), x.dot(y), x.tolist(), x.max(), x.min(),
-x.diagonal(), x.value_bounds. NumPy's functions call them (np.sum(x), np.mean(x), np.any(x)
+the module function or one engine call (no NumPy computation): x.sum(axis), x.prod(axis),
+x.mean(axis), x.std(axis), x.var(axis), x.argmax(axis), x.argmin(axis), x.ptp(axis), x.any(axis),
+x.all(axis), x.max(axis), x.min(axis), x.astype(dtype), x.copy(), x.dot(y), x.tolist(),
+x.diagonal(), x.value_bounds, x.reshape(), x.ravel(), x.flatten(), x.item() and float / int /
+complex of a one-element object. NumPy's functions call them (np.sum(x), np.std(x), np.argmax(x)
 dispatch to the object's method with NumPy's keywords), so they take NumPy's signature."""
 from __future__ import annotations
 
@@ -15,11 +17,37 @@ from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
+from . import binary as _binary
+from . import elementwise as _elementwise
+from . import indexing as _indexing
+from . import inplace as _inplace
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
 from .io import save, to_numpy
-from .reductions import _method_all, _method_any, _method_max, _method_mean, _method_min, _method_sum
+from .reductions import (
+    _method_all,
+    _method_any,
+    _method_argmax,
+    _method_argmin,
+    _method_max,
+    _method_mean,
+    _method_min,
+    _method_prod,
+    _method_ptp,
+    _method_std,
+    _method_sum,
+    _method_var,
+)
+from .shapes import (
+    _method_complex,
+    _method_flatten,
+    _method_float,
+    _method_int,
+    _method_item,
+    _method_ravel,
+    _method_reshape,
+)
 
 UnitVector = _native.UnitVector
 IdentityMatrix = _native.IdentityMatrix
@@ -90,6 +118,14 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
     data = _pickle.PickleBuffer(buf) if int(protocol) >= 5 else buf.tobytes()
     return (_unpickle, (structure, str(self.dtype), int(rows), int(cols), data, int(getattr(self, "seed", 0)),
                         complex(getattr(self, "scalar", 1.0)), transposed, bool(self.is_conjugated()), has_diagonal))
+
+
+def _method_iter(self: Any) -> Any:
+    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` until IndexError, CPython's
+    sequence iterator over the class's element slot). Defined, not only reached through
+    `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like object (`pd.Series(v)`
+    was one cell holding the vector)."""
+    return _native._sequence_iter(self)
 
 
 def _method_contains(self: Any, x: Any) -> bool:
@@ -163,6 +199,15 @@ def _value_bounds(self: Any) -> Any:
     return (lo, hi)
 
 
+def _array_power(native_pow: Any, reflected: bool) -> Any:
+    def power(self: Any, other: Any, modulo: Any = None) -> Any:
+        if modulo is None and _binary.array_exponent(other):
+            return _binary.apply("power", other, self) if reflected else _binary.apply("power", self, other)
+        return native_pow(self, other) if modulo is None else native_pow(self, other, modulo)
+
+    return power
+
+
 def _wrap_dtype(cls: Any) -> None:
     native = cls.__dict__["dtype"]
     cls.dtype = property(lambda self: _dtypes.DType(native.__get__(self)), doc=native.__doc__)
@@ -198,18 +243,46 @@ def install() -> None:
         _install_array_export_hook(cls)
         cls.__reduce_ex__ = _reduce_ex
     for cls in (matrix_base, vector_base):
+        # // % << >> divmod, and ** with an array exponent (math/BinaryFunctions.hpp); ** with a
+        # scalar exponent stays the native map (its own loops for 2 and 0.5).
+        for name, method in _binary.OPERATORS.items():
+            setattr(cls, name, method)
+        cls.__pow__ = _array_power(cls.__pow__, False)
+        cls.__rpow__ = _array_power(cls.__rpow__, True)
+        # A op= x: the result written into A (inplace.py).
+        for name, method in _inplace.METHODS.items():
+            setattr(cls, name, method)
+        for name, method in _elementwise.METHODS.items():
+            setattr(cls, name, method)
+        for name, fn in _elementwise.PROPERTIES.items():
+            setattr(cls, name, property(fn, doc=fn.__doc__))
         cls.max = _method_max
         cls.min = _method_min
         cls.value_bounds = property(_value_bounds)
         cls.sum = _method_sum
+        cls.prod = _method_prod
         cls.mean = _method_mean
+        cls.std = _method_std
+        cls.var = _method_var
+        cls.argmax = _method_argmax
+        cls.argmin = _method_argmin
+        cls.ptp = _method_ptp
         cls.any = _method_any
         cls.__contains__ = _method_contains
+        cls.__iter__ = _method_iter
         cls.all = _method_all
         cls.astype = _method_astype
         cls.copy = _method_copy
         cls.dot = _method_dot if cls is matrix_base else cls.dot
         cls.tolist = _method_tolist
+        cls.reshape = _method_reshape
+        cls.ravel = _method_ravel
+        cls.flatten = _method_flatten
+        cls.item = _method_item
+        cls.__float__ = _method_float
+        cls.__int__ = _method_int
+        cls.__complex__ = _method_complex
+        cls.nonzero = _indexing._method_nonzero
         # `.dtype` is a DType: the PyCauset name, equal to NumPy's dtype too (dtypes.DType). The
         # bases define the native property; the structure classes inherit the wrapped one.
         _wrap_dtype(cls)

@@ -93,7 +93,8 @@ def test_3_4_C5_elementwise_ops_release_the_gil_on_large_operands():
 
     big = pc.matrix(rng.random((3000, 3000)))
     done, ticks = threading.Event(), [0]
-    t = threading.Thread(target=lambda: ([big + big for _ in range(3)], done.set()))
+    # (big + big is a pending sum, formed in microseconds: the sum computed is what holds or releases the GIL.)
+    t = threading.Thread(target=lambda: ([pc.materialize(big + big) for _ in range(3)], done.set()))
     t.start()
     while not done.is_set():
         ticks[0] += 1
@@ -1657,7 +1658,8 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)
     v128 = vn.astype(np.complex128)
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
         for name, got, want in [
             ("C @ v", lambda: C @ v, Cn @ v128),
@@ -1671,7 +1673,7 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
             # The exact sum rounded once: within one complex64 rounding of each part.
             np.testing.assert_allclose(to_np(r), want.astype(np.complex64), rtol=2e-7, atol=1e-6, err_msg=name)
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
     # Dense bool and integer matrices keep the general product (the route took a dense
     # bool matrix, which the device refuses: "kernel contract").
     B = np.array([[True, False], [True, True]])
@@ -1774,7 +1776,9 @@ def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather
                 ([7, 7, 250], slice(299, 0, -2))):
         pc._native._debug_clear_kernel_trace()
         got = np.asarray(sym[key])
-        assert pc._native._debug_last_kernel_trace() == "bit_words.symmetric_elements"
+        # (rows in another order than a run: tiles of bytes, catalog 602)
+        want = "bit_words.symmetric_elements" if key[0] == slice(3, 40) else "bit_words.symmetric_tiles"
+        assert pc._native._debug_last_kernel_trace() == want
         np.testing.assert_array_equal(got, s[key])
     bv = rng.random(1000) < 0.5
     v = pc.vector(bv)

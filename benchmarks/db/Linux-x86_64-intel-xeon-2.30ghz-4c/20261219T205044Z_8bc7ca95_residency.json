@@ -1,0 +1,152 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "8bc7ca9576ad453ca45da86e63b4cacba5884cc3",
+  "time": "2026-12-19T19:52:58+00:00",
+  "author_time": "2026-12-19T19:52:58+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-2i40ok",
+  "subject": "Merge r2 (#207, #209 merged)"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_linalg",
+   "name": "eigvalsh_k4(S)",
+   "fullname": "residency::past_ram_linalg::eigvalsh_k4(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "written_bytes": 0,
+    "read_bytes": 2396892106752,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset eigenvalues [##################--]  90%  24 min 13 s spent, ~2 min 34 s left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1500.0,
+    "max": 1500.0,
+    "mean": 1500.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1500.0,
+    "iqr": 0.0,
+    "q1": 1500.0,
+    "q3": 1500.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1500.0,
+    "hd15iqr": 1500.0,
+    "ops": 0.0006666666666666666,
+    "total": 1500.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_linalg",
+   "name": "A@A[30k]",
+   "fullname": "residency::past_ram_linalg::A@A[30k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3475415040,
+    "written_bytes": 288679108608,
+    "read_bytes": 600717930496,
+    "device_written_bytes": 288624734208,
+    "device_read_bytes": 600760709120,
+    "temp_files_peak": 1,
+    "write_behind_passes": 3092,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1302.9274304560004,
+    "max": 1302.9274304560004,
+    "mean": 1302.9274304560004,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1302.9274304560004,
+    "iqr": 0.0,
+    "q1": 1302.9274304560004,
+    "q3": 1302.9274304560004,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1302.9274304560004,
+    "hd15iqr": 1302.9274304560004,
+    "ops": 0.0007675024538012977,
+    "total": 1302.9274304560004,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T20:50:44.304248+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/resid",
+  "--balloon",
+  "10",
+  "--python",
+  "/tmp/wold/python",
+  "--cases",
+  "past_ram_linalg",
+  "--timeout",
+  "1500"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/wold/python",
+  "measured_commit": "84da1db326dd60d192cb9f83d37c441b7f1c6886",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5587038208,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 2805.252
+}

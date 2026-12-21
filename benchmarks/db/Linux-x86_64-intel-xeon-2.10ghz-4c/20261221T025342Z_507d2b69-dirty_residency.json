@@ -1,0 +1,108 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "507d2b69ceeb8c46779d03a08ed2602bb59588c6",
+  "time": "2026-12-21T02:24:50+00:00",
+  "author_time": "2026-12-21T02:24:50+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-g5op8b",
+  "subject": "Matvec: a scaled view of packed storage measures its magnitudes on the packed kernel's read, one pass (catalog 574)"
+ },
+ "benchmarks": [
+  {
+   "group": "packed_lazy",
+   "name": "(I8+I8)@v64",
+   "fullname": "residency::packed_lazy::(I8+I8)@v64",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 268947456,
+    "peak_bytes": 313094144,
+    "written_bytes": 0,
+    "read_bytes": 5988171776,
+    "device_written_bytes": 0,
+    "device_read_bytes": 5988171776,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.754680059000293,
+    "max": 3.754680059000293,
+    "mean": 3.754680059000293,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.754680059000293,
+    "iqr": 0.0,
+    "q1": 3.754680059000293,
+    "q3": 3.754680059000293,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.754680059000293,
+    "hd15iqr": 3.754680059000293,
+    "ops": 0.26633427729825165,
+    "total": 3.754680059000293,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T02:53:42.964456+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "packed_lazy",
+  "--only",
+  "(I8+I8)@v64",
+  "--balloon",
+  "13",
+  "--dir",
+  "/home/user/bench",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 13958643712,
+  "available_with_balloon_bytes": 2334715904,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 4.253
+}

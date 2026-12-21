@@ -48,19 +48,21 @@ def test_3_6_C6_integer_conj_sums_exactly():
 
 def test_3_8_C16_setters_validate_before_changing_anything():
     """Review 3.8 C-16: set_export_max_bytes(1.5) / ("10") changed the Python ceiling, then the
-    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0."""
+    engine raised RuntimeError; -5 was accepted; set_memory_threshold(0.5) set 0 (now set_memory_limit)."""
     from pycauset._internal import export_guard
 
-    before_t, before_e = pc.get_memory_threshold(), export_guard.get_max_bytes()
+    before_t, before_e = pc.get_memory_limit(), export_guard.get_max_bytes()
     for bad, exc in ((1.5, TypeError), ("10", TypeError), (-5, ValueError), (2**70, ValueError)):
         with pytest.raises(exc):
             pc.set_export_max_bytes(bad)
         with pytest.raises(exc):
-            pc.set_memory_threshold(bad)
-    assert pc.get_memory_threshold() == before_t and export_guard.get_max_bytes() == before_e
-    pc.set_memory_threshold(np.int64(1 << 20))
-    assert pc.get_memory_threshold() == 1 << 20
-    pc.set_memory_threshold(before_t)
+            pc.set_memory_limit(bad)
+    with pytest.raises(ValueError):
+        pc.set_memory_limit(0)  # (None lifts the limit)
+    assert pc.get_memory_limit() == before_t and export_guard.get_max_bytes() == before_e
+    assert pc.set_memory_limit(np.int64(1 << 40)) == 1 << 40
+    assert pc.get_memory_limit() == 1 << 40
+    pc.set_memory_limit(before_t)
 
 
 @pytest.mark.parametrize("n", [5, 64, 130, 1100])
@@ -121,7 +123,7 @@ def test_sum_along_an_axis_as_numpy():
             np.testing.assert_allclose(got, want, rtol=1e-6)
     native._debug_clear_kernel_trace()
     pc.sum(c, axis=1)
-    assert native._debug_last_kernel_trace() == "reduce.sum_rows"
+    assert native._debug_last_kernel_trace() == "reduce.rows"
     v = pc.vector([1.0, 2.0])
     assert pc.sum(v, axis=0) == 3.0
     with pytest.raises(np.exceptions.AxisError):
@@ -236,8 +238,7 @@ def test_max_min_and_value_bounds_as_numpy():
     assert np.isnan(pc.max(f)) and np.isnan(pc.min(f)) and f.value_bounds is None
     with pytest.raises(ValueError):
         pc.max(pc.matrix(np.zeros((0, 3))))
-    with pytest.raises(TypeError):
-        pc.max(pc.matrix(np.eye(2)), axis=0)
+    assert np.asarray(pc.max(pc.matrix(np.eye(2)), axis=0)).tolist() == [1.0, 1.0]
     # A write drops the cached bounds: the next answer is the new data's.
     m = pc.matrix(np.array([[1, 2], [3, 4]], dtype=np.int32))
     assert m.value_bounds == (1, 4)
@@ -928,27 +929,26 @@ def test_a_scaled_float32_view_sums_its_rounded_values_along_an_axis():
             assert np.array_equal(np.asarray(v.sum(axis=axis)), np.asarray(c.sum(axis=axis))), (k, axis)
 
 
-def test_a_product_refuses_a_temporary_beyond_its_bound_before_allocating_it():
-    # The guard behind the fix above (core/TempBudget.hpp): a matrix-vector product's own
-    # storage is bounded by its operands' size or half the free memory, whichever is larger; past
-    # it the call raises MemoryError before anything is written. A float32 triangular matrix times
-    # a complex64 vector still writes the matrix out as dense complex64 (4x its packed storage):
-    # with no share of the free memory it is refused, with the default it runs and is right. (The
-    # routes this test used first are gone: the integer ones, are exact over the stored
-    # rows, and bits or integer classes times complex64, read their rows.)
+def test_a_product_of_another_dtype_needs_no_temporary_of_the_matrix():
+    # The guard behind the fix above (core/MemoryPlan.hpp) bounds a matrix-vector product's own
+    # storage by what its plan declares or the room. Its last case, a float32 triangular matrix
+    # times a complex64 vector, wrote the matrix out as dense complex64 (4x its packed storage) and
+    # was refused with no room; it now reads the matrix's rows a block at a time in complex64
+    # (cpu::product_panels, catalog 556) and runs with no room. (No route left writes a matrix-vector
+    # product's operand out: the guard has no case to refuse.)
     n = 5000
     F = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1).C.astype("float32")
     rng = np.random.default_rng(0)
     vn = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64)
     v = pc.vector(vn)
-    old = pc._native._set_temp_budget_ram_fraction(0.0)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room: a call may create only the storage its plan declares
     try:
-        with pytest.raises(MemoryError, match="refused"):
-            F @ v
+        got = to_np(F @ v)
     finally:
-        pc._native._set_temp_budget_ram_fraction(old)
+        pc.set_memory_limit(old)
     want = to_np(F).astype(np.complex128) @ vn.astype(np.complex128)
-    np.testing.assert_allclose(to_np(F @ v), want, rtol=1e-4, atol=1e-3)
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-3)
 
 
 def test_float_sums_are_pairwise_as_numpys():
@@ -1091,3 +1091,164 @@ def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
     assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+
+
+# Bug catalog 527: an axis reduction of a transpose reads it as stored, its axis flipped (column by
+# column through the view, a file past the memory was read once per 16 columns: 300 s for 1 s).
+@pytest.mark.parametrize("dt", ["float64", "float32", "int8", "uint16", "complex128", "bool"])
+def test_axis_reductions_of_a_transpose_read_it_as_stored(dt, rng):
+    x = rng.integers(0, 7, (37, 53)).astype(dt)
+    if dt == "complex128":
+        x = x + 1j * rng.integers(0, 7, x.shape)
+    m = pc.matrix(x)
+    # (view, its untransposed form, NumPy's values): the dtype is the untransposed view's along
+    # the other axis (bool * 3 is int8 here, int64 in NumPy: dtype-exceptions), the values NumPy's
+    views = [(m.T, m, x.T), (m.T * 3, m * 3, x.T * 3)]
+    if dt == "complex128":
+        views.append((m.conj().T, m.conj(), x.conj().T))
+    ops = ["sum", "prod", "count_nonzero"]
+    if dt != "complex128":
+        ops += ["max", "min", "argmax", "argmin"] + ([] if dt == "bool" else ["ptp"])
+    if dt != "bool":
+        ops += ["std"]
+    for v, plain, want_of in views:
+        for axis in (0, 1):
+            for op in ops:
+                got = to_np(getattr(pc, op)(v, axis=axis))
+                want = getattr(np, op)(want_of, axis=axis)
+                ref = to_np(getattr(pc, op)(plain, axis=1 - axis))
+                assert got.dtype == ref.dtype, (dt, op, axis, got.dtype, ref.dtype)
+                np.testing.assert_allclose(got, want, rtol=1e-6, err_msg=f"{dt} {op} {axis}")
+    if dt == "bool":
+        return  # (bits: column sums are the bit kernels' products with ones)
+    native._debug_clear_kernel_trace()
+    pc.sum(m.T, axis=0)
+    assert native._debug_last_kernel_trace() == "reduce.rows"
+    pc.sum(m.T, axis=1)
+    assert native._debug_last_kernel_trace() == "reduce.columns"
+
+
+# Catalog 564: a Hermitian kind is reduced over its upper triangle, each span standing for its
+# conjugate mirror too (sum, nansum, mean, norm, count_nonzero), under a real factor and a
+# conjugation; a complex factor (k conj(x) is not conj(k x)) is read in full.
+@pytest.mark.parametrize("dt", [np.complex128, np.complex64])
+@pytest.mark.parametrize("n", [1, 2, 3, 65])
+def test_hermitian_reductions_read_the_upper_half_as_the_values_give(dt, n, rng):
+    a = (rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))).astype(dt)
+    m = pc.matrix(a)
+    tol = 1e-4 if dt == np.complex64 else 1e-12
+    pairs = [(m + m.H, a + a.conj().T, pc.HermitianMatrix), (m - m.H, a - a.conj().T, pc.SkewHermitianMatrix)]
+    for packed, ref, cls in pairs:
+        if n > 1:
+            assert type(packed) is cls
+        for view, r in [(packed, ref), (packed * 2, ref * 2), (packed * -0.5, ref * -0.5), (packed * 1j, ref * 1j),
+                        (packed.conj(), ref.conj())]:
+            for f, g in [(pc.sum, np.sum), (pc.nansum, np.nansum), (pc.mean, np.mean), (pc.norm, np.linalg.norm)]:
+                np.testing.assert_allclose(f(view), g(r), rtol=tol, atol=tol * n)
+            assert pc.count_nonzero(view) == np.count_nonzero(r)
+
+
+def test_hermitian_sum_keeps_an_inf_or_nan_part_of_the_mirror():
+    a = np.zeros((4, 4), complex)
+    a[0, 1] = complex(1.0, np.inf)
+    a[1, 2] = complex(np.nan, 1.0)
+    m = pc.matrix(a)
+    h = m + m.H
+    assert type(h) is pc.HermitianMatrix
+    ref = a + a.conj().T
+    np.testing.assert_array_equal(pc.sum(h), np.sum(ref))
+    np.testing.assert_array_equal(pc.nansum(h), np.nansum(ref))
+
+
+# Catalog 565, 569: the lines of a packed kind (symmetric, antisymmetric, Hermitian, skew-Hermitian)
+# come from its stored rows only, read once: line q is column q above the diagonal (mirrored for
+# rows) then row q (mirrored past the diagonal for columns). Sizes give one block, several blocks,
+# and blocks of several tiles (n = 3000). Integers with ties for the positions.
+_LINE_OPS = [("sum", np.sum), ("max", np.max), ("min", np.min), ("argmax", np.argmax), ("argmin", np.argmin),
+             ("count_nonzero", np.count_nonzero), ("mean", np.mean), ("var", np.var), ("ptp", np.ptp),
+             ("prod", np.prod), ("nansum", np.nansum), ("nanmax", np.nanmax)]
+_EXACT = ("argmax", "argmin", "count_nonzero")
+
+
+@pytest.mark.parametrize("n", [2, 5, 300, 3000])
+@pytest.mark.parametrize("dt", [np.float64, np.float32, np.int32])
+def test_line_reductions_of_a_packed_kind_read_its_stored_rows(dt, n, rng):
+    if dt == np.int32:
+        base = rng.integers(-3, 4, (n, n)).astype(dt)
+    else:
+        base = (1 + 0.01 * rng.standard_normal((n, n))).astype(dt)
+    ops = _LINE_OPS if n <= 300 else [op for op in _LINE_OPS if op[0] in ("sum", "max", "argmin", "count_nonzero")]
+    for make, ref in [(pc.symmetric, base + base.T), (pc.antisymmetric, base - base.T)]:
+        packed = make(ref)
+        for view, r in [(packed, ref), (packed.T, ref.T), (packed * 2, ref * 2)]:
+            for name, g in ops:
+                if name == "prod" and dt == np.int32:
+                    continue  # (overflow: its own tests)
+                for axis in (0, 1):
+                    got, want = np.asarray(getattr(pc, name)(view, axis=axis)), g(r, axis=axis)
+                    msg = f"{make.__name__} {name} {axis}"
+                    if name in _EXACT or (dt == np.int32 and name not in ("mean", "var")):
+                        np.testing.assert_array_equal(got, want, err_msg=msg)
+                    else:
+                        tol = 1e-4 if dt == np.float32 else 1e-10
+                        np.testing.assert_allclose(got, want, rtol=tol, atol=tol, err_msg=msg)
+
+
+@pytest.mark.parametrize("n", [3, 300, 3000])
+def test_line_reductions_of_a_packed_hermitian_kind_read_its_stored_rows(n, rng):
+    base = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    for ref in [base + base.conj().T, base - base.conj().T]:
+        packed = pc.hermitian(ref) if np.allclose(ref, ref.conj().T) else pc.matrix(base) - pc.matrix(base).H
+        for view, r in [(packed, ref), (packed.T, ref.T), (packed * -0.5, ref * -0.5), (packed * 1j, ref * 1j)]:
+            fs = [(pc.sum, np.sum), (pc.mean, np.mean), (pc.count_nonzero, np.count_nonzero), (pc.prod, np.prod)]
+            for f, g in fs:
+                if f is pc.prod and n > 3:
+                    continue
+                for axis in (0, 1):
+                    np.testing.assert_allclose(np.asarray(f(view, axis=axis)), g(r, axis=axis), rtol=1e-10, atol=1e-9)
+
+
+@pytest.mark.parametrize("dt", [np.float64, np.int32])
+def test_row_extremes_and_deviations_of_a_large_packed_kind(dt, rng):
+    # Rows of a packed kind by accumulators without lanes (extremes, positions, var) take the
+    # mirrored parts from n = 6,144 (below: full rows, faster in memory); ties for the positions.
+    n = 6200
+    base = rng.integers(-3, 4, (n, n)).astype(dt)
+    for make, ref in [(pc.symmetric, base + base.T), (pc.antisymmetric, base - base.T)]:
+        packed = make(ref)
+        for name, g in [("max", np.max), ("argmax", np.argmax), ("argmin", np.argmin), ("var", np.var)]:
+            for axis in (0, 1):
+                got, want = np.asarray(getattr(pc, name)(packed, axis=axis)), g(ref, axis=axis)
+                if name == "var":
+                    np.testing.assert_allclose(got, want, rtol=1e-12, err_msg=f"{make.__name__} {name} {axis}")
+                else:
+                    np.testing.assert_array_equal(got, want, err_msg=f"{make.__name__} {name} {axis}")
+
+
+@pytest.mark.parametrize("dt", [np.float32, np.complex64])
+def test_line_sums_of_a_lazy_narrow_float_difference_keep_numpy_accuracy(dt, rng):
+    # Catalog 575: sum(A - A.T, axis) of float32 was ones @ A - ones @ A.T, each rounded to float32
+    # first (4.6e-3 off at n = 3,000, values near 1, NumPy 1e-5): the terms' lines in double now.
+    n = 3000
+    a = (0.5 + rng.random((n, n))).astype(dt)
+    if dt == np.complex64:
+        a = a + 1j * (0.5 + rng.random((n, n))).astype(np.float32)
+    m = pc.matrix(a)
+    exact = a.astype(np.complex128 if dt == np.complex64 else np.float64)
+    for expr, ref in [(m - m.T, exact - exact.T), (m + m.T, exact + exact.T), ((m - m.T) * 3, 3 * (exact - exact.T)),
+                      (m - pc.matrix(a.T.copy()) + m, exact - exact.T + exact)]:
+        for axis in (0, 1):
+            got = pc.sum(expr, axis=axis)
+            assert str(got.dtype) == str(pc.matrix(a).dtype)
+            want = ref.sum(axis=axis)
+            tol = 4 * np.abs(want).max() * 6e-8  # (a few float32 ulps of the largest line)
+            np.testing.assert_allclose(np.asarray(got).astype(want.dtype), want, rtol=0, atol=tol)
+
+
+def test_whole_argmax_of_a_symmetric_matrix_reads_its_upper_half(rng):
+    base = rng.integers(0, 3, (70, 70)).astype(np.float64)
+    s = pc.symmetric(base + base.T)
+    ref = base + base.T
+    for f, g in [(pc.argmax, np.argmax), (pc.argmin, np.argmin)]:
+        assert f(s) == g(ref)
+        assert f(s * -1) == g(-ref)

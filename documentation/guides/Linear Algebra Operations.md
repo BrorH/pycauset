@@ -346,7 +346,7 @@ A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgEr
 
 | Function | Gives | Of |
 |---|---|---|
-| [`lu(A)`](../docs/functions/pycauset.lu.md) | `(P, L, U)` with `A = P L U` | any m x n matrix |
+| [`lu(A)`](../docs/functions/pycauset.lu.md) | `(p, L, U)` with `A = L[p] U` (p: row indices) | any m x n matrix |
 | [`qr(A, mode="reduced")`](../docs/functions/pycauset.qr.md) | `(Q, R)` with `A = Q R`; `mode="complete"`, or `"r"` for R only | any m x n matrix |
 | [`cholesky(A)`](../docs/functions/pycauset.cholesky.md) | lower triangular `L` with `A = L L^H` | symmetric or Hermitian positive definite |
 | [`svd(A, full_matrices=True)`](../docs/functions/pycauset.svd.md) | `(U, s, Vh)` with `A = U diag(s) Vh`, s descending | any m x n matrix |
@@ -354,7 +354,7 @@ A triangle with zeros on its diagonal has no inverse, and `inv` raises `LinAlgEr
 
 ```pycon
 >>> A2 = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
->>> P, L, U = pc.lu(A2)
+>>> p, L, U = pc.lu(A2)
 >>> L
 TriangularMatrix([[1. , 0. ],
                   [0.5, 1. ]], dtype=float64)
@@ -497,6 +497,37 @@ time: it only says how many of the largest to return:
 DenseVector([0.+2.j, 0.-2.j], dtype=complex_float64)
 ```
 
+## Matrix functions
+
+[`pc.expm`](../docs/functions/pycauset.expm.md), [`pc.sqrtm`](../docs/functions/pycauset.sqrtm.md)
+and [`pc.logm`](../docs/functions/pycauset.logm.md) are SciPy's `scipy.linalg` functions of the
+same names: the matrix exponential e^A, the principal square root (X @ X = A) and the principal
+logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the element-wise
+`exp`, `sqrt` and `log`. The class is kept where the mathematics allows it:
+
+| Matrix | Result |
+|---|---|
+| diagonal | diagonal: the function of each diagonal entry |
+| identity `s I` | `f(s) I` |
+| real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
+| triangular | triangular |
+| strictly triangular, such as a causal matrix | `expm`: `I + C + C^2 / 2! + ...`, a unit triangle; `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| anything else | dense |
+
+```pycon
+>>> import pycauset as pc
+>>> C = pc.causal_matrix([[0, 1, 1], [0, 0, 1], [0, 0, 0]])
+>>> E = pc.expm(C)
+>>> type(E).__name__
+'TriangularMatrix'
+>>> pc.logm(pc.diag([1.0, -1.0])).dtype
+'complex_float64'
+```
+
+`expm` and `sqrtm` compute in the LAPACK dtype (as `inv`), `logm` in double precision for every
+input (as SciPy). A real matrix with an eigenvalue on the negative real axis has a complex
+square root and logarithm; without one the result is real.
+
 ## Dtypes and precision
 
 Solving, inverting, factorising and eigenvalues compute in floating point:
@@ -534,7 +565,7 @@ Memory]]. For linear algebra:
 | products, element-wise arithmetic, comparisons, bitwise logic | works through a matrix stored in a file; a large result is stored in a file too |
 | sums, maxima, minima, traces | one pass over the matrix |
 | the eigenvalue functions with `k` | the n x k result and a working set a few times that size; the matrix stays where it is |
-| solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k` | a copy of the whole matrix in RAM |
+| solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
 computed from the diagonal alone. Progress lines and thread counts are covered in
@@ -545,7 +576,7 @@ computed from the diagonal alone. Progress lines and thread counts are covered i
 
 | Exception | When |
 |---|---|
-| `numpy.linalg.LinAlgError` | the matrix is not square, is singular (`solve`, `inv`) or is not positive definite (`cholesky`) |
+| `numpy.linalg.LinAlgError` | the matrix is not square, is singular (`solve`, `inv`, `logm`) or is not positive definite (`cholesky`) |
 | `ValueError` | shapes do not match; `k` is out of range; `bool(A == B)` of a matrix (use `.all()`) |
 | `OverflowError` | an integer result that does not fit 64 bits |
 | `MemoryError` | a whole-spectrum eigenproblem that does not fit in free RAM (use `k`) |
@@ -564,6 +595,7 @@ computed from the diagonal alone. Progress lines and thread counts are covered i
 | inverse and determinant | [inv](../docs/functions/pycauset.inv.md), [pinv](../docs/functions/pycauset.pinv.md), [det](../docs/functions/pycauset.det.md), [slogdet](../docs/functions/pycauset.slogdet.md) | `linalg.inv`, `pinv`, `det`, `slogdet` |
 | decompositions | [lu](../docs/functions/pycauset.lu.md), [qr](../docs/functions/pycauset.qr.md), [cholesky](../docs/functions/pycauset.cholesky.md), [svd](../docs/functions/pycauset.svd.md), [svdvals](../docs/functions/pycauset.svdvals.md) | `scipy.linalg.lu`, `linalg.qr`, `cholesky`, `svd`, `svdvals` |
 | eigenvalues | [eigh](../docs/functions/pycauset.eigh.md), [eigvalsh](../docs/functions/pycauset.eigvalsh.md), [eig](../docs/functions/pycauset.eig.md), [eigvals](../docs/functions/pycauset.eigvals.md), with `k=` for the top k | the same, without `k` |
+| matrix functions | [expm](../docs/functions/pycauset.expm.md), [sqrtm](../docs/functions/pycauset.sqrtm.md), [logm](../docs/functions/pycauset.logm.md) | `scipy.linalg.expm`, `sqrtm`, `logm` |
 | norms, rank, conditioning | [norm](../docs/functions/pycauset.norm.md), [matrix_rank](../docs/functions/pycauset.matrix_rank.md), [cond](../docs/functions/pycauset.cond.md) | `linalg.norm`, `matrix_rank`, `cond` |
 
 ## See also

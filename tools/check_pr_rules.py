@@ -12,8 +12,8 @@ Benchmark database (BENCHMARKS.md, "The database"):
 * every added run file is a valid run (benchdb.validate: its name, place and fields);
 * a PR that changes measured numbers (BENCHMARKS.md, documentation/dev/atlas/TIMING*.md) adds
   the runs they come from, unless it carries the label `no-benchmark-run` (a wording change);
-* every benchmark script records its runs: each benchmarks/*.py, tests/atlas/timing.py and
-  tools/speed_gate.py goes through benchdb (`Run(...)` and `.save()`)."""
+* every benchmark script records its runs: each benchmarks/*.py (but benchdb.py and the guard),
+  tests/atlas/timing.py and tools/speed_gate.py goes through benchdb (`Run(...)` and `.save()`)."""
 
 import argparse
 import os
@@ -62,7 +62,7 @@ def benchmark_rules(base: str, head: str, labels: set[str]) -> list[str]:
     if numbers and not added and NO_RUN not in labels:
         bad.append(f"{', '.join(numbers)} changed but no run was added under {DB}/: commit the runs the numbers "
                    f"come from (the scripts record them), or label the PR `{NO_RUN}` if no number changed")
-    scripts = [p for p in sorted(Path("benchmarks").glob("*.py")) if p.name != "benchdb.py"]
+    scripts = [p for p in sorted(Path("benchmarks").glob("*.py")) if p.name not in ("benchdb.py", "guard.py")]
     scripts += [Path(p) for p in RECORDERS]
     for p in scripts:
         text = p.read_text(encoding="utf-8")

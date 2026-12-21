@@ -1,0 +1,188 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "0441f5b4279542039a3cbc1e042452b747396b5e",
+  "time": "2026-12-21T10:38:24+01:00",
+  "author_time": "2026-12-21T10:38:24+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-rfxw6q",
+  "subject": "Merge pull request #305 from BrorH/claude/project-thread-htanqe"
+ },
+ "benchmarks": [
+  {
+   "group": "export_view",
+   "name": "asarray(A[:4000])",
+   "fullname": "residency::export_view::asarray(A[:4000])",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2945142784,
+    "peak_bytes": 2988154880,
+    "written_bytes": 0,
+    "read_bytes": 1473462272,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1473462272,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.952802371999951,
+    "max": 0.952802371999951,
+    "mean": 0.952802371999951,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.952802371999951,
+    "iqr": 0.0,
+    "q1": 0.952802371999951,
+    "q3": 0.952802371999951,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.952802371999951,
+    "hd15iqr": 0.952802371999951,
+    "ops": 1.0495355903669512,
+    "total": 0.952802371999951,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "export_view",
+   "name": "asarray((2*A)[:4000])",
+   "fullname": "residency::export_view::asarray((2*A)[:4000])",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2945449984,
+    "peak_bytes": 2988539904,
+    "written_bytes": 0,
+    "read_bytes": 1473949696,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1473949696,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.7901207269999304,
+    "max": 0.7901207269999304,
+    "mean": 0.7901207269999304,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.7901207269999304,
+    "iqr": 0.0,
+    "q1": 0.7901207269999304,
+    "q3": 0.7901207269999304,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.7901207269999304,
+    "hd15iqr": 0.7901207269999304,
+    "ops": 1.2656293726111656,
+    "total": 0.7901207269999304,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "export_view",
+   "name": "asarray(A[:,:2000])",
+   "fullname": "residency::export_view::asarray(A[:,:2000])",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1686929408,
+    "peak_bytes": 1729957888,
+    "written_bytes": 0,
+    "read_bytes": 982208512,
+    "device_written_bytes": 0,
+    "device_read_bytes": 982208512,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5080148649999501,
+    "max": 0.5080148649999501,
+    "mean": 0.5080148649999501,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5080148649999501,
+    "iqr": 0.0,
+    "q1": 0.5080148649999501,
+    "q3": 0.5080148649999501,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5080148649999501,
+    "hd15iqr": 0.5080148649999501,
+    "ops": 1.9684463367033527,
+    "total": 0.5080148649999501,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T10:27:38.233929+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "export_view",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "10"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5579706368,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 3.751
+}

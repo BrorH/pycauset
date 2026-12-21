@@ -11,35 +11,10 @@
 #include <utility>
 
 namespace pycauset {
-    // Default threshold: 1 GB
-    static std::atomic<uint64_t> g_memory_threshold{1024ULL * 1024 * 1024};
-
     static std::mutex g_storage_root_mu;
     static std::filesystem::path g_storage_root;
     static bool g_storage_root_set = false;
     static std::atomic<uint64_t> g_storage_counter{0};
-
-    void set_memory_threshold(uint64_t bytes) {
-        g_memory_threshold.store(bytes);
-    }
-
-    uint64_t get_memory_threshold() {
-        return g_memory_threshold.load();
-    }
-
-    static thread_local int64_t t_threshold_override = -1;
-
-    int64_t set_thread_memory_threshold(int64_t bytes) {
-        const int64_t previous = t_threshold_override;
-        t_threshold_override = bytes < 0 ? -1 : bytes;
-        return previous;
-    }
-
-    int64_t thread_memory_threshold() { return t_threshold_override; }
-
-    uint64_t placement_threshold() {
-        return t_threshold_override >= 0 ? static_cast<uint64_t>(t_threshold_override) : g_memory_threshold.load();
-    }
 
     std::filesystem::path get_storage_root() {
         std::lock_guard<std::mutex> lock(g_storage_root_mu);
@@ -75,6 +50,6 @@ namespace pycauset {
         // The directory is created with its first file, not at import or when it is set.
         const auto root = get_storage_root();
         std::filesystem::create_directories(root);
-        return (root / filename).string();
+        return utf8_of(root / filename);
     }
 }

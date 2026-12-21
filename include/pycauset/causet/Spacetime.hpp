@@ -49,6 +49,21 @@ public:
         }
     }
 
+    // Whether some point of a list precedes point v: causality(list point k, v) for k in [p0, p1),
+    // the list coordinate-major with stride `stride` (list[c * stride + k]), v as dimension()
+    // coordinates. The reduction's walk over points asks it with short ranges (EmbeddedPoints'
+    // probe), so overrides test a few points at a time and stop at the first hit. Overrides give
+    // exactly causality()'s answer (the conformance suite).
+    virtual bool any_precedes(const double* list, uint64_t stride, uint64_t p0, uint64_t p1, const double* v) const {
+        const int d = dimension();
+        std::vector<double> p(d), q(v, v + d);
+        for (uint64_t k = p0; k < p1; ++k) {
+            for (int c = 0; c < d; ++c) p[c] = list[c * stride + k];
+            if (causality(p, q)) return true;
+        }
+        return false;
+    }
+
     // An optional dominance chart (order/Relation.hpp, DominanceChart): a[k], b[k] for each of the
     // n points and the margin delta that makes the chart's decisions the pair test's, exactly
     // (the conformance suite checks them). False: none (the default).
@@ -111,6 +126,9 @@ public:
     void row_test(const double* coords, uint64_t n, uint64_t i, uint64_t j0, uint64_t j1, bool later,
                   uint64_t* bits) const override;
 
+    // causality() eight list points at a time (Spacetime.cpp), stopping at the first block with a hit.
+    bool any_precedes(const double* list, uint64_t stride, uint64_t p0, uint64_t p1, const double* v) const override;
+
     // d = 2: the null coordinates a = t - x, b = t + x (rounded), delta = 64 u M with u = 2^-53 and
     // M the largest |t| or |x| (Spacetime.cpp: the error bound). Other dimensions: none.
     bool dominance_chart(const double* coords, uint64_t n, double* a, double* b, double& delta) const override;
@@ -136,7 +154,12 @@ public:
     double omega(double eta) const { return c_ * std::pow(std::fabs(eta), q_); }
 
 private:
-    double q_, c_, eta0_, eta1_, volume_, wmax_;  // wmax_: the largest Omega^d in the region
+    double q_, c_, eta0_, eta1_, volume_;
+    // Sampling eta: kSlabs slabs (edges_, geometric in |eta|, so equally fine near eta = 0 where
+    // Omega^d changes fastest), each with a bound of the eta density Omega^d r^(d-1) on it
+    // (bound_) and the cumulative masses of those bounds (mass_, kSlabs + 1 entries).
+    static constexpr int kSlabs = 1024;
+    std::vector<double> edges_, bound_, mass_;
 };
 
 // The dominance order on the unit cube [0, 1)^k (k >= 1): u precedes v when every coordinate of

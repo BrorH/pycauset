@@ -19,7 +19,7 @@ matrices gives a `BlockMatrix`. PyCauset has no arrays of other dimensions.
 
 * **source** (*sequence, numpy.ndarray or matrix*): Nested lists / tuples, a NumPy array, a grid of matrices, or a PyCauset matrix or vector (returned as it is).
 * **dtype** (*str, type or None*): The element type. Without it a NumPy array keeps its dtype and Python ints are int32 (NumPy: int64; DType System §3.2).
-* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless it is above the memory threshold or does not fit in free RAM.
+* **storage** (*str or None*): `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
 * **max_in_ram_bytes** (*int or None*): An object larger than this goes to a file.
 
 ## Returns

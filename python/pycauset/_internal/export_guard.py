@@ -32,11 +32,6 @@ def _safe_shape(obj: Any) -> tuple[int, int] | None:
 
 
 def estimate_materialized_bytes(obj: Any) -> int | None:
-    blocks = getattr(obj, "_blocks", None)
-    if isinstance(blocks, list) and getattr(obj, "dtype", "mixed") == "mixed":
-        # A grid of leaves without dtypes (duck-typed matrices): the sum of its leaves.
-        sizes = [estimate_materialized_bytes(b) for row in blocks for b in row]
-        return None if any(s is None for s in sizes) else int(sum(sizes))
     shape = _safe_shape(obj)
     if shape is None:
         return None
@@ -77,8 +72,8 @@ def _check_size(est: int, ceiling_bytes: int | None) -> None:
         return
     from .. import _pycauset  # loaded with the package
 
-    # Free RAM without PyCauset's reserve (the engine's guard does the same).
-    if _pycauset.MemoryGovernor.instance().get_available_system_ram() <= est:
+    # The free memory less half the reserve, from the memory budget (as the engine's guard).
+    if not _pycauset._memory_fits(est, reserve=False):
         raise MemoryError(f"Export to NumPy ({est} bytes) would not fit in free RAM{hint}")
 
 

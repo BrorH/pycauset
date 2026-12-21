@@ -6,7 +6,7 @@ search:
 # pycauset.expm1
 
 ```python
-pycauset.expm1(x)
+pycauset.expm1(x, out=None)
 ```
 
 Element-wise exp(x) - 1, accurate near 0: `np.expm1` on PyCauset objects.
@@ -22,11 +22,8 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 
 * **matrix or vector**: f of every element.
-
-## Raises
-
-* **TypeError**: For a dtype NumPy has no loop for (np.expm1 of complex for floor, ceil, trunc and cbrt; sign of bool).

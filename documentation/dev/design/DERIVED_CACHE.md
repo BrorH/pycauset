@@ -31,6 +31,12 @@ largest magnitudes, one scan a version kept with the storage; sum and trace only
 kept): with sum(A) = 0 cached, sum(1e308 * A) of [[3, 2], [0, -5]] (values inf, -inf) was 0
 for NumPy's nan (VERIFY 186). Records are not saved with files. det(k A) with k^n beyond
 double range keeps the exponent apart. Tests: `test_L4_*` in tests/engine/test_derived_cache.py.
+The value range (`extremes`, the integer dtype rule's input) of an integer or bool transpose is
+kept under the untransposed view's key (the same values). An operation that reads an integer
+operand whole and needs its range (the bounded dtype of a product or sum) measures it on that
+read instead of a scan first (`SeenInts`, `remember_extremes`: Reductions.hpp); it computes in
+NumPy's dtype, which the rule never narrows, and again wider only where the values need it.
+A lazy integer sum whose dtype would take that scan is computed now (catalog 557 / 558).
 
 Replaces the removed Python cache (F-081: invalidated on `.set()` only, so `M[0,0] = 100`
 left `sum` and `det` stale; propagated values through `+` without computing them). The
@@ -76,7 +82,8 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
 - **Large results** (inverse, eigenvectors, SVD factors, Cholesky / QR / LU factors, and the
   eigenvalue / singular value vectors): stored as extra payload sections of the same container,
   step D.4 (as built, session 10). No format version bump: the metadata map gains
-  `derived_objects` (key, held form "M" / "V" / "VM" / "MM" / "MMM" / "MVM", and per part its
+  `derived_objects` (key, held form "M" / "V" / "VM" / "MM" / "VMM" / "MVM", or "E" for a
+  relation held as lists, the links: two parts, ptr and cols; and per part its
   offset, length, checksum, structure, dtype, shape and view), which older readers ignore. Each
   part is mapped copy-on-write like the payload and trusted only when its checksum matches.
 

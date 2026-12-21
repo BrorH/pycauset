@@ -31,9 +31,9 @@ class _Explicit:
     relation count would not read the file again)."""
 
     def __enter__(self):
-        self.threshold = pc.get_memory_threshold()
+        self.threshold = pc._native._set_thread_placement(-1)
         self.explicit = native._explicit_reads()
-        pc.set_memory_threshold(0)
+        pc._native._set_thread_placement(0)
         native._set_explicit_reads(2, 0)
         native._set_io_hints(True, True, False)
         native._set_derived_cache(False)
@@ -42,7 +42,7 @@ class _Explicit:
     def __exit__(self, *exc):
         native._set_explicit_reads(*self.explicit)
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         native._set_derived_cache(True)  # (on by default; no getter)
         return False
 
@@ -56,7 +56,7 @@ def _scans(C, v):
 
 
 def _routes(fn, reads_expected=True):
-    """fn() with explicit reads on (mode 2) and off: (on, off, io entries of the kernel log on, off).
+    """fn() with explicit reads on (mode 2) and off: (on, off, read entries of the kernel log on, off).
     On the explicit run the file must really be read with direct reads (the read counter moves),
     unless it holds nothing to read (a 1-element causal matrix has no bits)."""
     out = []
@@ -65,7 +65,9 @@ def _routes(fn, reads_expected=True):
         reads = native._explicit_reads_issued()
         native._debug_kernel_log_start()
         vals = fn()
-        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.")})
+        # The read routes' entries (the write sink logs its own, io.write.*: a result's route).
+        entries = native._debug_kernel_log_stop()
+        log = sorted({k for k in entries if k.startswith("io.") and not k.startswith("io.write.")})
         if mode == 2 and "io.explicit" in log and reads_expected:
             assert native._explicit_reads_issued() > reads, "the explicit route read nothing from the file"
         out.append((vals, log))

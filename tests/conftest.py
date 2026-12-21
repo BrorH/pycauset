@@ -97,10 +97,9 @@ def to_np(x):
 @pytest.fixture
 def force_disk():
     """Make every new matrix file-backed for the duration of a test."""
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1024)
+    previous = pc._native._set_thread_placement(1024)
     yield
-    pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
+    pc._native._set_thread_placement(previous)
 
 
 @pytest.fixture

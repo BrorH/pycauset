@@ -121,3 +121,62 @@ def test_a_grid_dtype_reads_its_leaves_in_it():
     np.testing.assert_array_equal(np.asarray(G * 2), np.array([[200, -200, 0.2, 0.4]], dtype=np.float32))
     with pytest.raises(ValueError, match="promote"):
         BlockMatrix([[f32]], dtype="int8")
+
+
+def test_a_grids_symmetry_is_read_from_its_tiles_for_the_top_k_solvers():
+    """blocks-ooc.md item 2: the exact (anti)symmetry question behind every top-k eigen call is
+    answered tile pair by tile pair. An antisymmetric grid was "not antisymmetric" (only dense
+    matrices were read), so it took general Arnoldi: eigenvalues with rounding in their real parts."""
+    rng = np.random.default_rng(5)
+    a, b, c = (rng.standard_normal((n, n)) for n in (40, 40, 40))
+    k1, k2 = a - a.T, c - c.T
+    G = pc.BlockMatrix([[pc.matrix(k1), pc.matrix(b)], [pc.matrix(-b.T), pc.matrix(k2)]])
+    w = np.asarray(pc.eigvals_arnoldi(G, 4))
+    assert np.all(w.real == 0.0)  # the antisymmetric solver: purely imaginary pairs
+    full = np.block([[k1, b], [-b.T, k2]])
+    ref = np.sort(np.abs(np.linalg.eigvals(full).imag))[::-1][:4]
+    np.testing.assert_allclose(np.sort(np.abs(w.imag))[::-1], ref, rtol=1e-8)
+    S = pc.BlockMatrix([[pc.matrix(a + a.T), pc.matrix(b)], [pc.matrix(b.T), pc.matrix(c + c.T)]])
+    sym = np.block([[a + a.T, b], [b.T, c + c.T]])
+    ref = np.sort(np.abs(np.linalg.eigvalsh(sym)))[::-1][:3]
+    np.testing.assert_allclose(np.sort(np.abs(np.asarray(pc.eigvalsh(S, k=3))))[::-1], ref, rtol=1e-8)
+    # A pair that differs only in the last bit is not symmetric (exact, no tolerance).
+    b2 = b.T.copy()
+    b2[3, 7] = np.nextafter(b2[3, 7], 1.0)
+    S2 = pc.BlockMatrix([[pc.matrix(a + a.T), pc.matrix(b)], [pc.matrix(b2), pc.matrix(c + c.T)]])
+    with pytest.raises(ValueError, match="symmetric"):
+        pc.eigvalsh(S2, k=3)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.complex128])
+def test_a_grid_product_adds_its_terms_into_one_tile(dtype):
+    """G @ G: each block's dense terms add into one tile (?gemm with beta 1), the leaves (windows
+    of one matrix) read where they are stored; a block with another class's term adds its
+    products in place. Values as NumPy's product of the assembled matrices."""
+    rng = np.random.default_rng(3)
+    a = rng.standard_normal((9, 9)).astype(dtype)
+    if np.iscomplexobj(a):
+        a = a + 1j * rng.standard_normal((9, 9))
+    A = pc.matrix(a)
+    G = BlockMatrix([[A[:4, :4], A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    tol = 1e-4 if dtype == np.float32 else 1e-12
+    np.testing.assert_allclose(np.asarray(G @ G), a @ a, rtol=tol, atol=tol)
+    np.testing.assert_allclose(np.asarray(G @ G.T), a @ a.T, rtol=tol, atol=tol)
+    # a causal leaf in one block row: that row's products added in place
+    C, c = _causal(4, 1)
+    H = BlockMatrix([[C, A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    h = np.block([[c.astype(dtype), a[:4, 4:]], [a[4:, :4], a[4:, 4:]]])
+    np.testing.assert_allclose(np.asarray(H @ G), h @ a, rtol=tol, atol=tol)
+    # 2 * leaf: a factor takes the term-by-term route
+    K = BlockMatrix([[2 * A[:4, :4], A[:4, 4:]], [A[4:, :4], A[4:, 4:]]])
+    k = a.copy()
+    k[:4, :4] *= 2
+    np.testing.assert_allclose(np.asarray(K @ G), k @ a, rtol=tol, atol=tol)
+
+
+def test_an_integer_grid_product_adds_in_place():
+    rng = np.random.default_rng(4)
+    a = rng.integers(-3, 4, (7, 7)).astype(np.int32)
+    A = pc.matrix(a)
+    G = BlockMatrix([[A[:3, :3], A[:3, 3:]], [A[3:, :3], A[3:, 3:]]])
+    np.testing.assert_array_equal(np.asarray(G @ G), a.astype(np.int64) @ a)

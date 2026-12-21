@@ -6,7 +6,10 @@
 #include <algorithm>
 #include <memory>
 #include <mutex>
+#include <atomic>
+#include <bit>
 #include <numeric>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -99,6 +102,29 @@ public:
             for (uint64_t r = 0; r < (c1 - c0 + 255) / 256; ++r)
                 for (const auto& [i, j] : found[r]) f(i, j);
         }
+    }
+
+    // Whether the chart's own order (a_j > a_i and b_j > b_i) is the relation on every pair near
+    // the cone, as the pair test says (both directions; pair(i, j) is false for i >= j). Outside
+    // the windows the chart decides, and its decisions are that order's.
+    bool order_is_relation() const {
+        const uint64_t n = ch_.a.size();
+        const std::vector<double>& a = ch_.a;
+        const std::vector<double>& b = ch_.b;
+        std::atomic<bool> differs{false};
+        ParallelForRange(0, n, [&](size_t i0, size_t i1) {
+            for (size_t i = i0; i < i1 && !differs.load(std::memory_order_relaxed); ++i) {
+                auto test = [&](uint64_t j) {
+                    if (j != i && (a[j] > a[i] && b[j] > b[i]) != rel_.pair(i, j))
+                        differs.store(true, std::memory_order_relaxed);
+                };
+                const auto [a0, a1] = a_window(i);
+                for (auto it = a0; it != a1; ++it) test(*it);
+                const auto [b0, b1] = b_window(i);
+                for (auto it = b0; it != b1; ++it) test(*it);
+            }
+        }, 256);
+        return !differs.load(std::memory_order_relaxed);
     }
 
 private:
@@ -354,6 +380,175 @@ bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* ra
     if (n > 0) solve(solve, 0, n);
     debug_trace::log_only("order.sweep");
     return true;
+}
+
+namespace {
+
+// The least and the greatest key (a's rank) over ranges of positions (b's ranks), for the links'
+// sweep: a node's two keys side by side (one cache line), an empty position (kNone, 0).
+class RangeTree {
+public:
+    explicit RangeTree(uint64_t n) : size_(std::bit_ceil(std::max<uint64_t>(n, 1))), t_(2 * size_) { clear(); }
+    void clear() { std::fill(t_.begin(), t_.end(), Node{kNone, 0}); }
+    void put(uint64_t pos, uint32_t v) { t_[size_ + pos] = {v, v}; }  // then build()
+    void build() {
+        for (uint64_t k = size_ - 1; k > 0; --k) pull(k);
+    }
+    void insert(uint64_t pos, uint32_t v) {
+        put(pos, v);
+        for (uint64_t k = (size_ + pos) >> 1; k > 0; k >>= 1) pull(k);
+    }
+    // The least key above A at the positions [l, r) (kNone: none), and its first position.
+    std::pair<uint32_t, uint64_t> least_above(uint64_t l, uint64_t r, uint32_t A) const {
+        return least(1, 0, size_, l, r, A);
+    }
+    // The least key at the positions [l, r) (kNone: none) and its position, for distinct keys:
+    // bottom up, then down.
+    std::pair<uint32_t, uint64_t> least(uint64_t l, uint64_t r) const {
+        uint32_t best = kNone;
+        uint64_t at = 0;
+        for (uint64_t lo = l + size_, hi = r + size_; lo < hi; lo >>= 1, hi >>= 1) {
+            if ((lo & 1) && t_[lo].lo < best) best = t_[lo].lo, at = lo;
+            if ((hi & 1) && t_[hi - 1].lo < best) best = t_[hi - 1].lo, at = hi - 1;
+            lo += lo & 1;
+            hi -= hi & 1;
+        }
+        if (best == kNone) return {kNone, 0};
+        while (at < size_) at = t_[2 * at].lo == best ? 2 * at : 2 * at + 1;
+        return {best, at - size_};
+    }
+    // f(pos) for every position in [l, r) holding v, in increasing order.
+    template <typename F>
+    void each_equal(uint64_t l, uint64_t r, uint32_t v, F&& f) const {
+        each(1, 0, size_, l, r, v, f);
+    }
+    static constexpr uint32_t kNone = ~uint32_t{0};
+
+private:
+    struct Node {
+        uint32_t lo, hi;
+    };
+    void pull(uint64_t k) { t_[k] = {std::min(t_[2 * k].lo, t_[2 * k + 1].lo), std::max(t_[2 * k].hi, t_[2 * k + 1].hi)}; }
+    std::pair<uint32_t, uint64_t> least(uint64_t k, uint64_t nl, uint64_t nr, uint64_t l, uint64_t r, uint32_t A) const {
+        if (nr <= l || r <= nl || t_[k].hi <= A) return {kNone, 0};
+        if (t_[k].lo > A && l <= nl && nr <= r) {  // the node's least: down to its first position
+            while (k < size_) k = t_[2 * k].lo == t_[k].lo ? 2 * k : 2 * k + 1;
+            return {t_[k].lo, k - size_};
+        }
+        const uint64_t m = (nl + nr) / 2;  // (a leaf is decided above: its two keys are equal)
+        const auto x = least(2 * k, nl, m, l, r, A);
+        const auto y = least(2 * k + 1, m, nr, l, r, A);
+        return y.first < x.first ? y : x;
+    }
+    template <typename F>
+    void each(uint64_t k, uint64_t nl, uint64_t nr, uint64_t l, uint64_t r, uint32_t v, F& f) const {
+        if (nr <= l || r <= nl || t_[k].lo > v || t_[k].hi < v) return;
+        if (nr - nl == 1) {
+            f(nl);
+            return;
+        }
+        const uint64_t m = (nl + nr) / 2;
+        each(2 * k, nl, m, l, r, v, f);
+        each(2 * k + 1, m, nr, l, r, v, f);
+    }
+    uint64_t size_;
+    std::vector<Node> t_;
+};
+
+}  // namespace
+
+std::shared_ptr<const Edges> dominance_links(const Relation& rel, const DominanceChart& ch) {
+    const uint64_t n = ch.a.size();
+    const std::vector<double>& a = ch.a;
+    const std::vector<double>& b = ch.b;
+    if (n >= (uint64_t{1} << 32)) return nullptr;  // (the lists hold 32-bit columns)
+    const NearCone near(rel, ch);
+    if (!chart_pays(near, n)) return nullptr;
+    if (!near.order_is_relation()) {
+        debug_trace::log_only("order.rows: the chart's order differs near the cone");
+        return nullptr;
+    }
+    core::long_run_check_interrupt();
+    // The links of i: the minimal elements of its quadrant Q_i = {a > a_i, b > b_i} (strictly; ties
+    // relate nothing). A sweep over a, descending, keeps the elements with a > a_i in a tree over b's
+    // ranks holding their a. Then a staircase: the least a above A (first a_i) among b in (b_i, B]
+    // (first unbounded) is the next step; every element there with that a is minimal (nothing in the
+    // range has a smaller a, the earlier steps have b >= B), and B becomes their least b (an element
+    // with b equal to it is not above them). Each step finds at least one link.
+    // Without ties in a or b a step is one element, and the elements below it in b (a range of
+    // positions) are all above it in a: a plain least over the range. With ties a step is every
+    // element with the least a above the last step's, and an element with b equal to a step's stays.
+    const bool ties = std::adjacent_find(ch.a_sorted.begin(), ch.a_sorted.end()) != ch.a_sorted.end() ||
+                      std::adjacent_find(ch.b_sorted.begin(), ch.b_sorted.end()) != ch.b_sorted.end();
+    // Keys: a's rank (equal values, equal ranks), so the tree compares 32-bit integers.
+    std::vector<uint64_t> rank_b(n);
+    std::vector<uint32_t> key(n);
+    ParallelBlocks(n, 64, [&](size_t k0, size_t k1) {
+        for (size_t k = k0; k < k1; ++k) {
+            rank_b[ch.by_b[k]] = k;
+            key[k] = static_cast<uint32_t>(rank_below(ch.a_sorted, a[k]));
+        }
+    });
+    // Slabs of the elements by a, one sweep each (a tree of its own, filled in O(n) with every
+    // element above the slab): the sweeps run in parallel.
+    const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
+    const uint64_t slabs = std::min<uint64_t>(threads, std::max<uint64_t>(1, n >> 14));
+    std::vector<std::vector<uint64_t>> found(slabs);  // (i << 32 | j), per slab
+    ParallelBlocks(slabs, n * 64, [&](size_t t0, size_t t1) {
+        RangeTree tree(n);
+        for (size_t t = t0; t < t1; ++t) {
+            const uint64_t s0 = n * t / slabs, s1 = n * (t + 1) / slabs;
+            if (s0 == s1) continue;
+            tree.clear();
+            uint64_t p = s1;  // by_a[p ..) are in the tree: every a above the slab's last
+            while (p < n && !(a[ch.by_a[p]] > a[ch.by_a[s1 - 1]])) ++p;
+            for (uint64_t q = p; q < n; ++q) tree.put(rank_b[ch.by_a[q]], key[ch.by_a[q]]);
+            tree.build();
+            std::vector<uint64_t>& out = found[t];
+            for (uint64_t s = s1; s-- > s0;) {
+                const uint64_t i = ch.by_a[s];
+                while (p > s + 1 && a[ch.by_a[p - 1]] > a[i]) {
+                    --p;
+                    tree.insert(rank_b[ch.by_a[p]], key[ch.by_a[p]]);
+                }
+                const uint64_t l = rank_upto(ch.b_sorted, b[i]);
+                uint64_t r = n;
+                if (!ties) {  // the range below the last step holds only elements above it in a
+                    for (auto [v, at] = tree.least(l, r); v != RangeTree::kNone; std::tie(v, at) = tree.least(l, r)) {
+                        out.push_back(i << 32 | ch.by_b[at]);
+                        r = at;
+                    }
+                    continue;
+                }
+                for (uint32_t A = key[i];;) {
+                    const auto [v, first] = tree.least_above(l, r, A);
+                    if (v == RangeTree::kNone) break;
+                    tree.each_equal(l, r, v, [&](uint64_t pos) { out.push_back(i << 32 | ch.by_b[pos]); });
+                    r = rank_upto(ch.b_sorted, ch.b_sorted[first]);
+                    A = v;
+                }
+            }
+        }
+    });
+    core::long_run_check_interrupt();
+    // The lists, rows in label order, columns increasing.
+    std::vector<uint64_t> ptr(n + 1, 0);
+    for (const auto& f : found)
+        for (const uint64_t e : f) ++ptr[(e >> 32) + 1];
+    for (uint64_t k = 0; k < n; ++k) ptr[k + 1] += ptr[k];
+    std::vector<uint32_t> cols(ptr[n]);
+    {
+        std::vector<uint64_t> at(ptr.begin(), ptr.end() - 1);
+        for (auto& f : found) {
+            for (const uint64_t e : f) cols[at[e >> 32]++] = static_cast<uint32_t>(e);
+            std::vector<uint64_t>().swap(f);
+        }
+    }
+    ParallelBlocks(n, 16, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) std::sort(cols.begin() + ptr[i], cols.begin() + ptr[i + 1]);
+    });
+    debug_trace::log_only("order.sweep");
+    return std::make_shared<const Edges>(n, std::move(ptr), std::move(cols));
 }
 
 }  // namespace pycauset::order

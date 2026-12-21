@@ -198,13 +198,17 @@ message(STATUS "Spectra headers: ${SPECTRA_INCLUDE_DIR}")
 set(PYCAUSET_SOURCES
     src/core/MemoryMapper.cpp
     src/core/BufferPool.cpp
+    src/core/MemoryBudget.cpp
     src/core/MemoryGovernor.cpp
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
-    src/core/TempBudget.cpp
+    src/core/MemoryPlan.cpp
+    src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/RangeWriter.cpp
+    src/core/ReadGate.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
@@ -225,6 +229,9 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuMatvecPacked.cpp
     src/compute/cpu/CpuMatvecHalf.cpp
     src/compute/cpu/Popcount.cpp
+    src/compute/cpu/CpuProductPanels.cpp
+    src/compute/ooc/PanelProduct.cpp
+    src/compute/ooc/TiledGemm.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
     src/order/Edges.cpp
@@ -236,6 +243,7 @@ set(PYCAUSET_SOURCES
     src/order/families/Materialise.cpp
     src/order/families/Intervals.cpp
     src/order/families/Restriction.cpp
+    src/order/families/Closure.cpp
     src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
@@ -243,9 +251,12 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
+    src/compute/cpu/CpuMatrixFunctions.cpp
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
+    src/math/ElementwisePredicates.cpp
+    src/math/BinaryFunctions.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp
     src/math/ValuesReal.cpp
@@ -256,10 +267,17 @@ set(PYCAUSET_SOURCES
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
     src/math/Decompositions.cpp
+    src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp
     src/math/ZipCompare.cpp
     src/math/ZipBitwise.cpp
+    src/math/ZipDivision.cpp
+    src/math/ZipShiftPower.cpp
+    src/math/ZipExtremum.cpp
+    src/math/ZipFloatFunctions.cpp
+    src/math/ElementwiseParams.cpp
+    src/math/Select.cpp
     src/math/Conversions.cpp
     src/math/StructureChecks.cpp
     src/math/Gather.cpp
@@ -267,6 +285,8 @@ set(PYCAUSET_SOURCES
     src/math/Compare.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
+    src/math/ReductionsAxis.cpp
+    src/math/ReductionsAxisOrder.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
     src/causet/Spacetime.cpp

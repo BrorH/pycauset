@@ -1,0 +1,145 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4d508bf7a188a1b28347d3f6c51741aa7a84c14f",
+  "time": "2026-12-19T20:57:46+00:00",
+  "author_time": "2026-12-19T19:52:14+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-6awz14",
+  "subject": "Memory plan step 6: mirror tiles for transposed dense operands (469, 470, 494); ReadAroundOff deleted"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram",
+   "name": "symmetric(A)",
+   "fullname": "residency::past_ram::symmetric(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14188216320,
+    "written_bytes": 0,
+    "read_bytes": 17384267776,
+    "device_written_bytes": 0,
+    "device_read_bytes": 17384493056,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.984368680999978,
+    "max": 19.984368680999978,
+    "mean": 19.984368680999978,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.984368680999978,
+    "iqr": 0.0,
+    "q1": 19.984368680999978,
+    "q3": 19.984368680999978,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.984368680999978,
+    "hd15iqr": 19.984368680999978,
+    "ops": 0.05003910886365623,
+    "total": 19.984368680999978,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram",
+   "name": "eigvalsh_k4",
+   "fullname": "residency::past_ram::eigvalsh_k4",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14193991680,
+    "written_bytes": 0,
+    "read_bytes": 34155433984,
+    "device_written_bytes": 0,
+    "device_read_bytes": 34155700224,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 33.86898148499995,
+    "max": 33.86898148499995,
+    "mean": 33.86898148499995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 33.86898148499995,
+    "iqr": 0.0,
+    "q1": 33.86898148499995,
+    "q3": 33.86898148499995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 33.86898148499995,
+    "hd15iqr": 33.86898148499995,
+    "ops": 0.029525540956786216,
+    "total": 33.86898148499995,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T21:34:44.333567+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "past_ram",
+  "--only",
+  "symmetric(A)",
+  "eigvalsh_k4",
+  "--timeout",
+  "900",
+  "--dir",
+  "/tmp/pr"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 56.182
+}

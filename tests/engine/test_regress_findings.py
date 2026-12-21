@@ -87,7 +87,7 @@ def test_F003_cond_singular_is_inf():
 @pytest.mark.parametrize("disk", [False, True])
 def test_F024_eig_results_are_independent(disk, force_disk, rng):
     if not disk:
-        pc.set_memory_threshold(8 * 1024**3)
+        pc._native._set_thread_placement(-1)
     a, b = rng.standard_normal((6, 6)), rng.standard_normal((6, 6))
     w1, _ = pc.eig(pc.matrix(a))
     first = to_np(w1).copy()
@@ -221,15 +221,15 @@ def test_F053_links_of_a_long_chain():
     assert int(links.sum()) == 299 and not links[0, 257]
 
 
-# F-055: integer matmul runs exactly through float64 BLAS when the measured bound
-# k * max|A| * max|B| < 2**53 holds; otherwise the exact integer kernels.
+# F-055: integer matmul runs exactly through float BLAS panels (each k-panel's partial sums below
+# 2**24 in float32, 2**53 in float64, from the value bounds); otherwise the exact integer kernels.
 @pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64", "uint16", "uint64"])
 def test_F055_int_matmul_via_blas_is_exact(dtype, rng):
     a = rng.integers(0, 3, (37, 23)).astype(dtype)
     b = rng.integers(0, 3, (23, 19)).astype(dtype)
     native._debug_clear_kernel_trace()
     c = pc.matrix(a) @ pc.matrix(b)
-    assert native._debug_last_kernel_trace() == "cpu.matmul.int_via_dgemm"
+    assert native._debug_last_kernel_trace() == "cpu.matmul.int_panels_f32"
     np.testing.assert_array_equal(to_np(c), (a.astype(np.int64) @ b.astype(np.int64)).astype(dtype))
 
 
@@ -238,7 +238,7 @@ def test_F055_beyond_the_exact_bound_uses_integer_kernel():
     b = np.full((3, 3), 2**20, dtype=np.int64)
     native._debug_clear_kernel_trace()
     c = pc.matrix(a) @ pc.matrix(b)
-    assert native._debug_last_kernel_trace() != "cpu.matmul.int_via_dgemm"
+    assert not native._debug_last_kernel_trace().startswith("cpu.matmul.int_panels")
     np.testing.assert_array_equal(to_np(c), a @ b)
 
 

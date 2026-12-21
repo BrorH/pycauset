@@ -6,7 +6,7 @@ search:
 # pycauset.ceil
 
 ```python
-pycauset.ceil(x)
+pycauset.ceil(x, out=None)
 ```
 
 Element-wise the smallest integer not below x: `np.ceil` on PyCauset objects.
@@ -22,6 +22,7 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 
@@ -29,4 +30,4 @@ symmetric).
 
 ## Raises
 
-* **TypeError**: For a dtype NumPy has no loop for (np.ceil of complex for floor, ceil, trunc and cbrt; sign of bool).
+* **TypeError**: For a complex input: NumPy has no loop for it.

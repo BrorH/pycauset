@@ -150,9 +150,10 @@ space for k-orders). Its contract:
 | | member | used for |
 |---|---|---|
 | required | dimension, volume, `sample(rng, n)` with its volume element | sprinkling at a density |
-| required | `precedes(u, v)`: the scalar pair test on stored float64 coordinates | the definition (invariant 1) |
+| required | `precedes(u, v)`: the scalar pair test on stored float64 coordinates, a partial order (transitive) on the points it is given | the definition (invariant 1); the probe's links rely on transitivity, which only the walk over bits checks |
 | required | a time key, with `precedes(u, v)` implying `key(u) < key(v)` in floating point; safest written into the test itself (Minkowski's begins with dt > 0) | natural labelling by a sort; only pairs i < j are tested |
 | required, slow default | `row_test(points, i, j0, j1, direction, bits)`: one point against a range, as the earlier or the later point, vectorised | row blocks and columns; the default loops `precedes` |
+| optional, slow default | `any_precedes(list, p0, p1, v)`: whether some point of a list precedes v, a few at a time, stopping at the first hit | the links of points (the reduction's probe); the default loops `precedes` (built for Minkowski: eight points a block) |
 | optional | `box_relation(box_a, box_b)`: empty, full or unknown, conservative with a margin for the pair test's rounding ("unknown" is always allowed) | cell tiles |
 | optional | a dominance chart: two coordinates in which the relation is "both larger", and a margin delta: a pair whose two differences both exceed delta is related, and one with a difference below -delta is not, exactly as the pair test says; every other pair (near the cone) gets the pair test | 2D sweeps in O(n log n) (built for 2D Minkowski: the null coordinates, delta = 64 ulps of the largest coordinate; the proof in `Spacetime.cpp`) |
 | optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps (built, M7: `ConformalDiamond` derives from `MinkowskiDiamond` and changes only volume and sampling; `coordinates()` gives the conformal chart) |
@@ -173,9 +174,10 @@ which is slow, so such a sprinkle builds stored bits once and says so. Fast spac
 | products | C X, C^T X, (C ± C^T) X for n x w blocks: the eigensolvers, Pauli-Jordan products, `C @ x` | any order | per set bit, a gather into the row's sum and a scatter into the column's | dominance chart: a Fenwick sweep, O(n w log n) (built); box bounds: cell tiles |
 | counts | the relation count, past and future sizes, the relation fraction | any order | popcounts | dominance chart: the products' sweep with x = 1 (built); box bounds: full tiles counted untested |
 | ranks | longest chain, chain ranks, layers | label order | rank(j) = 1 + max rank(i) over i before j, block by block | dominance chart: divide and conquer over the labels with sweeps of maxima, O(n log² n) (built; exact with the near-cone pairs) |
-| reduction | the links, as an edges relation | rows on demand | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: edges out, `order::links`) | *dominance chart: 2D sweeps* |
+| reduction | the links, as an edges relation | rows on demand (points: each row once, with a probe) | walk the future of i in label order; j is a link when no earlier link's future covers it, and then j's future joins the cover (built: edges out, `order::links`) | dominance chart: the minimal elements of each quadrant, a staircase swept over a with a tree over b's ranks, O((n + links) log n), no rows (built: `Sweeps.cpp`, `dominance_links`; exact where the chart's order is the pair test's on every near-cone pair, else the rows); a probe (points in any dimension): each row made once and the walk's cover asked of the pair test, oldest link first, no stored bits (built: `links_by_probe`) |
 | intervals | interval abundances up to a bound, the layer relations (edges) | rows and columns | the columns made once from the rows (n²/16 bytes); then, 64 rows at a time, popcount(row i AND column j) for each related pair from the middle of (i, j) out, stopping past the bound (built: `order::intervals`) | *dominance chart: 2D range counting* |
 | materialise | stored bits of any relation | any order (rows written in place) | the row blocks written out (built: `order::materialise`, as fast as the sprinkler) | written while another pass reads the same tiles |
+| closure | the transitive closure of direct relations, as stored bits: `poset`, `chain`, `product_order` (the grid's covers), poset strings, transitive percolation (its pair draws made as the walk asks) | rows back to front, claimed by every thread; a row waits for the rows it ORs | row i: its direct successors in increasing order, each not yet reached ORed in with its row, so only links cost n/64 words (built: `order::closure`, `order::percolation`) | |
 | restriction | a sub-order (an interval, a past, any subset) as a new relation | per representation | the bits of the subset, a row on demand per element (built: `order::restriction`) | points: the subset of the points (built, in `CausalSet.restrict`) |
 
 **The lists capability (edges, M5).** A relation that holds its lists answers products in
@@ -269,9 +271,17 @@ samples).
   128 times their memory.
 - *Rows on demand* (`order::build_for_rows_on_demand`): the reduction and intervals families ask
   for rows (and columns) many times; a row made from points costs n pair tests each time, and the
-  dominance chart does not help one row. So a pending relation of points builds its bits first,
+  dominance chart does not help one row. The links of points with a chart come from its sweep
+  first (`order::links_without_rows`: 2D, n = 10^6 in 2 s on 4 threads, 4 x 10^6 in 20 s, where
+  the bits would take 62.5 GB and 1 TB). Otherwise a pending relation of points builds its bits first,
   as planned, when they take at most half the free memory (links at n = 20,000: 3x faster in 2D,
   11x in 4D than walking the points). Edges expand a row from their lists and are never built for.
+  The links are the exception from `kProbeLinksFrom` (2^16) elements, or when the bits do not fit:
+  the reduction's probe (`order::links_by_probe`) makes each row once and asks the space's
+  `any_precedes` whether a link found so far precedes j, with no bits (benchmarks/links_large.py,
+  4 threads: 4D n = 10^5 in 6.0 s against 8.9 s and 1.5 GB for the bits; 2 x 10^5 in 25.9 s and
+  0.7 GB against 57.7 s and 5.6 GB; 3D 2 x 10^5 in 23.8 s against 31.4 s; below about 5 x 10^4
+  the bits are level or faster). A forced `"points"` route takes it at any size.
 - *Everything else that reads the storage* builds the bits once, unplanned, and announces it (see
   below).
 
@@ -357,9 +367,9 @@ Built parts and their files; planned parts in italics. This table changes with t
 | the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, interval counts, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
 | embedded points (the second representation) | `include/pycauset/order/EmbeddedPoints.hpp`, `src/order/EmbeddedPoints.cpp` (M3, #17) |
-| the space contract: pair test, time key, row test in both directions, dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
+| the space contract: pair test, time key, row test in both directions, list test (`any_precedes`), dominance chart | `CausalSpacetime` in `include/pycauset/causet/Spacetime.hpp` (M3, #17, #18); *box bounds* |
 | spaces | `MinkowskiDiamond`; `ConformalDiamond` (de Sitter's flat patch, flat FLRW; M7, #14); `DominanceCube` (k-orders; M7); Python classes in `spacetime.py`, saved by class name and arguments (`_file_args`) |
-| test hooks: a family on a chosen representation, the row test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_Edges`, `_edges_lists`, `_row_test`) |
+| test hooks: a family on a chosen representation, the row test, the list test | `src/bindings/bind_order.cpp` (`_order_family`, `_EmbeddedPoints`, `_Edges`, `_edges_lists`, `_row_test`, `_any_precedes`) |
 | the causal matrix of a relation (pending storage), `relation_of`, the planner's first rules, the build notice | `include/pycauset/order/RelationMatrix.hpp`, `src/order/RelationMatrix.cpp` (M4, #11); the notice and the end-of-operation hook in `src/bindings/bind_order.cpp`, `core/LongRun.hpp` |
 | forced routes (`Route`), the decisions in the kernel log | `src/order/RelationMatrix.cpp`; `pc.set_order_route` in `_internal/api/settings.py` |
 | Python: `st.sprinkle`, sets of stored points, save / load | `spacetime.py`, `causet.py`, `_internal/persistence.py` (M4) |

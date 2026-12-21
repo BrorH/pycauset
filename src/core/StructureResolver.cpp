@@ -7,8 +7,11 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/ScalarOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace pycauset::structure {
 
@@ -72,20 +75,16 @@ Pair transpose_pair(const MatrixBase& a, const MatrixBase& b) {
 
 // f(x, x) = -f(x, x) is 0 unless x is inf / nan (inf - inf = nan), which packed antisymmetric
 // storage can't represent. Integers: always zero. O(n) check of the viewed values (a non-finite
-// factor makes them non-finite too); complex values by both parts.
+// factor makes them non-finite too); complex values by both parts. Read by the diagonal reader
+// (its pages asked for together): an element at a time, each fault on a mapped file read around
+// it, and `A + A.H` of a 2 GB complex64 file read 3.9 GB for its 16,000 diagonal values
+// (catalog 578, 551's rule).
 bool diagonal_is_finite(const MatrixBase& a) {
     const DataType dt = a.get_data_type();
-    const bool complex_dt = is_complex_dtype(dt);
-    if (!complex_dt && !is_real_float_dtype(dt)) return true;
-    for (uint64_t i = 0; i < a.rows(); ++i) {
-        if (complex_dt) {
-            const std::complex<double> z = a.get_element_as_complex(i, i);
-            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return false;
-        } else if (!std::isfinite(a.get_element_as_double(i, i))) {
-            return false;
-        }
-    }
-    return true;
+    if (!is_complex_dtype(dt) && !is_real_float_dtype(dt)) return true;
+    std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
+    read_diagonal(a, d.data());
+    return std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); });
 }
 
 // A Hermitian-kind operand stored as its class in the result dtype, read as stored or through a
@@ -148,6 +147,30 @@ ResultStructure resolve_result_structure(const BinaryAlgebra& f, const MatrixBas
     const bool ha = hermitian_kind(a), hb = hermitian_kind(b);
     if (!ha && !hb) return of(s > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt);
     if (ha && hb && f.conj && packed_operand(a, dt) && packed_operand(b, dt))
+        return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
+    return {};
+}
+
+ResultStructure resolve_result_structure(const BinaryAlgebra& f, std::span<const MatrixBase* const> values,
+                                         std::span<const MatrixBase* const> selectors, bool constant, DataType dt) {
+    if (values.empty() && selectors.empty()) return {};
+    const uint64_t n = (values.empty() ? selectors : values)[0]->rows();
+    for (const auto& list : {values, selectors})
+        for (const MatrixBase* m : list)
+            if (m->rows() != n || m->cols() != n || m->is_subview()) return {};
+    const auto all = [&](auto pred) { return std::all_of(values.begin(), values.end(), [&](const MatrixBase* m) { return pred(*m); }); };
+    if (f.zero && !values.empty()) {
+        if (all(is_diagonal_like)) return of(Structure::DIAGONAL, dt);
+        if (all([](const MatrixBase& m) { return is_upper(m) || is_diagonal_like(m); }))
+            return of(Structure::TRIANGULAR, dt, std::any_of(values.begin(), values.end(), [](const MatrixBase* m) { return stores_diagonal(*m); }));
+    }
+    for (const MatrixBase* m : selectors)
+        if (mirror_sign(*m) != 1 || hermitian_kind(*m)) return {};
+    const int s = values.empty() ? 1 : mirror_sign(*values[0]);
+    if (s == 0 || !all([s](const MatrixBase& m) { return mirror_sign(m) == s; })) return {};
+    if (s < 0 && (constant || f.negate != 1)) return {};
+    if (all([](const MatrixBase& m) { return !hermitian_kind(m); })) return of(s > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt);
+    if (!constant && f.conj && is_complex_dtype(dt) && all([dt](const MatrixBase& m) { return hermitian_kind(m) && packed_operand(m, dt); }))
         return of(s > 0 ? Structure::HERMITIAN : Structure::SKEW_HERMITIAN, dt);
     return {};
 }

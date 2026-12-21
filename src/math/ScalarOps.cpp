@@ -448,18 +448,14 @@ static std::unique_ptr<MatrixBase> storage_tier_scalar(const MatrixBase& a, Scal
         const int64_t k = s.negative ? s.i : static_cast<int64_t>(s.u);  // mod 2^64 is exact here
         if (auto view = int_scale_view(a, k)) return view;
     }
-    // An unsigned operand whose result fits `target`: one pass from the operand as it is (exact
-    // modulo 2^bits), as bounded_scalar does for the signed ones. An identity stays one through
-    // the widened path below.
-    if (bounded && is_unsigned_int_dtype(in) && in != DataType::UINT64 && target != DataType::UINT64 &&
-        a.get_structure() != Structure::IDENTITY)
+    // An unsigned operand: one pass from the operand as it is, read in the compute type of the
+    // result (the map family reads every storage dtype), never widened whole first. Exact: an
+    // integer result fits `target` (bounded; uint64 below 2^63 above), a float / complex one is
+    // the op on the values read. An identity stays one through the widened path below.
+    if (is_unsigned_int_dtype(in) && (bounded || !is_int_dtype(target)) && a.get_structure() != Structure::IDENTITY)
         return run_exact(a, target, op, s);
     std::unique_ptr<MatrixBase> held;
     if (is_storage_tier(in)) {
-        // uint64 from 2^63 into a float or complex result: read as NumPy converts it, in the class
-        // the op keeps (a diagonal times 0.5 is one).
-        if (in == DataType::UINT64)
-            if (const auto ra = int_range(a); !ra || ra->hi > kInt64Top) return run_exact(a, target, op, s);
         held = widened_operand(a, "scalar operation");
     }
     ScalarArg s2 = s;
@@ -633,13 +629,17 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
     if (is_unsigned_int_dtype(a.get_data_type())) {
-        // The storage tier: -A in the compute dtype, narrowed to the value-bounds dtype (an all-zero
-        // matrix keeps its unsigned dtype; any other needs a signed one; NumPy wraps).
+        // The storage tier: -A in the value-bounds dtype (an all-zero matrix keeps its unsigned
+        // dtype; any other needs a signed one; NumPy wraps), in one pass from the operand as it is,
+        // read in the result's compute type (563: widened whole first, then negated and narrowed,
+        // `sum(-A)` of a 6.4 GB uint8 file read it six times). An identity stays one.
         DataType target = a.get_data_type();
         if (const auto ra = int_range(a)) {
             if (ra->hi > kInt64Top) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
             const auto dt = bounded_int_dtype(range_neg(*ra), target);
             target = dt ? *dt : DataType::INT64;  // (-x of uint64 values below 2^63)
+            if (a.get_structure() != Structure::IDENTITY)
+                return run_exact(a, target, ScalarOpKind::Mul, ScalarArg::from_int64(-1));
         }
         return to_dtype_kept(negate(*widened_operand(a, "negative")), target);
     }
