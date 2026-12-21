@@ -556,10 +556,24 @@ MeasuredReads::~MeasuredReads() {
     for (int k = 0; k < count_; ++k) {
         const Entry& e = entries_[k];
         const auto slot = extremes_slot(*e.m);
-        if (!slot || e.probe.count.load() < e.m->rows() * e.m->cols()) continue;
+        // A packed kind (a square triangle, the symmetric family): measured on its stored values
+        // at least (a kernel writing a symmetric or triangular result reads only them), its
+        // logical extremes theirs with a triangle's zeros, an antisymmetric matrix's negated
+        // mirror and zero diagonal (logical values measured: the same).
+        const Structure st = e.m->get_structure();
+        const uint64_t n = e.m->rows();
+        const bool strict = st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(*e.m).has_diagonal();
+        const uint64_t need = st == Structure::DENSE ? n * e.m->cols() : strict ? n * (n - 1) / 2 : n * (n + 1) / 2;
+        if (!slot || e.probe.count.load() < need || e.probe.count.load() == 0) continue;
+        int64_t lo = e.probe.lo.load(), hi = e.probe.hi.load();
+        if (st == Structure::TRIANGULAR && n > 1) lo = std::min<int64_t>(lo, 0), hi = std::max<int64_t>(hi, 0);
+        if (st == Structure::ANTISYMMETRIC) {
+            const int64_t l = lo;
+            lo = std::min({l, -hi, int64_t{0}}), hi = std::max({hi, -l, int64_t{0}});
+        }
         Extremes x;
         x.lo.kind = x.hi.kind = ReductionValue::Kind::Int;
-        x.lo.i = e.probe.lo.load(), x.hi.i = e.probe.hi.load();
+        x.lo.i = lo, x.hi.i = hi;
         put(*slot, e.version, x);
     }
 }

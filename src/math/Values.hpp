@@ -571,8 +571,12 @@ private:
             }
         }
         // Integer storage of at most 32 bits read in a type that holds its values exactly: its
-        // extremes measured where a MeasuredReads scope asks for them.
-        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && std::is_integral_v<In> && !std::is_same_v<In, bool> && sizeof(In) <= 4)
+        // extremes measured where a MeasuredReads scope asks for them (dense, and the packed kinds
+        // a scope with `packed` takes: a kernel that reads their stored part only measures it,
+        // MeasuredReads turns it into the logical extremes).
+        if constexpr ((std::is_same_v<Src, DenseMatrix<In>> || std::is_same_v<Src, SymmetricMatrix<In>> ||
+                       std::is_same_v<Src, TriangularMatrix<In>>) &&
+                      std::is_integral_v<In> && !std::is_same_v<In, bool> && sizeof(In) <= 4)
             if constexpr (std::is_same_v<C, double> ||
                           (std::is_integral_v<C> && (std::is_signed_v<C> == std::is_signed_v<In> ? sizeof(C) >= sizeof(In)
                                                                                                     : std::is_signed_v<C> && sizeof(C) > sizeof(In))))
