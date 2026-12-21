@@ -463,7 +463,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     const std::vector<double>& b = ch.b;
     if (n >= (uint64_t{1} << 32)) return nullptr;  // (the lists hold 32-bit columns)
     const NearCone near(rel, ch);
-    if (!chart_pays(near, n)) return nullptr;
+    if (!chart_pays(sweep_plan(rel, ch))) return nullptr;
     if (!near.order_is_relation()) {
         debug_trace::log_only("order.rows: the chart's order differs near the cone");
         return nullptr;
