@@ -210,7 +210,7 @@ engine), by area: `settings.py` (backing directory, memory limit and reserve, IO
 `shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,
 `math/Gather.hpp`; concatenate / stack / block: `BlockMatrix` grids of the operands),
 `io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
-export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
+export guard, `__array_ufunc__` (NumPy's ufuncs on a PyCauset operand run PyCauset's own function: `ufuncs.array_ufunc`), pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
 objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning

@@ -14,8 +14,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 - `documentation/dev/README.md`: the developer records (the bug log `VERIFY.md`, the R1 record
   and its decisions, the design records in `design/`, the operation atlas) and where the history is.
 - `documentation/project/protocols/Adding Operations.md`: **the procedure for adding or
-  changing an operation** (entry function + structure rules + normaliser + kernels with
-  contracts; atlas and timing gates). Follow it.
+  changing an operation** (check it does not exist; a functor in a family; §1b, the systems every
+  entry touches: grids, memory plan, stored-order reads, disk routes, `out=`, lazy operands, writes,
+  derived values; the gates, and which of them CI does not run). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
 - `documentation/internals/Order Layer.md`: **how causal sets hold and answer their order**
@@ -83,7 +84,7 @@ Windows rules (the first Windows run: `git show cdc4319:review/WINDOWS_RUN.md`):
 no identifiers `small`, `near`, `far` (Windows SDK macros); no process-wide state in inline
 header functions (define it in a .cpp); `target("avx2")` loops are compiled out under MSVC (a loop it
 leaves scalar and that matters is written over SSE2 / AVX lanes, chosen at run time, without
-fused multiply-add: `minmax_lanes` in Reductions.cpp, `fused_lanes` in CpuMatvecPacked.cpp). A lambda
+fused multiply-add: `minmax_lanes` in ReduceAccumulators.hpp, `fused_lanes` in CpuMatvecPacked.cpp). A lambda
 nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
 or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
 session 11; an internal compiler error, C1001, in the VS 18 compilers). Take `auto` parameters, or

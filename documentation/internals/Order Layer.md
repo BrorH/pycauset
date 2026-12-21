@@ -406,8 +406,7 @@ write down why in the design record before writing code.
   workloads.
 
 **Gates:** conformance; routes equality (every family x representation x route equals the
-generic stored route exactly); the generic route against NumPy on small sets; `tests/order`,
-`tests/engine` and `tests/blockmatrix` in both lazy modes; the workloads no slower; this page's
+generic stored route exactly); the generic route against NumPy on small sets; `tests/engine` (`test_order_*.py`) and `tests/blockmatrix` in both lazy modes; the workloads no slower; this page's
 tables updated.
 
 **Forbidden:** a kernel per representation x question; a dtype-specific route or a family that

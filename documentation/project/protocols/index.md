@@ -7,7 +7,8 @@ If you are adding or changing behavior, start with:
 - [[project/protocols/Pre-alpha Policy|Pre-alpha Policy]]
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
 - [[project/protocols/Adding Operations|Adding Operations]]: the required procedure for any
-  new or changed operation (contracts, normaliser, atlas and timing gates).
+  new or changed operation (the family and its functor, the systems every entry touches, the
+  atlas, read and speed gates).
 - [[internals/Order Layer|Order Layer]], "Extending it": the procedure for causal-set code
   (spaces, questions, representations, faster routes).
 

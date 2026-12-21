@@ -72,9 +72,12 @@ Warnings should follow this format:
 
 Noise control requirements:
 
-- Emit through `pycauset_bindings::warn_with_category` (C++) or `warnings.warn` (Python); never
-  keep a private "already warned" set: it would override the user's warnings filter.
-- Pass `stacklevel` so the warning points to user code (Python dedupes per call site).
+- Emit through `pycauset_bindings::warn_with_category` (C++) or `_internal/warnings.warn(message,
+  category)` (Python); never keep a private "already warned" set: it would override the user's
+  warnings filter.
+- Never pass a fixed `stacklevel`: `_internal/warnings.warn` attributes the warning to the first
+  frame outside the package (a fixed level breaks when a call goes through one more pycauset
+  frame, such as the operation-name wrapper), so Python dedupes per user call site.
 
 Slicing/indexing assignment warnings
 

@@ -40,7 +40,8 @@ If you’re unsure where a new helper belongs, prefer `_internal/` first.
 
 1. Implement the logic in an `_internal/` module.
 2. Add the thin public function in the `_internal/api/` module of its area and re-export it in
-   `python/pycauset/__init__.py` (the import and `_extra_exports`). Its progress line is named
+   `python/pycauset/__init__.py` (the import and its name in `__all__`), and write its signature in
+   `__init__.pyi` (by hand: `tools/gen_stub.py` writes only the classes' section). Its progress line is named
    after it automatically; add an entry to `LABELS` in `operation_names.py` where the function's
    own name does not read well.
 3. Add or update a test under `tests/engine/` (usually `test_api_surface.py`) that uses the symbol through `pycauset.*`.
