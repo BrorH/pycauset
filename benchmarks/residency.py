@@ -1121,9 +1121,12 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     out["dense_scaled"] = ({
         "C64@z": (c64, "w = A @ z", None),
         "(C64*2j)@z": (c64, "w = (A * 2j) @ z", None),
+        "(C64*3)@z": (c64, "w = (A * 3) @ z", None),
         "z@(C64*2j)": (c64, "w = z @ (A * 2j)", None),
         "(C64.conj()*(1+1j))@z": (c64, "w = (A.conj() * (1 + 1j)) @ z", None),
+        "F32@v": (f32, "w = A @ v", None),
         "(F32*3)@v": (f32, "w = (A * 3) @ v", None),
+        "(F32*3)@v,twice": (f32, "w = (A * 3) @ v; w = (A * 3) @ v", None),
         "v@(F32*3)": (f32, "w = v @ (A * 3)", None),
     }, 1)
     return out

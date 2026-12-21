@@ -288,7 +288,8 @@ def test_dense_matvec_is_one_gemv_with_the_view_folded_in(dt):
     for name, (M, ref) in views.items():
         # (A single-precision view under a factor: its values are rounded products, read a panel
         # of them at a time, then the same ?gemv: catalog 577.)
-        kernel = "cpu.matvec.rows_panels" if name.startswith("scaled") and dt in (np.float32, np.complex64) else "cpu.matvec.gemv"
+        rounded = name.startswith("scaled") and dt in (np.float32, np.complex64)
+        kernel = "cpu.matvec.rows_panels" if rounded else "cpu.matvec.gemv"
         x = rng.standard_normal(ref.shape[1]).astype(dt)
         y = M @ pc.vector(x)
         assert pc._debug_last_kernel_trace() == kernel, name
