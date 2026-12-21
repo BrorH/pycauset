@@ -21,18 +21,18 @@ MATMUL = re.compile(r"\w\s@\s\w")
 DASH = re.compile("[–—]")
 # `pc.name` or `pycauset.name` in backticks, not already the text of a link
 # Our working notes: who decided what and when, the review records, release codenames.
-INTERNAL = re.compile(r"\b(maintainer|VERIFY \d+|VERIFY\.md|documentation/dev/|R1\.md|R2\.md|NEXT\.md|LOG\.md|"
+INTERNAL = re.compile(r"\b(maintainer|[Cc]atalog \d+|BUG_CATALOG\.md|documentation/dev/|R1\.md|R2\.md|NEXT\.md|LOG\.md|"
                       r"[Ss]ession \d+|Release 1|R1|R2)\b")
 # On the developer pages (internals, project) pointers to design files are fine; names, dates
 # of decisions and record numbers are not.
-PERSONAL = re.compile(r"\b(maintainer|VERIFY \d+|[Ss]ession \d+)\b")
+PERSONAL = re.compile(r"\b(maintainer|[Cc]atalog \d+|[Ss]ession \d+)\b")
 UNLINKED = re.compile(r"(?<!\[)`(?:pc|pycauset)\.[A-Za-z_][\w.]*(?:\([^`]*\))?`(?!\]\()")
 
 
 def pages(args: list[str]) -> list[pathlib.Path]:
     if args:
         return [pathlib.Path(a).resolve() for a in args]
-    # documentation/dev/ holds the working records (plans, the bug log, design records): not on
+    # documentation/dev/ holds the working records (plans, the bug catalog, design records): not on
     # the site, and they name decisions and record numbers by design.
     dev = ROOT / "documentation" / "dev"
     return [ROOT / "README.md",

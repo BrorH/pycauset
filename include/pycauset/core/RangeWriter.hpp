@@ -6,7 +6,7 @@
 // A result written through its memory mapping past the memory ran at about half the disk's speed
 // on Windows, with up to one extra pass of reading (40 GB into a mapped file: 0.53-0.73 GB/s and
 // 15-40 GB read back, inside PyCauset or outside it; an unbuffered, write-through WriteFile of the
-// same bytes 1.38 GB/s, nothing read: VERIFY.md on PR 258). So a kernel asks the call's
+// same bytes 1.38 GB/s, nothing read: BUG_CATALOG.md on PR 258). So a kernel asks the call's
 // RangeWriter where to put each piece it writes (get) and says when the piece is complete (put);
 // its loop is the same for every route, and its values never depend on the route.
 //

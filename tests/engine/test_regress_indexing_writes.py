@@ -502,7 +502,7 @@ def test_principal_windows_in_bulk_and_bit_scatter_by_rows():
         y = x.copy()
         y[1] = np.inf
         # A stored False times inf is nan (NumPy), the empty triangle's zeros are structural
-        # VERIFY 194 (the bit kernels had skipped every zero of C).
+        # catalog 194 (the bit kernels had skipped every zero of C).
         with np.errstate(all="ignore"):
             want = np.where(np.tril(np.ones((n, n), bool)), 0.0, y[:, None] * c).sum(axis=0)
         np.testing.assert_array_equal(np.asarray(pc.vector(y) @ C), want)
@@ -1849,7 +1849,7 @@ def test_datetime_and_timedelta_values_are_refused_in_writes():
 def test_numpy_scalar_and_zero_d_writes_into_structured_blocks_cast_as_numpy():
     """S[0, 1:3] = np.int64(300) of an int8 symmetric matrix stored the wrapped 44 (a
     triangle -128, an antisymmetric np.uint64(2**63) 0); element and dense block writes raise
-    NumPy's OverflowError. VERIFY 380: a 0-d array was not cast as NumPy casts it in a block
+    NumPy's OverflowError. catalog 380: a 0-d array was not cast as NumPy casts it in a block
     write (M[0, :] = np.array(300.) raised; NumPy stores 44) or for nan (ValueError)."""
     s = pc.symmetric(np.zeros((3, 3), np.int8))
     t = pc.TriangularMatrix(3, dtype="int8", has_diagonal=True)

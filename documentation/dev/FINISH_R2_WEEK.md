@@ -68,11 +68,11 @@ What changes from tonight:
 | Lane | One thread at a time | Owns | Finish line by Thursday |
 |---|---|---|---|
 | **A. Build** | memory plan steps | engine code of `MEMORY_PLAN.md` steps 7-11 | steps 7, 8, 9, 11 merged; 10 if time |
-| **B. Prove** | real-scale measurement | the scorecard, `residency.py`, the PC runs, the catalog (VERIFY.md and its mirror) | every scorecard row measured old-vs-new on cloud and PC |
+| **B. Prove** | real-scale measurement | the scorecard, `residency.py`, the PC runs, the catalog (BUG_CATALOG.md and its mirror) | every scorecard row measured old-vs-new on cloud and PC |
 | **C. Land and write** | short, part-time | stale PRs, benchmark batches, the pattern review, the final report | nothing green left unmerged; review and final report written |
 
 Lane A never measures its own speed claim alone: Lane B re-runs it old-vs-new at real scale before
-the claim goes into a PR text, VERIFY.md or a summary. Lane C runs only when it has an item, so
+the claim goes into a PR text, BUG_CATALOG.md or a summary. Lane C runs only when it has an item, so
 most of the time two threads run, sometimes three. That is the even pacing: about 2.3 threads on
 average over 4.9 days, which also leaves room for the 20% cut you asked for on 18 December.
 
@@ -147,13 +147,13 @@ not only in a hand-off.
   at 1.6x, the catalog PR. Done when 215 is merged and the runs are recorded.
 - **B2. The scorecard as one command**: a `scorecard` group in `residency.py` with rows 1-12, old
   and new build, guard on. Run it on the cloud, r2 against 84da1db. Done when the run is recorded
-  and the table is in VERIFY.md under "The scorecard".
+  and the table is in BUG_CATALOG.md under "The scorecard".
 - **B3. The scorecard on your PC** whenever the PC is on (Remote Control, under the guard, one big
   run at a time), starting with `eigvalsh(S, k=4)` after PR 213 (173 s old, 348 s new before it).
   Done when rows 1-5 have a PC column.
 - **B4. Rows 5 and 12 explained**: the 197 passes of packed `eigvalsh(k=4)` at 1.6x (528), and the
   7% in-RAM product regression of step 5. Done when each has a fix handed to Lane A or a measured
-  explanation in VERIFY.md.
+  explanation in BUG_CATALOG.md.
 - **B5. Verify each Lane A step** old-vs-new at real scale as it merges, and re-check rows 1-4 for
   regressions. Done when every merged step has its run recorded.
 - **B6. The final scorecard**, cloud and PC, on the final r2 (Thursday, after the freeze).
@@ -167,7 +167,7 @@ not only in a hand-off.
 - **C3. The pattern review**: the catalog grouped by root cause, which plan step removed each,
   what is left. One page in `documentation/dev/`. Done when posted for you; written once Lane A has
   merged A2 and A3, so it reviews real results.
-- **C4. The documents after the freeze**: `MEMORY_PLAN.md` "As built" for each step, VERIFY.md and
+- **C4. The documents after the freeze**: `MEMORY_PLAN.md` "As built" for each step, BUG_CATALOG.md and
   the catalog mirror, `Architecture.md` kept true. Done when merged.
 - **C5. The final report and hand-off by Thursday 21:00**: what R2 now promises past RAM (the
   scorecard), what is deferred and why, no green PR left unmerged, where R2 picks up after.
@@ -182,7 +182,7 @@ out first [blocks]. Each a separate PR with old-vs-new numbers.
 
 When you (or a thread) raise a new issue during the week:
 
-1. **It goes in one line into the catalog** (VERIFY.md and the mirror) with the goal tag it
+1. **It goes in one line into the catalog** (BUG_CATALOG.md and the mirror) with the goal tag it
    serves, if any. The running threads keep working on their current item.
 2. **The coordinator sorts it, in one reply to you:**
    - it breaks a scorecard row, or makes a machine freeze or fill its disk: it becomes the **next**

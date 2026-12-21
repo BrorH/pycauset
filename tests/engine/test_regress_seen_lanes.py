@@ -1,4 +1,4 @@
-"""VERIFY 603: all / any along axis 0 joined their row blocks' flag lanes with +."""
+"""catalog 603: all / any along axis 0 joined their row blocks' flag lanes with +."""
 import pycauset as pc
 
 import numpy as np
