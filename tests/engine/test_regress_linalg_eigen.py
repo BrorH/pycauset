@@ -2057,17 +2057,16 @@ def test_topk_arnoldi_refuses_a_basis_past_ram_up_front():
     # overcommit limit raised "MemoryError: std::bad_alloc", one between it and RAM was OOM-killed
     # mid-run. Now planned and refused up front, naming k, the basis and the sizes. (The block
     # solver of symmetric input plans its own basis, with a file route: test_panel_product.py.)
-    native = pc._native
-    previous = native._get_ram_safety_margin()
     rng = np.random.default_rng(5)
     m = pc.matrix(rng.standard_normal((300, 300)))
-    native._set_ram_safety_margin(1 << 62)  # no RAM above the reserve
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room (as test_io_trace's LAPACK plan)
     try:
         with pytest.raises(MemoryError, match=r"Arnoldi solver's working set, k=4: a Krylov basis of m=\d+ "
                            r"vectors of length n=300.*free above the memory reserve.*smaller k"):
             pc.eig(m, k=4)
     finally:
-        native._set_ram_safety_margin(previous)
+        pc.set_memory_limit(old)
     assert len(pc.eigvals(m, k=4)) == 4  # and runs with the RAM
 
 
