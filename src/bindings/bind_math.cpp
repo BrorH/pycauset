@@ -147,16 +147,24 @@ void bind_math_ops(py::module_& m) {
         std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
         for (size_t q = 0; q < 3; ++q)
             if (py::isinstance<pycauset::MatrixBase>(in[q])) m[q] = in[q].cast<std::shared_ptr<pycauset::MatrixBase>>();
-        // Each scalar against: where's x / y the other value (else c), clip's bounds a.
-        const std::array<std::array<size_t, 2>, 3> like = name == "where" ? std::array<std::array<size_t, 2>, 3>{{{1, 2}, {2, 0}, {1, 0}}}
-                                                                           : std::array<std::array<size_t, 2>, 3>{{{0, 0}, {0, 0}, {0, 0}}};
+        // A scalar is weak (NEP 50) against the dtype of the matrix values beside it: where's x / y
+        // the other value (else c, for where(C, a, b) of two scalars), clip's bounds a and a
+        // matrix bound together (values_dtype).
+        const bool where = name == "where";
+        std::vector<pycauset::DataType> dtypes;
+        for (size_t q = where ? 1 : 0; q < 3; ++q)
+            if (m[q]) dtypes.push_back(m[q]->get_data_type());
+        if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
+        std::shared_ptr<pycauset::MatrixBase> like;
+        if (!dtypes.empty())
+            like = pycauset::ObjectFactory::create_matrix(1, 1, pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes),
+                                                          pycauset::Structure::DENSE, std::string());
         for (size_t q = 0; q < 3; ++q) {
             if (m[q] || in[q].is_none()) continue;
-            const auto& other = m[like[q][0]] ? m[like[q][0]] : m[like[q][1]];
             pycauset::ScalarArg s;
-            if (!other || !to_scalar_arg(in[q], s))
+            if (!like || !to_scalar_arg(in[q], s))
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*other, s).release());
+            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*like, s).release());
         }
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;

@@ -11,9 +11,10 @@
 // (window and transposition applied, its factor and conjugation kept on the result: a copy of
 // stored values is still a view of them). Other classes are read by the typed row reader
 // (math/ViewRead.hpp), the view folded in. A function returns null (false) for a class it does
-// not read; the caller then reads element by element.
+// not read: the binding then reads the selection in chunks through the row reader (a route chosen
+// by class, named in the kernel log, not a recovery from an error).
 //
-// Threads and the GIL. Every engine object is touched on the calling thread: the dynamic casts,
+// Threads and the GIL. Every engine object is touched on the calling thread: the class questions (core/ClassQuestions.hpp),
 // the new result, ensure_unique (the write gate, which can replace the storage), the storage
 // pins (shared_mapper) and the data pointers. Only a gather's loop over those raw pointers goes
 // through `run` (LoopRunner), which the bindings use to release the GIL around a large loop, so

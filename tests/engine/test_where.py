@@ -167,3 +167,18 @@ def test_clip_with_matrix_bounds_nan_bool_and_classes():
     r = pc.clip(S, 2.0, S * 0.5)
     assert type(r).__name__ == "SymmetricMatrix"
     _same(r, np.clip(s, 2.0, s * 0.5))
+
+
+def test_clip_dtype_of_mixed_operands_does_not_depend_on_their_order():
+    # float32 with float64 stays float32 (DType System.md) while float32 with int32 is float64: a
+    # left fold of the three gave clip(f32, i32, f32) float32 and clip(f32, f32, i32) float64.
+    f = np.array([[1.5, -2.0, 4.0]], np.float32)
+    i = np.array([[1, 0, 2]], np.int32)
+    g = np.array([[3.0, 3.0, 3.0]], np.float32)
+    dtypes = {str(pc.clip(pc.matrix(x), pc.matrix(y), pc.matrix(z)).dtype)
+              for x, y, z in ((f, i, g), (f, g, i), (g, f, i))}
+    assert dtypes == {"float64"}
+    # A Python scalar bound is weak against the matrices together, as NumPy's (NEP 50).
+    _same(pc.clip(pc.matrix(f), pc.matrix(i), 3), np.clip(f, i, 3))
+    b, u = np.array([[True, False, True]]), np.array([[2, 0, 1]], np.uint8)
+    _same(pc.clip(pc.matrix(b), pc.matrix(u), 3), np.clip(b, u, 3))

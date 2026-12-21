@@ -48,6 +48,18 @@ PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
 
+The full list, with which of them CI runs (the atlas and, on three dtypes against its snapshot, the
+read gate, since 2026-12-21) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
+other page that lists gates (Contributing, Adding Types, `CLAUDE.md`) points to it or is a part of it.
+
+**Adding a gate.** A check of the tree goes in `tools/check_<what>.py` with a row in
+`tools/README.md`, and runs in CI: in `ci.yml`'s lint job when it fails the PR, in `pr-rules.yml`
+when it reads the diff (that workflow also opens a `rule-violation` issue naming the PR). Add it to
+Adding Operations §6 with its CI column. **Adding a suite directory**: put it in `pyproject.toml`'s
+`testpaths` (CI, the sanitizers and the wheel test `tools/test_wheel.py` all run `testpaths`) and
+in the table above; a suite outside `testpaths` (the atlas, `tests/scale`) needs its own CI step
+or is local, and says so.
+
 On a desktop machine in use, run them one process at a time (`python -m pytest ...` instead of
 `pytest_shards.py 4`): four suites side by side once saturated a Windows PC's disk and froze it.
 

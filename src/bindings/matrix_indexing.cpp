@@ -389,9 +389,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
     msg += src_name;
     msg += " to ";
     msg += tgt_name;
-    warn_with_category(msg,
-        "PyCausetDTypeWarning",
-        /*stacklevel=*/3);
+    warn_with_category(msg, "PyCausetDTypeWarning");
 
     if constexpr (pycauset::rules::Rules<T>::is_int) {
         const py::ssize_t src_size = src_dtype.itemsize();
@@ -402,9 +400,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
             risk += src_name;
             risk += " to ";
             risk += tgt_name;
-            warn_with_category(risk,
-                "PyCausetOverflowRiskWarning",
-                /*stacklevel=*/3);
+            warn_with_category(risk, "PyCausetOverflowRiskWarning");
         }
     }
 }

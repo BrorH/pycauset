@@ -38,10 +38,13 @@ namespace pycauset_bindings {
 // Emit a warning of a category from pycauset._internal.warnings (a wrong name is an error, not
 // a silent UserWarning: the module ships with the package). Deduplication is Python's job: the
 // default warnings filter shows each warning once per call site, and users control it with
-// warnings.simplefilter (a C++ "seen" set would override that).
-inline void warn_with_category(const std::string& message, const char* category_name, int stacklevel = 2) {
-    const py::object category = py::module_::import("pycauset._internal.warnings").attr(category_name);
-    py::module_::import("warnings").attr("warn")(py::str(message), category, stacklevel);
+// warnings.simplefilter (a C++ "seen" set would override that). Issued through
+// `_internal/warnings.warn`, which attributes it to the first frame outside the package (a fixed
+// stacklevel pointed into pycauset whenever the call went through one more pycauset frame, such
+// as the operation-name wrapper).
+inline void warn_with_category(const std::string& message, const char* category_name) {
+    const py::module_ module = py::module_::import("pycauset._internal.warnings");
+    module.attr("warn")(py::str(message), module.attr(category_name));
 }
 
 }  // namespace pycauset_bindings
@@ -80,7 +83,7 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
     std::string message = std::string("pycauset ") + op_name + ": " + pycauset::dtype_name(da) + " with " + pycauset::dtype_name(db) +
                           " gives " + pycauset::dtype_name(r) + " (computed and stored in it; NumPy would widen). " +
                           "Cast the narrower operand first to compute in the wider dtype.";
-    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning");
 }
 
 // Integer (or bool) divided by integer gives the smallest float that holds both (DType System):
@@ -91,7 +94,7 @@ inline void maybe_warn_narrow_division(DataType da, bool b_is_integer, DataType 
     const std::string message = std::string("pycauset divide: ") + pycauset::dtype_name(da) +
                                 " division gives float32, which holds both operands exactly (NumPy gives float64). "
                                 "Cast an operand to float64 first for NumPy's precision.";
-    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning");
 }
 
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b) {
