@@ -21,7 +21,7 @@ record: sum / trace, det, slogdet, norms, matrix_rank (default tolerance), eigva
 svdvals and inv (an O(1) view of the cached inverse). The derived answer is stored under the
 view's own key, so the view answers the same bits from then on; a transposition alone is exact.
 float64 and complex128 share records; float16 / float32 / their complex dtypes only by a factor
-of +-1 (a multiple's values are rounded to the storage's precision; VERIFY 121); integer and
+of +-1 (a multiple's values are rounded to the storage's precision; catalog 121); integer and
 bool views share by transposition only,
 except for the quantities LAPACK computes in float64 (all but sums and inv) when the view's
 values are exactly k times a 0 / +-1 pattern (closures, cast views) or k = 1: eigvals(C - C^T)
@@ -29,7 +29,7 @@ answers eigvals(0.5j * (C - C^T)). A float64 / complex128 factor other than +-1 
 where it keeps every stored value finite and normal for both views (the storage's smallest and
 largest magnitudes, one scan a version kept with the storage; sum and trace only where it is
 kept): with sum(A) = 0 cached, sum(1e308 * A) of [[3, 2], [0, -5]] (values inf, -inf) was 0
-for NumPy's nan (VERIFY 186). Records are not saved with files. det(k A) with k^n beyond
+for NumPy's nan (catalog 186). Records are not saved with files. det(k A) with k^n beyond
 double range keeps the exponent apart. Tests: `test_L4_*` in tests/engine/test_derived_cache.py.
 The value range (`extremes`, the integer dtype rule's input) of an integer or bool transpose is
 kept under the untransposed view's key (the same values). An operation that reads an integer
@@ -67,7 +67,7 @@ rule in CLAUDE.md becomes: no result caching outside this mechanism.
   |---|---|---|
   | slogdet / det | logabs + n log abs(s); sign · (s/abs(s))^n, conjugated if conj | rounding of one multiply |
   | trace, sum | s · value (conj) | rounding of one multiply |
-  | eigvals, eigvalsh | s · λ (conj); eigvalsh: sorted, sign flip reverses order; a transposition only for symmetric / Hermitian / diagonal / identity classes (VERIFY 152) | per-element multiply |
+  | eigvals, eigvalsh | s · λ (conj); eigvalsh: sorted, sign flip reverses order; a transposition only for symmetric / Hermitian / diagonal / identity classes (catalog 152) | per-element multiply |
   | svdvals, norm 2 / fro / nuc / 1 / inf | abs(s) · value (1 and inf swap under transpose) | per-element multiply |
   | matrix_rank, cond | unchanged for s ≠ 0 | exact |
 

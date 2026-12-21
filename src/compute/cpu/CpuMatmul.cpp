@@ -57,7 +57,7 @@ namespace {
 // The routine is the one NumPy's matmul takes for the shape: an inner dimension of 1 is its own
 // loop (0 + a_i b_j, NumPy's complex product), a 1 x 1 result ?dot, a row or a column ?gemv
 // (unconjugated operands), else ?gemm. Their sums differ in the last bits, and in the nan / inf
-// parts of an overflowing complex product (VERIFY 290, 323: [4.1] @ [3.4e38 + 1.08j] in complex64
+// parts of an overflowing complex product (catalog 290, 323: [4.1] @ [3.4e38 + 1.08j] in complex64
 // is inf + 4.43j by cdotu, inf + nan j by cgemm).
 // `out`: C's rows, or a packed symmetric / Hermitian result's upper triangle (ooc::GemmOut). A
 // packed result of a shape the block grid does not run (K <= 1, a few columns) is the dense

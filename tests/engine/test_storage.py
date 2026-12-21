@@ -219,7 +219,7 @@ def test_F121_two_processes_one_directory(backing_dir):
     b, path_b = _child(backing_dir, 3.0)
     try:
         assert path_a != path_b
-        # Our sweep spares their live files (on POSIX their names are gone once mapped, VERIFY
+        # Our sweep spares their live files (on POSIX their names are gone once mapped, catalog
         # 247: the sweep cannot reach them; their data must still read back below).
         live = Path(backing_dir) / f"dense_float64_{a.pid}_99.pycauset-tmp"  # a file named by a live process
         live.write_bytes(b"x")
