@@ -31,6 +31,8 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
@@ -287,12 +289,25 @@ public:
             return;
         }
         visit_matrix(a, [&](const auto& typed) { bind(typed); });
+        // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
+        // or read, none from storage behind the reader's back.
+        if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
     }
 
     // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
     // else into buf (a.cols() elements: the general path reads the whole row and returns
     // buf + j0).
-    const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const { return fn_(*this, i, j0, j1, buf); }
+    const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const {
+        const C* p = fn_(*this, i, j0, j1, buf);
+        measure(p, j1 - j0);
+        return p;
+    }
+    // Logical rows [i0, i1) into buf (row-major, cols() wide) whatever the class: read_rows
+    // (ViewRead.hpp), measured under a MeasuredReads scope as every read here is.
+    void read(uint64_t i0, uint64_t i1, C* buf) const {
+        pycauset::read_rows<C>(a_, i0, i1, buf);
+        measure(buf, (i1 - i0) * a_.cols());
+    }
 
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
@@ -310,7 +325,11 @@ public:
     // where segments are read from storage (use segment()). `result`: the class of what the
     // kernel writes; a result that stores the symmetric family's upper half only reads its stored
     // rows as segments (zero copy).
-    bool rows(uint64_t i0, uint64_t i1, C* buf) const { return rows_fn_ && rows_fn_(*this, i0, i1, buf); }
+    bool rows(uint64_t i0, uint64_t i1, C* buf) const {
+        if (!rows_fn_ || !rows_fn_(*this, i0, i1, buf)) return false;
+        measure(buf, (i1 - i0) * a_.cols());
+        return true;
+    }
     bool reads_rows(Structure result = Structure::DENSE) const {
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
@@ -324,7 +343,10 @@ public:
         return block_fn_ != nullptr && (mirrored_rows_ ? result == Structure::DENSE : a_.is_transposed());
     }
     bool blocks() const { return block_fn_ != nullptr; }
-    void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const { block_fn_(*this, i0, i1, j0, j1, dst); }
+    void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
+        block_fn_(*this, i0, i1, j0, j1, dst);
+        measure(dst, (i1 - i0) * (j1 - j0));
+    }
 
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
@@ -518,6 +540,13 @@ private:
                 }
             }
         }
+        // Integer storage of at most 32 bits read in a type that holds its values exactly: its
+        // extremes measured where a MeasuredReads scope asks for them.
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && std::is_integral_v<In> && !std::is_same_v<In, bool> && sizeof(In) <= 4)
+            if constexpr (std::is_same_v<C, double> ||
+                          (std::is_integral_v<C> && (std::is_signed_v<C> == std::is_signed_v<In> ? sizeof(C) >= sizeof(In)
+                                                                                                    : std::is_signed_v<C> && sizeof(C) > sizeof(In))))
+                probe_ = MeasuredReads::of(a_);
         if constexpr (std::is_same_v<Src, DenseMatrix<C>>) {
             if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_ &&
                 typed.base_cols() == a_.cols())
@@ -740,6 +769,11 @@ private:
     const DenseMatrix<bool>* lower_ = nullptr;
     bool closure_ = false, has_diag_const_ = false;
     const C* flat_ = nullptr;
+    ReadProbe* probe_ = nullptr;
+    void measure(const C* p, uint64_t len) const {
+        if constexpr (std::is_arithmetic_v<C>)
+            if (probe_) probe_->add(p, len);
+    }
     Structure pattern_ = Structure::DENSE;
     bool has_diagonal_ = false;
     C zero_{};
