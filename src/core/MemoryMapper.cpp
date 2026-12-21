@@ -146,29 +146,49 @@ bool fits_free_space(int fd, size_t bytes) {
 #endif
 }  // namespace
 
+namespace {
+// Waits for this process's temporaries still being closed (Windows' Closer, below), whose space
+// is free only once they are; true when there were any. Every check of the disk's room asks it
+// before refusing: the file mapping's did and the save's did not, so a save right after `del`
+// of large temporaries was refused for lack of room that came back a moment later.
+bool drain_closing_temporaries();
+bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes);
+}  // namespace
+
 void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what) {
-    uint64_t free_bytes = 0, disk_bytes = 0;
+    for (bool drained = false;; drained = true) {
+        uint64_t free_bytes = 0, disk_bytes = 0;
+        if (!disk_room(os_handle, free_bytes, disk_bytes)) return;  // cannot tell
+        if (free_bytes >= bytes + disk_reserve(disk_bytes)) return;
+        if (!drained && drain_closing_temporaries()) continue;
+        throw pycauset::storage_error(what + " needs " + std::to_string(bytes) + " bytes and the disk has " +
+                                      disk_reserve_note(free_bytes, disk_bytes) + "; refused before anything was written");
+    }
+}
+
+namespace {
+// The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
+bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
 #ifdef _WIN32
     std::wstring path(32768, L'\0');
     const DWORD len = GetFinalPathNameByHandleW(reinterpret_cast<HANDLE>(static_cast<intptr_t>(os_handle)), path.data(),
                                                 static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
-    if (len == 0 || len >= path.size()) return;  // cannot tell
+    if (len == 0 || len >= path.size()) return false;
     path.resize(len);
     const std::wstring dir = path.substr(0, path.find_last_of(L"\\") + 1);
     ULARGE_INTEGER avail{}, disk{};
-    if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return;
+    if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return false;
     free_bytes = avail.QuadPart;
     disk_bytes = disk.QuadPart;
 #else
     struct statvfs v;
-    if (fstatvfs(static_cast<int>(os_handle), &v) != 0) return;
+    if (fstatvfs(static_cast<int>(os_handle), &v) != 0) return false;
     free_bytes = static_cast<uint64_t>(v.f_bavail) * v.f_frsize;
     disk_bytes = static_cast<uint64_t>(v.f_blocks) * v.f_frsize;
 #endif
-    if (free_bytes >= bytes + disk_reserve(disk_bytes)) return;
-    throw pycauset::storage_error(what + " needs " + std::to_string(bytes) + " bytes and the disk has " +
-                                  disk_reserve_note(free_bytes, disk_bytes) + "; refused before anything was written");
+    return true;
 }
+}  // namespace
 
 // This process's live temporary files (MemoryMapper::live_temporary_files): a multiset, as
 // adopt() swaps names between two live mappers.
@@ -607,6 +627,11 @@ Closer& closer() {
     static Closer* c = new Closer();
     return *c;
 }
+bool drain_closing_temporaries() {
+    if (!closer().pending()) return false;
+    closer().drain();
+    return true;
+}
 }  // namespace
 
 void MemoryMapper::open_file(bool create_new) {
@@ -721,10 +746,7 @@ void MemoryMapper::open_file(bool create_new) {
             };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
-            if (short_of_space && closer().pending()) {
-                closer().drain();
-                short_of_space = too_little();
-            }
+            if (short_of_space && drain_closing_temporaries()) short_of_space = too_little();
             if (short_of_space) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
@@ -913,6 +935,10 @@ void MemoryMapper::close_file() {
     }
 }
 #else
+namespace {
+bool drain_closing_temporaries() { return false; }  // (closes are synchronous here)
+}  // namespace
+
 void MemoryMapper::open_file(bool create_new) {
     int fd = -1;  // closed once mapped: the mapping keeps the file alive
     if (filename_ == ":memory:") {
