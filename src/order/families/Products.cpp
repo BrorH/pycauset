@@ -211,17 +211,6 @@ std::vector<uint64_t> row_ranges(const BitRows& b, uint64_t parts) {
     return cut;
 }
 
-// f(k) for k in [0, count), each item on the pool even when there are fewer than ParallelFor's
-// 32 (it runs those inline): for a few items of seconds each, such as a wave of row ranges.
-template <typename Func>
-void heavy_items(size_t count, const Func& f) {
-    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
-    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
-        ParallelFor(0, count, f);
-        return;
-    }
-    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &f);
-}
 
 // ---- the row pass -------------------------------------------------------------------------------
 // One pass over the rows in storage order: down_j = sum_i bit(i, j) x_i (the scatter, M^T x) and,
@@ -300,7 +289,7 @@ void rows_pass(const Relation& rel, const int64_t* x, uint64_t w, int64_t* up, i
                 else order.push_back(disk[d++]);
             }
         }
-        heavy_items(p1 - p0, [&](size_t k) {
+        ParallelForFew(p1 - p0, [&](size_t k) {
             const uint64_t p = order[k];
             int64_t* yb = S ? buf.get() + start[p - p0] : nullptr;
             if (S) std::fill(yb, yb + (cols - lo[p]) * w, int64_t(0));

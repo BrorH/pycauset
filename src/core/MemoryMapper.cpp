@@ -12,6 +12,7 @@
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
@@ -38,13 +39,13 @@ bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 #include <mutex>
 #include <unordered_set>
 #include <cstring>
+#include <condition_variable>
+#include <deque>
+#include <thread>
 
 #ifdef _WIN32
 #include <windows.h>
 #include <process.h>  // _getpid
-#include <condition_variable>
-#include <deque>
-#include <thread>
 #else
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -148,8 +149,8 @@ bool fits_free_space(int fd, size_t bytes) {
 }  // namespace
 
 namespace {
-// Waits for this process's temporaries still being closed (Windows' Closer, below), whose space
-// is free only once they are; true when there were any. Every check of the disk's room asks it
+// Waits for this process's temporaries still being closed (Closer, below), whose space is
+// free only once they are; true when there were any. Every check of the disk's room asks it
 // before refusing: the file mapping's did and the save's did not, so a save right after `del`
 // of large temporaries was refused for lack of room that came back a moment later.
 bool drain_closing_temporaries();
@@ -558,7 +559,6 @@ static size_t get_granularity() {
     return granularity;
 }
 
-#ifdef _WIN32
 namespace {
 // Closing a written temporary's mapping writes its modified pages to the file, deleted as it is,
 // synchronously in CloseHandle of the section (ctypes: 6 GiB 3-6 s, with FILE_ATTRIBUTE_TEMPORARY
@@ -566,12 +566,18 @@ namespace {
 // took 7-12 s. A temporary of kAsyncCloseBytes or more (its name already gone: no
 // one can open it again) is closed on a thread of its own and `del` returns at once. At most
 // kMaxPendingCloses wait; past that the caller closes its own (the disk is the limit either
-// way). A new file that finds too little free space waits for them first (drain_closes).
+// way). A new file that finds too little free space waits for them first (drain_closing_temporaries).
+// Linux has the same wait, in munmap: the last mapping of a deleted file gives its page cache
+// back there (a 3.6 GB temporary: 1.5 s on its own, 4-20 s while the disk is busy), so
+// `del` of a large result, and Ctrl-C of an operation that had made one (the temporary freed
+// as the exception unwinds), waited for it on the caller's thread.
 constexpr uint64_t kAsyncCloseBytes = uint64_t{64} << 20;
 constexpr size_t kMaxPendingCloses = 4;
+#ifdef _WIN32
 struct PendingClose {
     void* view;
     HANDLE read, mapping, file;
+    uint64_t resident;  // its pages in memory when offered (held in the budget until closed)
 };
 void close_now(const PendingClose& c) {
     if (c.view) UnmapViewOfFile(c.view);
@@ -579,11 +585,25 @@ void close_now(const PendingClose& c) {
     if (c.mapping) CloseHandle(c.mapping);
     if (c.file != INVALID_HANDLE_VALUE) CloseHandle(c.file);
 }
+#else
+struct PendingClose {
+    void* view;
+    size_t bytes;
+    uint64_t resident;  // its pages in memory when offered (held in the budget until closed)
+};
+void close_now(const PendingClose& c) {
+    if (c.view) munmap(c.view, c.bytes);
+}
+#endif
 struct Closer {
     std::mutex m;
     std::condition_variable work, idle;
     std::deque<PendingClose> queue;
     size_t busy = 0;
+    uint64_t holding = 0;  // the pending closes' resident bytes (budget::Held::closing)
+    // The thread is the process's that made it: in a forked child (no such thread, perhaps a
+    // mutex held at the fork) every close is the caller's own.
+    const decltype(mapper_process_id()) pid = mapper_process_id();
     Closer() {
         std::thread([this] {
             for (;;) {
@@ -599,21 +619,29 @@ struct Closer {
                 {
                     std::lock_guard<std::mutex> lk(m);
                     --busy;
+                    holding -= c.resident;
+                    pycauset::core::budget::hold(pycauset::core::budget::Held::closing, holding);
                 }
                 idle.notify_all();
             }
         }).detach();
     }
     bool offer(const PendingClose& c) {
+        if (mapper_process_id() != pid) return false;
         {
             std::lock_guard<std::mutex> lk(m);
             if (queue.size() + busy >= kMaxPendingCloses) return false;
             queue.push_back(c);
+            // Its pages stay in memory until the close: counted as held, so the budget does not
+            // see them as free the moment `del` returns.
+            holding += c.resident;
+            pycauset::core::budget::hold(pycauset::core::budget::Held::closing, holding);
         }
         work.notify_one();
         return true;
     }
     bool pending() {
+        if (mapper_process_id() != pid) return false;
         std::lock_guard<std::mutex> lk(m);
         return !queue.empty() || busy != 0;
     }
@@ -634,6 +662,8 @@ bool drain_closing_temporaries() {
     return true;
 }
 }  // namespace
+
+#ifdef _WIN32
 
 void MemoryMapper::open_file(bool create_new) {
     if (filename_ == ":memory:") {
@@ -902,7 +932,7 @@ void MemoryMapper::close_file() {
     }
     if (base_ptr_ && unlinked_ && data_size_ >= kAsyncCloseBytes) {  // (see Closer)
         pycauset::core::write_behind_unregister(base_ptr_);
-        if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_})) {
+        if (closer().offer({base_ptr_, hRead_, hMapping_, hFile_, pycauset::core::resident_bytes(base_ptr_, data_size_)})) {
             base_ptr_ = nullptr;
             mapped_ptr_ = nullptr;
             hRead_ = nullptr;
@@ -936,10 +966,6 @@ void MemoryMapper::close_file() {
     }
 }
 #else
-namespace {
-bool drain_closing_temporaries() { return false; }  // (closes are synchronous here)
-}  // namespace
-
 void MemoryMapper::open_file(bool create_new) {
     int fd = -1;  // closed once mapped: the mapping keeps the file alive
     if (filename_ == ":memory:") {
@@ -1039,6 +1065,7 @@ void MemoryMapper::open_file(bool create_new) {
                 // The free space is checked first: fallocate of more than the disk holds
                 // reserved every free block before it failed, so for a moment any other
                 // writer to that disk got ENOSPC, and the error then counted 0 bytes free.
+                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
                 if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
                 int rc;
                 do rc = fallocate(fd, 0, 0, total_required_size); while (rc != 0 && errno == EINTR);
@@ -1048,6 +1075,7 @@ void MemoryMapper::open_file(bool create_new) {
                     if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
                 }
 #else
+                if (!fits_free_space(fd, total_required_size)) drain_closing_temporaries();
                 if (!fits_free_space(fd, total_required_size)) size_failed(fd, total_required_size, ENOSPC);
                 if (ftruncate(fd, total_required_size) == -1) size_failed(fd, total_required_size, errno);
 #endif
@@ -1178,7 +1206,11 @@ void MemoryMapper::close_file() {
         const size_t granularity = get_granularity();
         const size_t adjustment = offset_ - (offset_ / granularity) * granularity;
         pycauset::core::write_behind_unregister(base_ptr_);
-        munmap(base_ptr_, data_size_ + adjustment);
+        // A temporary (deleted, or deleted by the destructor right after this) of
+        // kAsyncCloseBytes or more is unmapped on the closer's thread (see Closer).
+        const bool temporary = unlinked_ || unlink_on_close_;
+        if (!(temporary && data_size_ >= kAsyncCloseBytes && closer().offer({base_ptr_, data_size_ + adjustment, pycauset::core::resident_bytes(base_ptr_, data_size_ + adjustment)})))
+            munmap(base_ptr_, data_size_ + adjustment);
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
     }

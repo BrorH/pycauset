@@ -256,6 +256,7 @@ set(PYCAUSET_SOURCES
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
     src/math/ElementwisePredicates.cpp
+    src/math/ElementwiseTranscendental.cpp
     src/math/BinaryFunctions.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp

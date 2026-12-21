@@ -26,8 +26,10 @@ uint64_t claimed();
 
 // Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
 // held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the
-// resident parts of its mappings (Windows). Each holder sets its own current figure.
-enum class Held { dirty, resident };
+// resident parts of its mappings (Windows), and the pages of freed temporaries still being
+// closed (MemoryMapper's Closer: in memory until their mapping goes). Each holder sets its own
+// current figure.
+enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
 // The room the held memory may use: room() with the held memory given back (what the write-behind
@@ -45,6 +47,14 @@ uint64_t room_for_files();
 // 0 froze the machine as any other allocation).
 enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
+
+// Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
+// memory a plan or a claim never refuses, an export the guard never refuses (fits with
+// Margin::half). fits(Margin::reserve) has no floor: the copy-on-write check of a loaded file's
+// writes adds up many small ones. With a limit below what the process holds (or the free memory
+// below the reserve) the room is 0, and without the floor `repr` of a 3 x 3 matrix and `solve`
+// of a 16 x 16 one were refused ("needs about 0 MB").
+inline constexpr uint64_t kSmallBytes = uint64_t{1} << 20;
 
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
 // With a cap, room() is also at most the cap less PyCauset's own private memory (the governor's

@@ -1,0 +1,116 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "de6a26072bfef5761a6752c07e78837a25f1052e",
+  "time": "2026-12-21T16:45:51+01:00",
+  "author_time": "2026-12-21T16:45:51+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-nmcmtz-ctrlc' of https://github.com/BrorH/pycauset into HEAD"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()",
+   "fullname": "residency::past_ram_writes::A.T.copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 19500748800,
+    "peak_bytes": 19547291648,
+    "written_bytes": 51199995968,
+    "read_bytes": 839892,
+    "device_written_bytes": 51262963712,
+    "device_read_bytes": 51444291584,
+    "temp_files_peak": 1,
+    "write_behind_passes": 286,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 90.97338440000021,
+    "max": 90.97338440000021,
+    "mean": 90.97338440000021,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 90.97338440000021,
+    "iqr": 0.0,
+    "q1": 90.97338440000021,
+    "q3": 90.97338440000021,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 90.97338440000021,
+    "hd15iqr": 90.97338440000021,
+    "ops": 0.010992225985603737,
+    "total": 90.97338440000021,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T16:44:52.262259+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_planner\\python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "80000",
+  "--cases",
+  "past_ram_writes",
+  "--timeout",
+  "600",
+  "--only",
+  "A.T.copy()"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_planner\\python",
+  "measured_commit": "bdcfa2a3a3b759451fa07941faa32a3ce8194dec",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 27137421312,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 80000,
+  "past_ram_file_bytes": 51200004768,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a100k.pycauset"
+  ],
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 113.917
+}

@@ -808,6 +808,7 @@ struct Seen {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
+    static void join(uint8_t& z, uint8_t y) { z |= y; }  // (bits, not counts: ReduceFamily.hpp join_lane)
     bool done() const { return hit; }
 };
 
@@ -1126,9 +1127,7 @@ struct Fixed {  // every line's accumulator the same
 
 template <typename C, typename Acc, typename Init = Fixed<Acc>>
 std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {
-    auto r = by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
-    if (!r) throw std::runtime_error("reduction along an axis: bits read from a file with explicit reads have no route");
-    return std::move(*r);
+    return by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
 }
 
 template <typename T, typename F>

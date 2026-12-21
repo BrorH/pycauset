@@ -10,7 +10,6 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
-#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -18,6 +17,7 @@
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
+#include "../../math/Values.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 
@@ -25,7 +25,6 @@
 #include <cmath>
 #include <complex>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
@@ -192,7 +191,7 @@ std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads
 }
 }  // namespace
 
-void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen) {
+void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
     if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
@@ -278,13 +277,12 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             // every stored row per block: a float64 file of 17 GB times a float32 vector past the
             // memory read the file once per 4 rows (catalog 555: "30 h left").
             const auto st = m.transposed_clone();
+            const values::Reader<W> reader(*st);
             const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
             const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
             for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
                 const uint64_t p1 = std::min(cols, p0 + pr);
-                read_rows(*st, p0, p1, buf.get());
-                if constexpr (rules::Rules<W>::is_real)  // (seen: a float64 result's caller only)
-                    if (seen) seen->add(buf.get(), (p1 - p0) * rows);
+                reader.read(p0, p1, buf.get());
                 blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
                            static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
             }
@@ -293,20 +291,13 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             return true;
         }
         const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
-        std::mutex lock;
+        const values::Reader<W> reader(m);
         ParallelFor(0, starts.size() - 1, [&](size_t blk) {
             const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
             const core::PoolScratch<W> buf((i1 - i0) * cols);
-            read_rows(m, i0, i1, buf.get());
+            reader.read(i0, i1, buf.get());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
             blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
-            if constexpr (rules::Rules<W>::is_real)
-                if (seen) {
-                    SeenInts part;
-                    part.add(buf.get(), (i1 - i0) * cols);
-                    const std::lock_guard<std::mutex> hold(lock);
-                    seen->merge(part);
-                }
         });
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
@@ -320,7 +311,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // at a time, a walk over the whole storage per row (catalog 588: a 4.2 GB float16 symmetric
     // file at 1.2x the memory read 298 GB in 300 s).
     const bool structured = m.get_structure() != Structure::DENSE;
-    if (structured && packed_matvec(m, v, result, seen)) return;
+    if (structured && packed_matvec(m, v, result)) return;
     if (half_matvec(m, v, result)) return;
     // Every matrix the entry sends here but dense storage already of the result's dtype (that is
     // ?gemv on the storage, dense_gemv): structured classes, and dense storage of another dtype

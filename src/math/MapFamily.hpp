@@ -470,19 +470,19 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 
 // The storage types a result computed as R may be stored in: R itself (bool: a predicate's), half precision for a
 // floating R (NumPy computes float16 in single precision; a scalar op in double, whose product
-// with an unrounded factor is the view's value), and any integer
-// dtype for an integer R (the storage tier: uint8 results computed in int16; the callers' value
-// bounds make every value fit).
+// with an unrounded factor is the view's value), and the unsigned dtypes that
+// promotion::compute_dtype_for computes in a wider signed R (the storage tier: uint8 in int16 or
+// int32, uint16 in int32, uint32 in int64). Only these pairs: each is a whole kernel, and every
+// integer dtype for every integer R (64 kernels for each integer operation, 52 never called) was
+// half of the compile time of the element-wise units (Build System.md).
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
 template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
-template <typename R>
-    requires(std::is_integral_v<R> && !std::is_same_v<R, bool>)
-struct stored_as<R> {
-    using types = std::tuple<int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t>;
-};
+template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
+template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
+template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 
 template <typename C, typename F, typename... Outs>
 std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f,

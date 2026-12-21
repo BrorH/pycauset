@@ -152,12 +152,42 @@ void ParallelFor(size_t start, size_t end, Func func) {
     detail::parallel_for_chunks(start, end, num_threads, &detail::run_chunk<Func>, &func);
 }
 
+// func(i) for i in [0, count) on the pool even when there are fewer than ParallelFor's 32 items
+// (ParallelFor runs those inline, on the calling thread alone and with no check for Ctrl-C):
+// for a few heavy items, such as ranges of a row cut in one per thread. Inline only for one
+// item, one thread, or on a pool worker (as ParallelFor).
+template <typename Func>
+void ParallelForFew(size_t count, const Func& func) {
+    const size_t threads = std::max<size_t>(ThreadPool::get_num_threads(), 1);
+    if (count >= 32 || count < 2 || threads == 1 || ThreadPool::on_worker_thread()) {
+        ParallelFor(0, count, func);
+        return;
+    }
+    detail::parallel_for_chunks(0, count, std::min(threads, count), &detail::run_chunk<Func>, &func);
+}
+
 // memcpy of `bytes` on about one worker per 2 MiB (at most the budget), each copying one
 // contiguous slice. A copy is memory-bound: past a few workers it gains nothing, and on fresh
 // memory more workers only contend on first-touch page faults (the Windows run: an 8 MiB import
 // took 0.88 ms on 4 threads and 1.59 ms on 20, NumPy's copy 1.27 ms; 32 MiB and more gain to
 // ~8 workers). Below 4 MiB, one memcpy.
+// (One memcpy per worker could not be stopped: a.copy() of a 3.2 GB file-backed matrix ran
+// 3.5 s past Ctrl-C, with the GIL held. A copy past kCopySegment is copied a segment at a time,
+// Ctrl-C checked between them on the calling thread.)
+inline void ParallelCopySegment(void* dst, const void* src, size_t bytes);
 inline void ParallelCopy(void* dst, const void* src, size_t bytes) {
+    constexpr size_t kCopySegment = size_t{64} << 20;
+    if (bytes <= kCopySegment || ThreadPool::on_worker_thread()) {
+        ParallelCopySegment(dst, src, bytes);
+        return;
+    }
+    for (size_t off = 0; off < bytes; off += kCopySegment) {
+        if (off != 0) core::long_run_check_interrupt();
+        ParallelCopySegment(static_cast<char*>(dst) + off, static_cast<const char*>(src) + off,
+                            std::min(kCopySegment, bytes - off));
+    }
+}
+inline void ParallelCopySegment(void* dst, const void* src, size_t bytes) {
     constexpr size_t kPerWorker = size_t{2} << 20;
     size_t workers = std::min(bytes / kPerWorker, ThreadPool::get_num_threads());
     if (workers < 2 || ThreadPool::on_worker_thread()) {

@@ -1,0 +1,171 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "42a2833f53eea6886bc4352ea28c0fb9f39b944c",
+  "time": "2026-12-19T10:07:53Z",
+  "author_time": "2026-12-19T11:07:53+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "r2",
+  "subject": "Memory plan step 3: the plan at the entry (Cost / Route / Plan); TempBudget and require_lapack_ram deleted (#186)"
+ },
+ "benchmarks": [
+  {
+   "group": "build",
+   "name": "build S (zeros + panel writes)[n=72000]",
+   "fullname": "windows_ooc::build::build S (zeros + panel writes)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 491556864,
+    "files_bytes": 41472000000,
+    "disk_read_bytes": 1249356288,
+    "disk_written_bytes": 46010914816,
+    "process_read_bytes": 839892,
+    "process_written_bytes": 64,
+    "page_faults": 121783499,
+    "min_available_bytes": 8005013504,
+    "max_commit_bytes": 10967973888,
+    "passes": 0.0,
+    "result": "DenseMatrix",
+    "disk_free_bytes": 408237166592
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 112.18772200000001,
+    "max": 112.18772200000001,
+    "mean": 112.18772200000001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 112.18772200000001,
+    "iqr": 0.0,
+    "q1": 112.18772200000001,
+    "q3": 112.18772200000001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 112.18772200000001,
+    "hd15iqr": 112.18772200000001,
+    "ops": 0.008913631386507696,
+    "total": 112.18772200000001,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "build",
+   "name": "pc.save(S) (file-backed source)[n=72000]",
+   "fullname": "windows_ooc::build::pc.save(S) (file-backed source)[n=72000]",
+   "params": {
+    "n": 72000
+   },
+   "param": "72000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 462848,
+    "files_bytes": 0,
+    "disk_read_bytes": 50684747776,
+    "disk_written_bytes": 42605422592,
+    "process_read_bytes": 3840,
+    "process_written_bytes": 41472005647,
+    "page_faults": 12125424,
+    "min_available_bytes": 8298233856,
+    "max_commit_bytes": 10441293824,
+    "passes": 1.222,
+    "result": "NoneType",
+    "disk_free_bytes": 366292807680
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 126.50667999999996,
+    "max": 126.50667999999996,
+    "mean": 126.50667999999996,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 126.50667999999996,
+    "iqr": 0.0,
+    "q1": 126.50667999999996,
+    "q3": 126.50667999999996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 126.50667999999996,
+    "hd15iqr": 126.50667999999996,
+    "ops": 0.00790472092066601,
+    "total": 126.50667999999996,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T10:48:51.088807+00:00",
+ "version": "5.1.0",
+ "suite": "windows_ooc",
+ "argv": [
+  "build",
+  "--dir",
+  "C:\\Users\\ireal\\AppData\\Local\\Temp\\claude\\s\\162311626309\\scratchpad\\r2\\..\\data",
+  "--n",
+  "72000"
+ ],
+ "profile": {
+  "name": "windows-past-ram",
+  "timer": "time.perf_counter",
+  "case": "build",
+  "n": 72000,
+  "k": 4,
+  "ram_bytes": 34202464256,
+  "memory_limit_bytes": null,
+  "commit_limit_bytes": 38765867008,
+  "backing_dir_free_bytes": 408237166592,
+  "read_counter": "psutil.disk_io_counters (system-wide)",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "git": "review-archive-266-g42a2833f53ee"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 239.13
+}

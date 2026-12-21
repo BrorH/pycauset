@@ -29,9 +29,6 @@
 #include <immintrin.h>  // the target("avx2,f16c") span conversions
 #endif
 
-namespace pycauset {
-struct SeenInts;  // (math/Reductions.hpp)
-}
 namespace pycauset::cpu_detail {
 
     // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
@@ -67,9 +64,9 @@ namespace pycauset::cpu_detail {
     // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
     // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
     // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
-    // `seen` (integer storage): the extremes of the logical values, measured on the same read
-    // (the integer product rule's optimistic pass, catalog 587); untouched where it returns false.
-    bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen = nullptr);
+    // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the logical values'
+    // range, measured on the same read (the integer product rule's optimistic pass, catalog 587).
+    bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
     // The packed kernel w columns wide (Y = M X, X and Y n x w row-major in W; w 1, or 4, 8 or 16
     // for real W): the block product's packed route (ooc/PanelProduct.cpp). False outside the
     // contract above (a diagonal included).

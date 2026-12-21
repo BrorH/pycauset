@@ -1,5 +1,5 @@
 // Dominance sweeps: Sweeps.hpp. The chart's decided pairs are summed by sweeps in O(n L log n)
-// (the rows would take n^2 / 2 pair tests); the pairs near the cone, few for points in general
+// (the rows would take n^2 / 2 pair tests); the pairs cone the cone, few for points in general
 // position, one pair test each.
 #include "Sweeps.hpp"
 
@@ -46,7 +46,7 @@ uint64_t rank_upto(const std::vector<double>& s, double v) {  // how many values
     return static_cast<uint64_t>(std::upper_bound(s.begin(), s.end(), v) - s.begin());
 }
 
-// The pairs near the cone: for each i, the j with a_j in [lo(a_i), hi(a_i)], then those with b_j in
+// The pairs cone the cone: for each i, the j with a_j in [lo(a_i), hi(a_i)], then those with b_j in
 // [lo(b_i), hi(b_i)] outside that window, neither excluded by the other coordinate (a_j < lo(a_i)
 // or b_j < lo(b_i): decided "not before"). Every ordered pair is decided by the chart or here, once.
 class NearCone {
@@ -104,7 +104,7 @@ public:
         }
     }
 
-    // Whether the chart's own order (a_j > a_i and b_j > b_i) is the relation on every pair near
+    // Whether the chart's own order (a_j > a_i and b_j > b_i) is the relation on every pair cone
     // the cone, as the pair test says (both directions; pair(i, j) is false for i >= j). Outside
     // the windows the chart decides, and its decisions are that order's.
     bool order_is_relation() const {
@@ -160,7 +160,7 @@ struct DominanceChart::SweepPlan {
     // key_dn (rank of hi(b)), read at q_dn.
     std::vector<uint64_t> key_up, q_up, end_up, key_dn, q_dn, end_dn;
     bool near_kept = false;
-    std::vector<std::pair<uint64_t, uint64_t>> near;  // the related near-cone pairs (i before j)
+    std::vector<std::pair<uint64_t, uint64_t>> cone_pairs;  // the related near-cone pairs (i before j)
 };
 
 namespace {
@@ -171,8 +171,8 @@ const DominanceChart::SweepPlan& sweep_plan(const Relation& rel, const Dominance
         const uint64_t n = ch.a.size();
         const std::vector<double>& a = ch.a;
         const std::vector<double>& b = ch.b;
-        const NearCone near(rel, ch);
-        p->windows = near.windows();
+        const NearCone cone(rel, ch);
+        p->windows = cone.windows();
         p->pays = p->windows <= (uint64_t{1} << 16) + n * n / 128;
         if (p->pays) {
             p->key_up.resize(n), p->q_up.resize(n), p->end_up.resize(n);
@@ -197,8 +197,8 @@ const DominanceChart::SweepPlan& sweep_plan(const Relation& rel, const Dominance
                 p->end_dn[s] = q;
             }
             if (p->windows <= kKeptWindows) {
-                near.each([&](uint64_t i, uint64_t j) { p->near.emplace_back(i, j); });
-                p->near.shrink_to_fit();
+                cone.each([&](uint64_t i, uint64_t j) { p->cone_pairs.emplace_back(i, j); });
+                p->cone_pairs.shrink_to_fit();
                 p->near_kept = true;
             }
         }
@@ -209,11 +209,11 @@ const DominanceChart::SweepPlan& sweep_plan(const Relation& rel, const Dominance
 
 // f(i, j) for every related near-cone pair, i before j: the plan's list, or found again.
 template <typename F>
-void each_near(const DominanceChart::SweepPlan& plan, const NearCone& near, F f) {
+void each_near(const DominanceChart::SweepPlan& plan, const NearCone& cone, F f) {
     if (plan.near_kept)
-        for (const auto& [i, j] : plan.near) f(i, j);
+        for (const auto& [i, j] : plan.cone_pairs) f(i, j);
     else
-        near.each(f);
+        cone.each(f);
 }
 
 bool chart_pays(const DominanceChart::SweepPlan& plan) {
@@ -226,7 +226,7 @@ bool chart_pays(const DominanceChart::SweepPlan& plan) {
 bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t* x, uint64_t L, int64_t* up,
                     int64_t* down) {
     const uint64_t n = ch.a.size();
-    const NearCone near(rel, ch);
+    const NearCone cone(rel, ch);
     const DominanceChart::SweepPlan& plan = sweep_plan(rel, ch);
     if (!chart_pays(plan)) return false;  // the rows (the same values)
     // Decided pairs, i before j: a_j > hi(a_i) and b_j > hi(b_i). Two sweeps over the elements by a:
@@ -287,7 +287,7 @@ bool dominance_sums(const Relation& rel, const DominanceChart& ch, const int64_t
         }
     });
     core::long_run_check_interrupt();
-    each_near(plan, near, [&](uint64_t i, uint64_t j) {
+    each_near(plan, cone, [&](uint64_t i, uint64_t j) {
         for (uint64_t c = 0; c < L; ++c) {
             if (up) up[i * L + c] += x[j * L + c];
             if (down) down[j * L + c] += x[i * L + c];
@@ -328,8 +328,8 @@ bool dominance_ranks(const Relation& rel, const DominanceChart& ch, uint32_t* ra
     const DominanceChart::SweepPlan& plan = sweep_plan(rel, ch);
     if (!chart_pays(plan) || !plan.near_kept) return false;
     std::vector<std::pair<uint64_t, uint64_t>> pairs;
-    pairs.reserve(plan.near.size());
-    for (const auto& [i, j] : plan.near) pairs.emplace_back(j, i);
+    pairs.reserve(plan.cone_pairs.size());
+    for (const auto& [i, j] : plan.cone_pairs) pairs.emplace_back(j, i);
     std::sort(pairs.begin(), pairs.end());
     std::vector<uint64_t> start(n + 1, 0);
     for (const auto& pr : pairs) ++start[pr.first + 1];
@@ -462,10 +462,10 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     const std::vector<double>& a = ch.a;
     const std::vector<double>& b = ch.b;
     if (n >= (uint64_t{1} << 32)) return nullptr;  // (the lists hold 32-bit columns)
-    const NearCone near(rel, ch);
+    const NearCone cone(rel, ch);
     if (!chart_pays(sweep_plan(rel, ch))) return nullptr;
-    if (!near.order_is_relation()) {
-        debug_trace::log_only("order.rows: the chart's order differs near the cone");
+    if (!cone.order_is_relation()) {
+        debug_trace::log_only("order.rows: the chart's order differs cone the cone");
         return nullptr;
     }
     core::long_run_check_interrupt();
