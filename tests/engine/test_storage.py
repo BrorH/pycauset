@@ -543,14 +543,13 @@ def test_560_an_exported_view_owns_its_written_out_values(budget, backing_dir):
         pc.set_memory_limit(budget)
     try:
         A = pc.matrix(r)
-        for view, expect in ((lambda: A.T, r.T), (lambda: A[10:250, 5:], r[10:250, 5:]),
-                             (lambda: 2.0 * A[:100], 2.0 * r[:100])):
-            a = pc.to_numpy(view(), allow_huge=True)
+        for view, expect in ((A.T, r.T), (A[10:250, 5:], r[10:250, 5:]), (2.0 * A[:100], 2.0 * r[:100])):
+            a = pc.to_numpy(view, allow_huge=True)
             assert a.flags.writeable and not a.flags.owndata
             np.testing.assert_array_equal(a, expect)
             a[0, 0] = -7.0
             np.testing.assert_array_equal(pc.to_numpy(A, allow_huge=True), r)
-        del A
+        del A, view
         np.testing.assert_array_equal(a[1:], expect[1:])
         p = pc.to_numpy(pc.matrix(r), allow_huge=True)  # plain storage: still one copy, its own
         assert p.flags.owndata
