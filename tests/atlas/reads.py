@@ -1,0 +1,251 @@
+"""The read gate: how many times each operation reads its operands' storage (design:
+documentation/dev/design/ACCESS_PLANNER.md §2).
+
+    python -m tests.atlas.reads [op ...] [--dtypes d,d] [--structures s,s] [--views v,v] [--shard k/N]
+    python -m tests.atlas.reads --merge      # the shards' rows into READS.md
+
+Every O(n^2) operation x structure x dtype x view of the atlas (the timing pass's views: plain,
+T, scaled_float, conj) runs on operands of 2-16 MB in RAM under the engine's read gate
+(core/ReadGate.hpp): the operands' pages are taken away, a fault gives one back, and only
+WINDOW of them (1/8, at least 256 pages) are given back at a time. A pass in stored order
+reads each page about once; a walk across the stored order (a logical row of a transposed or
+packed storage read down its stored columns, the class of bug catalog 470-602) reads the same
+pages again for every line. So `reads` (pages read / pages stored) is the pass count past the
+memory, measured in seconds instead of a balloon run.
+
+A cell passes at reads <= MAX_READS (1.5: FINISH_R2_WEEK.md's scorecard rule) unless KNOWN gives
+it a budget and a reason; up to FAIL_READS it is listed as `twice` (below). Writes
+documentation/dev/atlas/READS.md (the failing cells) and reads.json. Exit status 1 when a cell
+reads more than FAIL_READS. Linux only.
+
+Sizes: every line across the stored order touches more pages than the window holds (one page or
+more of each of 1,024-4,096 stored rows, against 256-512 pages): bits and 1 byte n = 4,096,
+2 bytes 2,896, 4 bytes 2,048, 8 bytes 1,448, 16 bytes 1,024. Not seen: the OS's read-around
+(a fault past the memory reads 128 KB around it, catalog 551) and the result's writes.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import warnings
+import zlib
+
+import pycauset as pc  # before NumPy
+
+import numpy as np  # noqa: E402 (after pycauset)
+
+from tests.atlas import atlas as A  # noqa: E402
+from tests.atlas import timing as T  # noqa: E402
+
+T._OPERANDS_MAX = 2  # (operands of up to 64 MB, their NumPy references up to 1 GB)
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev", "atlas")
+WINDOW = 1 / 8  # of the stored pages given back at a time (2 MB of a 16 MB operand; at least 256)
+CAP = 16  # reads after which a cell stops being counted (it fails either way)
+MAX_READS = 1.5
+# Between MAX_READS and FAIL_READS a cell is listed, not failed: a mirror tile's 512-element runs
+# straddle two pages of a stored row, and at these sizes a band's pages (2 per stored row) do not
+# fit the window, so its neighbour band reads the shared page again (A.T.copy() 2.06 here, 1.1
+# passes at 17 GB where the band fits the cache; catalog 589). The planner's tiles on page
+# boundaries remove the class (ACCESS_PLANNER.md §3).
+FAIL_READS = 2.5
+VIEWS = ("plain", "T", "scaled_float", "conj")
+# One dtype per element size and per kernel route (bits, the integer, half, float and complex
+# readers); the gate is about storage order, which the remaining dtypes share with these.
+DTYPES = ("bool", "int8", "float16", "int32", "float32", "int64", "float64", "complex_float64")
+SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
+ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
+           "uint32": 4, "float32": 4, "complex_float16": 4, "int64": 8, "uint64": 8, "float64": 8,
+           "complex_float32": 8, "complex_float64": 16}
+# (op, structure, view) -> (allowed reads, reason). Each entry is a documented exception; the
+# planner's work (ACCESS_PLANNER.md §4) removes them, it never adds one.
+KNOWN: dict[tuple[str, str, str], tuple[float, str]] = {}
+
+
+def side(dtype: str) -> int:
+    return SIDE[ELEMENT[dtype]]
+
+
+def _bases(arity: int):
+    """The stored operands behind the cell's views: the newest entries of the timing cache."""
+    return [m for m, _ in list(T._OPERANDS.values())[-arity:]]
+
+
+def _evaluate(r) -> None:
+    """A result's work, done inside the gate: a lazy or pending result (A + A.T is a pending
+    symmetric) computes when it is materialized."""
+    for x in (r if isinstance(r, tuple) else (r,)):
+        if isinstance(x, (pc._native.MatrixBase, pc._native.VectorBase)):
+            pc._native.materialize(x)
+
+
+def _inputs(op, c: A.Cell, n: int):
+    """timing.cell_inputs with one seed per structure x dtype (values do not matter here: every
+    operation of a structure x dtype reuses its operands from the timing cache)."""
+    if c.structure == "identity":
+        raise A.Unavailable("no stored values")
+    seed = zlib.crc32("/".join((c.dtype, c.structure)).encode()) % 1000
+    x, a, xdt = T._operand(c.structure, c.dtype, c.view, seed, n, False)
+    y = T._operand(c.structure, c.dtype, c.view, seed + 1, n, False)[0] if op.arity == 2 else None
+    vref = A._values(xdt if xdt in A.DTYPES else "float64", (a.shape[-1],), seed + 7)
+    A.DT[0] = xdt
+    A.VEC[x.dtype] = pc.vector(vref, dtype=xdt) if xdt in A.DTYPES else None
+    A.VEC_REF[xdt] = vref
+    rhs = np.linspace(-1, 1, a.shape[0])
+    A.RHS[0], A.RHS_REF[0] = pc.vector(rhs), rhs
+    return x, y
+
+
+def run_cell(c: A.Cell) -> dict:
+    op = A.OP_BY_NAME[c.op]
+    n = side(c.dtype)
+    T.N_QUADRATIC = n
+    row = dict(key=c.key(), op=c.op, dtype=c.dtype, structure=c.structure, view=c.view, n=n)
+    try:
+        x, y = _inputs(op, c, n)
+        bases = _bases(op.arity)
+        A.VIEW[0] = c.view
+        A.OPERAND[0], A.OPERAND[1] = x, y
+        A.OPERAND_DT[0], A.OPERAND_DT[1] = A._pc_dtype_of(x), (A._pc_dtype_of(y) if y is not None else "")
+    except A.Unavailable as e:
+        return dict(row, outcome="unavailable", error=str(e)[:160])
+    except Exception as e:  # noqa: BLE001 - a view PyCauset does not offer
+        return dict(row, outcome="unavailable", error=f"{type(e).__name__}: {str(e)[:160]}")
+    stored = [b for b in bases if hasattr(b, "dtype")]
+    t0 = time.perf_counter()
+    try:
+        pc._native._debug_read_gate_start(stored, WINDOW, CAP)
+    except ValueError as e:  # storage the gate cannot take away (a mapped file)
+        return dict(row, outcome="unmeasured", error=str(e)[:160])
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r = op.run(x, y)
+            _evaluate(r)
+        err = ""
+    except Exception as e:  # noqa: BLE001 - recorded: a refusal reads nothing
+        err = f"{type(e).__name__}: {str(e)[:160]}"
+    finally:
+        g = pc._native._debug_read_gate_stop()
+    seconds = time.perf_counter() - t0
+    reads = g["faults"] / max(g["stored_pages"], 1)
+    allowed, why = KNOWN.get((c.op, c.structure, c.view), (MAX_READS, ""))
+    outcome = ("raises" if err else "ok" if reads <= allowed else
+               "twice" if reads <= max(allowed, FAIL_READS) else "reads")
+    return dict(row, outcome=outcome, error=err, reads=round(reads, 3), capped=g["capped"],
+                runs=g["jumps"], pages=g["stored_pages"], distinct=g["distinct"], seconds=round(seconds, 3),
+                known=why)
+
+
+def cells(only=(), dtypes=DTYPES, structures=None, views=VIEWS):
+    out = []
+    for c in A.enumerate_cells(storages=("ram",)):
+        op = A.OP_BY_NAME[c.op]
+        if c.dtype2 or c.structure2 or not op.o_n2 or op.linalg:
+            continue
+        if only and c.op not in only:
+            continue
+        if c.dtype not in dtypes or c.view not in views or (structures and c.structure not in structures):
+            continue
+        if c.structure in ("vector", "unit_vector", "block"):  # vectors stream; grids: their leaves' cells
+            continue
+        if c.view == "conj" and A.kind(c.dtype) != "c":
+            continue
+        out.append(c)
+    # Structure x dtype major: the operands are built once for all the operations.
+    return sorted(out, key=lambda c: (c.structure, c.dtype, c.view, c.op))
+
+
+def _save(rows: list[dict], name: str) -> None:
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name), "w") as f:
+        json.dump(rows, f, indent=0)
+
+
+def write_report(rows: list[dict]) -> None:
+    _save(sorted(rows, key=lambda r: r["key"]), "reads.json")
+    bad = [r for r in rows if r["outcome"] == "reads"]
+    measured = [r for r in rows if r["outcome"] in ("ok", "reads")]
+    lines = ["# The read gate: cells that read their storage more than once",
+             "",
+             "Generated by `python -m tests.atlas.reads` (design: `documentation/dev/design/ACCESS_PLANNER.md` §2).",
+             f"Operands of 8-64 MB in RAM, a window of 1/{round(1 / WINDOW)} of their pages, reads = pages read / "
+             f"pages stored (>= {CAP} stops counting). {len(measured)} cells measured, {len(bad)} above "
+             f"{MAX_READS} reads.",
+             ""]
+    by_family: dict[tuple, list[dict]] = {}
+    for r in bad:
+        by_family.setdefault((r["structure"], r["view"]), []).append(r)
+    lines += ["| structure | view | cells | worst reads | ops (dtypes) |", "|---|---|---|---|---|"]
+    for (s, v), rs in sorted(by_family.items(), key=lambda kv: -len(kv[1])):
+        ops: dict[str, list[str]] = {}
+        for r in rs:
+            ops.setdefault(r["op"], []).append(r["dtype"])
+        worst = max(r["reads"] for r in rs)
+        desc = ", ".join(f"{o} ({len(d)})" for o, d in sorted(ops.items()))
+        lines.append(f"| {s} | {v} | {len(rs)} | {'>= ' if any(r['capped'] for r in rs) else ''}{worst:.1f} | {desc} |")
+    lines += ["", "## Every failing cell", "", "| cell | reads | runs | seconds |", "|---|---|---|---|"]
+    for r in sorted(bad, key=lambda r: -r["reads"]):
+        lines.append(f"| {r['key']} | {'>= ' if r['capped'] else ''}{r['reads']:.2f} | {r['runs']} | {r['seconds']} |")
+    with open(os.path.join(OUT, "READS.md"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    def take(flag, default):
+        if flag in argv:
+            i = argv.index(flag)
+            v = argv[i + 1]
+            del argv[i:i + 2]
+            return v
+        return default
+
+    if not pc._native._debug_read_gate_supported():
+        print("the read gate needs Linux (page protection)")
+        return 2
+    dtypes = tuple(take("--dtypes", ",".join(DTYPES)).split(","))
+    structures = take("--structures", None)
+    views = tuple(take("--views", ",".join(VIEWS)).split(","))
+    shard = take("--shard", "")  # k/N: every N-th cell from the k-th (N processes side by side)
+    if "--merge" in argv:  # the shards' rows into one report
+        rows = []
+        for name in sorted(os.listdir(OUT)):
+            if name.startswith("reads_shard"):
+                with open(os.path.join(OUT, name)) as f:
+                    rows += json.load(f)
+                os.remove(os.path.join(OUT, name))
+        write_report(rows)
+        print(f"{len(rows)} cells, {sum(r['outcome'] == 'reads' for r in rows)} read more than allowed")
+        return 0
+    only = set(argv)
+    todo = cells(only, dtypes, structures.split(",") if structures else None, views)
+    part = "reads.json"
+    if shard:
+        k, nshards = (int(v) for v in shard.split("/"))
+        todo, part = todo[k::nshards], f"reads_shard{k}.json"
+    pc._native._set_derived_cache(False)
+    rows, t0, worst = [], time.time(), 0
+    for i, c in enumerate(todo):
+        r = run_cell(c)
+        rows.append(r)
+        if r["outcome"] == "reads":
+            worst += 1
+            print(f"READS {r['reads']:7.2f}{'+' if r['capped'] else ' '} {r['key']} ({r['runs']} runs)", flush=True)
+        if (i + 1) % 200 == 0:
+            print(f"{i + 1}/{len(todo)} {time.time() - t0:.0f}s, {worst} over", flush=True)
+            if shard:
+                _save(rows, part)
+    if shard:
+        _save(rows, part)
+    else:
+        write_report(rows)
+    print(f"{len(rows)} cells in {time.time() - t0:.0f}s: {worst} read more than allowed")
+    return 1 if worst else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

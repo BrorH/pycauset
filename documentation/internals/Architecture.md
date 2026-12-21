@@ -224,6 +224,8 @@ Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet
 ## Verification
 
 NumPy is the oracle, never a backend. `tests/atlas` enumerates every operation x dtype x
-structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`); `tests/engine` holds
+structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`), and its read gate
+(`tests/atlas/reads.py`, `core/ReadGate.hpp`) counts how many times each O(n^2) cell reads its operands'
+storage through a small window of pages, in RAM (`documentation/dev/atlas/READS.md`); `tests/engine` holds
 the subject suites and the regression tests of fixed bugs; the code in README.md, the guides
 and the API pages (`documentation/docs/`) runs (`test_doc_snippets.py`).

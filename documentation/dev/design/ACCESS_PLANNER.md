@@ -1,0 +1,106 @@
+# The read gate and the access planner (design, 2026-12-21)
+
+Status: §2 built (the gate, this PR); §3-§4 the plan for the rest of the week. Decision of record:
+Bror, 2026-12-21 09:24 UTC: pause the memory/disk bug hunt and build these two pieces. Review that led
+to it: the project's `handoff/access-planner-review.md`.
+
+## 1. Why
+
+About 25 of the bug catalog's entries since 2026-12-19 (470, 494, 527, 554, 555, 561, 564-566,
+569-573, 581, 583, 586, 588, 589, 591, 593, 596, 598, 601, 602), nearly every freeze, have one
+cause: **a kernel asks for logical row i of a storage whose logical rows are not its stored
+rows** (a transposed dense matrix, the lower half of a packed symmetric / triangular kind, a
+mirrored bit matrix), and reads a value or a short run from every stored row's page for each line.
+In RAM that is only slower; past the memory each line faults the whole file again (4-48 passes,
+hundreds of GB read). The rule ("read packed and transposed storage in stored order") is right, and
+it has been applied about seven times, once per family: `mirrored_lines` (ReduceFamily.hpp),
+`Reader::block_symmetric` (Values.hpp), `reads_by_tiles` / `read_tile` (ViewRead.hpp, Gather.cpp),
+`mirror_tile` / `straight_tile` (ooc/MirrorTiles.hpp), `mirror_lower` (TiledGemm.hpp), the
+packed matvec / solve row readers (CpuMatvecPacked.cpp, MatVec.cpp, CpuSolver.cpp). Packed row
+offsets are computed in about 25 files. Each fix closed one family x structure x view, and the
+next hunt round found the next one. Two pieces close the class instead:
+
+1. **A gate** that measures every cell's reads exhaustively, in RAM, in seconds: the class is
+   closed when the gate's table is empty, not when a hunt round finds nothing.
+2. **One access planner**: the only code that knows how a storage is laid out; every family asks it
+   for a region and gets stored-order pieces. A new family or structure cannot re-derive the order.
+
+## 2. The read gate (built)
+
+`core/ReadGate.hpp` (Linux): `start(regions, window, cap)` takes every page of the operands'
+storage away (`mprotect(PROT_NONE)`); a SIGSEGV on one of them gives that page back and counts a
+read; only `window` pages are given back at a time, the oldest taken away again (first in, first
+out: a page cache under pressure). So a stored-order pass reads each page about once, and a walk
+across the stored order reads the same pages again for every line, as past the memory. Writes to a
+gated page count the same (an in-place operator). The handler chains to the previous one
+(faulthandler) for any other address. `cap` (16 reads) stops the counting and gives every page
+back, so a failing cell finishes at RAM speed.
+
+`tests/atlas/reads.py` runs it over every O(n^2) operation x structure x view (plain, T,
+scaled_float, conj) of the atlas, for one dtype per element size and route (bool, int8, float16,
+int32, float32, int64, float64, complex_float64), on operands of 2-16 MB (n = 4,096 for bits and
+bytes ... 1,024 for 16 bytes) with a window of 1/8 of their pages (at least 256). The window is
+smaller than one line across the stored order (a page or more of each of 1,024-4,096 stored rows),
+so such a walk fails; a mirror tile band (512-element runs of every stored row, 1-2 pages each)
+does not fit it either at these sizes, so a band's neighbour reads the shared page again: tiled
+routes read about 2x here where they read about 1.1x at 17 GB (A.T.copy(), VERIFY), and are listed
+as `twice` (1.5-2.5 reads), not failed. `reads` = pages read / pages stored; a cell passes at
+<= 1.5 (the scorecard's rule), fails above 2.5, or meets its `KNOWN` budget with a written reason.
+Output: `documentation/dev/atlas/READS.md` (failing cells grouped by structure x view) and
+`reads.json`.
+
+What it does not see: the OS's read-around (a fault past the memory reads 128 KB: catalog 551's
+32x for columns; asked-for runs, `read_soon_runs`, are the remedy and are not modelled), writes
+of the result (the write sink's own rule), and O(n^3) linear algebra (copies into LAPACK are one
+read; products past the memory are the tiled GEMM's, MEMORY_PLAN.md §3.4). Windows: no gate
+(storage order is the same code on both systems; the Windows write-behind is out of scope here).
+
+## 3. The access planner (to build)
+
+One header pair, `include/pycauset/math/Access.hpp` / `src/math/Access.cpp`, with two parts.
+
+**Layout** (the only place that computes stored offsets): built once per operand from its class,
+`access::Layout L(const MatrixBase&)`: the stored kind (dense rows, packed upper rows, bit rows,
+packed bit rows, diagonal), element size, base pointer, `stored_row(r) -> {ptr, first, last}`
+(the stored columns of row r and where they are), the view's transposition, mirror (same,
+negated, conjugated, negated conjugate) and window offset. The view rule's values stay
+ViewValue.hpp's (`values::logical_span`); the layout says only where the stored values are.
+
+**Plan** (`access::for_each_piece(L, region, want, f)`): given a logical region
+`[i0, i1) x [j0, j1)` (or row / column lists, sorted by the planner, for gathers) and what the
+consumer needs (`Rows`: whole logical rows in order, a band at a time; `Any`: pieces in any order
+with their logical positions), it walks the stored rows that hold the region in stored order and
+calls `f(piece)` with one of:
+- a **stored run**: logical row i, columns `[j0, j1)` contiguous in storage (dense, a packed row's
+  stored half);
+- a **mirror tile**: logical `[i0, i1) x [j0, j1)` gathered from stored rows `[j0, j1)` (the
+  transposed or mirrored half), the mirror's value rule applied by the caller's span function;
+- a **stored band** for products and solves: stored rows `[r0, r1)` as one block with its stride
+  (packed: per-row pointers), which the product uses as rows or, transposed, as columns.
+Tiles are 512 (kMirrorTile) a side; a band of `Rows` holds its tiles until its rows are complete
+(the band rule the gate checks). Each piece's runs are asked for (`read_soon_runs`) before
+it is handed over, for files.
+
+**Side measurements.** The walk carries optional accumulators over the stored values it hands out
+(integer range, inf / nan, diagonal finiteness, a checksum, the variance's sums), so a measurement
+the op needs is taken on its own read, never by a pass before it (catalog 501, 533, 557, 558, 562,
+578, 587, 596, 597; PR 256's integer ranges are the first such accumulator). A mirror tile reads each
+stored value once for both of its logical positions (589, 599: today twice).
+
+Values never depend on the plan: pieces cover the region exactly once, and a reduction's split
+points are the family's own (MEMORY_PLAN.md §3.4's rules).
+
+## 4. Migration (each PR deletes what it replaces and reports its net line delta)
+
+Order: the gate's failing cells, largest group first. Planned:
+1. Layout + `Any` pieces; the zip / map families' `square` route (Values.hpp's `block_symmetric`,
+   MirrorTiles.hpp's two tile functions) on it.
+2. `Rows` bands; the reduce family's `mirrored_lines` and `line_mirror` on it.
+3. Gathers: `reads_by_tiles` / `read_tile` and Gather.cpp's sorted-chunk order.
+4. Products and solves: the packed matvec row readers (int, half, bool), the stored panels for
+   transposed operands, the packed substitution; `mirror_lower` writes through the layout.
+5. The remaining files that compute packed offsets (bindings' element access, conversions,
+   order-layer readers) call `Layout::stored_row`; a check in `tools/` counts packed offset
+   arithmetic outside Access.cpp, baseline only going down.
+
+Done when READS.md is empty except for documented budgets, and the families above are gone.
