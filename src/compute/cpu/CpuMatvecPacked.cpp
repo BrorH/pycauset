@@ -829,7 +829,8 @@ bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y) {
     bool done = false;
     visit_dtype(m.get_data_type(), [&](auto tag) {  // storage of W, or read in W (packed_t's kConverted)
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, W> || (kConverted<T> && !rules::Rules<T>::is_complex)) done = packed_t<W, T>(m, x, w, y);
+        if constexpr (MatrixTraits<T>::data_type == MatrixTraits<W>::data_type || (kConverted<T> && !rules::Rules<T>::is_complex))
+            done = packed_t<W, T>(m, x, w, y);
     });
     return done;
 }
