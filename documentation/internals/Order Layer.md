@@ -368,7 +368,7 @@ Built parts and their files; planned parts in italics. This table changes with t
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
 | families: products, counts, ranks, reduction, materialise, intervals, restriction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
 | edges (the third representation), the lists capability, `EdgesBuilder` | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` (M5, #12); `SparseRows` in `Relation.hpp` |
-| the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay) | `src/order/families/Sweeps.cpp` (M3, #18) |
+| the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay); the sweep plan (keys, queries, insertion ends and related near-cone pairs, independent of x) made by the first pass and kept with the chart | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
 | the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, interval counts, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |

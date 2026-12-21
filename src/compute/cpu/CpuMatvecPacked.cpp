@@ -10,6 +10,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
@@ -441,7 +442,6 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     }
     const W* x = cj ? xc.data() : xin;
     const TriangularMatrixBase* tri = &cls::expect<TriangularMatrixBase>(m);
-    const bool diag = st != Structure::TRIANGULAR || cls::stored_diagonal(m);
     const bool transposed = m.is_transposed();
     // Which parts: gather (A's upper rows times x), scatter (rows scattered into y), and the
     // mirror applied to the scattered values.
@@ -462,15 +462,17 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         return false;
     }
     // A pending element-wise result whose rows its operands give: each panel's rows made into
-    // scratch (`base`, its rows from `shift` on), the operands read once (catalog 574).
+    // scratch (the layout rebased to them), the operands read once (catalog 574).
     const std::optional<ElementwiseRows> src = m.shared_mapper()->is_pending() ? elementwise_rows(m) : std::nullopt;
     if (src && src->dtype != MatrixTraits<T>::data_type) return false;
     const MemoryMapper* mp = src ? nullptr : m.require_mapper();
-    const char* base = src ? nullptr : static_cast<const char*>(mp->get_data());
-    uint64_t shift = 0;
-    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + (tri->get_row_offset(i) - shift)); };
-    auto first = [&](uint64_t i) { return diag ? i : i + 1; };  // first stored column of row i
-    auto offset = [&](uint64_t i) { return i < n ? tri->get_row_offset(i) : src ? src->bytes : mp->get_data_size(); };
+    // The stored rows (math/Access.hpp; made rows: each panel's L is the layout rebased to them).
+    const access::Layout rows_at = access::packed_layout(*tri, sizeof(T), mp ? mp->get_data() : nullptr,
+                                                         src ? src->bytes : mp->get_data_size(), false);
+    access::Layout L = rows_at;
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr); };  // its column first(i) on
+    auto first = [&](uint64_t i) { return L.first(i); };
+    auto offset = [&](uint64_t i) { return rows_at.offset(i); };
     // One pass over the stored rows, four at a time (every packed layout: the symmetric family
     // gathers and scatters, an upper triangle gathers, a transposed one scatters with its
     // diagonal): each stored element read once for both halves, the reductions vectorized
@@ -522,19 +524,19 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
         std::vector<uint64_t> starts{lo, hi};
-        if (src || ooc::read_by_panels(m.is_file_backed(), base + offset(lo), offset(hi) - offset(lo))) {
+        if (src || ooc::read_by_panels(L.file, L.stored_row(lo).ptr, offset(hi) - offset(lo))) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
         auto panels = [&](auto&& body) {
-            if (!src) return ooc::for_each_panel(starts, base, m.is_file_backed(), offset, body);
+            if (!src) return ooc::for_each_panel(starts, L.base, L.file, offset, body);
             uint64_t most = 0;
             for (size_t p = 0; p + 1 < starts.size(); ++p) most = std::max(most, offset(starts[p + 1]) - offset(starts[p]));
             const core::PoolScratch<char> made(most);
             for (size_t p = 0; p + 1 < starts.size(); ++p) {
                 const uint64_t r0 = starts[p], r1 = starts[p + 1];
                 make_rows(*src, offset(r0), offset(r1), made.get(), p + 2 < starts.size() ? offset(starts[p + 2]) : 0);
-                base = made.get(), shift = offset(r0);
+                L = rows_at.rebased(made.get(), r0);
                 body(p, r0, r1);
             }
         };
@@ -848,11 +850,13 @@ namespace {
 constexpr uint64_t kSolveBlock = 256;
 
 template <typename T>
-void packed_solve_t(const TriangularMatrixBase& tri, const char* base, uint64_t data_bytes, bool file, bool lower,
-                    const T* b, uint64_t k, T* x) {
-    const uint64_t n = tri.rows();
-    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + tri.get_row_offset(i)) - i; };  // [j] = A_ij
-    auto offset = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : data_bytes; };
+void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
+    const uint64_t n = L.rows;
+    const bool lower = L.transposed;
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
+    auto offset = [&](uint64_t i) { return L.offset(i); };
+    const char* const base = L.base;
+    const bool file = L.file;
     auto pivot = [](T d) {
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
@@ -950,8 +954,8 @@ bool solve_triangular_packed(const MatrixBase& a, const MatrixBase& b, MatrixBas
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_float && !rules::Rules<T>::is_half) {
             const MemoryMapper* mp = a.require_mapper();
-            cpu_detail::packed_solve_t<T>(cls::expect<TriangularMatrixBase>(a), static_cast<const char*>(mp->get_data()),
-                                          mp->get_data_size(), a.is_file_backed(), a.is_transposed(),
+            cpu_detail::packed_solve_t<T>(access::packed_layout(cls::expect<TriangularMatrixBase>(a), sizeof(T), mp->get_data(),
+                                                                mp->get_data_size(), a.is_transposed()),
                                           cls::expect<DenseMatrix<T>>(b).data(), b.cols(),
                                           cls::expect<DenseMatrix<T>>(x).data());
             done = true;

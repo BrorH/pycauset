@@ -228,6 +228,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatvecPacked.cpp
     src/compute/cpu/CpuMatvecHalf.cpp
+    src/compute/cpu/Popcount.cpp
     src/compute/cpu/CpuProductPanels.cpp
     src/compute/ooc/PanelProduct.cpp
     src/compute/ooc/TiledGemm.cpp

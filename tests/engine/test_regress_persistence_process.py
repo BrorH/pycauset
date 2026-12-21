@@ -523,7 +523,7 @@ def test_phase_4_2_init_is_a_facade():
     defs = [n.name for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
     # (A Windows wheel's __init__.py also holds delvewheel's DLL-directory patch.)
     assert [d for d in defs if not d.startswith("_delvewheel_patch")] == ["__getattr__", "__dir__"]
-    assert len(src.splitlines()) < 450  # (the re-export list grows with the API: 405 at cumsum)
+    assert len(src.splitlines()) < 420  # (the re-exports, one name a line, grow with the public API)
     for name in ("matrix", "matmul", "save", "set_backing_dir", "diag", "plot_hasse"):
         assert inspect.getmodule(getattr(pc, name)).__name__.startswith("pycauset._internal.api.")
 

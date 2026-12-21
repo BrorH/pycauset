@@ -1,4 +1,5 @@
 // Products of two vectors (dot, cross) and the norms.
+#include "../compute/cpu/Popcount.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "LinearAlgebraShared.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -449,13 +450,11 @@ std::unique_ptr<MatrixBase> dot(const VectorBase& a, const VectorBase& b) {
             std::vector<uint64_t> part(std::max<uint64_t>(blocks, 1), 0);
             ParallelFor(0, blocks, [&](size_t blk) {
                 const uint64_t w0 = blk * kBlock, w1 = std::min(words, w0 + kBlock);
-                uint64_t c = 0;
-                for (uint64_t w = w0; w < w1; ++w) c += static_cast<uint64_t>(std::popcount(wa[w] & wb[w]));
-                part[blk] = c;
+                part[blk] = cpu_detail::popcount_and(wa + w0, wb + w0, w1 - w0);
             });
             uint64_t count = 0;
             for (const uint64_t p : part) count += p;
-            if (tail) count += static_cast<uint64_t>(std::popcount(wa[words] & wb[words] & ((uint64_t{1} << tail) - 1)));
+            if (tail) count += cpu_detail::popcount_word(wa[words] & wb[words] & ((uint64_t{1} << tail) - 1));
             auto out = std::make_unique<DenseMatrix<int32_t>>(1, 1, std::string());
             out->data()[0] = static_cast<int32_t>(count);
             debug_trace::set_last("cpu.dot.bits");

@@ -684,13 +684,183 @@ def lu(a: Any) -> Any:
     return _ops.lu(a)
 
 
+def lu_factor(a: Any) -> Any:
+    """The LU factorization of `a` in compact form, `(lu, piv)` (SciPy's `linalg.lu_factor`).
+
+    `lu` holds L strictly below the diagonal (its unit diagonal is implied) and U on and above
+    it; `piv` the row interchanges (0-based: row i was interchanged with row `piv[i]`). Pass the
+    pair to `lu_solve` to solve with the same matrix again at O(n²) a right-hand side instead
+    of O(n³). The factorization is remembered with `a`, so `solve`, `det`, `slogdet`, `inv` and
+    `lu` of the same matrix factor it only once (while it is in RAM and at most 64 MB).
+    A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
+    view, in NumPy's LAPACK dtype: integers and bool in float64, float16 / float32 in float32,
+    complex_float16 / complex_float32 in complex64, complex128 as is.
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        m x n.
+
+    Returns
+    -------
+    tuple
+        `(lu, piv)`: `lu` an m x n matrix, `piv` an int32 vector of length min(m, n).
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
+    lu, piv = pc.lu_factor(A)
+    print(piv)                       # row 0 was interchanged with row 1
+    # [1 1]
+    print(pc.lu_solve((lu, piv), pc.vector([5.0, 6.0])))
+    # [-4.   4.5]
+
+    See Also
+    --------
+    lu_solve : solve with the factorization
+    lu : the factorization as p, L, U
+    solve : the solution of a @ x = b
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops.lu_factor(a)
+
+
+def lu_solve(lu_and_piv: Any, b: Any, trans: Any = 0) -> Any:
+    """The solution x of `a @ x = b` from `lu_factor(a)` (SciPy's `linalg.lu_solve`).
+
+    Two triangular solves and the row interchanges: O(n²) for each column of `b`, with no
+    factorization. `trans` picks the system: 0 solves `a @ x = b`, 1 `a.T @ x = b`, 2
+    `a.H @ x = b`. A zero on U's diagonal (a singular `a`) gives inf
+    or nan, as SciPy's; `solve` raises instead.
+
+    Parameters
+    ----------
+    lu_and_piv : tuple
+        `(lu, piv)` from `lu_factor`.
+    b : vector, matrix or array-like
+        The right-hand side (its rows = `lu`'s).
+    trans : {0, 1, 2}
+        Which system to solve.
+
+    Returns
+    -------
+    vector or matrix
+        x, of `b`'s kind, in the common LAPACK dtype of `lu` and `b`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [4.0, 1.0], [2.0, 3.0] ])
+    f = pc.lu_factor(A)
+    print(pc.lu_solve(f, pc.vector([1.0, 2.0])))           # as pc.solve(A, b)
+    # [0.1 0.6]
+    print(pc.lu_solve(f, pc.vector([1.0, 2.0]), trans=1))  # A.T @ x = b
+    # [-0.1  0.7]
+
+    See Also
+    --------
+    lu_factor : the factorization
+    solve : factor and solve in one call
+    cho_solve : the same with a Cholesky factor
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops.lu_solve(lu_and_piv, b, trans)
+
+
+def cho_factor(a: Any, lower: bool = False) -> Any:
+    """The Cholesky factorization of a Hermitian positive-definite `a`, `(c, lower)` (SciPy's
+    `linalg.cho_factor`).
+
+    `c` is the lower factor L, `a = L @ L.H`, when `lower` is true, else the upper factor
+    U = L.H, `a = U.H @ U` (SciPy's default). It is a `TriangularMatrix`: the other triangle is
+    0 (in SciPy's array it is left unspecified). Pass the pair to `cho_solve`. Only the lower
+    triangle of `a` is read, as `cholesky`. The factor is remembered with `a` (as `cholesky`'s).
+
+    Parameters
+    ----------
+    a : matrix or array-like
+        Square, Hermitian positive definite.
+    lower : bool
+        Return L (true) or U (false, the default).
+
+    Returns
+    -------
+    tuple
+        `(c, lower)`.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        Not positive definite, or not square.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
+    c, lower = pc.cho_factor(A)
+    print(c)                         # U, upper triangular
+    # [ [2.         1.        ]
+    #   [0.         1.41421356]]
+    print(pc.cho_solve((c, lower), pc.vector([2.0, 1.0])))
+    # [0.5 0. ]
+
+    See Also
+    --------
+    cho_solve : solve with the factorization
+    cholesky : the lower factor alone (NumPy's)
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops.cho_factor(a, lower)
+
+
+def cho_solve(c_and_lower: Any, b: Any) -> Any:
+    """The solution x of `a @ x = b` from `cho_factor(a)` (SciPy's `linalg.cho_solve`).
+
+    Two triangular solves, O(n²) for each column of `b`. Only the triangle of `c` that
+    `lower` names is read, so a full matrix with the factor in that triangle works too.
+
+    Parameters
+    ----------
+    c_and_lower : tuple
+        `(c, lower)` from `cho_factor`.
+    b : vector, matrix or array-like
+        The right-hand side (its rows = `c`'s).
+
+    Returns
+    -------
+    vector or matrix
+        x, of `b`'s kind, in the common LAPACK dtype of `c` and `b`.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
+    print(pc.cho_solve(pc.cho_factor(A), pc.vector([6.0, 5.0])))
+    # [1. 1.]
+
+    See Also
+    --------
+    cho_factor : the factorization
+    lu_solve : the same with an LU factor
+    [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
+    """
+    return _ops.cho_solve(c_and_lower, b)
+
+
 def solve(a: Any, b: Any) -> Any:
     """The solution X of `a @ X = b` (NumPy's `linalg.solve`).
 
     NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
     triangular solves) in the operands'
-    common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
-    structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+    common LAPACK dtype. The factorization is `lu_factor(a)`'s and is remembered with `a`
+    (in RAM, up to 64 MB), so a second solve with the same matrix costs O(n²); for larger
+    matrices keep `lu_factor(a)` and call `lu_solve`. A triangular or diagonal `a` is one
+    triangular solve. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
     float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
     in complex64, complex128 as is.
 

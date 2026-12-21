@@ -32,6 +32,10 @@ struct SliceInfo {
 struct ParsedIndex {
     SliceInfo rows;
     SliceInfo cols;
+    // np.ix_(r, c): index arrays of shapes (p, 1) and (1, q), which NumPy broadcasts to the p x q
+    // grid of rows r and columns c (M[r][:, c] in one subscript). Two 1-D arrays pair up instead.
+    bool outer = false;
+    bool paired() const { return rows.is_array && cols.is_array && !outer; }
 };
 
 // A subscript: an integer, a slice or an index array along an axis of `dim`; the (rows, cols)

@@ -12,6 +12,13 @@ The branches that stay are listed, each with its reason, in documentation/dev/Dt
 The counts are compared with tools/dispatch_baseline.json. Above it: fail. Below it: fail too,
 until the baseline is lowered in the same PR (`--update`), so it only ever goes down.
 
+It counts a third thing the same way: code outside the access planner that asks a packed class for
+its stored row offsets (`get_row_offset`, `row_offsets_data`). Where a packed storage's values lie is
+the planner's to say (include/pycauset/math/Access.hpp: `access::Layout`, its `stored_row`,
+`offset` and `at`; documentation/dev/design/ACCESS_PLANNER.md §4 step 5): a kernel that computes
+offsets of its own re-derives the stored order, the class of bug catalog 470-602. The classes that
+own the table (PACKED_OWNERS) are not counted.
+
 It also fails when the kernel families change: a new src/math/*Family.hpp needs a design note the
 maintainer approved, then its name added to FAMILIES here (Adding Operations.md, "No family
 fits"). One operation never justifies a family."""
@@ -67,6 +74,18 @@ SHARED_LAYER = {
 }
 
 
+# A packed class's row-offset table asked for directly (not through access::Layout).
+PACKED_OFFSETS = re.compile(r"\bget_row_offset\s*\(|\brow_offsets_data\s*\(")
+# The access planner and the classes whose table it is (TriangularMatrix.hpp's TriangularLayout).
+PACKED_OWNERS = {
+    "include/pycauset/math/Access.hpp",
+    "include/pycauset/matrix/TriangularMatrix.hpp",
+    "include/pycauset/matrix/SymmetricMatrix.hpp",
+    "src/matrix/TriangularMatrix.cpp",
+    "src/matrix/TriangularBitMatrix.cpp",
+}
+
+
 def type_branches(text: str) -> int:
     n = 0
     for m in BRANCH.finditer(text):
@@ -96,18 +115,21 @@ def families_ok() -> bool:
 
 
 def counts() -> dict[str, int]:
-    switches = casts = branches = 0
+    switches = casts = branches = offsets = 0
     for top in SOURCES:
         for path in sorted((ROOT / top).rglob("*")):
             if path.suffix not in (".cpp", ".hpp", ".h"):
                 continue
-            if path.relative_to(ROOT).as_posix() in SHARED_LAYER:
-                continue
+            rel = path.relative_to(ROOT).as_posix()
             text = path.read_text(encoding="utf-8-sig", errors="replace")
+            if rel not in PACKED_OWNERS:
+                offsets += len(PACKED_OFFSETS.findall(text))
+            if rel in SHARED_LAYER:
+                continue
             switches += len(SWITCH.findall(text))
             casts += len(CAST.findall(text))
             branches += type_branches(text)
-    return {"dtype_switches": switches, "class_questions": casts, "type_branches": branches}
+    return {"dtype_switches": switches, "class_questions": casts, "type_branches": branches, "packed_offsets": offsets}
 
 
 def main() -> int:
@@ -120,11 +142,18 @@ def main() -> int:
     bad = not families_ok()
     for key, n in now.items():
         if n > base.get(key, n):
-            print(
-                f"{key}: {n}, baseline {base[key]}: dispatch on a dtype or class goes through visit_dtype / "
-                "visit_matrix and the value reader (src/math/Values.hpp), and a dtype question to the "
-                "rulebook (include/pycauset/math/DtypeRules.hpp), not a new switch, cast or type branch"
-            )
+            if key == "packed_offsets":
+                print(
+                    f"{key}: {n}, baseline {base[key]}: a packed storage's rows are read through the access "
+                    "planner (include/pycauset/math/Access.hpp: access::Layout's stored_row / offset / at), "
+                    "not its row-offset table"
+                )
+            else:
+                print(
+                    f"{key}: {n}, baseline {base[key]}: dispatch on a dtype or class goes through visit_dtype / "
+                    "visit_matrix and the value reader (src/math/Values.hpp), and a dtype question to the "
+                    "rulebook (include/pycauset/math/DtypeRules.hpp), not a new switch, cast or type branch"
+                )
             bad = True
         elif n < base[key]:
             print(
