@@ -1,6 +1,6 @@
 # Contributing to PyCauset
 
-Thank you for your interest in contributing to PyCauset! Bug reports, bug fixes and documentation corrections are welcome. Until Release 1 is out the project is in a **feature freeze**: nothing new is added ([[project/Roadmap|Roadmap]]; the work queue is `documentation/dev/R1.md` in the repository), so please open an issue before writing a feature.
+Thank you for your interest in contributing to PyCauset! Bug reports, bug fixes and documentation corrections are welcome. Release 1 shipped as 0.8.0; Release 2 is built on the `r2` branch, and what it takes is decided by its plan (`documentation/dev/R2.md` in the repository; [[project/Roadmap|Roadmap]]), so please open an issue before writing a feature.
 
 Before you start, read the project protocols:
 
@@ -106,7 +106,8 @@ mkdocs serve
 
 ## Submitting a change
 
-Changes go straight to `main`. CI runs on every push and pull request:
+Release 2's changes go to the `r2` branch by pull request (`main` holds the released code). CI
+runs on every pull request and every push to `main`:
 ruff and the dead-code check, the documentation build, the suites on Linux and Windows and the
 C++ tests; the sanitizers run for every change that is not prose only. Without push access,
 send a pull request from a fork:
@@ -116,5 +117,7 @@ send a pull request from a fork:
     and its documentation in the same commit.
 3.  Run the gates: the three test commands above, `ruff check python tests benchmarks tools`,
     `python tools/check_dead_code.py` (needs `skylos==5.8.0`),
-    `PYTHONPATH=python python tools/gen_stub.py --check` and `mkdocs build --strict`.
-4.  Push the branch and open a pull request against `main`.
+    `PYTHONPATH=python python tools/gen_stub.py --check` and `mkdocs build --strict`. A change to
+    an operation or a type also runs the gates CI does not run (the atlas, the read gate, the
+    speed gate): the full list is in [[project/protocols/Adding Operations|Adding Operations]] §6.
+4.  Push the branch and open a pull request against `r2`.

@@ -51,8 +51,14 @@ ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / "benchmarks" / "db"
 FORMAT_VERSION = "5.1.0"  # the pytest-benchmark file format these files follow
 BIG = 2000  # a run with more benchmarks than this is saved as .json.gz
-ENGINE_ENV = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "PYCAUSET_LAZY", "PYCAUSET_NUM_THREADS",
-              "PYCAUSET_MEMORY_LIMIT", "OPENBLAS_THREAD_TIMEOUT")
+# The environment a run records: the BLAS's thread settings and every PYCAUSET_* variable set (the
+# engine's own: PYCAUSET_MEMORY_LIMIT, PYCAUSET_BACKING_DIR, PYCAUSET_PROGRESS, PYCAUSET_IO_TRACE;
+# and the benchmark's), so a switch added later is recorded without an edit here.
+ENGINE_ENV = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "OPENBLAS_THREAD_TIMEOUT")
+
+
+def recorded_env() -> dict[str, str]:
+    return {k: v for k, v in sorted(os.environ.items()) if k in ENGINE_ENV or k.startswith("PYCAUSET_")}
 
 
 # --- the machine, the software, the commit --------------------------------------------------
@@ -217,9 +223,11 @@ def guard() -> None:
         spec = importlib.util.spec_from_file_location("_pycauset_bench_guard", Path(__file__).with_name("guard.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-    except ImportError as e:  # psutil missing
-        print(f"[guard] not guarded: {e}", file=sys.stderr)
-        return
+    except ImportError as e:  # psutil missing: no silent unguarded run
+        if os.environ.get("PYCAUSET_GUARD") == "off":
+            return
+        raise SystemExit(f"[guard] cannot guard this run ({e}): pip install psutil, or set PYCAUSET_GUARD=off "
+                         "for a run guarded from outside") from e
     mod.install()
 
 
@@ -276,7 +284,7 @@ class Run:
         return out
 
     def document(self) -> dict:
-        env = {k: os.environ[k] for k in ENGINE_ENV if k in os.environ}
+        env = recorded_env()
         return {
             "machine_info": machine_info(), "commit_info": self.commit,
             "benchmarks": self.benchmarks, "datetime": self.started.isoformat(), "version": FORMAT_VERSION,

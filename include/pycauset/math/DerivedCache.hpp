@@ -1,7 +1,8 @@
 #pragma once
 
-// Derived-value cache: scalar results of
-// whole-matrix computations (determinant, slogdet, trace, sum, norms, rank) are kept on the
+// Derived-value cache: results of whole-matrix computations (scalars: determinant, slogdet,
+// trace, sum, norms, rank; and objects, D.4: inverse, factors, eigen- and singular vectors, kept
+// as container sections on save) are kept on the
 // matrix's storage and dropped the moment the storage can change (MemoryMapper::bump_version,
 // called by PersistentObject::ensure_unique before every write).
 //

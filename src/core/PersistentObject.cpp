@@ -1,5 +1,6 @@
 #include <atomic>
 #include "pycauset/core/PersistentObject.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
@@ -7,6 +8,7 @@
 
 #include <stdexcept>
 #include <cstring>
+#include <string>
 
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
@@ -129,15 +131,11 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     if (create_new) {
         using S = pycauset::Structure;
         using D = pycauset::DataType;
-        double bits = 64;
-        switch (data_type) {
-            case D::BIT: bits = 1; break;
-            case D::INT8: case D::UINT8: bits = 8; break;
-            case D::INT16: case D::UINT16: case D::FLOAT16: bits = 16; break;
-            case D::INT32: case D::UINT32: case D::FLOAT32: case D::COMPLEX_FLOAT16: bits = 32; break;
-            case D::COMPLEX_FLOAT64: bits = 128; break;
-            default: break;
-        }
+        // The rulebook's element width; a storage of no dtype (UNKNOWN: a grid's) counts as 64 bits.
+        const int width = pycauset::rules::element_bits(data_type);
+        if (width == 0 && data_type != D::UNKNOWN)
+            throw std::logic_error(std::string("no element width for dtype ") + pycauset::dtype_name(data_type));
+        const double bits = width == 0 ? 64 : width;
         const double r = static_cast<double>(rows), c = static_cast<double>(cols);
         double elements = r * c;
         if (structure == S::IDENTITY || structure == S::UNIT_VECTOR) elements = 0;

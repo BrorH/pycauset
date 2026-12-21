@@ -45,8 +45,10 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
    and by hand (**Run workflow**). "Publish to PyPI." uses the same workflow for every Python
    on Linux and Windows: **Run workflow** on it is a build-only run whose wheels can be
    downloaded from the run's artifacts.
-3. Choose the version. The latest tag is v0.7.1; Release 1's number is chosen at release, and
-   `CHANGELOG.md`'s Unreleased heading takes it. `release.ps1` takes the next patch version
+3. Choose the version. The latest release is v0.8.0 (Release 1, 2026-12-15). Release 2 is built
+   on the `r2` branch and reaches `main` by a merge before it is released (`release.ps1` works on
+   `main` only; merging r2 into main does not publish its docs, `docs.yml`). `CHANGELOG.md`'s
+   Unreleased heading takes the number. `release.ps1` takes the next patch version
    unless it is given `-Type minor` / `major` or `-SetVersion`.
 4. Create the release in one of these ways:
     - **Helper script** (Windows, from the repo root, needs a clean working tree):

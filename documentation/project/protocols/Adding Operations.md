@@ -23,7 +23,7 @@ class. Most operations are a few lines: a functor and an entry function.
 ## 1. How an operation runs
 
 ```
-Python function / operator             thin binding: no logic, no NumPy
+Python function / operator             thin: arguments, no loop over values, no NumPy
         │
 entry function                         src/math/*.cpp: one per operation
    result dtype   promotion::resolve*  (the NumPy rule, widened by value bounds for integers)
@@ -38,6 +38,14 @@ a family                               src/math/{Map,Zip,Reduce}Family.hpp: one 
 the dtype rulebook                     include/pycauset/math/DtypeRules.hpp
    everything that differs by dtype (NaN tests, complex order, widening, wrapping arithmetic)
 ```
+
+**What the Python layer may do** (`_internal/api/`): check and normalise arguments, choose which
+engine call answers (an integer `nanvar` is `var`), compose engine calls the way NumPy defines the
+function (`var` = the engine's sum of squared deviations / (n - ddof); `nanmean` = `nansum` /
+the count), and issue the warnings NumPy issues at that level. It never touches values: no loop
+over elements, rows or lines, no NumPy array of the operand's size, no per-dtype branch. A
+composition that reads the operand twice where one engine pass would do belongs in the engine (a
+reduction's accumulator). (Maintainer decision, 2026-12-21.)
 
 What you do **not** write: a loop per dtype, a branch per structure, view handling (factors,
 conjugation, transposes, windows), bit-matrix handling, threading, Ctrl-C, out-of-core. The

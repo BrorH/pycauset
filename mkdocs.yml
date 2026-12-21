@@ -327,3 +327,11 @@ nav:
       - project/protocols/Pre-alpha Policy.md
       - project/protocols/Release Process.md
       - project/protocols/Testing and Bug Tracking.md
+
+# A page missing from the nav fails `mkdocs build --strict` (Documentation Protocol §5). The
+# function pages are reached from docs/functions/index.md, not all from the nav.
+not_in_nav: |
+  /docs/functions/
+validation:
+  nav:
+    omitted_files: warn

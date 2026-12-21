@@ -31,8 +31,10 @@ def main() -> int:
         return 0
     # Not the timed tests (a wall-clock bound against NumPy), as the CI job: on a shared runner
     # they measure the runner (a fancy-indexing ratio failed so on Windows, 12.4 against 6.2).
+    # No paths: pytest runs pyproject.toml's `testpaths`, the suites CI runs, so a suite added there
+    # is run against the wheels too.
     return subprocess.call([sys.executable, "-m", "pytest", "-o", "pythonpath=", "-q", "-p", "no:cacheprovider",
-                            "--tb=short", "-rfEs", "-m", "not timed", "tests/engine", "tests/blockmatrix"], cwd=project)
+                            "--tb=short", "-rfEs", "-m", "not timed"], cwd=project)
 
 
 if __name__ == "__main__":

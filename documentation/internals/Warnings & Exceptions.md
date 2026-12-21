@@ -45,12 +45,25 @@ Exceptions must be **deterministic** and should include stable, specific message
 
 PyCauset warnings must use a package-specific category so users can filter them without suppressing unrelated warnings.
 
-Defined in `python/pycauset/_internal/warnings.py` and re-exported from `pycauset`:
+**NumPy's own warnings keep NumPy's category and message.** Where NumPy warns for the same
+input (a `RuntimeWarning` for "Mean of empty slice", "All-NaN slice encountered",
+"Degrees of freedom <= 0 for slice", an invalid value), PyCauset issues the same category with
+NumPy's message: NumPy is the oracle, and a user's filter for NumPy's warning must work on
+PyCauset's. The PyCauset categories are for what NumPy does not say: a difference from NumPy,
+storage, performance, an inaccurate linear-algebra result. (Maintainer decision, 2026-12-21.)
+
+Defined in `python/pycauset/_internal/warnings.py` and re-exported from `pycauset`. A new
+category is added in all four places: `warnings.py`, the import in `__init__.py`, its class line
+in `__init__.pyi` and this list, and in the hierarchy of
+[[docs/classes/core/pycauset.PyCausetWarning.md|pycauset.PyCausetWarning]]
+(`test_every_warning_category_is_documented` checks them):
 
 - `pycauset.PyCausetWarning` (base)
 - `pycauset.PyCausetDTypeWarning` (result dtypes that differ from NumPy's)
 - `pycauset.PyCausetOverflowRiskWarning` (narrowing or float→int casts on assignment)
 - `pycauset.PyCausetPerformanceWarning` (slow-path / performance notifications)
+- `pycauset.PyCausetLinAlgWarning` (a linear-algebra result that may be inaccurate, as SciPy's
+  `LinAlgWarning`: `sqrtm` of a singular matrix)
 - `pycauset.PyCausetStorageWarning` (storage/mmap/cache notifications)
 
 ### Filtering examples

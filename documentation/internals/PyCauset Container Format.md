@@ -128,10 +128,13 @@ Reserved namespaces:
   (`"points"`: the payload is the n x d points; `"points+bits"`: the payload is the bits and the
   points a section), and for a sprinkle whose seed is kept, `sampler` (the sampler version that
   drew the points from the seed, `_SAMPLER_VERSION` in `spacetime.py`; a file without it is
-  version 1). A seed from another version loads as the points without the seed (`c.seed` is
+  version 1). A set made by `CausalSet.restrict` keeps its `density`. Labels: `label_names` (a
+  list, for names such as a poset string's) or `labels` (a section descriptor: an int64 section
+  after the payload and the points). A seed from another version loads as the points without the seed (`c.seed` is
   `None`), with a `PyCausetStorageWarning`. A set without `representation` was built from a
   matrix: no coordinates
-- block matrices: `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
+- block matrices: `matrix_type` (`"BLOCK"`: load branches on it; the identity keys are then the
+  grid's `rows`, `cols` and `dtype`, with no `structure`) and `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
   section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),
   a list of `[key, kind, values...]` entries; the key names the quantity, its parameters, the
@@ -156,6 +159,13 @@ Reserved namespaces:
   `payload_checksum` as above).
 
 Readers ignore unknown keys.
+
+**When the revision goes up.** A key a reader may ignore with the file still loading right (an
+optional record: provenance, `derived`, `attrs`) is added without a bump, and listed above. Any
+change an older reader would load *wrong* by ignoring it bumps `_FORMAT_VERSION`: a new structure
+or payload kind, a new required key, a key whose absence changes the meaning (as `sampler`), or a
+new meaning for an existing key. Every key the writer writes is listed here: a new key is checked
+against this list for a collision before it is added.
 
 ## How a file is written
 
@@ -211,12 +221,14 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 4) Compare the payload's hash with `payload_checksum` (`pc.load(path, verify=False)` opens a
    file that fails only this check, to inspect it).
 
-`load` checks all of this in one reader (`persistence._read_active_slot_and_typed_metadata`)
+`load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
 `this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
 
 Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
 introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
-the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder.
+the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
+still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
+reading code's tests, not by files a revision-1 build wrote.
 

@@ -370,3 +370,62 @@ def test_the_dtype_tables_agree():
     assert set(dtypes.ALL_DTYPES) == names
     assert set(dtypes.FLOAT_DTYPES) | set(dtypes.INTEGER_DTYPES) == names
     assert not set(dtypes.FLOAT_DTYPES) & set(dtypes.INTEGER_DTYPES)
+
+
+def test_the_cpp_dtype_tables_agree():
+    """The C++ tables that list every dtype by hand (Adding Types.md §2) list the same dtypes as dtypes.py,
+    and the stored element widths agree with the container's: a dtype added to one and not the others
+    fails here, not at a first save or an export."""
+    import re
+    from pathlib import Path
+
+    from pycauset._internal import dtypes
+
+    root = Path(__file__).resolve().parents[2]
+
+    def read(rel):
+        return (root / rel).read_text(encoding="utf-8")
+
+    types = read("include/pycauset/core/Types.hpp")
+    enum = re.search(r"enum class DataType[^{]*\{(.*?)\};", types, re.S).group(1)
+    enumerators = {m.group(1): int(m.group(2)) for m in re.finditer(r"(\w+)\s*=\s*(\d+)", enum)}
+    enumerators.pop("UNKNOWN")
+    table = re.search(r"names\[\] = \{(.*?)\};", types[types.index("dtype_name(DataType dt)"):], re.S).group(1)
+    names = re.findall(r'"(\w+)"', table)
+    name_of = {e: names[v] for e, v in enumerators.items()}
+    assert set(name_of.values()) == set(dtypes.NUMPY_EXPORT), "Types.hpp's dtype_name against dtypes.py"
+
+    dispatch = read("include/pycauset/core/DTypeDispatch.hpp")
+    parse = dispatch[dispatch.index("parse_dtype_name("):]
+    parse = parse[: parse.index("throw")]
+    assert set(re.findall(r"DataType::(\w+)", parse)) == set(enumerators), "parse_dtype_name's list"
+    visit = dispatch[dispatch.index("decltype(auto) visit_dtype("):]
+    visit = visit[: visit.index("default:")]
+    assert set(re.findall(r"case DataType::(\w+):", visit)) == set(enumerators), "visit_dtype's cases"
+
+    numpy = read("src/bindings/numpy_dtypes.hpp")
+    assert set(re.findall(r"\{pycauset::DataType::(\w+),", numpy)) == set(enumerators), "numpy_dtypes.hpp"
+
+
+
+def test_every_warning_category_is_documented():
+    """Warning categories are not in __all__, so the doc-page and stub tests above do not see them:
+    each class of _internal/warnings.py is exported, in the stub, in Warnings & Exceptions.md and on
+    the PyCausetWarning page."""
+    import inspect
+    from pathlib import Path
+
+    from pycauset._internal import warnings as categories
+
+    root = Path(__file__).resolve().parents[2]
+    stub = (root / "python/pycauset/__init__.pyi").read_text(encoding="utf-8")
+    internals = (root / "documentation/internals/Warnings & Exceptions.md").read_text(encoding="utf-8")
+    page = (root / "documentation/docs/classes/core/pycauset.PyCausetWarning.md").read_text(encoding="utf-8")
+    names = [n for n, c in inspect.getmembers(categories, inspect.isclass) if issubclass(c, Warning)
+             and c.__module__ == categories.__name__]
+    assert len(names) >= 6
+    for name in names:
+        assert getattr(pc, name) is getattr(categories, name), name
+        assert f"class {name}(" in stub, f"{name}: no class line in __init__.pyi"
+        assert f"`pycauset.{name}`" in internals, f"{name}: not in Warnings & Exceptions.md"
+        assert f"**{name}**" in page, f"{name}: not on the PyCausetWarning page"

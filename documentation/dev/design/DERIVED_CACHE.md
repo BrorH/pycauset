@@ -8,7 +8,7 @@
 (`include/pycauset/math/DerivedCache.hpp`; tests `tests/engine/test_derived_cache.py`).
 Deviation from the design below, deliberately: entries are keyed on the exact view instead of
 derived through the view rules, so a hit is bit-identical to recomputation. D.4 (matrix-valued
-results) and D.5 (closures as expression nodes) are open.
+results) is built (session 10, below: "Large results"); D.5 (closures as expression nodes) is open.
 
 **L4, derived-value algebra (session 12, maintainer decision 3: allowed, within a few roundings,
 whenever deriving is cheaper):** the view rules of the table below are back, as a second
