@@ -167,7 +167,7 @@ and tiles instead (the panel product, the tiled GEMM).
 - **Read:** `PrefetchVirtualMemory` (Windows) / `madvise(MADV_WILLNEED)` or
   `MAP_POPULATE` (Linux) pulls pages into the page cache before the CPU faults on
   them.
-- **Discard:** `OfferVirtualMemory` (Windows) / `MADV_DONTNEED` (Linux) lets the
+- **Discard:** a flush and `VirtualUnlock` (Windows) / `MADV_DONTNEED` (Linux) lets the
   OS drop pages that will not be reused. Only shared file pages, which read back from the
   file: RAM storage and copy-on-write snapshots (written pages exist only in memory) are
   skipped, and only whole pages inside the range are dropped.

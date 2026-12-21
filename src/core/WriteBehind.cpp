@@ -10,6 +10,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <memory>
 #include <atomic>
 #include <chrono>
@@ -129,15 +130,41 @@ State& state() {
 // page file.
 constexpr size_t kSlice = size_t{256} << 20;
 
-void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
+// Writes [p, p + len) of a shared view to its file; false (and the system's error code in
+// `error`) when it was not written. Windows' FlushViewOfFile fails with ERROR_LOCK_VIOLATION
+// while workers are writing the pages: retried `attempts` times, 1 ms apart. One definition for
+// the passes and the flush before explicit reads: a pass that ignored the failure released the
+// slice's pages dirty and took its bytes off the unwritten count (and its quick return
+// inflated the measured write speed, hence the dirty budget).
+bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
+#ifdef _WIN32
+    for (int attempt = 0;; ++attempt) {
+        if (FlushViewOfFile(p, len)) return true;
+        error = GetLastError();
+        if (error != ERROR_LOCK_VIOLATION || attempt >= attempts) return false;
+        Sleep(1);
+    }
+#else
+    (void)attempts;
+    if (msync(p, len, MS_SYNC) == 0) return true;
+    error = static_cast<unsigned long>(errno);
+    return false;
+#endif
+}
+
+// False when a slice could not be written: it is left in place (not released) for the next pass.
+bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
+    bool all = true;
     for (size_t off = 0; off < v.n; off += kSlice) {
         const size_t len = std::min(kSlice, v.n - off);
-        const bool release = release_ok && off >= keep;
+        unsigned long error = 0;
+        const bool written = !v.writable || flush_range(base + off, len, 50, error);
+        all = all && written;
+        const bool release = release_ok && off >= keep && written;
 #ifdef _WIN32
         (void)drop;
-        if (v.writable) FlushViewOfFile(base + off, len);
         // VirtualUnlock on pages that are not locked removes them from the working set (and
         // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
         if (release) VirtualUnlock(base + off, len);
@@ -154,7 +181,6 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
         // (MADV_PAGEOUT, Linux 5.4: written already, so they are freed at once): a file larger
         // than RAM gains nothing from them, and other programs then find free memory instead of
         // waiting for the kernel to reclaim it.
-        if (v.writable) msync(base + off, len, MS_SYNC);
 #ifdef MADV_PAGEOUT
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
@@ -164,6 +190,7 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
 #endif
 #endif
     }
+    return all;
 }
 
 // The resident parts in the budget's ledger (budget::Held::resident): what the views keep.
@@ -234,7 +261,7 @@ void pass_locked(State& s, bool drop = false, bool release = true) {
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        flush_view(v, resident, drop, release);
+        if (!flush_view(v, resident, drop, release)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -567,17 +594,9 @@ void flush_view_for_reads(const void* base) {
 #ifdef _WIN32
         auto* p = static_cast<char*>(v.p);
         for (size_t off = 0; off < v.n; off += kSlice) {
-            const size_t len = std::min(kSlice, v.n - off);
-            for (int attempt = 0;; ++attempt) {
-                if (FlushViewOfFile(p + off, len)) break;
-                const DWORD err = GetLastError();
-                if (err == ERROR_LOCK_VIOLATION && attempt < 10000) {  // pages being written: wait for it
-                    Sleep(1);
-                    continue;
-                }
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) +
-                                              ")");
-            }
+            unsigned long err = 0;
+            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
         }
 #endif
         return;
