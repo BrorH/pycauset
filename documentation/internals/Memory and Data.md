@@ -75,13 +75,17 @@ result size and passes.
 A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
 
 - Loading it gives you a snapshot-backed view.
-- Mutating it does not overwrite the snapshot file. The object switches to a
-  copy-on-write working copy instead, while that copy fits the memory budget
-  (`PersistentObject::ensure_unique`); past it the first write copies the storage into a
-  temporary file of its own (`cow_copy`), which the write-behind writes back. A copy-on-write
-  view is charged to Windows' commit limit whole when it becomes writable, and its written
-  pages are private memory nothing releases (Linux maps it `MAP_NORESERVE`), so a loaded file
-  larger than the room took the commit room or the RAM to 0.
+- Mutating it does not overwrite the snapshot file. A write goes to the file's copy-on-write
+  pages while the pages it writes fit the memory budget: a write costs what it writes
+  (`PersistentObject::ensure_unique(runs)`, `MemoryMapper::admit_private_write`, which keeps
+  a bit per written page). Past the budget it first copies the storage into a temporary file
+  of its own (`cow_copy`), which the write-behind writes back. The written pages are private
+  memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
+  written. Windows charges the whole view to the commit limit when it becomes writable
+  (`FILE_MAP_COPY`), and counts it as the process's private memory from then on, so there the
+  first write still needs room for the whole file (charging a page at a time there needs a view
+  per written range: not done). Writers tell the gate their byte runs (a scatter its lines, `set` its
+  element); one that does not is charged the whole storage.
 
 See [[guides/Storage and Memory]] for the user-facing policy.
 
@@ -163,7 +167,7 @@ and tiles instead (the panel product, the tiled GEMM).
 - **Read:** `PrefetchVirtualMemory` (Windows) / `madvise(MADV_WILLNEED)` or
   `MAP_POPULATE` (Linux) pulls pages into the page cache before the CPU faults on
   them.
-- **Discard:** `OfferVirtualMemory` (Windows) / `MADV_DONTNEED` (Linux) lets the
+- **Discard:** a flush and `VirtualUnlock` (Windows) / `MADV_DONTNEED` (Linux) lets the
   OS drop pages that will not be reused. Only shared file pages, which read back from the
   file: RAM storage and copy-on-write snapshots (written pages exist only in memory) are
   skipped, and only whole pages inside the range are dropped.

@@ -48,6 +48,12 @@ struct SectionStorage {
 void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
 }  // namespace pycauset
 
+// Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
+// `bytes`, `stride` apart, from data byte `offset` (the storage's own layout, every view folded).
+struct WriteRun {
+    uint64_t offset = 0, bytes = 0, stride = 0, count = 1;
+};
+
 class MemoryMapper {
 public:
     // size is the size of the DATA section.
@@ -69,9 +75,14 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
-    // A private (copy-on-write) mapping not written yet: its first write makes it writable,
-    // which on Windows charges the whole view to the commit limit at once (make_writable).
-    bool private_unwritten() const { ensure(); return private_ && !writable_.load(std::memory_order_acquire); }
+    // The write gate of a copy-on-write (loaded) file (PersistentObject::ensure_unique): whether a
+    // write of `runs` may go to its private pages, which it then records as written. A write costs
+    // what it writes: the pages of the runs not written before must fit the memory budget (they
+    // are memory nothing releases; POSIX's MAP_NORESERVE takes a page when it is first written).
+    // Windows charges the whole view to the commit limit when it becomes writable (FILE_MAP_COPY),
+    // counted in the process's private memory from then on: its first write needs room for the
+    // whole view, as before. False: copy the storage first. True for a shared mapping or RAM storage.
+    bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
@@ -84,6 +95,16 @@ public:
     // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
     // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
     const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
+    // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
+    // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
+    // Given once: a fresh file (created here, shared, at least explicit_read_min_bytes()) that no
+    // write has gone through the write gate yet; null after that and for every other storage.
+    // The sink gives it back with release_write_handle when done.
+    void* take_write_handle();
+    void release_write_handle(void* handle);
+    // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
+    void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
@@ -160,6 +181,7 @@ public:
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
 
     void bump_version() {
+        fresh_.store(false, std::memory_order_release);  // (take_write_handle: no longer fresh)
         if (private_) {
             if (!writable_.load(std::memory_order_acquire)) make_writable();
             written_.store(true, std::memory_order_release);
@@ -240,6 +262,11 @@ private:
     const char* read_why_ = "small";  // no_read_handle_reason()
     mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
     std::atomic<bool> written_{false};  // written_since_mapped()
+    // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
+    mutable std::mutex written_pages_mutex_;
+    std::vector<uint64_t> written_pages_;
+    std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;

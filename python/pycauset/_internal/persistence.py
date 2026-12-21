@@ -495,11 +495,13 @@ def staged(path: str | Path) -> Iterator[Any]:
     """A binary file to write a whole file into (save_npy, save_npz): the staging file of `path`,
     synced and renamed over it once the block completes, deleted if it raises. An object mapped
     from the old file (load_npy) keeps reading it, where writing in place truncated it under the
-    mapping (SIGBUS at the next read)."""
+    mapping (SIGBUS at the next read). The file's `part` attribute is the staging file's path (the
+    engine writes a payload into it by name: save_npy)."""
     target = _save_target(path)
     fd, part = _create_staging(target)
     try:
         with os.fdopen(fd, "wb", closefd=False) as f:
+            f.part = part
             yield f
         os.fsync(fd)
     except BaseException:

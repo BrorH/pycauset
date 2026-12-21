@@ -52,11 +52,11 @@ def test_products_with_a_vector_read_the_terms(dt):
     v = pc.vector(x, dtype=dt)
     S = A - B
     for f, want, kernel in (
-        (lambda: S @ v, (a - b) @ x, "cpu.matvec.sum_panels"),  # (stored terms: one pass)
-        (lambda: v @ S, x @ (a - b), "cpu.matvec.sum_panels"),
+        (lambda: S @ v, (a - b) @ x, "cpu.matvec.rows_panels"),  # (stored terms: one pass)
+        (lambda: v @ S, x @ (a - b), "cpu.matvec.rows_panels"),
         (lambda: (2.5 * S) @ v, 2.5 * (a - b) @ x, "lazy.sum.matvec"),  # (a factor: term by term)
         (lambda: v @ (2.5 * S), 2.5 * x @ (a - b), "lazy.sum.vecmat"),
-        (lambda: S.T @ v, (a - b).T @ x, "cpu.matvec.sum_panels"),
+        (lambda: S.T @ v, (a - b).T @ x, "cpu.matvec.rows_panels"),
     ):
         got = f()
         assert native._debug_last_kernel_trace() == kernel
@@ -150,7 +150,7 @@ def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
         E = A - B if sub else A + B
     for f in (lambda M: M @ v, lambda M: v @ M, lambda M: M.T @ v):
         got = f(S)
-        assert native._debug_last_kernel_trace() == "cpu.matvec.sum_panels"
+        assert native._debug_last_kernel_trace() == "cpu.matvec.rows_panels"
         np.testing.assert_array_equal(to_np(got), to_np(f(E)))
     assert S.is_lazy
 
@@ -188,3 +188,52 @@ def test_triangles_of_opposite_sides_sum_to_the_eager_class():
         E = L + L.T
     assert type(S) is type(E)
     np.testing.assert_array_equal(to_np(S), t + t.T)
+
+
+def _cast_source(dt, structure, seed=5):
+    """A matrix of dt and structure with the cast's edge values (extremes, nan, inf, -0.0)."""
+    rng = np.random.default_rng(seed)
+    if dt.startswith(("int", "uint")):
+        info = np.iinfo(dt)
+        a = rng.integers(max(info.min, -2**62), min(info.max, 2**62), (N, N)).astype(dt)
+        a.flat[:5] = [info.min, info.max, 0, info.max - 1, min(info.max, 2**53 + 1)]
+    elif dt.startswith("complex"):
+        a = (rng.standard_normal((N, N)) + 1j * rng.standard_normal((N, N))).astype(dt)
+        a.flat[:4] = [np.inf, np.nan, complex(-0.0, np.nan), complex(np.inf, -0.0)]
+    else:
+        a = (rng.standard_normal((N, N)) * 1e3).astype(dt)
+        a.flat[:5] = [np.inf, -np.inf, np.nan, -0.0, 1 + 2**-30]
+    if structure == "symmetric":
+        a = np.triu(a) + np.triu(a, 1).T
+    elif structure == "hermitian":
+        a = np.triu(a) + np.triu(a, 1).conj().T
+        np.fill_diagonal(a, a.diagonal().real)
+    elif structure == "triangular":
+        a = np.triu(a)
+    m = pc.matrix(a)
+    return m if structure == "dense" else native._pack_as(m, structure, True)
+
+
+@requires_lazy
+@pytest.mark.parametrize("structure,src,dst", [
+    ("dense", "int64", "float32"), ("dense", "float64", "float32"), ("dense", "float32", "complex_float64"),
+    ("symmetric", "int8", "float64"), ("symmetric", "uint64", "float32"), ("symmetric", "float16", "float32"),
+    ("symmetric", "float32", "float64"), ("symmetric", "float64", "complex_float32"),
+    ("triangular", "int32", "float64"), ("triangular", "float16", "complex_float64"),
+    ("hermitian", "complex64", "complex_float64"), ("hermitian", "complex128", "complex_float32"),
+])
+def test_a_cast_is_read_from_the_operands_rows(structure, src, dst):
+    """A.astype(dt) (catalog 576): the eager class over pending storage; its products and sums read
+    the cast from A's rows (no converted copy), the eager values bit for bit."""
+    A = _cast_source(src, structure)
+    C = A.astype(dst)
+    assert C.is_lazy and native._debug_last_kernel_trace() == "lazy.cast"
+    with eager():
+        E = A.astype(dst)
+    assert not E.is_lazy and type(E) is type(C) and E.dtype == C.dtype == dst
+    v = pc.vector(np.random.default_rng(1).standard_normal(N), dtype=dst)
+    for f in (lambda M: M @ v, lambda M: v @ M, lambda M: pc.sum(M)):
+        got = f(C)
+        assert C.is_lazy
+        np.testing.assert_array_equal(np.asarray(got), np.asarray(f(E)))
+    assert to_np(C).tobytes() == to_np(E).tobytes()

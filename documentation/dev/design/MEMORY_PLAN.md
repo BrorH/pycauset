@@ -478,20 +478,44 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    nothing was replaced).
 10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
     block layers' owners). (486, 499, 523's file, 524.)
-    *As built:* a lazy sum (LAZY.md L3.4: `SumRecipe`, `lazy_sum` in Elementwise.cpp, sharing
+    *As built:* a lazy sum (LAZY.md L3.4: now `ElementwiseRecipe`, `lazy_zip` in Elementwise.cpp, sharing
     `pending_result` with the lazy product) is consumed by the matrix-vector products term by
     term, each term on its own route (no n^2 sum formed; tier A rounding, as products), and the
     axis sums go through them; a grid's leaf keeps its own class where the product's float
     dtype is the same, and a 1-column product is the leaf's matrix-vector product; a pending
     relation's axis sums take the product route (its row and column counts) and its extremes
     the bit count. Two stored dense terms of the sum's dtype take the panel route
-    (`cpu::sum_gemv`): the sum's stored row panels made from one read of both terms, then the
+    (then `cpu::sum_gemv`, now `cpu::rows_gemv`): the sum's stored row panels made from one read of both terms, then the
     panel product's BLAS call, so the values are the eager sum's product bit for bit and each file
     is read once. Cloud, 17 GB file with the balloon: `(A + A) @ v` 29.5 s, one pass and nothing
     written, against 43.9 s and 16 GB (`A @ v` 28-29 s in the same session; runs
     20261220T073138Z, 20261220T073618Z; the term-by-term route made two passes: 54-56 s on this
     disk, PR 242); `(C + 2C) @ v` at 100,000 0.10 s against 10.5 s and 4.8 GB; `sum(C, axis=1)`
     at 150,000 0.11 s against 1.46 s and +1.36 GB (runs 20261220T050922Z, 20261220T050954Z).
+    *Then (A22, catalog 574):* the producer generalized. `A * B` and `abs(A)` are deferred too,
+    and the symmetric family joins dense and triangles. A pending element-wise result whose
+    operands share its storage (`elementwise_rows`, LinearAlgebra.hpp) gives any byte range of
+    its storage from theirs (`make_rows`: one operation of its dtype an element; an operand of a
+    narrower dtype of its kind read converted, row by row in its own layout). Three panel
+    readers take it: the dense panel product (`cpu::rows_gemv`, replacing `sum_gemv`), the packed
+    kernel (`packed_t`) and the reduce family (`reduce::run_rows`: the stored result's parts and
+    calls, so the same value). A scaled view of packed storage measures its magnitudes on the
+    packed kernel's read (`cpu::packed_gemv`), as 501's dense one. 2 GB float64 packed file,
+    `--balloon 13` (runs 20261221T022333Z old, 20261221T025120Z new): `(S + S) @ v` 3.82 s and
+    2.0 GB written -> 1.92 s, nothing written; `sum(S * S)` 3.34 -> 1.98; `sum(abs(S))` 10.98 ->
+    1.72; `max(abs(S))` 9.30 -> 1.79; `abs(S) @ v` 7.81 -> 1.60; `(2 * S) @ v` 2.40 s, two passes
+    -> 1.54, one (`S @ v` 1.40). int8 file (`--balloon 12.5`, run 20261221T031041Z): `(S + S) @ v`
+    (int16) and `sum(S * S)` 4.1-4.9 s, nothing written; the old build ran out of memory. Open:
+    `sum(B & B)` of bool symmetric bytes (the result is dense bits: 1.3 GB written), integer
+    abs, complex abs, a dense integer sum times a float vector (term by term).
+    *Then (A24, catalog 576):* a conversion joins them. `A.astype(dt)` into a float / complex
+    dtype of a whole plain matrix is deferred (`lazy_cast`, Conversions.cpp: op `Cast`), its
+    operand of any dtype the conversion reads converted row by row into each panel
+    (`Rules<T>::cast`, the eager cast's one rounding). 2 GB packed files at `--balloon 12.5`
+    (runs 20261221T043321Z-043734Z old, 043813Z new): `S32.astype(f64) @ v` 24.4 s and 3.9 GB
+    written -> 1.7 s, nothing written; `I8.astype(f64) @ v` 56.2 s, 15.6 GB written -> 3.8 s;
+    `F16.astype(f64) @ v` 40.2 -> 2.6 s; `H64.astype(c128) @ z` 26.8 -> 1.8 s;
+    `save(S32.astype(f64))` 29.5 s, 7.8 GB written -> 6.3 s, the file only.
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
     own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
     MEMORY_SAFETY.md §5a.

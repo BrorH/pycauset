@@ -8,12 +8,14 @@
 #include <utility>
 
 #include "pycauset/core/LazyRecipe.hpp"
+#include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
 
 class MatrixBase;
 class VectorBase;
+struct TriangularLayout;
 
 // A lazy product's recipe: the result of a @ b is the eager class with pending
 // storage; a and b are clones of the operands (shared storage, copy-on-write: later writes to
@@ -32,11 +34,13 @@ struct ProductView {
 };
 std::optional<ProductView> pending_product_view(const MatrixBase& m);
 
-// A lazy sum's recipe (LAZY.md L3.4): a + b, or a - b, as the eager result's class with pending
-// storage; a and b clones of the operands, as a product's.
-struct SumRecipe : LazyRecipe {
+// A lazy element-wise result's recipe (LAZY.md L3.4, L5): a + b, a - b, a * b, abs(a) or
+// a.astype(dtype) (b null for the last two), as the eager result's class with pending storage; a
+// and b clones of the operands, as a product's, in the orientation of the result's storage.
+struct ElementwiseRecipe : LazyRecipe {
+    enum class Op { Add, Sub, Mul, Abs, Cast };
     std::shared_ptr<const MatrixBase> a, b;
-    bool subtract = false;
+    Op op = Op::Add;
 };
 
 // m = factor * (left +- right) for a pending sum m read through a factor and / or a transpose
@@ -47,6 +51,59 @@ struct SumView {
     std::complex<double> factor{1.0, 0.0};
 };
 std::optional<SumView> pending_sum_view(const MatrixBase& m);
+
+// The stored rows of a pending element-wise result made from its operands' stored rows (LAZY.md
+// L5; the panel producer of MEMORY_PLAN.md §3.3), where they share its storage: each operand
+// whole plain storage of the result's dtype and layout (no factor, conjugation, transpose or
+// window; dense of one shape, or packed rows of one layout: the symmetric family with the
+// symmetric family, a triangle with a triangle storing the same diagonal), itself stored or such a
+// pending result, of the result's dtype or one of its kind the result's holds exactly (int8 + int8
+// as int16), or any real / complex dtype a cast reads (a.astype(float64) of int8, float16, float32
+// storage: read converted, row by row in their own layout). Then the result's stored element k is
+// op(a's element k, b's element k), the
+// operands' stored upper triangle being their logical one. A routine that reads the storage a
+// panel at a time (the packed kernel, the reduce family, the dense panel product) takes each
+// panel's bytes from make_rows: every operand read once, nothing n x n written. Null otherwise
+// (the storage is computed on its first read, as for every pending result). The view of m (its
+// factor, transpose, conjugation) is the routine's own, as for stored rows.
+struct ElementwiseRows {
+    std::shared_ptr<const MatrixBase> a, b;  // (b null: abs or a cast)
+    ElementwiseRecipe::Op op = ElementwiseRecipe::Op::Add;
+    DataType dtype = DataType::UNKNOWN;
+    uint64_t bytes = 0;  // the storage's size
+    std::shared_ptr<const TriangularLayout> layout;  // (packed rows: their offsets; null for dense)
+};
+std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
+// The stored rows of m's view, its factor and conjugation applied as the value reader applies them
+// (not its transpose: the reader's own), as a cast of m's storage to its own dtype: for a routine
+// reading storage by panels where the view's values are not the storage times a BLAS alpha (a
+// float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
+// of a BLAS dtype, dense or packed rows; null otherwise.
+std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
+// Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
+// files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
+// as the eager result's, bit for bit (one operation of the result's dtype an element).
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, uint64_t next = 0);
+
+// A[rows, cols] of a dense float / complex matrix (no factor, not a conjugated complex view; any
+// transpose and window) for slices with a step other than 1 on some axis: the gather_dense
+// copy's class and values over pending storage (LAZY.md L3, "deferred storage"), the copy made on
+// the first read of its elements. A matrix-vector product reads the selection where it is used instead (A15,
+// cpu::selection_gemv). Null: not this case (the caller gathers now).
+std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols);
+// A pending stepped selection (lazy_selection): source[rows, cols], source a clone of
+// the selected matrix. SelectionView: m = source[rows, cols] for a pending selection m read whole
+// with no factor (its transpose: the source's transpose, the axes swapped); conjugated complex
+// views decline, as for products.
+struct SelectionRecipe : LazyRecipe {
+    std::shared_ptr<const MatrixBase> source;
+    StepAxis rows, cols;
+};
+struct SelectionView {
+    std::shared_ptr<const MatrixBase> source;
+    StepAxis rows, cols;
+};
+std::optional<SelectionView> pending_selection_view(const MatrixBase& m);
 
 // v * s as an O(1) view of v (no copy), for a lazy consumer applying a product's factor to its
 // vector operand; null when that view would not have v's dtype (a complex factor on a real

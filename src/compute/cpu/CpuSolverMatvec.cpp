@@ -306,13 +306,18 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         return true;
     };
     if (diagonal_matvec_wide<double>(m, v, result) || diagonal_matvec_wide<std::complex<double>>(m, v, result)) return;
+    // A packed class (triangular, the symmetric family) in one pass over its stored rows, half
+    // precision too: the half rows' reader below took a mirrored class a stored row and its column
+    // at a time, a walk over the whole storage per row (catalog 588: a 4.2 GB float16 symmetric
+    // file at 1.2x the memory read 298 GB in 300 s).
+    const bool structured = m.get_structure() != Structure::DENSE;
+    if (structured && packed_matvec(m, v, result)) return;
     if (half_matvec(m, v, result)) return;
     // Every matrix the entry sends here but dense storage already of the result's dtype (that is
     // ?gemv on the storage, dense_gemv): structured classes, and dense storage of another dtype
     // (int8 / float16 / float64 / bits with a float32, float64 or complex result), read a block
     // of rows at a time in the result's type, never written out whole.
-    if (m.get_structure() != Structure::DENSE || m.get_data_type() != result.get_data_type()) {
-        if (packed_matvec(m, v, result)) return;
+    if (structured || m.get_data_type() != result.get_data_type()) {
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0)) || blocked(0.0f) ||
             blocked(std::complex<float>(0.0f, 0.0f)))
             return;

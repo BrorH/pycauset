@@ -208,7 +208,7 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -306,6 +306,13 @@ def start_balloon(gib: float) -> subprocess.Popen:
     if p.stdout.readline().strip() != "ready":
         raise SystemExit("the balloon did not start")
     return p
+
+
+def _balloon_alive(balloon: subprocess.Popen | None) -> None:
+    """A timed run under --balloon means nothing once the balloon is gone (a build beside it can
+    OOM it): checked before and after every measurement, and the run stops."""
+    if balloon is not None and balloon.poll() is not None:
+        raise SystemExit(f"the balloon died (exit {balloon.returncode}): the measurements since are not under pressure")
 
 
 def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
@@ -517,6 +524,17 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "eigvalsh_k4": (big, "e = pc.eigvalsh(A, k=4)", None),
         "save(A)": (big, "pc.save(A, 'tmp_out.pycauset')", None),
     }, 1)
+    # The write route (core/RangeWriter.hpp, catalog 568 / 569): results past the RAM written
+    # through the call's sink, by explicit writes (the default) and through the mapping (writes off).
+    off = big + "pc._native._set_explicit_writes(0)\n"
+    out["past_ram_writes"] = ({
+        "A+1": (big, "C = A + 1.0; C[0, 0]", None),
+        "A+1[mapped]": (off, "C = A + 1.0; C[0, 0]", None),
+        "A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "A.T.copy()[mapped]": (off, "C = A.T.copy(); C[0, 0]", None),
+        "A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+        "A+A.T[mapped]": (off, "C = A + A.T; C[0, 0]", None),
+    }, 1)
     # Two operands past the RAM together (memory plan step 7): two 9.25 GB float64 matrices
     # (n = 34,000) on a 15 GB machine, each fitting alone, neither cached when the call starts.
     # `past_ram_pair_46k`: two 17 GB ones (n = 46,000), neither fitting (an n^2 temporary goes to
@@ -631,6 +649,20 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
         "A[i,j][20k]": (big + "i = np.random.default_rng(1).integers(0, N, 20000)\n"
                               "j = np.random.default_rng(2).integers(0, N, 20000)\n", "x = A[i, j]; x[0]", None),
+        # Catalog 559: writes into the loaded file (a write costs what it writes).
+        "559:A[5]=1": (big, "A[5] = 1.0", None),
+        "559:A[:,5]=1": (big, "A[:, 5] = 1.0", None),
+        "559:A[:,:8]=0.5": (big, "A[:, :8] = 0.5", None),
+    }, 1)
+    # A15 (catalog 501 variants): stepped selections times a vector, read where they are used
+    # (the gathered copy was written first: 8.5 GB for A[::2]).
+    out["selections"] = ({
+        "A[::2]@v": (big, "w = A[::2] @ v", None),
+        "A[:,::2]@v": (big, "w = A[:, ::2] @ v[::2]", None),
+        "A[::2,::2]@v": (big, "w = A[::2, ::2] @ v[::2]", None),
+        "A[::-1]@v": (big, "w = A[::-1] @ v", None),
+        "v@A[::2]": (big, "w = v[::2] @ A[::2]", None),
+        "A.T[::2]@v": (big, "w = A.T[::2] @ v", None),
     }, 1)
     # Catalog 554: the Gram product of a thin X (8 rows) whose n x n result is past the memory.
     out["gram_thin"] = ({
@@ -657,6 +689,14 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "asarray(iA[:8000])": (ib, "x = np.asarray(A[:8000]); x[0, 0]", None),
         "asarray(iA[:8000].T)": (ib, "x = np.asarray(A[:8000].T); x[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
+    }, 1)
+    # A16 (catalog 563): a uint8 file (n = 80,000, 6.4 GB; 1.3x at --balloon 10) negated, saved as
+    # u80k.pycauset by hand (random 0..199 values in 1000-row blocks of an .npy, then
+    # pc.save(pc.load_npy(.., mmap_mode='c'))). -A needs int16: one bounds pass, one map pass.
+    ub = "A = pc.load('u80k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["unsigned_file"] = ({
+        "sum(-uA)": (ub, "s = pc.sum(-A)", None),
+        "-uA": (ub, "C = -A; C[0, 0]", None),
     }, 1)
     # Hunt round 4 (2026-12-20): questions of the 17 GB file not yet measured past the RAM.
     out["hunt4"] = ({
@@ -719,6 +759,540 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "9:(2*A)@v": (big, "w = (2.0 * A) @ v", None),
         "7:save(A[:,:N//2])": (big, "pc.save(A[:, :N // 2], 'tmp_out.pycauset')", None),
     }, 1)
+    # A14 (catalog 560): a view of the big file exported to NumPy (the array owns the written-out
+    # values: one copy of the result in memory, not two); `asarray(A[0])` for the plain row.
+    out["export_view"] = ({
+        "asarray(A[:4000])": (big, "a = pc.to_numpy(A[:4000], allow_huge=True); a[0, 0]", None),
+        "asarray((2*A)[:4000])": (big, "a = pc.to_numpy((2.0 * A)[:4000], allow_huge=True); a[0, 0]", None),
+        "asarray(A[:,:2000])": (big, "a = pc.to_numpy(A[:, :2000], allow_huge=True); a[0, 0]", None),
+    }, 1)
+    # Hunt round 5 (2026-12-20): the packed symmetric 8.5 GB file (1.6x at --balloon 10), each kind
+    # of question not yet asked of packed storage past the memory (S @ v for one pass).
+    ps = f"S = pc.load('{sn}'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    out["hunt5_packed"] = ({
+        "S@v": (ps, "w = S @ v", None),
+        "sum(S)": (ps, "s = pc.sum(S)", None),
+        "sum(S,axis=0)": (ps, "s = pc.sum(S, axis=0)", None),
+        "sum(S,axis=1)": (ps, "s = pc.sum(S, axis=1)", None),
+        "max(S,axis=0)": (ps, "s = pc.max(S, axis=0)", None),
+        "argmax(S,axis=0)": (ps, "s = pc.argmax(S, axis=0)", None),
+        "var(S,axis=0)": (ps, "s = pc.var(S, axis=0)", None),
+        "min(S)": (ps, "s = pc.min(S)", None),
+        "mean(S,axis=1)": (ps, "s = pc.mean(S, axis=1)", None),
+        "std(S)": (ps, "s = pc.std(S)", None),
+        "ptp(S)": (ps, "s = pc.ptp(S)", None),
+        "argmax(S)": (ps, "s = pc.argmax(S)", None),
+        "count_nonzero(S,axis=0)": (ps, "s = pc.count_nonzero(S, axis=0)", None),
+        "norm(S)": (ps, "s = pc.norm(S)", None),
+        "trace(S)": (ps, "s = pc.trace(S)", None),
+        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
+        "v@S": (ps, "w = v @ S", None),
+        "S.T@v": (ps, "w = S.T @ v", None),
+        "S@X4": (ps + "X = pc.matrix(rng.random((N, 4)))\n", "Y = S @ X; Y[0, 0]", None),
+        "(2*S)@v": (ps, "w = (2.0 * S) @ v", None),
+        "(S+S)@v": (ps, "w = (S + S) @ v", None),
+        "sum(S*S)": (ps, "s = pc.sum(S * S)", None),
+        "sum(abs(S))": (ps, "s = pc.sum(pc.abs(S))", None),
+        "sum(S>1)": (ps, "s = pc.sum(S > 1.0)", None),
+        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
+        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
+        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "asarray(S[:4000])": (ps, "a = np.asarray(S[:4000]); a[0, 0]", None),
+        "S[:,5]": (ps, "c = np.asarray(S[:, 5]); c[0]", None),
+        "tril(S)": (ps, "C = pc.tril(S); C[0, 0]", None),
+        "save(S)": (ps, "pc.save(S, 'tmp_out.pycauset')", None),
+        "S.astype(f32)": (ps, "C = S.astype(pc.float32); C[0, 0]", None),
+        "S+1": (ps, "C = S + 1.0; C[0, 0]", None),
+        "sum(S==S.T)": (ps, "s = pc.sum(S == S.T)", None),
+    }, 1)
+    # Hunt round 5: a random complex64 file of 12.8 GB (n = 40,000, 2.5x at --balloon 10; made by
+    # hand through a .npy as c40k.pycauset); a float32 packed symmetric (s46k as float32, 4.2 GB:
+    # 1.2x at --balloon 11.5).
+    cz = ("A = pc.load('c40k.pycauset'); A[0, 0]; N = A.shape[0]\n"
+          "v = pc.vector((rng.random(N) + 0j).astype(np.complex64))\n")
+    out["hunt5_c64"] = ({
+        "cA@v": (cz, "w = A @ v", None),
+        "cA.T@v": (cz, "w = A.T @ v", None),
+        "cA.H@v": (cz, "w = A.H @ v", None),
+        "v@cA": (cz, "w = v @ A", None),
+        "cA@v64": (cz + "u = pc.vector(rng.random(N))\n", "w = A @ u", None),
+        "sum(cA)": (cz, "s = pc.sum(A)", None),
+        "sum(cA,axis=0)": (cz, "s = pc.sum(A, axis=0)", None),
+        "sum(cA.H,axis=0)": (cz, "s = pc.sum(A.H, axis=0)", None),
+        "norm(cA)": (cz, "s = pc.norm(A)", None),
+        "sum(abs(cA))": (cz, "s = pc.sum(pc.abs(A))", None),
+        "abs(cA)": (cz, "C = pc.abs(A); C[0, 0]", None),
+        "real(cA)": (cz, "C = pc.real(A); C[0, 0]", None),
+        "cA.conj()@v": (cz, "w = A.conj() @ v", None),
+        "cA@X4": (cz + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = A @ X; Y[0, 0]", None),
+        "cA+cA.H": (cz, "C = A + A.H; C[0, 0]", None),
+        "trace(cA)": (cz, "s = pc.trace(A)", None),
+        "count_nonzero(cA)": (cz, "s = pc.count_nonzero(A)", None),
+        "cA[:,:N//2]@v": (cz, "w = A[:, :N // 2] @ v[:N // 2]", None),
+        "save(cA.T)": (cz, "pc.save(A.T, 'tmp_out.pycauset')", None),
+        "cA*2j@v": (cz, "w = (A * 2j) @ v", None),
+    }, 1)
+    f32 = "S = pc.load('s46k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N).astype(np.float32))\n"
+    out["hunt5_f32"] = ({
+        "S32@v": (f32, "w = S @ v", None),
+        "eigvalsh_k4(S32)": (f32, "e = pc.eigvalsh(S, k=4)", None),
+        "sum(S32,axis=0)": (f32, "s = pc.sum(S, axis=0)", None),
+        "S32@v64": (f32 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "S32.astype(f64)@v": (f32, "w = S.astype(pc.float64) @ v", None),
+        "save(A.astype(f32))": (big, "pc.save(A.astype(pc.float32), 'tmp_out.pycauset')", None),
+        "save(A.astype(c64))": (big, "pc.save(A.astype(pc.complex64), 'tmp_out.pycauset')", None),
+    }, 1)
+    # Hunt round 6: storage-tier float16 (dense, 4.2 GB, n = 46,000, made through a .npy) and a
+    # packed int32 symmetric (s46k * 100 as int32, 4.2 GB); 1.2x at --balloon 11.5.
+    h16 = ("H = pc.load('h46k.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float16))\n")
+    i32 = ("S = pc.load('s46k_i32.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.int32))\n")
+    out["hunt6"] = ({
+        "H16@v": (h16, "w = H @ v", None),
+        "v@H16": (h16, "w = v @ H", None),
+        "sum(H16)": (h16, "s = pc.sum(H)", None),
+        "sum(H16,axis=0)": (h16, "s = pc.sum(H, axis=0)", None),
+        "max(H16,axis=1)": (h16, "s = pc.max(H, axis=1)", None),
+        "mean(H16)": (h16, "s = pc.mean(H)", None),
+        "H16.T@v": (h16, "w = H.T @ v", None),
+        "H16[:,:N//2]@v": (h16, "w = H[:, :N // 2] @ v[:N // 2]", None),
+        "H16*2@v": (h16, "w = (H * 2) @ v", None),
+        "count_nonzero(H16)": (h16, "s = pc.count_nonzero(H)", None),
+        "I32@v": (i32, "w = S @ v", None),
+        "sum(I32)": (i32, "s = pc.sum(S)", None),
+        "sum(I32,axis=1)": (i32, "s = pc.sum(S, axis=1)", None),
+        "max(I32,axis=0)": (i32, "s = pc.max(S, axis=0)", None),
+        "argmax(I32,axis=1)": (i32, "s = pc.argmax(S, axis=1)", None),
+        "argmax(I32)": (i32, "s = pc.argmax(S)", None),
+        "I32*2@v": (i32, "w = (S * 2) @ v", None),
+        "I32.T@v": (i32, "w = S.T @ v", None),
+        "var(I32,axis=0)": (i32, "s = pc.var(S, axis=0)", None),
+        "trace(I32)": (i32, "s = pc.trace(S)", None),
+    }, 1)
+    # Lane A (catalog 566, 571, 590): packed storage read by its stored rows, the 8.5 GB packed file
+    # (1.6x at --balloon 10) and its uint16 copy (u16s46k.pycauset, 4.2 GB: made by hand,
+    # save(S.astype(uint16))); random points of the 17 GB file.
+    pu = "S = pc.load('u16s46k.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    pts = big + "I = rng.integers(0, N, 20000); J = rng.integers(0, N, 20000)\n"
+    out["packed_windows"] = ({
+        "trace(S)": (ps, "s = pc.trace(S)", None),
+        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
+        "S[N//2:,N//2:]": (ps, "W = S[N // 2:, N // 2:]; W[0, 0]", None),
+        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
+        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
+        "v@S[:,:N//2]": (ps, "w = v @ S[:, :N // 2]", None),
+        "u16:S[N//2:,N//2:]@v": (pu, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "A[I,J]": (pts, "p = A[I, J]; p[0]", None),
+    }, 1)
+    # Hunt round 7: a packed complex64 Hermitian (4.1 GB, n = 32,000), a packed int8 symmetric (4.2 GB,
+    # n = 92,000) and a packed uint16 symmetric (4.2 GB, n = 65,000), each made as A + A.H / A + A.T of a
+    # random .npy; 1.2x at --balloon 11.5.
+    hc = ("H = pc.load('h32k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+          "v = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    i8 = ("S = pc.load('s92k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.integers(0, 3, N).astype(np.int8))\n")
+    u16 = ("S = pc.load('s65k_u16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.uint16))\n")
+    out["hunt7"] = ({
+        "Hc@v": (hc, "w = H @ v", None),
+        "v@Hc": (hc, "w = v @ H", None),
+        "Hc.T@v": (hc, "w = H.T @ v", None),
+        "Hc.conj()@v": (hc, "w = H.conj() @ v", None),
+        "sum(Hc)": (hc, "s = pc.sum(H)", None),
+        "sum(Hc,axis=0)": (hc, "s = pc.sum(H, axis=0)", None),
+        "sum(abs(Hc),axis=1)": (hc, "s = pc.sum(pc.abs(H), axis=1)", None),
+        "norm(Hc)": (hc, "s = pc.norm(H)", None),
+        "trace(Hc)": (hc, "s = pc.trace(H)", None),
+        "real(Hc)@v": (hc, "w = pc.real(H) @ pc.real(v)", None),
+        "(Hc*2j)@v": (hc, "w = (H * 2j) @ v", None),
+        "eigvalsh_k4(Hc)": (hc, "e = pc.eigvalsh(H, k=4)", None),
+        "I8@v": (i8, "w = S @ v", None),
+        "v@I8": (i8, "w = v @ S", None),
+        "sum(I8)": (i8, "s = pc.sum(S)", None),
+        "sum(I8,axis=0)": (i8, "s = pc.sum(S, axis=0)", None),
+        "max(I8,axis=1)": (i8, "s = pc.max(S, axis=1)", None),
+        "argmin(I8,axis=0)": (i8, "s = pc.argmin(S, axis=0)", None),
+        "mean(I8)": (i8, "s = pc.mean(S)", None),
+        "count_nonzero(I8)": (i8, "s = pc.count_nonzero(S)", None),
+        "I8@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "U16@v": (u16, "w = S @ v", None),
+        "sum(U16,axis=1)": (u16, "s = pc.sum(S, axis=1)", None),
+        "max(U16)": (u16, "s = pc.max(S)", None),
+        "var(U16,axis=0)": (u16, "s = pc.var(S, axis=0)", None),
+        "U16.T@v": (u16, "w = S.T @ v", None),
+    }, 1)
+    out["hunt7b"] = ({
+        "Hc[:N//2]@v": (hc, "w = H[:N // 2] @ v", None),
+        "Hc[:,:N//2]@v": (hc, "w = H[:, :N // 2] @ v[:N // 2]", None),
+        "diagonal(Hc)": (hc, "s = pc.diagonal(H); s[0]", None),
+        "Hc.H@v": (hc, "w = H.H @ v", None),
+        "Hc@X4": (hc + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = H @ X; Y[0, 0]", None),
+        "save(Hc)": (hc, "pc.save(H, 'tmp_out.pycauset')", None),
+        "Hc.astype(c128)@v": (hc, "w = H.astype(pc.complex128) @ v", None),
+        "max(abs(Hc))": (hc, "s = pc.max(pc.abs(H))", None),
+        "I8.astype(f32)@v": (i8 + "u = pc.vector(rng.random(N).astype(np.float32))\n",
+                             "w = S.astype(pc.float32) @ u", None),
+        "I8[:N//2]@v": (i8, "w = S[:N // 2] @ v", None),
+        "sum(I8>10)": (i8, "s = pc.sum(S > 10)", None),
+        "(I8+I8)@v": (i8, "w = (S + S) @ v", None),
+        "argmax(I8)": (i8, "s = pc.argmax(S)", None),
+        "std(I8,axis=1)": (i8, "s = pc.std(S, axis=1)", None),
+        "save(I8)": (i8, "pc.save(S, 'tmp_out.pycauset')", None),
+        "eigvalsh_k4(I8)": (i8, "e = pc.eigvalsh(S, k=4)", None),
+        "ptp(U16,axis=0)": (u16, "s = pc.ptp(S, axis=0)", None),
+        "U16@X4": (u16 + "X = pc.matrix(rng.random((N, 4)))\n", "Y = S @ X; Y[0, 0]", None),
+        "sum(U16*U16)": (u16, "s = pc.sum(S * S)", None),
+        "U16[N//2:,N//2:]@v": (u16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+    }, 1)
+    # Catalog 586 (a comparison of a packed file reduced: over 150 s, 134 GB read) beside its fix's
+    # other users (a mirrored bool result of two symmetric operands).
+    out["hunt7_compare"] = ({
+        "sum(I8>10)": (i8, "s = pc.sum(S > 10)", None),
+        "I8>10": (i8, "C = S > 10; C[0, 0]", None),
+        "sum(I8==I8)": (i8, "s = pc.sum(S == S)", None),
+        "sum(U16<20)": (u16, "s = pc.sum(S < 20)", None),
+    }, 1)
+    # Hunt round 8: a packed float64 antisymmetric (4.2 GB, n = 32,400, A - A.T), a packed float16
+    # symmetric (4.2 GB, n = 65,000), the uint16 one above, and a Gram product whose dense result
+    # (4.2 GB) is past the memory (its lower triangle mirrored in place); 1.2x at --balloon 11.5.
+    an = ("A = pc.load('a32k_f64.pycauset'); A[0, 1]; N = A.shape[0]\n"
+          "v = pc.vector(rng.random(N))\n")
+    f16 = ("S = pc.load('s65k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float16))\n")
+    gram = "X = pc.matrix(rng.random((23000, 64)))\n"
+    out["hunt8"] = ({
+        "An@v": (an, "w = A @ v", None),
+        "v@An": (an, "w = v @ A", None),
+        "An.T@v": (an, "w = A.T @ v", None),
+        "sum(An,axis=0)": (an, "s = pc.sum(A, axis=0)", None),
+        "max(An,axis=1)": (an, "s = pc.max(A, axis=1)", None),
+        "norm(An)": (an, "s = pc.norm(A)", None),
+        "abs(An)@v": (an, "w = pc.abs(A) @ v", None),
+        "sum(An>0)": (an, "s = pc.sum(A > 0)", None),
+        "An[:N//2]@v": (an, "w = A[:N // 2] @ v", None),
+        "save(An)": (an, "pc.save(A, 'tmp_out.pycauset')", None),
+        "F16@v": (f16, "w = S @ v", None),
+        "sum(F16)": (f16, "s = pc.sum(S)", None),
+        "sum(F16,axis=0)": (f16, "s = pc.sum(S, axis=0)", None),
+        "max(F16)": (f16, "s = pc.max(S)", None),
+        "sum(F16>0)": (f16, "s = pc.sum(S > 0)", None),
+        "F16.astype(f32)@v": (f16 + "u = pc.vector(rng.random(N).astype(np.float32))\n",
+                              "w = S.astype(pc.float32) @ u", None),
+        "save(F16)": (f16, "pc.save(S, 'tmp_out.pycauset')", None),
+        "U16[N//2:,N//2:]@v": (u16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "Gram(X@X.T)": (gram, "G = X @ X.T; G[0, 0]", None),
+        "sum(X@X.T)": (gram, "s = pc.sum(X @ X.T)", None),
+    }, 1)
+    # Hunt round 9: a packed complex32 Hermitian (4.2 GB, n = 46,000, A + A.H of complex64 cast), a
+    # packed bool symmetric (4.2 GB, n = 92,000: symmetric(S > 50) of the int8 one), float16
+    # windows and the antisymmetric comparisons; 1.2x at --balloon 11.5.
+    h32 = ("H = pc.load('h46k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    bl = ("B = pc.load('b92k_bool.pycauset'); B[0, 0]; N = B.shape[0]\n"
+          "v = pc.vector(rng.random(N))\n")
+    out["hunt9"] = ({
+        "H32@z": (h32, "w = H @ z", None),
+        "H32.T@z": (h32, "w = H.T @ z", None),
+        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
+        "z@H32": (h32, "w = z @ H", None),
+        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
+        "H32[:N//2]@z": (h32, "w = H[:N // 2] @ z", None),
+        "save(H32)": (h32, "pc.save(H, 'tmp_out.pycauset')", None),
+        "B@v": (bl, "w = B @ v", None),
+        "sum(B)": (bl, "s = pc.sum(B)", None),
+        "sum(B,axis=1)": (bl, "s = pc.sum(B, axis=1)", None),
+        "~B": (bl, "C = ~B; C[0, 0]", None),
+        "sum(B&B)": (bl, "s = pc.sum(B & B)", None),
+        "B.astype(f32)@v": (bl + "u = pc.vector(rng.random(N).astype(np.float32))\n",
+                            "w = B.astype(pc.float32) @ u", None),
+        "save(B)": (bl, "pc.save(B, 'tmp_out.pycauset')", None),
+        "F16[:N//2]@v": (f16, "w = S[:N // 2] @ v", None),
+        "F16[N//2:,N//2:]@v": (f16, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "sum(F16[:N//2],axis=1)": (f16, "s = pc.sum(S[:N // 2], axis=1)", None),
+        "An>0": (an, "C = A > 0; C[0, 0]", None),
+        "(An>0)@v": (an, "w = (A > 0) @ v", None),
+        "An*An": (an, "C = A * A; C[0, 0]", None),
+    }, 1)
+    # Round 9b: a packed float32 upper triangle (4.2 GB, n = 46,000, triu of a random file) and a
+    # packed complex64 skew-Hermitian (4.2 GB, n = 32,500, A - A.H); 1.2x at --balloon 11.5.
+    tr = ("T = pc.load('t46k_f32.pycauset'); T[0, 0]; N = T.shape[0]\n"
+          "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    sk = ("K = pc.load('k32k_c64.pycauset'); K[0, 1]; N = K.shape[0]\n"
+          "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    out["hunt9b"] = ({
+        "T@v": (tr, "w = T @ v", None),
+        "v@T": (tr, "w = v @ T", None),
+        "T.T@v": (tr, "w = T.T @ v", None),
+        "T@v64": (tr + "u = pc.vector(rng.random(N))\n", "w = T @ u", None),
+        "(T*2)@v": (tr, "w = (T * 2) @ v", None),
+        "sum(T,axis=0)": (tr, "s = pc.sum(T, axis=0)", None),
+        "max(T,axis=1)": (tr, "s = pc.max(T, axis=1)", None),
+        "sum(T>0.5)": (tr, "s = pc.sum(T > 0.5)", None),
+        "T[:N//2]@v": (tr, "w = T[:N // 2] @ v", None),
+        "solve_triangular(T)": (tr, "w = pc.solve_triangular(T, v)", None),
+        "solve_triangular(T.T)": (tr, "w = pc.solve_triangular(T.T, v)", None),
+        "save(T)": (tr, "pc.save(T, 'tmp_out.pycauset')", None),
+        "K@z": (sk, "w = K @ z", None),
+        "z@K": (sk, "w = z @ K", None),
+        "K.H@z": (sk, "w = K.H @ z", None),
+        "sum(K,axis=1)": (sk, "s = pc.sum(K, axis=1)", None),
+        "(K*1j)@z": (sk, "w = (K * 1j) @ z", None),
+        "max(abs(K))": (sk, "s = pc.max(pc.abs(K))", None),
+        "sum(K+K.H)": (sk, "s = pc.sum(K + K.H)", None),
+        "save(K)": (sk, "pc.save(K, 'tmp_out.pycauset')", None),
+    }, 1)
+    # Round 10: the packed float32 triangle again and a packed float32 symmetric (4.2 GB, n = 46,000,
+    # A + A.T); diagonal readers, norms, statistics along axes, thin products; 1.2x at --balloon 11.5.
+    sy = ("S = pc.load('s46k_f32.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    thin = "X = pc.matrix(rng.random((N, 8)).astype(np.float32))\n"
+    out["hunt10"] = ({
+        "det(T)": (tr, "d = pc.det(T)", None),
+        "slogdet(T)": (tr, "d = pc.slogdet(T)", None),
+        "trace(T)": (tr, "d = pc.trace(T)", None),
+        "diagonal(T)": (tr, "d = pc.diagonal(T); d[0]", None),
+        "diagonal(T,5)": (tr, "d = pc.diagonal(T, 5); d[0]", None),
+        "T@X8": (tr + thin, "Y = T @ X; Y[0, 0]", None),
+        "T.T@X8": (tr + thin, "Y = T.T @ X; Y[0, 0]", None),
+        "solve_triangular(T,X8)": (tr + thin, "Y = pc.solve_triangular(T, X); Y[0, 0]", None),
+        "norm(T)": (tr, "d = pc.norm(T)", None),
+        "norm(T,1)": (tr, "d = pc.norm(T, 1)", None),
+        "norm(T,inf)": (tr, "d = pc.norm(T, np.inf)", None),
+        "mean(T,axis=0)": (tr, "d = pc.mean(T, axis=0)", None),
+        "std(T,axis=1)": (tr, "d = pc.std(T, axis=1)", None),
+        "argmax(T,axis=1)": (tr, "d = pc.argmax(T, axis=1)", None),
+        "count_nonzero(T,axis=0)": (tr, "d = pc.count_nonzero(T, axis=0)", None),
+        "sum(clip(T,0,.5))": (tr, "d = pc.sum(pc.clip(T, 0, 0.5))", None),
+        "clip(T,0,.5)": (tr, "C = pc.clip(T, 0, 0.5); C[0, 0]", None),
+        "abs(T)": (tr, "C = pc.abs(T); C[0, 0]", None),
+        "minimum(T,.5)": (tr, "C = pc.minimum(T, 0.5); C[0, 0]", None),
+        "T+T": (tr, "C = T + T; C[0, 0]", None),
+        "S+S": (sy, "C = S + S; C[0, 0]", None),
+        "abs(S)": (sy, "C = pc.abs(S); C[0, 0]", None),
+        "trace(S)": (sy, "d = pc.trace(S)", None),
+        "norm(S,1)": (sy, "d = pc.norm(S, 1)", None),
+        "std(S,axis=0)": (sy, "d = pc.std(S, axis=0)", None),
+        "var(S)": (sy, "d = pc.var(S)", None),
+        "argmax(S,axis=0)": (sy, "d = pc.argmax(S, axis=0)", None),
+        "count_nonzero(S>1)": (sy, "d = pc.count_nonzero(S > 1)", None),
+        "where(S>1,S,0)@v": (sy, "w = pc.where(S > 1, S, 0) @ v", None),
+    }, 1)
+    # Round 11: written results and products of the packed files above (float32 triangle and
+    # symmetric, 4.2 GB, n = 46,000) and of a packed int8 / float16 / bool symmetric and a complex64
+    # Hermitian (the 4.2 GB kind of each), past the memory at --balloon 11.5 (13.35 GiB cgroup).
+    i8b = "S = pc.load('s92k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+    f16b = "S = pc.load('s65k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+    bb = "B = pc.load('s92k_b.pycauset'); B[0, 0]; N = B.shape[0]\n"
+    hb = ("H = pc.load('h32k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+          "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    out["hunt11"] = ({
+        "T@v": (tr, "w = T @ v", None),
+        "I8+I8": (i8b, "C = S + S; C[0, 0]", None),
+        "I8*2": (i8b, "C = S * 2; C[0, 0]", None),
+        "F16+F16": (f16b, "C = S + S; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "where(S>1,S,0)": (sy, "C = pc.where(S > 1, S, 0); C[0, 0]", None),
+        "S.astype(f64)": (sy, "C = S.astype(np.float64); C[0, 0]", None),
+        "save(S.astype(f64))": (sy, "pc.save(S.astype(np.float64), 'tmp_out.pycauset')", None),
+        "H@X4": (hb + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = H @ X; Y[0, 0]", None),
+        "H+H": (hb, "C = H + H; C[0, 0]", None),
+        "triu(S)": (sy, "C = pc.triu(S); C[0, 0]", None),
+        "tril(T.T)": (tr, "C = pc.tril(T.T); C[0, 0]", None),
+        "T.T+T.T": (tr, "C = T.T + T.T; C[0, 0]", None),
+        "T*v": (tr, "C = T * v; C[0, 0]", None),
+        "S-S.T": (sy, "C = S - S.T; C[0, 0]", None),
+        "maximum(S,S.T)": (sy, "C = pc.maximum(S, S.T); C[0, 0]", None),
+        "round(T)": (tr, "C = pc.round(T); C[0, 0]", None),
+        "T==T": (tr, "C = T == T; C[0, 0]", None),
+        "sum(T==T)": (tr, "d = pc.sum(T == T)", None),
+        "save_npy(T)": (tr, "pc.save_npy(T, 'tmp_out.npy')", None),
+        "T[::2,::2]": (tr, "C = T[::2, ::2]; C[0, 0]", None),
+        "flip(T)": (tr, "C = pc.flip(T); C[0, 0]", None),
+        "T+1": (tr, "C = T + 1; C[0, 0]", None),
+        "T+S": (tr + "S = pc.load('s46k_f32.pycauset'); S[0, 0]\n", "C = T + S; C[0, 0]", None),
+    }, 1)
+    # Round 12: a dense float32 file (n = 46,000, 8.5 GB) read by mirror tiles, and operations not
+    # yet measured on the packed float32 files above, past the memory at --balloon 11.5.
+    a32 = "A = pc.load('a46k_f32.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["hunt12"] = ({
+        "A.T.copy()": (a32, "C = A.T.copy(); C[0, 0]", None),
+        "A+A.T": (a32, "C = A + A.T; C[0, 0]", None),
+        "flip(S)": (sy, "C = pc.flip(S); C[0, 0]", None),
+        "S[::-1]": (sy, "C = S[::-1]; C[0, 0]", None),
+        "concat(S,S)": (sy, "C = pc.concatenate([S[:8000], S[:8000]]); C[0, 0]", None),
+        "cholesky(S+dI)": (sy, "C = pc.cholesky(S + N * pc.identity(N)); C[0, 0]", None),
+        "S@X4": (sy + "X = pc.matrix(rng.random((N, 4)).astype(np.float32))\n", "Y = S @ X; Y[0, 0]", None),
+        "T.T@X4": (tr + "X = pc.matrix(rng.random((N, 4)).astype(np.float32))\n", "Y = T.T @ X; Y[0, 0]", None),
+        "S.T@v": (sy + "v = pc.vector(rng.random(N).astype(np.float32))\n", "w = S.T @ v", None),
+        "argmax(S,0)": (sy, "d = pc.argmax(S, axis=0)", None),
+        "flip(B)": (bb, "C = pc.flip(B); C[0, 0]", None),
+        "flip(I8)": (i8b, "C = pc.flip(S); C[0, 0]", None),
+    }, 1)
+    # Round 13 (catalog 602): fancy selections of the packed float32 symmetric (4.2 GB, n = 46,000)
+    # in any order, past the memory at --balloon 11.5: a random row order, 2,000 random rows (sorted
+    # and not), the same of columns; rows of the bool symmetric (4.2 GB, n = 92,000) too.
+    pk = ("p = rng.permutation(N); k = rng.choice(N, 2000, replace=False); ks = np.sort(k)\n")
+    out["hunt13"] = ({
+        "S[perm]": (sy + pk, "C = S[p]; C[0, 0]", None),
+        "S[2000 rows]": (sy + pk, "C = S[k]; C[0, 0]", None),
+        "S[2000 sorted rows]": (sy + pk, "C = S[ks]; C[0, 0]", None),
+        "S[:,perm]": (sy + pk, "C = S[:, p]; C[0, 0]", None),
+        "S[:,2000 cols]": (sy + pk, "C = S[:, k]; C[0, 0]", None),
+        "B[perm]": (bb + pk, "C = B[p]; C[0, 0]", None),
+        "B[2000 rows]": (bb + pk, "C = B[k]; C[0, 0]", None),
+    }, 1)
+    # Round 13b: other readers of the same file not yet measured past the memory.
+    out["hunt13b"] = ({
+        "save_npy(S)": (sy, "pc.save_npy(S, 'tmp_out.npy')", None),
+        "tril(S)": (sy, "C = pc.tril(S); C[0, 0]", None),
+        "triu(S,1)": (sy, "C = pc.triu(S, 1); C[0, 0]", None),
+        "clip(S,0,1)": (sy, "C = pc.clip(S, 0.2, 1.5); C[0, 0]", None),
+        "S[::3]": (sy, "C = S[::3]; C[0, 0]", None),
+        "S[:,::3]": (sy, "C = S[:, ::3]; C[0, 0]", None),
+        "diagonal(S,5)": (sy, "d = pc.diagonal(S, 5)", None),
+        "S[1::2,::2]": (sy, "C = S[1::2, ::2]; C[0, 0]", None),
+    }, 1)
+    # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
+    # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
+    # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
+    # of a random .npy in 1000-row blocks, saved (h32k_c32 also .astype(complex_float16)).
+    h32 = ("H = pc.load('h32k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    f16 = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    bs = "B = pc.load('s64k_b.pycauset'); B[0, 0]; N = B.shape[0]\nv = pc.vector(rng.random(N))\n"
+    out["packed_converted"] = ({
+        "H32@z": (h32, "w = H @ z", None),
+        "H32.T@z": (h32, "w = H.T @ z", None),
+        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
+        "z@H32": (h32, "w = z @ H", None),
+        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
+        "F16@v32": (f16, "w = S @ v", None),
+        "v32@F16": (f16, "w = v @ S", None),
+        "B@v": (bs, "w = B @ v", None),
+        "B@v32": (bs + "u = pc.vector(rng.random(N).astype(np.float32))\n", "w = B @ u", None),
+        "sum(B)": (bs, "s = pc.sum(B)", None),
+    }, 1)
+    # Lane A (catalog 587): an integer packed file times an integer vector, the value bounds measured
+    # on the product's read; int8 symmetric n = 64,000 and uint16 n = 46,000 (2 GB, --balloon 13).
+    i8 = ("S = pc.load('s64k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.integers(0, 3, N).astype(np.int8)); pc.max(v)\n")
+    u16 = ("S = pc.load('s46k_u16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.uint16)); pc.max(v)\n")
+    out["packed_int"] = ({
+        "I8@v": (i8, "w = S @ v", None),
+        "v@I8": (i8, "w = v @ S", None),
+        "I8@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "U16@v": (u16, "w = S @ v", None),
+        "U16.T@v": (u16, "w = S.T @ v", None),
+        "sum(U16)": (u16, "s = pc.sum(S)", None),
+    }, 1)
+    # Lane A (catalog 572, 573): thin products and a reduced comparison of packed files (the
+    # files above and a float64 symmetric n = 23,000, 2.1 GB, A + A.T of a random .npy).
+    f64 = "S = pc.load('s23k_f64.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    x4 = "X = pc.matrix(rng.random((N, 4)))\n"
+    out["packed_thin"] = ({
+        "F64@v": (f64, "w = S @ v", None),
+        "F64@X4": (f64 + x4, "Y = S @ X; Y[0, 0]", None),
+        "F64@X16": (f64 + "X = pc.matrix(rng.random((N, 16)))\n", "Y = S @ X; Y[0, 0]", None),
+        "sum(F64>1)": (f64, "s = pc.sum(S > 1)", None),
+        "U16@X4": (u16 + x4, "Y = S @ X; Y[0, 0]", None),
+        "I8@X4": (i8 + x4, "Y = S @ X; Y[0, 0]", None),
+    }, 1)
+    # Lane A (catalog 574): element-wise results of packed files consumed whole (a product, a
+    # reduction) and a scaled view's product; the float64, bool and int8 files above (--balloon 13).
+    out["packed_lazy"] = ({
+        "F64@v": (f64, "w = S @ v", None),
+        "(2*F64)@v": (f64, "w = (2.0 * S) @ v", None),
+        "v@(2*F64)": (f64, "w = v @ (2.0 * S)", None),
+        "(F64+F64)@v": (f64, "w = (S + S) @ v", None),
+        "sum(F64*F64)": (f64, "s = pc.sum(S * S)", None),
+        "sum(abs(F64))": (f64, "s = pc.sum(pc.abs(S))", None),
+        "max(abs(F64))": (f64, "s = pc.max(pc.abs(S))", None),
+        "abs(F64)@v": (f64, "w = pc.abs(S) @ v", None),
+        "sum(B&B)": (bs, "s = pc.sum(B & B)", None),
+        "(I8+I8)@v": (i8, "w = (S + S) @ v", None),
+        "(I8+I8)@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = (S + S) @ u", None),
+        "sum(I8*I8)": (i8, "s = pc.sum(S * S)", None),
+    }, 1)
+    # Lane A (catalog 576): conversions of packed files consumed whole (a product, a reduction, a
+    # save): a float32 symmetric n = 32,000, the float16 n = 46,000 and int8 n = 64,000 files
+    # above and a complex64 Hermitian n = 23,000, each 2 GB, A + A.T / A + A.H of a random .npy
+    # in 1000-row blocks (int8 0..49), saved (--balloon 13).
+    s32 = "S = pc.load('s32k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    f16c = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+            "v = pc.vector(rng.random(N)); u = pc.vector(rng.random(N).astype(np.float32))\n")
+    i8c = "S = pc.load('s64k_i8.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    h64 = ("H = pc.load('h23k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector(rng.random(N) + 1j * rng.random(N))\n")
+    out["packed_cast"] = ({
+        "S32.astype(f64)@v": (s32, "w = S.astype(np.float64) @ v", None),
+        "sum(S32.astype(f64))": (s32, "s = pc.sum(S.astype(np.float64))", None),
+        "F16.astype(f64)@v": (f16c, "w = S.astype(np.float64) @ v", None),
+        "F16.astype(f32)@u": (f16c, "w = S.astype(np.float32) @ u", None),
+        "I8.astype(f64)@v": (i8c, "w = S.astype(np.float64) @ v", None),
+        "H64.astype(c128)@z": (h64, "w = H.astype(np.complex128) @ z", None),
+        "save(S32.astype(f64))": (s32, "pc.save(S.astype(np.float64), 'tmp_out.pycauset')", None),
+    }, 1)
+    # Lane A (catalog 577): a dense file's view under a factor its values round to (complex64 x 2j,
+    # float32 x 3) times a vector; a complex64 n = 16,000 and a float32 n = 23,000, each 2 GB,
+    # random .npy in 1000-row blocks, saved (--balloon 12.5).
+    c64 = ("A = pc.load('d16k_c64.pycauset'); A[0, 0]; N = A.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    f32 = ("A = pc.load('d23k_f32.pycauset'); A[0, 0]; N = A.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    out["dense_scaled"] = ({
+        "C64@z": (c64, "w = A @ z", None),
+        "(C64*2j)@z": (c64, "w = (A * 2j) @ z", None),
+        "(C64*3)@z": (c64, "w = (A * 3) @ z", None),
+        "z@(C64*2j)": (c64, "w = z @ (A * 2j)", None),
+        "(C64.conj()*(1+1j))@z": (c64, "w = (A.conj() * (1 + 1j)) @ z", None),
+        "F32@v": (f32, "w = A @ v", None),
+        "(F32*3)@v": (f32, "w = (A * 3) @ v", None),
+        "(F32*3)@v,twice": (f32, "w = (A * 3) @ v; w = (A * 3) @ v", None),
+        "v@(F32*3)": (f32, "w = v @ (A * 3)", None),
+    }, 1)
+    # Lane A (catalog 583, 584): the hunt round 6 float16 file (h46k, 4.2 GB) transposed and scaled
+    # times a vector; 1.1x at --balloon 11.5.
+    out["dense_half"] = ({
+        "H16@v": (h16, "w = H @ v", None),
+        "v@H16": (h16, "w = v @ H", None),
+        "H16.T@v": (h16, "w = H.T @ v", None),
+        "(H16*2)@v": (h16, "w = (H * 2) @ v", None),
+        "v@(H16*2)": (h16, "w = v @ (H * 2)", None),
+    }, 1)
+    # Lane A (catalog 578): the complex64 file above's mirror sums (the Hermitian ones read it three
+    # times: their class's finite-diagonal check an element at a time, twice); --balloon 12.5.
+    out["dense_mirror"] = ({
+        "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
+        "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
+        "C64-C64.H": (c64, "B = A - A.H; B[0, 0]", None),
+        "save(C64+C64.H)": (c64, "pc.save(A + A.H, 'tmp_out.pycauset')", None),
+    }, 1)
+    # Lane A (catalog 600): save_npy of the packed float32 triangle (4.2 GB, n = 46,000) at
+    # --balloon 11.5; ",panels" is the old route (each panel of rows a new storage, then exported),
+    # the engine's write into the payload turned off.
+    panels = "pc._native._write_dense_section = lambda *a: False\n"
+    out["npy_write"] = ({
+        "save_npy(T)": (tr, "pc.save_npy(T, 'tmp_out.npy')", None),
+        "save_npy(T),panels": (tr + panels, "pc.save_npy(T, 'tmp_out.npy')", None),
+        "save_npy(T.T)": (tr, "pc.save_npy(T.T, 'tmp_out.npy')", None),
+        "save_npy(T*2)": (tr, "pc.save_npy(T * 2, 'tmp_out.npy')", None),
+        "T+1": (tr, "C = T + 1; C[0, 0]", None),
+    }, 1)
+    # Lane A (catalog 599): element-wise bool results of the packed bool symmetric file (4.2 GB,
+    # n = 92,000) at --balloon 11.5.
+    out["bool_symmetric"] = ({
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "B^True": (bb, "C = B ^ True; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+        "sum(B&B)": (bb, "d = pc.sum(B & B)", None),
+        "sum(B)": (bb, "d = pc.sum(B)", None),
+        "B*2": (bb, "C = B * 2; C[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -764,8 +1338,13 @@ def main(argv=None) -> int:
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
-                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file",
-                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product")
+                "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
+                "hunt13", "hunt13b",
+                "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
+                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
+                "npy_write", "bool_symmetric", "export_view")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
@@ -849,7 +1428,9 @@ def main(argv=None) -> int:
             try:
                 rs = []
                 for _ in range(repeat):
+                    _balloon_alive(balloon)
                     rs.append(measure(setup, code, work, limit, a.timeout))
+                    _balloon_alive(balloon)
                     for f in ("tmp_out.pycauset", "tmp_out.npy"):  # (a saved result: the disk is the limit)
                         (work / f).unlink(missing_ok=True)
             except GuardStop as e:  # stopped by its guard: recorded with 0 s and the guard's reason

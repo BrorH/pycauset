@@ -27,6 +27,11 @@ void read_soon(const void* p, size_t bytes);
 // a 17 GB file 6 GB and 4 s, against 188 MB and 0.25 s). Runs less than a page apart are one range
 // (read_soon). Callers ask for a bounded number of runs ahead of their reads (kRunsAhead).
 void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count);
+// The same for runs at any addresses (starts[0 .. count), in the walk's order): packed storage's
+// rows are not one stride apart (catalog 566: the trace of a packed file read about half of it).
+// Points (a gather's elements) are runs of their size; runs of their own lengths take `bytes` per run.
+void read_soon_runs(const char* const* starts, size_t bytes, size_t count);
+void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count);
 inline constexpr size_t kRunsAhead = 1024;
 // f(k0, k1) over the runs [q0, q1) of such a walk (run k at p + k * stride) in chunks of
 // kRunsAhead, each chunk's runs asked for first when the storage is a mapped file (`file`).
@@ -36,6 +41,18 @@ void runs_ahead(bool file, const void* p, int64_t stride, size_t bytes, size_t q
     for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
         const size_t k1 = std::min(q1, k0 + kRunsAhead);
         read_soon_runs(static_cast<const char*>(p) + static_cast<int64_t>(k0) * stride, stride, bytes, k1 - k0);
+        f(k0, k1);
+    }
+}
+// The same over runs at at(k) (a pointer for each k): each chunk's addresses gathered, then asked for.
+template <typename At, typename F>
+void runs_ahead_at(bool file, At&& at, size_t bytes, size_t q0, size_t q1, F&& f) {
+    if (!file) return f(q0, q1);
+    const char* starts[kRunsAhead];
+    for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
+        const size_t k1 = std::min(q1, k0 + kRunsAhead);
+        for (size_t k = k0; k < k1; ++k) starts[k - k0] = reinterpret_cast<const char*>(at(k));
+        read_soon_runs(starts, bytes, k1 - k0);
         f(k0, k1);
     }
 }

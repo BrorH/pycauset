@@ -1,0 +1,339 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "17ba555a00870caaef88b40597630bf804a40e84",
+  "time": "2026-12-20T18:01:46+00:00",
+  "author_time": "2026-12-20T18:01:46+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-1iobt4",
+  "subject": "Reduce: a packed kind's lines from its stored rows, one pass (catalog 565, 569, 570)"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt5_f32",
+   "name": "S32@v",
+   "fullname": "residency::hunt5_f32::S32@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 256618496,
+    "peak_bytes": 299986944,
+    "written_bytes": 0,
+    "read_bytes": 4233613312,
+    "device_written_bytes": 4096,
+    "device_read_bytes": 4233617408,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.272025697000572,
+    "max": 2.272025697000572,
+    "mean": 2.272025697000572,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.272025697000572,
+    "iqr": 0.0,
+    "q1": 2.272025697000572,
+    "q3": 2.272025697000572,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.272025697000572,
+    "hd15iqr": 2.272025697000572,
+    "ops": 0.4401358670019251,
+    "total": 2.272025697000572,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "eigvalsh_k4(S32)",
+   "fullname": "residency::hunt5_f32::eigvalsh_k4(S32)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 405336064,
+    "read_bytes": 1015313043456,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset eigenvalues [##############------]  70%  9 min 07 s spent, ~3 min 50 s left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 600.0,
+    "max": 600.0,
+    "mean": 600.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 600.0,
+    "iqr": 0.0,
+    "q1": 600.0,
+    "q3": 600.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 600.0,
+    "hd15iqr": 600.0,
+    "ops": 0.0016666666666666668,
+    "total": 600.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "sum(S32,axis=0)",
+   "fullname": "residency::hunt5_f32::sum(S32,axis=0)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1867665408,
+    "peak_bytes": 1911062528,
+    "written_bytes": 0,
+    "read_bytes": 4235866112,
+    "device_written_bytes": 0,
+    "device_read_bytes": 4236644352,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.8759478279998802,
+    "max": 1.8759478279998802,
+    "mean": 1.8759478279998802,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.8759478279998802,
+    "iqr": 0.0,
+    "q1": 1.8759478279998802,
+    "q3": 1.8759478279998802,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.8759478279998802,
+    "hd15iqr": 1.8759478279998802,
+    "ops": 0.5330638651428764,
+    "total": 1.8759478279998802,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "S32@v64",
+   "fullname": "residency::hunt5_f32::S32@v64",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 264908800,
+    "peak_bytes": 308232192,
+    "written_bytes": 0,
+    "read_bytes": 4234874880,
+    "device_written_bytes": 0,
+    "device_read_bytes": 4234874880,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.1519682689995534,
+    "max": 2.1519682689995534,
+    "mean": 2.1519682689995534,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.1519682689995534,
+    "iqr": 0.0,
+    "q1": 2.1519682689995534,
+    "q3": 2.1519682689995534,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.1519682689995534,
+    "hd15iqr": 2.1519682689995534,
+    "ops": 0.46469086668498993,
+    "total": 2.1519682689995534,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "S32.astype(f64)@v",
+   "fullname": "residency::hunt5_f32::S32.astype(f64)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "MemoryError: Could not size the backing file /tmp/work/.pycauset/symmetric_float32_10137_1.pycauset-tmp to 4232184064 bytes (No space left on device: 12764438528 bytes free, of which 10737418240 are kept free for the system (5% of the disk, at most 10 GiB)); set_backing_dir can put the files on a disk with more room"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "save(A.astype(f32))",
+   "fullname": "residency::hunt5_f32::save(A.astype(f32))",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "MemoryError: save needs 8464000000 bytes and the disk has 12764626944 bytes free, of which 10737418240 are kept free for the system (5% of the disk, at most 10 GiB); refused before anything was written"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt5_f32",
+   "name": "save(A.astype(c64))",
+   "fullname": "residency::hunt5_f32::save(A.astype(c64))",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "error": "MemoryError: Could not size the backing file /tmp/work/.pycauset/dense_complex_float32_10207_0.pycauset-tmp to 16928000064 bytes (No space left on device: 21228630016 bytes free, of which 10737418240 are kept free for the system (5% of the disk, at most 10 GiB)); set_backing_dir can put the files on a disk with more room"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0,
+    "max": 0.0,
+    "mean": 0.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.0,
+    "iqr": 0.0,
+    "q1": 0.0,
+    "q3": 0.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.0,
+    "hd15iqr": 0.0,
+    "ops": 0.0,
+    "total": 0.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T18:08:06.913485+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/tmp/work",
+  "--cases",
+  "hunt5_f32",
+  "--balloon",
+  "11.5",
+  "--guard-each",
+  "512",
+  "--timeout",
+  "600"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3670986752,
+  "guard_each_floor_mb": 512,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 632.884
+}

@@ -530,3 +530,28 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
         t.join()
     assert misplaced == []
     assert pc._native._set_thread_placement(-1) == -1  # no request left behind
+
+
+@pytest.mark.parametrize("budget", [None, 1 << 20])
+def test_560_an_exported_view_owns_its_written_out_values(budget, backing_dir):
+    """560: a view's export wrote the values out, then copied them into the array (twice the
+    result's memory). The array is that storage now: independent of the matrix, writable, alive
+    after the matrix is gone, in RAM and past the budget (a file the array maps)."""
+    r = np.random.default_rng(560).random((300, 200))
+    old = pc.get_memory_limit()
+    if budget:
+        pc.set_memory_limit(budget)
+    try:
+        A = pc.matrix(r)
+        for view, expect in ((A.T, r.T), (A[10:250, 5:], r[10:250, 5:]), (2.0 * A[:100], 2.0 * r[:100])):
+            a = pc.to_numpy(view, allow_huge=True)
+            assert a.flags.writeable and not a.flags.owndata
+            np.testing.assert_array_equal(a, expect)
+            a[0, 0] = -7.0
+            np.testing.assert_array_equal(pc.to_numpy(A, allow_huge=True), r)
+        del A, view
+        np.testing.assert_array_equal(a[1:], expect[1:])
+        p = pc.to_numpy(pc.matrix(r), allow_huge=True)  # plain storage: still one copy, its own
+        assert p.flags.owndata
+    finally:
+        pc.set_memory_limit(old)

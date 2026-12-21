@@ -109,7 +109,10 @@ upper triangular matrix's inverse is upper triangular (the class is kept), a dia
 elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is
 inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
 (`triangular_inverse` in CpuLinalg.cpp). `solve` with a triangular or diagonal `A` is one
-triangular solve, no LU. `solve_triangular` checks that `A` is triangular, diagonal or identity
+triangular solve, no LU. With a thin right-hand side (up to 64 columns) a `TriangularMatrix` is
+solved by substitution over its stored rows, read once (`solve_triangular_packed`, CpuMatvecPacked.cpp:
+blocks of 256 rows, an upper triangle bottom-up, its transpose top-down); a wide one by `?trsm` on
+the dense form. `solve_triangular` checks that `A` is triangular, diagonal or identity
 by class and then runs `solve`.
 
 ## Structure-aware shortcuts

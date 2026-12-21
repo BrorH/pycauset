@@ -636,13 +636,17 @@ static std::unique_ptr<MatrixBase> negate_compute(const MatrixBase& a) {
         throw dtype_error("negation of a bit/bool matrix is not supported (as in NumPy); use bitwise_not");
     }
     if (is_unsigned_int_dtype(a.get_data_type())) {
-        // The storage tier: -A in the compute dtype, narrowed to the value-bounds dtype (an all-zero
-        // matrix keeps its unsigned dtype; any other needs a signed one; NumPy wraps).
+        // The storage tier: -A in the value-bounds dtype (an all-zero matrix keeps its unsigned
+        // dtype; any other needs a signed one; NumPy wraps), in one pass from the operand as it is,
+        // read in the result's compute type (563: widened whole first, then negated and narrowed,
+        // `sum(-A)` of a 6.4 GB uint8 file read it six times). An identity stays one.
         DataType target = a.get_data_type();
         if (const auto ra = int_range(a)) {
             if (ra->hi > kInt64Top) return checked_int64_scalar(a, ScalarOpKind::RSub, 0, true, range_neg(*ra));
             const auto dt = bounded_int_dtype(range_neg(*ra), target);
             target = dt ? *dt : DataType::INT64;  // (-x of uint64 values below 2^63)
+            if (a.get_structure() != Structure::IDENTITY)
+                return run_exact(a, target, ScalarOpKind::Mul, ScalarArg::from_int64(-1));
         }
         return to_dtype_kept(negate(*widened_operand(a, "negative")), target);
     }

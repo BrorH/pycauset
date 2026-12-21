@@ -448,6 +448,9 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
+// The widest right-hand side a triangular solve takes by substitution over the stored rows.
+constexpr uint64_t kThinRhs = 64;
+
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
@@ -470,16 +473,22 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     const bool triangular = sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL;
     core::Plan plan;
     if (!triangular) plan = core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, a.rows(), a.cols(), b.cols(), dt));
-    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
+    if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
+        throw pycauset::linalg_error("Singular matrix");
+    }
     std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
-    const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
-
     auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE);
+    // A thin right-hand side (a vector, a few columns): substitution over the triangle's stored
+    // rows, read once (catalog 593); another dtype or a view of it first as a packed triangle in dt.
+    // A wide one is ?trsm's (compute-bound) on the dense form.
+    if (sa == Structure::TRIANGULAR && !a.is_subview() && a.rows() > 0 && B.cols() <= kThinRhs) {
+        if (cpu::solve_triangular_packed(a, B, *x)) return x;
+        if (cpu::solve_triangular_packed(*convert(a, dt, Keep::Structure), B, *x)) return x;
+    }
+    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
+    const MatrixBase& A = pa ? *pa : a;
     if (triangular) {
-        if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
-            throw pycauset::linalg_error("Singular matrix");
-        }
         const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
         cpu::solve_triangular(A, B, *x, upper);
         return x;

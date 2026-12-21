@@ -222,6 +222,9 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     if (bool_symmetric) {
         if (auto out = bool_symmetric_counts(cls::expect<SymmetricMatrix<bool>>(m0), v, rd)) return out;
     }
+    // Float results: the packed kernel over its stored bytes (the structured rule below; written out
+    // as dense bits first, a 4.2 GB file at 1.2x the memory took 9.7 s: catalog 592).
+    if (bool_symmetric && (rd == DataType::FLOAT32 || rd == DataType::FLOAT64)) return nullptr;
     // Otherwise it is packed into dense bits first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006).
     std::unique_ptr<MatrixBase> packed;
     const MatrixBase* mp = &m0;
@@ -295,10 +298,12 @@ static bool bit_view_single_exact(const MatrixBase& m) {
 static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType md = m.get_data_type(), vd = v.get_data_type();
     if (md == DataType::FLOAT64 && vd != DataType::COMPLEX_FLOAT64 && !bit_view_single_exact(m)) return nullptr;
-    if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0 || view_leaves_range(m)) return nullptr;
+    if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0) return nullptr;
     const BitView* bv = cls::bit_view(m);
     const bool causal = m.get_data_type() == DataType::BIT && m.get_structure() == Structure::TRIANGULAR;
-    if (!(causal || (bv && !bv->is_materialized()))) return nullptr;
+    // (The range asked last: of other storage it is a scan, `(H * 2) @ v` of a float16 file read
+    // twice, catalog 584.)
+    if (!(causal || (bv && !bv->is_materialized())) || view_leaves_range(m)) return nullptr;
     const std::complex<double> f = m.get_scalar();
     if (f.imag() != 0.0 || !std::isfinite(f.real())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
@@ -399,6 +404,13 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     // its values out of range likewise.
     // A factor whose range test would scan the storage: the magnitudes measured on the product's
     // own read and the product kept only if the range holds (501: one pass, not two).
+    // A view whose values are rounded products is read by panels of its values (view_rows: the
+    // written-out view's product, nothing written; catalog 577).
+    if (view_rounds_values(m) && !m.is_subview() && v.get_scalar() == std::complex<double>(1.0, 0.0) && !v.is_conjugated())
+        if (const auto src = view_rows(m)) {
+            auto out = ObjectFactory::create_vector(m.rows(), dt, Structure::VECTOR);
+            if (cpu::rows_gemv(*src, m.base_rows(), m.base_cols(), m.is_transposed(), v, *out)) return out;
+        }
     const bool unknown = view_range_unknown(m);
     if (view_rounds_values(m) || (!unknown && view_leaves_range(m))) return dense_gemv_rule(*write_out(m), v);
     if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))
@@ -573,14 +585,14 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const auto rb = int_range(v);
     if (!rb) return nullptr;
     // A matrix whose extremes would take a scan (a file read twice, catalog 557): the float64
-    // product first, the extremes measured on its row read; exact if the bound they give is below
+    // product first, the extremes measured on its row read (dense rows, or a packed kind's stored rows: 587); exact if the bound they give is below
     // 2^53 (the common case), else the exact kernel (a second pass, only for huge values).
     auto float_product = [&] {
         auto w = std::make_unique<DenseVector<double>>(m.rows(), std::string());
         cpu::matrix_vector_multiply(m, v, *w);
         return w;
     };
-    auto wide = measured({&m}, float_product);
+    auto wide = measured({&m}, float_product, /*packed=*/true);
     const auto ra = int_range(m);
     if (!ra) return nullptr;
     if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols() &&
@@ -943,16 +955,6 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     };
     const DataType r = mv(m);
     if (!lazy_float(r) || mv(*s->left) != r || mv(*s->right) != r) return nullptr;
-    // Two stored dense terms of the sum's dtype, no factor on either side: the sum's stored row
-    // panels made from one read of both (its eager product, bit for bit; one pass a file).
-    if (m.get_scalar() == std::complex<double>(1.0, 0.0) && r == m.get_data_type()) {
-        const auto rc = std::static_pointer_cast<const SumRecipe>(m.shared_mapper()->recipe());
-        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
-        if (cpu::sum_gemv(*rc->a, *rc->b, rc->subtract, m.is_transposed() != left, v, *out)) {
-            if (left) out->set_transposed(v.is_transposed());
-            return out;
-        }
-    }
     std::unique_ptr<VectorBase> sv;
     if (s->factor != std::complex<double>(1.0, 0.0) && !(sv = scaled_vector_view(v, s->factor))) return nullptr;
     const VectorBase& x = sv ? *sv : v;
@@ -961,6 +963,78 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     if (out->get_data_type() != r) throw std::logic_error("lazy sum product: the terms' products are not the planned dtype");
     if (left) out->set_transposed(v.is_transposed());
     debug_trace::set_last(left ? "lazy.sum.vecmat" : "lazy.sum.matvec");
+    return out;
+}
+
+// A scaled view of packed float storage whose range test would scan it first ((2 * S) @ v of a
+// file read twice, catalog 574): the packed kernel's product with the stored magnitudes measured
+// on its own read, kept if the range holds and the carried factor's check passes (the rules
+// below, now with the magnitudes kept: no scan). Null otherwise (those rules decide).
+std::unique_ptr<VectorBase> measured_packed_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const Structure st = m.get_structure();
+    const DataType md = m.get_data_type();
+    if ((st != Structure::TRIANGULAR && !is_symmetric_family(st)) || m.is_subview() || !view_range_unknown(m) ||
+        factor_not_finite(m) || !lazy_float(md) || m.rows() != m.cols() ||
+        promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, v.get_data_type()).result_dtype != md)
+        return nullptr;
+    const auto t = left ? m.transpose() : nullptr;
+    const MatrixBase& op = left ? *t : m;
+    auto out = ObjectFactory::create_vector(m.rows(), md, Structure::VECTOR);
+    StoredMagnitudes seen;
+    const uint64_t version = m.shared_mapper()->version();
+    if (!cpu::packed_gemv(op, v, *out, &seen)) return nullptr;
+    remember_magnitudes(m, version, seen);
+    const std::complex<double> f = (carried_factor(m) ? m.get_scalar() : std::complex<double>(1.0, 0.0)) *
+                                   (carried_vector_factor(v) ? v.get_scalar() : std::complex<double>(1.0, 0.0));
+    if (view_leaves_range(m, seen) || carried_result_suspect(*out, f)) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
+
+// A pending element-wise result whose stored rows its operands give (elementwise_rows) and a
+// vector of its dtype, no factor on either: the product from those rows made a panel at a time
+// (dense: the panel product, the eager result's product bit for bit; packed: the packed kernel),
+// each operand read once, nothing n x n written ((A + A) @ v, (S + S) @ v, abs(S) @ v; catalog
+// 574). Null otherwise (the terms' products, or the result computed).
+std::unique_ptr<VectorBase> rows_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const DataType dt = m.get_data_type();
+    // Packed integer rows times a float64 vector: the packed kernel reading them in float64 (as the
+    // stored result's product).
+    const bool int_rows = is_int_dtype(dt) && m.get_structure() != Structure::DENSE && v.get_data_type() == DataType::FLOAT64 &&
+                          m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+                          promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dt, DataType::FLOAT64).result_dtype ==
+                              DataType::FLOAT64;
+    if ((!lazy_float(dt) || v.get_data_type() != dt || (m.is_conjugated() && is_complex_dtype(dt))) && !int_rows) return nullptr;
+    const auto src = elementwise_rows(m);
+    if (!src) return nullptr;
+    if (int_rows) {
+        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), DataType::FLOAT64, Structure::VECTOR);
+        cpu::matrix_vector_multiply(left ? *m.transpose() : m, v, *out);
+        if (left) out->set_transposed(v.is_transposed());
+        return out;
+    }
+    // A factor: the packed kernel's (its range measured on the same read), as for stored rows.
+    if (m.get_scalar() != std::complex<double>(1.0, 0.0))
+        return m.get_structure() == Structure::DENSE ? nullptr : measured_packed_product(m, v, left);
+    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), dt, Structure::VECTOR);
+    const bool done = m.get_structure() == Structure::DENSE
+                          ? cpu::rows_gemv(*src, m.base_rows(), m.base_cols(), m.is_transposed() != left, v, *out)
+                          : cpu::packed_gemv(left ? *m.transpose() : m, v, *out);
+    if (!done) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
+
+// A pending stepped selection and a vector: S[rows, cols] x read where it is used (A15,
+// cpu::selection_gemv: the gathered copy's panels from S's selected stored rows, nothing written).
+// A vector of the selection's dtype without factor or conjugation; null otherwise (the selection
+// is gathered, then multiplied).
+std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const auto s = pending_selection_view(m);
+    if (!s || v.get_data_type() != m.get_data_type()) return nullptr;
+    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
+    if (!cpu::selection_gemv(*s->source, s->rows, s->cols, left, v, *out)) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
     return out;
 }
 }  // namespace
@@ -1004,7 +1078,9 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto r = real_complex_product(m, v, false)) return r;
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
+    if (auto out = rows_product(m, v, false)) return out;
     if (auto out = lazy_sum_product(m, v, false)) return out;
+    if (auto out = lazy_selection_product(m, v, false)) return out;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
     // matrix product (recursively: a chain is k of them). Float / complex results (tier A).
     // A view of one (s * P, P.T): s (L R) x with (L, R) = (A, B) or (B^T, A^T), the factor on x.
@@ -1025,6 +1101,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             }
         }
     }
+    if (auto out = measured_packed_product(m, v, false)) return out;
     // A structured view whose factor takes its values out of range (T * inf: nan at its stored
     // zeros, 0 at the structural ones; row sums would be inf where the values give nan): its values
     // first, class kept (dense views: dense_gemv_rule).
@@ -1059,13 +1136,15 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                                                v.get_data_type()).result_dtype;
         if (auto out = bit_matvec_rule(m, v, rd)) return out;
         // float32 / complex64 results: the packed kernel in that type, for the storage it reads (a
-        // triangle, the symmetric family, a diagonal of the result dtype; not a window, not a
-        // transposed Hermitian kind). Not written out to an n x n dense matrix first.
+        // triangle, the symmetric family, a diagonal of the result dtype; half precision of the
+        // same kind and bool symmetric bytes converted as they are read; not a window). Not
+        // written out to an n x n dense matrix first, nor read by full rows (catalog 591, 592).
+        const DataType md = m.get_data_type();
+        const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT)) ||
+                                    (rd == DataType::COMPLEX_FLOAT32 && md == DataType::COMPLEX_FLOAT16);
         const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) && !m.is_subview() &&
-                            m.get_data_type() == rd && !cls::bit_view(m) &&
-                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL ||
-                             (is_symmetric_family(st) &&
-                              !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed())));
+                            single_storage && !cls::bit_view(m) &&
+                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || is_symmetric_family(st));
         // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
         // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
         // in the result's type, not written out whole in it on every call.
@@ -1109,10 +1188,11 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             cls::closure(m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
-            // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives.
-            // (A diagonal is rounded in its own class: written out, 2 * D of float16 at n = 10^5
-            // would ask for 20 GB.)
-            if (view_rounds_values(m))
+            // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives. A
+            // dense one of the result dtype the half rows' reader reads by its values (rounded
+            // there: catalog 584); others written out. (A diagonal is rounded in its own class:
+            // written out, 2 * D of float16 at n = 10^5 would ask for 20 GB.)
+            if (view_rounds_values(m) && !(st == Structure::DENSE && !m.is_subview() && m.get_data_type() == rd))
                 return matrix_vector_multiply(m.get_structure() == Structure::DIAGONAL && !m.is_subview()
                                                   ? *convert(m, m.get_data_type(), Keep::Structure)
                                                   : *write_out(m),
@@ -1364,7 +1444,9 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (auto r = real_complex_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
+    if (auto out = rows_product(m, v, true)) return out;
     if (auto out = lazy_sum_product(m, v, true)) return out;
+    if (auto out = lazy_selection_product(m, v, true)) return out;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).
     if (const auto p = pending_product_view(m)) {
         auto mv = [](DataType x, DataType y) {
@@ -1384,6 +1466,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             }
         }
     }
+    if (auto out = measured_packed_product(m, v, true)) return out;
     // A structured view whose factor takes its values out of range: its values first (as
     // matrix_vector_multiply; column sums of T * inf).
     if (m.get_structure() != Structure::DENSE && !m.is_subview() && (view_leaves_range(m) || factor_not_finite(m))) {

@@ -333,6 +333,13 @@ ReductionValue sum(const VectorBase& v) {
 //               if any element is nan; Complex: lexicographic, the first nan in row-major order.
 namespace {
 
+// An extremes loop's `bounded` flag, where it has one. A function template, not an `if constexpr`
+// in the caller's generic lambda: VS 18 (14.51) loses that lambda's captures inside it (C2065).
+template <class E>
+void set_bounded(E& e, bool bounded) {
+    if constexpr (requires { e.bounded; }) e.bounded = bounded;
+}
+
 Extremes reduce_extremes(const MatrixBase& m) {
     const ReductionValue::Kind k = value_kind(m);
     std::unique_ptr<MatrixBase> keep;
@@ -340,13 +347,11 @@ Extremes reduce_extremes(const MatrixBase& m) {
     const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
-    // (Read outside the generic lambda: VS 18 loses the capture `m` inside its `if constexpr`,
-    // error C2065.)
     const bool bits = m.get_data_type() == DataType::BIT;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
         ExtremesOf<C> init;
-        if constexpr (requires { init.bounded; }) init.bounded = bits;
+        set_bounded(init, bits);
         reduce::run<C>(a, init).store(lo, hi);
     });
     debug_trace::set_last("reduce.extremes");
@@ -532,10 +537,10 @@ namespace {
 thread_local MeasuredReads* t_measured = nullptr;  // the innermost scope on this thread
 }  // namespace
 
-MeasuredReads::MeasuredReads(std::initializer_list<const MatrixBase*> operands) : outer_(t_measured) {
+MeasuredReads::MeasuredReads(std::initializer_list<const MatrixBase*> operands, bool packed) : outer_(t_measured) {
     if (core::Destination::open()) return;
     for (const MatrixBase* m : operands) {
-        if (count_ == 2 || !measures_extremes(*m)) continue;
+        if (count_ == 2 || !measures_extremes(*m, packed)) continue;
         bool seen = false;  // (A + A: one storage, one probe)
         for (int k = 0; k < count_; ++k) seen = seen || entries_[k].m->shared_mapper() == m->shared_mapper();
         if (seen) continue;
@@ -560,19 +565,26 @@ MeasuredReads::~MeasuredReads() {
 }
 
 ReadProbe* MeasuredReads::of(const MatrixBase& m) {
-    if (!t_measured || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) || m.is_conjugated()) return nullptr;
+    if (!t_measured || m.is_subview() || m.is_conjugated()) return nullptr;
     const auto mapper = m.shared_mapper();
     for (MeasuredReads* s = t_measured; s; s = s->outer_)
         for (int k = 0; k < s->count_; ++k)
-            if (s->entries_[k].m->shared_mapper() == mapper) return &s->entries_[k].probe;
+            if (s->entries_[k].m->shared_mapper() == mapper && s->entries_[k].m->get_scalar() == m.get_scalar())
+                return &s->entries_[k].probe;
     return nullptr;
 }
 
-bool measures_extremes(const MatrixBase& m) {
+bool measures_extremes(const MatrixBase& m, bool packed) {
     const DataType dt = m.get_data_type();
-    if (!derived_cache::ranges_on() || m.is_subview() || m.get_structure() != Structure::DENSE || !is_int_dtype(dt) ||
+    const Structure st = m.get_structure();
+    const bool kind = st == Structure::DENSE ||
+                      (packed && m.rows() == m.cols() &&
+                       (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC));
+    if (!derived_cache::ranges_on() || m.is_subview() || !kind || !is_int_dtype(dt) ||
         dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
-        m.cols() == 0 || m.get_scalar() != std::complex<double>(1.0, 0.0))
+        m.cols() == 0 ||
+        // (a packed kind's -1 too: an antisymmetric transpose, the kernel negates what it measured)
+        (m.get_scalar() != std::complex<double>(1.0, 0.0) && !(st != Structure::DENSE && m.get_scalar() == -1.0)))
         return false;
     return !kept_extremes(m);
 }
@@ -788,7 +800,7 @@ bool contains(const VectorBase& v, bool zero) {
 //   count           Count: non-zero values (bits: popcounts), or values that are not nan
 //   nansum          SumOf<C, true>: nan as 0
 //   nanextremes     ExtremesOf<C, true>: nan passed over (none but nans: nan)
-//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), the mean from sum
+//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), one pass (each span's mean, joined)
 //   arg_extreme     ArgOf: positions in C order, read as the view is (no mirror, no transpose
 //                   as stored): the first of equal values, the first nan
 ReductionValue prod(const MatrixBase& m) {
@@ -864,16 +876,10 @@ Extremes nanextremes(const MatrixBase& m) {
 double sq_deviations(const MatrixBase& m) {
     const uint64_t n = m.rows() * m.cols();
     if (n == 0) return 0.0;
-    const std::complex<double> mean = mean_of(sum(m), n);
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     double s = 0.0;
-    with_reduce_compute(m, value_kind(m), [&](auto c) {
-        using C = decltype(c);
-        SqDev<C> init;
-        init.mu[0] = mean.real(), init.mu[1] = mean.imag();
-        s = reduce::run<C>(a, init).s;
-    });
+    with_reduce_compute(m, value_kind(m), [&](auto c) { s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s; });
     debug_trace::set_last("reduce.var");
     return s;
 }

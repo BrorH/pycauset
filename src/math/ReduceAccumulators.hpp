@@ -517,7 +517,13 @@ static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
 
 template <typename C, bool kNan = false>
 struct ComplexSum {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = false, kConjugates = true;
+    // A span's sum v and its mirror's, added as the mirror's values would be (inf / nan parts kept).
+    static std::complex<double> mirrored(std::complex<double> v, Mirror m) {
+        if (m == Mirror::Conjugated) return v + std::conj(v);
+        if (m == Mirror::NegConjugated) return v - std::conj(v);
+        return m == Mirror::None ? v : 2.0 * v;
+    }
     using R = rules::Rules<C>;
     using Line = std::complex<double>;
     std::complex<double> s{};
@@ -538,7 +544,7 @@ struct ComplexSum {
         } else {
             v = complex_span_sum(reinterpret_cast<const typename R::Real*>(x), len);
         }
-        s += m == Mirror::None ? v : 2.0 * v;
+        s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
     using Lane = std::complex<double>;
@@ -559,8 +565,7 @@ struct ComplexSum {
     void absorb(const std::complex<double>& z) { s += z; }
     void repeat(C v, uint64_t count, Mirror m) {
         if (kNan && R::isnan(v)) return;
-        const std::complex<double> t = static_cast<double>(count) * std::complex<double>(v);
-        s += m == Mirror::None ? t : 2.0 * t;
+        s += mirrored(static_cast<double>(count) * std::complex<double>(v), m);
     }
     void scaled(const C*, uint64_t, double, Mirror) {}
     bool covers(C) const { return false; }
@@ -630,7 +635,7 @@ static double real_squares(const R* x, uint64_t len) {  // integers
 
 template <typename C>
 struct SquareSum {
-    static constexpr bool kCounts = true, kNegates = true;  // (a mirror's square is its own)
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (a mirror's square is its own)
     double s = 0.0;
     void add(double v, Mirror m) { s += m == Mirror::None ? v : 2 * v; }
     using R = rules::Rules<C>;
@@ -938,7 +943,7 @@ using ProdOf = std::conditional_t<rules::Rules<C>::is_float, FloatProd<C>, IntPr
 // (nanmean's count). Bits by their popcount.
 template <typename C, bool kNan = false>
 struct Count {
-    static constexpr bool kCounts = true, kNegates = true;  // (-x is zero / nan iff x is)
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;  // (-x, conj(x): zero / nan iff x is)
     using R = rules::Rules<C>;
     uint64_t c = 0;
     static PYCAUSET_SCALAR_INLINE bool hit(C v) { return kNan ? !R::isnan(v) : !(v == C(0)); }
@@ -969,45 +974,87 @@ struct Count {
     bool done() const { return false; }
 };
 
-// The sum of |x - mean|^2 in double (var / std: NumPy's second pass), `mu` the mean's parts (a
-// real operand: mu[1] = 0). Four running sums a span.
+// The sum of |x - mean|^2 in double (var / std) in one pass: each span's own mean and squared
+// deviations from it (two passes over the span, in cache), joined to the running count, mean and
+// sum by Chan et al.'s update (merge the same). The mean of all values was a pass of its own
+// first, NumPy's order: std(T, axis=1) of a packed file past the memory read it twice (catalog
+// 597). A complex value's parts each have a mean; s sums both parts' deviations.
 template <typename C>
 struct SqDev {
     static constexpr bool kCounts = true, kNegates = false;
     using R = rules::Rules<C>;
+    using Real = typename R::Real;
     static constexpr uint64_t P = R::parts;
-    double mu[2] = {0.0, 0.0};
+    double n = 0.0;
+    double mean[2] = {0.0, 0.0};
     double s = 0.0;
-    double dev(const typename R::Real* p, uint64_t e) const {
-        const double m0 = mu[0], m1 = mu[1 % P], m2 = mu[2 % P], m3 = mu[3 % P];
-        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-        uint64_t q = 0;
-        for (; q + 4 <= e; q += 4) {
-            const double d0 = static_cast<double>(p[q]) - m0, d1 = static_cast<double>(p[q + 1]) - m1;
-            const double d2 = static_cast<double>(p[q + 2]) - m2, d3 = static_cast<double>(p[q + 3]) - m3;
-            a0 += d0 * d0, a1 += d1 * d1, a2 += d2 * d2, a3 += d3 * d3;
+    // count values with means mb and squared deviations sb (from mb) joined in.
+    void join(double count, const double* mb, double sb) {
+        if (count == 0.0) return;
+        if (n == 0.0) {
+            n = count, s = sb;
+            for (uint64_t p = 0; p < P; ++p) mean[p] = mb[p];
+            return;
         }
-        for (; q < e; ++q) {
-            const double d = static_cast<double>(p[q]) - mu[q % P];
-            a0 += d * d;
+        const double t = n + count;
+        for (uint64_t p = 0; p < P; ++p) {
+            const double d = mb[p] - mean[p];
+            mean[p] += d * (count / t);
+            s += d * d * (n * count / t);
         }
-        return (a0 + a1) + (a2 + a3);
+        s += sb, n = t;
     }
-    void add(double v, Mirror m) { s += m == Mirror::None ? v : 2 * v; }
-    void values(const C* x, uint64_t len, Mirror m) { add(dev(reinterpret_cast<const typename R::Real*>(x), P * len), m); }
-    void scaled(const C* x, uint64_t len, double k, Mirror m) {
-        double a = 0;
-        for (uint64_t q = 0; q < len; ++q) {
-            const C v = R::scaled(x[q], k);
-            a += dev(reinterpret_cast<const typename R::Real*>(&v), P);
+    void join(double count, const double* mb, double sb, Mirror m) {
+        join(count, mb, sb);
+        if (m != Mirror::None) join(count, mb, sb);
+    }
+    // e parts of len values (P a value, interleaved), read through `at` twice.
+    template <typename At>
+    void span(uint64_t len, const At& at, Mirror m) {
+        if (len == 0) return;
+        double sum[2] = {0.0, 0.0};
+        uint64_t q = 0;
+        if constexpr (P == 1) {  // (four running sums: one chain is the adds' latency)
+            double b0 = 0, b1 = 0, b2 = 0, b3 = 0;
+            for (; q + 4 <= len; q += 4) b0 += at(q, 0), b1 += at(q + 1, 0), b2 += at(q + 2, 0), b3 += at(q + 3, 0);
+            sum[0] = (b0 + b1) + (b2 + b3);
         }
-        add(a, m);
+        for (; q < len; ++q)
+            for (uint64_t p = 0; p < P; ++p) sum[p] += at(q, p);
+        double mb[2] = {sum[0] / static_cast<double>(len), sum[1] / static_cast<double>(len)};
+        double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        q = 0;
+        if constexpr (P == 1) {
+            for (; q + 4 <= len; q += 4) {
+                const double d0 = at(q, 0) - mb[0], d1 = at(q + 1, 0) - mb[0];
+                const double d2 = at(q + 2, 0) - mb[0], d3 = at(q + 3, 0) - mb[0];
+                a0 += d0 * d0, a1 += d1 * d1, a2 += d2 * d2, a3 += d3 * d3;
+            }
+        }
+        for (; q < len; ++q)
+            for (uint64_t p = 0; p < P; ++p) {
+                const double d = at(q, p) - mb[p];
+                a0 += d * d;
+            }
+        join(static_cast<double>(len), mb, (a0 + a1) + (a2 + a3), m);
+    }
+    void values(const C* x, uint64_t len, Mirror m) {
+        const auto* r = reinterpret_cast<const Real*>(x);
+        span(len, [r](uint64_t q, uint64_t p) { return static_cast<double>(r[q * P + p]); }, m);
+    }
+    void scaled(const C* x, uint64_t len, double k, Mirror m) {
+        span(len, [x, k](uint64_t q, uint64_t p) {
+            const C v = R::scaled(x[q], k);
+            return static_cast<double>(reinterpret_cast<const Real*>(&v)[p]);
+        }, m);
     }
     void repeat(C v, uint64_t count, Mirror m) {
-        add(static_cast<double>(count) * dev(reinterpret_cast<const typename R::Real*>(&v), P), m);
+        const auto* r = reinterpret_cast<const Real*>(&v);
+        const double mb[2] = {static_cast<double>(r[0]), static_cast<double>(r[P - 1])};
+        join(static_cast<double>(count), mb, 0.0, m);
     }
     bool covers(C) const { return false; }
-    void merge(const SqDev& o) { s += o.s; }
+    void merge(const SqDev& o) { join(o.n, o.mean, o.s); }
     bool done() const { return false; }
 };
 

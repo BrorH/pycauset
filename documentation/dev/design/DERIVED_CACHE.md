@@ -35,7 +35,8 @@ The value range (`extremes`, the integer dtype rule's input) of an integer or bo
 kept under the untransposed view's key (the same values). An operation that reads an integer
 operand whole and needs its range (the bounded dtype of a product, sum or map) measures it on
 that read instead of a scan first (`measured`, `MeasuredReads`: Reductions.hpp; the value reader
-`values::Reader` adds what it hands a kernel, kept once it handed out every value); it computes
+`values::Reader` adds what it hands a kernel, the packed matrix-vector kernel the logical range
+of the stored rows it read (587); kept once every value was handed out); it computes
 in NumPy's dtype, which the rule never narrows, and again wider only where the values need it.
 A lazy integer sum whose dtype would take that scan is computed now (catalog 557 / 558 / 562).
 

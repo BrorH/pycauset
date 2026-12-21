@@ -72,9 +72,10 @@ inline bool in_memory(const char* p, uint64_t bytes) { return core::resident_byt
 // (core::read_done), so the next pass finds that part in memory and reads only the rest.
 // `run`: the bytes read of each row, when that is less than the row (a window of a matrix,
 // rows offset(i + 1) - offset(i) apart): only those runs' pages are asked for (catalog 551).
+// `backward`: the panels last to first (a back substitution's rows), the previous one asked for.
 template <typename Offset, typename F>
 void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool file_backed, Offset&& offset, F&& f,
-                    uint64_t run = 0) {
+                    uint64_t run = 0, bool backward = false) {
     auto ask = [&](uint64_t i0, uint64_t i1) {
         if (run && i1 > i0) core::read_soon_runs(base + offset(i0), static_cast<int64_t>(offset(i0 + 1) - offset(i0)), run, i1 - i0);
         else core::read_soon(base + offset(i0), offset(i1) - offset(i0));
@@ -85,11 +86,15 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
         const uint64_t k = core::budget::keep_resident(base + b0, b1 - b0, 2 * kPanelBytes);
         if (k < b1 - b0) keep = b0 + k;
     }
-    for (size_t p = 0; p + 1 < starts.size(); ++p) {
-        if (file_backed && p + 2 < starts.size())
-            ask(starts[p + 1], starts[p + 2]);
-        else if (file_backed && p == 0 && !in_memory(base + offset(starts[0]), offset(starts[1]) - offset(starts[0])))
+    const size_t np = starts.size() - 1;
+    for (size_t k = 0; k < np; ++k) {
+        const size_t p = backward ? np - 1 - k : k;
+        if (file_backed && k + 1 < np) {
+            const size_t q = backward ? p - 1 : p + 1;
+            ask(starts[q], starts[q + 1]);
+        } else if (file_backed && np == 1 && !in_memory(base + offset(starts[0]), offset(starts[1]) - offset(starts[0]))) {
             ask(starts[0], starts[1]);
+        }
         f(p, starts[p], starts[p + 1]);
         const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);
         if (to > from) core::read_done(base + from, to - from);

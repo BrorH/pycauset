@@ -101,18 +101,20 @@ std::optional<Extremes> kept_extremes(const MatrixBase& m);
 // then reads what they measured, and the caller computes again wider only where the rule picks
 // another dtype (values near the dtype's edge).
 //
-// measured(operands, compute): compute() under a MeasuredReads scope, where one of the operands
-// would take a scan (measures_extremes: an integer operand of at most 32 bits, exact in double,
-// dense, whose extremes are not kept); null, compute not run, otherwise. Not into a destination
-// (A += B: a wrapped value written there could not be taken back).
+// measured(operands, compute, packed): compute() under a MeasuredReads scope, where one of the
+// operands would take a scan (measures_extremes: an integer operand of at most 32 bits, exact in
+// double, dense or with `packed` a square packed class, whose extremes are not kept); null,
+// compute not run, otherwise. Not into a destination (A += B: a wrapped value written there could
+// not be taken back).
 //
 // The scope: every values::Reader built on this thread over one of the operands' storage (no
-// window, factor 1; in a compute type that holds its values exactly) adds the values it hands a
-// kernel to the storage's probe. When the scope ends, a storage whose readers handed out at least
-// as many values as it holds keeps their extremes (at the version read before), so int_range
-// reads them, not the storage. (A kernel reads each value it needs once, or all of a broadcast
-// operand each time; one storage read as a pair of transposes, A + A.T into a symmetric result,
-// is its two halves.)
+// window, the operand's factor; in a compute type that holds its values exactly) adds the values
+// it hands a kernel to the storage's probe, and the packed matrix-vector kernel the logical range
+// of the stored rows it read (add_range: a triangle's zeros, an antisymmetric mirror). When the
+// scope ends, a storage whose readers handed out at least as many values as it holds keeps their
+// extremes (at the version read before), so int_range reads them, not the storage. (A kernel
+// reads each value it needs once, or all of a broadcast operand each time; one storage read as a
+// pair of transposes, A + A.T into a symmetric result, is its two halves.)
 struct ReadProbe {
     std::atomic<int64_t> lo{std::numeric_limits<int64_t>::max()}, hi{std::numeric_limits<int64_t>::min()};
     std::atomic<uint64_t> count{0};
@@ -124,21 +126,24 @@ struct ReadProbe {
             l = p[k] < l ? p[k] : l;
             h = h < p[k] ? p[k] : h;
         }
-        for (int64_t v = lo.load(std::memory_order_relaxed), x = static_cast<int64_t>(l);
-             x < v && !lo.compare_exchange_weak(v, x, std::memory_order_relaxed);) {}
-        for (int64_t v = hi.load(std::memory_order_relaxed), x = static_cast<int64_t>(h);
-             x > v && !hi.compare_exchange_weak(v, x, std::memory_order_relaxed);) {}
-        count.fetch_add(len, std::memory_order_relaxed);
+        add_range(static_cast<int64_t>(l), static_cast<int64_t>(h), len);
+    }
+    // `count` logical values in [l, h].
+    void add_range(int64_t l, int64_t h, uint64_t n) {
+        for (int64_t v = lo.load(std::memory_order_relaxed); l < v && !lo.compare_exchange_weak(v, l, std::memory_order_relaxed);) {}
+        for (int64_t v = hi.load(std::memory_order_relaxed); h > v && !hi.compare_exchange_weak(v, h, std::memory_order_relaxed);) {}
+        count.fetch_add(n, std::memory_order_relaxed);
     }
 };
 class MeasuredReads {
 public:
-    explicit MeasuredReads(std::initializer_list<const MatrixBase*> operands);
+    explicit MeasuredReads(std::initializer_list<const MatrixBase*> operands, bool packed = false);
     ~MeasuredReads();
     MeasuredReads(const MeasuredReads&) = delete;
     MeasuredReads& operator=(const MeasuredReads&) = delete;
     bool any() const { return count_ > 0; }
-    // The probe a reader of m on this thread adds to (no window, factor 1), or null.
+    // The probe a reader of m on this thread adds m's values to (m no window, with the measured
+    // operand's factor, not conjugated), or null.
     static ReadProbe* of(const MatrixBase& m);
 
 private:
@@ -151,10 +156,12 @@ private:
     int count_ = 0;
     MeasuredReads* outer_;
 };
-bool measures_extremes(const MatrixBase& m);
+// `packed`: a square triangle or the real symmetric family too (factor 1 or -1: the packed
+// matrix-vector kernel measures its stored rows).
+bool measures_extremes(const MatrixBase& m, bool packed = false);
 template <typename F>
-auto measured(std::initializer_list<const MatrixBase*> operands, F&& compute) -> decltype(compute()) {
-    MeasuredReads scope(operands);
+auto measured(std::initializer_list<const MatrixBase*> operands, F&& compute, bool packed = false) -> decltype(compute()) {
+    MeasuredReads scope(operands, packed);
     if (!scope.any()) return nullptr;
     return compute();
 }

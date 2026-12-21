@@ -233,3 +233,158 @@ def test_a_scaled_matrix_times_a_vector_measures_its_range_on_the_same_read(k, d
     for _ in range(2):  # the second call reads the kept magnitudes
         got = np.asarray((k * A) @ v)
         np.testing.assert_allclose(got, want, rtol=1e-12, atol=0, equal_nan=True)
+
+
+@pytest.mark.parametrize("dt", [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
+    # Catalog 581: an integer packed matrix times a vector went through the row reader, full rows
+    # (the lower half from the stored columns: a 4.2 GB int32 file past the memory read 298 GB in
+    # 300 s); now the packed kernel, its rows read in double (exact: the product rule's bound).
+    rng = np.random.default_rng(n)
+    b = rng.integers(0, 5, (n, n)).astype(dt)
+    kinds = [(pc.symmetric, b + b.T)]
+    if np.issubdtype(dt, np.signedinteger):
+        kinds.append((pc.antisymmetric, (b.astype(np.int64) - b.T).astype(dt)))
+    x = rng.integers(0, 4, n).astype(np.int32)
+    for make, a in kinds:
+        s, v, ref = make(a), pc.vector(x), a.astype(np.int64)
+        for got, want in [(s @ v, ref @ x), (s.T @ v, ref.T @ x), (v @ s, x @ ref), ((s * 3) @ v, 3 * ref @ x)]:
+            np.testing.assert_array_equal(np.asarray(got), want)
+
+
+
+@pytest.mark.parametrize("vt", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_half_packed_matvec_reads_the_stored_rows(vt, n):
+    # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
+    # reader, a stored row and its column at a time (a 4.2 GB float16 symmetric file at 1.2x the
+    # memory read 298 GB in 300 s); now the packed kernel, its rows converted as they are read.
+    rng = np.random.default_rng(n)
+    b = (rng.random((n, n)) - 0.5).astype(np.float16)
+    x = (rng.random(n) - 0.5).astype(vt)
+    kinds = [(pc.symmetric, b + b.T), (pc.antisymmetric, b - b.T), (lambda a: pc.triu(pc.matrix(a)), np.triu(b))]
+    for make, a in kinds:
+        s, v, ref, xr = make(a), pc.vector(x), a.astype(np.float64), x.astype(np.float64)
+        # (A float16 result is the float64 product rounded once; `s * 3` of float16 a rounded view.)
+        tol = {np.float16: 1e-3, np.float32: 1e-5}.get(vt, 1e-12)
+        for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
+            np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+        assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
+    c = rng.random((n, n)) + 1j * rng.random((n, n))
+    H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
+    ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
+    if vt == np.float32:  # a complex64 vector: a complex64 result (catalog 591)
+        z = z.astype(np.complex64)
+    tol = 1e-5 if vt == np.float32 else 1e-12
+    Z = pc.vector(z)
+    for got, want in [(H @ Z, ref @ z), (H.T @ Z, ref.T @ z), (H.conj() @ Z, ref.conj() @ z), (Z @ H, z @ ref),
+                      ((H * 1j).T @ Z, (1j * ref).T @ z)]:
+        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+    for product in (lambda: H @ Z, lambda: H.T @ Z, lambda: Z @ H):
+        assert _route(product) == "cpu.matvec.packed_half"
+
+
+@pytest.mark.parametrize("vt", [np.float32, np.float64])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_bool_symmetric_matvec_reads_the_stored_bytes(vt, n):
+    # Catalog 592: a bool symmetric matrix (C | C.T) times a float vector was written out as dense
+    # bits first (a 4.2 GB file at 1.2x the memory: 9.7 s, 2.2 GB written); now the packed kernel
+    # over its stored bytes, one pass.
+    rng = np.random.default_rng(n)
+    c = rng.random((n, n)) < 0.3
+    B = pc.symmetric(pc.matrix(c | c.T))
+    ref, x = (c | c.T).astype(np.float64), (rng.random(n) - 0.5).astype(vt)
+    v, tol = pc.vector(x), 1e-5 if vt == np.float32 else 1e-12
+    for got, want in [(B @ v, ref @ x), (v @ B, x @ ref), (B.T @ v, ref @ x)]:
+        assert np.asarray(got).dtype == vt
+        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+    assert _route(lambda: B @ v) == "cpu.matvec.packed_bool"
+
+
+@pytest.mark.parametrize("shape", [(5, 7), (130, 64), (5000, 4096)])
+def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(shape, tmp_path):
+    # Catalog 583: v @ H / H.T @ v of a float16 file took column blocks over the whole storage, a
+    # walk over every stored row per block (a 4.2 GB file at 1.2x the memory read 32 GB, 45 s); now
+    # a panel of stored rows at a time (5000 x 4096: three panels). Catalog 584: (H * k) @ v wrote
+    # the rounded view out whole first; now read by its values, each rounded once, the same bits.
+    rng = np.random.default_rng(shape[0])
+    a = ((rng.random(shape) - 0.5) * 300).astype(np.float16)
+    z = (a + 1j * a[::-1]).astype(np.complex64)
+    pc.save(pc.matrix(a), str(tmp_path / "h.pycauset"))
+    for H in (pc.matrix(a), pc.load(str(tmp_path / "h.pycauset"))):
+        u, v = (pc.vector(((rng.random(k) - 0.5) * 3).astype(np.float16)) for k in shape)
+        ref, u64 = a.astype(np.float64), np.asarray(u).astype(np.float64)
+        for got in (u @ H, H.T @ u):
+            want = u64 @ ref
+            got = np.asarray(got).astype(np.float64)
+            np.testing.assert_allclose(got, want, rtol=2e-3, atol=2e-3 * np.abs(want).max())
+        for k in (2, 0.1, 2.7182818, 400.0):  # (400 * 300 is past float16: inf)
+            for got in (lambda: (H * k) @ v, lambda: (H * k).T @ u):
+                assert "write_out" not in _log(got)
+            # The written-out view's product, bit for bit (by rows); transposed, its columns summed
+            # in another order.
+            assert np.array_equal(np.asarray((H * k) @ v), np.asarray((H * k).copy() @ v), equal_nan=True)
+            want = u64 @ (np.asarray((H * k).copy()).astype(np.float64))
+            got = np.asarray((H * k).T @ u).astype(np.float64)
+            inside = np.abs(want) < 6e4  # (a float16 result past 65504 is inf)
+            scale = np.abs(want[inside]).max(initial=1)
+            np.testing.assert_allclose(got[inside], want[inside], rtol=2e-3, atol=2e-3 * scale)
+    Z = pc.matrix(z).astype(pc.complex_float16)
+    w = pc.vector(((rng.random(shape[1]) - 0.5) * 3).astype(np.float16)).astype(pc.complex_float16)
+    for M in (Z * 2.7182818, Z.conj() * 0.1, Z * (0.5 + 2j)):
+        assert "write_out" not in _log(lambda: M @ w)
+        assert np.array_equal(np.asarray(M @ w), np.asarray(M.copy() @ w), equal_nan=True)
+
+
+def _log(product) -> list:
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return log
+
+
+def _route(product) -> str:
+    """The matrix-vector kernel a product ran (cpu.matvec.*; a half result's rounding is logged after it)."""
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return next(k for k in log if k.startswith("cpu.matvec.") and k != "cpu.matvec.rows_half")
+
+
+@pytest.mark.parametrize("dt", [np.float64, np.float32, np.int8, np.uint16])
+@pytest.mark.parametrize("n", [5, 130])
+def test_a_thin_product_of_packed_storage_reads_the_stored_rows(dt, n):
+    # Catalog 573: S @ X4 of a packed file read full logical rows a block at a time (the lower half
+    # from the stored columns: 4.6 passes past the memory); now the packed kernel over the stored
+    # rows, up to 16 columns a pass, the columns in groups of 16, 8, 4 and 1.
+    rng = np.random.default_rng(n)
+    b = (rng.integers(-9, 9, (n, n)) if np.issubdtype(dt, np.signedinteger)
+         else rng.integers(0, 9, (n, n)) if np.issubdtype(dt, np.integer) else rng.random((n, n)) - 0.5).astype(dt)
+    kinds = [(pc.symmetric, np.triu(b) + np.triu(b, 1).T), (lambda a: pc.triu(pc.matrix(a)), np.triu(b))]
+    if not np.issubdtype(dt, np.unsignedinteger):
+        kinds.append((pc.antisymmetric, np.triu(b, 1) - np.triu(b, 1).T))
+    xt = np.float32 if dt == np.float32 else np.float64
+    tol = 1e-5 if dt == np.float32 else 1e-12
+    for make, a in kinds:
+        s = make(pc.matrix(a)) if make is not kinds[1][0] else make(a)
+        ref = a.astype(np.float64)
+        for w in (1, 3, 4, 13, 21):
+            x = (rng.random((n, w)) - 0.5).astype(xt)
+            X = pc.matrix(x)
+            for got, want in [(s @ X, ref @ x), (s.T @ X, ref.T @ x), ((s * 3) @ X, 3 * ref @ x)]:
+                np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+        assert _route_any(lambda: s @ pc.matrix(rng.random((n, 4)).astype(xt))) == "cpu.matmul.packed_columns"
+
+
+def _route_any(product) -> str:
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return next(k for k in log if k.startswith("cpu.matmul."))

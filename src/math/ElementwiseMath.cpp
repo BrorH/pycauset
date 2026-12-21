@@ -12,13 +12,16 @@
 
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ValueBounds.hpp"
+#include "LinearAlgebraShared.hpp"
 #include "MapFamily.hpp"
 #include "PowerValues.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -459,6 +462,37 @@ std::unique_ptr<MatrixBase> scalar_power(const MatrixBase& a, const ScalarArg& s
     return float_power(a, s, reflected, result, operator_form);
 }
 
+namespace {
+// abs of a whole float32 / float64 matrix (dense, a triangle or of the symmetric family; at least
+// 2^16 elements): the eager result's class over pending storage (LAZY.md L5, as the lazy sums of
+// Elementwise.cpp), so a product or a reduction reads |a| from a's rows (elementwise_rows: sum(abs(S)),
+// abs(S) @ v of a packed file, one pass and nothing written). The first read of its elements
+// computes it by the map family, once. Null otherwise (computed now).
+std::unique_ptr<MatrixBase> lazy_abs(const MatrixBase& a) {
+    const DataType d = a.get_data_type();
+    const Structure st = a.get_structure();
+    if (!lazy_enabled().load() || core::Destination::open() || (d != DataType::FLOAT32 && d != DataType::FLOAT64) ||
+        a.is_subview() || cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 ||
+        a.rows() * a.cols() < (uint64_t{1} << 16) || (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
+        return nullptr;
+    if (a.is_transposed() && (st == Structure::DENSE || st == Structure::TRIANGULAR)) {  // (the map family's orientation)
+        auto t = lazy_abs(*a.transpose());
+        return t ? t->transpose() : nullptr;
+    }
+    const int depth = 1 + recipe_depth(a);
+    if (depth > 8) return nullptr;
+    auto recipe = std::make_shared<ElementwiseRecipe>();
+    recipe->a = keep_operand(a);
+    recipe->op = ElementwiseRecipe::Op::Abs;
+    recipe->depth = depth;
+    auto out = pending_result(std::move(recipe), pattern::unary_result(a, algebra_of(MathFn::Abs), d), d, a.rows(), a.cols(),
+                              pattern::has_diagonal(a), "lazy abs",
+                              [d](const ElementwiseRecipe& r) { return float_map(*r.a, MathFn::Abs, d); });
+    debug_trace::set_last("lazy.abs");
+    return out;
+}
+}  // namespace
+
 std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
     if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return unary_math(x, f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const DataType d = a.get_data_type();
@@ -484,6 +518,8 @@ std::unique_ptr<MatrixBase> unary_math(const MatrixBase& a, MathFn f) {
             if (cplx && f == MathFn::Abs)
                 return map::unary(a, algebra_of(f), promotion::compute_dtype_for(d, d, promotion::Compute::Math), real_of_complex(d), ComplexAbs{}, "map.complex_abs");
             if (cplx && f != MathFn::Sign) no_loop(f, d);
+            if (f == MathFn::Abs)
+                if (auto out = lazy_abs(a)) return out;
             return float_map(a, f, d);
         case MathFn::Reciprocal:
             if (d == DataType::BIT || is_int_dtype(d)) return int_route(a, f);

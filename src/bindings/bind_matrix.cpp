@@ -137,7 +137,7 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
 // NumPy export (to_numpy, np.asarray, __array__), one path for every class, dtype and view:
 // the logical values as plain dense storage of the matrix's dtype (the shared typed reader:
 // convert / write_out; no copy for plain dense storage), then one copy into the array (none for
-// written-out values: the array owns their storage).
+// values written out here: the array owns that storage).
 // bool: packed bits unpacked to bytes; float16: the uint16 bits viewed as float16;
 // complex_float16: complex64 (NumPy has no complex32). Replaces three exporters (dense-only
 // typed, generic per-element, and __array__ with a float64 default for unknown classes).
@@ -233,14 +233,15 @@ py::object export_numpy(const MatrixBase& mat) {
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
     if (!np_dt) throw py::type_error(std::string("no NumPy dtype for ") + pycauset::dtype_name(dt));
-    // The written-out values are a new storage of their own: the array is that storage (it owns
-    // the object), not a second copy of it. A window of a file exported took twice its size.
+    // Values written out here are a storage of their own: the array is that storage (it owns the
+    // object), not a second copy (560: a window of a file exported took twice its size). Not a
+    // copy-on-write mapping (read-only until the write gate opens it) or storage shared with another object.
     if (h && h->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*h) && h->rows() == rows &&
-        h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt) {
+        h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt &&
+        h->holds_storage_alone() && !h->require_mapper()->is_private()) {
         void* data = h->require_mapper()->get_data();
-        auto* owner = h.release();
-        py::capsule keep_alive(owner, [](void* p) { delete static_cast<MatrixBase*>(p); });
-        return py::array(py::dtype(np_dt->name), shape, data, keep_alive);
+        py::capsule owner(h.release(), [](void* p) { delete static_cast<MatrixBase*>(p); });
+        return py::array(py::dtype(np_dt->name), shape, data, owner);
     }
     py::array out(py::dtype(np_dt->name), shape);
     const void* data = src.require_mapper()->get_data();

@@ -419,7 +419,7 @@ std::shared_ptr<const R> pending_recipe(const MatrixBase& m, std::shared_ptr<con
     a = r->a, b = r->b;
     if (m.is_transposed()) {
         a = std::shared_ptr<const MatrixBase>(r->a->transpose());
-        b = std::shared_ptr<const MatrixBase>(r->b->transpose());
+        if (r->b) b = std::shared_ptr<const MatrixBase>(r->b->transpose());
     }
     return r;
 }
@@ -435,11 +435,55 @@ std::optional<ProductView> pending_product_view(const MatrixBase& m) {
 
 std::optional<SumView> pending_sum_view(const MatrixBase& m) {
     SumView out;
-    const auto r = pending_recipe<SumRecipe>(m, out.left, out.right);
-    if (!r) return std::nullopt;
-    out.subtract = r->subtract;
+    const auto r = pending_recipe<ElementwiseRecipe>(m, out.left, out.right);
+    if (!r || (r->op != ElementwiseRecipe::Op::Add && r->op != ElementwiseRecipe::Op::Sub)) return std::nullopt;
+    out.subtract = r->op == ElementwiseRecipe::Op::Sub;
     out.factor = m.get_scalar();
     return out;
+}
+
+std::unique_ptr<MatrixBase> lazy_selection(const MatrixBase& a, StepAxis rows, StepAxis cols) {
+    const DataType dt = a.get_data_type();
+    const Structure st = a.get_structure();
+    // Dense storage: stepped selections (a window is a view). Packed storage (571): windows (the
+    // stored rows they reach, cpu::selection_gemv); a principal one is copied in its class first.
+    const bool packed = st == Structure::TRIANGULAR || is_symmetric_family(st);
+    const bool unit = rows.step == 1 && cols.step == 1;
+    if ((st != Structure::DENSE && !packed) || (packed && (!unit || a.rows() != a.cols())) || !lazy_float(dt) ||
+        cls::bit_view(a) || cls::closure(a) || (!packed && unit) || rows.step == 0 || cols.step == 0 ||
+        a.get_scalar() != std::complex<double>(1.0, 0.0) || (a.is_conjugated() && is_complex_dtype(dt)) || !a.shared_mapper() || a.shared_mapper()->is_pending() ||
+        std::min(rows.count, cols.count) < 16 || rows.count * cols.count < (uint64_t{1} << 16))
+        return nullptr;
+    auto recipe = std::make_shared<SelectionRecipe>();
+    recipe->source = keep_operand(a);
+    recipe->rows = rows;
+    recipe->cols = cols;
+    auto out = pending_result(std::move(recipe), Structure::DENSE, dt, rows.count, cols.count, false, "lazy selection",
+                              [](const SelectionRecipe& r) {
+                                  auto positions = [](const StepAxis& x) {
+                                      std::vector<uint64_t> p(x.count);
+                                      for (uint64_t q = 0; q < x.count; ++q)
+                                          p[q] = static_cast<uint64_t>(static_cast<int64_t>(x.first) + static_cast<int64_t>(q) * x.step);
+                                      return p;
+                                  };
+                                  const auto rp = positions(r.rows), cp = positions(r.cols);
+                                  if (r.source->get_structure() != Structure::DENSE)
+                                      return window_copy(*r.source, rp, r.cols.first, r.cols.count);
+                                  return gather_dense(*r.source, rp, cp);
+                              });
+    debug_trace::set_last("lazy.selection");
+    return out;
+}
+
+std::optional<SelectionView> pending_selection_view(const MatrixBase& m) {
+    const auto mp = m.shared_mapper();
+    if (!mp || !mp->is_pending() || m.is_subview() || m.get_scalar() != std::complex<double>(1.0, 0.0) ||
+        (m.is_conjugated() && is_complex_dtype(m.get_data_type())))
+        return std::nullopt;
+    const auto r = std::dynamic_pointer_cast<const SelectionRecipe>(mp->recipe());
+    if (!r) return std::nullopt;
+    if (!m.is_transposed()) return SelectionView{r->source, r->rows, r->cols};
+    return SelectionView{std::shared_ptr<const MatrixBase>(r->source->transpose()), r->cols, r->rows};
 }
 
 std::unique_ptr<VectorBase> scaled_vector_view(const VectorBase& v, std::complex<double> s) {
@@ -473,7 +517,21 @@ std::unique_ptr<MatrixBase> nonfinite_matmul_t(const MatrixBase& a, const Matrix
     const uint64_t m = a.rows(), n = b.cols();
     using Entry = NonfiniteEntryT<W>;
     std::vector<Entry> bad_a, bad_b;
-    if (!nonfinite_entries(a, ra, bad_a) || !nonfinite_entries(b, rb, bad_b)) return nullptr;
+    // A real result: an operand's non-finite value is wrong only against the other's zeros that
+    // a kernel does not multiply as stored (its structural zeros, or a bool's: the bit kernels
+    // add its set entries only); against stored values every kernel gives NumPy's term. So an
+    // operand is scanned first only where the other has such zeros, and the other one too once
+    // the first has any (its entries are zeroed below, and a non-finite value of the other
+    // against them is a term to add): T @ X of a packed float32 file and a finite dense X read T
+    // twice past the memory, once for this scan (catalog 596). A complex term's value depends on
+    // the kernel's formula (inf + 0j), so both are scanned there.
+    auto meets_zeros = [](const MatrixBase& other, const StructuralRule& r) {
+        return !rules::Rules<W>::is_real || r.kind != StructuralRule::None || other.get_data_type() == DataType::BIT;
+    };
+    const bool scan_a = meets_zeros(b, rb), scan_b = meets_zeros(a, ra);
+    if ((scan_a && !nonfinite_entries(a, ra, bad_a)) || (scan_b && !nonfinite_entries(b, rb, bad_b))) return nullptr;
+    if ((!scan_a && !bad_b.empty() && !nonfinite_entries(a, ra, bad_a)) || (!scan_b && !bad_a.empty() && !nonfinite_entries(b, rb, bad_b)))
+        return nullptr;
     if (bad_a.empty() && bad_b.empty()) return nullptr;
 
     // A's non-finite entries by row (k, value); the rows of B they meet. B's non-finite entries

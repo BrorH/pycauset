@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
 #include <memory>
@@ -9,6 +10,7 @@
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
+struct ElementwiseRows;  // (math/LinearAlgebra.hpp)
 class VectorBase; // Forward declaration
 template <typename T>
 class TriangularMatrix;
@@ -47,10 +49,20 @@ void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase
 // arguments (no copy). False when the classes are not these. `seen` (M not a window): the stored
 // values' magnitudes measured on the same read (view_range_unknown, Reductions.hpp).
 bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
-// y = op(a +- b) x for a pending sum of two dense T terms (op the transpose when `tr`), from one
-// read of both terms by the sum's stored row panels: the eager sum's product bit for bit,
-// nothing n x n written. Contract at the definition (PanelProduct.cpp); false outside it.
-bool sum_gemv(const MatrixBase& a, const MatrixBase& b, bool subtract, bool tr, const VectorBase& x, VectorBase& y);
+// y = M x by the packed kernel for packed storage of y's dtype (or a pending element-wise result's
+// rows made for it), the stored values' magnitudes measured on the same read where `seen` is given
+// (the packed analogue of `seen` above). Contract at the definition
+// (CpuMatvecPacked.cpp); false outside it.
+bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
+// y = op(R) x for the stored rows R (rows x cols) of a pending dense element-wise result (op the
+// transpose when `tr`), made a panel at a time from one read of its operands: the eager result's
+// product bit for bit, nothing n x n written. Contract at the definition (PanelProduct.cpp);
+// false outside it.
+bool rows_gemv(const ElementwiseRows& s, uint64_t rows, uint64_t cols, bool tr, const VectorBase& x, VectorBase& y);
+// y = op(src[rows, cols]) x (op the transpose when `tr`) for a stepped selection of dense T
+// storage, read where it is used: the gathered copy's panels made from the selected stored rows,
+// nothing written; a window of packed storage by the packed kernel over the stored rows it reaches. Contract at the definition (PanelProduct.cpp); false outside it.
+bool selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr, const VectorBase& x, VectorBase& y);
 // The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
 // stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
 // antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.
@@ -92,6 +104,9 @@ void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
 void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
 void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
+// A X = B by substitution over a packed TriangularMatrix's stored rows, read once (contract at
+// the definition, CpuMatvecPacked.cpp); false outside it.
+bool solve_triangular_packed(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);

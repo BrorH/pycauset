@@ -140,6 +140,34 @@ def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypa
     np.testing.assert_array_equal(np.asarray(old), cases[-1][1])
 
 
+def test_save_npy_past_the_budget_writes_the_values_straight_into_the_payload(tmp_path, monkeypatch):
+    # A matrix the budget sends to a file is written out dense by the engine into the .npy's payload
+    # (each value once); a panel of rows was a new storage first, a file of its own (catalog 600).
+    from pycauset._internal.context import native as _native
+
+    taken = []
+    write = _native._write_dense_section
+    monkeypatch.setattr(_native, "_write_dense_section", lambda *a: taken.append(write(*a)) or taken[-1])
+    rng = np.random.default_rng(6)
+    old = pc.get_memory_limit()
+    for dt in ("float32", "float64", "int8", "float16", "complex64"):
+        a = (rng.standard_normal((1100, 1100)) * 50).astype(dt)  # over 1 MB (below it, RAM)
+        T, S = pc.triu(pc.matrix(a)), pc.symmetric(pc.matrix(a + a.T))
+        for obj in (T, T.T, T * 3, S, S.T * 2):
+            ref = pc.to_numpy(obj)
+            pc.set_memory_limit(1 << 20)
+            try:
+                pc.save_npy(obj, tmp_path / "x.npy")
+            finally:
+                pc.set_memory_limit(old)
+            got = np.load(tmp_path / "x.npy")
+            assert got.dtype == ref.dtype
+            np.testing.assert_array_equal(got, ref)
+            assert taken.pop() is True
+    pc.save_npy(T, tmp_path / "x.npy")  # in the budget: the export's panels
+    assert taken.pop() is False
+
+
 def test_convert_file_between_formats(tmp_path):
     x = np.arange(9.0).reshape(3, 3)
     src = tmp_path / "x.npy"

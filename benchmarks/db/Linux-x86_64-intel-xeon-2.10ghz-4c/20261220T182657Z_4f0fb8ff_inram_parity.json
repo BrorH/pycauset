@@ -1,0 +1,903 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4f0fb8ff2508531e4e99fdd3550e4b259137794e",
+  "time": "2026-12-20T18:38:36+01:00",
+  "author_time": "2026-12-20T18:38:36+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge pull request #257 from BrorH/claude/project-thread-1nquo3"
+ },
+ "benchmarks": [
+  {
+   "group": "inram",
+   "name": "add[impl=numpy,n=1024]",
+   "fullname": "inram_parity::inram::add[impl=numpy,n=1024]",
+   "params": {
+    "impl": "numpy",
+    "n": 1024
+   },
+   "param": "numpy,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00092279000000417,
+    "max": 0.0034893600000032166,
+    "mean": 0.00161143466665534,
+    "stddev": 0.0009099897498194134,
+    "rounds": 9,
+    "median": 0.0011906230001841323,
+    "iqr": 0.0005539339997540083,
+    "q1": 0.0010524250001253677,
+    "q3": 0.001606358999879376,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.00092279000000417,
+    "hd15iqr": 0.001606358999879376,
+    "ops": 620.5650285999984,
+    "total": 0.01450291199989806,
+    "iterations": 1,
+    "data": [
+     0.0034893600000032166,
+     0.0027841690000514063,
+     0.001606358999879376,
+     0.0014367389999279112,
+     0.0011906230001841323,
+     0.0010625759998674766,
+     0.0010524250001253677,
+     0.00092279000000417,
+     0.0009578709998550039
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "add[impl=pycauset,n=1024]",
+   "fullname": "inram_parity::inram::add[impl=pycauset,n=1024]",
+   "params": {
+    "impl": "pycauset",
+    "n": 1024
+   },
+   "param": "pycauset,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002503539999452187,
+    "max": 0.0007723259998329013,
+    "mean": 0.0003689174444237627,
+    "stddev": 0.00016038298355870365,
+    "rounds": 9,
+    "median": 0.0003050089999305783,
+    "iqr": 8.518000004187343e-05,
+    "q1": 0.00028582400000232155,
+    "q3": 0.000371004000044195,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0002503539999452187,
+    "hd15iqr": 0.00042375599991828494,
+    "ops": 2710.6335444830165,
+    "total": 0.0033202569998138642,
+    "iterations": 1,
+    "data": [
+     0.0007723259998329013,
+     0.00042375599991828494,
+     0.000371004000044195,
+     0.0003422859999773209,
+     0.0003050089999305783,
+     0.0002932510001301125,
+     0.0002764470000329311,
+     0.0002503539999452187,
+     0.00028582400000232155
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=numpy,n=1024]",
+   "fullname": "inram_parity::inram::multiply[impl=numpy,n=1024]",
+   "params": {
+    "impl": "numpy",
+    "n": 1024
+   },
+   "param": "numpy,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009385859998474189,
+    "max": 0.003136853999876621,
+    "mean": 0.0013482136666374976,
+    "stddev": 0.0007079233724294102,
+    "rounds": 9,
+    "median": 0.0010472720000507252,
+    "iqr": 0.00030431899995164713,
+    "q1": 0.0010023639999872103,
+    "q3": 0.0013066829999388574,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0009385859998474189,
+    "hd15iqr": 0.0016543070000807347,
+    "ops": 741.7221948906976,
+    "total": 0.012133922999737479,
+    "iterations": 1,
+    "data": [
+     0.003136853999876621,
+     0.0016543070000807347,
+     0.0013066829999388574,
+     0.0010628929999256798,
+     0.0010472720000507252,
+     0.0010250489999634738,
+     0.0010023639999872103,
+     0.0009385859998474189,
+     0.0009599150000667578
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=pycauset,n=1024]",
+   "fullname": "inram_parity::inram::multiply[impl=pycauset,n=1024]",
+   "params": {
+    "impl": "pycauset",
+    "n": 1024
+   },
+   "param": "pycauset,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002334650000648253,
+    "max": 0.00039879499991002376,
+    "mean": 0.00028075788885770534,
+    "stddev": 5.892027434617715e-05,
+    "rounds": 9,
+    "median": 0.00025578600002518215,
+    "iqr": 6.54529999337683e-05,
+    "q1": 0.00023978900003385206,
+    "q3": 0.00030524199996762036,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0002334650000648253,
+    "hd15iqr": 0.00039879499991002376,
+    "ops": 3561.7877170561833,
+    "total": 0.002526820999719348,
+    "iterations": 1,
+    "data": [
+     0.00039879499991002376,
+     0.0003513119997933245,
+     0.00025578600002518215,
+     0.00030524199996762036,
+     0.00023788199996488402,
+     0.00026374499998382817,
+     0.00023978900003385206,
+     0.00024080499997580773,
+     0.0002334650000648253
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=numpy,n=1024]",
+   "fullname": "inram_parity::inram::load+sum[impl=numpy,n=1024]",
+   "params": {
+    "impl": "numpy",
+    "n": 1024
+   },
+   "param": "numpy,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000990951999938261,
+    "max": 0.0017158739999558748,
+    "mean": 0.0012230586666596031,
+    "stddev": 0.0002573445846057406,
+    "rounds": 9,
+    "median": 0.001150973999983762,
+    "iqr": 0.00011996199987152067,
+    "q1": 0.0010717039999690314,
+    "q3": 0.001191665999840552,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.000990951999938261,
+    "hd15iqr": 0.001191665999840552,
+    "ops": 817.6222672385642,
+    "total": 0.011007527999936428,
+    "iterations": 1,
+    "data": [
+     0.0017158739999558748,
+     0.0016044550000060553,
+     0.0011571709999316226,
+     0.0010979390001466527,
+     0.0010267930001646164,
+     0.0010717039999690314,
+     0.001191665999840552,
+     0.001150973999983762,
+     0.000990951999938261
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=pycauset,n=1024]",
+   "fullname": "inram_parity::inram::load+sum[impl=pycauset,n=1024]",
+   "params": {
+    "impl": "pycauset",
+    "n": 1024
+   },
+   "param": "pycauset,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0004058560000430589,
+    "max": 0.0016238030000295112,
+    "mean": 0.0006705801111163762,
+    "stddev": 0.00038813228243685967,
+    "rounds": 9,
+    "median": 0.0005257259999780217,
+    "iqr": 0.00027498800000103074,
+    "q1": 0.00043872900005226256,
+    "q3": 0.0007137170000532933,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0004058560000430589,
+    "hd15iqr": 0.0008577989999594138,
+    "ops": 1491.2461366252098,
+    "total": 0.006035221000047386,
+    "iterations": 1,
+    "data": [
+     0.0007137170000532933,
+     0.0005891519999750017,
+     0.0005257259999780217,
+     0.0004722250000668282,
+     0.00040821399988999474,
+     0.0016238030000295112,
+     0.00043872900005226256,
+     0.0008577989999594138,
+     0.0004058560000430589
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "add[impl=numpy,n=4096]",
+   "fullname": "inram_parity::inram::add[impl=numpy,n=4096]",
+   "params": {
+    "impl": "numpy",
+    "n": 4096
+   },
+   "param": "numpy,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.044747693999852345,
+    "max": 0.06952945299985913,
+    "mean": 0.04948896811103825,
+    "stddev": 0.008157037557706692,
+    "rounds": 9,
+    "median": 0.04622631899997032,
+    "iqr": 0.0015662519999750657,
+    "q1": 0.04543981099982375,
+    "q3": 0.047006062999798814,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.044747693999852345,
+    "hd15iqr": 0.047006062999798814,
+    "ops": 20.206523558064557,
+    "total": 0.44540071299934425,
+    "iterations": 1,
+    "data": [
+     0.06952945299985913,
+     0.0551874680002129,
+     0.046413053999913245,
+     0.04622631899997032,
+     0.047006062999798814,
+     0.04543981099982375,
+     0.045554077999895526,
+     0.04529677300001822,
+     0.044747693999852345
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "add[impl=pycauset,n=4096]",
+   "fullname": "inram_parity::inram::add[impl=pycauset,n=4096]",
+   "params": {
+    "impl": "pycauset",
+    "n": 4096
+   },
+   "param": "pycauset,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007557314999985465,
+    "max": 0.01707827800009909,
+    "mean": 0.009375226333329718,
+    "stddev": 0.0030876994379759417,
+    "rounds": 9,
+    "median": 0.007834130999981426,
+    "iqr": 0.002326962999859461,
+    "q1": 0.007696696000039083,
+    "q3": 0.010023658999898544,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.007557314999985465,
+    "hd15iqr": 0.010467287999972541,
+    "ops": 106.66409155850626,
+    "total": 0.08437703699996746,
+    "iterations": 1,
+    "data": [
+     0.01707827800009909,
+     0.00837440800000877,
+     0.010467287999972541,
+     0.010023658999898544,
+     0.007834130999981426,
+     0.007783298000049399,
+     0.007557314999985465,
+     0.007696696000039083,
+     0.007561963999933141
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=numpy,n=4096]",
+   "fullname": "inram_parity::inram::multiply[impl=numpy,n=4096]",
+   "params": {
+    "impl": "numpy",
+    "n": 4096
+   },
+   "param": "numpy,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04404608000004373,
+    "max": 0.0482477259999996,
+    "mean": 0.044993935333271416,
+    "stddev": 0.0013106902113885122,
+    "rounds": 9,
+    "median": 0.0445493689999239,
+    "iqr": 0.0005284479998408642,
+    "q1": 0.044333868999956394,
+    "q3": 0.04486231699979726,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.04404608000004373,
+    "hd15iqr": 0.04486231699979726,
+    "ops": 22.225217523049945,
+    "total": 0.4049454179994427,
+    "iterations": 1,
+    "data": [
+     0.0482477259999996,
+     0.04404608000004373,
+     0.044209947999888755,
+     0.04486231699979726,
+     0.0456879339999432,
+     0.044628314999954455,
+     0.044333868999956394,
+     0.0445493689999239,
+     0.044379859999935434
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=pycauset,n=4096]",
+   "fullname": "inram_parity::inram::multiply[impl=pycauset,n=4096]",
+   "params": {
+    "impl": "pycauset",
+    "n": 4096
+   },
+   "param": "pycauset,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008521119000079125,
+    "max": 0.011354945999983102,
+    "mean": 0.009345549777789428,
+    "stddev": 0.0011157936798544005,
+    "rounds": 9,
+    "median": 0.008907766999982414,
+    "iqr": 0.0004925149999053247,
+    "q1": 0.008593590000145923,
+    "q3": 0.009086105000051248,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.008521119000079125,
+    "hd15iqr": 0.009086105000051248,
+    "ops": 107.00280066739288,
+    "total": 0.08410994800010485,
+    "iterations": 1,
+    "data": [
+     0.009086105000051248,
+     0.009035568999934185,
+     0.008584208000002036,
+     0.008593590000145923,
+     0.011354945999983102,
+     0.011207186999854457,
+     0.008819457000072362,
+     0.008907766999982414,
+     0.008521119000079125
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=numpy,n=4096]",
+   "fullname": "inram_parity::inram::load+sum[impl=numpy,n=4096]",
+   "params": {
+    "impl": "numpy",
+    "n": 4096
+   },
+   "param": "numpy,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05074883499992211,
+    "max": 0.05246017800004665,
+    "mean": 0.051632717444438946,
+    "stddev": 0.0005194499359099488,
+    "rounds": 9,
+    "median": 0.05165361500007748,
+    "iqr": 0.0004908890000479005,
+    "q1": 0.05137035999996442,
+    "q3": 0.05186124900001232,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.05074883499992211,
+    "hd15iqr": 0.05246017800004665,
+    "ops": 19.367564782467287,
+    "total": 0.4646944569999505,
+    "iterations": 1,
+    "data": [
+     0.05246017800004665,
+     0.05137035999996442,
+     0.051225125999962984,
+     0.05074883499992211,
+     0.052247461999968436,
+     0.051469859999997425,
+     0.05165777199999866,
+     0.05186124900001232,
+     0.05165361500007748
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=pycauset,n=4096]",
+   "fullname": "inram_parity::inram::load+sum[impl=pycauset,n=4096]",
+   "params": {
+    "impl": "pycauset",
+    "n": 4096
+   },
+   "param": "pycauset,4096",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003249360000154411,
+    "max": 0.005401388000109364,
+    "mean": 0.004067794777862825,
+    "stddev": 0.0006461972500489012,
+    "rounds": 9,
+    "median": 0.0039554980000957585,
+    "iqr": 0.000434220000215646,
+    "q1": 0.003818995999836261,
+    "q3": 0.004253216000051907,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.003249360000154411,
+    "hd15iqr": 0.004491940000207251,
+    "ops": 245.8334440670552,
+    "total": 0.03661015300076542,
+    "iterations": 1,
+    "data": [
+     0.005401388000109364,
+     0.004491940000207251,
+     0.00423195600001236,
+     0.004253216000051907,
+     0.0038741980001759657,
+     0.003818995999836261,
+     0.0039554980000957585,
+     0.003249360000154411,
+     0.003333601000122144
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "add[impl=numpy,n=8000]",
+   "fullname": "inram_parity::inram::add[impl=numpy,n=8000]",
+   "params": {
+    "impl": "numpy",
+    "n": 8000
+   },
+   "param": "numpy,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17928293999989364,
+    "max": 0.20535910800003876,
+    "mean": 0.1969723321999936,
+    "stddev": 0.01067715816466132,
+    "rounds": 5,
+    "median": 0.19894539599999916,
+    "iqr": 0.009165158999849154,
+    "q1": 0.19605452900009368,
+    "q3": 0.20521968799994283,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.19605452900009368,
+    "hd15iqr": 0.20535910800003876,
+    "ops": 5.0768551543810805,
+    "total": 0.9848616609999681,
+    "iterations": 1,
+    "data": [
+     0.20521968799994283,
+     0.19605452900009368,
+     0.19894539599999916,
+     0.17928293999989364,
+     0.20535910800003876
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "add[impl=pycauset,n=8000]",
+   "fullname": "inram_parity::inram::add[impl=pycauset,n=8000]",
+   "params": {
+    "impl": "pycauset",
+    "n": 8000
+   },
+   "param": "pycauset,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05134246600005099,
+    "max": 0.05304330800004209,
+    "mean": 0.05224011600002996,
+    "stddev": 0.000655896025638516,
+    "rounds": 5,
+    "median": 0.052129674000070736,
+    "iqr": 0.0006880640000872518,
+    "q1": 0.05199853399994936,
+    "q3": 0.05268659800003661,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.05134246600005099,
+    "hd15iqr": 0.05304330800004209,
+    "ops": 19.142377095782606,
+    "total": 0.2612005800001498,
+    "iterations": 1,
+    "data": [
+     0.05199853399994936,
+     0.052129674000070736,
+     0.05268659800003661,
+     0.05134246600005099,
+     0.05304330800004209
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=numpy,n=8000]",
+   "fullname": "inram_parity::inram::multiply[impl=numpy,n=8000]",
+   "params": {
+    "impl": "numpy",
+    "n": 8000
+   },
+   "param": "numpy,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1768183910000971,
+    "max": 0.2336168730000736,
+    "mean": 0.19936959339997884,
+    "stddev": 0.023254154768891297,
+    "rounds": 5,
+    "median": 0.20285126499993567,
+    "iqr": 0.026619011999855502,
+    "q1": 0.17847121299996616,
+    "q3": 0.20509022499982166,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.1768183910000971,
+    "hd15iqr": 0.2336168730000736,
+    "ops": 5.015809998637968,
+    "total": 0.9968479669998942,
+    "iterations": 1,
+    "data": [
+     0.20285126499993567,
+     0.2336168730000736,
+     0.17847121299996616,
+     0.1768183910000971,
+     0.20509022499982166
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "multiply[impl=pycauset,n=8000]",
+   "fullname": "inram_parity::inram::multiply[impl=pycauset,n=8000]",
+   "params": {
+    "impl": "pycauset",
+    "n": 8000
+   },
+   "param": "pycauset,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05002902699993683,
+    "max": 0.05379176600013125,
+    "mean": 0.05238366660000793,
+    "stddev": 0.0014192648718610937,
+    "rounds": 5,
+    "median": 0.05282046000002083,
+    "iqr": 0.0006472560000929661,
+    "q1": 0.05231491199992888,
+    "q3": 0.05296216800002185,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.05231491199992888,
+    "hd15iqr": 0.05379176600013125,
+    "ops": 19.08991991026166,
+    "total": 0.26191833300003964,
+    "iterations": 1,
+    "data": [
+     0.05379176600013125,
+     0.05296216800002185,
+     0.05231491199992888,
+     0.05282046000002083,
+     0.05002902699993683
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=numpy,n=8000]",
+   "fullname": "inram_parity::inram::load+sum[impl=numpy,n=8000]",
+   "params": {
+    "impl": "numpy",
+    "n": 8000
+   },
+   "param": "numpy,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2021215839999968,
+    "max": 0.22552625100001933,
+    "mean": 0.21102463200004423,
+    "stddev": 0.009225472942552503,
+    "rounds": 5,
+    "median": 0.20858627200004776,
+    "iqr": 0.008937239000033514,
+    "q1": 0.20497590700006185,
+    "q3": 0.21391314600009537,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2021215839999968,
+    "hd15iqr": 0.22552625100001933,
+    "ops": 4.738783290472888,
+    "total": 1.055123160000221,
+    "iterations": 1,
+    "data": [
+     0.20858627200004776,
+     0.21391314600009537,
+     0.2021215839999968,
+     0.20497590700006185,
+     0.22552625100001933
+    ]
+   }
+  },
+  {
+   "group": "inram",
+   "name": "load+sum[impl=pycauset,n=8000]",
+   "fullname": "inram_parity::inram::load+sum[impl=pycauset,n=8000]",
+   "params": {
+    "impl": "pycauset",
+    "n": 8000
+   },
+   "param": "pycauset,8000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014271538999992117,
+    "max": 0.01780632700001661,
+    "mean": 0.015087531399967703,
+    "stddev": 0.001527287256822692,
+    "rounds": 5,
+    "median": 0.014435094999953435,
+    "iqr": 0.0003615260000060516,
+    "q1": 0.014281584999935149,
+    "q3": 0.0146431109999412,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.014271538999992117,
+    "hd15iqr": 0.0146431109999412,
+    "ops": 66.27989519890184,
+    "total": 0.07543765699983851,
+    "iterations": 1,
+    "data": [
+     0.01780632700001661,
+     0.014435094999953435,
+     0.014281584999935149,
+     0.0146431109999412,
+     0.014271538999992117
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-20T18:26:57.269189+00:00",
+ "version": "5.1.0",
+ "suite": "inram_parity",
+ "argv": [
+  "--db",
+  "/home/user/pc_new/benchmarks/db",
+  "--profile",
+  "inram-new"
+ ],
+ "profile": {
+  "name": "inram-new",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/pc_new/python",
+  "measured_commit": "4f0fb8ff",
+  "dtype": "float64",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "review-archive-381-g4f0fb8ff2508"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 8.392
+}

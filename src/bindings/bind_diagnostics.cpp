@@ -8,6 +8,8 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadGate.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -84,6 +86,17 @@ void bind_diagnostics(py::module_& m) {
                                     pycauset::core::explicit_read_min_bytes());
           },
           "Internal: the explicit-read (mode, min_bytes).");
+    m.def("_set_explicit_writes", [](int mode) {
+              if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_writes: mode is 0 (off), 1 (auto) or 2 (always)");
+              pycauset::core::set_explicit_writes(static_cast<pycauset::core::ExplicitWrites>(mode));
+          },
+          py::arg("mode"),
+          "Internal (tests, measurements): explicit writes of fresh results off (0), automatic (1, the default: "
+          "past the memory) or for every fresh result with a write handle (2).");
+    m.def("_explicit_write_bytes", []() { return pycauset::core::explicit_write_bytes(); },
+          "Internal (tests): bytes written by explicit writes so far in the process.");
+    m.def("_explicit_write_unfilled_stripes", []() { return pycauset::core::explicit_write_unfilled_stripes(); },
+          "Internal (tests): stripes the explicit writes' finish() wrote with bytes never put, so far in the process.");
     m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
           "Internal (tests): explicit reads issued so far in the process.");
 
@@ -138,4 +151,32 @@ void bind_diagnostics(py::module_& m) {
 
     m.def("_debug_last_io_trace", []() { return pycauset::debug_trace::get_last_io(); });
     m.def("_debug_clear_io_trace", []() { pycauset::debug_trace::clear_io(); });
+
+    // The read gate (core/ReadGate.hpp; tests/atlas/reads.py): the storage of each operand
+    // (matrices, vectors; views share their base's) taken away page by page, a `window` share of
+    // them given back at a time; stop returns the counts.
+    m.def("_debug_read_gate_supported", []() { return pycauset::core::read_gate::supported(); });
+    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap) {
+        std::vector<pycauset::core::read_gate::Region> regions;
+        for (const py::handle& h : operands) {
+            const PersistentObject* o = nullptr;
+            if (py::isinstance<pycauset::MatrixBase>(h)) o = h.cast<const pycauset::MatrixBase*>();
+            else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
+            else throw py::type_error("_debug_read_gate_start: matrices and vectors only");
+            const ::MemoryMapper* mp = o->require_mapper();
+            if (!mp->is_heap()) throw py::value_error("_debug_read_gate_start: RAM storage only");
+            regions.push_back({mp->get_data(), mp->get_data_size()});
+        }
+        pycauset::core::read_gate::start(regions, window, cap);
+    }, py::arg("operands"), py::arg("window"), py::arg("cap"));
+    m.def("_debug_read_gate_stop", []() {
+        const auto c = pycauset::core::read_gate::stop();
+        py::dict d;
+        d["stored_pages"] = c.stored_pages;
+        d["faults"] = c.faults;
+        d["distinct"] = c.distinct;
+        d["jumps"] = c.jumps;
+        d["capped"] = c.capped;
+        return d;
+    });
 }

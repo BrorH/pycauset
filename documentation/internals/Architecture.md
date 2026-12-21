@@ -102,15 +102,21 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   read the recipe instead (`A (B x)`, `(1^T A)(B 1)`, `sum(A * B^T)`), and a pending product times a narrow
   operand is reordered when that costs fewer multiply-adds (`reordered_product`). Recipes
   nest to depth 8; deeper trees are computed.
-- **Deferred sums** (`lazy_sum` in `Elementwise.cpp`, MEMORY_PLAN.md step 10): `A + B` and
-  `A - B` of two whole untransposed dense matrices or two triangles, float / complex, or integer
-  and bool by the value bounds (a causal `C + 2 * C`), from the same size, return the eager
-  class over pending storage with a `SumRecipe`; not while a destination is open (`A += B`).
-  Both deferred kinds share `pending_result` (`LinearAlgebraShared.hpp`: the producer and its
-  check against the plan). A matrix-vector product of two stored dense terms reads both once by
-  the sum's row panels (`cpu::sum_gemv`: the eager values, bit for bit); otherwise it reads the
-  terms (`A x + B x`, each on its own route: a relation's from the order layer). Axis sums go
-  through it.
+- **Deferred element-wise results** (`lazy_zip` in `Elementwise.cpp`, `lazy_abs` in
+  `ElementwiseMath.cpp`, `lazy_cast` in `Conversions.cpp`; MEMORY_PLAN.md step 10): `A + B`,
+  `A - B`, `A * B` of two whole operands of one class (dense, triangles, the symmetric family),
+  float / complex, or integer and bool by the value bounds (a causal `C + 2 * C`), `abs(A)` of
+  float32 / float64, and `A.astype(dt)` of a plain one into a float32 / float64 / complex dtype
+  (`convert` with the class kept), from the same size, return the eager class over pending storage with an `ElementwiseRecipe`; not
+  while a destination is open (`A += B`). Both deferred kinds share `pending_result`
+  (`LinearAlgebraShared.hpp`: the producer and its check against the plan). Where the operands
+  share the result's storage (`elementwise_rows`: plain whole operands of its layout, of its
+  dtype or one it holds exactly (a cast's: any it reads), stored or such a result themselves) a routine reading the
+  storage by panels takes each panel's bytes from `make_rows` instead: the dense panel product
+  (`cpu::rows_gemv`), the packed kernel (`packed_t`) and the reduce family (`reduce::run_rows`),
+  each the eager result's values bit for bit, each operand read once and nothing written. A sum
+  whose operands do not share it is read term by term by a matrix-vector product (`A x + B x`,
+  each on its own route: a relation's from the order layer); axis sums go through it.
 
 The engine's switch is `lazy_enabled()` (`pc._native._set_lazy(False)` turns the bit views,
 the deferred products and integer factor views off; float factor views, transposes,
@@ -218,6 +224,8 @@ Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet
 ## Verification
 
 NumPy is the oracle, never a backend. `tests/atlas` enumerates every operation x dtype x
-structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`); `tests/engine` holds
+structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`), and its read gate
+(`tests/atlas/reads.py`, `core/ReadGate.hpp`) counts how many times each O(n^2) cell reads its operands'
+storage through a small window of pages, in RAM (`documentation/dev/atlas/READS.md`); `tests/engine` holds
 the subject suites and the regression tests of fixed bugs; the code in README.md, the guides
 and the API pages (`documentation/docs/`) runs (`test_doc_snippets.py`).
