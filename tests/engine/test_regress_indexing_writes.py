@@ -93,7 +93,8 @@ def test_3_4_C5_elementwise_ops_release_the_gil_on_large_operands():
 
     big = pc.matrix(rng.random((3000, 3000)))
     done, ticks = threading.Event(), [0]
-    t = threading.Thread(target=lambda: ([big + big for _ in range(3)], done.set()))
+    # (big + big is a pending sum, formed in microseconds: the sum computed is what holds or releases the GIL.)
+    t = threading.Thread(target=lambda: ([pc.materialize(big + big) for _ in range(3)], done.set()))
     t.start()
     while not done.is_set():
         ticks[0] += 1
