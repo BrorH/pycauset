@@ -428,6 +428,26 @@ def test_symmetric_family_scalar_comparisons_from_the_stored_rows(dt):
                     assert np.array_equal(np.asarray(got), want), (kind, n, k)
 
 
+def test_a_symmetric_files_comparison_mirrors_across_tiles(tmp_path):
+    # Catalog 586: a comparison of a packed symmetric file read its full rows (the stored columns)
+    # and mirrored its bool result in place down columns of words; past the memory the
+    # write-behind paged those pages out between block rows (sum(S > 10) of a 4.2 GB int8 file
+    # over 150 s). Now stored rows only, and the mirror in tiles of 16,384 copied then transposed:
+    # rows on both sides of a tile edge, against NumPy.
+    n = 16384 + 70
+    a = np.random.default_rng(23).integers(-60, 60, (n, n), dtype=np.int8)
+    A = pc.matrix(a)
+    pc.save(A + A.T, str(tmp_path / "s.pycauset"))  # (f(A, A^T): saved packed)
+    a = a + a.T
+    S = pc.load(str(tmp_path / "s.pycauset"))
+    assert type(S).__name__ == "SymmetricMatrix"
+    got = S > 10
+    for r0, r1 in ((0, 70), (16320, 16454), (n - 64, n)):
+        assert np.array_equal(np.asarray(got[r0:r1]), a[r0:r1] > 10), (r0, r1)
+    assert int(pc.sum(got)) == int(np.count_nonzero(a > 10))
+    assert int(pc.sum(S == S.T)) == n * n
+
+
 @pytest.mark.parametrize("dt", ["int8", "int16", "uint8", "float32", "float64"])
 def test_negated_operands_compare_stored_values(dt):
     # -x op -y is x mirror(op) y; two negated real operands (an antisymmetric A^T is

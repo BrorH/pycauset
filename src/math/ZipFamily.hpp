@@ -731,7 +731,11 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
 
     const auto row_cols = [&](uint64_t i) { return pattern::stored_columns(st, has_diagonal, i, n); };
     const bool dense = st == Structure::DENSE;
-    auto bulk = [&](const Side<C>& s) { return dense && !s.row_bc && !s.col_bc && !s.bits && s.r.reads_rows(); };
+    // A mirrored result reads only the upper half (j >= i): a packed operand's stored rows, not its
+    // full rows, whose lower half is its stored columns, a page of every stored row each (catalog
+    // 586: sum(S > 10) of a 4.2 GB int8 packed file past the memory over 150 s, 134 GB read).
+    const Structure reads = mirror ? Structure::SYMMETRIC : Structure::DENSE;
+    auto bulk = [&](const Side<C>& s) { return dense && !s.row_bc && !s.col_bc && !s.bits && s.r.reads_rows(reads); };
     const bool bulk_a = bulk(A), bulk_b = bulk(B);
     // A transposed dense operand by mirror tiles (where no other operand is read in whole rows).
     const auto tiled = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.tiles(); };
