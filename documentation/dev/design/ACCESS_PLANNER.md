@@ -189,7 +189,9 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
 - **Index results** (`nonzero`, `argwhere`, `flatnonzero`, `where(x)`; MaskBits'
   `nonzero_words`): a band's `!= 0` bits from the pieces, the words two pieces share OR-ed.
 - **Mask selection** (`A[mask]`; `points_pieces`): many points (at least 1/64 of the matrix)
-  sorted by row and column, read band by band; fewer points are still read one by one.
+  sorted by row and column, read band by band; fewer points are still read one by one. Row
+  gathers and points share one band walk (`row_bands`: bands of `band_rows`, a gap rule, each
+  row's entries); only the scatter differs (a grid of rows x columns, or points).
 - **The zip family's square route** (comparisons, `where`, every binary or n-ary op with a
   transposed or mirrored operand): `piece_tasks` / `by_pieces` (ZipFamily.hpp) list every band's
   pieces of the first such operand's layout in stored order; each piece's box is read from every
@@ -204,8 +206,11 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   +0 whatever the view). A triangle's transpose under a dense result is read by the planner
   (`Reader::tiles`) like a transposed dense matrix.
 - **Integer add / subtract** of packed kinds: their extremes are measured on the operation's own
-  read (`measured(..., packed = true)`; `MeasuredReads` turns stored-part counts into logical
-  extremes: a triangle's zeros, an antisymmetric matrix's negated mirror), not by a scan first.
+  read (`measured(..., packed = true)`), not by a scan first. `MeasuredReads` asks the layout,
+  not the structure: a storage counts as read once its readers handed out `Layout::stored()`
+  values, its logical extremes are theirs with the zeros a triangle's layout does not store
+  (`Layout::zeros`) and their mirror by the class's rule (`Reader::mirror`, SymmetricMatrix's
+  `mirror_as`; the same `mirror_run` the pieces apply).
   The gate now keeps value ranges as by default (`timing.keep_ranges`): it had measured every
   integer operation with ranges off, a scan per operand that real use does once.
 - **Axis-0 reductions of a file** (`max(A, axis=0)`, every accumulator without lanes;
