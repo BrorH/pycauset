@@ -2,6 +2,7 @@
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -655,11 +656,11 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         if (a.get_structure() != Structure::ANTISYMMETRIC || !is_complex_dtype(a.get_data_type())) return nullptr;
         const uint64_t n = a.rows();
         auto b = std::make_unique<SymmetricMatrix<double>>(n, std::string(), Structure::ANTISYMMETRIC);
-        char* base = reinterpret_cast<char*>(b->data());
+        const access::Layout L = access::layout_of(*b);
         std::vector<std::complex<double>> row(n);
         for (uint64_t i = 0; i < n; ++i) {
             read_rows(a, i, i + 1, row.data());
-            double* dst = reinterpret_cast<double*>(base + b->get_row_offset(i));  // dst[j - i] is (i, j)
+            double* dst = reinterpret_cast<double*>(L.writable_row(i));  // dst[j - i] is (i, j)
             dst[0] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
                 const std::complex<double> z = row[j];

@@ -1,6 +1,7 @@
 // CPU kernels: matmul kernels and gemm.
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -732,19 +733,18 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         T* const ad = ad_m->data();
         T* const bd = bd_m->data();
         T* const cd = cd_m->data();
-        const char* a_base = reinterpret_cast<const char*>(A.data());
-        const char* b_base = reinterpret_cast<const char*>(B.data());
+        const access::Layout La = access::layout_of(A), Lb = access::layout_of(B), Lc = access::layout_of(C);
         auto unpack = [&](size_t i) {
             // A: from its block's first column, zeros up to its row of the triangle.
             T* ar = ad + i * n;
-            const T* as = reinterpret_cast<const T*>(a_base + A.get_row_offset(i));
-            const uint64_t fa = A.has_diagonal() ? i : i + 1;
+            const T* as = reinterpret_cast<const T*>(La.stored_row(i).ptr);
+            const uint64_t fa = La.first(i);
             std::fill(ar + (i / b) * b, ar + std::min(fa, n), T(0));
             if (fa < n) std::memcpy(ar + fa, as, (n - fa) * sizeof(T));
             // B: zeros below, its row above.
             T* br = bd + i * n;
-            const T* bs = reinterpret_cast<const T*>(b_base + B.get_row_offset(i));
-            const uint64_t fb = B.has_diagonal() ? i : i + 1;
+            const T* bs = reinterpret_cast<const T*>(Lb.stored_row(i).ptr);
+            const uint64_t fb = Lb.first(i);
             std::fill(br, br + std::min(fb, n), T(0));
             if (fb < n) std::memcpy(br + fb, bs, (n - fb) * sizeof(T));
         };
@@ -753,7 +753,6 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
         if (n * n * sizeof(T) < (size_t{2} << 20)) for (size_t i = 0; i < n; ++i) unpack(i);
         else ParallelFor(0, n, unpack);
         debug_trace::set_last("cpu.matmul.triangular_gemm");
-        char* c_base = reinterpret_cast<char*>(C.data());
         for (uint64_t i0 = 0; i0 < n; i0 += b) {
             const uint64_t rows = std::min(b, n - i0), w = n - i0;
             const auto M = static_cast<blas_int>(rows), N = static_cast<blas_int>(w), ld = static_cast<blas_int>(n);
@@ -769,8 +768,8 @@ bool triangular_gemm(const TriangularMatrix<T>& A, const TriangularMatrix<T>& B,
                 gemm_watched<T>(ta, tb, M, N, N, a0, ld, b0, ld, {cd, N});
             }
             for (uint64_t r = 0; r < rows; ++r) {
-                const uint64_t i = i0 + r, f = C.has_diagonal() ? i : i + 1;
-                if (f < n) std::memcpy(c_base + C.get_row_offset(i), cd + r * w + (f - i0), (n - f) * sizeof(T));
+                const uint64_t i = i0 + r, f = Lc.first(i);
+                if (f < n) std::memcpy(Lc.writable_row(i), cd + r * w + (f - i0), (n - f) * sizeof(T));
             }
         }
         return true;
@@ -791,10 +790,7 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     }
     debug_trace::set_last("cpu.matmul.triangular");
     const uint64_t n = A->rows();
-    const bool a_diag = A->has_diagonal(), b_diag = B->has_diagonal(), c_diag = C->has_diagonal();
-    const char* a_base = reinterpret_cast<const char*>(A->data());
-    const char* b_base = reinterpret_cast<const char*>(B->data());
-    char* c_base = reinterpret_cast<char*>(C->data());
+    const access::Layout La = access::layout_of(*A), Lb = access::layout_of(*B), Lc = access::layout_of(*C);
     // Row i sums a_ik * (row k of B) over k >= i into acc, then checks and stores it. Integers:
     // Checked = false sums in plain int32 / int64 when no partial sum can leave it (max|a|
     // max|b| n below 2^31 / 2^63, checked once up front); otherwise 128 bits with a checked add.
@@ -803,17 +799,17 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     auto run = [&]<typename Acc, bool Checked>() {
         auto* axpy = pick_row_axpy<Acc, T>();
         ParallelFor(0, n, [&](size_t i) {
-            const uint64_t k0 = a_diag ? i : i + 1;
+            const uint64_t k0 = La.first(i);
             std::vector<Acc> acc(n - std::min<uint64_t>(n, k0), Acc(0));  // columns k0 .. n-1
             Acc* acc_k0 = acc.data();
-            const T* a_row = reinterpret_cast<const T*>(a_base + A->get_row_offset(i));
+            const T* a_row = reinterpret_cast<const T*>(La.stored_row(i).ptr);
             for (uint64_t k = k0; k < n; ++k) {
                 const Acc va = static_cast<Acc>(a_row[k - k0]);
                 if constexpr (!rules::Rules<T>::is_float) {
                     if (va == 0) continue;  // exact: integer zeros contribute nothing
                 }
-                const uint64_t j0 = b_diag ? k : k + 1;
-                const T* __restrict b_row = reinterpret_cast<const T*>(b_base + B->get_row_offset(k));
+                const uint64_t j0 = Lb.first(k);
+                const T* __restrict b_row = reinterpret_cast<const T*>(Lb.stored_row(k).ptr);
                 Acc* __restrict dst = acc_k0 + (j0 - k0);
                 const uint64_t len = n - j0;
                 if constexpr (Checked) {
@@ -822,8 +818,8 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
                     axpy(dst, va, b_row, len);
                 }
             }
-            const uint64_t c0 = c_diag ? i : i + 1;
-            T* c_row = reinterpret_cast<T*>(c_base + C->get_row_offset(i));
+            const uint64_t c0 = Lc.first(i);
+            T* c_row = reinterpret_cast<T*>(Lc.writable_row(i));
             for (uint64_t j = c0; j < n; ++j) {
                 if constexpr (!rules::Rules<T>::is_float) check_fits<T>(static_cast<int128>(acc[j - k0]));
                 c_row[j - c0] = static_cast<T>(acc[j - k0]);
@@ -833,10 +829,10 @@ void triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase& res
     if constexpr (!rules::Rules<T>::is_float) {
         auto max_abs = [n](const TriangularMatrix<T>& M) {
             uint64_t mx = 0;
-            const char* base = reinterpret_cast<const char*>(M.data());
+            const access::Layout L = access::layout_of(M);
             for (uint64_t i = 0; i < n; ++i) {
-                const uint64_t c0 = M.has_diagonal() ? i : i + 1;
-                const T* row = reinterpret_cast<const T*>(base + M.get_row_offset(i));
+                const uint64_t c0 = L.first(i);
+                const T* row = reinterpret_cast<const T*>(L.stored_row(i).ptr);
                 for (uint64_t j = 0; j + c0 < n; ++j) {
                     const T e = row[j];
                     uint64_t m;
@@ -1007,9 +1003,7 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
     auto* add_bits = add_bits_walk;
 #endif
     const uint64_t n = A->rows();
-    const char* a_base = reinterpret_cast<const char*>(A->data());
-    const char* b_base = reinterpret_cast<const char*>(B->data());
-    char* c_base = reinterpret_cast<char*>(C->data());
+    const access::Layout La = access::layout_of(*A), Lb = access::layout_of(*B), Lc = access::layout_of(*C);
     // Rows shrink with i: chunk c takes rows c, c + chunks, ... so the chunks carry equal work.
     // A chunk is long (n = 100,000: about 30 s of one thread), so Ctrl-C is checked every row.
     const uint64_t chunks = std::min<uint64_t>(n, 256);
@@ -1019,12 +1013,12 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
         if constexpr (!std::is_same_v<O, int32_t>) buf.resize(n);
         for (uint64_t i = c; i + 1 < n; i += chunks) {
             core::throw_if_stopped(stop);
-            O* out = reinterpret_cast<O*>(c_base + C->get_row_offset(i));  // columns i+1 .. n-1
+            O* out = reinterpret_cast<O*>(Lc.writable_row(i));  // columns i+1 .. n-1
             int32_t* acc;
             if constexpr (std::is_same_v<O, int32_t>) acc = out;
             else acc = buf.data();
             std::fill(acc, acc + (n - 1 - i), 0);
-            const uint64_t* aw = reinterpret_cast<const uint64_t*>(a_base + A->get_row_offset(i));
+            const uint64_t* aw = reinterpret_cast<const uint64_t*>(La.stored_row(i).ptr);
             const uint64_t na = n - 1 - i;
             for (uint64_t q = 0; q * 64 < na; ++q) {
                 uint64_t bits = aw[q];
@@ -1034,7 +1028,7 @@ void bit_triangular_kernel(const MatrixBase& a, const MatrixBase& b, MatrixBase&
                     bits &= bits - 1;
                     if (k + 1 >= n) continue;  // row n-1 of B is empty
                     // B's row k holds columns k+1..: offset k - i in C's row i.
-                    add_bits(acc + (k - i), reinterpret_cast<const uint64_t*>(b_base + B->get_row_offset(k)), n - 1 - k);
+                    add_bits(acc + (k - i), reinterpret_cast<const uint64_t*>(Lb.stored_row(k).ptr), n - 1 - k);
                 }
             }
             if constexpr (!std::is_same_v<O, int32_t>) {

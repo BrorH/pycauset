@@ -7,6 +7,7 @@
 // LAPACK dtype); outputs are DenseMatrix / DenseVector of the documented element types.
 // Anything else is a contract violation and throws.
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include <complex>
 #include "pycauset/math/DtypeRules.hpp"
@@ -295,9 +296,9 @@ void cholesky_t(const MatrixBase& in, MatrixBase& out) {
     // written dense, read across columns, then packed: float32 n = 128 cost 28% more than ?potrf.)
     auto& o = cls::expect<TriangularMatrix<T>>(out);
     if (o.is_transposed() || !o.has_diagonal()) contract("cholesky");
-    auto* base = static_cast<char*>(o.require_mapper()->get_data());
+    const access::Layout L = access::layout_of(o);
     for (lapack_int j = 0; j < n; ++j)
-        std::copy_n(a.data() + static_cast<size_t>(j) * n + j, n - j, reinterpret_cast<T*>(base + o.get_row_offset(j)));
+        std::copy_n(a.data() + static_cast<size_t>(j) * n + j, n - j, reinterpret_cast<T*>(L.writable_row(j)));
 }
 
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
