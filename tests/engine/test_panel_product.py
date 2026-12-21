@@ -175,8 +175,10 @@ def test_the_matvec_plan_names_the_out_of_core_route(operands):
 def test_the_block_krylov_basis_is_planned():
     # 472: the basis (2 n m doubles) is held in RAM while it fits, a file past the room; a
     # projected problem past every route's minimum is refused with the numbers, nothing allocated.
+    # (A basis below 1 MiB stays in RAM whatever the room, as a small object: n = 1100, 64
+    # columns, 1.1 MB.)
     rng = np.random.default_rng(2)
-    n = 400
+    n = 1100
     a = rng.standard_normal((n, n))
     s = pc.matrix(a + a.T)
     want = np.linalg.eigvalsh(a + a.T)

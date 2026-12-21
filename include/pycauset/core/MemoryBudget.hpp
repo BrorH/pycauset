@@ -48,6 +48,14 @@ uint64_t room_for_files();
 enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
+// Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
+// memory a plan or a claim never refuses, an export the guard never refuses (fits with
+// Margin::half). fits(Margin::reserve) has no floor: the copy-on-write check of a loaded file's
+// writes adds up many small ones. With a limit below what the process holds (or the free memory
+// below the reserve) the room is 0, and without the floor `repr` of a 3 x 3 matrix and `solve`
+// of a 16 x 16 one were refused ("needs about 0 MB").
+inline constexpr uint64_t kSmallBytes = uint64_t{1} << 20;
+
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
 // With a cap, room() is also at most the cap less PyCauset's own private memory (the governor's
 // process_private: Linux resident less shared, Windows private commit), less the claims.

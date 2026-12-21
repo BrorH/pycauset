@@ -137,8 +137,8 @@ namespace {
 // Block (rows [p0, p1), columns [j0, j1)) of C: `ap` op(A)'s row p0, `bp` op(B)'s column j0. A
 // Gram product's diagonal block is ?syrk, a block left of it nothing (copied).
 // Rows [i0, i1) of a Gram product's lower triangle from its upper one: c[i][j] = c[j][i], j < i, a
-// band of kMirrorTile rows at a time, its tiles in parallel. A tile reads a 4 KB run of
-// kMirrorTile stored rows (the band's column strip of the upper triangle: each of its pages once
+// band of access::kTile rows at a time, its tiles in parallel. A tile reads a 4 KB run of
+// access::kTile stored rows (the band's column strip of the upper triangle: each of its pages once
 // for the whole copy); a row at a time read one value of every stored row's page, which past the
 // memory re-read the result (catalog 554).
 // In a file C (a mapping the write-behind tracks) a tile's runs are asked for first, their pages
@@ -147,7 +147,7 @@ namespace {
 // budget as the panels' do.
 template <typename T>
 void mirror_lower(T* c, size_t ld, size_t i0, size_t i1) {
-    constexpr size_t B = 512;  // (ooc::kMirrorTile)
+    constexpr size_t B = 512;  // (access::kTile)
     const bool file = core::write_behind_tracks(c);
     for (size_t b0 = i0; b0 < i1; b0 += B) {
         const size_t b1 = std::min(i1, b0 + B);
