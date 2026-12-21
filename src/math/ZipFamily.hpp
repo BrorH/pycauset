@@ -793,7 +793,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
         }
     }
     bounds.record(out);
-    if constexpr (!rules::Rules<Out>::is_bool) map::structural_diagonal<Out>(out, st);
     if (probe && !rules::Rules<Out>::is_bool) {
         // Every value of each under a dense result; else the stored part of a triangle or the
         // symmetric family: of one storage read as a pair of transposes, together all of it.
@@ -1122,7 +1121,6 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     });
     dst.finish();
     bounds.record(out);
-    if constexpr (!rules::Rules<Out>::is_bool) map::structural_diagonal<Out>(out, st);
 }
 
 // The family's entry for N operands: f(in...) computed in `compute`, written into `out`.

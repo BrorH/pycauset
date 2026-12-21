@@ -1165,6 +1165,14 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "(F32*3)@v,twice": (f32, "w = (A * 3) @ v; w = (A * 3) @ v", None),
         "v@(F32*3)": (f32, "w = v @ (A * 3)", None),
     }, 1)
+    # Lane A (catalog 578): the complex64 file above's mirror sums (the Hermitian ones read it three
+    # times: their class's finite-diagonal check an element at a time, twice); --balloon 12.5.
+    out["dense_mirror"] = ({
+        "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
+        "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
+        "C64-C64.H": (c64, "B = A - A.H; B[0, 0]", None),
+        "save(C64+C64.H)": (c64, "pc.save(A + A.H, 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -1214,7 +1222,7 @@ def main(argv=None) -> int:
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
-                "packed_lazy", "packed_cast", "dense_scaled")
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
