@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 nat = pc._native
-pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux only")
+pytestmark = pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
 
 
 def _gated(objs, f, window=1 / 8, cap=16):
