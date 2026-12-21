@@ -51,6 +51,7 @@ uint64_t room_for_held() {
 
 bool fits(uint64_t bytes, Margin margin) {
     if (margin == Margin::half) {
+        if (bytes < kSmallBytes) return true;  // a small export: as a small object's placement
         // Half the reserve, at most half the default one (10% of the RAM, at most 2 GiB): a
         // larger reserve set for PyCauset's own objects does not refuse a small export (157).
         const MemoryGovernor& g = MemoryGovernor::instance();
@@ -74,7 +75,7 @@ int64_t thread_request() { return t_request; }
 bool place_in_ram(uint64_t bytes, bool claimed) {
     if (t_request >= 0 && bytes > static_cast<uint64_t>(t_request)) return false;
     if (claimed) return true;
-    if (bytes < (uint64_t{1} << 20)) return true;
+    if (bytes < kSmallBytes) return true;
     const uint64_t reserve = MemoryGovernor::instance().get_safety_margin();
     switch (MemoryGovernor::instance().read_pressure().level) {  // a reading at most 50 ms old
         case MemoryPressure::high: return bytes <= (uint64_t{64} << 20) && fits(bytes);
@@ -105,7 +106,7 @@ Claim::Claim(uint64_t min, uint64_t want, const char* what) {
         case MemoryPressure::rising: r /= 2; break;
         default: break;
     }
-    if (min > room()) {
+    if (min >= kSmallBytes && min > room()) {
         char msg[320];
         std::snprintf(msg, sizeof msg,
                       "%s: needs at least %.1f MB of working memory and %.1f MB are free above the memory "
