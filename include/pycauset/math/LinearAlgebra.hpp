@@ -74,6 +74,12 @@ struct ElementwiseRows {
     std::shared_ptr<const TriangularLayout> layout;  // (packed rows: their offsets; null for dense)
 };
 std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
+// The stored rows of m's view, its factor and conjugation applied as the value reader applies them
+// (not its transpose: the reader's own), as a cast of m's storage to its own dtype: for a routine
+// reading storage by panels where the view's values are not the storage times a BLAS alpha (a
+// float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
+// of a BLAS dtype, dense or packed rows; null otherwise.
+std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
 // Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
 // files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).

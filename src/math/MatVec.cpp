@@ -402,6 +402,13 @@ static std::unique_ptr<VectorBase> dense_gemv_rule(const MatrixBase& m, const Ve
     // its values out of range likewise.
     // A factor whose range test would scan the storage: the magnitudes measured on the product's
     // own read and the product kept only if the range holds (501: one pass, not two).
+    // A view whose values are rounded products is read by panels of its values (view_rows: the
+    // written-out view's product, nothing written; catalog 577).
+    if (view_rounds_values(m) && !m.is_subview() && v.get_scalar() == std::complex<double>(1.0, 0.0) && !v.is_conjugated())
+        if (const auto src = view_rows(m)) {
+            auto out = ObjectFactory::create_vector(m.rows(), dt, Structure::VECTOR);
+            if (cpu::rows_gemv(*src, m.base_rows(), m.base_cols(), m.is_transposed(), v, *out)) return out;
+        }
     const bool unknown = view_range_unknown(m);
     if (view_rounds_values(m) || (!unknown && view_leaves_range(m))) return dense_gemv_rule(*write_out(m), v);
     if (const auto rv = as_row_matrix(v); view_rounds_values(*rv))

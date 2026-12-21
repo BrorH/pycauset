@@ -104,14 +104,6 @@ struct Rules {
     }
     // x widened to Wide (exact).
     static constexpr Wide widen(T x) { return static_cast<Wide>(x); }
-    // x of dtype X as T, as a conversion casts it (astype: the map family's Identity read): one
-    // rounding (half precision widened exactly first), a real x into a complex T with imaginary
-    // part +0. (No complex X into a real T.)
-    template <typename X>
-    static PYCAUSET_SCALAR_INLINE T cast(X x) {
-        if constexpr (is_complex && !Rules<X>::is_complex) return T(static_cast<Real>(Rules<X>::widen(x)), Real(0));
-        else return static_cast<T>(Rules<X>::widen(x));
-    }
     // The value of stored x under a real factor k, as the reader gives it: C(double(x) * k)
     // rounded to T (Values.hpp's scaled_row rule). Real floats only.
     static T scaled(T x, double k) { return static_cast<T>(static_cast<double>(x) * k); }
