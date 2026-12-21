@@ -156,10 +156,12 @@ gate's window):
   (`x @ B` 2.2: the workers drift apart over 4,096 rows of 512 bytes); RAM the same to 1.3x
   faster (n = 32,768: 8.2 vs 10.8 ms).
 
-A scaled float16 / complex32 view of a packed class or a diagonal whose product is half precision
-(`(2 * S) @ v`) is rounded in its own class first (one pass in stored order:
-`MatVec.cpp` `half_view_values`) instead of the range test's scan and a dense write-out
-(3-16 reads -> 1.0).
+A structured view whose values are rounded products (a scaled half or single view: `(2.5 * S) @ v`)
+is made in its own class first, one pass in stored order, by the products' existing "values
+first, class kept" rule (`MatVec.cpp`, matrix_vector_multiply and vector_matrix_multiply), which now
+takes rounded views besides out-of-range factors, without the range test's scan; it was scanned,
+then written out dense (3-16 reads -> 1.0; RAM 2-2.4x faster: `(2.5 * S) @ v` n = 2,896 17-21 vs
+37-41 ms).
 
 Gate, matvec and vecmat (550 cells): 18 over 2.5 reads -> 6. Left: `C + C^T` closures with a
 bool vector (2.8-3.0: two bit passes, `C x` and `C^T x`, plus the closure's integer range), and
