@@ -48,8 +48,8 @@ PYTHONPATH=python python tools/gen_stub.py --check
 NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
 ```
 
-The full list, with which of them CI runs and which it does not (the atlas, the read gate, the
-speed gate), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
+The full list, with which of them CI runs (the atlas and, on three dtypes against its snapshot, the
+read gate, since 2026-12-21) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
 other page that lists gates (Contributing, Adding Types, `CLAUDE.md`) points to it or is a part of it.
 
 **Adding a gate.** A check of the tree goes in `tools/check_<what>.py` with a row in

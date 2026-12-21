@@ -98,35 +98,51 @@ tolerances) that Adding Types did not list. A structure is also taught to `Patte
   Dispatch, Codebase Structure, Order Layer, Python Internals, Warnings & Exceptions and
   tools/README.md.
 
-## Open: needs code or a decision (not done here)
+## The open items, and what became of them
 
-1. **Run the atlas in CI**, at least the changed operations' cells (`tests.atlas.cell` takes a
-   list), and the read gate on Linux. Without it the correctness gate is an honour system under
-   merge-on-green.
-2. **A past-the-memory column in the atlas** (one size above a small `set_memory_limit`, every
-   view, and the explicit routes forced on with `_set_explicit_reads` / `_set_explicit_writes(2)`).
-   This week's goal has no correctness matrix today.
-3. **Axis reductions of bits on the explicit read route**: `ReduceAccumulators.hpp:1130` raises
-   "bits read from a file with explicit reads have no route" for every axis reduction but `sum`
-   (Windows, a causal matrix past the memory). Reported by an agent; to confirm on Windows.
-4. **`check_dispatch.py`'s `TRAIT`** lists element types by name (`float16_t|complex_half`): a new
-   element type escapes the count. Match on the rulebook's own type list instead.
-5. **`PersistentObject.cpp`'s element-size switch** counts any dtype it does not list as 64 bits;
-   the C++ dtype tables have no agreement test like Python's `test_the_dtype_tables_agree`.
-6. **Mixed-pair cells by name** (`enumerate_cells`): derive them from the op's group instead.
-7. **Comments in code that contradict the rules**: Gather.hpp's header speaks of "the dynamic
-   casts" and of an element-by-element fallback; DerivedCache.hpp's header says "scalar results"
-   while D.4 (objects) is built, and DERIVED_CACHE.md's status says D.4 is open.
-8. **Order Layer's space contract** names `sample(rng, n)`, `precedes`, a time key and
-   `box_relation`; the C++ has `generate_point`, `causality` and no box bounds. Public API Contract
-   still says `pycauset.spacetime` is "the Minkowski diamond".
-9. **"The Python layer is thin, no logic"** (Adding Operations §1) against `reductions.py`, which
-   computes `var`'s divisor, warnings and dtypes and builds `nanmean` from `nansum`: say where
-   such logic is allowed, or move it.
-10. **A NumPy `RuntimeWarning` case** (`nanvar` of an all-NaN line) against the rule that every
-    warning has a PyCauset category: decide which wins.
-11. **R2.md §0** lists `cumsum` in scope while freezing new functions; the protocol's "no family
-    fits" path does not say which wins.
+The first pass fixed documentation only and listed eleven items that needed code or a decision.
+The same PR then did them (Bror, 2026-12-21: "fix these things").
+
+1. **The atlas and the read gate in CI.** Done. `ci.yml` (Linux) runs the whole atlas
+   (4 processes, about 2.5 min) and the read gate on bool, int8 and float64 against the committed
+   snapshot (about 8 min). Found on the way: read counts depended on the engine's thread timing
+   (one cell read 2.0 alone, 8.0 beside other processes), so the gate now runs on one engine
+   thread and the snapshot was regenerated so (33,615 cells). Even there a few counts vary
+   between runs (matvec of a bool triangle, transposed: 2.4, 3.0, 4.0), so CI fails a cell that
+   passed and now reads past 2.5, a new cell past 2.5, or a cell it can no longer measure (an
+   operand in a mapped file under memory pressure, which used to pass unseen). A second full run
+   and the CI subset both pass against the snapshot.
+2. **A past-the-memory column in the atlas.** Open: handed to a fresh thread (it is the week's
+   goal, and larger than a fix).
+3. **Axis reductions of bits on the explicit read route.** The Windows PC thread confirms and
+   fixes it (Windows only).
+4. **`check_dispatch.py`'s `TRAIT`.** Done: the element types are read from `visit_dtype`, and
+   `SWITCH` matches any qualifier (`case D::INT8:` escaped it).
+5. **`PersistentObject.cpp`'s element-size switch.** Done: `rules::element_bits` (DtypeRules.hpp)
+   replaces it, with a C++ test against `sizeof` and a Python test that the C++ dtype tables
+   agree with `dtypes.NUMPY_EXPORT`.
+6. **Mixed-pair cells by name.** Done: derived from every two-operand matrix op in the binary,
+   elementwise, bitwise, compare and product groups (39 ops, was 15). The new cells found one
+   engine bug and two reference mistakes:
+   - `clip(a, lo, hi)` folded its three dtypes left to right, and PyCauset's float32-with-float64
+     rule made the fold depend on the order (`clip(f32, i32, f32)` float32, `clip(f32, f32, i32)`
+     float64), and a scalar bound took `a`'s dtype instead of being weak against the matrices.
+     Fixed by `values_dtype` (BinaryFunctions.hpp), which groups by kind before combining.
+   - `logaddexp` of float32 with float64 was judged against float64 values rounded to float32;
+     PyCauset computes at the result's precision, and near 0 the function cancels (44 ulp). The
+     atlas now also takes NumPy's function on the operands in the result's dtype.
+   - `where_scalar`'s condition was read as a number by the reference (`Op.condition2`).
+7. **Comments that contradict the rules** (Gather.hpp, DerivedCache.hpp, DERIVED_CACHE.md). Done.
+8. **Order Layer's space contract against the C++ names.** Done: a paragraph maps them
+   (`generate_point`, `causality`, coordinate 0; `box_relation` not built). Public API Contract
+   lists the spacetimes `r2` has.
+9. **"The Python layer is thin".** Decided and written in Adding Operations ("What the Python
+   layer may do"): arguments, dtypes and warnings, never a loop over values or NumPy.
+10. **NumPy's own warnings.** Decided (Warnings & Exceptions): a warning NumPy itself raises keeps
+    NumPy's category and message; PyCauset's own carry a PyCauset category, and engine warnings
+    now point at the user's line.
+11. **R2.md and `cumsum`.** Decided: `cumsum` is in R2, built by a fresh thread as the first
+    operation through the revised protocol, logging what the documents missed.
 
 ## How to keep it true
 

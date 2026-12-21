@@ -159,6 +159,12 @@ space for k-orders). Its contract:
 | optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps (built, M7: `ConformalDiamond` derives from `MinkowskiDiamond` and changes only volume and sampling; `coordinates()` gives the conformal chart) |
 | measured | the pair test's cost per pair | the planner |
 
+In the C++ (`include/pycauset/causet/Spacetime.hpp`, `CausalSpacetime`) the members are named
+differently: `sample(rng, n)` is `generate_point(rng)`, one point per call (the sprinkler,
+`src/causet/Sprinkler.cpp`, draws n); `precedes(u, v)` is `causality(u, v)`; the time key is
+coordinate 0, by which the sprinkler sorts. `row_test`, `any_precedes` and `dominance_chart` keep
+their names. `box_relation` is not built yet: cell tiles are a planned route.
+
 A space passes the **conformance suite** before it is used: `row_test` equals `precedes` bit for
 bit on random and near-null pairs, in both directions; box bounds are never wrong; the time key
 holds; sampling is uniform in the volume element (fixed seeds, statistical bounds); a save and
