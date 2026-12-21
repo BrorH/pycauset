@@ -23,13 +23,16 @@ committed snapshot (reads.json.gz), the exit status is 1 only for a cell whose o
 than the snapshot's (`ok` there, or new, and past FAIL_READS now; `regressions` says why a smaller
 step does not count) or a cell the snapshot measured and this run could not (`unmeasured`: an
 operand in a mapped file, under memory pressure; run nothing beside the gate): CI's gate, while the
-access planner removes the known cells (ACCESS_PLANNER.md §4). Linux only.
+access planner removes the known cells (ACCESS_PLANNER.md §4). Linux and Windows.
 
-Threads: one by default. With several, the threads' interleaved walks share the window, so a cell's
-count depends on their timing (min_axis0 of a bool triangle: 2.0 alone on 4 threads, 8.0 beside
-three other processes, 7.0 on one thread; measured 2026-12-21); on one thread nearly every count
-repeats from run to run, so a snapshot compares (the few that vary: `regressions`). Counts on one
-thread are the single stream's, the larger.
+Threads: one by default (`--threads N`). Thread count and load move the counts: tasks walking the
+stored order side by side share the window. Dense axis reductions across the stored order
+(argmin_axis0 float64: 1.35 reads on 1 thread, 1.9 on 4, 4.7 on the 20 of an i9-10850K) read more
+with more threads; the bit blocks of a transposed bool read (bit_words.transposed: 8 on 1 thread,
+2 on 4, 1.0 on 20) read less, and more again when shards share the cores (min_axis0 of a bool
+triangle: 2.0 alone on 4 threads, 8.0 beside three other processes). On one thread nearly every
+count repeats from run to run, so a snapshot compares (the few that vary:
+`regressions`). Compare runs on the same thread count, with no other suite beside them.
 
 Sizes: every line across the stored order touches more pages than the window holds (one page or
 more of each of 1,024-4,096 stored rows, against 256-512 pages): bits and 1 byte n = 4,096,
@@ -274,7 +277,7 @@ def main(argv=None) -> int:
         return default
 
     if not pc._native._debug_read_gate_supported():
-        print("the read gate needs Linux (page protection)")
+        print("the read gate needs Linux or Windows (page protection)")
         return 2
     dtypes = tuple(take("--dtypes", ",".join(DTYPES)).split(","))
     structures = take("--structures", None)

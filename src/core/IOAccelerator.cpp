@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "pycauset/core/PageRange.hpp"
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -12,7 +14,6 @@
 // Link with kernel32.lib
 #else
 #include <sys/mman.h>
-#include "pycauset/core/PageRange.hpp"
 #endif
 
 namespace pycauset {
@@ -65,8 +66,7 @@ void IOAccelerator::discard(size_t offset, size_t size) {
     pycauset::debug_trace::set_last_io("io.discard");
     if (!mapper_) return;
     // Only file-backed pages can be dropped (they reload from the file). For RAM-backed
-    // storage the OS calls below free the pages and the data reads back as zeros
-    // (MADV_DONTNEED on anonymous memory; OfferVirtualMemory on VirtualAlloc memory).
+    // storage the OS calls below would free the pages and the data read back as zeros.
     if (mapper_->get_filename() == ":memory:") return;
     // A loaded snapshot is mapped copy-on-write: its written pages exist only in memory, and
     // dropping them would throw the writes away.
@@ -86,19 +86,8 @@ void IOAccelerator::discard(size_t offset, size_t size) {
 
 #ifdef _WIN32
 
-// Define VM_OFFER_PRIORITY if missing (e.g. older SDKs)
-#ifndef VM_OFFER_PRIORITY
-typedef enum _VM_OFFER_PRIORITY {
-    VmOfferPriorityVeryLow = 1,
-    VmOfferPriorityLow,
-    VmOfferPriorityBelowNormal,
-    VmOfferPriorityNormal
-} VM_OFFER_PRIORITY;
-#endif
-
 // Function pointer type for PrefetchVirtualMemory (in case we are on old Windows, though unlikely for C++20)
 typedef BOOL (WINAPI *PPrefetchVirtualMemory)(HANDLE, ULONG_PTR, PWIN32_MEMORY_RANGE_ENTRY, ULONG);
-typedef DWORD (WINAPI *POfferVirtualMemory)(PVOID, SIZE_T, VM_OFFER_PRIORITY);
 
 void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
 
@@ -135,9 +124,12 @@ void ask_runs(At at, Len len, size_t count) {
 }  // namespace
 
 void read_done(const void* p, size_t bytes) {
-    // VirtualUnlock on pages that are not locked removes them from the working set (and fails
-    // with ERROR_NOT_LOCKED, which is expected), as the write-behind trims a range.
-    if (bytes) VirtualUnlock(const_cast<void*>(p), bytes);
+    // Whole pages inside the range only, as on Linux (a neighbouring panel's pages, and the
+    // header's, are the next pass's). VirtualUnlock on pages that are not locked removes them
+    // from the working set (and fails with ERROR_NOT_LOCKED, which is expected), as the
+    // write-behind trims a range.
+    const auto r = pages_inside(p, bytes);
+    if (r.len) VirtualUnlock(r.addr, r.len);
 }
 
 // The range's pages in the process's working set (QueryWorkingSetEx; standby pages are counted
@@ -159,18 +151,14 @@ uint64_t resident_bytes(const void* p, size_t bytes) {
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {
-    // Flush first, so the file holds the data, then offer the pages to the OS: it may drop
-    // them at once (VmOfferPriorityVeryLow). A later access to the range is served from the
-    // file or the next mapping, never from stale memory, because the flush came first.
-    static POfferVirtualMemory pOffer = (POfferVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "OfferVirtualMemory");
-    
-    if (pOffer) {
-        // 1 = VmOfferPriorityVeryLow
-        pOffer(addr, len, (VM_OFFER_PRIORITY)1);
-    } else {
-        // Fallback: VirtualUnlock is mostly a no-op but better than nothing
-        VirtualUnlock(addr, len);
-    }
+    // Shared file pages only (discard() checks), whole pages inside the range only, as on
+    // Linux: written to the file, then taken out of the working set (to the file cache), so a
+    // later access reads them back from the file. OfferVirtualMemory, used here before, is for
+    // VirtualAlloc memory only: on a file view it failed, and discard did nothing.
+    const auto r = pages_inside(addr, len);
+    if (!r.len) return;
+    FlushViewOfFile(r.addr, r.len);  // a hint as on Linux: on failure the pages stay, still correct
+    VirtualUnlock(r.addr, r.len);
 }
 
 #else
