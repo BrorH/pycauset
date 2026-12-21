@@ -1064,6 +1064,18 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "U16.T@v": (u16, "w = S.T @ v", None),
         "sum(U16)": (u16, "s = pc.sum(S)", None),
     }, 1)
+    # Lane A (catalog 572, 573): thin products and a reduced comparison of packed files (the
+    # files above and a float64 symmetric n = 23,000, 2.1 GB, A + A.T of a random .npy).
+    f64 = "S = pc.load('s23k_f64.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    x4 = "X = pc.matrix(rng.random((N, 4)))\n"
+    out["packed_thin"] = ({
+        "F64@v": (f64, "w = S @ v", None),
+        "F64@X4": (f64 + x4, "Y = S @ X; Y[0, 0]", None),
+        "F64@X16": (f64 + "X = pc.matrix(rng.random((N, 16)))\n", "Y = S @ X; Y[0, 0]", None),
+        "sum(F64>1)": (f64, "s = pc.sum(S > 1)", None),
+        "U16@X4": (u16 + x4, "Y = S @ X; Y[0, 0]", None),
+        "I8@X4": (i8 + x4, "Y = S @ X; Y[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -1112,7 +1124,7 @@ def main(argv=None) -> int:
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int")
+                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

@@ -310,3 +310,37 @@ def _route(product) -> str:
     finally:
         log = list(native._debug_kernel_log_stop())
     return next(k for k in log if k.startswith("cpu.matvec.") and k != "cpu.matvec.rows_half")
+
+
+@pytest.mark.parametrize("dt", [np.float64, np.float32, np.int8, np.uint16])
+@pytest.mark.parametrize("n", [5, 130])
+def test_a_thin_product_of_packed_storage_reads_the_stored_rows(dt, n):
+    # Catalog 573: S @ X4 of a packed file read full logical rows a block at a time (the lower half
+    # from the stored columns: 4.6 passes past the memory); now the packed kernel over the stored
+    # rows, up to 16 columns a pass, the columns in groups of 16, 8, 4 and 1.
+    rng = np.random.default_rng(n)
+    b = (rng.integers(-9, 9, (n, n)) if np.issubdtype(dt, np.signedinteger)
+         else rng.integers(0, 9, (n, n)) if np.issubdtype(dt, np.integer) else rng.random((n, n)) - 0.5).astype(dt)
+    kinds = [(pc.symmetric, np.triu(b) + np.triu(b, 1).T), (lambda a: pc.triu(pc.matrix(a)), np.triu(b))]
+    if not np.issubdtype(dt, np.unsignedinteger):
+        kinds.append((pc.antisymmetric, np.triu(b, 1) - np.triu(b, 1).T))
+    xt = np.float32 if dt == np.float32 else np.float64
+    tol = 1e-5 if dt == np.float32 else 1e-12
+    for make, a in kinds:
+        s = make(pc.matrix(a)) if make is not kinds[1][0] else make(a)
+        ref = a.astype(np.float64)
+        for w in (1, 3, 4, 13, 21):
+            x = (rng.random((n, w)) - 0.5).astype(xt)
+            X = pc.matrix(x)
+            for got, want in [(s @ X, ref @ x), (s.T @ X, ref.T @ x), ((s * 3) @ X, 3 * ref @ x)]:
+                np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+        assert _route_any(lambda: s @ pc.matrix(rng.random((n, 4)).astype(xt))) == "cpu.matmul.packed_columns"
+
+
+def _route_any(product) -> str:
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return next(k for k in log if k.startswith("cpu.matmul."))

@@ -418,7 +418,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     if constexpr (rules::Rules<T>::is_bool)  // (bool bytes: the symmetric class; a bool triangle is bits)
         if (st != Structure::SYMMETRIC) return false;
     if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0) || n != m.cols() ||
-        m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m) || (kConvert && w != 1) ||
+        m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m) ||
         (st != Structure::TRIANGULAR && !is_symmetric_family(st)) || w < 1 ||
         (w > 1 && (rules::Rules<W>::is_complex || (w != 4 && w != 8 && w != 16))) || (win && (w != 1 || kConvert)))
         return false;
@@ -620,7 +620,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                 // and w only, so the sums still do not depend on the panels.
                 // Each scatter element still takes its terms in the groups' order (a group's corner
                 // where its tile comes: a tile is a multiple of 4 columns), so panels change nothing.
-                if constexpr (WD > 1 && !kConvert) {
+                if constexpr (WD > 1) {
                     constexpr uint64_t kTile = 8192 / WD;
                     static const auto f4 = pick_fused4_wide<W, G, S, WD>();
                     for (uint64_t k0 = q_first < qb ? 4 * q_first / kTile * kTile : n; k0 < n; k0 += kTile) {
@@ -632,7 +632,17 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                             if (i1 >= k1) continue;  // (the corner was the group's part of this tile)
                             const uint64_t lo = std::max(i1, k0);
                             const W* pr[4];
-                            for (uint64_t q4 = 0; q4 < 4; ++q4) pr[q4] = row(i0 + q4) + (lo - first(i0 + q4));
+                            for (uint64_t q4 = 0; q4 < 4; ++q4) {
+                                const T* t = row(i0 + q4) + (lo - first(i0 + q4));
+                                if constexpr (kConvert) {  // (the tile's run of the row in W)
+                                    W* d = cvt.get() + q4 * n;
+                                    stored_in_wide(t, k1 - lo, d, halves.get());
+                                    if constexpr (kMeasures) if (sc) sc->add(t, k1 - lo);
+                                    pr[q4] = d;
+                                } else {
+                                    pr[q4] = t;
+                                }
+                            }
                             W a[4 * WD] = {};
                             f4(pr[0], pr[1], pr[2], pr[3], x + lo * WD, S ? dq + lo * WD : nullptr, k1 - lo, x + i0 * WD, a);
                             if constexpr (G)
@@ -787,9 +797,15 @@ bool packed_window_matvec(const MatrixBase& m, const PackedWindow& w, const Vect
 
 template <typename W>
 bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y) {
-    return packed_t<W>(m, x, w, y);
+    bool done = false;
+    visit_dtype(m.get_data_type(), [&](auto tag) {  // storage of W, or read in W (packed_t's kConverted)
+        using T = typename decltype(tag)::type;
+        if constexpr (std::is_same_v<T, W> || (kConverted<T> && !rules::Rules<T>::is_complex)) done = packed_t<W, T>(m, x, w, y);
+    });
+    return done;
 }
 template bool packed_product<double>(const MatrixBase&, const double*, uint64_t, double*);
+template bool packed_product<float>(const MatrixBase&, const float*, uint64_t, float*);
 
 namespace {
 // A X = B by substitution over a packed triangle's stored rows (row i: columns i .. n - 1), X and
