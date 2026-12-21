@@ -972,7 +972,7 @@ def test_axis_sums_of_a_signed_matrix_are_int64_when_the_bound_passes_it():
     r = pc.sum(pc.matrix(a), axis=1)
     assert r.dtype == "int64" and to_np(r).tolist() == a.sum(axis=1).tolist()
     assert pc.sum(pc.diag(pc.vector(np.array([2**62, 2**62]))), axis=0).dtype == "int64"
-    r = pc.sum(pc.matrix(a), axis=0)  # 2**63: past int64, exact in uint64 (VERIFY 58; NumPy wraps)
+    r = pc.sum(pc.matrix(a), axis=0)  # 2**63: past int64, exact in uint64 (catalog 58; NumPy wraps)
     assert r.dtype == "uint64" and to_np(r).tolist() == [2**63, 2]
     assert pc.sum(pc.matrix(np.array([[2**63, 1]], np.uint64)), axis=1).dtype == "uint64"
 

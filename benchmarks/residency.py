@@ -1266,6 +1266,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Lane A (catalog 578): the complex64 file above's mirror sums (the Hermitian ones read it three
     # times: their class's finite-diagonal check an element at a time, twice); --balloon 12.5.
+    # Lane D (the access planner, math/Access.hpp): a dense float32 file read transposed and an
+    # antisymmetric float32 one (K = A - A.T, 4.2 GB packed) into dense results, past the memory
+    # (--balloon 11.5 on a 15 GB machine). Files: a46k_f32 and k46k_f32 in --dir.
+    k32 = "K = pc.load('k46k_f32.pycauset'); K[0, 1]; N = K.shape[0]\n"
+    out["planner"] = ({
+        "A.T.copy()": (a32, "C = A.T.copy(); C[0, 0]", None),
+        "A.T+1": (a32, "C = A.T + 1; C[0, 0]", None),
+        "K+1": (k32, "C = K + 1; C[0, 0]", None),
+        "sqrt(K)": (k32, "C = pc.sqrt(K); C[0, 0]", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1344,7 +1354,7 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view")
+                "npy_write", "bool_symmetric", "export_view", "planner")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

@@ -126,7 +126,7 @@ loop is the same on every route.
 The reason: on Windows a result written through its mapping past the memory ran at about half the
 disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
 mapped file 0.53-0.73 GB/s, 15-40 GB read back), while an unbuffered, write-through `WriteFile` wrote
-the same bytes at 1.38 GB/s and read nothing (VERIFY.md on PR 258). A fresh result is "fresh" from
+the same bytes at 1.38 GB/s and read nothing (BUG_CATALOG.md on PR 258). A fresh result is "fresh" from
 its creation until its one call takes the write handle, any other write route is chosen for it, it is
 a destination (`out=`, in place) or a write passes the write gate: a byte is never written twice on
 the explicit route (a stripe asked for after it was written is a `logic_error`). The route is logged

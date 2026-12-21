@@ -32,7 +32,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
-#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
+#include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -415,7 +415,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 
 // Selections read by tiles in any order (catalog 602): the output indices of `p` in order of
 // position (stable), and the chunks of them a tile reads (their starts, then the end): at most a
-// tile (kMirrorTile) of entries spanning less than one, a gap wider than `gap` ending one too.
+// tile (access::kTile) of entries spanning less than one, a gap wider than `gap` ending one too.
 std::vector<uint64_t> by_position(Positions p) {
     std::vector<uint64_t> o(p.size());
     for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
@@ -424,7 +424,7 @@ std::vector<uint64_t> by_position(Positions p) {
     return o;
 }
 std::vector<uint64_t> tile_chunks(Positions p, const std::vector<uint64_t>& o, uint64_t gap) {
-    constexpr uint64_t b = ooc::kMirrorTile;
+    constexpr uint64_t b = access::kTile;
     std::vector<uint64_t> at{0};
     for (uint64_t e = 1; e < o.size(); ++e)
         if (e - at.back() >= b || p[o[e]] - p[o[at.back()]] >= b || p[o[e]] - p[o[e - 1]] > gap) at.push_back(e);
@@ -457,7 +457,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     // tiles from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
     if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
         debug_trace::set_last("gather_rows.tiles");
-        constexpr uint64_t b = ooc::kMirrorTile;
+        constexpr uint64_t b = access::kTile;
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
         const std::vector<uint64_t> rc = tile_chunks(rows, ro, gap), cc = tile_chunks(cols, co, b);
@@ -545,7 +545,7 @@ struct TriangleBitRows {
 // Rows `rows`, columns [c0, c0 + width) of bit storage (`transposed`: its stored rows are the
 // columns) into `words` (`stride` words a row, zeroed). Row by row, each stored row's words
 // shifted into place (row_window). Transposed, for a run of rows only (false otherwise): 64 x 64
-// bit blocks of the stored rows transposed in registers, a block row per task, the blocks before
+// bit blocks of the stored rows transposed in registers, 64 stored rows per task, the blocks before
 // the stored rows' first columns (a triangle's empty half) skipped. (Through int64 rows: ~C at
 // n = 4000 took 0.05 s, C.T ~30 ms; element by element a closure's lower half was most of
 // X < Y of two closures.)
@@ -569,18 +569,32 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, uint64_t 
     if (!is_run(rows)) return false;
     debug_trace::set_last("bit_words.transposed");
     const uint64_t r0 = rows[0];
-    ParallelFor(0, (nr + 63) / 64, [&](size_t kb) {
+    // Groups of 64-row blocks of the stored rows (output columns), about 256 KB of them, each
+    // read across all its output rows before the next: a block of output rows at a time over all
+    // the stored rows read 8 bytes of every stored row per block, so each stored page was read by
+    // every block over it in turn (C.T's bit words of a bool n = 4096 matrix read 16 times its
+    // pages through the read gate, on 1 thread too). A group's words of an output row are side by side.
+    // (A group at least 8 blocks: a task's words of an output row fill whole cache lines, which
+    // tasks writing 2 words each shared: 1.5x slower at n = 4096.)
+    const uint64_t row_bytes = std::max<uint64_t>(8, src.words(c0) * 8);
+    const uint64_t group = std::clamp<uint64_t>((uint64_t{256} << 10) / (64 * row_bytes), 8, 64);
+    ParallelBlocks((nw + group - 1) / group, group * 64 * ((nr + 63) / 64), [&](size_t b0, size_t b1) {
         uint64_t blk[64];
-        const uint64_t col = r0 + 64 * kb;  // the stored column of output row 64 kb
-        for (uint64_t q = 0; q < nw; ++q) {
-            const uint64_t s0 = c0 + 64 * q;  // the stored row of output column 64 q
-            if (src.first(s0) >= col + 64) break;  // (first columns never decrease: zero from here)
-            const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
-            // blk[r] bit c: stored (s0 + r, col + c), output (64 kb + c, 64 q + r).
-            for (uint64_t r = 0; r < 64; ++r)
-                blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
-            transpose_bits64(blk);
-            for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) words[(64 * kb + c) * stride + q] = blk[c];
+        for (uint64_t g = b0; g < b1; ++g) {
+            const uint64_t g0 = g * group, g1 = std::min<uint64_t>(nw, g0 + group);
+            for (uint64_t kb = 0; kb < (nr + 63) / 64; ++kb) {
+                const uint64_t col = r0 + 64 * kb;  // the stored column of output row 64 kb
+                for (uint64_t q = g0; q < g1; ++q) {
+                    const uint64_t s0 = c0 + 64 * q;  // the stored row of output column 64 q
+                    if (src.first(s0) >= col + 64) continue;  // (before the stored rows' first columns: zero)
+                    const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
+                    // blk[r] bit c: stored (s0 + r, col + c), output (64 kb + c, 64 q + r).
+                    for (uint64_t r = 0; r < 64; ++r)
+                        blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
+                    transpose_bits64(blk);
+                    for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) words[(64 * kb + c) * stride + q] = blk[c];
+                }
+            }
         }
     });
     return true;
@@ -632,12 +646,12 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
     if (const int rs = run_step(rows), cs = run_step(cols); stride != 0 && (rs == 0 ? elements : cs < 0)) {
         debug_trace::set_last("bit_words.symmetric_tiles");
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
-        const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, ooc::kMirrorTile);
+        const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, access::kTile);
         const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(base + m.get_row_offset(i)); };
         const uint64_t* cp = cols.data();
         ParallelFor(0, rc.size() - 1, [&](size_t t) {
             const uint64_t r0 = rc[t], r1 = rc[t + 1], i0 = rows[ro[r0]], h = rows[ro[r1 - 1]] - i0 + 1;
-            const core::PoolScratch<uint8_t> tile(h * ooc::kMirrorTile), line(ooc::kMirrorTile);
+            const core::PoolScratch<uint8_t> tile(h * access::kTile), line(access::kTile);
             for (uint64_t k = 0; k + 1 < cc.size(); ++k) {
                 const uint64_t c0 = cc[k], c1 = cc[k + 1], j0 = cp[co[c0]], w = cp[co[c1 - 1]] - j0 + 1;
                 const uint64_t jl = std::max(j0, std::min(j0 + w, i0 + h));

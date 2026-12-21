@@ -119,7 +119,7 @@ def test_the_diamond_is_sampled_uniformly_on_both_sides_of_the_rejection_limit(d
 
 @pytest.mark.timed
 def test_a_sprinkle_in_twenty_dimensions_takes_milliseconds():
-    # Rejection from the box: acceptance 4e-9 at d = 20 (VERIFY 49), so forever.
+    # Rejection from the box: acceptance 4e-9 at d = 20 (catalog 49), so forever.
     import time
 
     t = time.perf_counter()
@@ -130,7 +130,7 @@ def test_a_sprinkle_in_twenty_dimensions_takes_milliseconds():
 
 @pytest.mark.parametrize("d", [2, 4, 20, 300, 400, 10**4])
 def test_the_volume_and_its_log_in_every_dimension(d):
-    # VERIFY 209: the volume was 0.0 from d ~ 400 and nan at 10**6, and .density raised
+    # catalog 209: the volume was 0.0 from d ~ 400 and nan at 10**6, and .density raised
     # ZeroDivisionError.
     import math
 

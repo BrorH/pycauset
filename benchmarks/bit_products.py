@@ -11,7 +11,7 @@ best of --repeat wall-clock times of:
 * ``(C - C.T) @ x`` (the lazy closure),
 * the block product of ``C - C.T`` with w = 4, 8, 16 vectors (the eigensolvers' product,
   ``_matrix_block_multiply``),
-* ``C @ X`` with a float64 matrix X of w columns (one pass over the bits, VERIFY 485).
+* ``C @ X`` with a float64 matrix X of w columns (one pass over the bits, catalog 485).
 
 One JSON line per (d, n, product, w): compare two builds on one machine, nothing else running.
 """
