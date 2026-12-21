@@ -86,7 +86,8 @@ public:
     OutRows(MatrixBase& out, bool whole)
         : out_(out), base_(static_cast<char*>(out.require_mapper()->get_data())), sink_(*out.require_mapper(), whole),
           packed_(out.get_structure() == Structure::DENSE || out.get_structure() == Structure::DIAGONAL
-                      ? nullptr : static_cast<const TriangularMatrixBase&>(out).layout().get()) {}
+                      ? nullptr : static_cast<const TriangularMatrixBase&>(out).layout().get()),
+          st_(out.get_structure()) {}
     // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
     // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
     Out* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
@@ -94,6 +95,7 @@ public:
         return reinterpret_cast<Out*>(sink_.get(a, end(i, j1, c0) - a)) - j0;
     }
     void put(Out* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
+        if (j0 <= i && i < j1) structural_diagonal(p[i]);
         const uint64_t a = at(i, j0, c0), e = at(i, j1, c0), pe = end(i, j1, c0);
         if (pe > e) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(pe - e));  // the padding's zeros
         sink_.put(reinterpret_cast<char*>(p + j0), a, pe - a);
@@ -108,6 +110,17 @@ public:
     void finish() { sink_.finish(); }
 
 private:
+    // The result class's structural part of its diagonal, set as the piece holding it is put: an
+    // antisymmetric diagonal is 0, a Hermitian one real, a skew-Hermitian one imaginary, whatever
+    // the operation gives there (x / 2 of -inf + 0i is -inf + nan i in complex arithmetic; x * inf
+    // of a stored 0 is nan). Set in a pass of its own after the loop, it touched a page of every
+    // row of a result the write-behind had paged out: `A + A.H` of a 2 GB complex64 file read
+    // 5.9 GB, not 2.0 (catalog 578).
+    void structural_diagonal(Out& d) const {
+        if (st_ == Structure::ANTISYMMETRIC) d = Out(0);
+        else if (st_ == Structure::HERMITIAN || st_ == Structure::SKEW_HERMITIAN)
+            d = rules::Rules<Out>::hermitian_diagonal(d, st_ == Structure::SKEW_HERMITIAN);
+    }
     uint64_t at(uint64_t i, uint64_t j, uint64_t c0) const {
         return static_cast<uint64_t>(reinterpret_cast<char*>(out_row<Out>(out_, i) + (j - c0)) - base_);
     }
@@ -128,20 +141,8 @@ private:
     char* base_;
     core::RangeWriter sink_;
     const TriangularLayout* packed_;  // a packed result's row layout (null: dense, diagonal)
+    Structure st_;
 };
-
-// The result class's structural part of its diagonal: an antisymmetric diagonal is 0, a
-// Hermitian one real, a skew-Hermitian one imaginary, whatever the operation gives there (x / 2 of
-// -inf + 0i is -inf + nan i in complex arithmetic; x * inf of a stored 0 is nan).
-template <typename Out>
-void structural_diagonal(MatrixBase& out, Structure st) {
-    if (st != Structure::ANTISYMMETRIC && st != Structure::HERMITIAN && st != Structure::SKEW_HERMITIAN) return;
-    for (uint64_t i = 0; i < out.rows(); ++i) {
-        Out& d = out_row<Out>(out, i)[0];
-        if (st == Structure::ANTISYMMETRIC) d = Out(0);
-        else d = rules::Rules<Out>::hermitian_diagonal(d, st == Structure::SKEW_HERMITIAN);
-    }
-}
 
 // The identity: a conversion is the map of x -> x into the result dtype. Where the result is
 // stored in the compute type, the reader writes a dense result's rows itself (one pass, no buffer).
@@ -464,7 +465,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         });
     }
     dst.finish();
-    structural_diagonal<Out>(*out, st);
     return out;
 }
 

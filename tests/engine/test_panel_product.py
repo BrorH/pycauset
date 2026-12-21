@@ -302,6 +302,50 @@ def test_bool_symmetric_matvec_reads_the_stored_bytes(vt, n):
     assert _route(lambda: B @ v) == "cpu.matvec.packed_bool"
 
 
+@pytest.mark.parametrize("shape", [(5, 7), (130, 64), (5000, 4096)])
+def test_a_transposed_or_scaled_half_matrix_times_a_vector_reads_its_storage(shape, tmp_path):
+    # Catalog 583: v @ H / H.T @ v of a float16 file took column blocks over the whole storage, a
+    # walk over every stored row per block (a 4.2 GB file at 1.2x the memory read 32 GB, 45 s); now
+    # a panel of stored rows at a time (5000 x 4096: three panels). Catalog 584: (H * k) @ v wrote
+    # the rounded view out whole first; now read by its values, each rounded once, the same bits.
+    rng = np.random.default_rng(shape[0])
+    a = ((rng.random(shape) - 0.5) * 300).astype(np.float16)
+    z = (a + 1j * a[::-1]).astype(np.complex64)
+    pc.save(pc.matrix(a), str(tmp_path / "h.pycauset"))
+    for H in (pc.matrix(a), pc.load(str(tmp_path / "h.pycauset"))):
+        u, v = (pc.vector(((rng.random(k) - 0.5) * 3).astype(np.float16)) for k in shape)
+        ref, u64 = a.astype(np.float64), np.asarray(u).astype(np.float64)
+        for got in (u @ H, H.T @ u):
+            want = u64 @ ref
+            got = np.asarray(got).astype(np.float64)
+            np.testing.assert_allclose(got, want, rtol=2e-3, atol=2e-3 * np.abs(want).max())
+        for k in (2, 0.1, 2.7182818, 400.0):  # (400 * 300 is past float16: inf)
+            for got in (lambda: (H * k) @ v, lambda: (H * k).T @ u):
+                assert "write_out" not in _log(got)
+            # The written-out view's product, bit for bit (by rows); transposed, its columns summed
+            # in another order.
+            assert np.array_equal(np.asarray((H * k) @ v), np.asarray((H * k).copy() @ v), equal_nan=True)
+            want = u64 @ (np.asarray((H * k).copy()).astype(np.float64))
+            got = np.asarray((H * k).T @ u).astype(np.float64)
+            inside = np.abs(want) < 6e4  # (a float16 result past 65504 is inf)
+            scale = np.abs(want[inside]).max(initial=1)
+            np.testing.assert_allclose(got[inside], want[inside], rtol=2e-3, atol=2e-3 * scale)
+    Z = pc.matrix(z).astype(pc.complex_float16)
+    w = pc.vector(((rng.random(shape[1]) - 0.5) * 3).astype(np.float16)).astype(pc.complex_float16)
+    for M in (Z * 2.7182818, Z.conj() * 0.1, Z * (0.5 + 2j)):
+        assert "write_out" not in _log(lambda: M @ w)
+        assert np.array_equal(np.asarray(M @ w), np.asarray(M.copy() @ w), equal_nan=True)
+
+
+def _log(product) -> list:
+    native._debug_kernel_log_start()
+    try:
+        product()
+    finally:
+        log = list(native._debug_kernel_log_stop())
+    return log
+
+
 def _route(product) -> str:
     """The matrix-vector kernel a product ran (cpu.matvec.*; a half result's rounding is logged after it)."""
     native._debug_kernel_log_start()

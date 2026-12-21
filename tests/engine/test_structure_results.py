@@ -69,13 +69,28 @@ class _NpView:
     conj = lambda self: _NpView(self.a.conj())  # noqa: E731
     __add__ = lambda self, o: _NpView(self.a + o.a)  # noqa: E731
     __sub__ = lambda self, o: _NpView(self.a - o.a)  # noqa: E731
-    __mul__ = lambda self, o: _NpView(self.a * o.a)  # noqa: E731
+    __mul__ = lambda self, o: _NpView(self.a * (o.a if isinstance(o, _NpView) else o))  # noqa: E731
 
 
 def test_an_infinite_diagonal_keeps_a_minus_a_h_dense():
     z = _complex((4, 4))
     z[2, 2] = complex(np.inf, 1.0)
     assert type(pc.matrix(z) - pc.matrix(z).H) is pc.DenseMatrix
+
+
+@pytest.mark.parametrize("f", [lambda a: a + a.H, lambda a: a - a.H, lambda a: (a * 2) - (a * 2).T])
+def test_the_class_reads_the_diagonal_by_the_diagonal_reader(f):
+    """The finite-diagonal check of f(A, A^H) / f(A, A^T) reads the diagonal in one call, its pages
+    asked for together: an element at a time, each fault on a mapped file read around it, and
+    `A + A.H` of a 2 GB complex64 file read it three times (catalog 578)."""
+    n = 512
+    A = pc.matrix(_complex((n, n)))
+    pc._native._debug_access_count_start()
+    r = f(A)
+    r[0, 1]
+    reads = pc._native._debug_access_count_stop()
+    assert reads < n, f"{reads} per-element reads"
+    np.testing.assert_allclose(pc.to_numpy(r), f(_NpView(pc.to_numpy(A))).a, rtol=1e-6, atol=1e-6)
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128, np.int64])
