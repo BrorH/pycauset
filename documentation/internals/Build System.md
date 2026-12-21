@@ -158,8 +158,12 @@ those pairs only, as the zip family's does; any other pair is a logic_error, nev
 path. Measured on Linux (GCC 13, Release, 4 jobs, 2026-12-21): `ElementwiseMath.cpp` 557 ->
 298 CPU-s and 4.0 -> 2.8 GB, `ScalarOps.cpp` 339 -> 140 s, `ElementwiseParams.cpp` 212 -> 101 s;
 the clean build 3,478 -> 2,812 CPU-s, 890 -> 723 s wall, its longest unit 514 -> 299 s.
-`ElementwiseMath.cpp` stays the longest unit (about 40 functors over every compute type) and
-just over the 2.5 GB rule. To profile a build: `tools/build_profile.py` (a compiler launcher that
+That left `ElementwiseMath.cpp` the longest unit and over the 2.5 GB rule (about 40 functors over
+every compute type): its nineteen transcendental functions (exp ... arctanh, no integer loops and
+nothing shared with the rest) are a unit of their own, `ElementwiseTranscendental.cpp`, as the
+predicates are. `ElementwiseMath.cpp` 296 -> 143 CPU-s and 2.76 -> 2.42 GB, the new unit 94 s and
+1.6 GB; the clean build 2,812 -> 2,495 CPU-s, 723 -> 643 s wall, its longest unit 299 -> 144 s
+(`ElementwiseMath.cpp`, then `ValuesInt.cpp` at 136 s). To profile a build: `tools/build_profile.py` (a compiler launcher that
 records every unit's time and peak memory, and their ranking); for the templates inside a unit,
 compile it with clang's `-ftime-trace`.
 
