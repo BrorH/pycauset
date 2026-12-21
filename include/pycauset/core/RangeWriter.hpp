@@ -54,6 +54,10 @@ void set_explicit_writes(ExplicitWrites mode);
 ExplicitWrites explicit_writes_mode();
 // Bytes written by explicit writes so far in the process (diagnostics and tests).
 uint64_t explicit_write_bytes();
+// Stripes written by finish() with bytes no piece put, so far in the process (diagnostics and
+// tests): a kernel that puts every byte of its result has at most its last stripe there; a stripe
+// short of a byte stays in memory until finish().
+uint64_t explicit_write_unfilled_stripes();
 
 // Where one call's result bytes go.
 struct WriteRoute {

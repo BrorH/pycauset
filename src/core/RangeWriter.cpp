@@ -31,6 +31,7 @@ namespace {
 // Process-wide settings (here, not in the header: process-wide state is defined in a .cpp).
 std::atomic<int> g_mode{static_cast<int>(ExplicitWrites::Auto)};
 std::atomic<uint64_t> g_written{0};
+std::atomic<uint64_t> g_unfilled{0};  // stripes finish() wrote with bytes never put (diagnostics)
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
 #ifdef _WIN32
 constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
@@ -72,6 +73,7 @@ void free_buffer(char* p) {
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
 ExplicitWrites explicit_writes_mode() { return static_cast<ExplicitWrites>(g_mode.load()); }
 uint64_t explicit_write_bytes() { return g_written.load(std::memory_order_relaxed); }
+uint64_t explicit_write_unfilled_stripes() { return g_unfilled.load(std::memory_order_relaxed); }
 
 WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
     WriteRoute r;
@@ -315,6 +317,7 @@ void RangeWriter::finish() {
         std::lock_guard<std::mutex> lk(m_);
         for (size_t k = 0; k < stripes_.size(); ++k) {
             if (Stripe* st = stripes_[k].exchange(nullptr)) {
+                g_unfilled.fetch_add(1, std::memory_order_relaxed);
                 written_[k].store(1);
                 ready_[k] = st;
             }
