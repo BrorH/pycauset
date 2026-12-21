@@ -2058,13 +2058,14 @@ def test_topk_arnoldi_refuses_a_basis_past_ram_up_front():
     # mid-run. Now planned and refused up front, naming k, the basis and the sizes. (The block
     # solver of symmetric input plans its own basis, with a file route: test_panel_product.py.)
     rng = np.random.default_rng(5)
-    m = pc.matrix(rng.standard_normal((300, 300)))
+    # A working set past budget::kSmallBytes (1 MiB; a smaller one always fits): n = 1000, m = 200.
+    m = pc.matrix(rng.standard_normal((1000, 1000)))
     old = pc.get_memory_limit()
     pc.set_memory_limit(1)  # no room (as test_io_trace's LAPACK plan)
     try:
         with pytest.raises(MemoryError, match=r"Arnoldi solver's working set, k=4: a Krylov basis of m=\d+ "
-                           r"vectors of length n=300.*free above the memory reserve.*smaller k"):
-            pc.eig(m, k=4)
+                           r"vectors of length n=1000.*free above the memory reserve.*smaller k"):
+            pc.eig(m, k=4, m=200)
     finally:
         pc.set_memory_limit(old)
     assert len(pc.eigvals(m, k=4)) == 4  # and runs with the RAM
