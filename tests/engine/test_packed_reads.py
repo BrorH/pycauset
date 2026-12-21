@@ -190,7 +190,8 @@ def test_rows_of_a_bool_symmetric_matrix_in_any_order_are_gathered_by_tiles(file
               np.array([n - 1, 0, 700, 700, 5])]:
         for c in [slice(None), slice(None, None, -1), slice(3, 1250)]:
             np.testing.assert_array_equal(np.asarray(B[p, c]), ref[p, c])
-            assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
+            if len(p) * 16 < n:  # (a sixteenth or more with increasing columns: the whole copy)
+                assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
         np.testing.assert_array_equal(np.asarray(B[p][:, p]), ref[p][:, p])
 
 

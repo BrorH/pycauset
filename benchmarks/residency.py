@@ -1119,7 +1119,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Round 13 (catalog 602): fancy selections of the packed float32 symmetric (4.2 GB, n = 46,000)
     # in any order, past the memory at --balloon 11.5: a random row order, 2,000 random rows (sorted
-    # and not), the same of columns.
+    # and not), the same of columns; rows of the bool symmetric (4.2 GB, n = 92,000) too.
     pk = ("p = rng.permutation(N); k = rng.choice(N, 2000, replace=False); ks = np.sort(k)\n")
     out["hunt13"] = ({
         "S[perm]": (sy + pk, "C = S[p]; C[0, 0]", None),
@@ -1127,6 +1127,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "S[2000 sorted rows]": (sy + pk, "C = S[ks]; C[0, 0]", None),
         "S[:,perm]": (sy + pk, "C = S[:, p]; C[0, 0]", None),
         "S[:,2000 cols]": (sy + pk, "C = S[:, k]; C[0, 0]", None),
+        "B[perm]": (bb + pk, "C = B[p]; C[0, 0]", None),
+        "B[2000 rows]": (bb + pk, "C = B[k]; C[0, 0]", None),
     }, 1)
     # Round 13b: other readers of the same file not yet measured past the memory.
     out["hunt13b"] = ({

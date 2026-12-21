@@ -620,7 +620,8 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
         mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
         return true;
     }
-    // Rows in any order but a run, or a run with decreasing columns (a flip; increasing ones are
+    // Rows in any order but a run (where bits_into's whole copy does not take them: under a
+    // sixteenth of the matrix, or columns in another order), or a run with decreasing columns (a flip; increasing ones are
     // read whole below or by bits_into's copy of the whole matrix, a file once, in rows): tiles of
     // bytes, rows and columns taken sorted in chunks of a tile at most (tile_chunks; a row chunk
     // also ends at a gap wider than a page in a file, a cache line in memory), the part on or
@@ -628,7 +629,7 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
     // of its columns, every run asked for first where the storage is a file, then packed into the
     // task's own rows. Element by element, a selected row's lower part is a byte of every stored
     // row (catalog 601: flip(B) of a 4.2 GB file past the memory read 366 GB in 600 s; 602: B[p]).
-    if (const int rs = run_step(rows), cs = run_step(cols); stride != 0 && (rs == 0 || cs < 0)) {
+    if (const int rs = run_step(rows), cs = run_step(cols); stride != 0 && (rs == 0 ? elements : cs < 0)) {
         debug_trace::set_last("bit_words.symmetric_tiles");
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
         const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, ooc::kMirrorTile);
