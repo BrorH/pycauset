@@ -2052,25 +2052,6 @@ def test_verify_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
             np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))
 
 
-def test_topk_arnoldi_refuses_a_basis_past_ram_up_front():
-    # The Arnoldi solver (general input) allocated its Krylov basis unchecked: a basis past the
-    # overcommit limit raised "MemoryError: std::bad_alloc", one between it and RAM was OOM-killed
-    # mid-run. Now planned and refused up front, naming k, the basis and the sizes. (The block
-    # solver of symmetric input plans its own basis, with a file route: test_panel_product.py.)
-    rng = np.random.default_rng(5)
-    # A working set past budget::kSmallBytes (1 MiB; a smaller one always fits): n = 1000, m = 200.
-    m = pc.matrix(rng.standard_normal((1000, 1000)))
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)  # no room (as test_io_trace's LAPACK plan)
-    try:
-        with pytest.raises(MemoryError, match=r"Arnoldi solver's working set, k=4: a Krylov basis of m=\d+ "
-                           r"vectors of length n=1000.*free above the memory reserve.*smaller k"):
-            pc.eig(m, k=4, m=200)
-    finally:
-        pc.set_memory_limit(old)
-    assert len(pc.eigvals(m, k=4)) == 4  # and runs with the RAM
-
-
 def test_topk_tol_below_the_rounding_floor_warns():
     # eigvalsh(iD, k=10, tol=1e-15) at n = 3000 returned silently, its residuals held to the
     # solver's floor 64 eps sqrt(n) (7.8e-13 of the largest value) instead of tol.

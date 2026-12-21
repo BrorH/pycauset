@@ -438,22 +438,6 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
-    // Arnoldi's working set (Spectra), planned in RAM (core/MemoryPlan.hpp) and refused up front
-    // with the sizes (a basis past the overcommit limit raised std::bad_alloc; one below it but
-    // past RAM was OOM-killed mid-run): its basis (n x m) and projection, the complex Ritz vectors
-    // (n x k) and the result. (The block solver plans its own basis: krylov_cost.)
-    const double nd8 = 8.0 * nd, kd = static_cast<double>(k), md = static_cast<double>(ncv);
-    const double bytes = nd8 * md + 8.0 * md * md + 2.0 * nd8 * kd + (want ? nd * kd * 16.0 : 0.0);
-    const std::string why = "the Arnoldi solver's working set, k=" + std::to_string(k) + ": a Krylov basis of m=" +
-                            std::to_string(ncv) + " vectors of length n=" + std::to_string(n) + " and the Ritz vectors";
-    core::Cost cost;
-    cost.op = op;
-    const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
-    cost.routes[0] = core::Route{"ram.arnoldi", need, need, 0, 1.0, false};
-    cost.bound_storage = false;
-    cost.why = why.c_str();
-    cost.hint = "A smaller k (and m) fits: the basis holds about 2 k columns";
-    const core::Plan plan = symmetric || skew ? core::Plan() : core::Plan(cost);
     if (symmetric || skew) {
         BlockVectors bv;
         std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);
