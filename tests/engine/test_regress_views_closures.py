@@ -1021,10 +1021,19 @@ def test_a_matrix_product_with_inf_or_nan_skips_structural_zeros_on_every_route(
                          (T, St, T, St), (T, St, X, none), (X, none, T, St), (T, St, Y, none),
                          (D, Sd, X, none), (X, none, D, Sd), (D, Sd, Y, none), (D, Sd, T, St),
                          (A, Sa, X, none), (X, none, A, Sa), (A, Sa, Y, none), (T.T, St.T, X, none)]
-                for P, SP, Q, SQ in cases:
+                # A non-finite value against the other's stored values only (catalog 596: not
+                # scanned for): a dense float, a thin one (the packed kernel), a dense bool (whose
+                # False entries the bit kernels skip: scanned).
+                S = filled(pc.SymmetricMatrix, n, dt, with_nonfinite(ints + ints.T, upper, 2), St)
+                B = pc.matrix(ints > 0)
+                Y8 = pc.matrix(ints[:, :8].astype(dt)) if n >= 8 else Y
+                cases += [(T, St, Y8, none[:, :Y8.shape[1]]), (T.T, St.T, Y8, none[:, :Y8.shape[1]]),
+                          (S, none, Y8, none[:, :Y8.shape[1]]), (T, St, B, none), (D, Sd, B, none),
+                          (A, Sa, B, none), (B, none, T, St)]
+                for ci, (P, SP, Q, SQ) in enumerate(cases):
                     EP, EQ = np.asarray(P).astype(float), np.asarray(Q).astype(float)
                     np.testing.assert_allclose(np.asarray(P @ Q).astype(float), expected(EP, SP, EQ, SQ),
-                                               rtol=1e-3, atol=1e-3, err_msg=f"{n} {dt} {type(P)} {type(Q)}")
+                                               rtol=1e-3, atol=1e-3, err_msg=f"{ci} {n} {dt} {type(P)} {type(Q)}")
                 # NumPy's order: T @ (T @ T) (with inf the grouping matters), T @ T's zeros
                 # structural where its class has them (float16 products are dense).
                 ET = np.asarray(T).astype(float)
@@ -1087,7 +1096,7 @@ def test_a_complex_matrix_product_with_inf_or_nan_skips_structural_zeros_on_ever
                          (T, St, X, none), (X, none, T, St), (T, St, Y, none), (D, Sd, X, none),
                          (X, none, D, Sd), (D, Sd, T, St), (A, Sa, X, none), (X, none, A, Sa),
                          (T.T, St.T, X, none), (T, St, R, none), (Tr, St, X, none)]
-                for P, SP, Q, SQ in cases:
+                for ci, (P, SP, Q, SQ) in enumerate(cases):
                     EP, EQ = np.asarray(P).astype(complex), np.asarray(Q).astype(complex)
                     same(P @ Q, expected(EP, SP, EQ, SQ), f"{n} {dt} {type(P).__name__} @ {type(Q).__name__}")
 

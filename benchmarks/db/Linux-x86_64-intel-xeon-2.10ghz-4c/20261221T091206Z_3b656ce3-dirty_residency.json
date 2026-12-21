@@ -1,0 +1,274 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "3b656ce394d742ce2c81e9e70b306957e1999022",
+  "time": "2026-12-21T08:50:15+00:00",
+  "author_time": "2026-12-21T08:50:15+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-bzwhv9",
+  "subject": "Merge r2 into PR 305's branch"
+ },
+ "benchmarks": [
+  {
+   "group": "npy_write",
+   "name": "save_npy(T)",
+   "fullname": "residency::npy_write::save_npy(T)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1855545344,
+    "peak_bytes": 1897996288,
+    "written_bytes": 8467947520,
+    "read_bytes": 4252209152,
+    "device_written_bytes": 8469594112,
+    "device_read_bytes": 4255731712,
+    "temp_files_peak": 0,
+    "write_behind_passes": 49,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.726617812999848,
+    "max": 12.726617812999848,
+    "mean": 12.726617812999848,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.726617812999848,
+    "iqr": 0.0,
+    "q1": 12.726617812999848,
+    "q3": 12.726617812999848,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.726617812999848,
+    "hd15iqr": 12.726617812999848,
+    "ops": 0.07857547187270217,
+    "total": 12.726617812999848,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "npy_write",
+   "name": "save_npy(T),panels",
+   "fullname": "residency::npy_write::save_npy(T),panels",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1387147264,
+    "peak_bytes": 1429639168,
+    "written_bytes": 16936153088,
+    "read_bytes": 4271857664,
+    "device_written_bytes": 12574834688,
+    "device_read_bytes": 4321140736,
+    "temp_files_peak": 1,
+    "write_behind_passes": 127,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.10757993800007,
+    "max": 19.10757993800007,
+    "mean": 19.10757993800007,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.10757993800007,
+    "iqr": 0.0,
+    "q1": 19.10757993800007,
+    "q3": 19.10757993800007,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.10757993800007,
+    "hd15iqr": 19.10757993800007,
+    "ops": 0.052335251415657126,
+    "total": 19.10757993800007,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "npy_write",
+   "name": "save_npy(T.T)",
+   "fullname": "residency::npy_write::save_npy(T.T)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1835618304,
+    "peak_bytes": 1878179840,
+    "written_bytes": 8468086784,
+    "read_bytes": 4249882624,
+    "device_written_bytes": 8479854592,
+    "device_read_bytes": 4287287296,
+    "temp_files_peak": 0,
+    "write_behind_passes": 51,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 12.32419895199996,
+    "max": 12.32419895199996,
+    "mean": 12.32419895199996,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 12.32419895199996,
+    "iqr": 0.0,
+    "q1": 12.32419895199996,
+    "q3": 12.32419895199996,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 12.32419895199996,
+    "hd15iqr": 12.32419895199996,
+    "ops": 0.0811411763064504,
+    "total": 12.32419895199996,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "npy_write",
+   "name": "save_npy(T*2)",
+   "fullname": "residency::npy_write::save_npy(T*2)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1832349696,
+    "peak_bytes": 1874833408,
+    "written_bytes": 8468807680,
+    "read_bytes": 4252577792,
+    "device_written_bytes": 8491524096,
+    "device_read_bytes": 4327325696,
+    "temp_files_peak": 0,
+    "write_behind_passes": 51,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.750494549999985,
+    "max": 13.750494549999985,
+    "mean": 13.750494549999985,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 13.750494549999985,
+    "iqr": 0.0,
+    "q1": 13.750494549999985,
+    "q3": 13.750494549999985,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 13.750494549999985,
+    "hd15iqr": 13.750494549999985,
+    "ops": 0.07272465701969978,
+    "total": 13.750494549999985,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "npy_write",
+   "name": "T+1",
+   "fullname": "residency::npy_write::T+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1361661952,
+    "peak_bytes": 1404751872,
+    "written_bytes": 8464338944,
+    "read_bytes": 4232884224,
+    "device_written_bytes": 8196116480,
+    "device_read_bytes": 4267732992,
+    "temp_files_peak": 1,
+    "write_behind_passes": 28,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.28826992800009,
+    "max": 9.28826992800009,
+    "mean": 9.28826992800009,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.28826992800009,
+    "iqr": 0.0,
+    "q1": 9.28826992800009,
+    "q3": 9.28826992800009,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.28826992800009,
+    "hd15iqr": 9.28826992800009,
+    "ops": 0.10766267644585084,
+    "total": 9.28826992800009,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T09:12:06.174216+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "npy_write",
+  "--balloon",
+  "11.5",
+  "--dir",
+  "/home/user/work",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3955957760,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 77.887
+}

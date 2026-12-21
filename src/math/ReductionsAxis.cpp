@@ -21,20 +21,10 @@ namespace pycauset {
 //            OverflowError); max / min / nan* / ptp in the compute type (the caller casts to
 //            the view's dtype; ptp of integers exact, OverflowError past the dtype); any / all
 //            bool; argmax / argmin / count_nonzero / count_notnan int64; sqdev (var's sum of
-//            squared deviations from each line's mean) float64
+//            squared deviations from each line's mean, one pass) float64
 //   kernel:  reduce::each_row / reduce::each_column with the whole-matrix accumulators; a
 //            symmetric matrix's columns are its rows
 namespace {
-
-template <typename C>
-struct WithMean {  // SqDev about each line's mean
-    const std::vector<std::complex<double>>* mean;
-    SqDev<C> operator()(uint64_t q) const {
-        SqDev<C> a;
-        a.mu[0] = (*mean)[q].real(), a.mu[1] = (*mean)[q].imag();
-        return a;
-    }
-};
 
 template <typename Acc>
 std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const char* name, int axis) {
@@ -46,16 +36,7 @@ std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType d
 
 template <typename C>
 std::unique_ptr<VectorBase> sqdev_lines(const MatrixBase& m, bool by_rows) {
-    const auto sums = lines_of<C, SumOf<C>>(m, by_rows);
-    const uint64_t len = by_rows ? m.cols() : m.rows();
-    std::vector<std::complex<double>> mean(sums.size());
-    for (size_t q = 0; q < sums.size(); ++q) {
-        ReductionValue v;
-        v.kind = value_kind(m);
-        sums[q].store(v);
-        mean[q] = mean_of(v, len);
-    }
-    const auto acc = lines_of<C, SqDev<C>>(m, by_rows, WithMean<C>{&mean});
+    const auto acc = lines_of<C, SqDev<C>>(m, by_rows);
     return vector_of<double>(acc.size(), [&](uint64_t q) { return acc[q].s; });
 }
 

@@ -12,8 +12,9 @@ pycauset.var(a, axis=None, ddof=0, keepdims=False)
 The variance of all elements, or of each row or column (NumPy's `var`). Also the method
 `x.var(axis, ddof=...)`.
 
-NumPy's two passes: the mean, then `sum(|x - mean|**2) / (n - ddof)`, in double precision
-(a complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
+`sum(|x - mean|**2) / (n - ddof)` in double precision, in one pass over the values (each
+span's mean and squared deviations, joined as Chan et al.; NumPy's value to rounding; a
+complex input gives a real result). With `n - ddof <= 0` it warns, as NumPy
 ("Degrees of freedom <= 0 for slice"), and gives inf (nan for no spread).
 
 ## Parameters

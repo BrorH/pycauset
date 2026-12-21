@@ -1,0 +1,201 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868474880,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4037f47ee2a8aa519fc26e8b9aeb330dee206182",
+  "time": "2026-12-21T07:47:12+00:00",
+  "author_time": "2026-12-21T07:47:12+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fbpzqo",
+  "subject": "Bool symmetric flips: tiles of bytes, not element by element (catalog 601)"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt13",
+   "name": "S[perm]",
+   "fullname": "residency::hunt13::S[perm]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 61882368,
+    "read_bytes": 291547848704,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 300.0,
+    "max": 300.0,
+    "mean": 300.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 300.0,
+    "iqr": 0.0,
+    "q1": 300.0,
+    "q3": 300.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 300.0,
+    "hd15iqr": 300.0,
+    "ops": 0.0033333333333333335,
+    "total": 300.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[2000 rows]",
+   "fullname": "residency::hunt13::S[2000 rows]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 0,
+    "peak_bytes": 0,
+    "written_bytes": 59461632,
+    "read_bytes": 300088836096,
+    "device_written_bytes": 0,
+    "device_read_bytes": 0,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": "?",
+    "observed": "pycauset working [#-------------------]   3%  3 min 54 s spent, ~2 h 00 min left",
+    "timed_out": true
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 300.0,
+    "max": 300.0,
+    "mean": 300.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 300.0,
+    "iqr": 0.0,
+    "q1": 300.0,
+    "q3": 300.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 300.0,
+    "hd15iqr": 300.0,
+    "ops": 0.0033333333333333335,
+    "total": 300.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[:,2000 cols]",
+   "fullname": "residency::hunt13::S[:,2000 cols]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1871441920,
+    "peak_bytes": 1914544128,
+    "written_bytes": 370163712,
+    "read_bytes": 4392353792,
+    "device_written_bytes": 363315200,
+    "device_read_bytes": 4392353792,
+    "temp_files_peak": 1,
+    "write_behind_passes": 33,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.0242138040000555,
+    "max": 7.0242138040000555,
+    "mean": 7.0242138040000555,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.0242138040000555,
+    "iqr": 0.0,
+    "q1": 7.0242138040000555,
+    "q3": 7.0242138040000555,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.0242138040000555,
+    "hd15iqr": 7.0242138040000555,
+    "ops": 0.14236468705302413,
+    "total": 7.0242138040000555,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T08:09:22.996978+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt13",
+  "--only",
+  "S[perm]",
+  "S[2000 rows]",
+  "S[:,2000 cols]",
+  "--dir",
+  "/tmp/work",
+  "--balloon",
+  "11.5",
+  "--python",
+  "/tmp/old_py",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/tmp/old_py",
+  "measured_commit": "unknown",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3959136256,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 608.655
+}

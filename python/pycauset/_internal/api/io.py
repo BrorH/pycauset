@@ -374,8 +374,9 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
     `dtype`, so the object is read once and never held whole in NumPy. A transposed object is
     written as its stored rows, in Fortran order. A storage that is the payload byte for byte (a
     plain dense matrix or vector) is written by the engine straight from it (save's write: one
-    copy, where a panel is copied three times; 1.95 GB 1.6 s against 2.3). The disk reserve is
-    checked first."""
+    copy, where a panel is copied three times; 1.95 GB 1.6 s against 2.3); any other matrix in its
+    own dtype that the budget sends to a file is written out dense into the payload's section by
+    the engine (once). The disk reserve is checked first."""
     if isinstance(obj, CausalSet):
         to_numpy(obj)  # its TypeError
     if not isinstance(obj, (_native.MatrixBase, _native.VectorBase, _native.BlockMatrix)):
@@ -399,6 +400,15 @@ def _write_npy(obj: Any, f: Any, dtype: Any, staging: Any, path: Path, what: str
         f.flush()
         _persistence._write_payload(src, handle, f.tell(), path)
         return
+    # Any other matrix in its own dtype: written out dense straight into the payload, each value
+    # written once (a panel was a new storage first: past the memory a file of its own, 600).
+    if (f is staging and not is_vector and _MAPPABLE_NPY.get(item.name) == str(src.dtype)):
+        f.flush()
+        try:
+            if _native._write_dense_section(src, str(staging.part), f.tell()):
+                return
+        except OSError as e:
+            raise OSError(e.errno, e.strerror, str(path)) from None
     step = _panel_rows(width * item.itemsize)
     for i in range(0, n, step):
         f.write(memoryview(to_numpy(src[i:min(n, i + step)], allow_huge=True, dtype=dtype)).cast("B"))
@@ -526,7 +536,9 @@ def save_npy(obj: Any, path: str | Path, *, dtype: Any = None) -> Path:
 
     The values are streamed into the file a panel of rows at a time (any class, dtype and view;
     a transposed matrix in Fortran order, as stored): the object is read once and never held
-    whole in NumPy, so a file-backed matrix larger than the memory is written as one. The file is
+    whole in NumPy, so a file-backed matrix larger than the memory is written as one (past the
+    memory a structured class or view in its own dtype is written out by the engine straight into
+    the file, each value once). The file is
     replaced atomically when complete, so an object loaded from it with `load_npy` keeps its
     mapping of the old file.
 
