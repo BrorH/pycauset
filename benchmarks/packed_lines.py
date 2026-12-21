@@ -9,7 +9,8 @@ Each build (this tree's python/ as `this`, and every --against directory holding
 turns for `--rounds` rounds; a benchmark's samples are every timed call of every round (`repeat`
 a round, after one warm call), its `min` the figure to compare (the machine's noise is one-sided).
 Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for a random float64 b
-(seed 0), B = matrix(b < 0.5) (bool, bit storage). Names: op, operand, axis (`argA1`: argmax(A, axis=1)); `addA` A + 1, `DTcopy` D.T.copy()
+(seed 0), B = matrix(b < 0.5) (bool, bit storage). Names: op, operand, axis (`argA1`:
+argmax(A, axis=1)); `addA` A + 1, `DTcopy` D.T.copy()
 (results materialized: pc.materialize).
 """
 

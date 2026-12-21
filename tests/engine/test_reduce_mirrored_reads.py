@@ -2,10 +2,10 @@
 reductions from its stored half (each element standing for its mirror, the class's negation), and
 the rows of transposed storage through the access planner's bands (the symmetric family's
 rows: their values)."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 nat = pc._native
 
