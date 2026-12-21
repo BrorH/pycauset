@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -423,27 +424,50 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     using R = std::conditional_t<std::is_same_v<T, float16_t> || std::is_same_v<T, complex_half>, wide_t<T>, T>;
     const uint64_t nc = cols.size(), sc = a.cols();
     const uint64_t* cp = cols.data();
-    // Runs of rows and columns (either way: a window, a flip) of a class whose whole rows read its
-    // storage's columns (the symmetric family, a transposed dense matrix): by mirror tiles, a band
-    // of selected rows at a time (read_tile), not rows a value of every stored row at a time
-    // (catalog 601: flip(S) of a 4.2 GB symmetric float32 file past the memory read 481 GB in
-    // 600 s and had not finished; a reversed row is a run of one row).
-    if (const int rs = run_step(rows), cs = run_step(cols); rs != 0 && cs != 0 && reads_by_tiles<R>(a)) {
+    // A class whose whole rows read its storage's columns (the symmetric family, a transposed dense
+    // matrix): by mirror tiles (read_tile), not rows a value of every stored row at a time.
+    // Selected rows and columns, in any order, are taken sorted and in chunks spanning at most a
+    // tile: each chunk pair is one tile read, its values scattered to their places. A row chunk
+    // also ends at a gap wider than a page of values in a file (rows sharing the pages of a stored
+    // column strip: one strip read for them all) or a cache line of them in memory (a sparse
+    // selection reads no more than its rows alone). Catalog 601: flip(S) of a 4.2 GB symmetric
+    // float32 file past the memory read 481 GB in 600 s and had not finished; catalog 602: a
+    // random row order of it, every row alone, the same. Consecutive rows with columns in another
+    // order are read whole as below in memory (the class's own row tiles: 3x faster there), by
+    // tiles from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
+    if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
         debug_trace::set_last("gather_rows.tiles");
         constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t nr = rows.size(), spans = (nc + b - 1) / b;
-        ParallelFor(0, (nr + b - 1) / b * spans, [&](size_t t) {
-            const uint64_t r0 = t / spans * b, r1 = std::min(nr, r0 + b), c0 = t % spans * b, c1 = std::min(nc, c0 + b);
-            // The tile's stored rows and columns, increasing; (q, c) of the selection is
-            // (q - r0, c - c0) of it, counted from its other end where the run decreases.
-            const uint64_t i0 = rs > 0 ? rows[r0] : rows[r1 - 1], j0 = cs > 0 ? cp[c0] : cp[c1 - 1];
-            const uint64_t h = r1 - r0, w = c1 - c0;
+        const uint64_t nr = rows.size();
+        const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
+        // Output indices in order of position, and the chunks of them (starts, then the end).
+        const auto sorted = [](Positions p) {
+            std::vector<uint64_t> o(p.size());
+            for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
+            if (run_step(p) < 0) std::reverse(o.begin(), o.end());
+            else if (run_step(p) == 0) std::stable_sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return p[x] < p[y]; });
+            return o;
+        };
+        const auto chunks = [&](Positions p, const std::vector<uint64_t>& o, uint64_t g) {
+            std::vector<uint64_t> at{0};
+            for (uint64_t e = 1; e < o.size(); ++e)
+                if (e - at.back() >= b || p[o[e]] - p[o[at.back()]] >= b || p[o[e]] - p[o[e - 1]] > g) at.push_back(e);
+            at.push_back(o.size());
+            return at;
+        };
+        const std::vector<uint64_t> ro = sorted(rows), co = sorted(cols);
+        const std::vector<uint64_t> rc = chunks(rows, ro, gap), cc = chunks(cols, co, b);
+        const uint64_t spans = cc.size() - 1;
+        ParallelFor(0, (rc.size() - 1) * spans, [&](size_t t) {
+            const uint64_t r0 = rc[t / spans], r1 = rc[t / spans + 1], c0 = cc[t % spans], c1 = cc[t % spans + 1];
+            const uint64_t i0 = rows[ro[r0]], j0 = cp[co[c0]];
+            const uint64_t h = rows[ro[r1 - 1]] - i0 + 1, w = cp[co[c1 - 1]] - j0 + 1;
             const core::PoolScratch<R> tile(h * w);
             read_tile<R>(a, i0, i0 + h, j0, j0 + w, tile.get());
-            for (uint64_t q = 0; q < h; ++q) {
-                const R* src = tile.get() + (rs > 0 ? q : h - 1 - q) * w;
-                T* d = dst + (r0 + q) * nc + c0;
-                for (uint64_t c = 0; c < w; ++c) d[c] = narrow<T>(src[cs > 0 ? c : w - 1 - c]);
+            for (uint64_t q = r0; q < r1; ++q) {
+                const R* src = tile.get() + (rows[ro[q]] - i0) * w - j0;
+                T* d = dst + ro[q] * nc;
+                for (uint64_t c = c0; c < c1; ++c) d[co[c]] = narrow<T>(src[cp[co[c]]]);
             }
         });
         return;

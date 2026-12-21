@@ -153,6 +153,26 @@ def test_runs_of_rows_of_the_symmetric_family_are_gathered_by_mirror_tiles(kind,
 
 
 @pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("kind,dtype", [c for c in CASES if c[0] != "triangular"] + [("symmetric", np.float16)])
+def test_rows_and_columns_of_the_symmetric_family_in_any_order_are_gathered_by_mirror_tiles(kind, dtype, file):
+    # Catalog 602: rows in any other order (a permutation, random rows, repeats) were read alone,
+    # each a value of every stored row (S[p] of a 4.2 GB file past the memory: a freeze). They are
+    # taken sorted, in chunks of a tile at most (a gap wider than a page of values in a file, a
+    # cache line in memory, ends a row chunk); columns in any order too, and S[:, p] reads whole rows.
+    n = 1300
+    M, ref = _packed(kind, n, dtype, file)
+    rng = np.random.default_rng(4)
+    sels = [rng.permutation(n), rng.integers(0, n, 2 * n), np.sort(rng.choice(n, 90, replace=False)),
+            np.array([n - 1, 0, 700, 700, 5]), np.arange(0, n, 37)[::-1]]
+    for V, r in [(M, ref), (M.T, ref.T), (M * 2, ref * 2)]:
+        for p in sels:
+            np.testing.assert_array_equal(np.asarray(V[p]), r[p])
+            assert native._debug_last_kernel_trace() == "gather_rows.tiles"
+            np.testing.assert_array_equal(np.asarray(V[:, p]), r[:, p])
+            np.testing.assert_array_equal(np.asarray(V[p][:, p[:50]]), r[p][:, p[:50]])
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
 def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
     # Catalog 601 for bool: flip(B) of a 4.2 GB bool symmetric file past the memory read 366 GB
     # in 600 s, element by element (a byte of every stored row per selected row). Runs of rows
