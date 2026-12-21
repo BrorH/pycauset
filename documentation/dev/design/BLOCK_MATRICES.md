@@ -9,7 +9,7 @@ steps 1 and 2 (§5) and the engine class (§6, §8) are built.
 - **Pure Python over engine leaves.** `_internal/blockmatrix.py` (816 lines), `thunks.py`
   (166), `submatrix_view.py` (137), `block_persistence.py` (187); `tests/blockmatrix` (2,000
   lines, 10 files). Experimental since R1 (R1.md, 2026-12-05: "wanted later: the engine is
-  there"). ~15,600 random grids agreed with the assembled matrix (VERIFY tester G).
+  there"). ~15,600 random grids agreed with the assembled matrix (the bug catalog, tester G).
 - **What it answers:** `@`, `+ - * /` with a matrix or a scalar, `-`, the six comparisons,
   `.T` / `.conj()` / `.H`, element reads, step-1 slices (a sub-grid, no copy), export, print,
   save / load, pickle. Results are `ThunkBlock`s (lazy, evaluated once per block).
@@ -29,7 +29,7 @@ steps 1 and 2 (§5) and the engine class (§6, §8) are built.
      `clip`, `round`, the ufuncs already in `ufuncs.FUNCTIONS`) needs a block line too, or
      it is refused.
   3. **Its own dtype guesses.** `_promote` asks a debug binding, `_scalar_dtype` evaluates a
-     1 x 1 probe, and `_cast_leaf` re-derives when an integer leaf may be cast (VERIFY 40).
+     1 x 1 probe, and `_cast_leaf` re-derives when an integer leaf may be cast (catalog 40).
 
 ## 2. The design in one paragraph
 

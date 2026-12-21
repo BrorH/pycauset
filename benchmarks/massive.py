@@ -8,7 +8,7 @@ One row per operation: wall time, the peak growth of the process's private (anon
 the bytes of new backing files (`_files_created_bytes`, temporaries included), the bytes read
 and written by the process (the operating system's counters; on Windows the system disk's,
 `psutil.disk_io_counters`, since the process's own counters leave out a mapped file's page
-faults, which are paging I/O: run it on an otherwise idle machine; VERIFY 536) and `passes`: the bytes read over
+faults, which are paging I/O: run it on an otherwise idle machine; catalog 536) and `passes`: the bytes read over
 the bytes of the operands, which is the number of passes over the data once the operands do not
 fit the memory (inside the limit, a page read twice is read from the disk twice). A call that
 should refuse (dense LAPACK past the memory) records the time it took to refuse.

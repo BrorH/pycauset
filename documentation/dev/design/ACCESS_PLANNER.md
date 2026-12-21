@@ -45,7 +45,7 @@ bytes ... 1,024 for 16 bytes) with a window of 1/8 of their pages (at least 256)
 smaller than one line across the stored order (a page or more of each of 1,024-4,096 stored rows),
 so such a walk fails; a mirror tile band (512-element runs of every stored row, 1-2 pages each)
 does not fit it either at these sizes, so a band's neighbour reads the shared page again: tiled
-routes read about 2x here where they read about 1.1x at 17 GB (A.T.copy(), VERIFY), and are listed
+routes read about 2x here where they read about 1.1x at 17 GB (A.T.copy(), the bug catalog), and are listed
 as `twice` (1.5-2.5 reads), not failed. `reads` = pages read / pages stored; a cell passes at
 <= 1.5 (the scorecard's rule), fails above 2.5, or meets its `KNOWN` budget with a written reason.
 Output: `documentation/dev/atlas/READS.md` (failing cells grouped by structure x view) and

@@ -776,7 +776,7 @@ def test_top_k_eigen_solvers_take_the_pauli_jordan_operator():
 def test_the_named_pauli_jordan_function():
     from tests.conftest import LAZY
 
-    """VERIFY 452: pc.pauli_jordan(c) and
+    """catalog 452: pc.pauli_jordan(c) and
     c.pauli_jordan() build iΔ, 0.5j (C - C.T) in 2D and 1j a (L - L.T), a = sqrt(rho) / (2 pi
     sqrt 6), in 4D: lazy complex128 views over the bits, which the eigensolvers take."""
     c = _d2.sprinkle(200, seed=1)
