@@ -22,6 +22,12 @@ Sizes: every line across the stored order touches more pages than the window hol
 more of each of 1,024-4,096 stored rows, against 256-512 pages): bits and 1 byte n = 4,096,
 2 bytes 2,896, 4 bytes 2,048, 8 bytes 1,448, 16 bytes 1,024. Not seen: the OS's read-around
 (a fault past the memory reads 128 KB around it, catalog 551) and the result's writes.
+
+Thread count and load move the counts: tasks walking the stored order side by side share the
+window. Dense axis reductions across the stored order (argmin_axis0 float64: 1.35 reads on 1 thread,
+1.9 on 4, 4.7 on the 20 of an i9-10850K) read more with more threads; the bit blocks of a transposed
+bool read (bit_words.transposed: 8 on 1 thread, 2 on 4, 1.0 on 20) read less, and more again when
+shards share the cores. Compare runs on the same thread count, with no other shard on its cores.
 """
 from __future__ import annotations
 
