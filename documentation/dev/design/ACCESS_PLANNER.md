@@ -179,3 +179,17 @@ time, the workers each with their output blocks through every panel in order (on
 pool, not one per panel); measure what the product
 needs (magnitudes, integer range) on the product's own read; and run
 `python -m tests.atlas.reads matvec vecmat` before and after.
+
+### As built: step 5, part 1 (2026-12-21): offsets through the layout
+
+`Layout::writable_row(r)` (a result's or scratch's rows the caller writes) and
+`layout_of(TriangularMatrix<bool>)` (bit rows) joined the layout. The packed products and
+solves that still asked the offset table now take their rows from a `Layout`: the triangular
+product (`CpuMatmul.cpp`: the ?gemm unpack and pack-back, the row kernel, the integer bound and
+the bit path counts), `compute_k` (`CpuSolver.cpp`), Cholesky's packing (`CpuLinalg.cpp`), the
+real antisymmetric copy (`Decompositions.cpp`), the bit triangle written from dense bits
+(`Conversions.cpp`), `natural_labelling`'s matrix (`CausalMatrix.cpp`), the reduce family's
+made rows (`ReduceFamily.hpp`), and the bindings' bit triangle export and order words.
+`tools/check_dispatch.py`'s `packed_offsets`: 61 -> 39. Left: Gather.cpp (step 3's), MapFamily,
+Values.hpp, ViewReadKernels, RawRows, Elementwise's made rows, BitClosureMatrix and the order
+layer's BitRows (its own table of the same offsets).
