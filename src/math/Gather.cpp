@@ -592,6 +592,65 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
         mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
         return true;
     }
+    // Runs of rows and of decreasing columns (a flip; increasing ones are read whole below or by
+    // bits_into's copy of the whole matrix, a file once, in rows): 512 x 512
+    // tiles of bytes, the part on or above the diagonal from the tile's stored rows, the part
+    // below from a run of each stored row of its columns, every run asked for first where the
+    // storage is a file, then packed (each tile owns whole words). Element by element, a selected
+    // row's lower part is a byte of every stored row (catalog 601: flip(S) of a 4.2 GB float32
+    // symmetric file past the memory read 481 GB in 600 s; a bool one reads the same way).
+    if (const int rs = run_step(rows), cs = run_step(cols); rs != 0 && cs < 0) {
+        debug_trace::set_last("bit_words.symmetric_tiles");
+        constexpr uint64_t b = ooc::kMirrorTile;
+        const uint64_t spans = (nc + b - 1) / b;
+        const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(base + m.get_row_offset(i)); };
+        ParallelFor(0, (nr + b - 1) / b * spans, [&](size_t t) {
+            const uint64_t r0 = t / spans * b, r1 = std::min(nr, r0 + b), c0 = t % spans * b, c1 = std::min(nc, c0 + b);
+            const uint64_t i0 = rs > 0 ? rows[r0] : rows[r1 - 1], j0 = cs > 0 ? cols[c0] : cols[c1 - 1];
+            const uint64_t h = r1 - r0, w = c1 - c0, jl = std::max(j0, std::min(j0 + w, i0 + h));
+            const core::PoolScratch<uint8_t> tile(h * w);
+            uint8_t* x = tile.get();
+            if (m.is_file_backed()) {
+                core::PoolScratch<const char*> starts(h + w);
+                core::PoolScratch<size_t> sizes(h + w);
+                size_t count = 0;
+                for (uint64_t i = i0; i < i0 + h; ++i)
+                    if (const uint64_t lo = std::max(i, j0); lo < j0 + w)
+                        starts.get()[count] = at(i) + (lo - i), sizes.get()[count++] = j0 + w - lo;
+                for (uint64_t j = j0; j < jl; ++j)
+                    if (const uint64_t from = std::max(i0, j + 1); from < i0 + h)
+                        starts.get()[count] = at(j) + (from - j), sizes.get()[count++] = i0 + h - from;
+                core::read_soon_runs(starts.get(), sizes.get(), count);
+            }
+            // The tile's columns in the selection's order (reversed where its run decreases).
+            const auto col = [&](uint64_t j) { return cs > 0 ? j - j0 : w - 1 - (j - j0); };
+            for (uint64_t i = i0; i < i0 + h; ++i)
+                if (const uint64_t lo = std::max(i, j0); lo < j0 + w) {
+                    const char* from = at(i) + (lo - i);
+                    if (cs > 0) std::memcpy(x + (i - i0) * w + col(lo), from, j0 + w - lo);
+                    else std::reverse_copy(from, from + (j0 + w - lo), x + (i - i0) * w);
+                }
+            for (uint64_t j = j0; j < jl; ++j) {
+                const char* sr = at(j);  // (i, j) below the diagonal: byte i - j of stored row j
+                for (uint64_t i = std::max(i0, j + 1); i < i0 + h; ++i) x[(i - i0) * w + col(j)] = static_cast<uint8_t>(sr[i - j]);
+            }
+            for (uint64_t q = 0; q < h; ++q) {  // 8 bytes (0 / 1) to 8 bits by one multiply
+                const uint8_t* src = x + (rs > 0 ? q : h - 1 - q) * w;
+                uint64_t* out = words + (r0 + q) * stride + c0 / 64;
+                for (uint64_t c = 0; c < w; c += 64) {
+                    uint64_t v = 0, k = 0;
+                    for (; c + k + 8 <= std::min(w, c + 64); k += 8) {
+                        uint64_t u;
+                        std::memcpy(&u, src + c + k, 8);
+                        v |= ((u * 0x0102040810204080ULL) >> 56) << k;
+                    }
+                    for (; k < 64 && c + k < w; ++k) v |= static_cast<uint64_t>(src[c + k] != 0) << k;
+                    out[c / 64] = v;
+                }
+            }
+        });
+        return true;
+    }
     if (!elements) return false;
     debug_trace::set_last("bit_words.symmetric_elements");
     const uint64_t* cp = cols.data();

@@ -150,3 +150,24 @@ def test_runs_of_rows_of_the_symmetric_family_are_gathered_by_mirror_tiles(kind,
         np.testing.assert_array_equal(np.asarray(pc.fliplr(V)), np.fliplr(r))
         np.testing.assert_array_equal(np.asarray(V[::-1, 3:600]), r[::-1, 3:600])
         np.testing.assert_array_equal(np.asarray(V[100:1250, 7:650]), r[100:1250, 7:650])
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
+    # Catalog 601 for bool: flip(B) of a 4.2 GB bool symmetric file past the memory read 366 GB
+    # in 600 s, element by element (a byte of every stored row per selected row). Runs of rows
+    # and columns, either way, are read by 512 x 512 tiles of bytes and packed.
+    n = 1300
+    rng = np.random.default_rng(13)
+    a = rng.random((n, n)) > 0.6
+    ref = a | a.T
+    previous = native._set_thread_placement(1 if file else 0)
+    try:
+        B = pc.symmetric(ref)
+    finally:
+        native._set_thread_placement(previous)
+    for got, want in ((pc.flip(B), np.flip(ref)), (pc.fliplr(B), np.fliplr(ref)), (B[::-1, ::-1], ref[::-1, ::-1]),
+                      (B[100:1250, 7:650], ref[100:1250, 7:650]), (B[1200:30:-1, 600:3:-1], ref[1200:30:-1, 600:3:-1])):
+        np.testing.assert_array_equal(np.asarray(got), want)
+    pc.flip(B)
+    assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"

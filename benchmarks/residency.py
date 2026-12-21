@@ -1114,6 +1114,8 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "T.T@X4": (tr + "X = pc.matrix(rng.random((N, 4)).astype(np.float32))\n", "Y = T.T @ X; Y[0, 0]", None),
         "S.T@v": (sy + "v = pc.vector(rng.random(N).astype(np.float32))\n", "w = S.T @ v", None),
         "argmax(S,0)": (sy, "d = pc.argmax(S, axis=0)", None),
+        "flip(B)": (bb, "C = pc.flip(B); C[0, 0]", None),
+        "flip(I8)": (i8b, "C = pc.flip(S); C[0, 0]", None),
     }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
     # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
