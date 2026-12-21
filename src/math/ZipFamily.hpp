@@ -26,7 +26,6 @@
 #include <complex>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -494,18 +493,12 @@ inline BitSink bit_sink(MatrixBase& out, uint64_t i, pattern::Columns c, uint64_
 // Returns false when a piece was picked from bits or filled (its values were not measured).
 template <typename C, typename Out, typename F>
 bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64_t j1, Out* o, const F& f,
-             Scratch<C>& s, const C* block_a, const C* block_b, uint64_t bj, const BitSink* sink = nullptr,
-             SeenInts* seen = nullptr) {
+             Scratch<C>& s, const C* block_a, const C* block_b, uint64_t bj, const BitSink* sink = nullptr) {
     bool measured = true;
     for (uint64_t j = j0; j < j1;) {
         const Piece<C> pa = piece_of(A, i, j, j1, s.a), pb = piece_of(B, i, j, j1, s.b);
         const uint64_t e = std::min(pa.end, pb.end), len = e - j;
         Out* out = o ? o + j : nullptr;
-        if constexpr (rules::Rules<C>::is_int)
-            if (seen) {  // (an operand's constant; its values below; bits not measured)
-                if (pa.mode == Mode::Const) seen[0].add(&pa.value, 1);
-                if (pb.mode == Mode::Const) seen[1].add(&pb.value, 1);
-            }
         if (pa.mode != Mode::Values && pb.mode != Mode::Values) {
             measured = false;
             const C xa[2] = {pa.mode == Mode::Bits ? pa.run.v0 : pa.value, pa.mode == Mode::Bits ? pa.run.v1 : pa.value};
@@ -588,11 +581,6 @@ bool zip_row(const Side<C>& A, const Side<C>& B, uint64_t i, uint64_t j0, uint64
             const C* x = pa.mode == Mode::Const ? nullptr : values_of(A, pa, i, j, e, s.a, s.sa, block_a, bj);
             const C* y = pb.mode == Mode::Const ? nullptr : values_of(B, pb, i, j, e, s.b, s.sb, block_b, bj);
             zip_span_or_k(x, pa.value, y, pb.value, out, len, f);
-            if constexpr (rules::Rules<C>::is_int)
-                if (seen) {
-                    if (x) seen[0].add(x, len);
-                    if (y) seen[1].add(y, len);
-                }
         }
         j = e;
     }
@@ -607,25 +595,12 @@ std::unique_ptr<MatrixBase> lower_bits(Side<C>& s) {
 
 // f(a, b) into `out`, a result the caller created (dense, an upper triangle, the symmetric family,
 // a diagonal or an identity) of element type Out, computed in C.
-// probe: the operands' values as read, where every value is read in bulk (the plain span and the
-// tiles; probe->whole says whether they were).
 template <typename C, typename Out, typename F>
-void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, OperandProbe* probe = nullptr) {
+void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) {
     const uint64_t rows = out.rows(), n = out.cols();
     const Structure st = out.get_structure();
     if (rows == 0 || n == 0) return;
     Side<C> A(a, rows, n), B(b, rows, n);
-    std::mutex probe_lock;
-    // Measured per task, merged under the lock (rules::Rules<C>::is_int only: the probe is for integers).
-    const auto measure = [&](const C* x, uint64_t lx, const C* y, uint64_t ly) {
-        if constexpr (rules::Rules<C>::is_int) {
-            SeenInts sa, sb;
-            sa.add(x, lx), sb.add(y, ly);
-            const std::lock_guard<std::mutex> hold(probe_lock);
-            probe->seen[0].merge(sa), probe->seen[1].merge(sb);
-        }
-    };
-    if (probe) probe->whole = false;
     // A closure under a dense result: its lower half from C^T's bits (one bit transpose; read a
     // bit per element down a column it was 20x slower).
     // Two symmetric operands (or one and a 1 x 1) under a dense bool result: the result is
@@ -721,11 +696,9 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
             else zip_span_or_k(fa ? fa + k0 : nullptr, A.k, fb ? fb + k0 : nullptr, B.k, o, k1 - k0, f);
             bounds.add(t, o, k1 - k0);
             dst.put_flat(o, k0, k1 - k0);
-            if (probe) measure(fa ? fa + k0 : &A.k, fa ? k1 - k0 : 1, fb ? fb + k0 : &B.k, fb ? k1 - k0 : 1);
         });
         dst.finish();
         bounds.record(out);
-        if (probe) probe->whole = true;
         return;
     }
 
@@ -755,7 +728,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
         const uint64_t w = square ? je - jb : n, bj = square ? jb : 0;  // a block's rows: columns [bj, bj + w)
         if (square && !stored_in(row_cols, i0, i1, jb, je)) return;
         Scratch<C> sc(je - jb, A.r.segments_cheap() ? je - jb : a.cols(), B.r.segments_cheap() ? je - jb : b.cols());
-        SeenInts seen[2];
         const core::PoolScratch<C> blk_a(read_a ? (i1 - i0) * w : 0), blk_b(read_b ? (i1 - i0) * w : 0);
         if (read_a) square ? A.r.block(i0, i1, jb, je, blk_a.get()) : (void)A.r.rows(i0, i1, blk_a.get());
         if (read_b) square ? B.r.block(i0, i1, jb, je, blk_b.get()) : (void)B.r.rows(i0, i1, blk_b.get());
@@ -776,14 +748,10 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
                 zip_row(A, B, i, j0, j1, static_cast<bool*>(nullptr), f, sc, ba, bb, bj, &sink);
             } else {
                 Out* o = dst.get(i, j0, j1, c.j0);  // o[j] is (i, j)
-                if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj, nullptr, probe ? seen : nullptr)) bounds.add(t, o + j0, j1 - j0);
+                if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, bj)) bounds.add(t, o + j0, j1 - j0);
                 else bounds.drop();
                 dst.put(o, i, j0, j1, c.j0);
             }
-        }
-        if (probe) {
-            const std::lock_guard<std::mutex> hold(probe_lock);
-            probe->seen[0].merge(seen[0]), probe->seen[1].merge(seen[1]);
         }
     });
     dst.finish();
@@ -794,20 +762,6 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f, 
         }
     }
     bounds.record(out);
-    if (probe && !rules::Rules<Out>::is_bool) {
-        // Every value of each under a dense result; else the stored part of a triangle or the
-        // symmetric family: of one storage read as a pair of transposes, together all of it.
-        const bool pair = !a.is_subview() && !b.is_subview() && a.shared_mapper() == b.shared_mapper() &&
-                          a.is_transposed() != b.is_transposed() && a.get_scalar() == b.get_scalar() &&
-                          a.get_structure() == Structure::DENSE && b.get_structure() == Structure::DENSE;
-        if (dense) {
-            probe->whole = true;
-        } else if (pair) {
-            probe->seen[0].merge(probe->seen[1]);
-            probe->seen[1] = probe->seen[0];
-            probe->whole = true;
-        }
-    }
 }
 
 // The storage types a result computed in C may have: C itself, half precision for single, and
@@ -846,9 +800,8 @@ void dispatch(DataType compute, const MatrixBase& out, const Go& go, const char*
 
 // The family's entry for two operands: f(a, b) computed in `compute`, written into `out`.
 template <typename F>
-void binary(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute, const F& f, const char* trace,
-            OperandProbe* probe = nullptr) {
-    dispatch<F>(compute, out, [&]<typename C, typename Out>() { run<C, Out>(a, b, out, f, probe); }, trace);
+void binary(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute, const F& f, const char* trace) {
+    dispatch<F>(compute, out, [&]<typename C, typename Out>() { run<C, Out>(a, b, out, f); }, trace);
 }
 
 // ---- N operands -----------------------------------------------------------------------------------

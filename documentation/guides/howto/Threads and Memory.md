@@ -82,7 +82,7 @@ at import, without changing the code:
 | variable | effect |
 |---|---|
 | `PYCAUSET_BACKING_DIR` | the backing directory, e.g. `$TMPDIR` or a node's local scratch disk instead of a home directory with a quota |
-| `PYCAUSET_MEMORY_LIMIT` | the memory limit, in bytes or with K, M, G or T (`16G`) |
+| `PYCAUSET_MEMORY_LIMIT` | the memory limit, in bytes (`4e9`) or with K, M, G or T (`16G`); not 0 (unset: none) |
 | `PYCAUSET_PROGRESS` | `off`, `bar` (one line rewritten in place) or `log` (a plain line once a minute) |
 | `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` | the thread count (above) |
 

@@ -33,8 +33,8 @@ namespace {
 // Process-wide settings (here, not in the header: process-wide state is defined in a .cpp).
 std::atomic<int> g_mode{static_cast<int>(ExplicitWrites::Auto)};
 std::atomic<uint64_t> g_written{0};
-std::atomic<uint64_t> g_unfilled{0};
-std::atomic<uint64_t> g_buffered{0};  // bytes of the sinks' stripe buffers alive now  // stripes finish() wrote with bytes never put (diagnostics)
+std::atomic<uint64_t> g_unfilled{0};  // stripes finish() wrote with bytes never put (diagnostics)
+std::atomic<uint64_t> g_buffered{0};  // bytes of the sinks' stripe buffers alive now
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
 #ifdef _WIN32
 constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
@@ -52,25 +52,18 @@ constexpr size_t kQueue = 32;         // complete stripes waiting for the writer
 uint64_t down(uint64_t x) { return x / kUnit * kUnit; }
 uint64_t up(uint64_t x) { return (x + kUnit - 1) / kUnit * kUnit; }
 
+// Stripe buffers come from the pool's aligned blocks on every system (BufferPool.hpp): zeroed,
+// as bytes never put are the fresh file's zeros.
 char* aligned_buffer(size_t bytes) {
-#ifdef _WIN32
-    void* p = _aligned_malloc(bytes, kUnit);
-#else
-    void* p = std::aligned_alloc(kUnit, bytes);
-#endif
+    void* p = pool_acquire_aligned(bytes, true);
     if (!p) throw std::bad_alloc();
     g_buffered.fetch_add(bytes, std::memory_order_relaxed);
-    std::memset(p, 0, bytes);  // bytes never put are the fresh file's zeros
     return static_cast<char*>(p);
 }
 
-void free_buffer(char* p, size_t bytes) {
+void release_buffer(char* p, size_t bytes) {
     g_buffered.fetch_sub(bytes, std::memory_order_relaxed);
-#ifdef _WIN32
-    _aligned_free(p);
-#else
-    std::free(p);
-#endif
+    pool_release_aligned(p, bytes);
 }
 
 }  // namespace
@@ -118,9 +111,9 @@ WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
 
 struct RangeWriter::Stripe {
     char* p = nullptr;          // file bytes [s * kStripe, ...) of the stripe
+    size_t bytes = 0;           // p's size
     uint64_t s = 0;             // the stripe's index in the file
     uint64_t need = 0;          // its data bytes
-    size_t cap = 0;             // its buffer's bytes
     std::atomic<uint64_t> filled{0};
 };
 
@@ -139,7 +132,7 @@ RangeWriter::~RangeWriter() {
     stop();
     auto drop = [](Stripe* st) {
         if (!st) return;
-        free_buffer(st->p, st->cap);
+        release_buffer(st->p, st->bytes);
         delete st;
     };
     for (auto& a : stripes_) drop(a.load());
@@ -163,8 +156,8 @@ RangeWriter::Stripe* RangeWriter::open(uint64_t k) {
     auto st = std::make_unique<Stripe>();
     st->s = first_ + k;
     st->need = stripe_begin(k + 1) - stripe_begin(k);
-    st->cap = static_cast<size_t>(up(r_.file_offset + stripe_begin(k + 1)) - st->s * kStripe);
-    st->p = aligned_buffer(st->cap);
+    st->bytes = static_cast<size_t>(up(r_.file_offset + stripe_begin(k + 1)) - st->s * kStripe);
+    st->p = aligned_buffer(st->bytes);
     stripes_[k].store(st.get(), std::memory_order_release);
     return st.release();
 }
@@ -205,7 +198,7 @@ void RangeWriter::fill(uint64_t k, uint64_t bytes) {
     stripes_[k].store(nullptr, std::memory_order_release);
     std::unique_lock<std::mutex> lk(m_);
     if (failed_) {
-        free_buffer(st->p, st->cap);
+        release_buffer(st->p, st->bytes);
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
@@ -308,7 +301,7 @@ void RangeWriter::writer() {
         } catch (...) {
             err = std::current_exception();
         }
-        free_buffer(st->p, st->cap);
+        release_buffer(st->p, st->bytes);
         delete st;
         std::lock_guard<std::mutex> lk(m_);
         if (err && !failed_) failed_ = err;

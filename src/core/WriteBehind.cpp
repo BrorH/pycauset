@@ -44,6 +44,11 @@ struct View {
     // Bytes the writers reported into this view since a pass last wrote it (write_behind_account):
     // its share of State::pending, taken off when a pass writes the view or the view goes.
     std::shared_ptr<std::atomic<uint64_t>> reported = std::make_shared<std::atomic<uint64_t>>(0);
+    // Raised by write_behind_unregister before it waits for the pass (which holds State::m): the
+    // pass leaves the view at its next slice. A pass wrote the whole of a file being freed (a
+    // 3.6 GB temporary dropped after Ctrl-C: 1-2 s more in `del`, tens of seconds while the disk
+    // was busy) and its owner waited for all of it, pages it was about to discard.
+    std::shared_ptr<std::atomic<bool>> gone = std::make_shared<std::atomic<bool>>(false);
 };
 
 // Allocated once and never freed: the background thread is detached and may still run while
@@ -57,6 +62,7 @@ struct State {
         const char* b;
         size_t n;
         std::shared_ptr<std::atomic<uint64_t>> reported;
+        std::shared_ptr<std::atomic<bool>> gone;  // the view's (View::gone)
         uint64_t id;  // unique per mapping: a freed file's address range is often the next one's
     };
     std::mutex ranges_m;
@@ -159,6 +165,7 @@ bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     const size_t keep = resident ? v.keep : 0;
     bool all = true;
     for (size_t off = 0; off < v.n; off += kSlice) {
+        if (v.gone->load(std::memory_order_relaxed)) return false;  // being unmapped (its owner waits): unregister takes its bytes off
         const size_t len = std::min(kSlice, v.n - off);
         unsigned long error = 0;
         const bool written = !v.writable || flush_range(base + off, len, 50, error);
@@ -420,7 +427,8 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     if (writable) {
         s.writable_views.fetch_add(1);
         std::lock_guard<std::mutex> rl(s.ranges_m);
-        s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported, s.next_range_id++});
+        s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported,
+                                         s.views.back().gone, s.next_range_id++});
     }
     if (!s.started) {
         s.started = true;
@@ -432,6 +440,11 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
 void write_behind_unregister(void* view) {
     if (view == nullptr) return;
     State& s = state();
+    {  // a pass writing this view stops at its next slice (View::gone), before `m` is waited for
+        std::lock_guard<std::mutex> rl(s.ranges_m);
+        for (const State::Range& r : s.ranges)
+            if (r.b == static_cast<const char*>(view)) r.gone->store(true, std::memory_order_relaxed);
+    }
     std::lock_guard<std::mutex> lk(s.m);
     {
         std::lock_guard<std::mutex> rl(s.ranges_m);

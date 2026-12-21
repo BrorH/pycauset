@@ -587,14 +587,12 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     // A matrix whose extremes would take a scan (a file read twice, catalog 557): the float64
     // product first, the extremes measured on its row read (dense rows, or a packed kind's stored rows: 587); exact if the bound they give is below
     // 2^53 (the common case), else the exact kernel (a second pass, only for huge values).
-    std::unique_ptr<DenseVector<double>> wide;
-    if (measures_extremes(m, /*packed=*/true)) {
-        wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-        SeenInts seen;
-        const uint64_t version = m.shared_mapper()->version();
-        cpu::matrix_vector_multiply(m, v, *wide, &seen);
-        remember_extremes(m, version, seen);
-    }
+    auto float_product = [&] {
+        auto w = std::make_unique<DenseVector<double>>(m.rows(), std::string());
+        cpu::matrix_vector_multiply(m, v, *w);
+        return w;
+    };
+    auto wide = measured({&m}, float_product, /*packed=*/true);
     const auto ra = int_range(m);
     if (!ra) return nullptr;
     if (m.get_structure() == Structure::DIAGONAL && !m.is_subview() && m.rows() == m.cols() &&
@@ -604,10 +602,7 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const int128 lim = int128{1} << 53;
     if (bound.lo < -lim || bound.hi > lim) return int_matvec_exact(m, v, r);
     const DataType target = product_int_dtype(*ra, *rb, m.cols(), r);
-    if (!wide) {
-        wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
-        cpu::matrix_vector_multiply(m, v, *wide);
-    }
+    if (!wide) wide = float_product();
     auto out = as_vector(convert(*as_row_matrix(*wide), target), false);  // exact: integers below 2^53
     debug_trace::set_last("cpu.matvec.int_via_f64");
     return out;

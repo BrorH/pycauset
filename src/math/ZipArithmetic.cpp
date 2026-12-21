@@ -24,13 +24,12 @@ struct ArithFn {
 
 }  // namespace
 
-void zip_arithmetic(Arith op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute,
-                    OperandProbe* probe) {
+void zip_arithmetic(Arith op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute) {
     switch (op) {
-        case Arith::Add: return zip::binary(a, b, out, compute, ArithFn<Arith::Add>{}, "zip.add", probe);
-        case Arith::Sub: return zip::binary(a, b, out, compute, ArithFn<Arith::Sub>{}, "zip.subtract", probe);
-        case Arith::Mul: return zip::binary(a, b, out, compute, ArithFn<Arith::Mul>{}, "zip.multiply", probe);
-        case Arith::Div: return zip::binary(a, b, out, compute, ArithFn<Arith::Div>{}, "zip.divide", probe);
+        case Arith::Add: return zip::binary(a, b, out, compute, ArithFn<Arith::Add>{}, "zip.add");
+        case Arith::Sub: return zip::binary(a, b, out, compute, ArithFn<Arith::Sub>{}, "zip.subtract");
+        case Arith::Mul: return zip::binary(a, b, out, compute, ArithFn<Arith::Mul>{}, "zip.multiply");
+        case Arith::Div: return zip::binary(a, b, out, compute, ArithFn<Arith::Div>{}, "zip.divide");
     }
 }
 

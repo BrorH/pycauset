@@ -143,25 +143,11 @@ RangeReader::RangeReader(const ReadRoute& route) : r_(route) {
 }
 
 namespace {
-// Direct reads need sector-aligned buffers (the pool's blocks are malloc's, 16-byte aligned, and
-// it keeps only blocks of one exact size). Two per reader, grown to its largest piece and freed with
-// it: a pass at n = 10^6 allocates ~130 of 4-16 MB (~0.2 CPU-seconds of page faults in a 14.6 s
-// pass, under 0.3%), against keeping 2 x 16 MB per pool thread (~0.75 GB) for the process's life.
-char* acquire_buffer(size_t bytes) {
-#ifdef _WIN32
-    return static_cast<char*>(_aligned_malloc(bytes, kSector));
-#else
-    return static_cast<char*>(pool_acquire(bytes, false));
-#endif
-}
-void release_buffer(char* p, size_t bytes) {
-#ifdef _WIN32
-    (void)bytes;
-    _aligned_free(p);
-#else
-    pool_release(p, bytes);
-#endif
-}
+// Direct reads need sector-aligned buffers: the pool's aligned blocks on every system
+// (BufferPool.hpp; Windows took a fresh _aligned_malloc block per piece, its pages faulted in
+// each time). Two per reader, grown to its largest piece.
+char* acquire_buffer(size_t bytes) { return static_cast<char*>(pool_acquire_aligned(bytes, false)); }
+void release_buffer(char* p, size_t bytes) { pool_release_aligned(p, bytes); }
 }  // namespace
 
 RangeReader::~RangeReader() {
