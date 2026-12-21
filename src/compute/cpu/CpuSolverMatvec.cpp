@@ -320,7 +320,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
     // at a time, a walk over the whole storage per row (catalog 588: a 4.2 GB float16 symmetric
     // file at 1.2x the memory read 298 GB in 300 s).
     const bool structured = m.get_structure() != Structure::DENSE;
-    if (structured && packed_matvec(m, v, result)) return;
+    if (structured && packed_matvec(m, v, result, seen)) return;
     if (half_matvec(m, v, result)) return;
     // Every matrix the entry sends here but dense storage already of the result's dtype (that is
     // ?gemv on the storage, dense_gemv): structured classes, and dense storage of another dtype

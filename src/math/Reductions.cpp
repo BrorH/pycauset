@@ -543,11 +543,17 @@ void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s)
     put(*slot, version, e);
 }
 
-bool measures_extremes(const MatrixBase& m) {
+bool measures_extremes(const MatrixBase& m, bool packed) {
     const DataType dt = m.get_data_type();
-    if (!derived_cache::ranges_on() || m.is_subview() || m.get_structure() != Structure::DENSE || !is_int_dtype(dt) ||
+    const Structure st = m.get_structure();
+    const bool kind = st == Structure::DENSE ||
+                      (packed && m.rows() == m.cols() &&
+                       (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC));
+    if (!derived_cache::ranges_on() || m.is_subview() || !kind || !is_int_dtype(dt) ||
         dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
-        m.cols() == 0 || m.get_scalar() != std::complex<double>(1.0, 0.0))
+        m.cols() == 0 ||
+        // (a packed kind's -1 too: an antisymmetric transpose, the kernel negates what it measured)
+        (m.get_scalar() != std::complex<double>(1.0, 0.0) && !(st != Structure::DENSE && m.get_scalar() == -1.0)))
         return false;
     return !kept_extremes(m);
 }

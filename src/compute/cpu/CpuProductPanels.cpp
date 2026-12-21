@@ -19,6 +19,7 @@
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "../ooc/Panels.hpp"
+#include "CpuKernelsCommon.hpp"  // (packed_product)
 
 #include <algorithm>
 #include <chrono>
@@ -61,6 +62,33 @@ void panels(const MatrixBase& a, const MatrixBase& b, R* out, uint64_t kc) {
         }
     }
     if (reported) core::long_run_finish(started);
+}
+
+// A packed A (a triangle or the real symmetric family, its storage read in T: cpu_detail::
+// packed_product) times B: the stored rows read once for up to 16 columns, B's columns in groups
+// of 16, 8, 4 and 1 (the kernel's widths). The row blocks of `panels` read a packed kind's full
+// logical rows, its lower half from the stored columns: S @ X4 of a packed file past the memory
+// read it 4.6 times (catalog 573). False (nothing written) outside the kernel's contract.
+template <typename T>
+bool packed_columns(const MatrixBase& a, const MatrixBase& b, T* out) {
+    const uint64_t n = a.rows(), w = b.cols();
+    const Structure st = a.get_structure();
+    if (st == Structure::DENSE || st == Structure::DIAGONAL || n != a.cols() || a.is_subview() || w == 0) return false;
+    std::vector<T> xb(n * w);
+    read_rows(b, 0, n, xb.data());
+    std::vector<T> xg, yg;
+    for (uint64_t c0 = 0; c0 < w;) {
+        const uint64_t left = w - c0, g = left >= 16 ? 16 : left >= 8 ? 8 : left >= 4 ? 4 : 1;
+        xg.resize(n * g), yg.resize(n * g);
+        for (uint64_t i = 0; i < n; ++i) std::copy(xb.begin() + i * w + c0, xb.begin() + i * w + c0 + g, xg.begin() + i * g);
+        if (!cpu_detail::packed_product<T>(a, xg.data(), g, yg.data())) {
+            if (c0 == 0) return false;
+            throw std::logic_error("packed_columns: the packed kernel declined a later group");
+        }
+        for (uint64_t i = 0; i < n; ++i) std::copy(yg.begin() + i * g, yg.begin() + (i + 1) * g, out + i * w + c0);
+        c0 += g;
+    }
+    return true;
 }
 }  // namespace
 
@@ -106,20 +134,22 @@ void cpu::product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& r
     if (b.rows() != a.cols() || result.rows() != a.rows() || result.cols() != b.cols() || result.is_subview() ||
         result.is_transposed() || result.get_structure() != Structure::DENSE)
         throw std::logic_error("product_panels: a plain dense result of a.rows() x b.cols()");
-    bool done = false;
+    int done = 0;  // (2: the packed kernel)
     visit_dtype(result.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::is_blas_v<T>) {
             auto& c = cls::expect<DenseMatrix<T>>(result);
             T* out = c.data();
             ParallelFor(0, c.rows(), [&](size_t i) { std::fill(out + i * c.cols(), out + (i + 1) * c.cols(), T(0)); });
-            if (a.cols() > 0) panels<T>(a, b, out, a.cols());
+            bool packed = false;
+            if constexpr (rules::Rules<T>::is_real) packed = packed_columns<T>(a, b, out);
+            if (!packed && a.cols() > 0) panels<T>(a, b, out, a.cols());
             c.set_scalar(1.0);
-            done = true;
+            done = packed ? 2 : 1;
         }
     });
     if (!done) throw std::logic_error("product_panels: a BLAS result dtype");
-    debug_trace::set_last("cpu.matmul.panels");
+    debug_trace::set_last(done == 2 ? "cpu.matmul.packed_columns" : "cpu.matmul.panels");
 }
 
 }  // namespace pycauset

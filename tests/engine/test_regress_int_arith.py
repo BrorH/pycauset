@@ -1485,6 +1485,40 @@ def test_an_integer_operation_measures_its_operands_extremes_on_its_own_read(cas
         assert str(g.dtype) == str(got.dtype) and type(g) is type(got)
 
 
+@pytest.mark.parametrize("kind", ["symmetric", "antisymmetric", "triu"])
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "uint8", "uint16", "uint32"])
+def test_a_packed_integer_matvec_measures_its_extremes_on_the_stored_rows(kind, dtype):
+    # Catalog 587: an integer packed matrix times a vector was two passes, a scan for the value
+    # bounds and then the packed kernel; the kernel now measures the stored rows' extremes as it
+    # converts them (the logical ones: a triangle's zeros, an antisymmetric mirror's negation).
+    if kind == "antisymmetric" and dtype.startswith("uint"):
+        return
+    rng = np.random.default_rng(11)
+    info = np.iinfo(dtype)
+    for values in ("small", "edge"):
+        hi = 40 if values == "small" else int(info.max)
+        lo = (0 if dtype.startswith("uint") else -40) if values == "small" else int(info.min) + 1
+        b = rng.integers(lo, hi, (67, 67), dtype=dtype, endpoint=True)
+        make, ref = {"symmetric": (pc.symmetric, np.triu(b) + np.triu(b, 1).T),
+                     "antisymmetric": (pc.antisymmetric, np.triu(b, 1) - np.triu(b, 1).T),
+                     "triu": (lambda a: pc.triu(pc.matrix(a)), np.triu(b))}[kind]
+        S = make(pc.matrix(ref)) if kind != "triu" else make(ref)
+        x = np.arange(67, dtype=np.int32) % 5 - (0 if dtype.startswith("uint") else 2)
+        v = pc.vector(x.astype(np.int8 if not dtype.startswith("uint") else np.uint8))
+        pc.max(v)
+        want = ref.astype(object) @ x.astype(object)
+        for left, f, w in ((False, lambda: S @ v, want), (True, lambda: v @ S, x.astype(object) @ ref.astype(object))):
+            got, scans = _scans(f)
+            assert [int(t) for t in to_np(got)] == [int(t) for t in w], (kind, dtype, values)
+            if values == "small":
+                assert scans == 0, (kind, dtype)  # measured on the product's read
+            # Kept with the operand (an antisymmetric v @ S measures S.T = -S, kept with that view).
+            _, again = _scans(lambda: (pc.max(S), pc.min(S)))
+            assert again == 0 or (left and kind == "antisymmetric"), (kind, dtype, values)
+            assert pc.max(S) == ref.max() and pc.min(S) == ref.min(), (kind, dtype, values)
+            S = make(pc.matrix(ref)) if kind != "triu" else make(ref)  # (fresh: no kept extremes)
+
+
 def test_an_integer_matvec_past_two_to_53_found_on_its_read_is_exact():
     # The float64 product's own read finds bounds past 2^53: the exact kernel recomputes it.
     a = np.full((40, 30), np.iinfo(np.int32).max, np.int32)
