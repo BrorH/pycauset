@@ -11,11 +11,11 @@ written), marked `GilKept`, which the audit leaves out: `fill` here."""
 
 from __future__ import annotations
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import _pycauset as native
+
+import numpy as np
+import pytest
 
 N = 800  # 640,000 elements (5 MB): the parallel loops run on the pool, copies past 4 MB
 
