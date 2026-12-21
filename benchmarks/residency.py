@@ -1228,6 +1228,23 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "(F32*3)@v,twice": (f32, "w = (A * 3) @ v; w = (A * 3) @ v", None),
         "v@(F32*3)": (f32, "w = v @ (A * 3)", None),
     }, 1)
+    # Lane A (catalog 583, 584): the hunt round 6 float16 file (h46k, 4.2 GB) transposed and scaled
+    # times a vector; 1.1x at --balloon 11.5.
+    out["dense_half"] = ({
+        "H16@v": (h16, "w = H @ v", None),
+        "v@H16": (h16, "w = v @ H", None),
+        "H16.T@v": (h16, "w = H.T @ v", None),
+        "(H16*2)@v": (h16, "w = (H * 2) @ v", None),
+        "v@(H16*2)": (h16, "w = v @ (H * 2)", None),
+    }, 1)
+    # Lane A (catalog 578): the complex64 file above's mirror sums (the Hermitian ones read it three
+    # times: their class's finite-diagonal check an element at a time, twice); --balloon 12.5.
+    out["dense_mirror"] = ({
+        "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
+        "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
+        "C64-C64.H": (c64, "B = A - A.H; B[0, 0]", None),
+        "save(C64+C64.H)": (c64, "pc.save(A + A.H, 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -1277,7 +1294,7 @@ def main(argv=None) -> int:
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12", "hunt13",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
-                "packed_lazy", "packed_cast", "dense_scaled")
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
