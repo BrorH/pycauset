@@ -217,3 +217,15 @@ A new kernel that reads or writes packed rows takes them from `access::layout_of
 computed by asking for it): `at(r, c)`, `stored_row(r)`, `writable_row(r)`, `first(r)`,
 `offset(r)`. Never the class's `get_row_offset` / `row_offsets_data`, and never a table of its
 own: `tools/check_dispatch.py` fails above the baseline.
+
+### Known budgets (2026-12-21): products
+
+The matvec / vecmat gate (550 cells, one thread, the full run): 7 cells over 2.5 reads, all of bit
+storage, each a budget in `tests/atlas/reads.py` `KNOWN` instead of a kernel of its own:
+
+| Cells | Reads | Why |
+| --- | --- | --- |
+| `C + C^T` (int) @ bool vector, matvec and vecmat, plain and T | 5.8 | The closure's extremes (the product's dtype), then `C x` and `C^T x` by popcounts: two bit passes. The one-pass `order::closure_product` sums doubles and is several times slower in RAM (0.9 ms at n = 4,096 now). |
+| `x @ (s T)` of bits: causal, triangular, strict triangular | 4.8 (2.8 alone) | The exact product's lanes of a float `x` scattered over T's rows (`order::product`, transposed). |
+
+The handoff's dense float64 `x @ (s A)` (3.0) no longer reads past 2.5 in this run.
