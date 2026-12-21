@@ -1100,6 +1100,23 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "T+1": (tr, "C = T + 1; C[0, 0]", None),
         "T+S": (tr + "S = pc.load('s46k_f32.pycauset'); S[0, 0]\n", "C = T + S; C[0, 0]", None),
     }, 1)
+    # Round 12: a dense float32 file (n = 46,000, 8.5 GB) read by mirror tiles, and operations not
+    # yet measured on the packed float32 files above, past the memory at --balloon 11.5.
+    a32 = "A = pc.load('a46k_f32.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["hunt12"] = ({
+        "A.T.copy()": (a32, "C = A.T.copy(); C[0, 0]", None),
+        "A+A.T": (a32, "C = A + A.T; C[0, 0]", None),
+        "flip(S)": (sy, "C = pc.flip(S); C[0, 0]", None),
+        "S[::-1]": (sy, "C = S[::-1]; C[0, 0]", None),
+        "concat(S,S)": (sy, "C = pc.concatenate([S[:8000], S[:8000]]); C[0, 0]", None),
+        "cholesky(S+dI)": (sy, "C = pc.cholesky(S + N * pc.identity(N)); C[0, 0]", None),
+        "S@X4": (sy + "X = pc.matrix(rng.random((N, 4)).astype(np.float32))\n", "Y = S @ X; Y[0, 0]", None),
+        "T.T@X4": (tr + "X = pc.matrix(rng.random((N, 4)).astype(np.float32))\n", "Y = T.T @ X; Y[0, 0]", None),
+        "S.T@v": (sy + "v = pc.vector(rng.random(N).astype(np.float32))\n", "w = S.T @ v", None),
+        "argmax(S,0)": (sy, "d = pc.argmax(S, axis=0)", None),
+        "flip(B)": (bb, "C = pc.flip(B); C[0, 0]", None),
+        "flip(I8)": (i8b, "C = pc.flip(S); C[0, 0]", None),
+    }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
     # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
     # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
@@ -1263,7 +1280,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half")

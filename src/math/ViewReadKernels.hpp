@@ -399,6 +399,14 @@ void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
 template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { rows_as<C>(a, i0, i1, out); }
 template <typename C>
+bool reads_by_tiles(const MatrixBase& a) {
+    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
+}
+template <typename C>
+void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) {
+    values::Reader<C>(a).block(i0, i1, j0, j1, out);
+}
+template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }
 
 }  // namespace pycauset

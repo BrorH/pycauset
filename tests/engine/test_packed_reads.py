@@ -1,7 +1,7 @@
-"""Packed storage read by its stored rows (catalog 566, 571, 598): a principal window of a packed
+"""Packed storage read by its stored rows (catalog 566, 571, 598, 601): a principal window of a packed
 matrix is copied from its stored rows' first values in its own class, its diagonals are read by
-their pages only, and a dense result of the symmetric family reads it by mirror tiles, in RAM and
-from a file alike. Values equal NumPy exactly, views included."""
+their pages only, and a dense result or a gathered run of rows of the symmetric family reads it by
+mirror tiles, in RAM and from a file alike. Values equal NumPy exactly, views included."""
 
 import pycauset as pc  # before NumPy
 
@@ -124,3 +124,50 @@ def test_a_dense_result_of_the_symmetric_family_reads_it_by_mirror_tiles(kind, d
         cond = (pc.real(V) if np.iscomplexobj(ref) else V) > 2
         want = np.where((r.real if np.iscomplexobj(r) else r) > 2, r, 0)
         np.testing.assert_array_equal(np.asarray(pc.where(cond, V, 0)), want)
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("kind,dtype", CASES + [("symmetric", np.int8), ("symmetric", np.float16)])
+def test_runs_of_rows_of_the_symmetric_family_are_gathered_by_mirror_tiles(kind, dtype, file):
+    # Catalog 601: a gather (flip, a reversed or stepped-by-one slice, a window that is not
+    # principal) of the symmetric family read each selected row whole, its lower part a value of
+    # every stored row (flip(S) of a 4.2 GB file past the memory read 481 GB and had not finished
+    # in 600 s; a reversed row is a run of one). Runs of rows and columns, either way, are read by
+    # square tiles: tiles above, across and below the diagonal (n = 1,300), each view, a transposed
+    # dense matrix too.
+    n = 1300
+    M, ref = _packed(kind, n, dtype, file)
+    d = np.random.default_rng(3).integers(-9, 9, (n, 700)).astype(dtype)
+    views = [(M, ref), (M.T, ref.T), (M * 2, ref * 2), (pc.matrix(d).T, d.T)]
+    if np.iscomplexobj(ref):
+        views += [(M.conj(), ref.conj())]
+    for V, r in views:
+        F = pc.flip(V)
+        assert native._debug_last_kernel_trace() == ("gather_rows" if kind == "triangular" and V is not views[-1][0]
+                                                     else "gather_rows.tiles")
+        np.testing.assert_array_equal(np.asarray(F), np.flip(r))
+        np.testing.assert_array_equal(np.asarray(pc.flipud(V)), np.flipud(r))
+        np.testing.assert_array_equal(np.asarray(pc.fliplr(V)), np.fliplr(r))
+        np.testing.assert_array_equal(np.asarray(V[::-1, 3:600]), r[::-1, 3:600])
+        np.testing.assert_array_equal(np.asarray(V[100:1250, 7:650]), r[100:1250, 7:650])
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
+    # Catalog 601 for bool: flip(B) of a 4.2 GB bool symmetric file past the memory read 366 GB
+    # in 600 s, element by element (a byte of every stored row per selected row). Runs of rows
+    # and columns, either way, are read by 512 x 512 tiles of bytes and packed.
+    n = 1300
+    rng = np.random.default_rng(13)
+    a = rng.random((n, n)) > 0.6
+    ref = a | a.T
+    previous = native._set_thread_placement(1 if file else 0)
+    try:
+        B = pc.symmetric(ref)
+    finally:
+        native._set_thread_placement(previous)
+    for got, want in ((pc.flip(B), np.flip(ref)), (pc.fliplr(B), np.fliplr(ref)), (B[::-1, ::-1], ref[::-1, ::-1]),
+                      (B[100:1250, 7:650], ref[100:1250, 7:650]), (B[1200:30:-1, 600:3:-1], ref[1200:30:-1, 600:3:-1])):
+        np.testing.assert_array_equal(np.asarray(got), want)
+    pc.flip(B)
+    assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"

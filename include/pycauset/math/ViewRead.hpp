@@ -27,6 +27,14 @@ namespace pycauset {
 // structured classes through the virtual accessor. Compiled with the value reader (Values*.cpp).
 template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
+// A class whose whole rows read its storage's columns (the symmetric family's lower half, a
+// transposed dense matrix: values::Reader::tiles) is read by square tiles where its rows would be
+// read down those columns past the memory (ooc/MirrorTiles.hpp). read_tile: logical rows [i0, i1) x
+// columns [j0, j1) of such a matrix into out (row-major, j1 - j0 wide), only where reads_by_tiles.
+template <typename C>
+bool reads_by_tiles(const MatrixBase& a);
+template <typename C>
+void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
 // The diagonal at `offset` (NumPy's: (i, i + offset) above the main one, (i - offset, i) below),
 // diagonal_length entries.
 inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
@@ -42,6 +50,8 @@ void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
 
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
     EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, C*); \
+    EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
+    EXTERN template void read_tile<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
     EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
 PYCAUSET_VIEW_READ(int8_t, extern)
 PYCAUSET_VIEW_READ(int16_t, extern)
