@@ -13,7 +13,9 @@ Write a matrix or vector to a NumPy `.npy` file.
 
 The values are streamed into the file a panel of rows at a time (any class, dtype and view;
 a transposed matrix in Fortran order, as stored): the object is read once and never held
-whole in NumPy, so a file-backed matrix larger than the memory is written as one. The file is
+whole in NumPy, so a file-backed matrix larger than the memory is written as one (past the
+memory a structured class or view in its own dtype is written out by the engine straight into
+the file, each value once). The file is
 replaced atomically when complete, so an object loaded from it with `load_npy` keeps its
 mapping of the old file.
 

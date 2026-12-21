@@ -18,6 +18,7 @@
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/order/Edges.hpp"
 #include "pycauset/vector/DenseVector.hpp"
@@ -432,6 +433,36 @@ void bind_persistence(py::module_& m) {
         auto storage = opened->shared_mapper();
         opened.reset();
         mp->fulfil(std::move(storage));
+    }, py::arg("obj"), py::arg("path"), py::arg("offset"));
+    // `mat`'s values (any class and view, its dtype) written out dense, in its orientation, straight
+    // into the section of `path` at `offset` (a .npy's payload, save_npy): the write-out's result
+    // is the section (a Destination), so each value is written once, at the disk's speed. A
+    // write-out of one dense panel of rows at a time made each panel a new storage first, a file
+    // of its own past the memory: the result written twice (catalog 600). False when the budget
+    // places the values in RAM (the export's panels are the faster way there).
+    m.def("_write_dense_section", [](const pycauset::MatrixBase& mat, const std::string& path, uint64_t offset) {
+        const pycauset::DataType dt = mat.get_data_type();
+        if (dt == pycauset::DataType::BIT) throw std::invalid_argument("_write_dense_section: bool is not stored as NumPy's");
+        std::unique_ptr<pycauset::MatrixBase> section;
+        {
+            const pycauset::SectionStorage writing;
+            section = pycauset::open_matrix(pycauset::Structure::DENSE, dt, mat.rows(), mat.cols(), path, offset, 0,
+                                            1.0, false, pycauset::MatrixOptions{});
+        }
+        const uint64_t bytes = section->shared_mapper()->get_data_size();
+        if (pycauset::core::budget::place_in_ram(bytes)) return false;
+        py::gil_scoped_release nogil;
+        std::unique_ptr<pycauset::MatrixBase> out;
+        {
+            pycauset::core::Destination into(*section);
+            out = pycauset::convert(mat, dt, pycauset::Keep::Dense);
+        }
+        if (out->shared_mapper() != section->shared_mapper()) {  // another storage: copied in once
+            if (out->shared_mapper()->get_data_size() != bytes || !pycauset::is_plain(*out))
+                throw std::logic_error("_write_dense_section: the write-out is not a plain dense storage");
+            std::memcpy(section->require_mapper()->get_data(), out->require_mapper()->get_data(), bytes);
+        }
+        return true;
     }, py::arg("obj"), py::arg("path"), py::arg("offset"));
     // The disk reserve's check for a write PyCauset does not make itself (save_npy, save_npz).
     m.def("_require_disk_room", [](int64_t handle, uint64_t bytes, const std::string& what) {
