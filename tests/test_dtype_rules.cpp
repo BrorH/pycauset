@@ -1,6 +1,7 @@
 // The dtype rulebook (include/pycauset/math/DtypeRules.hpp), once per dtype: each entry against
 // the value NumPy gives (numpy 2.x, x86-64), written out here.
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 
 #include <gtest/gtest.h>
 
@@ -122,3 +123,21 @@ TEST(HalfRules, StorageKinds) {
 }
 
 }  // namespace
+
+// The element width the rulebook states for each dtype (the size check of a new storage,
+// PersistentObject.cpp) is the width of the element type visit_dtype gives it: a dtype added to
+// one and not the other fails here.
+TEST(DtypeRules, ElementBitsMatchTheElementTypes) {
+    using pycauset::DataType;
+    for (DataType d : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
+                       DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64,
+                       DataType::FLOAT16, DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16,
+                       DataType::COMPLEX_FLOAT32, DataType::COMPLEX_FLOAT64}) {
+        const int stored = pycauset::visit_dtype(d, [](auto tag) {
+            using T = typename decltype(tag)::type;
+            return std::is_same_v<T, bool> ? 1 : static_cast<int>(8 * sizeof(T));
+        });
+        EXPECT_EQ(pycauset::rules::element_bits(d), stored) << pycauset::dtype_name(d);
+    }
+    EXPECT_EQ(pycauset::rules::element_bits(DataType::UNKNOWN), 0);
+}

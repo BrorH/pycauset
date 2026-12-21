@@ -39,6 +39,21 @@ def test_float_underpromotion_warns_every_call_and_returns_float32():
         np.testing.assert_array_equal(np.asarray(c), np.diag([2.0, 3.0]).astype(np.float32))
 
 
+def test_engine_warnings_point_at_the_users_line():
+    """A warning the bindings issue (C++) names the caller's file and line, through a public function
+    (wrapped by the operation-name layer) as through an operator."""
+    import warnings
+
+    a = pc.matrix(np.diag([1.0, 1.0]).astype(np.float32))
+    b = pc.matrix(np.diag([2.0, 3.0]))
+    for call in (lambda: a @ b, lambda: pc.matmul(a, b)):
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            call()
+        hits = _of(w, pc.PyCausetDTypeWarning, "float32 with float64")
+        assert hits and all(x.filename == __file__ for x in hits), [x.filename for x in hits]
+
+
 def test_bit_arithmetic_counts_without_a_warning():
     # The maintainer (2026-12-08): the warning that bits are counted fired on every Pauli-Jordan
     # expression 0.5j * (C - C.T) and on C @ C, and helped no one (NumPy's bool - bool raises).

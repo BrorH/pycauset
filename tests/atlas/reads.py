@@ -3,6 +3,8 @@ documentation/dev/design/ACCESS_PLANNER.md §2).
 
     python -m tests.atlas.reads [op ...] [--dtypes d,d] [--structures s,s] [--views v,v] [--shard k/N]
     python -m tests.atlas.reads --merge      # the shards' rows into READS.md
+    python -m tests.atlas.reads ... --against SNAPSHOT  # fail only on cells worse than SNAPSHOT (CI)
+    python -m tests.atlas.reads ... --threads N         # the engine's threads (default 1, see below)
 
 Every O(n^2) operation x structure x dtype x view of the atlas (the timing pass's views: plain,
 T, scaled_float, conj) runs on operands of 2-16 MB in RAM under the engine's read gate
@@ -16,18 +18,26 @@ memory, measured in seconds instead of a balloon run.
 A cell passes at reads <= MAX_READS (1.5: FINISH_R2_WEEK.md's scorecard rule) unless KNOWN gives
 it a budget and a reason; up to FAIL_READS it is listed as `twice` (below). Writes
 documentation/dev/atlas/READS.md (the failing cells) and reads.json. Exit status 1 when a cell
-reads more than FAIL_READS. Linux and Windows.
+reads more than FAIL_READS; a shard (`--shard`) exits 0, its merge decides. With `--against` a
+committed snapshot (reads.json.gz), the exit status is 1 only for a cell whose outcome got worse
+than the snapshot's (`ok` there, or new, and past FAIL_READS now; `regressions` says why a smaller
+step does not count) or a cell the snapshot measured and this run could not (`unmeasured`: an
+operand in a mapped file, under memory pressure; run nothing beside the gate): CI's gate, while the
+access planner removes the known cells (ACCESS_PLANNER.md §4). Linux and Windows.
+
+Threads: one by default (`--threads N`). Thread count and load move the counts: tasks walking the
+stored order side by side share the window. Dense axis reductions across the stored order
+(argmin_axis0 float64: 1.35 reads on 1 thread, 1.9 on 4, 4.7 on the 20 of an i9-10850K) read more
+with more threads; the bit blocks of a transposed bool read (bit_words.transposed: 8 on 1 thread,
+2 on 4, 1.0 on 20) read less, and more again when shards share the cores (min_axis0 of a bool
+triangle: 2.0 alone on 4 threads, 8.0 beside three other processes). On one thread nearly every
+count repeats from run to run, so a snapshot compares (the few that vary:
+`regressions`). Compare runs on the same thread count, with no other suite beside them.
 
 Sizes: every line across the stored order touches more pages than the window holds (one page or
 more of each of 1,024-4,096 stored rows, against 256-512 pages): bits and 1 byte n = 4,096,
 2 bytes 2,896, 4 bytes 2,048, 8 bytes 1,448, 16 bytes 1,024. Not seen: the OS's read-around
 (a fault past the memory reads 128 KB around it, catalog 551) and the result's writes.
-
-Thread count and load move the counts: tasks walking the stored order side by side share the
-window. Dense axis reductions across the stored order (argmin_axis0 float64: 1.35 reads on 1 thread,
-1.9 on 4, 4.7 on the 20 of an i9-10850K) read more with more threads; the bit blocks of a transposed
-bool read (bit_words.transposed: 8 on 1 thread, 2 on 4, 1.0 on 20) read less, and more again when
-shards share the cores. Compare runs on the same thread count, with no other shard on its cores.
 """
 from __future__ import annotations
 
@@ -35,6 +45,7 @@ import gzip
 import json
 import os
 import sys
+import tempfile
 import time
 import warnings
 import zlib
@@ -174,6 +185,42 @@ def _save(rows: list[dict], name: str) -> None:
         json.dump(rows, f, indent=0)
 
 
+_RANK = {"ok": 0, "twice": 1, "reads": 2}
+
+
+def regressions(rows: list[dict], snapshot_path: str) -> list[str]:
+    """The cells worse than the snapshot's: one that was `ok` (or is new) and now reads past
+    FAIL_READS, or one the snapshot measured that this run could not (`unmeasured`: its operand
+    was put in a mapped file, which happens under memory pressure, e.g. another suite running
+    beside the gate; a lost measurement would otherwise pass unseen).
+
+    Not every step up counts: even on one thread a few counts vary between runs and with the cells
+    run before them in the process (matvec of a bool triangle, transposed: 2.4, 3.0 and 4.0 on
+    three runs; a cell at exactly 1.5 on either side of the line), while a pass across the stored
+    order, the regression the gate is for, takes a cell from 1 to 8 or more."""
+    with gzip.open(snapshot_path, "rt") as f:
+        base = json.load(f)
+    out = []
+    for r in rows:
+        was = base.get(r["key"])
+        if r["outcome"] == "unmeasured" and was and was[0] in _RANK:
+            out.append(f"{r['key']}: unmeasured ({r.get('error', '')}), was {was[0]} ({was[1]})")
+        elif r["outcome"] == "reads" and (was is None or was[0] == "ok"):
+            out.append(f"{r['key']}: reads ({r.get('reads')} reads), "
+                       f"{'new' if was is None else f'was ok ({was[1]})'}")
+    return out
+
+
+def _verdict(rows: list[dict], against: str | None, worst: int) -> int:
+    if against is None:
+        return 1 if worst else 0
+    worse = regressions(rows, against)
+    for line in worse:
+        print("WORSE", line)
+    print(f"against {against}: {len(worse)} cells read more than in the snapshot")
+    return 1 if worse else 0
+
+
 def write_report(rows: list[dict]) -> None:
     # The snapshot: every measured cell's reads (key -> [outcome, reads, capped]), for diffs.
     snap = {r["key"]: [r["outcome"], r.get("reads"), r.get("capped", False)]
@@ -185,7 +232,8 @@ def write_report(rows: list[dict]) -> None:
     lines = ["# The read gate: cells that read their storage more than once",
              "",
              "Generated by `python -m tests.atlas.reads` (design: `documentation/dev/design/ACCESS_PLANNER.md` §2).",
-             f"Operands of 2-16 MB in RAM, a window of 1/{round(1 / WINDOW)} of their pages, reads = pages read / "
+             f"Operands of 2-16 MB in RAM, one engine thread, a window of 1/{round(1 / WINDOW)} of their pages, "
+             "reads = pages read / "
              f"pages stored (>= {CAP} stops counting). {len(measured)} cells measured, {len(bad)} above "
              f"{FAIL_READS} reads.",
              ""]
@@ -238,6 +286,14 @@ def main(argv=None) -> int:
     structures = take("--structures", None)
     views = tuple(take("--views", ",".join(VIEWS)).split(","))
     shard = take("--shard", "")  # k/N: every N-th cell from the k-th (N processes side by side)
+    threads = int(take("--threads", "1"))
+    against = take("--against", None)  # a snapshot (reads.json.gz) to compare with, read before any write
+    if against:
+        with gzip.open(against, "rt") as f:
+            snapshot = f.read()
+        against = os.path.join(tempfile.mkdtemp(), "snapshot.json.gz")
+        with gzip.open(against, "wt") as f:
+            f.write(snapshot)
     if "--merge" in argv:  # the shards' rows into one report
         rows = []
         for name in sorted(os.listdir(OUT)):
@@ -246,8 +302,9 @@ def main(argv=None) -> int:
                     rows += json.load(f)
                 os.remove(os.path.join(OUT, name))
         write_report(rows)
-        print(f"{len(rows)} cells, {sum(r['outcome'] == 'reads' for r in rows)} read more than allowed")
-        return 0
+        bad = sum(r['outcome'] == 'reads' for r in rows)
+        print(f"{len(rows)} cells, {bad} read more than allowed")
+        return _verdict(rows, against, bad)
     only = set(argv)
     todo = cells(only, dtypes, structures.split(",") if structures else None, views)
     part = "reads.json"
@@ -255,6 +312,7 @@ def main(argv=None) -> int:
         k, nshards = (int(v) for v in shard.split("/"))
         todo, part = todo[k::nshards], f"reads_shard{k}.json"
     pc._native._set_derived_cache(False)
+    pc.set_num_threads(threads)
     rows, t0, worst = [], time.time(), 0
     for i, c in enumerate(todo):
         r = run_cell(c)
@@ -266,12 +324,14 @@ def main(argv=None) -> int:
             print(f"{i + 1}/{len(todo)} {time.time() - t0:.0f}s, {worst} over", flush=True)
             if shard:
                 _save(rows, part)
+    lost = sum(r["outcome"] == "unmeasured" for r in rows)
+    print(f"{len(rows)} cells in {time.time() - t0:.0f}s: {worst} read more than allowed"
+          + (f", {lost} unmeasured (operands in mapped files: memory pressure?)" if lost else ""))
     if shard:
         _save(rows, part)
-    else:
-        write_report(rows)
-    print(f"{len(rows)} cells in {time.time() - t0:.0f}s: {worst} read more than allowed")
-    return 1 if worst else 0
+        return 0  # the merge decides
+    write_report(rows)
+    return _verdict(rows, against, worst)
 
 
 if __name__ == "__main__":
