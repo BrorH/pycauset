@@ -476,8 +476,9 @@ void diagonal_line(Acc& acc, uint64_t q, C v, C zero, uint64_t len) {
     if (len > 1) acc.repeat(zero, len - 1, Mirror::None);
 }
 
-// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp), which the
-// lines below do not read.
+// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp): the lines below
+// read them through the mapping (the same values), the bit product kernels (a sum's route) by the
+// explicit reads.
 template <typename C>
 bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
     if (!S.r.two_valued()) return false;
@@ -485,7 +486,7 @@ bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
     return core::choose_read_route(*mp).explicit_route();
 }
 
-// Whether each_row / each_column read a (not bits read with explicit reads).
+// Whether a's line sums are best read by each_row / each_column (not bits read with explicit reads).
 template <typename C>
 bool reads_lines(const MatrixBase& a) {
     const zip::Side<C> S(a, a.rows(), a.cols());
@@ -664,16 +665,14 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
 }
 
 // acc over each row of a (NumPy's axis 1): one accumulator a row (init(i)), rows in tiles in
-// parallel; positions are columns. Empty for bits whose file is read with explicit reads: the bit
-// row pass reads those.
+// parallel; positions are columns.
 template <typename C, typename Acc, typename Init>
-std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) {
+std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(rows, init);
     if (rows == 0 || n == 0) return out;
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
-    if (explicit_bits(a, S)) return std::nullopt;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
     // page of every stored row each): for an accumulator with lanes, and for the others from
     // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
@@ -759,15 +758,13 @@ bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h
 //   bits       a two-valued operand goes by blocks of 64 x 64 bits (one bit transpose each): each
 //              column's ones and zeros counted (held a part long while the two values stay), or
 //              its first set and clear bit (positions); a block that is not bits as values.
-// Empty as each_row.
 template <typename C, typename Acc, typename Init>
-std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& init) {
+std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     if (rows == 0 || n == 0) return out;
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t j, C v) { diagonal_line(out[j], j, v, S.r.zero(), rows); })) return out;
-    if (explicit_bits(a, S)) return std::nullopt;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None) return mirrored_lines<C, Acc>(S, n, init, m, false);
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
     const bool bulk = !S.bits && S.r.reads_rows();
