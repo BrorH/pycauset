@@ -1128,6 +1128,17 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "S[:,perm]": (sy + pk, "C = S[:, p]; C[0, 0]", None),
         "S[:,2000 cols]": (sy + pk, "C = S[:, k]; C[0, 0]", None),
     }, 1)
+    # Round 13b: other readers of the same file not yet measured past the memory.
+    out["hunt13b"] = ({
+        "save_npy(S)": (sy, "pc.save_npy(S, 'tmp_out.npy')", None),
+        "tril(S)": (sy, "C = pc.tril(S); C[0, 0]", None),
+        "triu(S,1)": (sy, "C = pc.triu(S, 1); C[0, 0]", None),
+        "clip(S,0,1)": (sy, "C = pc.clip(S, 0.2, 1.5); C[0, 0]", None),
+        "S[::3]": (sy, "C = S[::3]; C[0, 0]", None),
+        "S[:,::3]": (sy, "C = S[:, ::3]; C[0, 0]", None),
+        "diagonal(S,5)": (sy, "d = pc.diagonal(S, 5)", None),
+        "S[1::2,::2]": (sy, "C = S[1::2, ::2]; C[0, 0]", None),
+    }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
     # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
     # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
@@ -1291,7 +1302,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12", "hunt13",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12", "hunt13", "hunt13b",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half")

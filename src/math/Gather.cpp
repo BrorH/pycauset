@@ -412,6 +412,25 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 
 // ---------------------------------------------------------------- any class, by rows
 
+// Selections read by tiles in any order (catalog 602): the output indices of `p` in order of
+// position (stable), and the chunks of them a tile reads (their starts, then the end): at most a
+// tile (kMirrorTile) of entries spanning less than one, a gap wider than `gap` ending one too.
+std::vector<uint64_t> by_position(Positions p) {
+    std::vector<uint64_t> o(p.size());
+    for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
+    if (const int s = run_step(p); s < 0) std::reverse(o.begin(), o.end());
+    else if (s == 0) std::stable_sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return p[x] < p[y]; });
+    return o;
+}
+std::vector<uint64_t> tile_chunks(Positions p, const std::vector<uint64_t>& o, uint64_t gap) {
+    constexpr uint64_t b = ooc::kMirrorTile;
+    std::vector<uint64_t> at{0};
+    for (uint64_t e = 1; e < o.size(); ++e)
+        if (e - at.back() >= b || p[o[e]] - p[o[at.back()]] >= b || p[o[e]] - p[o[e - 1]] > gap) at.push_back(e);
+    at.push_back(o.size());
+    return at;
+}
+
 // Up to this many consecutive selected rows are read as one tile (a symmetric row's mirrored
 // half is a strided read: a tile reads it a cache line at a time).
 constexpr uint64_t kRowTile = 16;
@@ -440,23 +459,8 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
         constexpr uint64_t b = ooc::kMirrorTile;
         const uint64_t nr = rows.size();
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
-        // Output indices in order of position, and the chunks of them (starts, then the end).
-        const auto sorted = [](Positions p) {
-            std::vector<uint64_t> o(p.size());
-            for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
-            if (run_step(p) < 0) std::reverse(o.begin(), o.end());
-            else if (run_step(p) == 0) std::stable_sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return p[x] < p[y]; });
-            return o;
-        };
-        const auto chunks = [&](Positions p, const std::vector<uint64_t>& o, uint64_t g) {
-            std::vector<uint64_t> at{0};
-            for (uint64_t e = 1; e < o.size(); ++e)
-                if (e - at.back() >= b || p[o[e]] - p[o[at.back()]] >= b || p[o[e]] - p[o[e - 1]] > g) at.push_back(e);
-            at.push_back(o.size());
-            return at;
-        };
-        const std::vector<uint64_t> ro = sorted(rows), co = sorted(cols);
-        const std::vector<uint64_t> rc = chunks(rows, ro, gap), cc = chunks(cols, co, b);
+        const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
+        const std::vector<uint64_t> rc = tile_chunks(rows, ro, gap), cc = tile_chunks(cols, co, b);
         const uint64_t spans = cc.size() - 1;
         ParallelFor(0, (rc.size() - 1) * spans, [&](size_t t) {
             const uint64_t r0 = rc[t / spans], r1 = rc[t / spans + 1], c0 = cc[t % spans], c1 = cc[t % spans + 1];
@@ -616,60 +620,67 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
         mirror_upper_bits(words, stride, n, [](size_t count, auto&& f) { ParallelFor(0, count, f); });
         return true;
     }
-    // Runs of rows and of decreasing columns (a flip; increasing ones are read whole below or by
-    // bits_into's copy of the whole matrix, a file once, in rows): 512 x 512
-    // tiles of bytes, the part on or above the diagonal from the tile's stored rows, the part
-    // below from a run of each stored row of its columns, every run asked for first where the
-    // storage is a file, then packed (each tile owns whole words). Element by element, a selected
-    // row's lower part is a byte of every stored row (catalog 601: flip(S) of a 4.2 GB float32
-    // symmetric file past the memory read 481 GB in 600 s; a bool one reads the same way).
-    if (const int rs = run_step(rows), cs = run_step(cols); rs != 0 && cs < 0) {
+    // Rows in any order but a run, or a run with decreasing columns (a flip; increasing ones are
+    // read whole below or by bits_into's copy of the whole matrix, a file once, in rows): tiles of
+    // bytes, rows and columns taken sorted in chunks of a tile at most (tile_chunks; a row chunk
+    // also ends at a gap wider than a page in a file, a cache line in memory), the part on or
+    // above the diagonal from the tile's stored rows, the part below from a run of each stored row
+    // of its columns, every run asked for first where the storage is a file, then packed into the
+    // task's own rows. Element by element, a selected row's lower part is a byte of every stored
+    // row (catalog 601: flip(B) of a 4.2 GB file past the memory read 366 GB in 600 s; 602: B[p]).
+    if (const int rs = run_step(rows), cs = run_step(cols); stride != 0 && (rs == 0 || cs < 0)) {
         debug_trace::set_last("bit_words.symmetric_tiles");
-        constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t spans = (nc + b - 1) / b;
+        const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
+        const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, ooc::kMirrorTile);
         const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(base + m.get_row_offset(i)); };
-        ParallelFor(0, (nr + b - 1) / b * spans, [&](size_t t) {
-            const uint64_t r0 = t / spans * b, r1 = std::min(nr, r0 + b), c0 = t % spans * b, c1 = std::min(nc, c0 + b);
-            const uint64_t i0 = rs > 0 ? rows[r0] : rows[r1 - 1], j0 = cs > 0 ? cols[c0] : cols[c1 - 1];
-            const uint64_t h = r1 - r0, w = c1 - c0, jl = std::max(j0, std::min(j0 + w, i0 + h));
-            const core::PoolScratch<uint8_t> tile(h * w);
-            uint8_t* x = tile.get();
-            if (m.is_file_backed()) {
-                core::PoolScratch<const char*> starts(h + w);
-                core::PoolScratch<size_t> sizes(h + w);
-                size_t count = 0;
-                for (uint64_t i = i0; i < i0 + h; ++i)
-                    if (const uint64_t lo = std::max(i, j0); lo < j0 + w)
-                        starts.get()[count] = at(i) + (lo - i), sizes.get()[count++] = j0 + w - lo;
-                for (uint64_t j = j0; j < jl; ++j)
-                    if (const uint64_t from = std::max(i0, j + 1); from < i0 + h)
-                        starts.get()[count] = at(j) + (from - j), sizes.get()[count++] = i0 + h - from;
-                core::read_soon_runs(starts.get(), sizes.get(), count);
-            }
-            // The tile's columns in the selection's order (reversed where its run decreases).
-            const auto col = [&](uint64_t j) { return cs > 0 ? j - j0 : w - 1 - (j - j0); };
-            for (uint64_t i = i0; i < i0 + h; ++i)
-                if (const uint64_t lo = std::max(i, j0); lo < j0 + w) {
-                    const char* from = at(i) + (lo - i);
-                    if (cs > 0) std::memcpy(x + (i - i0) * w + col(lo), from, j0 + w - lo);
-                    else std::reverse_copy(from, from + (j0 + w - lo), x + (i - i0) * w);
+        const uint64_t* cp = cols.data();
+        ParallelFor(0, rc.size() - 1, [&](size_t t) {
+            const uint64_t r0 = rc[t], r1 = rc[t + 1], i0 = rows[ro[r0]], h = rows[ro[r1 - 1]] - i0 + 1;
+            const core::PoolScratch<uint8_t> tile(h * ooc::kMirrorTile), line(ooc::kMirrorTile);
+            for (uint64_t k = 0; k + 1 < cc.size(); ++k) {
+                const uint64_t c0 = cc[k], c1 = cc[k + 1], j0 = cp[co[c0]], w = cp[co[c1 - 1]] - j0 + 1;
+                const uint64_t jl = std::max(j0, std::min(j0 + w, i0 + h));
+                uint8_t* x = tile.get();  // stored rows i0 .. i0 + h, columns j0 .. j0 + w
+                if (m.is_file_backed()) {
+                    core::PoolScratch<const char*> starts(h + w);
+                    core::PoolScratch<size_t> sizes(h + w);
+                    size_t count = 0;
+                    for (uint64_t i = i0; i < i0 + h; ++i)
+                        if (const uint64_t lo = std::max(i, j0); lo < j0 + w)
+                            starts.get()[count] = at(i) + (lo - i), sizes.get()[count++] = j0 + w - lo;
+                    for (uint64_t j = j0; j < jl; ++j)
+                        if (const uint64_t from = std::max(i0, j + 1); from < i0 + h)
+                            starts.get()[count] = at(j) + (from - j), sizes.get()[count++] = i0 + h - from;
+                    core::read_soon_runs(starts.get(), sizes.get(), count);
                 }
-            for (uint64_t j = j0; j < jl; ++j) {
-                const char* sr = at(j);  // (i, j) below the diagonal: byte i - j of stored row j
-                for (uint64_t i = std::max(i0, j + 1); i < i0 + h; ++i) x[(i - i0) * w + col(j)] = static_cast<uint8_t>(sr[i - j]);
-            }
-            for (uint64_t q = 0; q < h; ++q) {  // 8 bytes (0 / 1) to 8 bits by one multiply
-                const uint8_t* src = x + (rs > 0 ? q : h - 1 - q) * w;
-                uint64_t* out = words + (r0 + q) * stride + c0 / 64;
-                for (uint64_t c = 0; c < w; c += 64) {
-                    uint64_t v = 0, k = 0;
-                    for (; c + k + 8 <= std::min(w, c + 64); k += 8) {
-                        uint64_t u;
-                        std::memcpy(&u, src + c + k, 8);
-                        v |= ((u * 0x0102040810204080ULL) >> 56) << k;
+                for (uint64_t i = i0; i < i0 + h; ++i)
+                    if (const uint64_t lo = std::max(i, j0); lo < j0 + w) std::memcpy(x + (i - i0) * w + (lo - j0), at(i) + (lo - i), j0 + w - lo);
+                for (uint64_t j = j0; j < jl; ++j) {
+                    const char* sr = at(j);  // (i, j) below the diagonal: byte i - j of stored row j
+                    for (uint64_t i = std::max(i0, j + 1); i < i0 + h; ++i) x[(i - i0) * w + (j - j0)] = static_cast<uint8_t>(sr[i - j]);
+                }
+                for (uint64_t q = r0; q < r1; ++q) {
+                    const uint8_t* src = x + (rows[ro[q]] - i0) * w;
+                    uint64_t* out = words + ro[q] * stride;
+                    if (cs == 0) {
+                        for (uint64_t c = c0; c < c1; ++c)
+                            if (src[cp[co[c]] - j0]) out[co[c] >> 6] |= uint64_t{1} << (co[c] & 63);
+                        continue;
                     }
-                    for (; k < 64 && c + k < w; ++k) v |= static_cast<uint64_t>(src[c + k] != 0) << k;
-                    out[c / 64] = v;
+                    if (cs < 0) src = std::reverse_copy(src, src + w, line.get()) - w;  // output order
+                    const uint64_t pos = co[cs > 0 ? c0 : c1 - 1];  // its first output column
+                    for (uint64_t c = 0; c < w; c += 64) {  // 8 bytes (0 / 1) to 8 bits by one multiply
+                        uint64_t v = 0, e = 0;
+                        for (; c + e + 8 <= std::min(w, c + 64); e += 8) {
+                            uint64_t u;
+                            std::memcpy(&u, src + c + e, 8);
+                            v |= ((u * 0x0102040810204080ULL) >> 56) << e;
+                        }
+                        for (; e < 64 && c + e < w; ++e) v |= static_cast<uint64_t>(src[c + e] != 0) << e;
+                        const uint64_t at_bit = pos + c, sh = at_bit % 64;
+                        out[at_bit / 64] |= v << sh;
+                        if (sh && v >> (64 - sh)) out[at_bit / 64 + 1] |= v >> (64 - sh);
+                    }
                 }
             }
         });
