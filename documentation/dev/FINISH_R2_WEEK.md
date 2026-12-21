@@ -225,6 +225,9 @@ When you (or a thread) raise a new issue during the week:
   front's leftovers in the bindings (about eight operand ladders, four scalar rules; `M + [1, 2]`
   raises where `M // [1, 2]` works) go in with it, or with group B's `where=` / `errstate`,
   whichever comes first.
+- **Out-of-core linear algebra, proven and asserted (R3; maintainer, 2026-12-21):** `solve`, `lu`,
+  `qr`, `cholesky`, `det` and the rest past RAM, at disk speed, checked by the atlas. Only the
+  eigenvalue routines are proven past RAM today. Not this week.
 - **New hunting outside the scorecard:** stopped. A new finding goes into the catalog in one line
   and is fixed this week only if it breaks a scorecard row.
 

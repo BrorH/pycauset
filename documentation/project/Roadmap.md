@@ -121,6 +121,8 @@ Not yet placed in a release:
   Hermitian route, about twice as fast); block Arnoldi for non-symmetric matrices.
 - Direct reads on Linux, several drives read at once, compressed bit rows on disk; a faster
   save.
+- Linear algebra past RAM, proven and checked (Release 3): `solve`, `lu`, `qr`, `cholesky`, `det` and
+  the rest on matrices larger than memory; today the eigenvalue routines are.
 - `diagonal` as a view (NumPy's is one; PyCauset's is a copy).
 - AVX-512 kernels: on CPUs with AVX-512 some matrix-vector products, comparisons and norms
   are below NumPy at n = 1,024.
