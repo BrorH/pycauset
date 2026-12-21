@@ -1065,6 +1065,53 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "count_nonzero(S>1)": (sy, "d = pc.count_nonzero(S > 1)", None),
         "where(S>1,S,0)@v": (sy, "w = pc.where(S > 1, S, 0) @ v", None),
     }, 1)
+    # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
+    # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
+    # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
+    # of a random .npy in 1000-row blocks, saved (h32k_c32 also .astype(complex_float16)).
+    h32 = ("H = pc.load('h32k_c32.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    f16 = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    bs = "B = pc.load('s64k_b.pycauset'); B[0, 0]; N = B.shape[0]\nv = pc.vector(rng.random(N))\n"
+    out["packed_converted"] = ({
+        "H32@z": (h32, "w = H @ z", None),
+        "H32.T@z": (h32, "w = H.T @ z", None),
+        "H32.conj()@z": (h32, "w = H.conj() @ z", None),
+        "z@H32": (h32, "w = z @ H", None),
+        "sum(H32,axis=0)": (h32, "s = pc.sum(H, axis=0)", None),
+        "F16@v32": (f16, "w = S @ v", None),
+        "v32@F16": (f16, "w = v @ S", None),
+        "B@v": (bs, "w = B @ v", None),
+        "B@v32": (bs + "u = pc.vector(rng.random(N).astype(np.float32))\n", "w = B @ u", None),
+        "sum(B)": (bs, "s = pc.sum(B)", None),
+    }, 1)
+    # Lane A (catalog 587): an integer packed file times an integer vector, the value bounds measured
+    # on the product's read; int8 symmetric n = 64,000 and uint16 n = 46,000 (2 GB, --balloon 13).
+    i8 = ("S = pc.load('s64k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+          "v = pc.vector(rng.integers(0, 3, N).astype(np.int8)); pc.max(v)\n")
+    u16 = ("S = pc.load('s46k_u16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+           "v = pc.vector(rng.integers(0, 3, N).astype(np.uint16)); pc.max(v)\n")
+    out["packed_int"] = ({
+        "I8@v": (i8, "w = S @ v", None),
+        "v@I8": (i8, "w = v @ S", None),
+        "I8@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = S @ u", None),
+        "U16@v": (u16, "w = S @ v", None),
+        "U16.T@v": (u16, "w = S.T @ v", None),
+        "sum(U16)": (u16, "s = pc.sum(S)", None),
+    }, 1)
+    # Lane A (catalog 572, 573): thin products and a reduced comparison of packed files (the
+    # files above and a float64 symmetric n = 23,000, 2.1 GB, A + A.T of a random .npy).
+    f64 = "S = pc.load('s23k_f64.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    x4 = "X = pc.matrix(rng.random((N, 4)))\n"
+    out["packed_thin"] = ({
+        "F64@v": (f64, "w = S @ v", None),
+        "F64@X4": (f64 + x4, "Y = S @ X; Y[0, 0]", None),
+        "F64@X16": (f64 + "X = pc.matrix(rng.random((N, 16)))\n", "Y = S @ X; Y[0, 0]", None),
+        "sum(F64>1)": (f64, "s = pc.sum(S > 1)", None),
+        "U16@X4": (u16 + x4, "Y = S @ X; Y[0, 0]", None),
+        "I8@X4": (i8 + x4, "Y = S @ X; Y[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -1113,7 +1160,7 @@ def main(argv=None) -> int:
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections", "unsigned_file", "packed_windows")
+                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

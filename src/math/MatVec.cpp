@@ -222,6 +222,9 @@ std::unique_ptr<VectorBase> bit_matvec_rule(const MatrixBase& m0, const VectorBa
     if (bool_symmetric) {
         if (auto out = bool_symmetric_counts(cls::expect<SymmetricMatrix<bool>>(m0), v, rd)) return out;
     }
+    // Float results: the packed kernel over its stored bytes (the structured rule below; written out
+    // as dense bits first, a 4.2 GB file at 1.2x the memory took 9.7 s: catalog 592).
+    if (bool_symmetric && (rd == DataType::FLOAT32 || rd == DataType::FLOAT64)) return nullptr;
     // Otherwise it is packed into dense bits first, O(n^2 / 8) (through the general product: 2.7 ms at n = 1024, NumPy 0.006).
     std::unique_ptr<MatrixBase> packed;
     const MatrixBase* mp = &m0;
@@ -573,10 +576,10 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const auto rb = int_range(v);
     if (!rb) return nullptr;
     // A matrix whose extremes would take a scan (a file read twice, catalog 557): the float64
-    // product first, the extremes measured on its row read; exact if the bound they give is below
+    // product first, the extremes measured on its row read (dense rows, or a packed kind's stored rows: 587); exact if the bound they give is below
     // 2^53 (the common case), else the exact kernel (a second pass, only for huge values).
     std::unique_ptr<DenseVector<double>> wide;
-    if (measures_extremes(m)) {
+    if (measures_extremes(m, /*packed=*/true)) {
         wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
         SeenInts seen;
         const uint64_t version = m.shared_mapper()->version();
@@ -1078,13 +1081,15 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
                                                v.get_data_type()).result_dtype;
         if (auto out = bit_matvec_rule(m, v, rd)) return out;
         // float32 / complex64 results: the packed kernel in that type, for the storage it reads (a
-        // triangle, the symmetric family, a diagonal of the result dtype; not a window, not a
-        // transposed Hermitian kind). Not written out to an n x n dense matrix first.
+        // triangle, the symmetric family, a diagonal of the result dtype; half precision of the
+        // same kind and bool symmetric bytes converted as they are read; not a window). Not
+        // written out to an n x n dense matrix first, nor read by full rows (catalog 591, 592).
+        const DataType md = m.get_data_type();
+        const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT)) ||
+                                    (rd == DataType::COMPLEX_FLOAT32 && md == DataType::COMPLEX_FLOAT16);
         const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) && !m.is_subview() &&
-                            m.get_data_type() == rd && !cls::bit_view(m) &&
-                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL ||
-                             (is_symmetric_family(st) &&
-                              !((st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN) && m.is_transposed())));
+                            single_storage && !cls::bit_view(m) &&
+                            (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || is_symmetric_family(st));
         // Dense storage of another dtype than a float / complex result (int8 M @ float64 x: the
         // eigensolvers' products of an integer matrix) likewise: read a block of rows at a time
         // in the result's type, not written out whole in it on every call.

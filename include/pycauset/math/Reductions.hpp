@@ -121,7 +121,9 @@ struct OperandProbe {
     SeenInts seen[2];
     bool whole = false;
 };
-bool measures_extremes(const MatrixBase& m);
+// `packed`: a square triangle or the real symmetric family too (the packed kernel measures its
+// stored rows: the matrix-vector product's caller only).
+bool measures_extremes(const MatrixBase& m, bool packed = false);
 void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s);
 
 // The magnitudes of m's stored values, without its view (whether a factor takes them
