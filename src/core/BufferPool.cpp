@@ -1,6 +1,9 @@
 #include "pycauset/core/BufferPool.hpp"
 
 #include <cstdlib>
+#ifdef _WIN32
+#include <malloc.h>  // _aligned_malloc
+#endif
 #include <cstring>
 #include <iterator>
 #include <list>
@@ -15,7 +18,28 @@ constexpr size_t kGranule = size_t{64} << 10;      // size classes
 struct Block {
     size_t size;
     void* ptr;
+    bool aligned;  // pool_acquire_aligned's (freed by free_block)
 };
+
+void* allocate(size_t cap, bool aligned) {
+    if (!aligned) return std::malloc(cap);
+#ifdef _WIN32
+    return _aligned_malloc(cap, kIoAlign);
+#else
+    return std::aligned_alloc(kIoAlign, (cap + kIoAlign - 1) / kIoAlign * kIoAlign);
+#endif
+}
+
+void free_block(void* p, bool aligned) {
+#ifdef _WIN32
+    if (aligned) {
+        _aligned_free(p);
+        return;
+    }
+#endif
+    (void)aligned;
+    std::free(p);
+}
 
 // The pool's state (one per process: defined here, not in a header), never destroyed: a matrix
 // freed during interpreter shutdown, after static destructors ran, still finds it.
@@ -35,7 +59,7 @@ State& state() {
 void evict_locked(State& st, size_t limit) {
     while (st.held > limit && !st.blocks.empty()) {
         st.held -= st.blocks.front().size;
-        std::free(st.blocks.front().ptr);
+        free_block(st.blocks.front().ptr, st.blocks.front().aligned);
         st.blocks.pop_front();
     }
 }
@@ -47,7 +71,9 @@ size_t pool_capacity(size_t bytes) {
     return (bytes + kGranule - 1) / kGranule * kGranule;
 }
 
-void* pool_acquire(size_t bytes, bool zero) {
+namespace {
+
+void* acquire(size_t bytes, bool zero, bool aligned) {
     const size_t cap = pool_capacity(bytes);
     if (cap >= kMinPooled) {
         void* hit = nullptr;
@@ -55,7 +81,7 @@ void* pool_acquire(size_t bytes, bool zero) {
             State& st = state();
             std::lock_guard<std::mutex> lock(st.mutex);
             for (auto it = st.blocks.rbegin(); it != st.blocks.rend(); ++it) {  // the most recent first
-                if (it->size == cap) {
+                if (it->size == cap && it->aligned == aligned) {
                     hit = it->ptr;
                     st.held -= cap;
                     st.blocks.erase(std::next(it).base());
@@ -69,10 +95,13 @@ void* pool_acquire(size_t bytes, bool zero) {
         }
     }
     // calloc skips the clear for memory it gets fresh from the system.
-    return zero ? std::calloc(1, cap) : std::malloc(cap);
+    if (zero && !aligned) return std::calloc(1, cap);
+    void* p = allocate(cap, aligned);
+    if (p && zero) std::memset(p, 0, cap);
+    return p;
 }
 
-void pool_release(void* block, size_t bytes) {
+void release(void* block, size_t bytes, bool aligned) {
     if (!block) return;
     const size_t cap = pool_capacity(bytes);
     {
@@ -81,14 +110,21 @@ void pool_release(void* block, size_t bytes) {
         // At most half the limit per block: one very large freed matrix goes back to the system
         // at once instead of filling the pool (and its memory staying with the process).
         if (cap >= kMinPooled && cap <= st.limit / 2) {
-            st.blocks.push_back(Block{cap, block});
+            st.blocks.push_back(Block{cap, block, aligned});
             st.held += cap;
             evict_locked(st, st.limit);
             return;
         }
     }
-    std::free(block);
+    free_block(block, aligned);
 }
+
+}  // namespace
+
+void* pool_acquire(size_t bytes, bool zero) { return acquire(bytes, zero, false); }
+void pool_release(void* block, size_t bytes) { release(block, bytes, false); }
+void* pool_acquire_aligned(size_t bytes, bool zero) { return acquire(bytes, zero, true); }
+void pool_release_aligned(void* block, size_t bytes) { release(block, bytes, true); }
 
 void set_pool_limit(size_t bytes) {
     State& st = state();
