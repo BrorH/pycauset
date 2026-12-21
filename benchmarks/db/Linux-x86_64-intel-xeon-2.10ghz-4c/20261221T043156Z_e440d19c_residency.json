@@ -1,0 +1,194 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e440d19caea17cd90a87c36e95c56fbb93b88e36",
+  "time": "2026-12-21T04:31:39+00:00",
+  "author_time": "2026-12-21T04:31:39+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-5ropj5",
+  "subject": "A conversion read where it is used: A.astype(dt) into a float / complex dtype deferred, its stored rows read converted from the operand's by the packed kernel, the reduce family and the dense panel product (catalog 576)"
+ },
+ "benchmarks": [
+  {
+   "group": "packed_cast",
+   "name": "S32.astype(f64)@v",
+   "fullname": "residency::packed_cast::S32.astype(f64)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 235429888,
+    "peak_bytes": 279867392,
+    "written_bytes": 4096507904,
+    "read_bytes": 6125375488,
+    "device_written_bytes": 4097179648,
+    "device_read_bytes": 6126755840,
+    "temp_files_peak": 1,
+    "write_behind_passes": 76,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.404285428000094,
+    "max": 16.404285428000094,
+    "mean": 16.404285428000094,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 16.404285428000094,
+    "iqr": 0.0,
+    "q1": 16.404285428000094,
+    "q3": 16.404285428000094,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.404285428000094,
+    "hd15iqr": 16.404285428000094,
+    "ops": 0.060959680590117214,
+    "total": 16.404285428000094,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_cast",
+   "name": "sum(S32.astype(f64))",
+   "fullname": "residency::packed_cast::sum(S32.astype(f64))",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 263200768,
+    "peak_bytes": 306405376,
+    "written_bytes": 4096499712,
+    "read_bytes": 6166208512,
+    "device_written_bytes": 4096991232,
+    "device_read_bytes": 6184718336,
+    "temp_files_peak": 1,
+    "write_behind_passes": 51,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.501834081000197,
+    "max": 11.501834081000197,
+    "mean": 11.501834081000197,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 11.501834081000197,
+    "iqr": 0.0,
+    "q1": 11.501834081000197,
+    "q3": 11.501834081000197,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 11.501834081000197,
+    "hd15iqr": 11.501834081000197,
+    "ops": 0.08694265566322969,
+    "total": 11.501834081000197,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_cast",
+   "name": "F16.astype(f64)@v",
+   "fullname": "residency::packed_cast::F16.astype(f64)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 239218688,
+    "peak_bytes": 282529792,
+    "written_bytes": 8464896000,
+    "read_bytes": 10581065728,
+    "device_written_bytes": 8466149376,
+    "device_read_bytes": 10586947584,
+    "temp_files_peak": 1,
+    "write_behind_passes": 181,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 38.92756891199997,
+    "max": 38.92756891199997,
+    "mean": 38.92756891199997,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 38.92756891199997,
+    "iqr": 0.0,
+    "q1": 38.92756891199997,
+    "q3": 38.92756891199997,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 38.92756891199997,
+    "hd15iqr": 38.92756891199997,
+    "ops": 0.025688734949274882,
+    "total": 38.92756891199997,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T04:31:56.669331+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "packed_cast",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "13",
+  "--python",
+  "/home/user/old/python",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/old/python",
+  "measured_commit": "3453012925501142e93d4cb26d68b143489f1f3e",
+  "balloon_bytes": 13958643712,
+  "available_with_balloon_bytes": 2346536960,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 67.994
+}

@@ -34,11 +34,11 @@ struct ProductView {
 };
 std::optional<ProductView> pending_product_view(const MatrixBase& m);
 
-// A lazy element-wise result's recipe (LAZY.md L3.4, L5): a + b, a - b, a * b, or abs(a) (b null),
-// as the eager result's class with pending storage; a and b clones of the operands, as a
-// product's, in the orientation of the result's storage.
+// A lazy element-wise result's recipe (LAZY.md L3.4, L5): a + b, a - b, a * b, abs(a) or
+// a.astype(dtype) (b null for the last two), as the eager result's class with pending storage; a
+// and b clones of the operands, as a product's, in the orientation of the result's storage.
 struct ElementwiseRecipe : LazyRecipe {
-    enum class Op { Add, Sub, Mul, Abs };
+    enum class Op { Add, Sub, Mul, Abs, Cast };
     std::shared_ptr<const MatrixBase> a, b;
     Op op = Op::Add;
 };
@@ -57,8 +57,9 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m);
 // whole plain storage of the result's dtype and layout (no factor, conjugation, transpose or
 // window; dense of one shape, or packed rows of one layout: the symmetric family with the
 // symmetric family, a triangle with a triangle storing the same diagonal), itself stored or such a
-// pending result, or stored in a dtype of its kind the result's holds exactly (int8 + int8 as int16:
-// read converted, row by row in their own layout). Then the result's stored element k is
+// pending result, of the result's dtype or one of its kind the result's holds exactly (int8 + int8
+// as int16), or any real / complex dtype a cast reads (a.astype(float64) of int8, float16, float32
+// storage: read converted, row by row in their own layout). Then the result's stored element k is
 // op(a's element k, b's element k), the
 // operands' stored upper triangle being their logical one. A routine that reads the storage a
 // panel at a time (the packed kernel, the reduce family, the dense panel product) takes each
@@ -66,13 +67,19 @@ std::optional<SumView> pending_sum_view(const MatrixBase& m);
 // (the storage is computed on its first read, as for every pending result). The view of m (its
 // factor, transpose, conjugation) is the routine's own, as for stored rows.
 struct ElementwiseRows {
-    std::shared_ptr<const MatrixBase> a, b;  // (b null: a map)
+    std::shared_ptr<const MatrixBase> a, b;  // (b null: abs or a cast)
     ElementwiseRecipe::Op op = ElementwiseRecipe::Op::Add;
     DataType dtype = DataType::UNKNOWN;
     uint64_t bytes = 0;  // the storage's size
     std::shared_ptr<const TriangularLayout> layout;  // (packed rows: their offsets; null for dense)
 };
 std::optional<ElementwiseRows> elementwise_rows(const MatrixBase& m);
+// The stored rows of m's view, its factor and conjugation applied as the value reader applies them
+// (not its transpose: the reader's own), as a cast of m's storage to its own dtype: for a routine
+// reading storage by panels where the view's values are not the storage times a BLAS alpha (a
+// float32 / complex64 view under a factor: each value rounded, catalog 577). m whole and stored,
+// of a BLAS dtype, dense or packed rows; null otherwise.
+std::optional<ElementwiseRows> view_rows(const MatrixBase& m);
 // Bytes [from, to) of the storage (whole elements) into out, the operands' same bytes read (their
 // files' bytes [to, next) asked for ahead, those used let go past what stays resident). Values
 // as the eager result's, bit for bit (one operation of the result's dtype an element).

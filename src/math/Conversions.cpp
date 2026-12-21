@@ -18,12 +18,14 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/Gather.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -103,11 +105,40 @@ static std::unique_ptr<MatrixBase> identity_as(const MatrixBase& a, DataType dt)
     return out;
 }
 
+// a.astype(dt) into a float32 / float64 / complex dtype of a whole plain matrix (dense, a
+// triangle or of the symmetric family; at least 2^16 elements; not bool or complex half): the
+// eager result's class over pending storage (LAZY.md L5, as the lazy sums), so a product or a
+// reduction reads the cast from a's rows (elementwise_rows: S32.astype(float64) @ v,
+// H.astype(complex128) @ v of a packed file, one pass and nothing written; catalog 576). The first
+// read of its elements converts it now, once. Null otherwise (converted now).
+static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
+    const DataType d = a.get_data_type();
+    const Structure st = a.get_structure();
+    if (!lazy_enabled().load() || core::Destination::open() || d == dt || !lazy_float(dt) || d == DataType::BIT ||
+        d == DataType::COMPLEX_FLOAT16 || (is_complex_dtype(d) && !is_complex_dtype(dt)) || !is_plain(a) ||
+        cls::closure(a) || cls::bit_view(a) || std::min(a.rows(), a.cols()) < 16 || a.rows() * a.cols() < (uint64_t{1} << 16) ||
+        (st != Structure::DENSE && st != Structure::TRIANGULAR && !is_symmetric_family(st)))
+        return nullptr;
+    const int depth = 1 + recipe_depth(a);
+    if (depth > 8) return nullptr;
+    auto recipe = std::make_shared<ElementwiseRecipe>();
+    recipe->a = keep_operand(a);
+    recipe->op = ElementwiseRecipe::Op::Cast;
+    recipe->depth = depth;
+    const pattern::Algebra identity{true, 1, 1};  // (x -> x: the conversion's class rule, run_exact's)
+    auto out = pending_result(std::move(recipe), pattern::unary_result(a, identity, dt), dt, a.rows(), a.cols(),
+                              pattern::has_diagonal(a), "lazy cast",
+                              [dt](const ElementwiseRecipe& r) { return convert_body(*r.a, dt, Keep::Structure); });
+    debug_trace::set_last("lazy.cast");
+    return out;
+}
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     if (keep == Keep::Structure)  // a grid keeps its grid, each leaf its class (BlockOps.hpp)
         if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return convert(x, dt, keep); })) return g;
     if (keep == Keep::Structure) {
         if (auto r = identity_as(a, dt)) return r;
+        if (auto r = lazy_cast(a, dt)) return r;
     }
     // A real identity with a non-finite factor (I * inf, I * nan), written out: the factor on the
     // diagonal and 0 at every other place, a structural zero whatever the factor (its reads and

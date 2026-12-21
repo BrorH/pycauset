@@ -103,14 +103,15 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   operand is reordered when that costs fewer multiply-adds (`reordered_product`). Recipes
   nest to depth 8; deeper trees are computed.
 - **Deferred element-wise results** (`lazy_zip` in `Elementwise.cpp`, `lazy_abs` in
-  `ElementwiseMath.cpp`; MEMORY_PLAN.md step 10): `A + B`, `A - B`, `A * B` of two whole
-  operands of one class (dense, triangles, the symmetric family), float / complex, or integer
-  and bool by the value bounds (a causal `C + 2 * C`), and `abs(A)` of float32 / float64, from
-  the same size, return the eager class over pending storage with an `ElementwiseRecipe`; not
+  `ElementwiseMath.cpp`, `lazy_cast` in `Conversions.cpp`; MEMORY_PLAN.md step 10): `A + B`,
+  `A - B`, `A * B` of two whole operands of one class (dense, triangles, the symmetric family),
+  float / complex, or integer and bool by the value bounds (a causal `C + 2 * C`), `abs(A)` of
+  float32 / float64, and `A.astype(dt)` of a plain one into a float32 / float64 / complex dtype
+  (`convert` with the class kept), from the same size, return the eager class over pending storage with an `ElementwiseRecipe`; not
   while a destination is open (`A += B`). Both deferred kinds share `pending_result`
   (`LinearAlgebraShared.hpp`: the producer and its check against the plan). Where the operands
   share the result's storage (`elementwise_rows`: plain whole operands of its layout, of its
-  dtype or one it holds exactly, stored or such a result themselves) a routine reading the
+  dtype or one it holds exactly (a cast's: any it reads), stored or such a result themselves) a routine reading the
   storage by panels takes each panel's bytes from `make_rows` instead: the dense panel product
   (`cpu::rows_gemv`), the packed kernel (`packed_t`) and the reduce family (`reduce::run_rows`),
   each the eager result's values bit for bit, each operand read once and nothing written. A sum
