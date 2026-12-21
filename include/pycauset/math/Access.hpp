@@ -22,11 +22,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
+#include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset::access {
 
@@ -43,21 +45,64 @@ inline constexpr uint64_t kWide = 128;
 
 struct Layout {
     const char* base = nullptr;
-    uint64_t elem = 0;                  // bytes per stored value
+    uint64_t elem = 0;                  // bytes per stored value (0: bits, `bits` per value)
     uint64_t rows = 0, cols = 0;        // logical
     uint64_t stride = 0;                // dense: bytes from one stored row to the next
-    const uint64_t* offsets = nullptr;  // packed: stored row r's byte offset; it holds columns [r, cols)
-    bool transposed = false;            // dense: (i, j) is stored (j, i)
+    const uint64_t* offsets = nullptr;  // packed: stored row r's byte offset; it holds columns [first(r), cols)
+    uint64_t skip = 0;                  // packed: row r's first stored column is r + skip (1: a strict triangle)
+    uint64_t bytes = 0;                 // the storage's bytes from base: offset(stored rows)
+    uint64_t origin = 0;                // the byte offset at `base` (rows made into scratch: rebased())
+    bool transposed = false;            // (i, j) is stored (j, i) (a dense or triangle's view; the
+                                        // symmetric family keeps it in the view's factor)
     bool file = false;
 
     bool packed() const { return offsets != nullptr; }
-    // Stored element (r, c) (c >= r when packed): the only stored-offset arithmetic of the planner.
+    // Stored rows: a packed storage's rows are its logical rows' (a triangle's transposition is a
+    // reading of the same rows); a transposed dense storage has cols of them.
+    uint64_t stored_rows() const { return packed() || !transposed ? rows : cols; }
+    // The first stored column of stored row r.
+    uint64_t first(uint64_t r) const { return packed() ? r + skip : 0; }
+    // Stored row r's byte offset from the storage's start, offset(stored_rows()) its size: the
+    // panels' boundaries (ooc/Panels.hpp) and file read-ahead.
+    uint64_t offset(uint64_t r) const {
+        if (r >= stored_rows()) return bytes;
+        return packed() ? offsets[r] : r * stride;
+    }
+    // Stored element (r, c) (c >= first(r) when packed): the only stored-offset arithmetic of the
+    // planner (byte elements; bits: stored_row()).
     const char* at(uint64_t r, uint64_t c) const {
-        return packed() ? base + offsets[r] + (c - r) * elem : base + r * stride + c * elem;
+        return packed() ? base + (offsets[r] - origin) + (c - first(r)) * elem : base + (r * stride - origin) + c * elem;
+    }
+    // Stored row r: where its stored columns [first, last) begin.
+    struct Row {
+        const char* ptr;
+        uint64_t first, last;
+    };
+    Row stored_row(uint64_t r) const {
+        return {base + (offset(r) - origin), first(r), packed() || !transposed ? cols : rows};
     }
     // Whether logical (i, j) is stored at (j, i).
-    bool mirrored(uint64_t i, uint64_t j) const { return packed() ? j < i : transposed; }
+    bool mirrored(uint64_t i, uint64_t j) const { return packed() ? (transposed || j < i) : transposed; }
+    // This layout with its stored rows from stored row r0 on at p (a panel of them made into
+    // scratch: a pending element-wise result's rows, elementwise_rows).
+    Layout rebased(const char* p, uint64_t r0) const {
+        Layout out = *this;
+        out.base = p, out.origin = offset(r0);
+        return out;
+    }
 };
+
+// A packed triangle's layout (TriangularMatrix.hpp: row r stores columns [r + skip, n)), of the
+// triangle or the symmetric family (its view's transposition in its factor: `transposed`
+// false), over `base` of `bytes` (its mapper's data; null for rows made into scratch: rebased()).
+inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const void* base, uint64_t bytes, bool transposed) {
+    Layout L;
+    L.elem = elem, L.rows = m.rows(), L.cols = m.cols();
+    L.base = static_cast<const char*>(base), L.bytes = bytes;
+    L.offsets = m.row_offsets_data(), L.skip = m.has_diagonal() ? 0 : 1;
+    L.transposed = transposed, L.file = base && m.is_file_backed();  // (never asked of a pending result: it would compute it)
+    return L;
+}
 
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
@@ -68,6 +113,7 @@ Layout layout_of(const DenseMatrix<T>& m) {
     L.elem = sizeof(T), L.rows = m.rows(), L.cols = m.cols(), L.stride = m.base_cols() * sizeof(T);
     L.base = reinterpret_cast<const char*>(m.data() + m.row_offset() * m.base_cols() + m.col_offset());
     L.transposed = m.is_transposed(), L.file = m.is_file_backed();
+    L.bytes = (L.transposed ? L.cols : L.rows) * L.stride;
     return L;
 }
 
@@ -75,12 +121,17 @@ Layout layout_of(const DenseMatrix<T>& m) {
 // conjugation: ViewValue.hpp).
 template <typename T>
 Layout layout_of(const SymmetricMatrix<T>& m) {
-    Layout L;
-    L.elem = sizeof(T), L.rows = m.rows(), L.cols = m.cols();
-    L.base = static_cast<const char*>(m.require_mapper()->get_data());
-    L.offsets = m.row_offsets_data();
-    L.file = m.is_file_backed();
-    return L;
+    const MemoryMapper* mp = m.require_mapper();
+    return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), false);
+}
+
+// A packed triangle of byte elements, its view's transposition in `transposed` (logical (i, j)
+// of the transpose at stored (j, i)).
+template <typename T>
+Layout layout_of(const TriangularMatrix<T>& m) {
+    static_assert(!std::is_same_v<T, bool>, "a bit triangle's rows are words: packed_layout with elem 0");
+    const MemoryMapper* mp = m.require_mapper();
+    return packed_layout(m, sizeof(T), mp->get_data(), mp->get_data_size(), m.is_transposed());
 }
 
 }  // namespace
@@ -107,6 +158,8 @@ inline uint64_t band_rows(const Layout& L, uint64_t out_bytes) {
     return std::max<uint64_t>(1, std::min({run, std::max(kTile, held), L.rows}));
 }
 
+// (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
+// stored_row(), its structural zeros the caller's.)
 // The pieces of region g in stored order (stored rows ascending; a row's direct run before the
 // mirror piece over it). Each logical element of g is in exactly one piece.
 inline std::vector<Piece> plan(const Layout& L, const Region& g, uint64_t rows_per_piece = kStrip) {

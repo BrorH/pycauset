@@ -65,8 +65,11 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     }
     // Output words [c0, c1) (columns 64 c0 ..): the selected rows' words that reach them added into
     // bit-sliced counters (plane k holds bit k of every column's count; adding is a carry chain,
-    // about two word operations), rows in order. Blocks of words are independent (parallel
-    // without a merge).
+    // about two word operations). Blocks of words are independent (parallel without a merge). The
+    // rows a band at a time (below: 256 KB of stored rows, a multiple of 8 selected ones), every
+    // block through each band before the next: blocks each walking every row read a word strip of
+    // each stored row's page per block, the storage 8 times through the read gate's window for a
+    // bool `A.T @ x` (ACCESS_PLANNER.md §2; past the memory, a pass per block).
     const uint64_t ny = b.cols, ywords = (ny + 63) / 64, rows = std::min<uint64_t>(b.rows, nx);
     if (ywords == 0) return;  // no columns (an empty set): nothing to count
     const uint64_t planes = std::max<uint64_t>(4, static_cast<uint64_t>(std::bit_width(rows)));
@@ -75,16 +78,25 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         if ((x[i / 64] >> (i % 64)) & 1) sel.push_back(i);
     const bool par = count_parallel(b) && ywords >= 32;
     const uint64_t block = par ? (ywords + 31) / 32 : ywords;
+    const uint64_t blocks = (ywords + block - 1) / std::max<uint64_t>(block, 1);
+    // Each block's counters: plane k of word c at p[(c - c0) * planes + k], and the carry-save
+    // adders' ones, twos, fours per word (kept from band to band).
+    struct Counters {
+        std::vector<uint64_t> p, ones, twos, fours;
+    };
+    std::vector<Counters> state(blocks);
     // Rows are taken eight at a time through a carry-save adder tree (Harley-Seal: ones, twos,
     // fours per word; only the eights ripple into the counters), since a ripple per row runs as
     // deep as the deepest of 64 lanes (~7 levels).
-    auto one_block = [&](size_t blk) {
+    auto one_block = [&](size_t blk, size_t s0, size_t s1, bool last) {
         const uint64_t c0 = blk * block, c1 = std::min(ywords, c0 + block), width = c1 - c0;
         if (width == 0) return;
-        std::vector<uint64_t> p(planes * width, 0);  // plane k of word c at p[(c - c0) * planes + k]
-        std::vector<uint64_t> ones(width, 0), twos(width, 0), fours(width, 0);
+        Counters& st = state[blk];
+        if (st.p.empty()) st.p.assign(planes * width, 0), st.ones.assign(width, 0), st.twos.assign(width, 0), st.fours.assign(width, 0);
+        uint64_t* const p = st.p.data();
+        uint64_t *const ones = st.ones.data(), *const twos = st.twos.data(), *const fours = st.fours.data();
         auto ripple = [&](uint64_t c, uint64_t w, uint64_t k) {  // add w at level k
-            uint64_t* pc = p.data() + (c - c0) * planes;
+            uint64_t* pc = p + (c - c0) * planes;
             for (; w && k < planes; ++k) {
                 const uint64_t carry = pc[k] & w;
                 pc[k] ^= w;
@@ -112,9 +124,9 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             h = (a & b2) | (u & c);
             l = u ^ c;
         };
-        const size_t groups = sel.size() / 8;
+        const size_t groups = (s1 - s0) / 8;
         for (size_t g = 0; g < groups; ++g) {
-            const uint64_t* rows8 = sel.data() + 8 * g;
+            const uint64_t* rows8 = sel.data() + s0 + 8 * g;
             for (uint64_t c = c0; c < c1; ++c) {
                 const uint64_t k = c - c0;
                 uint64_t d[8];
@@ -130,8 +142,9 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
                 ripple(c, eights, 3);
             }
         }
-        for (size_t t = 8 * groups; t < sel.size(); ++t)
+        for (size_t t = s0 + 8 * groups; t < s1; ++t)
             for (uint64_t c = c0; c < c1; ++c) ripple(c, reach(sel[t], c), 0);
+        if (!last) return;
         for (uint64_t c = c0; c < c1; ++c) {
             const uint64_t k = c - c0;
             ripple(c, ones[k], 0);
@@ -139,17 +152,35 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
             ripple(c, fours[k], 2);
             const uint64_t j0 = c * 64, j1 = std::min(ny, j0 + 64);
             for (uint64_t j = j0; j < j1; ++j) y[j] = 0;
-            const uint64_t* pc = p.data() + k * planes;
+            const uint64_t* pc = p + k * planes;
             for (uint64_t lv = 0; lv < planes; ++lv)
                 for (uint64_t w = pc[lv]; w; w &= w - 1) {
                     const uint64_t j = j0 + static_cast<uint64_t>(std::countr_zero(w));
                     if (j < j1) y[j] += int64_t{1} << lv;
                 }
         }
+        st = Counters{};
     };
-    const uint64_t blocks = (ywords + block - 1) / std::max<uint64_t>(block, 1);
-    if (par) ParallelFor(0, blocks, one_block);
-    else for (uint64_t blk = 0; blk < blocks; ++blk) one_block(blk);
+    // The bands: selected rows whose stored bytes reach 256 KB, a multiple of 8 of them (only the
+    // last band has a partial group), at least 64 rows. One round of the pool: each worker its
+    // share of the blocks through every band in order, so the workers go down the stored rows
+    // together (a round per band, a barrier each, cost 1.4x the time).
+    constexpr uint64_t kBandBytes = uint64_t{256} << 10;
+    std::vector<size_t> cuts{0};
+    for (size_t t = 0, bytes = 0; t < sel.size(); ++t) {
+        bytes += b.row_end(sel[t]) - b.offset(sel[t]);
+        const size_t since = t + 1 - cuts.back();
+        if (since % 8 == 0 && since >= 64 && bytes >= kBandBytes) cuts.push_back(t + 1), bytes = 0;
+    }
+    if (cuts.back() != sel.size() || cuts.size() == 1) cuts.push_back(sel.size());
+    const uint64_t workers = par ? std::min<uint64_t>(blocks, std::max<size_t>(1, ThreadPool::get_num_threads())) : 1;
+    auto worker = [&](size_t t) {
+        for (size_t q = 0; q + 1 < cuts.size(); ++q)
+            for (uint64_t blk = blocks * t / workers; blk < blocks * (t + 1) / workers; ++blk)
+                one_block(blk, cuts[q], cuts[q + 1], q + 2 == cuts.size());
+    };
+    if (workers > 1) ParallelForFew(workers, worker);
+    else worker(0);
 }
 
 
