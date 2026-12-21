@@ -576,10 +576,10 @@ static std::unique_ptr<VectorBase> int_matvec_rule(const MatrixBase& m, const Ve
     const auto rb = int_range(v);
     if (!rb) return nullptr;
     // A matrix whose extremes would take a scan (a file read twice, catalog 557): the float64
-    // product first, the extremes measured on its row read; exact if the bound they give is below
+    // product first, the extremes measured on its row read (dense rows, or a packed kind's stored rows: 587); exact if the bound they give is below
     // 2^53 (the common case), else the exact kernel (a second pass, only for huge values).
     std::unique_ptr<DenseVector<double>> wide;
-    if (measures_extremes(m)) {
+    if (measures_extremes(m, /*packed=*/true)) {
         wide = std::make_unique<DenseVector<double>>(m.rows(), std::string());
         SeenInts seen;
         const uint64_t version = m.shared_mapper()->version();

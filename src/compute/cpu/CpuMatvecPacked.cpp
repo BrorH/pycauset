@@ -12,6 +12,7 @@
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/Reductions.hpp"  // (SeenInts)
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -403,7 +404,8 @@ void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
 // rows the window reaches are read, each over the columns it needs, and no term outside the window
 // is formed (a stored inf times x's zero would be nan): catalog 571.
 template <typename W, typename T = W>
-bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedWindow* win = nullptr) {
+bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedWindow* win = nullptr,
+              SeenInts* seen = nullptr) {
     constexpr bool kConvert = kConverted<T>;
     const uint64_t n = m.rows();
     const Structure st = m.get_structure();
@@ -477,6 +479,9 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     // storage one chunk, as one thread is faster than waking the pool.
     std::vector<W> acc(n * w, W(0));
     std::vector<std::vector<W>> part;
+    // Integer storage with `seen`: each chunk's stored values' extremes, on the product's own read.
+    constexpr bool kMeasures = rules::Rules<T>::is_int;
+    std::vector<SeenInts> seen_c;
     auto fused_pass = [&](auto g_c, auto s_c, auto wd_c) {
         constexpr bool G = decltype(g_c)::value, S = decltype(s_c)::value;
         constexpr int WD = decltype(wd_c)::value;  // the width w as a constant
@@ -488,6 +493,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                 qchunks /= 2;
         }
         part.assign(S ? qchunks : 0, {});
+        if (kMeasures && seen) seen_c.assign(qchunks, {});
         using R = typename real_part_of<W>::type;
         const R cs = conj_scatter ? R(-1) : R(1);  // conj(a) flips a's imaginary part
         // (Parameters `auto`: MSVC mis-resolves a type of the enclosing generic lambdas in
@@ -516,11 +522,13 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                     dq = part[c].data();
                 }
                 // The corner of group q: its rows among its own columns [i0, i1).
+                SeenInts* sc = kMeasures && seen ? &seen_c[c] : nullptr;
                 auto corner = [&](uint64_t q) {
                     const uint64_t i0 = 4 * q, i1 = std::min(n, i0 + 4);
                     for (uint64_t r = i0; r < i1; ++r) {
                         const uint64_t c0 = first(r);
                         const T* rr = row(r);
+                        if constexpr (kMeasures) if (sc) sc->add(rr, i1 - c0);
                         for (uint64_t j = c0; j < i1; ++j) {
                             const W v = static_cast<W>(rr[j - c0]);
                             for (int t = 0; t < WD; ++t) {
@@ -594,6 +602,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                         if constexpr (kConvert) {
                             W* d = cvt.get() + q4 * n;
                             stored_in_wide(t, len, d, halves.get());
+                            if constexpr (kMeasures) if (sc) sc->add(t, len);
                             pr[q4] = d;
                         } else {
                             pr[q4] = t;
@@ -653,6 +662,24 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         }, 4096);
     }
     // A^T = -A; a skew-Hermitian A^T = -conj(A)
+    if (kMeasures && seen) {
+        // The logical values' extremes from the stored ones: a triangle's zeros below (n > 1), or
+        // diagonal; an antisymmetric matrix's negated mirror.
+        SeenInts lv;
+        for (const auto& s : seen_c) lv.merge(s);
+        if (st == Structure::TRIANGULAR && n > 1) lv.lo = std::min(lv.lo, 0.0), lv.hi = std::max(lv.hi, 0.0);
+        if (st == Structure::ANTISYMMETRIC) {
+            const double lo = lv.lo, hi = lv.hi;
+            lv.lo = std::min({lo, -hi, 0.0}), lv.hi = std::max({hi, -lo, 0.0});
+        }
+        if (sv == std::complex<double>(-1.0, 0.0)) {  // (the view's values: the stored ones negated)
+            const double lo = lv.lo;
+            lv.lo = -lv.hi, lv.hi = -lo;
+        } else if (sv != std::complex<double>(1.0, 0.0)) {
+            lv = SeenInts{};  // (another factor: nothing measured; measures_extremes asks 1 or -1)
+        }
+        seen->merge(lv);
+    }
     const W t_sign = ((st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN) && transposed) ? W(-1) : W(1);
     for (uint64_t i = 0; i < n * w; ++i) y[i] = finish(t_sign * acc[i]);
     return true;
@@ -690,7 +717,7 @@ bool packed_window_t(const MatrixBase& m, const PackedWindow& w, const VectorBas
 // The matrix-vector product: a diagonal by its stored diagonal, every other packed class by
 // packed_t with one column.
 template <typename W, typename T = W>
-bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen = nullptr) {
     const uint64_t n = m.rows();
     auto* out = result.get_data_type() == MatrixTraits<W>::data_type ? &cls::expect<DenseVector<W>>(result) : nullptr;
     const std::complex<double> sv = m.get_scalar();
@@ -724,7 +751,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
         debug_trace::set_last("cpu.matvec.diagonal");
         return true;
     }
-    if (!packed_t<W, T>(m, read_x<W>(v, n, 0).data(), 1, y)) return false;
+    if (!packed_t<W, T>(m, read_x<W>(v, n, 0).data(), 1, y, nullptr, seen)) return false;
     out->set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
                           : rules::Rules<T>::is_half ? "cpu.matvec.packed_half"
@@ -736,13 +763,13 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
 }
 }  // namespace
 
-bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen) {
     bool done = false;
     // Integer storage read in double (a float64 result); half precision and bool bytes in the
     // result's type.
     visit_dtype(m.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
+        if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result, seen);
         else if constexpr ((rules::Rules<T>::is_half && rules::Rules<T>::is_real) || rules::Rules<T>::is_bool)
             done = packed_matvec_t<double, T>(m, v, result) || packed_matvec_t<float, T>(m, v, result);
         else if constexpr (rules::Rules<T>::is_half)
