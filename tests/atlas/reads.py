@@ -158,7 +158,8 @@ def run_cell(c: A.Cell) -> dict:
         g = pc._native._debug_read_gate_stop()
     seconds = time.perf_counter() - t0
     reads = g["faults"] / max(g["stored_pages"], 1)
-    allowed, why = KNOWN.get((c.op, c.structure, c.view, c.dtype)) or KNOWN.get((c.op, c.structure, c.view), (MAX_READS, ""))
+    allowed, why = (KNOWN.get((c.op, c.structure, c.view, c.dtype))
+                    or KNOWN.get((c.op, c.structure, c.view), (MAX_READS, "")))
     outcome = ("raises" if err else "ok" if reads <= allowed else
                "twice" if reads <= max(allowed, FAIL_READS) else "reads")
     return dict(row, outcome=outcome, error=err, reads=round(reads, 3), capped=g["capped"],

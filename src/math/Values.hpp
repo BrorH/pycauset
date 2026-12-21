@@ -408,7 +408,7 @@ public:
         }
         const uint64_t f = bit_tri_->first_col(i), e = f + bit_tri_->row_bits(i);
         if (j >= f && j < e) {
-            run = {reinterpret_cast<const uint64_t*>(bit_rows_.stored_row(i).ptr), j - f, e, two_[0], two_[1]};
+            run = {reinterpret_cast<const uint64_t*>(packed_rows_.stored_row(i).ptr), j - f, e, two_[0], two_[1]};
             return true;
         }
         if (lower_ && j < i) {
@@ -508,6 +508,8 @@ private:
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) || std::is_same_v<Src, SymmetricMatrix<In>>)
+            if (!a_.is_subview() && !a_.is_transposed()) packed_rows_ = access::layout_of(typed);  // (stored()'s rows)
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
@@ -547,7 +549,7 @@ private:
             if (!a_.is_transposed() && !a_.is_subview()) {
                 bit_words_ = static_cast<const uint8_t*>(typed.require_mapper()->get_data());
                 if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) bit_stride_ = typed.stride_bytes();
-                else bit_tri_ = &typed, bit_rows_ = access::layout_of(typed);
+                else bit_tri_ = &typed, packed_rows_ = access::layout_of(typed);
                 two_[0] = logical_of<C>(false, s_, conj_), two_[1] = logical_of<C>(true, s_, conj_);
             }
         }
@@ -555,8 +557,8 @@ private:
             bool ok = !a_.is_transposed() && bit_view_rows_readable(typed);
             if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) ok = ok && !(typed.diag() && typed.bits().has_diagonal());
             if (ok) {
-                bit_tri_ = &typed.bits(), bit_rows_ = access::layout_of(*bit_tri_);
-                bit_words_ = reinterpret_cast<const uint8_t*>(bit_rows_.base);
+                bit_tri_ = &typed.bits(), packed_rows_ = access::layout_of(*bit_tri_);
+                bit_words_ = reinterpret_cast<const uint8_t*>(packed_rows_.base);
                 two_[0] = logical_of<C>(typed.zero(), s_, conj_), two_[1] = logical_of<C>(typed.one(), s_, conj_);
                 if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
                     closure_ = true;
@@ -686,7 +688,7 @@ private:
         } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
                              std::is_same_v<Src, SymmetricMatrix<In>>) {
             if (m.is_subview() || m.is_transposed()) return nullptr;
-            const access::Layout L = access::layout_of(m);
+            const access::Layout& L = packed_rows_;
             const uint64_t first = L.first(i);
             if (j0 < first || j1 <= j0) return nullptr;
             if (ahead_ && j0 == first) ask_ahead(i, [&](uint64_t r) { return L.stored_row(r).ptr; });
@@ -784,7 +786,7 @@ private:
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
     const uint8_t* bit_words_ = nullptr;
     const TriangularMatrix<bool>* bit_tri_ = nullptr;
-    access::Layout bit_rows_;  // bit_tri_'s rows
+    access::Layout packed_rows_;  // a packed source's rows (bit_tri_'s; a byte triangle's, the symmetric family's)
     uint64_t bit_stride_ = 0;
     C two_[2] = {}, lower_two_[2] = {}, diag_const_{};
     const DenseMatrix<bool>* lower_ = nullptr;

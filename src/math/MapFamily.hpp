@@ -41,21 +41,25 @@
 
 namespace pycauset::map {
 
-// Row i's stored values in a result the family created (its class is known: no cast is a guess);
-// a packed result's rows are the access planner's (Access.hpp).
+// Row i of a packed result the family writes: its offset from the planner (Access.hpp), asked
+// per row without a whole layout (layout_of reads the backing file's name).
+inline char* packed_row(MatrixBase& m, uint64_t i) {
+    return static_cast<char*>(m.require_mapper()->get_data()) +
+           access::packed_layout(static_cast<const TriangularMatrixBase&>(m), 0, nullptr, 0, false).offset(i);
+}
+
+// Row i's stored values in a result the family created (its class is known: no cast is a guess).
 template <typename Out>
 Out* out_row(MatrixBase& m, uint64_t i) {
     if constexpr (rules::Rules<Out>::is_bool) {  // bit storage but for a diagonal's or a symmetric matrix's bytes
         if (m.get_structure() == Structure::DIAGONAL) return static_cast<DiagonalMatrix<bool>&>(m).data() + i;
         if (m.get_structure() != Structure::SYMMETRIC) throw std::logic_error("out_row: a bool result is bits");
-        return reinterpret_cast<bool*>(access::layout_of(static_cast<SymmetricMatrix<bool>&>(m)).writable_row(i));
+        return reinterpret_cast<bool*>(packed_row(m, i));
     } else {
         switch (m.get_structure()) {
             case Structure::DENSE: return static_cast<DenseMatrix<Out>&>(m).data() + i * m.cols();
             case Structure::DIAGONAL: return static_cast<DiagonalMatrix<Out>&>(m).data() + i;
-            case Structure::TRIANGULAR:
-                return reinterpret_cast<Out*>(access::layout_of(static_cast<TriangularMatrix<Out>&>(m)).writable_row(i));
-            default: return reinterpret_cast<Out*>(access::layout_of(static_cast<SymmetricMatrix<Out>&>(m)).writable_row(i));
+            default: return reinterpret_cast<Out*>(packed_row(m, i));  // a triangle, the symmetric family
         }
     }
 }
@@ -67,7 +71,7 @@ inline uint64_t* out_bits(MatrixBase& m, uint64_t i) {
         auto& d = static_cast<DenseMatrix<bool>&>(m);
         return d.data() + i * (d.stride_bytes() / 8);
     }
-    return reinterpret_cast<uint64_t*>(access::layout_of(static_cast<TriangularMatrix<bool>&>(m)).writable_row(i));
+    return reinterpret_cast<uint64_t*>(packed_row(m, i));
 }
 
 // A result's stored values written through the call's sink (core/RangeWriter.hpp): every family
