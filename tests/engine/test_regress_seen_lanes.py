@@ -1,6 +1,7 @@
 """VERIFY 603: all / any along axis 0 joined their row blocks' flag lanes with +."""
-import numpy as np
 import pycauset as pc
+
+import numpy as np
 import pytest
 
 
