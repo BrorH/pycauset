@@ -335,12 +335,15 @@ public:
     }
 
     // An operand whose whole rows read its storage's columns: a transposed dense one, or the
-    // symmetric family where the result is dense (its lower half), read by mirror tiles
-    // (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns [j0, j1) into dst
-    // (j1 - j0 wide), through the view, for every dense operand and the symmetric family
-    // (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
+    // symmetric family or a triangle's transpose where the result is dense (its lower half), read
+    // by mirror tiles (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns
+    // [j0, j1) into dst (j1 - j0 wide), through the view, for every dense operand, the symmetric
+    // family and a byte triangle (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
     bool tiles(Structure result = Structure::DENSE) const {
-        return block_fn_ != nullptr && (mirrored_rows_ ? result == Structure::DENSE : a_.is_transposed());
+        if (!block_fn_) return false;
+        if (mirrored_rows_) return result == Structure::DENSE;
+        if (layout_.zeros) return a_.is_transposed() && result == Structure::DENSE;  // (a triangle's transpose)
+        return a_.is_transposed();
     }
     bool blocks() const { return block_fn_ != nullptr; }
     void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
@@ -508,6 +511,9 @@ private:
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
             layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
+        // A byte triangle (no window): its transpose's whole rows are its stored columns.
+        if constexpr (std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>)
+            if (!a_.is_subview()) layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
@@ -606,7 +612,9 @@ private:
     // Piece p of region g (access::plan) through the view, f(i, j0, j1, x) for each logical row of it:
     // the mirror's value rule on the gathered stored values (SymmetricMatrix::mirror_as), then the
     // factor and conjugation; the symmetric family's diagonal (+0 when antisymmetric, the Hermitian
-    // rule's otherwise). A direct run stored in C with no view to apply is handed over in place.
+    // rule's otherwise); a triangle's structural zeros (null runs, or stored zeros in a mirror
+    // piece's scratch) as the structural zero (+0 whatever the view: ViewValue.hpp). A direct run
+    // stored in C with no view to apply is handed over in place.
     // The mirror's kind of a layout's class (DENSE: a transposed dense storage, no value rule).
     template <typename Src>
     static Structure kind_of(const Src& m) {
@@ -627,6 +635,19 @@ private:
         const Structure kind = kind_of(m);
         access::read<In>(r.layout_, g, p, into ? reinterpret_cast<In*>(sink.tile) : tile.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
             const uint64_t len = j1 - j0;
+            if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
+                const C zero = rule_value_as<C>({});
+                if (!run) {
+                    std::fill(buf.get(), buf.get() + len, zero);
+                    return sink.call(sink.ctx, i, j0, j1, buf.get());
+                }
+                if (mirrored && !plain) {  // (columns j with i < j + skip: structural)
+                    logical_span<C>(run, 1, buf.get(), len, r.s_, r.conj_);
+                    const uint64_t z = std::clamp<uint64_t>(i + 1 >= r.layout_.skip ? i + 1 - r.layout_.skip : 0, j0, j1);
+                    std::fill(buf.get() + (z - j0), buf.get() + len, zero);
+                    return sink.call(sink.ctx, i, j0, j1, buf.get());
+                }
+            }
             const bool diagonal = kind != Structure::DENSE && kind != Structure::SYMMETRIC && j0 <= i && i < j1;
             if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
                 if (mirrored && kind != Structure::SYMMETRIC) {  // (run is the piece's scratch)

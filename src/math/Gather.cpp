@@ -525,9 +525,13 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
         const uint64_t rs = rows.size() == 1 ? 0 : 1, cs = cols.size() == 1 ? 0 : 1;
         const auto row = [&](uint64_t k) { return rows[k * rs]; };
         const auto col = [&](uint64_t k) { return cols[k * cs]; };
-        std::vector<uint64_t> o(count);
-        for (uint64_t k = 0; k < count; ++k) o[k] = k;
-        std::sort(o.begin(), o.end(), [&](uint64_t x, uint64_t y) { return row(x) != row(y) ? row(x) < row(y) : col(x) < col(y); });
+        const auto before = [&](uint64_t x, uint64_t y) { return row(x) != row(y) ? row(x) < row(y) : col(x) < col(y); };
+        bool sorted = true;  // (a mask's points are in row-major order already: no order to keep)
+        for (uint64_t k = 1; k < count && sorted; ++k) sorted = !before(k, k - 1);
+        std::vector<uint64_t> o(sorted ? 0 : count);
+        for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
+        if (!sorted) std::sort(o.begin(), o.end(), before);
+        const auto pt = [&](uint64_t q) { return sorted ? q : o[q]; };  // the q-th point in order
         std::unique_ptr<DenseVector<T>> out;
         {
             UninitializedStorage u;  // every element is written below
@@ -536,19 +540,40 @@ std::unique_ptr<VectorBase> points_pieces(const MatrixBase& a, Positions rows, P
         T* const dst = out->data();
         const uint64_t h = piece_band_rows<R>(a, sizeof(T));
         std::vector<uint64_t> at;
+        // The first point in order from q at a row from i (rows ascend in order).
+        const auto first_at_row = [&](uint64_t q, uint64_t i) {
+            uint64_t hi = count;
+            while (q < hi) {
+                const uint64_t mid = q + (hi - q) / 2;
+                if (row(pt(mid)) < i) q = mid + 1;
+                else hi = mid;
+            }
+            return q;
+        };
         for (uint64_t q0 = 0; q0 < count;) {
-            const uint64_t i0 = row(o[q0]);
-            uint64_t q1 = q0, j0 = col(o[q0]), j1 = j0 + 1;
-            for (; q1 < count && row(o[q1]) < i0 + h; ++q1) j0 = std::min(j0, col(o[q1])), j1 = std::max(j1, col(o[q1]) + 1);
-            const uint64_t i1 = row(o[q1 - 1]) + 1;
-            at.assign(i1 - i0 + 1, q0);  // row i's points: o[at[i - i0]] .. o[at[i - i0 + 1] - 1], by column
-            for (uint64_t q = q0; q < q1; ++q) ++at[row(o[q]) - i0 + 1];
-            for (uint64_t k = 1; k < at.size(); ++k) at[k] += at[k - 1] - q0;
+            const uint64_t i0 = row(pt(q0));
+            const uint64_t q1 = first_at_row(q0, i0 + h), i1 = row(pt(q1 - 1)) + 1;
+            // (Columns: sorted points, many, the whole width; the points' span otherwise.)
+            uint64_t j0 = 0, j1 = a.cols();
+            if (!sorted) {
+                j0 = col(pt(q0)), j1 = j0 + 1;
+                for (uint64_t q = q0; q < q1; ++q) j0 = std::min(j0, col(pt(q))), j1 = std::max(j1, col(pt(q)) + 1);
+            }
+            at.resize(i1 - i0 + 1);  // row i's points: pt(at[i - i0]) .. pt(at[i - i0 + 1] - 1), by column
+            ParallelFor(0, i1 - i0, [&](size_t r) { at[r] = first_at_row(q0, i0 + r); });
+            at[i1 - i0] = q1;
             for_each_piece_row<R>(a, i0, i1, j0, j1, [&](uint64_t i, uint64_t x0, uint64_t x1, const R* v) {
-                const uint64_t* const e = o.data() + at[i - i0 + 1];
-                const uint64_t* const b = o.data() + at[i - i0];
-                const uint64_t* q = std::lower_bound(b, e, x0, [&](uint64_t k, uint64_t c) { return col(k) < c; });
-                for (; q < e && col(*q) < x1; ++q) dst[*q] = narrow<T>(v[col(*q) - x0]);
+                uint64_t lo = at[i - i0], hi = at[i - i0 + 1];
+                while (lo < hi) {  // the row's first point at a column from x0
+                    const uint64_t mid = lo + (hi - lo) / 2;
+                    if (col(pt(mid)) < x0) lo = mid + 1;
+                    else hi = mid;
+                }
+                for (uint64_t q = lo, e = at[i - i0 + 1]; q < e; ++q) {
+                    const uint64_t k = pt(q), c = col(k);
+                    if (c >= x1) break;
+                    dst[k] = narrow<T>(v[c - x0]);
+                }
             });
             q0 = q1;
         }

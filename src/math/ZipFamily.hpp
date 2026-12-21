@@ -477,18 +477,18 @@ std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint6
     return out;
 }
 // The box of logical rows x columns piece k's values lie in (a mirror piece: its band's rows x its
-// stored rows, from the first of them where packed; a direct one: its rows x the band's columns
+// stored rows, from the first of them where folded; a direct one: its rows x the band's columns
 // from its first row's stored ones), and its columns of row i in it (each element of the band in
 // one piece).
 inline access::Region piece_box(const access::Layout& L, const PieceTask& k) {
     // (A packed mirror piece holds rows below its stored rows' first: the rows above are other
     // pieces' direct runs, read again a run of each stored row a piece.)
-    if (k.p.mirror) return {L.packed() ? std::max(k.g.i0, k.p.r0) : k.g.i0, k.g.i1, k.p.r0, k.p.r1};
-    return {k.p.r0, k.p.r1, L.packed() ? std::max(k.g.j0, k.p.r0) : k.g.j0, k.g.j1};
+    if (k.p.mirror) return {L.folded() ? std::max(k.g.i0, k.p.r0) : k.g.i0, k.g.i1, k.p.r0, k.p.r1};
+    return {k.p.r0, k.p.r1, L.folded() ? std::max(k.g.j0, k.p.r0) : k.g.j0, k.g.j1};
 }
 inline pattern::Columns piece_cols(const access::Layout& L, const PieceTask& k, uint64_t i) {
-    if (k.p.mirror) return {k.p.r0, L.packed() ? std::min(k.p.r1, i) : k.p.r1};
-    return {L.packed() ? std::max(k.g.j0, i) : k.g.j0, k.g.j1};
+    if (k.p.mirror) return {k.p.r0, L.folded() ? std::min(k.p.r1, i) : k.p.r1};
+    return {L.folded() ? std::max(k.g.j0, i) : k.g.j0, k.g.j1};
 }
 // The tasks in order, one at a time (an atomic counter: the workers go on into the next band while
 // the sink writes the last one's rows; MapFamily.hpp's dense-result route), task(t, k, bytes): a
