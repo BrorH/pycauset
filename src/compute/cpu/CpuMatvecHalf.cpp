@@ -342,7 +342,7 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
                         const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
                         In* o = values.get() + (r0 - p0) * rows;
                         if (!rounded)
-                            std::memcpy(o, S + r0 * rows * kW, (r1 - r0) * rows * sizeof(In));
+                            std::memcpy(static_cast<void*>(o), S + r0 * rows * kW, (r1 - r0) * rows * sizeof(In));
                         else if (real_factor)
                             scaled_halves(S + r0 * rows * kW, (r1 - r0) * rows * kW, rs, conj_odd, reinterpret_cast<uint16_t*>(o));
                         else
