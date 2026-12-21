@@ -457,7 +457,6 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
         debug_trace::set_last("gather_rows.tiles");
         constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t nr = rows.size();
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
         const std::vector<uint64_t> rc = tile_chunks(rows, ro, gap), cc = tile_chunks(cols, co, b);
