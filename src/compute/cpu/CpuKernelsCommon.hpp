@@ -69,6 +69,13 @@ namespace pycauset::cpu_detail {
     // contract above (a diagonal included).
     template <typename W>
     bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y);
+    // The window rows [r0, r1), columns [c0, c1) of square packed storage (packed_matvec's
+    // classes but the diagonal) times x (c1 - c0 values) into y (r1 - r0 values): the packed kernel
+    // over the stored rows the window reaches (catalog 571). False outside the contract.
+    struct PackedWindow {
+        uint64_t r0 = 0, r1 = 0, c0 = 0, c1 = 0;
+    };
+    bool packed_window_matvec(const MatrixBase& m, const PackedWindow& w, const VectorBase& x, VectorBase& y);
     bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
