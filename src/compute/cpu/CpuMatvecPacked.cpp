@@ -902,7 +902,9 @@ void packed_solve_t(const TriangularMatrixBase& tri, const char* base, uint64_t 
             // them in parallel (each range's sums in the block's row order).
             const uint64_t len = n - r1, parts = std::min<uint64_t>(threads, (len + 1023) / 1024);
             if (parts == 0) continue;
-            ParallelFor(0, parts, [&](size_t t) {
+            // (At most one range a thread: ParallelFor ran them inline, on one thread, with no
+            // Ctrl-C check: the lower solve at n = 12,000 used one core and ran 10 s past Ctrl-C.)
+            ParallelForFew(parts, [&](size_t t) {
                 const uint64_t j0 = r1 + len * t / parts, j1 = r1 + len * (t + 1) / parts;
                 for (uint64_t i = r0; i < r1; ++i) {
                     const T* a = row(i);

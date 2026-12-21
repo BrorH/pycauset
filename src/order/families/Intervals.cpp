@@ -55,7 +55,9 @@ Columns columns_of(const Relation& m) {
     c.bits.assign(c.off[n], 0);
     // Column ranges in parallel, each written by one task, which reads every earlier row's bits in
     // its range (a row on demand: pointers into stored bits, a list expanded for edges).
-    const uint64_t width = std::max<uint64_t>(64, (n / 64 / 16 + 1) * 64);
+    // 64 ranges (ParallelFor runs fewer than 32 items inline, on one thread, with no check for
+    // Ctrl-C: the 16 ranges this had made the whole pass serial, seconds at n = 60,000).
+    const uint64_t width = std::max<uint64_t>(64, (n / 64 / 64 + 1) * 64);
     const uint64_t parts = (n + width - 1) / width;
     ParallelFor(0, parts, [&](size_t t) {
         const uint64_t c0 = t * width, c1 = std::min(n, c0 + width);
