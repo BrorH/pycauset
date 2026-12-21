@@ -808,6 +808,7 @@ struct Seen {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
+    static void join(uint8_t& z, uint8_t y) { z |= y; }  // (bits, not counts: ReduceFamily.hpp join_lane)
     bool done() const { return hit; }
 };
 

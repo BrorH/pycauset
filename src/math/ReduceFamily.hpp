@@ -46,6 +46,11 @@
 //     using Lane = ...;                                          // a column's running value
 //     static void lanes(Lane* z, const C* x, uint64_t len);      // z[q] += x[q]
 //     void absorb(const Lane& z);                                // a lane's rows into it
+//     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
+//                                                                // as one (default z += y)
+// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen) must offer join:
+// each_column adds the blocks' lanes of a column before absorbing them, and 1 + 1 of Seen's
+// "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of ones was False).
 
 #include <algorithm>
 #include <atomic>
@@ -507,6 +512,12 @@ template <typename Acc, typename C>
 struct LaneOf<Acc, C, std::void_t<typename Acc::Lane>> {
     using type = typename Acc::Lane;
 };
+// Lanes of two row blocks of a column as one: the accumulator's join, else their sum.
+template <typename Acc, typename Lane>
+inline void join_lane(Lane& z, const Lane& y) {
+    if constexpr (requires { Acc::join(z, y); }) Acc::join(z, y);
+    else z += y;
+}
 // Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
 inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
 
@@ -926,7 +937,7 @@ std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& ini
             Lane* z0 = lanes[0]->get();
             for (uint64_t b = 1; b < nb; ++b) {
                 const Lane* __restrict zb = lanes[b]->get();
-                for (uint64_t j = 0; j < n; ++j) z0[j] += zb[j];
+                for (uint64_t j = 0; j < n; ++j) join_lane<Acc>(z0[j], zb[j]);
             }
             for (uint64_t j = 0; j < n; ++j) out[j].absorb(z0[j]);
             return out;
