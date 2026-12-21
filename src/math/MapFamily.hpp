@@ -377,9 +377,9 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             row(i, j0, j1, buf.get(), nullptr, bytes.get(), j0);
             pack(i, j0, bytes.get(), j1 - j0, j1 == n);
         });
-    } else if (reader.tiles() && !packed) {
-        // A transposed dense operand by mirror tiles (ooc/MirrorTiles.hpp): square tiles, a band of
-        // rows at a time (A.T.copy() past the memory: 494).
+    } else if (reader.tiles(st) && !packed) {
+        // A transposed dense operand (or the symmetric family into a dense result) by mirror tiles
+        // (ooc/MirrorTiles.hpp): square tiles, a band of rows at a time (A.T.copy() past the memory: 494).
         constexpr uint64_t b = ooc::kMirrorTile;
         const uint64_t spans = (n + b - 1) / b;
         loop((rows + b - 1) / b * spans, [&](size_t t) {

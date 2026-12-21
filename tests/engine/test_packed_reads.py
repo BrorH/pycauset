@@ -1,6 +1,7 @@
-"""Packed storage read by its stored rows (catalog 566, 571): a principal window of a packed
-matrix is copied from its stored rows' first values in its own class, and its diagonals are read
-by their pages only, in RAM and from a file alike. Values equal NumPy exactly, views included."""
+"""Packed storage read by its stored rows (catalog 566, 571, 598): a principal window of a packed
+matrix is copied from its stored rows' first values in its own class, its diagonals are read by
+their pages only, and a dense result of the symmetric family reads it by mirror tiles, in RAM and
+from a file alike. Values equal NumPy exactly, views included."""
 
 import pycauset as pc  # before NumPy
 
@@ -98,3 +99,28 @@ def test_a_window_of_packed_storage_times_a_vector_reads_it_where_it_is_used(kin
                 np.testing.assert_allclose(np.asarray(pc.vector(xl) @ W), xl @ w,
                                            rtol=1e-5 if dtype in (np.float32, np.complex64) else 1e-12)
             np.testing.assert_array_equal(np.asarray(W), w)  # realized: the same values
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("kind,dtype", [c for c in CASES if c[0] != "triangular"] + [("symmetric", np.int8),
+                                                                                       ("symmetric", np.float16)])
+def test_a_dense_result_of_the_symmetric_family_reads_it_by_mirror_tiles(kind, dtype, file):
+    # Catalog 598: the symmetric family's whole rows gather their lower part down its stored
+    # columns (a page of every stored row per tile of rows: where(S > 1, S, 0) or T + S of a 4.2 GB
+    # file past the memory read it 35 times). Under a dense result it is read by square blocks, a
+    # band of rows at a time, every block's runs asked for first: blocks above, across and below
+    # the diagonal (n = 1,300: three bands of 512), each view.
+    n = 1300
+    M, ref = _packed(kind, n, dtype, file)
+    rng = np.random.default_rng(5)
+    d = rng.integers(-9, 9, (n, n)).astype(dtype)
+    D = pc.matrix(d)
+    views = [(M, ref), (M.T, ref.T), (M * 2, ref * 2)]
+    if np.iscomplexobj(ref):
+        views += [(M.conj(), ref.conj())]
+    for V, r in views:
+        np.testing.assert_array_equal(np.asarray(V + D), r + d)
+        np.testing.assert_array_equal(np.asarray(D.T - V), d.T - r)
+        cond = (pc.real(V) if np.iscomplexobj(ref) else V) > 2
+        want = np.where((r.real if np.iscomplexobj(r) else r) > 2, r, 0)
+        np.testing.assert_array_equal(np.asarray(pc.where(cond, V, 0)), want)

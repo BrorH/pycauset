@@ -1065,6 +1065,41 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "count_nonzero(S>1)": (sy, "d = pc.count_nonzero(S > 1)", None),
         "where(S>1,S,0)@v": (sy, "w = pc.where(S > 1, S, 0) @ v", None),
     }, 1)
+    # Round 11: written results and products of the packed files above (float32 triangle and
+    # symmetric, 4.2 GB, n = 46,000) and of a packed int8 / float16 / bool symmetric and a complex64
+    # Hermitian (the 4.2 GB kind of each), past the memory at --balloon 11.5 (13.35 GiB cgroup).
+    i8b = "S = pc.load('s92k_i8.pycauset'); S[0, 0]; N = S.shape[0]\n"
+    f16b = "S = pc.load('s65k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+    bb = "B = pc.load('s92k_b.pycauset'); B[0, 0]; N = B.shape[0]\n"
+    hb = ("H = pc.load('h32k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+          "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    out["hunt11"] = ({
+        "T@v": (tr, "w = T @ v", None),
+        "I8+I8": (i8b, "C = S + S; C[0, 0]", None),
+        "I8*2": (i8b, "C = S * 2; C[0, 0]", None),
+        "F16+F16": (f16b, "C = S + S; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "where(S>1,S,0)": (sy, "C = pc.where(S > 1, S, 0); C[0, 0]", None),
+        "S.astype(f64)": (sy, "C = S.astype(np.float64); C[0, 0]", None),
+        "save(S.astype(f64))": (sy, "pc.save(S.astype(np.float64), 'tmp_out.pycauset')", None),
+        "H@X4": (hb + "X = pc.matrix((rng.random((N, 4)) + 0j).astype(np.complex64))\n", "Y = H @ X; Y[0, 0]", None),
+        "H+H": (hb, "C = H + H; C[0, 0]", None),
+        "triu(S)": (sy, "C = pc.triu(S); C[0, 0]", None),
+        "tril(T.T)": (tr, "C = pc.tril(T.T); C[0, 0]", None),
+        "T.T+T.T": (tr, "C = T.T + T.T; C[0, 0]", None),
+        "T*v": (tr, "C = T * v; C[0, 0]", None),
+        "S-S.T": (sy, "C = S - S.T; C[0, 0]", None),
+        "maximum(S,S.T)": (sy, "C = pc.maximum(S, S.T); C[0, 0]", None),
+        "round(T)": (tr, "C = pc.round(T); C[0, 0]", None),
+        "T==T": (tr, "C = T == T; C[0, 0]", None),
+        "sum(T==T)": (tr, "d = pc.sum(T == T)", None),
+        "save_npy(T)": (tr, "pc.save_npy(T, 'tmp_out.npy')", None),
+        "T[::2,::2]": (tr, "C = T[::2, ::2]; C[0, 0]", None),
+        "flip(T)": (tr, "C = pc.flip(T); C[0, 0]", None),
+        "T+1": (tr, "C = T + 1; C[0, 0]", None),
+        "T+S": (tr + "S = pc.load('s46k_f32.pycauset'); S[0, 0]\n", "C = T + S; C[0, 0]", None),
+    }, 1)
     # Lane A (catalog 591, 592): packed storage the packed kernel reads converted, past the memory
     # at --balloon 13 (2 GB files, about 1.2x what is left): a complex32 Hermitian n = 32,000, a
     # float16 symmetric n = 46,000 and a bool symmetric n = 64,000, each A + A.H / A + A.T / A | A.T
@@ -1211,7 +1246,7 @@ def main(argv=None) -> int:
     an, sn = _big_names(a.n)
     optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
-                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10",
+                "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled")
