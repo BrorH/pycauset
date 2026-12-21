@@ -1374,3 +1374,25 @@ def test_comparison_and_bitwise_broadcast_errors_name_both_shapes():
     Ab, Bb = pc.matrix(np.ones((3, 4), bool)), pc.matrix(np.ones((3, 5), bool))
     with pytest.raises(ValueError, match=r"broadcast together with shapes \(3,4\) and \(3,5\)"):
         Ab & Bb
+
+
+def test_a_bool_symmetric_matrix_with_a_constant_is_mirrored_without_its_bits_written_out():
+    # `~B`, `B ^ True` of a bool symmetric matrix: a 1 x 1 constant is symmetric, so the result is
+    # the zip family's mirrored one, as `B & B`'s; B was written out as dense bits first, a second
+    # copy of the result past the memory (catalog 599: 3.3 -> 2.5 GB written for a 1 GB result).
+    from pycauset._internal.context import native
+
+    rng = np.random.default_rng(8)
+    for n in (1, 63, 64, 65, 700):
+        a = np.triu(rng.random((n, n)) < 0.5)
+        a = a | a.T
+        B = native._pack_as(pc.matrix(a), "symmetric", False)
+        native._debug_kernel_log_start()
+        try:
+            C = ~B
+            C[0, 0]
+        finally:
+            log = native._debug_kernel_log_stop()
+        assert "bit_words.symmetric" not in log
+        for got, ref in ((C, ~a), (B ^ True, ~a), (B | False, a), (B & True, a), (True ^ B, ~a)):
+            np.testing.assert_array_equal(pc.to_numpy(got), ref)
