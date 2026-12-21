@@ -1,0 +1,149 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "342bee1c38027569d3babde353a93acd284ce070",
+  "time": "2026-12-21T14:48:28+00:00",
+  "author_time": "2026-12-21T14:48:03+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-taxv29",
+  "subject": "Access planner: Layout and stored-order pieces; Reader::block and the map family's dense-result route on it"
+ },
+ "benchmarks": [
+  {
+   "group": "planner",
+   "name": "A.T.copy()",
+   "fullname": "residency::planner::A.T.copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1457500160,
+    "peak_bytes": 1498931200,
+    "written_bytes": 8464338944,
+    "read_bytes": 8652427264,
+    "device_written_bytes": 8404766720,
+    "device_read_bytes": 8652562432,
+    "temp_files_peak": 1,
+    "write_behind_passes": 74,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.961247773999276,
+    "max": 17.961247773999276,
+    "mean": 17.961247773999276,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.961247773999276,
+    "iqr": 0.0,
+    "q1": 17.961247773999276,
+    "q3": 17.961247773999276,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.961247773999276,
+    "hd15iqr": 17.961247773999276,
+    "ops": 0.055675419246072715,
+    "total": 17.961247773999276,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "planner",
+   "name": "K+1",
+   "fullname": "residency::planner::K+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1554612224,
+    "peak_bytes": 1596420096,
+    "written_bytes": 8464433152,
+    "read_bytes": 7501602816,
+    "device_written_bytes": 8373223424,
+    "device_read_bytes": 7502450688,
+    "temp_files_peak": 1,
+    "write_behind_passes": 312,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 66.23149608899985,
+    "max": 66.23149608899985,
+    "mean": 66.23149608899985,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 66.23149608899985,
+    "iqr": 0.0,
+    "q1": 66.23149608899985,
+    "q3": 66.23149608899985,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 66.23149608899985,
+    "hd15iqr": 66.23149608899985,
+    "ops": 0.015098556714712148,
+    "total": 66.23149608899985,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T15:18:20.019673+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "planner",
+  "--only",
+  "K+1",
+  "A.T.copy()",
+  "--dir",
+  "/home/user/ooc",
+  "--balloon",
+  "11.5"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3868536832,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 87.972
+}
