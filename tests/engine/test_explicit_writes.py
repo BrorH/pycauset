@@ -131,10 +131,8 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 native._set_explicit_writes(2)
                 unfilled, written = native._explicit_write_unfilled_stripes(), native._explicit_write_bytes()
                 C = f(M)
-                C[0, 0]
-                # (A sum of a strict triangle with itself is its scaled view, and its abs is deferred
-                # (catalog 574): nothing written.)
-                if f is abs and not native._debug_last_kernel_trace().startswith("lazy."):
+                C[0, 1]  # (a stored element: a strict triangle's (0, 0) is a structural zero, read without computing)
+                if f is abs:  # (a sum of a strict triangle with itself is its scaled view: nothing written)
                     assert native._explicit_write_bytes() > written
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)

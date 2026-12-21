@@ -508,6 +508,14 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
     (int16) and `sum(S * S)` 4.1-4.9 s, nothing written; the old build ran out of memory. Open:
     `sum(B & B)` of bool symmetric bytes (the result is dense bits: 1.3 GB written), integer
     abs, complex abs, a dense integer sum times a float vector (term by term).
+    *Then (A24, catalog 576):* a conversion joins them. `A.astype(dt)` into a float / complex
+    dtype of a whole plain matrix is deferred (`lazy_cast`, Conversions.cpp: op `Cast`), its
+    operand of any dtype the conversion reads converted row by row into each panel
+    (`Rules<T>::cast`, the eager cast's one rounding). 2 GB packed files at `--balloon 12.5`
+    (runs 20261221T043321Z-043734Z old, 043813Z new): `S32.astype(f64) @ v` 24.4 s and 3.9 GB
+    written -> 1.7 s, nothing written; `I8.astype(f64) @ v` 56.2 s, 15.6 GB written -> 3.8 s;
+    `F16.astype(f64) @ v` 40.2 -> 2.6 s; `H64.astype(c128) @ z` 26.8 -> 1.8 s;
+    `save(S32.astype(f64))` 29.5 s, 7.8 GB written -> 6.3 s, the file only.
 11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
     own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
     MEMORY_SAFETY.md §5a.

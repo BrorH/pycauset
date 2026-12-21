@@ -1163,6 +1163,43 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "(I8+I8)@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = (S + S) @ u", None),
         "sum(I8*I8)": (i8, "s = pc.sum(S * S)", None),
     }, 1)
+    # Lane A (catalog 576): conversions of packed files consumed whole (a product, a reduction, a
+    # save): a float32 symmetric n = 32,000, the float16 n = 46,000 and int8 n = 64,000 files
+    # above and a complex64 Hermitian n = 23,000, each 2 GB, A + A.T / A + A.H of a random .npy
+    # in 1000-row blocks (int8 0..49), saved (--balloon 13).
+    s32 = "S = pc.load('s32k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    f16c = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+            "v = pc.vector(rng.random(N)); u = pc.vector(rng.random(N).astype(np.float32))\n")
+    i8c = "S = pc.load('s64k_i8.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    h64 = ("H = pc.load('h23k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector(rng.random(N) + 1j * rng.random(N))\n")
+    out["packed_cast"] = ({
+        "S32.astype(f64)@v": (s32, "w = S.astype(np.float64) @ v", None),
+        "sum(S32.astype(f64))": (s32, "s = pc.sum(S.astype(np.float64))", None),
+        "F16.astype(f64)@v": (f16c, "w = S.astype(np.float64) @ v", None),
+        "F16.astype(f32)@u": (f16c, "w = S.astype(np.float32) @ u", None),
+        "I8.astype(f64)@v": (i8c, "w = S.astype(np.float64) @ v", None),
+        "H64.astype(c128)@z": (h64, "w = H.astype(np.complex128) @ z", None),
+        "save(S32.astype(f64))": (s32, "pc.save(S.astype(np.float64), 'tmp_out.pycauset')", None),
+    }, 1)
+    # Lane A (catalog 577): a dense file's view under a factor its values round to (complex64 x 2j,
+    # float32 x 3) times a vector; a complex64 n = 16,000 and a float32 n = 23,000, each 2 GB,
+    # random .npy in 1000-row blocks, saved (--balloon 12.5).
+    c64 = ("A = pc.load('d16k_c64.pycauset'); A[0, 0]; N = A.shape[0]\n"
+           "z = pc.vector((rng.random(N) + 1j * rng.random(N)).astype(np.complex64))\n")
+    f32 = ("A = pc.load('d23k_f32.pycauset'); A[0, 0]; N = A.shape[0]\n"
+           "v = pc.vector(rng.random(N).astype(np.float32))\n")
+    out["dense_scaled"] = ({
+        "C64@z": (c64, "w = A @ z", None),
+        "(C64*2j)@z": (c64, "w = (A * 2j) @ z", None),
+        "(C64*3)@z": (c64, "w = (A * 3) @ z", None),
+        "z@(C64*2j)": (c64, "w = z @ (A * 2j)", None),
+        "(C64.conj()*(1+1j))@z": (c64, "w = (A.conj() * (1 + 1j)) @ z", None),
+        "F32@v": (f32, "w = A @ v", None),
+        "(F32*3)@v": (f32, "w = (A * 3) @ v", None),
+        "(F32*3)@v,twice": (f32, "w = (A * 3) @ v; w = (A * 3) @ v", None),
+        "v@(F32*3)": (f32, "w = v @ (A * 3)", None),
+    }, 1)
     return out
 
 
@@ -1211,7 +1248,8 @@ def main(argv=None) -> int:
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin")
+                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
+                "packed_lazy", "packed_cast", "dense_scaled")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
