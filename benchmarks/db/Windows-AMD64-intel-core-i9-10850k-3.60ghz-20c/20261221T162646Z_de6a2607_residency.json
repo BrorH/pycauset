@@ -1,0 +1,332 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "de6a26072bfef5761a6752c07e78837a25f1052e",
+  "time": "2026-12-21T16:45:51+01:00",
+  "author_time": "2026-12-21T16:45:51+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-nmcmtz-ctrlc' of https://github.com/BrorH/pycauset into HEAD"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_writes",
+   "name": "A+1",
+   "fullname": "residency::past_ram_writes::A+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 22338252800,
+    "peak_bytes": 22384099328,
+    "written_bytes": 51199996145,
+    "read_bytes": 839892,
+    "device_written_bytes": 51254390784,
+    "device_read_bytes": 51811849216,
+    "temp_files_peak": 1,
+    "write_behind_passes": 299,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 77.65470359999927,
+    "max": 77.65470359999927,
+    "mean": 77.65470359999927,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 77.65470359999927,
+    "iqr": 0.0,
+    "q1": 77.65470359999927,
+    "q3": 77.65470359999927,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 77.65470359999927,
+    "hd15iqr": 77.65470359999927,
+    "ops": 0.012877520016701338,
+    "total": 77.65470359999927,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+1[mapped]",
+   "fullname": "residency::past_ram_writes::A+1[mapped]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 20184047616,
+    "peak_bytes": 20230561792,
+    "written_bytes": 345,
+    "read_bytes": 839892,
+    "device_written_bytes": 92606750720,
+    "device_read_bytes": 86109009920,
+    "temp_files_peak": 1,
+    "write_behind_passes": 155,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 173.5944782000006,
+    "max": 173.5944782000006,
+    "mean": 173.5944782000006,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 173.5944782000006,
+    "iqr": 0.0,
+    "q1": 173.5944782000006,
+    "q3": 173.5944782000006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 173.5944782000006,
+    "hd15iqr": 173.5944782000006,
+    "ops": 0.005760551892946077,
+    "total": 173.5944782000006,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A.T.copy()",
+   "fullname": "residency::past_ram_writes::A.T.copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 23691665408,
+    "peak_bytes": 23737851904,
+    "written_bytes": 51199996107,
+    "read_bytes": 839892,
+    "device_written_bytes": 51320500224,
+    "device_read_bytes": 51438012928,
+    "temp_files_peak": 1,
+    "write_behind_passes": 383,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 119.97185810000155,
+    "max": 119.97185810000155,
+    "mean": 119.97185810000155,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 119.97185810000155,
+    "iqr": 0.0,
+    "q1": 119.97185810000155,
+    "q3": 119.97185810000155,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 119.97185810000155,
+    "hd15iqr": 119.97185810000155,
+    "ops": 0.00833528809036581,
+    "total": 119.97185810000155,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "past_ram_writes",
+   "name": "A+A.T",
+   "fullname": "residency::past_ram_writes::A+A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 23172517888,
+    "peak_bytes": 23218323456,
+    "written_bytes": 25600315547,
+    "read_bytes": 839892,
+    "device_written_bytes": 25626529792,
+    "device_read_bytes": 51379511296,
+    "temp_files_peak": 1,
+    "write_behind_passes": 140,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 50.8901580999991,
+    "max": 50.8901580999991,
+    "mean": 50.8901580999991,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 50.8901580999991,
+    "iqr": 0.0,
+    "q1": 50.8901580999991,
+    "q3": 50.8901580999991,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 50.8901580999991,
+    "hd15iqr": 50.8901580999991,
+    "ops": 0.019650164930417414,
+    "total": 50.8901580999991,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "7:save(A)",
+   "fullname": "residency::scorecard::7:save(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 9807962112,
+    "peak_bytes": 9854074880,
+    "written_bytes": 51200005516,
+    "read_bytes": 32209032014,
+    "device_written_bytes": 51224059904,
+    "device_read_bytes": 51249270784,
+    "temp_files_peak": 0,
+    "write_behind_passes": 324,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 76.9514863000004,
+    "max": 76.9514863000004,
+    "mean": 76.9514863000004,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 76.9514863000004,
+    "iqr": 0.0,
+    "q1": 76.9514863000004,
+    "q3": 76.9514863000004,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 76.9514863000004,
+    "hd15iqr": 76.9514863000004,
+    "ops": 0.012995200587827955,
+    "total": 76.9514863000004,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "8:A+=1",
+   "fullname": "residency::scorecard::8:A+=1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 22424715264,
+    "peak_bytes": 22471221248,
+    "written_bytes": 51199996145,
+    "read_bytes": 839892,
+    "device_written_bytes": 51267158016,
+    "device_read_bytes": 51310051840,
+    "temp_files_peak": 1,
+    "write_behind_passes": 392,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 100.66845250000006,
+    "max": 100.66845250000006,
+    "mean": 100.66845250000006,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 100.66845250000006,
+    "iqr": 0.0,
+    "q1": 100.66845250000006,
+    "q3": 100.66845250000006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 100.66845250000006,
+    "hd15iqr": 100.66845250000006,
+    "ops": 0.009933598611739853,
+    "total": 100.66845250000006,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T16:26:46.326147+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--python",
+  "C:\\Users\\ireal\\Documents\\Projects\\pc_pre317\\python",
+  "--guard-each",
+  "2048",
+  "--timeout",
+  "1500",
+  "--n",
+  "80000",
+  "--cases",
+  "past_ram_writes",
+  "scorecard",
+  "--timeout",
+  "600",
+  "--only",
+  "A+1",
+  "A+1[mapped]",
+  "A.T.copy()",
+  "A+A.T",
+  "7:save(A)",
+  "8:A+=1"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_pre317\\python",
+  "measured_commit": "unknown",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 27553366016,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 80000,
+  "past_ram_file_bytes": 51200004768,
+  "guard_each_floor_mb": 2048,
+  "evicted_with": [
+   "a100k.pycauset"
+  ],
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 729.927
+}

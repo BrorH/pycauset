@@ -1132,9 +1132,7 @@ struct Fixed {  // every line's accumulator the same
 
 template <typename C, typename Acc, typename Init = Fixed<Acc>>
 std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {
-    auto r = by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
-    if (!r) throw std::runtime_error("reduction along an axis: bits read from a file with explicit reads have no route");
-    return std::move(*r);
+    return by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
 }
 
 template <typename T, typename F>
