@@ -8,6 +8,7 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -354,7 +355,12 @@ void run(State& s) {
         // PyCauset grows: its private memory, the bytes its writers reported, or (for writers
         // that report nothing) the machine's unwritten data while it holds writable files rose
         // by 64 MB since the last reading.
-        const bool grew = have_last && (r.process_private > last_private + 64 * kMiB ||
+        // (Not the explicit sinks' stripe buffers: a pause cannot give them back, only the workers
+        // completing them can, and the sink holds the workers to the disk's pace itself. Counted, a
+        // band of stripes opening after the last one's were written read as 80 MB of growth: a
+        // 2 s pause each time, a third of `K + 1` of a 4.2 GB file past the memory.)
+        const uint64_t private_now = r.process_private - std::min(r.process_private, explicit_write_buffered_bytes());
+        const bool grew = have_last && (private_now > last_private + 64 * kMiB ||
                                         reported_now > last_reported + 64 * kMiB ||
                                         (s.writable_views.load() > 0 && r.system_dirty > last_dirty + 64 * kMiB));
         // The resident parts give way (MEMORY_SAFETY.md 3.4): released whole while memory is
@@ -394,7 +400,7 @@ void run(State& s) {
             const bool given_back = s.pending.load() == 0 && kept == 0;
             if (!high || (given_back && now - paused_since > std::chrono::seconds(2))) set_throttled(s, false);
         }
-        last_private = r.process_private;
+        last_private = private_now;
         last_reported = s.pending.load();
         last_dirty = r.system_dirty;
         have_last = true;

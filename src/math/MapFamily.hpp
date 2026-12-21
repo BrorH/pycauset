@@ -13,6 +13,7 @@
 // complex32 results are computed in float32 / complex64, as NumPy computes float16).
 
 #include <algorithm>
+#include <atomic>
 #include <complex>
 #include <cstdint>
 #include <cstring>
@@ -385,21 +386,39 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
         const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
-        const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
-        for (uint64_t i0 = 0; i0 < rows; i0 += h) {
-            const access::Region g{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
-            const auto pieces = access::plan(reader.layout(), g);
-            loop(pieces.size(), [&](size_t t) {
-                reader.piece(g, pieces[t], [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
-                    if (packed) return row(i, j0, j1, nullptr, x, band.get() + (i - i0) * n, 0, j0);
+        const auto region = [&](uint64_t i0) {
+            return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
+        };
+        if (!packed) {
+            // Every band's pieces in one loop, taken in order one at a time (each call takes the
+            // next: the loop's chunks would spread the workers over a 16th of the result, its
+            // stripes all open): the workers go on into the next band while the sink writes the
+            // last one's stripes. A loop per band waited for its last piece, then for its stripes
+            // all at once: A.T.copy() of a 51 GB file 19% slower on Windows.
+            std::vector<std::pair<uint64_t, access::Piece>> all;
+            for (uint64_t i0 = 0; i0 < rows; i0 += h)
+                for (const access::Piece& p : access::plan(reader.layout(), region(i0))) all.emplace_back(i0, p);
+            std::atomic<size_t> next{0};
+            loop(all.size(), [&](size_t) {
+                const size_t t = next.fetch_add(1, std::memory_order_relaxed);
+                reader.piece(region(all[t].first), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
                     through(i, j0, j1, [&](Out* o) { row(i, j0, j1, nullptr, x, o, 0, j0); });
                 });
             });
-            if (packed)
-                loop(g.i1 - i0, [&](size_t k) {
-                    const auto cols = pattern::stored_columns(st, opts.has_diagonal, i0 + k, n);
-                    if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0, true);
+        }
+        const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
+        for (uint64_t i0 = 0; packed && i0 < rows; i0 += h) {
+            const access::Region g = region(i0);
+            const auto pieces = access::plan(reader.layout(), g);
+            loop(pieces.size(), [&](size_t t) {
+                reader.piece(g, pieces[t], [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                    row(i, j0, j1, nullptr, x, band.get() + (i - i0) * n, 0, j0);
                 });
+            });
+            loop(g.i1 - i0, [&](size_t k) {
+                const auto cols = pattern::stored_columns(st, opts.has_diagonal, i0 + k, n);
+                if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0, true);
+            });
         }
     } else {
         // Tiles of rows: about 128 KB of values (a row-read block stays in cache: a 32-row block
