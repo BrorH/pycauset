@@ -984,6 +984,31 @@ std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const Ve
     if (left) out->set_transposed(v.is_transposed());
     return out;
 }
+
+// A scaled view of packed float storage whose range test would scan it first ((2 * S) @ v of a
+// file read twice, catalog 574): the packed kernel's product with the stored magnitudes measured
+// on its own read, kept if the range holds and the carried factor's check passes (the rules
+// below, now with the magnitudes kept: no scan). Null otherwise (those rules decide).
+std::unique_ptr<VectorBase> measured_packed_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const Structure st = m.get_structure();
+    const DataType md = m.get_data_type();
+    if ((st != Structure::TRIANGULAR && !is_symmetric_family(st)) || m.is_subview() || !view_range_unknown(m) ||
+        factor_not_finite(m) || !lazy_float(md) || m.rows() != m.cols() ||
+        promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, v.get_data_type()).result_dtype != md)
+        return nullptr;
+    const auto t = left ? m.transpose() : nullptr;
+    const MatrixBase& op = left ? *t : m;
+    auto out = ObjectFactory::create_vector(m.rows(), md, Structure::VECTOR);
+    StoredMagnitudes seen;
+    const uint64_t version = m.shared_mapper()->version();
+    if (!cpu::packed_gemv(op, v, *out, seen)) return nullptr;
+    remember_magnitudes(m, version, seen);
+    const std::complex<double> f = (carried_factor(m) ? m.get_scalar() : std::complex<double>(1.0, 0.0)) *
+                                   (carried_vector_factor(v) ? v.get_scalar() : std::complex<double>(1.0, 0.0));
+    if (view_leaves_range(m, seen) || carried_result_suspect(*out, f)) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
 }  // namespace
 
 // Matrix-vector products, NumPy's matmul with a 1-D operand: one path with matmul. The vector
@@ -1047,6 +1072,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             }
         }
     }
+    if (auto out = measured_packed_product(m, v, false)) return out;
     // A structured view whose factor takes its values out of range (T * inf: nan at its stored
     // zeros, 0 at the structural ones; row sums would be inf where the values give nan): its values
     // first, class kept (dense views: dense_gemv_rule).
@@ -1409,6 +1435,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
             }
         }
     }
+    if (auto out = measured_packed_product(m, v, true)) return out;
     // A structured view whose factor takes its values out of range: its values first (as
     // matrix_vector_multiply; column sums of T * inf).
     if (m.get_structure() != Structure::DENSE && !m.is_subview() && (view_leaves_range(m) || factor_not_finite(m))) {

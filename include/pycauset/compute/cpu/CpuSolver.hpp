@@ -51,6 +51,10 @@ void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase
 // arguments (no copy). False when the classes are not these. `seen` (M not a window): the stored
 // values' magnitudes measured on the same read (view_range_unknown, Reductions.hpp).
 bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
+// y = M x by the packed kernel for packed storage of y's dtype, the stored values' magnitudes
+// measured on the same read (the packed analogue of `seen` above). Contract at the definition
+// (CpuMatvecPacked.cpp); false outside it.
+bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes& seen);
 // y = op(a +- b) x for a pending sum of two dense T terms (op the transpose when `tr`), from one
 // read of both terms by the sum's stored row panels: the eager sum's product bit for bit,
 // nothing n x n written. Contract at the definition (PanelProduct.cpp); false outside it.
