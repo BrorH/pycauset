@@ -2050,3 +2050,17 @@ def test_catalog_191_complex_cholesky_with_an_infinite_off_diagonal_is_numpys():
             x = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if dtype == "complex128" else 0)
             a = (x @ x.conj().T + n * np.eye(n)).astype(dtype)
             np.testing.assert_array_equal(np.asarray(pc.cholesky(pc.matrix(a))), np.linalg.cholesky(a))
+
+
+def test_topk_tol_below_the_rounding_floor_warns():
+    # eigvalsh(iD, k=10, tol=1e-15) at n = 3000 returned silently, its residuals held to the
+    # solver's floor 64 eps sqrt(n) (7.8e-13 of the largest value) instead of tol.
+    rng = np.random.default_rng(6)
+    a = rng.standard_normal((400, 400))
+    S = pc.symmetric(a + a.T)
+    with pytest.warns(pc.PyCausetWarning, match=r"tol=1e-15 is below the solver's rounding floor for n=400"):
+        pc.eigvalsh(S, k=3, tol=1e-15)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pc.eigvalsh(S, k=3, tol=1e-10)
+        pc.eigvalsh(S, k=3)
