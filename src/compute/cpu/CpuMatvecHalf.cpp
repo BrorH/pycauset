@@ -311,15 +311,17 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     const In* in_place = nullptr;
     if constexpr (cls::kind_v<M> == cls::Kind::Dense) {
         if (!typed.is_transposed() && !rounded) in_place = typed.data();
-        // Transposed (v @ A, A.T @ v): the storage a panel of stored rows at a time, each panel's
-        // columns in blocks across the pool (half_columns: a block's accumulator stays in L1), at
-        // least 32 blocks (ParallelFor runs fewer inline) of whole AVX vectors where it can, each
-        // block's sums kept from panel to panel. Blocks over the whole storage walked every stored
-        // row per block, together a few pages of each row at a time: a 4.2 GB float16 file at 1.2x
-        // the memory read 32 GB, 45 s against `H @ v` 2.0 s (catalog 583). A panel the blocks read
-        // in place is about 1 MB (every block's walk over it in the cache: 16 MB panels read RAM
-        // storage 16 times through the read gate's window, ACCESS_PLANNER.md §2); a copied one (a
-        // file's, a rounded view's values) 16 MB, read once by the copy.
+        // Transposed (v @ A, A.T @ v): the storage a panel of stored rows at a time, its columns in
+        // blocks (half_columns: a block's accumulator stays in L1), at least 32 blocks of whole AVX
+        // vectors where it can, each block's sums kept from panel to panel. Blocks over the whole
+        // storage walked every stored row per block, together a few pages of each row at a time: a
+        // 4.2 GB float16 file at 1.2x the memory read 32 GB, 45 s against `H @ v` 2.0 s (catalog
+        // 583); RAM storage 16 times through the read gate's window (ACCESS_PLANNER.md §2). Storage
+        // read in place: 256 KB panels in one round of the pool, each worker its share of the
+        // blocks through every panel in order, so the workers go down the stored rows together and
+        // each panel's pages are read once (a round of the pool per panel cost 20-40 us each: 1.5-2x
+        // the time). A copied panel (a file's, a rounded view's values: 16 MB) is copied across the
+        // pool, then its blocks.
         if (typed.is_transposed()) {
             constexpr uint64_t kW = kC ? 2 : 1;
             const auto columns = pick_half_columns<kC>();
@@ -329,39 +331,45 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             // A file's panel is copied out first, in contiguous pieces across the pool: read where
             // the blocks walk it, its pages came in at 0.7 GB/s, copied 1.2 (v @ H, 4.2 GB at 1.1x).
             const bool copied = rounded || typed.is_file_backed();
-            const uint64_t panel_bytes = copied ? uint64_t{16} << 20 : uint64_t{1} << 20;
+            const uint64_t panel_bytes = copied ? uint64_t{16} << 20 : uint64_t{256} << 10;
             const uint64_t pr = std::max<uint64_t>(1, panel_bytes / std::max<uint64_t>(rows * sizeof(In), 1));
             // (Each block's sums in a vector of its own: blocks of one array side by side shared
             // cache lines, v @ H at n = 4,000 2.6x the time.)
             std::vector<std::vector<float>> part(nb);
             for (uint64_t b = 0; b < nb; ++b) part[b].assign((std::min(rows, (b + 1) * w) - b * w) * kW, 0.0f);
             const auto stored = rounded ? rounded->transposed_clone() : nullptr;  // (its rows: the stored rows' values)
+            auto block = [&](const uint16_t* panel, uint64_t p0, uint64_t p1, uint64_t b) {
+                const uint64_t j0 = b * w, j1 = std::min(rows, j0 + w);
+                columns(panel, p1 - p0, rows, j0, j1, xr.data() + p0, kC ? xi.data() + p0 : xr.data() + p0, part[b].data());
+            };
+            if (!copied) {
+                const uint64_t workers = std::min<uint64_t>(nb, std::max<size_t>(1, ThreadPool::get_num_threads()));
+                ParallelForFew(workers, [&](size_t t) {
+                    for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+                        const uint64_t p1 = std::min(cols, p0 + pr);
+                        for (uint64_t b = nb * t / workers; b < nb * (t + 1) / workers; ++b) block(S + p0 * rows * kW, p0, p1, b);
+                    }
+                });
+            }
             const core::PoolScratch<In> values(copied ? std::min(pr, cols) * rows : 0);
-            for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+            for (uint64_t p0 = 0; copied && p0 < cols; p0 += pr) {
                 const uint64_t p1 = std::min(cols, p0 + pr);
                 if (typed.is_file_backed()) {  // (this panel at the first, then the next one ahead of its use)
                     if (p0 == 0) core::read_soon(S, (p1 - p0) * rows * sizeof(In));
                     if (p1 < cols) core::read_soon(S + p1 * rows * kW, (std::min(cols, p1 + pr) - p1) * rows * sizeof(In));
                 }
-                const uint16_t* panel = S + p0 * rows * kW;
-                if (copied) {
-                    const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
-                    ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {
-                        const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
-                        In* o = values.get() + (r0 - p0) * rows;
-                        if (!rounded)
-                            std::memcpy(static_cast<void*>(o), S + r0 * rows * kW, (r1 - r0) * rows * sizeof(In));
-                        else if (real_factor)
-                            scaled_halves(S + r0 * rows * kW, (r1 - r0) * rows * kW, rs, conj_odd, reinterpret_cast<uint16_t*>(o));
-                        else
-                            rounded_rows<In, Wd>(*stored, r0, r1, o);
-                    });
-                    panel = reinterpret_cast<const uint16_t*>(values.get());
-                }
-                ParallelFor(0, nb, [&](size_t b) {
-                    const uint64_t j0 = b * w, j1 = std::min(rows, j0 + w);
-                    columns(panel, p1 - p0, rows, j0, j1, xr.data() + p0, kC ? xi.data() + p0 : xr.data() + p0, part[b].data());
+                const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
+                ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {
+                    const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
+                    In* o = values.get() + (r0 - p0) * rows;
+                    if (!rounded)
+                        std::memcpy(static_cast<void*>(o), S + r0 * rows * kW, (r1 - r0) * rows * sizeof(In));
+                    else if (real_factor)
+                        scaled_halves(S + r0 * rows * kW, (r1 - r0) * rows * kW, rs, conj_odd, reinterpret_cast<uint16_t*>(o));
+                    else
+                        rounded_rows<In, Wd>(*stored, r0, r1, o);
                 });
+                ParallelFor(0, nb, [&](size_t b) { block(reinterpret_cast<const uint16_t*>(values.get()), p0, p1, b); });
             }
             for (uint64_t j = 0; j < rows; ++j) {
                 const float* acc = part[j / w].data() + (j % w) * kW;

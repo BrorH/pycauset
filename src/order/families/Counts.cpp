@@ -89,7 +89,7 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
     // Output words [c0, c1) (columns 64 c0 ..): the selected rows' words that reach them added into
     // bit-sliced counters (plane k holds bit k of every column's count; adding is a carry chain,
     // about two word operations). Blocks of words are independent (parallel without a merge). The
-    // rows a band at a time (kBandBytes of stored rows, a multiple of 8 selected ones), every
+    // rows a band at a time (below: 256 KB of stored rows, a multiple of 8 selected ones), every
     // block through each band before the next: blocks each walking every row read a word strip of
     // each stored row's page per block, the storage 8 times through the read gate's window for a
     // bool `A.T @ x` (ACCESS_PLANNER.md §2; past the memory, a pass per block).
@@ -184,8 +184,10 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         }
         st = Counters{};
     };
-    // The bands: selected rows whose stored bytes reach kBandBytes, a multiple of 8 of them (only
-    // the last band has a partial group), at least 64 rows (a wide row: few ParallelFor rounds).
+    // The bands: selected rows whose stored bytes reach 256 KB, a multiple of 8 of them (only the
+    // last band has a partial group), at least 64 rows. One round of the pool: each worker its
+    // share of the blocks through every band in order, so the workers go down the stored rows
+    // together (a round per band, a barrier each, cost 1.4x the time).
     constexpr uint64_t kBandBytes = uint64_t{256} << 10;
     std::vector<size_t> cuts{0};
     for (size_t t = 0, bytes = 0; t < sel.size(); ++t) {
@@ -194,12 +196,14 @@ void count_product(const Relation& m, bool transposed, const uint64_t* x, uint64
         if (since % 8 == 0 && since >= 64 && bytes >= kBandBytes) cuts.push_back(t + 1), bytes = 0;
     }
     if (cuts.back() != sel.size() || cuts.size() == 1) cuts.push_back(sel.size());
-    for (size_t q = 0; q + 1 < cuts.size(); ++q) {
-        const bool last = q + 2 == cuts.size();
-        auto band = [&](size_t blk) { one_block(blk, cuts[q], cuts[q + 1], last); };
-        if (par) ParallelFor(0, blocks, band);
-        else for (uint64_t blk = 0; blk < blocks; ++blk) band(blk);
-    }
+    const uint64_t workers = par ? std::min<uint64_t>(blocks, std::max<size_t>(1, ThreadPool::get_num_threads())) : 1;
+    auto worker = [&](size_t t) {
+        for (size_t q = 0; q + 1 < cuts.size(); ++q)
+            for (uint64_t blk = blocks * t / workers; blk < blocks * (t + 1) / workers; ++blk)
+                one_block(blk, cuts[q], cuts[q + 1], q + 2 == cuts.size());
+    };
+    if (workers > 1) ParallelForFew(workers, worker);
+    else worker(0);
 }
 
 
