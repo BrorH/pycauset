@@ -8,6 +8,7 @@
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadGate.hpp"
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -150,4 +151,32 @@ void bind_diagnostics(py::module_& m) {
 
     m.def("_debug_last_io_trace", []() { return pycauset::debug_trace::get_last_io(); });
     m.def("_debug_clear_io_trace", []() { pycauset::debug_trace::clear_io(); });
+
+    // The read gate (core/ReadGate.hpp; tests/atlas/reads.py): the storage of each operand
+    // (matrices, vectors; views share their base's) taken away page by page, a `window` share of
+    // them given back at a time; stop returns the counts.
+    m.def("_debug_read_gate_supported", []() { return pycauset::core::read_gate::supported(); });
+    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap) {
+        std::vector<pycauset::core::read_gate::Region> regions;
+        for (const py::handle& h : operands) {
+            const PersistentObject* o = nullptr;
+            if (py::isinstance<pycauset::MatrixBase>(h)) o = h.cast<const pycauset::MatrixBase*>();
+            else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
+            else throw py::type_error("_debug_read_gate_start: matrices and vectors only");
+            const ::MemoryMapper* mp = o->require_mapper();
+            if (!mp->is_heap()) throw py::value_error("_debug_read_gate_start: RAM storage only");
+            regions.push_back({mp->get_data(), mp->get_data_size()});
+        }
+        pycauset::core::read_gate::start(regions, window, cap);
+    }, py::arg("operands"), py::arg("window"), py::arg("cap"));
+    m.def("_debug_read_gate_stop", []() {
+        const auto c = pycauset::core::read_gate::stop();
+        py::dict d;
+        d["stored_pages"] = c.stored_pages;
+        d["faults"] = c.faults;
+        d["distinct"] = c.distinct;
+        d["jumps"] = c.jumps;
+        d["capped"] = c.capped;
+        return d;
+    });
 }
