@@ -38,6 +38,13 @@
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/Int128.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/math/BlockOps.hpp"
+#include "pycauset/core/Destination.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/ObjectFactory.hpp"
+#include <mutex>
+#include "../compute/ooc/Panels.hpp"  // panel_rows
+#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -60,10 +67,6 @@ int128 count_ones(const TriangularMatrix<bool>& c) {
 
 // Reductions of a pending product that never compute it. The kinds are the eager
 // ones: Int for an integer product (exact), Real / Complex for float / complex (tier A).
-static bool product_float(DataType d) {
-    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
-           d == DataType::COMPLEX_FLOAT64;
-}
 
 static bool product_counts(const ProductView& p, DataType dt) {  // C @ C': exact integer counts
     return is_int_dtype(dt) && p.left->get_data_type() == DataType::BIT && p.right->get_data_type() == DataType::BIT;
@@ -93,7 +96,7 @@ static std::optional<ReductionValue> with_factor(ReductionValue v, std::complex<
 static std::optional<ReductionValue> product_sum(const MatrixBase& m) {
     const auto pv = pending_product_view(m);
     const DataType dt = m.get_data_type();
-    if (!pv || !(product_float(dt) || product_counts(*pv, dt))) return std::nullopt;
+    if (!pv || !(is_blas_dtype(dt) || product_counts(*pv, dt))) return std::nullopt;
     const ProductView* p = &*pv;
     auto ones = [](uint64_t n) {
         auto v = std::make_unique<DenseVector<double>>(n, std::string());
@@ -129,13 +132,116 @@ ReductionValue sum(const MatrixBase& m) {
 
 static ReductionValue trace_eager(const MatrixBase& m);
 
+// sum(L * R^T) by blocks (MEMORY_PLAN.md §3.4.2, step 7: bug catalog 493, 524's trace; 550): each
+// block the zip family's product of L's window against R^T's (mirror tiles of R's storage), summed
+// by the reduce family; the blocks run in parallel (each on one thread) and their sums are added
+// in order. The products are written into scratch matrices made once, in RAM, under the call's
+// plan (core/Destination.hpp: no block's storage is placed by the memory pressure: at 3.3x the
+// RAM each went to a file, 12 GB written for nothing). A block is one panel (ooc::kPanelBytes) of
+// whole rows, or kMirrorTile rows (a page of each of R's stored rows) by as many columns.
+//
+// R^T the transpose of L's own storage (trace(A @ A): the same view of one matrix, factors aside,
+// conjugated alike): L_ab R_ba is its mirror's term, so the blocks are square tiles (I, J) with
+// I <= J, an off-diagonal tile counted twice, and every element is read once (the block route
+// read A twice, as L and as R^T: 65 s against 43 at 3.3x).
+//
+// Past the memory, L and R are each read once and nothing is written: two 9.25 GB operands on a
+// 15 GB machine 14.1 s, against 15.7 s for A * B^T formed whole in RAM (blocks one after another,
+// each in parallel: 19.5 s; 2,048 rows: 19.8 s; whole rows, 246: 22.4 s). The blocks are a function
+// of the shape and the dtype only: the same in RAM and in a file, whatever the thread count.
+static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBase& rt, DataType dt) {
+    uint64_t e = 1;
+    visit_dtype(dt, [&](auto tag) { e = sizeof(typename decltype(tag)::type); });
+    const uint64_t rows = l.rows(), k = l.cols();
+    const bool mirror = rows == k && l.shared_mapper() && l.shared_mapper() == rt.shared_mapper() && !l.is_subview() &&
+                        !rt.is_subview() && !l.is_transposed() && rt.is_transposed() &&
+                        l.is_conjugated() == rt.is_conjugated() && cls::bit_view(l) == nullptr;
+    // The blocks: bands of `band` rows by spans of `width` columns; mirrored, square tiles (I, J >= I).
+    uint64_t band = ooc::panel_rows(k * e), width = k;
+    if (mirror) {
+        // 8 MB tiles (1,024 doubles a side): many blocks to balance, each row's piece two pages. 2,560 a
+        // side (a panel) took 0.43 s in RAM at n = 12,000 against 0.09, and read 6% more past it.
+        const uint64_t side = static_cast<uint64_t>(std::sqrt(static_cast<double>(ooc::kPanelBytes / 8 / e)));
+        band = width = std::max<uint64_t>(ooc::kMirrorTile, side / ooc::kMirrorTile * ooc::kMirrorTile);
+    } else if (band < ooc::kMirrorTile) {
+        band = ooc::kMirrorTile;
+        width = std::max<uint64_t>(ooc::kMirrorTile, ooc::kPanelBytes / (band * e) / ooc::kMirrorTile * ooc::kMirrorTile);
+    }
+    const uint64_t bands = (rows + band - 1) / band, spans = (k + width - 1) / width;
+    struct Block { uint64_t r0, c0; bool twice; };
+    std::vector<Block> blocks;
+    for (uint64_t b = 0; b < bands; ++b)
+        for (uint64_t c = mirror ? b : 0; c < spans; ++c) blocks.push_back({b * band, c * width, mirror && c != b});
+
+    // Scratch for the whole blocks' products: one a thread, made here under a plan that claims them
+    // (RAM), each a destination while a block's product is written into it.
+    const DataType pd = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, l.get_data_type(),
+                                           rt.get_data_type()).result_dtype;
+    const uint64_t h = std::min(band, rows), w = std::min(width, k);
+    const uint64_t scratch_bytes = h * w * e, threads = std::min<uint64_t>(ThreadPool::get_num_threads(), blocks.size());
+    core::Cost cost;
+    cost.op = "trace";
+    cost.routes[0] = {.name = "blocks", .work_min = 0, .work_want = threads * scratch_bytes};
+    cost.bound_storage = false;
+    core::Plan plan(cost);
+    std::vector<std::unique_ptr<MatrixBase>> scratch;
+    if (pd != DataType::BIT)
+        for (uint64_t t = 0; t < threads && (t + 1) * scratch_bytes <= plan.claimed(); ++t)
+            scratch.push_back(ObjectFactory::create_matrix(h, w, pd, Structure::DENSE, ""));
+    std::mutex free_mutex;
+    std::vector<MatrixBase*> free;
+    for (auto& m : scratch) free.push_back(m.get());
+
+    std::vector<ReductionValue> part(blocks.size());
+    ParallelFor(0, part.size(), [&](size_t q) {
+        const Block& b = blocks[q];
+        const uint64_t r1 = std::min(rows, b.r0 + band), c1 = std::min(k, b.c0 + width);
+        const auto x = block::cut(l, b.r0, r1, b.c0, c1), y = block::cut(rt, b.r0, r1, b.c0, c1);
+        MatrixBase* into = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(free_mutex);
+            if (!free.empty()) into = free.back(), free.pop_back();
+        }
+        ReductionValue v;
+        if (into) {
+            std::unique_ptr<MatrixBase> r;
+            bool taken = false;
+            {
+                core::Destination d(*into);
+                r = elementwise_multiply(*x, *y);
+                taken = d.taken();
+            }
+            v = sum(*r);
+            if (taken) core::assign(*into, *r, true);  // (its version moves: the next block's sum is its own)
+            r.reset();
+            std::lock_guard<std::mutex> lock(free_mutex);
+            free.push_back(into);
+        } else {
+            v = sum(*elementwise_multiply(*x, *y));
+        }
+        if (b.twice) {
+            if (v.kind == ReductionValue::Kind::Int) v.i = v.i + v.i;
+            else if (v.kind == ReductionValue::Kind::Real) v.r += v.r;
+            else v.c += v.c;
+        }
+        part[q] = v;
+    });
+    ReductionValue out;
+    for (size_t q = 0; q < part.size(); ++q) {
+        const ReductionValue& v = part[q];
+        if (q == 0) out = v;
+        else if (v.kind == ReductionValue::Kind::Int) out.i += v.i;
+        else if (v.kind == ReductionValue::Kind::Real) out.r += v.r;
+        else out.c += v.c;
+    }
+    return out;
+}
+
 static ReductionValue trace_compute(const MatrixBase& m) {
     // trace(A @ B) = sum(A * B^T) for a square pending product: O(n k), not O(n^2 k).
     if (const auto p = pending_product_view(m); p && m.rows() == m.cols() &&
-                                                (product_float(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
-        const auto rt = p->right->transpose();
-        const auto had = elementwise_multiply(*p->left, *rt);
-        ReductionValue out = sum(*had);
+                                                (is_blas_dtype(m.get_data_type()) || product_counts(*p, m.get_data_type()))) {
+        ReductionValue out = sum_of_product_blocks(*p->left, *p->right->transpose(), m.get_data_type());
         if (product_counts(*p, m.get_data_type())) {
             out.kind = ReductionValue::Kind::Int;
         } else if (is_complex_dtype(m.get_data_type())) {
@@ -227,6 +333,13 @@ ReductionValue sum(const VectorBase& v) {
 //               if any element is nan; Complex: lexicographic, the first nan in row-major order.
 namespace {
 
+// An extremes loop's `bounded` flag, where it has one. A function template, not an `if constexpr`
+// in the caller's generic lambda: VS 18 (14.51) loses that lambda's captures inside it (C2065).
+template <class E>
+void set_bounded(E& e, bool bounded) {
+    if constexpr (requires { e.bounded; }) e.bounded = bounded;
+}
+
 Extremes reduce_extremes(const MatrixBase& m) {
     const ReductionValue::Kind k = value_kind(m);
     std::unique_ptr<MatrixBase> keep;
@@ -234,10 +347,11 @@ Extremes reduce_extremes(const MatrixBase& m) {
     const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
+    const bool bits = m.get_data_type() == DataType::BIT;
     with_reduce_compute(m, k, [&](auto c) {
         using C = decltype(c);
         ExtremesOf<C> init;
-        if constexpr (requires { init.bounded; }) init.bounded = m.get_data_type() == DataType::BIT;
+        set_bounded(init, bits);
         reduce::run<C>(a, init).store(lo, hi);
     });
     debug_trace::set_last("reduce.extremes");
@@ -289,6 +403,39 @@ double frobenius_norm(const MatrixBase& m) {
 
 namespace {
 
+// A causal matrix whose bits are not built, or an integer cast view k C over them (no diagonal
+// shift, factor 1): its values are 0 (below the diagonal and on it), the clear cells' value where
+// a bit is clear and the set cells' where one is set, so the order layer's bit count answers which
+// occur, without building the bits (541; C + 2 C plans its dtype from them). Null otherwise.
+std::optional<Extremes> relation_extremes(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    if (m.get_structure() != Structure::TRIANGULAR || m.is_subview() || m.is_conjugated() ||
+        m.get_scalar() != std::complex<double>(1.0, 0.0) || m.rows() != m.cols() || (dt != DataType::BIT && !is_int_dtype(dt)))
+        return std::nullopt;
+    const BitView* bv = m.as_bit_view();
+    if (dt != DataType::BIT && !bv) return std::nullopt;
+    const MatrixBase& bits = bv ? static_cast<const MatrixBase&>(bv->bits()) : m;
+    const auto rel = order::pending_relation(bits);
+    if (!rel || static_cast<const TriangularMatrixBase&>(bits).has_diagonal()) return std::nullopt;
+    int128 one = 1, zero = 0;
+    if (bv) {
+        const BitView::Cells c = bv->cells();
+        if (c.diag || bv->is_materialized()) return std::nullopt;
+        one = static_cast<int128>(c.one.real());
+        zero = static_cast<int128>(c.zero.real());
+    }
+    const uint64_t n = m.rows(), set = order::relation_count(*rel);
+    int128 lo = 0, hi = 0;  // (the diagonal's 0)
+    auto occurs = [&](int128 v) { lo = std::min(lo, v), hi = std::max(hi, v); };
+    if (set > 0) occurs(one);
+    if (n > 1 && set < n * (n - 1) / 2) occurs(zero);
+    ReductionValue l, h;
+    l.kind = h.kind = ReductionValue::Kind::Int;
+    l.i = lo, h.i = hi;
+    debug_trace::set_last("order.extremes");
+    return Extremes{l, h};
+}
+
 Extremes extremes_compute(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0)
         throw std::invalid_argument("zero-size array to reduction operation maximum which has no identity");
@@ -331,32 +478,84 @@ Extremes extremes_compute(const MatrixBase& m) {
         if (nan) return {x, x};
         return neg ? Extremes{x, zero} : Extremes{zero, x};
     }
+    if (auto e = relation_extremes(m)) return *e;
     return reduce_extremes(m);
 }
 
 }  // namespace
 
+namespace {
+// Where m's extremes are kept: its storage's cache under its view's key, a transpose's under the
+// untransposed view's (the same values: A and A.T one scan, not two; catalog 558; integers and
+// bits only: a float transpose's first nan is another element). None without a cache.
+struct ExtremesSlot {
+    std::shared_ptr<MemoryMapper> mapper;
+    std::string key;
+};
+std::optional<ExtremesSlot> extremes_slot(const MatrixBase& m) {
+    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
+    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
+    auto mapper = m.shared_mapper();
+    if (!mapper) return std::nullopt;
+    const DataType dt = m.get_data_type();
+    if (m.is_transposed() && (is_int_dtype(dt) || dt == DataType::BIT))
+        return ExtremesSlot{std::move(mapper), derived_cache::view_key(*m.transpose(), "extremes", "")};
+    return ExtremesSlot{std::move(mapper), derived_cache::view_key(m, "extremes", "")};
+}
+void put(const ExtremesSlot& slot, uint64_t version, const Extremes& e) {
+    slot.mapper->cache_put(slot.key, version, std::any(e));
+    derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
+}
+}  // namespace
+
+std::optional<Extremes> kept_extremes(const MatrixBase& m) {
+    const auto slot = extremes_slot(m);
+    std::any hit;
+    if (!slot || !slot->mapper->cache_get(slot->key, hit)) return std::nullopt;
+    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
+    return std::nullopt;
+}
+
 Extremes extremes(const MatrixBase& m) {
-    return cached_when<Extremes>(derived_cache::ranges_on(), m, "extremes", "", [&] { return extremes_compute(m); });
+    if (const auto e = kept_extremes(m)) {
+        derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
+        return *e;
+    }
+    const auto slot = extremes_slot(m);
+    const uint64_t version = slot ? slot->mapper->version() : 0;
+    const Extremes e = extremes_compute(m);
+    if (slot) put(*slot, version, e);
+    return e;
 }
 
 void record_extremes(const MatrixBase& m, const Extremes& e) {
-    if (!derived_cache::ranges_on() || m.is_subview()) return;
-    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return;
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return;
-    mapper->cache_put(derived_cache::view_key(m, "extremes", ""), mapper->version(), std::any(e));
+    // (A writer's values: not counted as a measured store.)
+    if (const auto slot = extremes_slot(m)) slot->mapper->cache_put(slot->key, slot->mapper->version(), std::any(e));
 }
 
-std::optional<Extremes> kept_extremes(const MatrixBase& m) {
-    if (!derived_cache::ranges_on() || m.is_subview()) return std::nullopt;
-    if (const auto* bv = values::bit_view(m); bv && bv->is_materialized()) return std::nullopt;
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return std::nullopt;
-    std::any hit;
-    if (!mapper->cache_get(derived_cache::view_key(m, "extremes", ""), hit)) return std::nullopt;
-    if (const auto* e = std::any_cast<Extremes>(&hit)) return *e;
-    return std::nullopt;
+void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s) {
+    const auto slot = extremes_slot(m);
+    if (!slot || !(s.lo <= s.hi)) return;
+    Extremes e;
+    e.lo.kind = e.hi.kind = ReductionValue::Kind::Int;
+    e.lo.i = static_cast<int128>(static_cast<int64_t>(s.lo));
+    e.hi.i = static_cast<int128>(static_cast<int64_t>(s.hi));
+    put(*slot, version, e);
+}
+
+bool measures_extremes(const MatrixBase& m, bool packed) {
+    const DataType dt = m.get_data_type();
+    const Structure st = m.get_structure();
+    const bool kind = st == Structure::DENSE ||
+                      (packed && m.rows() == m.cols() &&
+                       (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC));
+    if (!derived_cache::ranges_on() || m.is_subview() || !kind || !is_int_dtype(dt) ||
+        dt == DataType::INT64 || dt == DataType::UINT64 || cls::bit_view(m) || !m.shared_mapper() || m.rows() == 0 ||
+        m.cols() == 0 ||
+        // (a packed kind's -1 too: an antisymmetric transpose, the kernel negates what it measured)
+        (m.get_scalar() != std::complex<double>(1.0, 0.0) && !(st != Structure::DENSE && m.get_scalar() == -1.0)))
+        return false;
+    return !kept_extremes(m);
 }
 
 namespace {
@@ -434,6 +633,29 @@ StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
 }
 }  // namespace
 
+template <typename T>
+void span_magnitudes(StoredMagnitudes& acc, const T* p, uint64_t len) {
+    Magnitudes<T> a{acc};
+    a.values(p, len, Mirror::None);
+    acc = a.m;
+}
+template void span_magnitudes<float>(StoredMagnitudes&, const float*, uint64_t);
+template void span_magnitudes<double>(StoredMagnitudes&, const double*, uint64_t);
+template void span_magnitudes<std::complex<float>>(StoredMagnitudes&, const std::complex<float>*, uint64_t);
+template void span_magnitudes<std::complex<double>>(StoredMagnitudes&, const std::complex<double>*, uint64_t);
+
+namespace {
+// The storage's, whatever the view: the key names the stored values only.
+std::string magnitudes_key(const MatrixBase& m) {
+    return std::string("magnitudes|") + dtype_name(m.get_data_type()) + "|" + std::to_string(static_cast<int>(m.get_structure()));
+}
+}  // namespace
+
+void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s) {
+    const auto mapper = m.shared_mapper();
+    if (mapper && !m.is_subview() && derived_cache::ranges_on()) mapper->cache_put(magnitudes_key(m), version, std::any(s));
+}
+
 std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan) {
     const DataType dt = m.get_data_type();
     if (m.is_subview() || !(is_real_float_dtype(dt) || is_complex_dtype(dt))) return std::nullopt;
@@ -450,9 +672,7 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     }
     const auto mapper = m.shared_mapper();
     if (!mapper) return std::nullopt;
-    // The storage's, whatever the view: the key names the stored values only.
-    const std::string key = std::string("magnitudes|") + dtype_name(dt) + "|" +
-                            std::to_string(static_cast<int>(m.get_structure()));
+    const std::string key = magnitudes_key(m);
     std::any hit;
     if (mapper->cache_get(key, hit))
         if (const auto* e = std::any_cast<StoredMagnitudes>(&hit)) return *e;
@@ -463,9 +683,23 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
     return r;
 }
 
+namespace {
+std::complex<double> view_factor(const MatrixBase& m) {
+    return m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
+}
+bool unit_factor(std::complex<double> f) {
+    return f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0);
+}
+}  // namespace
+
+bool view_range_unknown(const MatrixBase& m) {
+    const DataType dt = m.get_data_type();
+    return !unit_factor(view_factor(m)) && !m.is_subview() && !values::bit_view(m) &&
+           (is_real_float_dtype(dt) || is_complex_dtype(dt)) && m.shared_mapper() && !stored_magnitudes(m, false);
+}
+
 bool view_leaves_range(const MatrixBase& m) {
-    const std::complex<double> f = m.is_conjugated() ? std::conj(m.get_scalar()) : m.get_scalar();
-    if (f == std::complex<double>(1.0, 0.0) || f == std::complex<double>(-1.0, 0.0)) return false;
+    if (unit_factor(view_factor(m))) return false;
     auto s = stored_magnitudes(m, true);
     // A window: its own stored values, read in blocks of rows from a clone without the factor
     // (stored_magnitudes keeps the whole storage's, for unwindowed views). A window takes part
@@ -473,7 +707,13 @@ bool view_leaves_range(const MatrixBase& m) {
     if (!s && m.is_subview() && m.rows() > 0 && m.cols() > 0 &&
         (is_real_float_dtype(m.get_data_type()) || is_complex_dtype(m.get_data_type())))
         s = scan_magnitudes(m);
-    if (!s) return false;
+    return s && view_leaves_range(m, *s);
+}
+
+bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& magnitudes) {
+    const std::complex<double> f = view_factor(m);
+    if (unit_factor(f)) return false;
+    const StoredMagnitudes* s = &magnitudes;
     const double re = std::abs(f.real()), im = std::abs(f.imag());
     if (!std::isfinite(re) || !std::isfinite(im)) return true;
     // 0 * inf: a zero factor, or a zero part of the factor against an inf / nan. A complex value's
@@ -529,7 +769,7 @@ bool contains(const VectorBase& v, bool zero) {
 //   count           Count: non-zero values (bits: popcounts), or values that are not nan
 //   nansum          SumOf<C, true>: nan as 0
 //   nanextremes     ExtremesOf<C, true>: nan passed over (none but nans: nan)
-//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), the mean from sum
+//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), one pass (each span's mean, joined)
 //   arg_extreme     ArgOf: positions in C order, read as the view is (no mirror, no transpose
 //                   as stored): the first of equal values, the first nan
 ReductionValue prod(const MatrixBase& m) {
@@ -605,16 +845,10 @@ Extremes nanextremes(const MatrixBase& m) {
 double sq_deviations(const MatrixBase& m) {
     const uint64_t n = m.rows() * m.cols();
     if (n == 0) return 0.0;
-    const std::complex<double> mean = mean_of(sum(m), n);
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     double s = 0.0;
-    with_reduce_compute(m, value_kind(m), [&](auto c) {
-        using C = decltype(c);
-        SqDev<C> init;
-        init.mu[0] = mean.real(), init.mu[1] = mean.imag();
-        s = reduce::run<C>(a, init).s;
-    });
+    with_reduce_compute(m, value_kind(m), [&](auto c) { s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s; });
     debug_trace::set_last("reduce.var");
     return s;
 }

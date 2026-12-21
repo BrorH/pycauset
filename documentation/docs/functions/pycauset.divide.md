@@ -6,7 +6,7 @@ search:
 # pycauset.divide
 
 ```python
-pycauset.divide(a, b)
+pycauset.divide(a, b, out=None)
 ```
 
 The element-wise quotient `a / b` with NumPy's broadcasting (the `/` operator's function form).
@@ -23,6 +23,7 @@ counts by its dtype (`int8 A / np.int8(3)` is float32); a Python `int` as 64-bit
 
 * **a** (*matrix, vector, array-like or scalar*): The left operand.
 * **b** (*matrix, vector, array-like or scalar*): The right operand.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
 ## Returns
 

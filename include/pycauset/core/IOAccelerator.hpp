@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 #include <future>
@@ -17,23 +18,54 @@ namespace core {
  */
 // Hints on a range of any memory a kernel reads (RAM or a mapped file; where the OS has no such
 // hint, or the memory is RAM, they do nothing).
-// While a ReadAroundOff is alive, a page fault in [p, p + bytes) reads that page only: a kernel
-// that reads a file-backed matrix down its columns (a strip of each row) would otherwise read
-// some 128 KB around every 4 KB it needs, most of it evicted unused when the file is larger than
-// the memory (Linux MADV_RANDOM; nothing elsewhere).
-class ReadAroundOff {
-public:
-    ReadAroundOff(const void* p, size_t bytes);
-    ~ReadAroundOff();
-    ReadAroundOff(const ReadAroundOff&) = delete;
-    ReadAroundOff& operator=(const ReadAroundOff&) = delete;
-
-private:
-    void* addr_ = nullptr;
-    size_t len_ = 0;
-};
 // Asks the OS to start reading [p, p + bytes) now (MADV_WILLNEED; PrefetchVirtualMemory).
 void read_soon(const void* p, size_t bytes);
+// Asks the OS for `count` runs of `bytes` bytes, `stride` bytes apart from p on (a column, a
+// diagonal or a narrow window of a mapped file: one value or a short run of each stored row), and
+// only for their pages. A fault on a page that is not in memory reads around it (Linux: 128 KB),
+// so such a walk read about 32 times the pages it used (bug catalog 551: a column or the trace of
+// a 17 GB file 6 GB and 4 s, against 188 MB and 0.25 s). Runs less than a page apart are one range
+// (read_soon). Callers ask for a bounded number of runs ahead of their reads (kRunsAhead).
+void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count);
+// The same for runs at any addresses (starts[0 .. count), in the walk's order): packed storage's
+// rows are not one stride apart (catalog 566: the trace of a packed file read about half of it).
+// Points (a gather's elements) are runs of their size; runs of their own lengths take `bytes` per run.
+void read_soon_runs(const char* const* starts, size_t bytes, size_t count);
+void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count);
+inline constexpr size_t kRunsAhead = 1024;
+// f(k0, k1) over the runs [q0, q1) of such a walk (run k at p + k * stride) in chunks of
+// kRunsAhead, each chunk's runs asked for first when the storage is a mapped file (`file`).
+template <typename F>
+void runs_ahead(bool file, const void* p, int64_t stride, size_t bytes, size_t q0, size_t q1, F&& f) {
+    if (!file) return f(q0, q1);
+    for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
+        const size_t k1 = std::min(q1, k0 + kRunsAhead);
+        read_soon_runs(static_cast<const char*>(p) + static_cast<int64_t>(k0) * stride, stride, bytes, k1 - k0);
+        f(k0, k1);
+    }
+}
+// The same over runs at at(k) (a pointer for each k): each chunk's addresses gathered, then asked for.
+template <typename At, typename F>
+void runs_ahead_at(bool file, At&& at, size_t bytes, size_t q0, size_t q1, F&& f) {
+    if (!file) return f(q0, q1);
+    const char* starts[kRunsAhead];
+    for (size_t k0 = q0; k0 < q1; k0 += kRunsAhead) {
+        const size_t k1 = std::min(q1, k0 + kRunsAhead);
+        for (size_t k = k0; k < k1; ++k) starts[k - k0] = reinterpret_cast<const char*>(at(k));
+        read_soon_runs(starts, bytes, k1 - k0);
+        f(k0, k1);
+    }
+}
+// Tells the OS that [p, p + bytes) of a mapped file, read for now, leaves memory first: a pass
+// that reads a file larger than the memory front to back, again and again, keeps a part of it
+// in memory between passes this way, instead of the LRU evicting every page before its next use
+// (Linux MADV_PAGEOUT, else MADV_COLD; Windows: out of the working set, to the standby list).
+// Mapped file pages only: they stay valid, and a later read finds them or reads them back.
+void read_done(const void* p, size_t bytes);
+// The bytes of [p, p + bytes) in memory now and outside the available figure: Linux and macOS
+// mincore; Windows the range's pages in the process's working set (its standby pages are counted
+// as available already), sampled.
+uint64_t resident_bytes(const void* p, size_t bytes);
 
 class IOAccelerator {
 public:

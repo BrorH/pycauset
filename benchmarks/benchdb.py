@@ -209,7 +209,22 @@ def stats(samples: list[float]) -> dict:
 
 # --- a run ---------------------------------------------------------------------------------
 
+def guard() -> None:
+    """Every recorded run is guarded against freezing the machine (guard.py: a watcher process,
+    on Windows a commit cap). PYCAUSET_GUARD=off turns it off (a run guarded from outside)."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_pycauset_bench_guard", Path(__file__).with_name("guard.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except ImportError as e:  # psutil missing
+        print(f"[guard] not guarded: {e}", file=sys.stderr)
+        return
+    mod.install()
+
+
 def add_arguments(ap: argparse.ArgumentParser) -> None:
+    guard()
     g = ap.add_argument_group("benchmark database (benchmarks/benchdb.py)")
     g.add_argument("--no-record", action="store_true", help="do not save this run in the database")
     g.add_argument("--db", default=None, help="database directory (default: $PYCAUSET_BENCH_DB or benchmarks/db)")
@@ -222,6 +237,7 @@ class Run:
 
     def __init__(self, suite: str, args: argparse.Namespace | None = None, *, record: bool | None = None,
                  db: str | None = None, profile: str | None = None, settings: dict | None = None):
+        guard()
         self.suite = suite
         self.record = (not getattr(args, "no_record", False)) if record is None else record
         self.db = Path(db or getattr(args, "db", None) or os.environ.get("PYCAUSET_BENCH_DB") or DB)
@@ -229,6 +245,7 @@ class Run:
                         "timer": "time.perf_counter", **(settings or {})}
         self.argv = sys.argv[1:]
         self.started = _dt.datetime.now(_dt.timezone.utc)
+        self.commit = commit_info()  # the tree measured is the one at the start (a run may save midway)
         self.benchmarks: list[dict] = []
 
     def add(self, name: str, samples: list[float] | float, *, group: str | None = None,
@@ -261,7 +278,7 @@ class Run:
     def document(self) -> dict:
         env = {k: os.environ[k] for k in ENGINE_ENV if k in os.environ}
         return {
-            "machine_info": machine_info(), "commit_info": commit_info(),
+            "machine_info": machine_info(), "commit_info": self.commit,
             "benchmarks": self.benchmarks, "datetime": self.started.isoformat(), "version": FORMAT_VERSION,
             "suite": self.suite, "argv": self.argv, "profile": {**self.profile, "env": env},
             "software": software_info(),
@@ -272,17 +289,24 @@ class Run:
         if not self.record or not self.benchmarks:
             return None
         doc = self.document()
-        return write(doc, self.db)
+        # A run saved again as it goes (after each measurement) rewrites its own file.
+        self.path = write(doc, self.db, getattr(self, "path", None))
+        return self.path
 
 
-def write(doc: dict, db: Path | str = DB) -> Path:
+def write(doc: dict, db: Path | str = DB, path: Path | None = None) -> Path:
     c = doc["commit_info"]
-    stamp = _dt.datetime.fromisoformat(doc["datetime"]).astimezone(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    name = f"{stamp}_{c['id'][:8]}{'-dirty' if c.get('dirty') else ''}_{doc['suite']}.json"
-    path = Path(db) / machine_id(doc["machine_info"]) / name
+    when = _dt.datetime.fromisoformat(doc["datetime"]).astimezone(_dt.timezone.utc)
+    while path is None:  # two runs started in the same second (a refusal, then the next): the next second
+        dirty = "-dirty" if c.get("dirty") else ""
+        name = f"{when.strftime('%Y%m%dT%H%M%SZ')}_{c['id'][:8]}{dirty}_{doc['suite']}.json"
+        path = Path(db) / machine_id(doc["machine_info"]) / name
+        if path.exists() or path.with_suffix(".json.gz").exists():
+            path = None
+            when += _dt.timedelta(seconds=1)
     path.parent.mkdir(parents=True, exist_ok=True)
     if len(doc["benchmarks"]) > BIG:  # the atlas (~30,000 entries): compact and compressed
-        path = path.with_suffix(".json.gz")
+        path = path.with_suffix(".json.gz") if path.suffix == ".json" else path
         with gzip.open(path, "wt", encoding="utf-8") as f:
             json.dump(doc, f, separators=(",", ":"))
     else:

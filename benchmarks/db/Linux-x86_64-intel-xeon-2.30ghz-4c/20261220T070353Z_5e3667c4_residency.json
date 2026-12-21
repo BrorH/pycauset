@@ -1,0 +1,200 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "5e3667c4a2ced80f78494ff3049581b48a39f37c",
+  "time": "2026-12-20T05:12:54+00:00",
+  "author_time": "2026-12-20T05:12:54+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Memory plan step 10: lazy sums read term by term, grid leaves in their own class, a causal matrix's axis sums and extremes from its relation"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "9:(A+A)@v",
+   "fullname": "residency::scorecard::9:(A+A)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3452293120,
+    "peak_bytes": 3494998016,
+    "written_bytes": 16930172928,
+    "read_bytes": 33909006336,
+    "device_written_bytes": 16934510592,
+    "device_read_bytes": 33909141504,
+    "temp_files_peak": 1,
+    "write_behind_passes": 154,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 46.38434785100003,
+    "max": 46.38434785100003,
+    "mean": 46.38434785100003,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 46.38434785100003,
+    "iqr": 0.0,
+    "q1": 46.38434785100003,
+    "q3": 46.38434785100003,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 46.38434785100003,
+    "hd15iqr": 46.38434785100003,
+    "ops": 0.0215589966514629,
+    "total": 46.38434785100003,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "9:sum(C,axis=1)[150k]",
+   "fullname": "residency::scorecard::9:sum(C,axis=1)[150k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1430138880,
+    "peak_bytes": 1487220736,
+    "written_bytes": 1228800,
+    "read_bytes": 1671168,
+    "device_written_bytes": 53248,
+    "device_read_bytes": 1671168,
+    "temp_files_peak": 0,
+    "write_behind_passes": 1,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.4514626270001827,
+    "max": 1.4514626270001827,
+    "mean": 1.4514626270001827,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.4514626270001827,
+    "iqr": 0.0,
+    "q1": 1.4514626270001827,
+    "q3": 1.4514626270001827,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.4514626270001827,
+    "hd15iqr": 1.4514626270001827,
+    "ops": 0.6889602125455719,
+    "total": 1.4514626270001827,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "9:(C+2C)@v[100k]",
+   "fullname": "residency::scorecard::9:(C+2C)@v[100k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2088529920,
+    "peak_bytes": 2140553216,
+    "written_bytes": 5000728576,
+    "read_bytes": 4949348352,
+    "device_written_bytes": 5000781824,
+    "device_read_bytes": 4949487616,
+    "temp_files_peak": 1,
+    "write_behind_passes": 17,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.040710457999921,
+    "max": 10.040710457999921,
+    "mean": 10.040710457999921,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.040710457999921,
+    "iqr": 0.0,
+    "q1": 10.040710457999921,
+    "q3": 10.040710457999921,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.040710457999921,
+    "hd15iqr": 10.040710457999921,
+    "ops": 0.09959454604163508,
+    "total": 10.040710457999921,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T07:03:53.156088+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "9:(A+A)@v",
+  "9:sum(C,axis=1)[150k]",
+  "9:(C+2C)@v[100k]",
+  "--dir",
+  "/home/user/pr",
+  "--python",
+  "/home/user/wt-r2/python",
+  "--balloon",
+  "10",
+  "--profile",
+  "row9-r2"
+ ],
+ "profile": {
+  "name": "row9-r2",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/wt-r2/python",
+  "measured_commit": "dcb721cab9e83f782d8a073f052f6e311e840b89",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004769,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5588672512,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 59.226
+}

@@ -4,6 +4,7 @@
 #include "pycauset/math/DtypeRules.hpp"
 #endif
 #include <type_traits>
+#include <vector>
 
 // Bulk reads of stored values: rows [i0, i1) of m.get(i, j) (the class's typed accessor:
 // transposition applied, view factor and conjugation NOT applied) into a row-major buffer,
@@ -26,6 +27,7 @@
 #include <type_traits>
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
@@ -163,22 +165,41 @@ inline void transpose_bits64(uint64_t* a) {
 }
 
 // Dense bit rows (n x n, `stride` words per row) whose upper triangle (diagonal included) is set:
-// the lower triangle ORed in from the upper's transpose, 64 x 64 bit blocks, block rows in
-// parallel (each writes its own rows; it reads only blocks above the diagonal and its own
-// diagonal block, read whole before it is written). Callers include ParallelUtils.hpp.
+// the lower triangle ORed in from the upper's transpose, 64 x 64 bit blocks. Square tiles of
+// kMirrorBlocks blocks a side, one after another: a tile's upper part (its rows' runs of 2 KB) is
+// copied out first, a row at a time, then its block rows in parallel transpose the copy into
+// their own rows (each writes its rows' runs at once). Each page of a result past the memory is
+// so read and written about twice; read in place, block row by block row down a column of words,
+// a word of every upper row's page, the write-behind had paged them out again between two block
+// rows (catalog 586: the mirror of a 1 GB bool result, `S > 10` of a 4.2 GB int8 packed file,
+// over 150 s, 134 GB read). Callers include ParallelUtils.hpp.
+inline constexpr uint64_t kMirrorBlocks = 256;  // (16,384 columns: a copy of 32 MB at most)
 template <typename ParallelForFn>
 inline void mirror_upper_bits(uint64_t* words, uint64_t stride, uint64_t n, ParallelForFn&& parallel_for) {
-    parallel_for((n + 63) / 64, [&](size_t bi) {
-        uint64_t blk[64];
-        for (uint64_t bj = 0; bj <= bi; ++bj) {  // block (bj, bi) of the upper part into (bi, bj)
-            for (uint64_t r = 0; r < 64; ++r) {
-                const uint64_t sr = 64 * bj + r;
-                blk[r] = sr < n ? words[sr * stride + bi] : 0;
-            }
-            transpose_bits64(blk);
-            for (uint64_t r = 0; r < 64 && 64 * bi + r < n; ++r) words[(64 * bi + r) * stride + bj] |= blk[r];
+    const uint64_t nb = (n + 63) / 64;
+    std::vector<uint64_t> up(std::min(n, 64 * kMirrorBlocks) * std::min(nb, kMirrorBlocks));
+    for (uint64_t i0 = 0; i0 < nb; i0 += kMirrorBlocks) {
+        const uint64_t i1 = std::min(nb, i0 + kMirrorBlocks), w = i1 - i0;
+        for (uint64_t j0 = 0; j0 <= i0; j0 += kMirrorBlocks) {  // tile (j0, i0) of the upper part into (i0, j0)
+            const uint64_t j1 = std::min(i1, j0 + kMirrorBlocks), r0 = 64 * j0, r1 = std::min(n, 64 * j1);
+            parallel_for((r1 - r0 + 63) / 64, [&](size_t k) {  // rows [r0, r1)'s words [i0, i1)
+                for (uint64_t r = r0 + 64 * k; r < std::min(r1, r0 + 64 * (k + 1)); ++r)
+                    std::memcpy(up.data() + (r - r0) * w, words + r * stride + i0, w * sizeof(uint64_t));
+            });
+            parallel_for(w, [&](size_t k) {
+                const uint64_t bi = i0 + k;
+                uint64_t blk[64];
+                for (uint64_t bj = j0; bj < j1 && bj <= bi; ++bj) {  // block (bj, bi) of the upper part into (bi, bj)
+                    for (uint64_t r = 0; r < 64; ++r) {
+                        const uint64_t sr = 64 * bj + r;
+                        blk[r] = sr < n ? up[(sr - r0) * w + k] : 0;
+                    }
+                    transpose_bits64(blk);
+                    for (uint64_t r = 0; r < 64 && 64 * bi + r < n; ++r) words[(64 * bi + r) * stride + bj] |= blk[r];
+                }
+            });
         }
-    });
+    }
 }
 
 // 64 bits of a packed row of nw words from bit o on (zero past the row; rows are zero-padded).
@@ -495,7 +516,12 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             const uint64_t bc = m.base_cols();
             const T* base = m.data() + m.row_offset() * bc + m.col_offset();
             if (!m.is_transposed()) {
-                for (uint64_t i = i0; i < i1; ++i) std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
+                // A window's runs of a file: their pages only (core::read_soon_runs).
+                core::runs_ahead(cols < bc && m.is_file_backed(), base, static_cast<int64_t>(bc * sizeof(T)), cols * sizeof(T),
+                                 i0, i1, [&](size_t k0, size_t k1) {
+                                     for (uint64_t i = k0; i < k1; ++i)
+                                         std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
+                                 });
             } else {
                 // Element (i, j) is base[j * bc + i]: storage row j read contiguously over i.
                 gather_dense_columns(dst, cols, i0, i1, base, bc);

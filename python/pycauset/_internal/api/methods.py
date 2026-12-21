@@ -20,6 +20,7 @@ from ..context import native as _native
 from . import binary as _binary
 from . import elementwise as _elementwise
 from . import indexing as _indexing
+from . import inplace as _inplace
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
@@ -120,11 +121,11 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
 
 
 def _method_iter(self: Any) -> Any:
-    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` for i < len(x)). Defined,
-    not only reached through `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like
-    object (`pd.Series(v)` was one cell holding the vector)."""
-    for i in range(len(self)):
-        yield self[i]
+    """`iter(x)`: NumPy's: a vector's elements, a matrix's rows (`x[i]` until IndexError, CPython's
+    sequence iterator over the class's element slot). Defined, not only reached through
+    `__getitem__`, so `collections.abc.Iterable` and pandas see a list-like object (`pd.Series(v)`
+    was one cell holding the vector)."""
+    return _native._sequence_iter(self)
 
 
 def _method_contains(self: Any, x: Any) -> bool:
@@ -248,6 +249,9 @@ def install() -> None:
             setattr(cls, name, method)
         cls.__pow__ = _array_power(cls.__pow__, False)
         cls.__rpow__ = _array_power(cls.__rpow__, True)
+        # A op= x: the result written into A (inplace.py).
+        for name, method in _inplace.METHODS.items():
+            setattr(cls, name, method)
         for name, method in _elementwise.METHODS.items():
             setattr(cls, name, method)
         for name, fn in _elementwise.PROPERTIES.items():

@@ -113,7 +113,8 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | waits until read | computed at once |
 |---|---|
 | a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
-| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise arithmetic between matrices (`A + B`) and comparisons |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise products, quotients and comparisons between matrices, and sums of other classes |
+| a large sum or difference `A + B`, `A - B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
 | `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
 | `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
 

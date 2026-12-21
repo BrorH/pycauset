@@ -1,0 +1,453 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "7e713a20be6979efe52015d387fe1230d8ba2370",
+  "time": "2026-12-20T10:25:20+00:00",
+  "author_time": "2026-12-20T10:25:20+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-k5lo1s",
+  "subject": "Benchmark database: batch run at 31080714 [skip ci]"
+ },
+ "benchmarks": [
+  {
+   "group": "strided",
+   "name": "A[:,5]",
+   "fullname": "residency::strided::A[:,5]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2519052288,
+    "peak_bytes": 2563543040,
+    "written_bytes": 0,
+    "read_bytes": 6031581184,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6031716352,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.793635919999815,
+    "max": 4.793635919999815,
+    "mean": 4.793635919999815,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.793635919999815,
+    "iqr": 0.0,
+    "q1": 4.793635919999815,
+    "q3": 4.793635919999815,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.793635919999815,
+    "hd15iqr": 4.793635919999815,
+    "ops": 0.20860991879417462,
+    "total": 4.793635919999815,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "A.T[5]",
+   "fullname": "residency::strided::A.T[5]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2519887872,
+    "peak_bytes": 2563158016,
+    "written_bytes": 0,
+    "read_bytes": 6031593472,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6031593472,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.704519060000166,
+    "max": 4.704519060000166,
+    "mean": 4.704519060000166,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.704519060000166,
+    "iqr": 0.0,
+    "q1": 4.704519060000166,
+    "q3": 4.704519060000166,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.704519060000166,
+    "hd15iqr": 4.704519060000166,
+    "ops": 0.2125615790362989,
+    "total": 4.704519060000166,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "trace(A)",
+   "fullname": "residency::strided::trace(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2519494656,
+    "peak_bytes": 2562748416,
+    "written_bytes": 0,
+    "read_bytes": 6030348288,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6030348288,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6908705089999785,
+    "max": 4.6908705089999785,
+    "mean": 4.6908705089999785,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.6908705089999785,
+    "iqr": 0.0,
+    "q1": 4.6908705089999785,
+    "q3": 4.6908705089999785,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.6908705089999785,
+    "hd15iqr": 4.6908705089999785,
+    "ops": 0.21318004794235615,
+    "total": 4.6908705089999785,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "diagonal(A)",
+   "fullname": "residency::strided::diagonal(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2519498752,
+    "peak_bytes": 2562732032,
+    "written_bytes": 0,
+    "read_bytes": 6029893632,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6029893632,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.0363063839999995,
+    "max": 5.0363063839999995,
+    "mean": 5.0363063839999995,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.0363063839999995,
+    "iqr": 0.0,
+    "q1": 5.0363063839999995,
+    "q3": 5.0363063839999995,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.0363063839999995,
+    "hd15iqr": 5.0363063839999995,
+    "ops": 0.19855821384833366,
+    "total": 5.0363063839999995,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "A[:,:8].copy()",
+   "fullname": "residency::strided::A[:,:8].copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2520375296,
+    "peak_bytes": 2563694592,
+    "written_bytes": 0,
+    "read_bytes": 6020063232,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6020268032,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.9956178530001125,
+    "max": 2.9956178530001125,
+    "mean": 2.9956178530001125,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.9956178530001125,
+    "iqr": 0.0,
+    "q1": 2.9956178530001125,
+    "q3": 2.9956178530001125,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.9956178530001125,
+    "hd15iqr": 2.9956178530001125,
+    "ops": 0.333820950826054,
+    "total": 2.9956178530001125,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "sum(A[:,:8])",
+   "fullname": "residency::strided::sum(A[:,:8])",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2518667264,
+    "peak_bytes": 2561998848,
+    "written_bytes": 0,
+    "read_bytes": 6015381504,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6015381504,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.8111626949998936,
+    "max": 2.8111626949998936,
+    "mean": 2.8111626949998936,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.8111626949998936,
+    "iqr": 0.0,
+    "q1": 2.8111626949998936,
+    "q3": 2.8111626949998936,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.8111626949998936,
+    "hd15iqr": 2.8111626949998936,
+    "ops": 0.3557246977482525,
+    "total": 2.8111626949998936,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "A[:,:8]@v",
+   "fullname": "residency::strided::A[:,:8]@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 323436544,
+    "peak_bytes": 366886912,
+    "written_bytes": 0,
+    "read_bytes": 6691373056,
+    "device_written_bytes": 0,
+    "device_read_bytes": 6691373056,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.194629910000003,
+    "max": 5.194629910000003,
+    "mean": 5.194629910000003,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.194629910000003,
+    "iqr": 0.0,
+    "q1": 5.194629910000003,
+    "q3": 5.194629910000003,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.194629910000003,
+    "hd15iqr": 5.194629910000003,
+    "ops": 0.19250649561673958,
+    "total": 5.194629910000003,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "A[:,:N//2].copy()",
+   "fullname": "residency::strided::A[:,:N//2].copy()",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2990739456,
+    "peak_bytes": 3034017792,
+    "written_bytes": 8465301504,
+    "read_bytes": 16047611904,
+    "device_written_bytes": 8033472512,
+    "device_read_bytes": 16047611904,
+    "temp_files_peak": 1,
+    "write_behind_passes": 23,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 15.756449582000187,
+    "max": 15.756449582000187,
+    "mean": 15.756449582000187,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 15.756449582000187,
+    "iqr": 0.0,
+    "q1": 15.756449582000187,
+    "q3": 15.756449582000187,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 15.756449582000187,
+    "hd15iqr": 15.756449582000187,
+    "ops": 0.06346607430790611,
+    "total": 15.756449582000187,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "strided",
+   "name": "save(A[:,:N//2])",
+   "fullname": "residency::strided::save(A[:,:N//2])",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3017256960,
+    "peak_bytes": 3060498432,
+    "written_bytes": 16930844672,
+    "read_bytes": 26770059264,
+    "device_written_bytes": 16933048320,
+    "device_read_bytes": 26770456576,
+    "temp_files_peak": 1,
+    "write_behind_passes": 74,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 28.3304641310001,
+    "max": 28.3304641310001,
+    "mean": 28.3304641310001,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 28.3304641310001,
+    "iqr": 0.0,
+    "q1": 28.3304641310001,
+    "q3": 28.3304641310001,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 28.3304641310001,
+    "hd15iqr": 28.3304641310001,
+    "ops": 0.03529769210190129,
+    "total": 28.3304641310001,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T12:32:55.281578+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "strided",
+  "--dir",
+  "/home/user/work",
+  "--python",
+  "/home/user/before/python",
+  "--balloon",
+  "10",
+  "--guard-each",
+  "1024",
+  "--timeout",
+  "300",
+  "--profile",
+  "strided-551-old-r2"
+ ],
+ "profile": {
+  "name": "strided-551-old-r2",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/before/python",
+  "measured_commit": "7e713a20be6979efe52015d387fe1230d8ba2370",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004775,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5667147776,
+  "guard_each_floor_mb": 1024,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 83.203
+}

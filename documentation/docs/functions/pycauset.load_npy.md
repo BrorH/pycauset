@@ -6,23 +6,24 @@ search:
 # pycauset.load_npy
 
 ```python
-pycauset.load_npy(path, *, mmap_mode=None)
+pycauset.load_npy(path, *, mmap_mode='c')
 ```
 
 Import a NumPy `.npy` file as a matrix (2-D) or vector (1-D).
 
-By default the values are copied (through a memory map of the file, so it need not fit in
-RAM twice). With ``mmap_mode="c"`` (NumPy's name: copy-on-write) a file of a numeric dtype is
-mapped instead, as `load` maps a `.pycauset` file: nothing is read or copied until it is
-used, and writes go to private copies of the pages they touch (the file never changes).
-The file must then stay unchanged while the result is in use: overwriting it (`np.save` to
-the same path) makes later reads crash the process, as with NumPy's own memory maps. A bool
-array (stored as packed bits) is always copied.
+By default (``mmap_mode="c"``, NumPy's name: copy-on-write) a file of a numeric dtype is
+mapped, as `load` maps a `.pycauset` file: nothing is read or copied until it is used, and
+writes go to private copies of the pages they touch (the file never changes). The file must
+then stay unchanged while the result is in use: overwriting it in place (`np.save` to the
+same path truncates and rewrites it) makes later reads crash the process, as with NumPy's own
+memory maps; `pc.save_npy` replaces the file instead and is safe. With ``mmap_mode=None`` the
+values are copied into a new storage, read once. A bool array (stored as packed bits) or a
+byte-swapped one is always copied, a panel at a time (never the whole array in NumPy).
 
 ## Parameters
 
 * **path** (*str or Path*): The `.npy` file.
-* **mmap_mode** (*None or "c"*): None copies the values; "c" maps the file copy-on-write (above).
+* **mmap_mode** (*"c" or None*): "c" (the default) maps the file copy-on-write; None copies the values.
 
 ## Returns
 
@@ -30,7 +31,7 @@ array (stored as packed bits) is always copied.
 
 ## Raises
 
-* **ValueError**: The array is not 1-D or 2-D, or `mmap_mode` is neither None nor "c".
+* **ValueError**: The array is not 1-D or 2-D, or `mmap_mode` is neither "c" nor None.
 
 ## Examples
 

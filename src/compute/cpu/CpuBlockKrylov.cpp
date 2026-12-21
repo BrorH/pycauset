@@ -8,6 +8,9 @@
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/matrix/DenseMatrix.hpp"
+#include "../ooc/Panels.hpp"  // kPanelBytes
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
@@ -39,6 +42,7 @@ using namespace cpu_detail;
 namespace {
 
 using Mat = Eigen::MatrixXd;
+using MapMat = Eigen::Map<Mat>;
 using CRef = Eigen::Ref<const Mat>;
 
 // The n-long products of the solver on the thread pool, in row blocks whose boundaries depend on
@@ -65,6 +69,17 @@ Mat par_tmul(const CRef& A, const CRef& B) {
     Mat out = Mat::Zero(A.cols(), B.cols());
     for (const Mat& p : part) out += p;
     return out;
+}
+
+// M[:, :p] = M[:, :c] Y in place, in par_mul's row blocks (a row's new values come from its own
+// old ones, so the values are par_mul's): no n x p copy of the basis at a restart.
+void mul_in_place(MapMat& M, Eigen::Index c, const Mat& Y) {
+    const Eigen::Index n = M.rows(), blocks = std::clamp<Eigen::Index>(n / 512, 1, 64), p = Y.cols();
+    ParallelFor(0, static_cast<size_t>(blocks), [&](size_t t) {
+        const Eigen::Index r0 = n * static_cast<Eigen::Index>(t) / blocks, r1 = n * (static_cast<Eigen::Index>(t) + 1) / blocks;
+        const Mat part = M.block(r0, 0, r1 - r0, c) * Y;
+        M.block(r0, 0, r1 - r0, p) = part;
+    });
 }
 
 // Random vectors for the start block and for the directions after an invariant subspace:
@@ -127,7 +142,11 @@ struct Ritz {
 class BlockKrylov {
 public:
     BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
-        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap), V_(n_, mcap), W_(n_, mcap), H_(mcap, mcap), op_(op) {}
+        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap),
+          basis_(std::make_unique<DenseMatrix<double>>(2 * mcap, n_, std::string())),
+          V_(basis_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
+          W_(basis_->data() + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
+          op_(op) {}
 
     // A Q for Q's columns (at most w_ of them; padded with zero vectors to the block width). A
     // closure's bits are summed on one digit a value (BlockSums::OneDigit: as fast as double sums;
@@ -294,11 +313,9 @@ public:
         Eigen::HouseholderQR<Mat> qr(Yo);
         const Mat Yq = qr.householderQ() * Mat::Identity(c, Yo.cols());
         const Eigen::Index p = Yq.cols();
-        const Mat Vp = par_mul(V_.leftCols(c), Yq);
-        const Mat Wp = par_mul(W_.leftCols(c), Yq);
         const Mat Hp = Yq.transpose() * H_.topLeftCorner(c, c) * Yq;
-        V_.leftCols(p) = Vp;
-        W_.leftCols(p) = Wp;
+        mul_in_place(V_, c, Yq);
+        mul_in_place(W_, c, Yq);
         H_.topLeftCorner(p, p) = Hp;
         cols_ = static_cast<uint64_t>(p);
         last_ = 0;  // the next block: the residual of all of it
@@ -308,7 +325,11 @@ public:
     uint64_t n_;
     bool skew_;
     uint64_t w_, mcap_;
-    Mat V_, W_, H_;
+    // V and W (n x mcap each, column-major): one storage placed by the plan (krylov_cost), in RAM
+    // on its RAM route, in a file past the room.
+    std::unique_ptr<DenseMatrix<double>> basis_;
+    MapMat V_, W_;
+    Mat H_;
     uint64_t cols_ = 0;
     uint64_t last_ = 0;  // the first column of the newest block (its residual is the next block)
     uint64_t passes_ = 0;
@@ -321,12 +342,36 @@ public:
 namespace cpu_detail {
 
 // The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
-// the operator's block width, at least 2 k + 2 w and at most n.
+// the operator's block width (16 blocks: 64 at w = 4, 256 at 16), at least 2 k + 2 w and at most n.
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(64, 2 * kk + 4 * static_cast<int64_t>(w)));
+    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w)));
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+}
+
+// The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (2 n mcap doubles) and
+// its working memory, the projected problem (H and its eigensolves: about 4 mcap^2 doubles) and a
+// restart's residual block (n mcap). The RAM route holds the basis in memory; past the room the
+// basis is a file (the second route: its scratch only claimed). Working memory below a panel
+// (ooc/Panels.hpp: 64 MB, the scale of every routine's own scratch) is not claimed. Past the
+// file route's minimum: MemoryError with the numbers before anything is allocated (it was
+// std::bad_alloc, or an OOM kill, at n = 10^5, k = 20,000).
+core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op) {
+    const double d = sizeof(double);
+    const double basis = 2.0 * d * static_cast<double>(n) * static_cast<double>(mcap);
+    double work = d * (4.0 * static_cast<double>(mcap) * static_cast<double>(mcap) + static_cast<double>(n) * static_cast<double>(mcap));
+    if (work < static_cast<double>(ooc::kPanelBytes)) work = 0;
+    auto bytes = [](double b) { return b >= 1.8e19 ? std::numeric_limits<uint64_t>::max() : static_cast<uint64_t>(b); };
+    core::Cost c;
+    c.op = op;
+    c.routes[0] = core::Route{"ram.block_krylov", bytes(basis + work), bytes(basis + work), 0, 1.0, false};
+    c.routes[1] = core::Route{"ooc.krylov_basis_file", bytes(work), bytes(work), bytes(basis), 1.0, false};
+    c.n_routes = 2;
+    c.bound_storage = false;  // (the products' storage is their own plans')
+    c.why = "the block Krylov basis's projected problem and restart block";
+    c.hint = "Ask for fewer eigenvalues (k) or a smaller subspace (m)";
+    return c;
 }
 
 // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator, by
@@ -350,6 +395,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1),
                                 core::budget::derived_share());
+    const core::Plan plan(krylov_cost(n, mcap, op_name));
     BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
     const double eps23 = std::pow(eps, 2.0 / 3.0);

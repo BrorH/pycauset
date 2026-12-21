@@ -204,8 +204,11 @@ set(PYCAUSET_SOURCES
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
     src/core/MemoryPlan.cpp
+    src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/RangeWriter.cpp
+    src/core/ReadGate.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
@@ -226,6 +229,8 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuMatvecPacked.cpp
     src/compute/cpu/CpuMatvecHalf.cpp
     src/compute/cpu/CpuProductPanels.cpp
+    src/compute/ooc/PanelProduct.cpp
+    src/compute/ooc/TiledGemm.cpp
     src/order/StoredBits.cpp
     src/order/EmbeddedPoints.cpp
     src/order/Edges.cpp

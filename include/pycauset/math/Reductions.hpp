@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 // Reductions with NumPy's result kinds.
@@ -91,6 +92,40 @@ void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
 
+// The integer extremes a kernel measured on its own read of an operand's logical values (the
+// optimistic rule of bug catalog 557 / 558: a product or sum computed in NumPy's dtype while its
+// operand's extremes are measured on the same read, then the value-bounds rule applied, instead of
+// a scan of the operand first). `measures_extremes(m)`: worth it (an integer operand of at most 32
+// bits, exact in double, whose extremes are not kept and would take a scan of its storage).
+// `remember_extremes` keeps what was measured (at the storage version read before), so the
+// rule's int_range(m) that follows reads them, not the storage.
+struct SeenInts {
+    double lo = std::numeric_limits<double>::infinity(), hi = -std::numeric_limits<double>::infinity();
+    template <typename T>
+    void add(const T* p, uint64_t len) {
+        if (len == 0) return;
+        T l = p[0], h = p[0];
+        for (uint64_t k = 1; k < len; ++k) {
+            l = p[k] < l ? p[k] : l;
+            h = h < p[k] ? p[k] : h;
+        }
+        lo = std::min(lo, static_cast<double>(l));
+        hi = std::max(hi, static_cast<double>(h));
+    }
+    void merge(const SeenInts& o) { lo = std::min(lo, o.lo), hi = std::max(hi, o.hi); }
+};
+// Two operands' values as one loop read them (the zip family's run): whole when every value of
+// each was read, or (pair) when they are one storage read as each other's transpose, its halves
+// together the whole (A + A.T into a symmetric result: both sides then hold the union).
+struct OperandProbe {
+    SeenInts seen[2];
+    bool whole = false;
+};
+// `packed`: a square triangle or the real symmetric family too (the packed kernel measures its
+// stored rows: the matrix-vector product's caller only).
+bool measures_extremes(const MatrixBase& m, bool packed = false);
+void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s);
+
 // The magnitudes of m's stored values, without its view (whether a factor takes them
 // past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and
 // whether any is not finite. For float64 and complex128 storage (a bit view: its cells' values);
@@ -110,5 +145,20 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
 // values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300). Such an operand
 // is written out first. From stored_magnitudes (a scan a version); false where it has no answer.
 bool view_leaves_range(const MatrixBase& m);
+// The same test against magnitudes the caller measured (a kernel that read the storage anyway).
+bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& s);
+
+// Whether view_leaves_range(m) would scan the storage: a factor not 1 or -1 over whole float /
+// complex storage whose magnitudes are not kept. A kernel that reads the storage then measures
+// them on its way (span_magnitudes; the product as it stands is kept only if the range holds)
+// and keeps them (remember_magnitudes, at the storage version read before): one pass, not two
+// (bug catalog 501: (2 * A) @ v of a file read it twice).
+bool view_range_unknown(const MatrixBase& m);
+template <typename T>
+void span_magnitudes(StoredMagnitudes& acc, const T* p, uint64_t len);  // T float / double / complex
+inline void merge_magnitudes(StoredMagnitudes& acc, const StoredMagnitudes& o) {
+    acc = {std::min(acc.lo, o.lo), std::max(acc.hi, o.hi), acc.nonfinite || o.nonfinite};
+}
+void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s);
 
 }  // namespace pycauset

@@ -1437,3 +1437,93 @@ def test_verify_311_a_causal_power_has_the_dtype_of_the_product_chain():
             chain = chain @ C
         assert P.dtype == chain.dtype, k
         assert np.array_equal(np.asarray(P), np.asarray(chain)), k
+
+
+def _scans(f):
+    pc._native._debug_kernel_log_start()
+    try:
+        out = f()
+    finally:
+        log = pc._native._debug_kernel_log_stop()
+    return out, sum(k == "reduce.extremes" for k in log)
+
+
+@pytest.mark.parametrize("case", ["A@iv", "A+A.T", "A-A.T", "A+B", "A.T*B"])
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "uint8", "uint32"])
+def test_an_integer_operation_measures_its_operands_extremes_on_its_own_read(case, dtype):
+    # Catalog 557 / 558: the integer dtype rule read an operand's extremes (a scan of a file)
+    # before the product or sum read it again; A + A.T scanned A and A.T apart. The result is
+    # computed in NumPy's dtype while the extremes are measured on the same read, then the rule
+    # applied: kept when it picks that dtype, computed again wider when the values need it.
+    rng = np.random.default_rng(7)
+    info = np.iinfo(dtype)
+    for values in ("small", "edge"):
+        hi = 50 if values == "small" else int(info.max)
+        lo = 0 if values == "small" or info.min == 0 else int(info.min)
+        a = rng.integers(lo, hi, (65, 65), dtype=dtype, endpoint=True)
+        b = rng.integers(lo, hi, (65, 65), dtype=dtype, endpoint=True)
+        A, B = pc.matrix(a), pc.matrix(b)
+        v = pc.vector(np.arange(65, dtype=np.int32) % 7)
+        pc.max(v)  # (the vector's extremes: its own small scan)
+        f, want = {"A@iv": (lambda: A @ v, a.astype(object) @ (np.arange(65) % 7)),
+                   "A+A.T": (lambda: A + A.T, a.astype(object) + a.T.astype(object)),
+                   "A-A.T": (lambda: A - A.T, a.astype(object) - a.T.astype(object)),
+                   "A+B": (lambda: A + B, a.astype(object) + b.astype(object)),
+                   "A.T*B": (lambda: A.T * B, a.T.astype(object) * b.astype(object))}[case]
+        got, scans = _scans(f)
+        assert (to_np(got).astype(object) == want).all(), (case, dtype, values)
+        if values == "small":
+            assert scans == 0, (case, dtype)  # measured on the operation's read
+        _, again = _scans(lambda: (pc.max(A), pc.min(A.T)) + ((pc.max(B),) if "B" in case else ()))
+        assert again == 0, (case, dtype, values)  # kept with the operands
+        assert pc.max(A) == a.max() and pc.min(A.T) == a.min()
+        # The same operands with their extremes known first: the same dtype and values.
+        A2, B2 = pc.matrix(a), pc.matrix(b)
+        pc.max(A2), pc.max(B2)
+        g = {"A@iv": lambda: A2 @ v, "A+A.T": lambda: A2 + A2.T, "A-A.T": lambda: A2 - A2.T,
+             "A+B": lambda: A2 + B2, "A.T*B": lambda: A2.T * B2}[case]()
+        assert str(g.dtype) == str(got.dtype) and type(g) is type(got)
+
+
+@pytest.mark.parametrize("kind", ["symmetric", "antisymmetric", "triu"])
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "uint8", "uint16", "uint32"])
+def test_a_packed_integer_matvec_measures_its_extremes_on_the_stored_rows(kind, dtype):
+    # Catalog 587: an integer packed matrix times a vector was two passes, a scan for the value
+    # bounds and then the packed kernel; the kernel now measures the stored rows' extremes as it
+    # converts them (the logical ones: a triangle's zeros, an antisymmetric mirror's negation).
+    if kind == "antisymmetric" and dtype.startswith("uint"):
+        return
+    rng = np.random.default_rng(11)
+    info = np.iinfo(dtype)
+    for values in ("small", "edge"):
+        hi = 40 if values == "small" else int(info.max)
+        lo = (0 if dtype.startswith("uint") else -40) if values == "small" else int(info.min) + 1
+        b = rng.integers(lo, hi, (67, 67), dtype=dtype, endpoint=True)
+        make, ref = {"symmetric": (pc.symmetric, np.triu(b) + np.triu(b, 1).T),
+                     "antisymmetric": (pc.antisymmetric, np.triu(b, 1) - np.triu(b, 1).T),
+                     "triu": (lambda a: pc.triu(pc.matrix(a)), np.triu(b))}[kind]
+        S = make(pc.matrix(ref)) if kind != "triu" else make(ref)
+        x = np.arange(67, dtype=np.int32) % 5 - (0 if dtype.startswith("uint") else 2)
+        v = pc.vector(x.astype(np.int8 if not dtype.startswith("uint") else np.uint8))
+        pc.max(v)
+        want = ref.astype(object) @ x.astype(object)
+        for left, f, w in ((False, lambda: S @ v, want), (True, lambda: v @ S, x.astype(object) @ ref.astype(object))):
+            got, scans = _scans(f)
+            assert [int(t) for t in to_np(got)] == [int(t) for t in w], (kind, dtype, values)
+            if values == "small":
+                assert scans == 0, (kind, dtype)  # measured on the product's read
+            # Kept with the operand (an antisymmetric v @ S measures S.T = -S, kept with that view).
+            _, again = _scans(lambda: (pc.max(S), pc.min(S)))
+            assert again == 0 or (left and kind == "antisymmetric"), (kind, dtype, values)
+            assert pc.max(S) == ref.max() and pc.min(S) == ref.min(), (kind, dtype, values)
+            S = make(pc.matrix(ref)) if kind != "triu" else make(ref)  # (fresh: no kept extremes)
+
+
+def test_an_integer_matvec_past_two_to_53_found_on_its_read_is_exact():
+    # The float64 product's own read finds bounds past 2^53: the exact kernel recomputes it.
+    a = np.full((40, 30), np.iinfo(np.int32).max, np.int32)
+    a[3, 4] = -5
+    x = np.full(30, 1 << 20, np.int32)
+    got = pc.matrix(a) @ pc.vector(x)
+    assert str(got.dtype) == "int64"
+    assert [int(t) for t in to_np(got)] == [int(t) for t in a.astype(object) @ x.astype(object)]

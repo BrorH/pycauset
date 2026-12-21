@@ -428,6 +428,26 @@ def test_symmetric_family_scalar_comparisons_from_the_stored_rows(dt):
                     assert np.array_equal(np.asarray(got), want), (kind, n, k)
 
 
+def test_a_symmetric_files_comparison_mirrors_across_tiles(tmp_path):
+    # Catalog 586: a comparison of a packed symmetric file read its full rows (the stored columns)
+    # and mirrored its bool result in place down columns of words; past the memory the
+    # write-behind paged those pages out between block rows (sum(S > 10) of a 4.2 GB int8 file
+    # over 150 s). Now stored rows only, and the mirror in tiles of 16,384 copied then transposed:
+    # rows on both sides of a tile edge, against NumPy.
+    n = 16384 + 70
+    a = np.random.default_rng(23).integers(-60, 60, (n, n), dtype=np.int8)
+    A = pc.matrix(a)
+    pc.save(A + A.T, str(tmp_path / "s.pycauset"))  # (f(A, A^T): saved packed)
+    a = a + a.T
+    S = pc.load(str(tmp_path / "s.pycauset"))
+    assert type(S).__name__ == "SymmetricMatrix"
+    got = S > 10
+    for r0, r1 in ((0, 70), (16320, 16454), (n - 64, n)):
+        assert np.array_equal(np.asarray(got[r0:r1]), a[r0:r1] > 10), (r0, r1)
+    assert int(pc.sum(got)) == int(np.count_nonzero(a > 10))
+    assert int(pc.sum(S == S.T)) == n * n
+
+
 @pytest.mark.parametrize("dt", ["int8", "int16", "uint8", "float32", "float64"])
 def test_negated_operands_compare_stored_values(dt):
     # -x op -y is x mirror(op) y; two negated real operands (an antisymmetric A^T is
@@ -1354,3 +1374,25 @@ def test_comparison_and_bitwise_broadcast_errors_name_both_shapes():
     Ab, Bb = pc.matrix(np.ones((3, 4), bool)), pc.matrix(np.ones((3, 5), bool))
     with pytest.raises(ValueError, match=r"broadcast together with shapes \(3,4\) and \(3,5\)"):
         Ab & Bb
+
+
+def test_a_bool_symmetric_matrix_with_a_constant_is_mirrored_without_its_bits_written_out():
+    # `~B`, `B ^ True` of a bool symmetric matrix: a 1 x 1 constant is symmetric, so the result is
+    # the zip family's mirrored one, as `B & B`'s; B was written out as dense bits first, a second
+    # copy of the result past the memory (catalog 599: 3.3 -> 2.5 GB written for a 1 GB result).
+    from pycauset._internal.context import native
+
+    rng = np.random.default_rng(8)
+    for n in (1, 63, 64, 65, 700):
+        a = np.triu(rng.random((n, n)) < 0.5)
+        a = a | a.T
+        B = native._pack_as(pc.matrix(a), "symmetric", False)
+        native._debug_kernel_log_start()
+        try:
+            C = ~B
+            C[0, 0]
+        finally:
+            log = native._debug_kernel_log_stop()
+        assert "bit_words.symmetric" not in log
+        for got, ref in ((C, ~a), (B ^ True, ~a), (B | False, a), (B & True, a), (True ^ B, ~a)):
+            np.testing.assert_array_equal(pc.to_numpy(got), ref)

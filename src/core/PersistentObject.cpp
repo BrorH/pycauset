@@ -54,12 +54,24 @@ void PersistentObject::close() {
 
 void PersistentObject::ensure_unique() {
     if (!mapper_) return;
+    ensure_unique({WriteRun{0, mapper_->get_data_size(), 0, 1}});
+}
+
+void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
+    if (!mapper_) return;
     if (policy_ == WritePolicy::ReadOnly)
         throw std::invalid_argument(
             "assignment destination is read-only: the causal matrix of a set made from a sprinkle or a "
             "generator (its source); write to a copy (c.C.copy()) and make a new set from it");
     if (policy_ == WritePolicy::Order && !in_checked_write_) order_checked_ = false;
-    if (mapper_.use_count() > 1) copy_storage_now();
+    // A loaded file's write: copy-on-write while what it adds fits the memory budget's room (the
+    // room, not the thread's placement request: storage="disk" is for new objects), else first a
+    // copy into a file of its own (written back by the write-behind). A write costs what it
+    // writes: the written pages of a copy-on-write mapping are private memory that nothing
+    // releases (POSIX: MAP_NORESERVE, charged a page at a time as written; Windows charges the
+    // whole view to the commit limit when it becomes writable): MemoryMapper::admit_private_write. (Charged the whole file at its first
+    // write, one element written into a 17 GB file past the memory copied all of it: 559.)
+    if (mapper_.use_count() > 1 || !mapper_->admit_private_write(runs)) copy_storage_now();
     // The write gate: every writer calls this before changing bytes, so the derived values
     // of this storage are dropped here (DERIVED_CACHE.md invariant 2). After a copy the new
     // storage has none; the old one keeps its own (its bytes do not change).
@@ -155,9 +167,10 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         path = resolve_backing_file(backing_file, fallback_prefix);
     }
 
-    // Create new file, no header space needed
-    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it.
-    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new);
+    // An existing file is a saved snapshot: map it copy-on-write, so writes never reach it; or,
+    // under SectionStorage, a section being written (save's payload: MemoryMapper.hpp).
+    const bool section = !create_new && pycauset::SectionStorage::active();
+    mapper_ = std::make_shared<MemoryMapper>(path, final_size, offset, create_new, /*private_writes=*/!create_new, section);
     accelerator_.reset();
     // Auto-named files and explicit `.tmp` names are deleted with the storage.
     if (create_new && !use_ram && (backing_file.empty() || backing_file.ends_with(".pycauset-tmp"))) mapper_->set_temporary(true);

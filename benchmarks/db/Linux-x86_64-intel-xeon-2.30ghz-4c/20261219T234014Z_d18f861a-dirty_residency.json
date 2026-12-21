@@ -1,0 +1,107 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d18f861aa4299a009ad13503d2e50fedb51623dc",
+  "time": "2026-12-19T23:37:29+00:00",
+  "author_time": "2026-12-19T23:37:29+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-lv6l5j",
+  "subject": "ruff"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_io",
+   "name": "save(A)",
+   "fullname": "residency::past_ram_io::save(A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 14155767808,
+    "written_bytes": 16928862208,
+    "read_bytes": 33775431680,
+    "device_written_bytes": 16929726464,
+    "device_read_bytes": 33776218112,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.555310666999958,
+    "max": 29.555310666999958,
+    "mean": 29.555310666999958,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 29.555310666999958,
+    "iqr": 0.0,
+    "q1": 29.555310666999958,
+    "q3": 29.555310666999958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 29.555310666999958,
+    "hd15iqr": 29.555310666999958,
+    "ops": 0.03383486681182316,
+    "total": 29.555310666999958,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T23:40:14.382816+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/work46",
+  "--timeout",
+  "1200",
+  "--python",
+  "/home/user/r2base/python",
+  "--cases",
+  "past_ram_io",
+  "--only",
+  "save(A)"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/r2base/python",
+  "measured_commit": "b4da79a20316a17d3eac3777fc0880aaebe7f2e1",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 30.097
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
 #include <complex>
 #include <memory>
@@ -8,6 +9,9 @@
 #include <vector>
 
 namespace pycauset {
+struct StoredMagnitudes;  // (math/Reductions.hpp)
+struct SeenInts;
+struct ElementwiseRows;  // (math/LinearAlgebra.hpp)
 class VectorBase; // Forward declaration
 template <typename T>
 class TriangularMatrix;
@@ -24,20 +28,50 @@ struct LuPivots {
 namespace cpu {
 
 // Core Operations
-void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
+// `tiled`: the plan's ooc.tiled_gemm working memory in bytes (0: the RAM route); dense float and
+// complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
+// one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
+void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
 // An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
 // a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
 bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
+// A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
+// panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
+void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
 // ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
-void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
-// y = M x with one ?gemv. Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 /
-// complex128) with any transpose, conjugation and factor but no window; x a DenseVector<T>
-// (a factor allowed, not a conjugated complex one); y a DenseVector<T> of M's rows. The view
-// is folded into gemv's arguments (no copy). False when the classes are not these.
-bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y);
+// seen: the extremes of m's values as read, where the blocked row reader reads them (dense storage
+// of another dtype than the result's; untouched elsewhere).
+void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen = nullptr);
+// y = M x, one ?gemv a panel of stored rows (the panel product, src/compute/ooc/PanelProduct.cpp).
+// Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 / complex128) with any
+// transpose, conjugation, factor and window; x a DenseVector<T> (a factor allowed, not a
+// conjugated complex one); y a DenseVector<T> of M's rows. The view is folded into gemv's
+// arguments (no copy). False when the classes are not these. `seen` (M not a window): the stored
+// values' magnitudes measured on the same read (view_range_unknown, Reductions.hpp).
+bool dense_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
+// y = M x by the packed kernel for packed storage of y's dtype (or a pending element-wise result's
+// rows made for it), the stored values' magnitudes measured on the same read where `seen` is given
+// (the packed analogue of `seen` above). Contract at the definition
+// (CpuMatvecPacked.cpp); false outside it.
+bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen = nullptr);
+// y = op(R) x for the stored rows R (rows x cols) of a pending dense element-wise result (op the
+// transpose when `tr`), made a panel at a time from one read of its operands: the eager result's
+// product bit for bit, nothing n x n written. Contract at the definition (PanelProduct.cpp);
+// false outside it.
+bool rows_gemv(const ElementwiseRows& s, uint64_t rows, uint64_t cols, bool tr, const VectorBase& x, VectorBase& y);
+// y = op(src[rows, cols]) x (op the transpose when `tr`) for a stepped selection of dense T
+// storage, read where it is used: the gathered copy's panels made from the selected stored rows,
+// nothing written; a window of packed storage by the packed kernel over the stored rows it reaches. Contract at the definition (PanelProduct.cpp); false outside it.
+bool selection_gemv(const MatrixBase& src, StepAxis rows, StepAxis cols, bool tr, const VectorBase& x, VectorBase& y);
+// The eigensolver's block product Y = M X (X, Y n x w row-major float64) from one read of M's
+// stored row panels: dense float64 or integer storage, a float64 triangle or symmetric /
+// antisymmetric class. Contract at the definition (PanelProduct.cpp); false outside it.
+bool block_product(const MatrixBase& m, const double* x, uint64_t w, double* y);
+// Whether block_product takes `m`.
+bool block_product_ok(const MatrixBase& m);
 // Y = M X for w vectors at once (X, Y n x w row-major float64) from one pass over a lazy
 // closure k (C +- C^T)'s bits, max_parts digits a value (exact::kMaxParts: each column bit for
 // bit the closure's matrix_vector_multiply; exact::kOneDigit: the eigensolver's products).
@@ -73,6 +107,9 @@ void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
 void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
 void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
+// A X = B by substitution over a packed TriangularMatrix's stored rows, read once (contract at
+// the definition, CpuMatvecPacked.cpp); false outside it.
+bool solve_triangular_packed(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);

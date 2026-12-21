@@ -93,7 +93,8 @@ def test_3_4_C5_elementwise_ops_release_the_gil_on_large_operands():
 
     big = pc.matrix(rng.random((3000, 3000)))
     done, ticks = threading.Event(), [0]
-    t = threading.Thread(target=lambda: ([big + big for _ in range(3)], done.set()))
+    # (big + big is a pending sum, formed in microseconds: the sum computed is what holds or releases the GIL.)
+    t = threading.Thread(target=lambda: ([pc.materialize(big + big) for _ in range(3)], done.set()))
     t.start()
     while not done.is_set():
         ticks[0] += 1
@@ -1775,7 +1776,9 @@ def test_bool_symmetric_slices_bool_vector_slices_and_vector_index_arrays_gather
                 ([7, 7, 250], slice(299, 0, -2))):
         pc._native._debug_clear_kernel_trace()
         got = np.asarray(sym[key])
-        assert pc._native._debug_last_kernel_trace() == "bit_words.symmetric_elements"
+        # (rows in another order than a run: tiles of bytes, catalog 602)
+        want = "bit_words.symmetric_elements" if key[0] == slice(3, 40) else "bit_words.symmetric_tiles"
+        assert pc._native._debug_last_kernel_trace() == want
         np.testing.assert_array_equal(got, s[key])
     bv = rng.random(1000) < 0.5
     v = pc.vector(bv)

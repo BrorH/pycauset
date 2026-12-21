@@ -78,7 +78,8 @@ jobs:
           (sudo apt-get update -q || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others")
           sudo apt-get install -y -q valgrind
           python -m pip install --upgrade pip
-          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy scipy
+          # psutil: the benchmark guard (benchmarks/guard.py) and massive.py's memory and I/O counters
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy scipy psutil
           python -m pip install --no-build-isolation .
       - id: b
         name: Speed gate

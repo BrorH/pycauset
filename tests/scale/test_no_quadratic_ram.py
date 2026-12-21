@@ -87,6 +87,10 @@ def env(tmp_path_factory):
     saved = (native._get_ram_safety_margin(), native._set_thread_placement(0))
     pc.set_backing_dir(d)
     native._set_ram_safety_margin(1 << 62)
+    # The mapped route: the explicit write sink's stripe buffers (core/RangeWriter.hpp, a constant
+    # of 8 MiB stripes: the open ones, kWriters in flight, kQueue queued) are more than this budget
+    # at n = 3000 (25-33 MB); test_explicit_writes.py covers that route.
+    native._set_explicit_writes(0)
     warnings.simplefilter("ignore")
     rng = np.random.default_rng(7)
     a = rng.standard_normal((N, N))
@@ -105,6 +109,7 @@ def env(tmp_path_factory):
     sampler = _Sampler()
     yield ops, sampler
     sampler.close()
+    native._set_explicit_writes(1)
     native._set_ram_safety_margin(saved[0])
     native._set_thread_placement(saved[1])
 
@@ -154,10 +159,8 @@ CASES = {
     "G + G": (lambda o: o["G"] + o["G"], STREAM, D),
     "sum(G)": (lambda o: pc.sum(o["G"]), STREAM, 0),
     "sum(G, axis=1)": (lambda o: pc.sum(o["G"], axis=1), STREAM, VEC),
-    "G @ v": pytest.param(lambda o: o["G"] @ o["v"], STREAM, VEC,
-                          marks=_gap("grid @ v makes a temporary per leaf (blocks-ooc.md item 4)")),
-    "G @ G": pytest.param(lambda o: o["G"] @ o["G"], STREAM, D,
-                          marks=_gap("block::matmul allocates a tile per inner block (blocks-ooc.md item 3)")),
+    "G @ v": (lambda o: o["G"] @ o["v"], STREAM, VEC),  # each leaf's own product (memory plan step 10)
+    "G @ G": (lambda o: o["G"] @ o["G"], STREAM, D),  # one tile a block, the leaves read in place
     # dense LAPACK past RAM: refused, before any work
     "det(A)": (lambda o: pc.det(o["A"]), REFUSE, 0),
     "slogdet(A)": (lambda o: pc.slogdet(o["A"]), REFUSE, 0),

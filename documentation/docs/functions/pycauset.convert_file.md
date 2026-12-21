@@ -6,17 +6,20 @@ search:
 # pycauset.convert_file
 
 ```python
-pycauset.convert_file(src_path, dst_path, *, dst_format=None, allow_huge=False, dtype=None, npz_key=None)
+pycauset.convert_file(src_path, dst_path, *, dst_format=None, dtype=None, npz_key=None)
 ```
 
 Convert a file between the `.pycauset`, `.npy` and `.npz` formats.
+
+One pass: the source is mapped (an uncompressed `.npy`, `.npz` member or `.pycauset`
+payload) and streamed into the destination, so neither is held whole in memory and nothing
+else is written.
 
 ## Parameters
 
 * **src_path** (*str or Path*): The source; its suffix (`.pycauset`, `.npy`, `.npz`) gives its format.
 * **dst_path** (*str or Path*): The destination.
 * **dst_format** (*str or None*): `"pycauset"`, `"npy"` or `"npz"`; `None` takes it from `dst_path`'s suffix.
-* **allow_huge** (*bool*): Skip the export's size guard (NumPy destinations).
 * **dtype** (*NumPy dtype or None*): The dtype of a NumPy destination's array.
 * **npz_key** (*str or None*): The array to read from an `.npz` source (default: the alphabetically first) or its name in an `.npz` destination (default: `"array"`).
 

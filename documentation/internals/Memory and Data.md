@@ -75,8 +75,17 @@ result size and passes.
 A persisted `.pycauset` file behaves like an immutable snapshot once loaded:
 
 - Loading it gives you a snapshot-backed view.
-- Mutating it does not overwrite the snapshot file. The object switches to a
-  copy-on-write working copy instead.
+- Mutating it does not overwrite the snapshot file. A write goes to the file's copy-on-write
+  pages while the pages it writes fit the memory budget: a write costs what it writes
+  (`PersistentObject::ensure_unique(runs)`, `MemoryMapper::admit_private_write`, which keeps
+  a bit per written page). Past the budget it first copies the storage into a temporary file
+  of its own (`cow_copy`), which the write-behind writes back. The written pages are private
+  memory nothing releases: Linux maps the file `MAP_NORESERVE` and takes a page as it is first
+  written. Windows charges the whole view to the commit limit when it becomes writable
+  (`FILE_MAP_COPY`), and counts it as the process's private memory from then on, so there the
+  first write still needs room for the whole file (charging a page at a time there needs a view
+  per written range: not done). Writers tell the gate their byte runs (a scatter its lines, `set` its
+  element); one that does not is charged the whole storage.
 
 See [[guides/Storage and Memory]] for the user-facing policy.
 
@@ -85,7 +94,9 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
 - **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
-  physical memory on Windows, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
+  physical memory on Windows, or its commit room if that is smaller: private memory past the
+  commit limit makes Windows grow the page file and page the machine; a loaded file charges no
+  commit until it is written, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
@@ -132,7 +143,8 @@ written and freed per tile, cost 33-200 us on the Windows heap.
 ### Execution on mapped storage
 
 Kernels run directly on the storage, RAM or mapped file (BLAS on the mapped pages; the OS
-pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core]]).
+pager does the I/O). Past the memory the routines of [[internals/Out of Core|Out of Core]] read by panels
+and tiles instead (the panel product, the tiled GEMM).
 
 ## IO Accelerator
 
@@ -142,7 +154,11 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
   sparse size: a sparse file larger than the disk's free space died with SIGBUS at the first write
   past it. Every platform checks the free space first (`fstatvfs`; Windows
   `GetDiskFreeSpaceEx`): `fallocate` of more than the disk holds reserved every free block before
-  it failed, so other writers to that disk saw it full for a moment. Linux then uses
+  it failed, so other writers to that disk saw it full for a moment. The check keeps the **disk
+  reserve** free as well: 5% of the disk, at most 10 GiB, for the operating system and other
+  programs (a full system disk stops the whole machine: the page file cannot grow). Saves
+  check the same reserve before their first byte (`pycauset::require_disk_room`: `pc.save`'s
+  payloads, `save_npy`, `save_npz`). Linux then uses
   `fallocate` (`ftruncate` only where the file system has none); macOS `ftruncate`; Windows
   `SetEndOfFile`. No room is `pycauset::storage_error` (`MemoryError`
   in Python), and the file is removed. (Windows' `SetFileValidData` is not used: it skips the
@@ -151,7 +167,7 @@ pager does the I/O). There is no tiled path ([[internals/Out of Core|Out of Core
 - **Read:** `PrefetchVirtualMemory` (Windows) / `madvise(MADV_WILLNEED)` or
   `MAP_POPULATE` (Linux) pulls pages into the page cache before the CPU faults on
   them.
-- **Discard:** `OfferVirtualMemory` (Windows) / `MADV_DONTNEED` (Linux) lets the
+- **Discard:** a flush and `VirtualUnlock` (Windows) / `MADV_DONTNEED` (Linux) lets the
   OS drop pages that will not be reused. Only shared file pages, which read back from the
   file: RAM storage and copy-on-write snapshots (written pages exist only in memory) are
   skipped, and only whole pages inside the range are dropped.
@@ -168,7 +184,9 @@ The workflow is: create (reserve space) -> prefetch -> compute -> discard.
 
 A large object converted naively to a NumPy array would blow up RAM. The export guard
 (`src/bindings/numpy_export_guard.hpp`, `_internal/export_guard.py`) is by size only: an export that would not fit in free RAM, or that exceeds
-the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. Whether the object is
+the `set_export_max_bytes` ceiling, raises unless `allow_huge=True`. "Free" keeps half the
+reserve (at most half the default one, `budget::Margin::half`): the export may use PyCauset's
+share of the reserve, never the machine's. Whether the object is
 in RAM or in a file does not matter: file backing is automatic, so it is no reason to refuse
 (F-016). See [[docs/functions/pycauset.to_numpy.md|pycauset.to_numpy]].
 

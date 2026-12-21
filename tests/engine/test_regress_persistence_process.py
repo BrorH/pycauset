@@ -825,9 +825,14 @@ def test_storage_past_the_backing_disk_raises_memory_error_at_once(tmp_path):
     # with SIGBUS at the first write past it; causet(n=10**8) drew points for 68 s, then raised
     # RuntimeError. Both are MemoryError now, before any work, and the file is removed. (A
     # sprinkle's bits are built when read: 2 * 10**6 points, 250 GB of bits.)
+    import math
+    import shutil
     import time
 
-    big = _d2.sprinkle(2 * 10**6, seed=1)
+    # Points enough that the bits (n^2 / 16 bytes) pass the disk's free space 1.5 times over: 2 *
+    # 10**6 points (250 GB) fit a disk with 400 GB free, and the copy then wrote them (the PC).
+    n = max(2 * 10**6, math.isqrt(int(1.5 * 16 * shutil.disk_usage(tmp_path).free)))
+    big = _d2.sprinkle(n, seed=1)
     old_dir = pc._storage_root()
     pc.set_backing_dir(str(tmp_path))
     try:
@@ -1264,6 +1269,97 @@ def test_a_backing_file_larger_than_the_disk_is_refused_before_any_block_is_rese
     assert int(named.group(1)) >= 0.5 * free_bytes(where), str(e.value)
 
 
+def test_a_backing_file_leaves_the_disk_reserve_free():
+    # A file that fits the free space but would leave less than the disk reserve (5% of the
+    # disk, at most 10 GiB) is refused before any block is reserved: a full system disk stops
+    # the whole machine (the page file cannot grow).
+    import os
+    import shutil
+
+    with pytest.raises(MemoryError) as e:
+        pc.zeros((1 << 26, 1 << 26))  # 32 PB: names the backing directory
+    where = os.path.dirname(re.search(r"backing file (\S+?\.pycauset-tmp)", str(e.value)).group(1))
+    usage = shutil.disk_usage(where)
+    reserve = min(usage.total // 20, 10 << 30)
+    if reserve < 256 << 20 or usage.free < 2 * reserve:
+        pytest.skip("the disk is too small or too full for this check")
+    n = int(((usage.free - reserve // 2) / 8) ** 0.5)  # inside the free space, inside the reserve
+    before = shutil.disk_usage(where).free
+    with pytest.raises(MemoryError, match="kept free for the system"):
+        pc.zeros((n, n), storage="disk")
+    assert shutil.disk_usage(where).free > before - (1 << 30)
+
+
+def test_a_save_leaves_the_disk_reserve_free(tmp_path):
+    # pc.save, save_npy and save_npz check the disk reserve before their first byte (the same
+    # check as a new backing file's): a save wrote until the disk was full.
+    import shutil
+
+    from pycauset._internal import persistence
+
+    with open(tmp_path / "x.bin", "wb") as f:
+        handle = persistence._os_handle(f.fileno())
+        free = shutil.disk_usage(tmp_path).free
+        with pytest.raises(MemoryError, match="kept free for the system"):
+            native._require_disk_room(handle, free, "save")
+        native._require_disk_room(handle, 1, "save")
+
+
+def _limit_with_room(room):
+    # A memory cap that leaves about `room` bytes of the budget's room (the cap less PyCauset's
+    # own private memory and its claims).
+    pc.set_memory_limit(None)
+    free = native._memory_budget()[0]
+    pc.set_memory_limit(free)  # room: the cap less the private memory, below the free figure
+    private = free - native._memory_budget()[0]
+    pc.set_memory_limit(private + room)
+
+
+def test_a_write_to_a_loaded_file_costs_what_it_writes(tmp_path):
+    # A loaded file's write goes to its copy-on-write pages while the pages it writes fit the
+    # memory budget (catalog 559: one element written into a file past the memory copied all of
+    # it). Past it the storage is copied into a file of its own first (its written pages are
+    # memory nothing releases). Windows' first write also needs commit room for the whole view.
+    path = tmp_path / "m.pycauset"
+    ref = np.arange(2048 * 2048, dtype=np.float64).reshape(2048, 2048)  # 32 MiB
+    pc.save(pc.matrix(ref), path)
+    M = pc.load(path)
+    _limit_with_room(4 << 20)  # room for 4 MiB, not for the 32 MiB file
+    try:
+        M[0, 0] = -1.0  # a page
+        M[5] = -2.0  # a row: 16 KiB
+        M[:, 7] = -3.0  # a column: a page of each row, 8 MiB charged (more than the room)
+    finally:
+        pc.set_memory_limit(None)
+    assert "cow_copy" in M.backing_file, M.backing_file  # (the column)
+    N = pc.load(path)
+    _limit_with_room(4 << 20)
+    try:
+        N[0, 0] = -1.0
+        N[5] = -2.0
+        N[9, 100:200] = -4.0
+        N[0, 1] = -5.0  # (its page written already)
+    finally:
+        pc.set_memory_limit(None)
+    # Copy-on-write, no file; Windows charges the view's whole commit at the first write (and
+    # counts it as private memory), so there the first write past the room still copies.
+    assert ("cow_copy" in N.backing_file) == (sys.platform == "win32"), N.backing_file
+    want = ref.copy()
+    want[0, 0], want[5], want[9, 100:200], want[0, 1] = -1.0, -2.0, -4.0, -5.0
+    np.testing.assert_array_equal(np.asarray(N), want)
+    want[:, 7] = -3.0
+    want[9, 100:200], want[0, 1] = ref[9, 100:200], ref[0, 1]
+    np.testing.assert_array_equal(np.asarray(M), want)
+    np.testing.assert_array_equal(np.asarray(pc.load(path)), ref)  # the file is unchanged
+    O = pc.load(path)
+    pc.set_memory_limit(1 << 20)  # no room at all
+    try:
+        O[0, 0] = -1.0
+    finally:
+        pc.set_memory_limit(None)
+    assert "cow_copy" in O.backing_file and O[0, 0] == -1.0 and O[0, 1] == 1.0
+
+
 def test_a_complex_float16_object_saved_to_npy_reads_back_as_complex_float32(tmp_path):
     # Documented (NumPy has no complex32); the values survive.
     a = pc.matrix(np.array([[1 + 2j, 0.5j]], dtype=np.complex64), dtype="complex_float16")
@@ -1408,9 +1504,13 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
         b = pc.matrix(rng.standard_normal((4000, 4000)))
         threading.Timer(0.3, _thread.interrupt_main).start()
         t = time.perf_counter()
-        with pytest.raises(KeyboardInterrupt):
-            for _ in range(50):
-                pc.materialize(b @ b)
+        previous = native._set_gemm_panel_flops(2e10)  # panels of a tenth of a second here
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                for _ in range(50):
+                    pc.materialize(b @ b)
+        finally:
+            native._set_gemm_panel_flops(previous)
         assert time.perf_counter() - t < 20
         assert "stopping (Ctrl-C)" in capsys.readouterr().err
         np.testing.assert_allclose(np.asarray(pc.inv(pc.matrix(np.diag([2.0, 4.0])))), np.diag([0.5, 0.25]))

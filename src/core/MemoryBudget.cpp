@@ -2,7 +2,9 @@
 #include "pycauset/core/MemoryBudget.hpp"
 
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -13,6 +15,7 @@ namespace pycauset::core::budget {
 
 namespace {
 std::atomic<uint64_t> g_claimed{0};
+std::atomic<uint64_t> g_held[2]{0, 0};  // Held::dirty, Held::resident
 std::atomic<uint64_t> g_limit{0};
 thread_local int64_t t_request = -1;
 
@@ -27,14 +30,30 @@ uint64_t free_less(uint64_t keep) {
 }
 }  // namespace
 
-uint64_t claimed() { return g_claimed.load(std::memory_order_relaxed); }
+uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
+void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
+
+uint64_t claimed() { return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident); }
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
 uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + claimed()); }
 
+uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin()); }
+
+uint64_t room_for_held() {
+    return free_less(MemoryGovernor::instance().get_safety_margin() + g_claimed.load(std::memory_order_relaxed));
+}
+
 bool fits(uint64_t bytes, Margin margin) {
-    const uint64_t r = margin == Margin::none ? free_less(claimed()) : room();
+    if (margin == Margin::half) {
+        // Half the reserve, at most half the default one (10% of the RAM, at most 2 GiB): a
+        // larger reserve set for PyCauset's own objects does not refuse a small export (157).
+        const MemoryGovernor& g = MemoryGovernor::instance();
+        const uint64_t keep = std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
+        return bytes < free_less(keep + claimed());
+    }
+    const uint64_t r = room();
     return bytes < r;
 }
 
@@ -61,6 +80,18 @@ bool place_in_ram(uint64_t bytes, bool claimed) {
 }
 
 uint64_t derived_share() { return room() / 2; }
+
+uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
+    const auto r = MemoryGovernor::instance().read_pressure();
+    const uint64_t mine = resident_bytes(p, bytes);
+    // The write-behind's resident part of the range (Windows) is held for it in the ledger: a
+    // claim of this range, not against it (counted against it, an 11.7 GB file with 24 GB free
+    // was let go at every pass of eigvalsh: 501 s against 170).
+    const uint64_t held_for_it = std::min<uint64_t>(resident_part(p, bytes), held(Held::resident));
+    const uint64_t others = less(r.process_file_resident, mine);
+    const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
+    return less(std::min(cap, room() + held_for_it + mine), in_flight);
+}
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what) {
     want = std::max(want, min);

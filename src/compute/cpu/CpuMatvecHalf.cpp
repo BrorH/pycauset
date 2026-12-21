@@ -6,6 +6,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/RawRows.hpp"
@@ -122,8 +123,8 @@ __attribute__((target("avx2,fma,f16c"))) void half_row_dot_c_f16c(const uint16_t
     out[1] = si;
 }
 // y[j] = sum_i S[i][j] x_i over stored rows i in [0, srows) and columns [j0, j1) of a dense
-// half-precision storage S (row stride scols elements), accumulated in float into y (kW floats
-// per element, complex interleaved). The transposed product (v @ A of a plain dense A) by
+// half-precision storage S (row stride scols elements), added in float to y (kW floats per
+// element, complex interleaved). The transposed product (v @ A of a plain dense A) by
 // column blocks: each block's accumulator stays in L1, every stored row is read once over the
 // blocks, and no reduction across tasks (it gathered columns through a transposing copy: v @ A
 // of complex32 at n = 1024 0.59 ms, NumPy's complex64 0.10). x: planar xr / xi.
@@ -133,7 +134,6 @@ __attribute__((target("avx2,fma,f16c"))) void half_columns_f16c(const uint16_t* 
                                                                  const float* xi, float* y) {
     constexpr uint64_t kW = kC ? 2 : 1;
     const uint64_t n = (j1 - j0) * kW;
-    for (uint64_t k = 0; k < n; ++k) y[k] = 0.0f;
     for (uint64_t i = 0; i < srows; ++i) {
         const uint16_t* h = S + (i * scols + j0) * kW;
         const __m256 vr = _mm256_set1_ps(xr[i]);
@@ -157,6 +157,46 @@ __attribute__((target("avx2,fma,f16c"))) void half_columns_f16c(const uint16_t* 
         }
     }
 }
+// scaled_halves' loop over 8 values at a time: each widened to double, times s, rounded to float
+// by round-to-odd (double_to_float_round_odd: then F16C's rounding to half is the correct one).
+__attribute__((target("avx2,fma,f16c"))) inline __m128 round_odd_f16c(__m256d d) {
+    const __m128 f = _mm256_cvtpd_ps(d);
+    const __m256d back = _mm256_cvtps_pd(f);
+    const __m256d abs = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7fffffffffffffffLL));
+    const __m256i lanes = _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6);  // (a 64-bit mask's low halves)
+    const __m128i away = _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(
+        _mm256_castpd_si256(_mm256_cmp_pd(_mm256_and_pd(back, abs), _mm256_and_pd(d, abs), _CMP_GT_OQ)), lanes));
+    const __m128i inexact =
+        _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(_mm256_castpd_si256(_mm256_cmp_pd(back, d, _CMP_NEQ_UQ)), lanes));
+    __m128i u = _mm_add_epi32(_mm_castps_si128(f), away);  // (away: -1, one step back)
+    u = _mm_or_si128(u, _mm_srli_epi32(inexact, 31));
+    return _mm_castsi128_ps(u);
+}
+__attribute__((target("avx2,fma,f16c"))) void scaled_halves_f16c(const uint16_t* h, uint64_t n, double s, bool conj_odd,
+                                                                   uint16_t* out) {
+    const __m256d sv = _mm256_set1_pd(s);
+    const __m128i flip = conj_odd ? _mm_set1_epi32(int32_t(0x80000000u)) : _mm_setzero_si128();  // (odd 16-bit lanes)
+    uint64_t k = 0;
+    for (; k + 8 <= n; k += 8) {
+        const __m256 f = _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(h + k)));
+        const __m128 lo = round_odd_f16c(_mm256_mul_pd(_mm256_cvtps_pd(_mm256_castps256_ps128(f)), sv));
+        const __m128 hi = round_odd_f16c(_mm256_mul_pd(_mm256_cvtps_pd(_mm256_extractf128_ps(f, 1)), sv));
+        const __m128i o = _mm256_cvtps_ph(_mm256_set_m128(hi, lo), _MM_FROUND_TO_NEAREST_INT);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + k), _mm_xor_si128(o, flip));
+    }
+    for (; k < n; ++k) {
+        const uint16_t r = float16_t(static_cast<double>(detail::half_bits_to_float(h[k])) * s).bits;
+        out[k] = conj_odd && (k & 1) ? uint16_t(r ^ 0x8000u) : r;
+    }
+}
+__attribute__((target("avx2,fma,f16c"))) void halves_of_doubles_f16c(const double* d, uint64_t n, uint16_t* out) {
+    uint64_t k = 0;
+    for (; k + 8 <= n; k += 8) {
+        const __m128 lo = round_odd_f16c(_mm256_loadu_pd(d + k)), hi = round_odd_f16c(_mm256_loadu_pd(d + k + 4));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + k), _mm256_cvtps_ph(_mm256_set_m128(hi, lo), _MM_FROUND_TO_NEAREST_INT));
+    }
+    for (; k < n; ++k) out[k] = float16_t(d[k]).bits;
+}
 #endif
 template <bool kC>
 auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, const float*, float*) {
@@ -165,6 +205,63 @@ auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, co
 #endif
     return half_row_dot<kC>;
 }
+// half_columns_f16c's loop where F16C is not there (or not compiled: MSVC).
+template <bool kC>
+void half_columns(const uint16_t* S, uint64_t srows, uint64_t scols, uint64_t j0, uint64_t j1, const float* xr,
+                  const float* xi, float* y) {
+    constexpr uint64_t kW = kC ? 2 : 1;
+    const uint64_t n = (j1 - j0) * kW;
+    for (uint64_t i = 0; i < srows; ++i) {
+        const uint16_t* h = S + (i * scols + j0) * kW;
+        for (uint64_t k = 0; k < n; k += kW) {
+            const float ar = detail::half_bits_to_float(h[k]);
+            if constexpr (kC) {
+                const float ai = detail::half_bits_to_float(h[k + 1]);
+                y[k] += ar * xr[i] - ai * xi[i];
+                y[k + 1] += ai * xr[i] + ar * xi[i];
+            } else {
+                y[k] += ar * xr[i];
+            }
+        }
+    }
+}
+template <bool kC>
+auto pick_half_columns() -> void (*)(const uint16_t*, uint64_t, uint64_t, uint64_t, uint64_t, const float*, const float*, float*) {
+#ifdef PYCAUSET_HAS_F16C_ROWS
+    if (cpu_has_avx2_f16c()) return half_columns_f16c<kC>;
+#endif
+    return half_columns<kC>;
+}
+
+// n stored half values (a complex32 one's parts: n even) times a real factor s, each rounded once
+// to half (the view rule: half(double(x) * s)); conj_odd negates the odd ones (a conjugated
+// complex32 view's imaginary parts). The values of a rounded view of half storage.
+inline void scaled_halves(const uint16_t* h, uint64_t n, double s, bool conj_odd, uint16_t* out) {
+#ifdef PYCAUSET_HAS_F16C_ROWS
+    if (cpu_has_avx2_f16c()) return scaled_halves_f16c(h, n, s, conj_odd, out);
+#endif
+    for (uint64_t k = 0; k < n; ++k) {
+        const uint16_t r = float16_t(static_cast<double>(detail::half_bits_to_float(h[k])) * s).bits;
+        out[k] = conj_odd && (k & 1) ? uint16_t(r ^ 0x8000u) : r;
+    }
+}
+
+// Rows [i0, i1) of m's view as their values in half precision: read in Wd (the exact product of
+// a stored value and the factor, conjugated) and rounded once, as the written-out view holds them.
+template <typename In, typename Wd>
+void rounded_rows(const MatrixBase& m, uint64_t i0, uint64_t i1, In* out) {
+    const uint64_t k = (i1 - i0) * m.cols();
+    const core::PoolScratch<Wd> wide(k);
+    read_rows(m, i0, i1, wide.get());
+    // (Each double, a complex value's parts in order, to its half: the layouts match.)
+    const auto* d = reinterpret_cast<const double*>(wide.get());
+    auto* o = reinterpret_cast<uint16_t*>(out);
+    const uint64_t n = k * (sizeof(Wd) / sizeof(double));
+#ifdef PYCAUSET_HAS_F16C_ROWS
+    if (cpu_has_avx2_f16c()) return halves_of_doubles_f16c(d, n, o);
+#endif
+    for (uint64_t q = 0; q < n; ++q) o[q] = float16_t(d[q]).bits;
+}
 
 // Half-precision storage (float16 / complex32; the entry's half rule), any class the bulk
 // reader reads: tiles of stored rows (transposition and mirror applied: raw_rows), each row
@@ -172,12 +269,24 @@ auto pick_half_row_dot() -> void (*)(const uint16_t*, uint64_t, const float*, co
 // when conjugated, else raw * s (ViewValue.hpp): y = conj(s) conj(R conj(x)), or s (R x). Tiles
 // of at most 8K elements: their buffers come back from the heap, not fresh pages. The blocked
 // complex128 reader ran complex32 at n = 1024 in 5-14 ms (NumPy's complex64 0.08).
+// `rounded`: a dense view whose values are rounded products (view_rounds_values), read by its
+// values (rounded_rows; sv 1, cj false) instead of its storage.
 // (Function templates, not lambdas nested in generic lambdas: CLAUDE.md's MSVC rule.)
 template <typename In, typename M>
 bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::vector<float>& xr,
                       const std::vector<float>& xi, std::complex<double> sv, bool cj,
-                      std::conditional_t<std::is_same_v<In, complex_half>, std::complex<double>, double>* y) {
+                      std::conditional_t<std::is_same_v<In, complex_half>, std::complex<double>, double>* y,
+                      const MatrixBase* rounded) {
     constexpr bool kC = std::is_same_v<In, complex_half>;
+    using Wd = std::conditional_t<kC, std::complex<double>, double>;
+    constexpr uint64_t kHalves = kC ? 2 : 1;
+    // A rounded view under a real factor: its stored values scaled and rounded in bulk
+    // (scaled_halves); under another factor read by the value reader (rounded_rows).
+    const bool real_factor = rounded && rounded->get_scalar().imag() == 0.0;
+    const double rs = rounded ? rounded->get_scalar().real() : 1.0;
+    const bool conj_odd = kC && rounded && rounded->is_conjugated();
+    const uint16_t* stored_halves = nullptr;  // (a dense storage's)
+    if constexpr (cls::kind_v<M> == cls::Kind::Dense) stored_halves = reinterpret_cast<const uint16_t*>(typed.data());
     auto dot = pick_half_row_dot<kC>();
     // complex32 on F16C: the interleaved kernel over x duplicated per part (above).
     std::vector<float> xrr, xii;
@@ -201,29 +310,64 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
     // classes copy a tile of stored rows first (raw_rows applies transposition and mirrors).
     const In* in_place = nullptr;
     if constexpr (cls::kind_v<M> == cls::Kind::Dense) {
-        if (!typed.is_transposed()) in_place = typed.data();
-#ifdef PYCAUSET_HAS_F16C_ROWS
-        // Transposed (v @ A): the stored rows scaled into column blocks (half_columns_f16c), at
-        // least 32 blocks (ParallelFor runs fewer inline) of whole AVX vectors where it can.
-        if (typed.is_transposed() && cpu_has_avx2_f16c()) {
+        if (!typed.is_transposed() && !rounded) in_place = typed.data();
+        // Transposed (v @ A, A.T @ v): the storage a panel of about 16 MB of stored rows at a time,
+        // each panel's columns in blocks across the pool (half_columns: a block's accumulator stays
+        // in L1), at least 32 blocks (ParallelFor runs fewer inline) of whole AVX vectors where it
+        // can. Blocks over the whole storage walked every stored row per block, together a few
+        // pages of each row at a time: a 4.2 GB float16 file at 1.2x the memory read 32 GB, 45 s
+        // against `H @ v` 2.0 s (catalog 583).
+        if (typed.is_transposed()) {
             constexpr uint64_t kW = kC ? 2 : 1;
+            const auto columns = pick_half_columns<kC>();
             const auto* S = reinterpret_cast<const uint16_t*>(typed.data());
             const uint64_t w = std::max<uint64_t>(8, ((rows + 31) / 32 + 7) / 8 * 8);
-            ParallelForRange(0, rows, [&](size_t j0, size_t j1) {
-                std::vector<float> acc((j1 - j0) * kW);
-                half_columns_f16c<kC>(S, cols, rows, j0, j1, xr.data(), kC ? xi.data() : xr.data(), acc.data());
-                for (uint64_t j = j0; j < j1; ++j) {
-                    if constexpr (kC) {
-                        const std::complex<double> raw_y(acc[2 * (j - j0)], acc[2 * (j - j0) + 1]);
-                        y[j] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
-                    } else {
-                        y[j] = sv.real() * static_cast<double>(acc[j - j0]);
-                    }
+            const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / std::max<uint64_t>(rows * sizeof(In), 1));
+            std::vector<float> acc(rows * kW, 0.0f);
+            const auto stored = rounded ? rounded->transposed_clone() : nullptr;  // (its rows: the stored rows' values)
+            // A file's panel is copied out first, in contiguous pieces across the pool: read where
+            // the blocks walk it, its pages came in at 0.7 GB/s, copied 1.2 (v @ H, 4.2 GB at 1.1x).
+            const bool copied = rounded || typed.is_file_backed();
+            const core::PoolScratch<In> values(copied ? std::min(pr, cols) * rows : 0);
+            for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+                const uint64_t p1 = std::min(cols, p0 + pr);
+                if (typed.is_file_backed()) {  // (this panel at the first, then the next one ahead of its use)
+                    if (p0 == 0) core::read_soon(S, (p1 - p0) * rows * sizeof(In));
+                    if (p1 < cols) core::read_soon(S + p1 * rows * kW, (std::min(cols, p1 + pr) - p1) * rows * sizeof(In));
                 }
-            }, w);
+                const uint16_t* panel = S + p0 * rows * kW;
+                if (copied) {
+                    const uint64_t step = std::max<uint64_t>(1, (uint64_t{1} << 15) / std::max<uint64_t>(rows, 1));
+                    ParallelFor(0, (p1 - p0 + step - 1) / step, [&](size_t t) {
+                        const uint64_t r0 = p0 + t * step, r1 = std::min(p1, r0 + step);
+                        In* o = values.get() + (r0 - p0) * rows;
+                        if (!rounded)
+                            std::memcpy(static_cast<void*>(o), S + r0 * rows * kW, (r1 - r0) * rows * sizeof(In));
+                        else if (real_factor)
+                            scaled_halves(S + r0 * rows * kW, (r1 - r0) * rows * kW, rs, conj_odd, reinterpret_cast<uint16_t*>(o));
+                        else
+                            rounded_rows<In, Wd>(*stored, r0, r1, o);
+                    });
+                    panel = reinterpret_cast<const uint16_t*>(values.get());
+                }
+                ParallelForRange(0, rows, [&](size_t j0, size_t j1) {
+                    // (In a block of its own, added after: blocks of one array side by side shared
+                    // cache lines, v @ H at n = 4,000 2.6x the time.)
+                    std::vector<float> part(acc.begin() + j0 * kW, acc.begin() + j1 * kW);
+                    columns(panel, p1 - p0, rows, j0, j1, xr.data() + p0, kC ? xi.data() + p0 : xr.data() + p0, part.data());
+                    std::copy(part.begin(), part.end(), acc.begin() + j0 * kW);
+                }, w);
+            }
+            for (uint64_t j = 0; j < rows; ++j) {
+                if constexpr (kC) {
+                    const std::complex<double> raw_y(acc[2 * j], acc[2 * j + 1]);
+                    y[j] = cj ? std::conj(sv) * std::conj(raw_y) : sv * raw_y;
+                } else {
+                    y[j] = sv.real() * static_cast<double>(acc[j]);
+                }
+            }
             return true;
         }
-#endif
     }
     ParallelFor(0, blocks, [&](size_t blk) {
         const uint64_t i0 = blk * tr, i1 = std::min(rows, i0 + tr);
@@ -233,7 +377,12 @@ bool half_matvec_rows(const M& typed, uint64_t rows, uint64_t cols, const std::v
             hb = reinterpret_cast<const uint16_t*>(in_place + i0 * cols);
         } else {
             raw.reset(new In[(i1 - i0) * cols]);
-            if (!raw_rows<In>(typed, i0, i1, raw.get())) {
+            if (real_factor && stored_halves) {  // (rows of the storage: not transposed here)
+                scaled_halves(stored_halves + i0 * cols * kHalves, (i1 - i0) * cols * kHalves, rs, conj_odd,
+                              reinterpret_cast<uint16_t*>(raw.get()));
+            } else if (rounded) {
+                rounded_rows<In, Wd>(*rounded, i0, i1, raw.get());
+            } else if (!raw_rows<In>(typed, i0, i1, raw.get())) {
                 ok = false;
                 return;
             }
@@ -257,6 +406,7 @@ template <typename In>
 bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     constexpr bool kC = std::is_same_v<In, complex_half>;
     using Wd = std::conditional_t<kC, std::complex<double>, double>;
+
     auto* out = result.get_data_type() == MatrixTraits<Wd>::data_type ? &cls::expect<DenseVector<Wd>>(result) : nullptr;
     if (!out || m.is_subview() || m.get_data_type() != (kC ? DataType::COMPLEX_FLOAT16 : DataType::FLOAT16)) return false;
     // The rows are dotted in float: right for a half-precision result (a vector of bool, 8-bit
@@ -267,9 +417,14 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     if (vt != DataType::BIT && vt != DataType::INT8 && vt != DataType::UINT8 && vt != DataType::FLOAT16 &&
         vt != DataType::COMPLEX_FLOAT16)
         return false;
-    const std::complex<double> sv = m.get_scalar();
-    const bool cj = kC && m.is_conjugated();
-    if (!kC && sv.imag() != 0.0) return false;
+    if (!kC && m.get_scalar().imag() != 0.0) return false;
+    // A view whose values are rounded products (2 * H: each rounded to half, 2 * 40000 is inf) is
+    // read by its values, the factor and conjugation in them (it was written out whole first:
+    // `(H * 2) @ v` of a 4.2 GB float16 file wrote 4 GB, catalog 584).
+    const bool rounded = view_rounds_values(m);
+    if (rounded && m.get_structure() != Structure::DENSE) return false;
+    const std::complex<double> sv = rounded ? std::complex<double>(1.0, 0.0) : m.get_scalar();
+    const bool cj = kC && !rounded && m.is_conjugated();
     const uint64_t rows = m.rows(), cols = m.cols();
     std::vector<Wd> xw(cols);
     read_rows(*as_row_matrix(v), 0, 1, xw.data());
@@ -287,7 +442,7 @@ bool half_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& result)
     visit_matrix(m, [&](const auto& typed) {
         if constexpr (has_raw_rows_v<In, std::decay_t<decltype(typed)>>) {
             readable = true;
-            ok = half_matvec_rows<In>(typed, rows, cols, xr, xi, sv, cj, out->data());
+            ok = half_matvec_rows<In>(typed, rows, cols, xr, xi, sv, cj, out->data(), rounded ? &m : nullptr);
         }
     });
     if (!readable) return false;

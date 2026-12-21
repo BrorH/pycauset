@@ -83,7 +83,7 @@ void bind_core(py::module_& m) {
     // The memory budget (core/MemoryBudget.hpp): the one figure the Python side asks too.
     m.def("_memory_fits", [](uint64_t bytes, bool reserve) {
         return pycauset::core::budget::fits(bytes, reserve ? pycauset::core::budget::Margin::reserve
-                                                           : pycauset::core::budget::Margin::none);
+                                                           : pycauset::core::budget::Margin::half);
     }, py::arg("bytes"), py::arg("reserve") = true);
     m.def("_memory_budget", []() {
         return py::make_tuple(pycauset::core::budget::room(), pycauset::core::budget::claimed());
@@ -235,6 +235,14 @@ void bind_core(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::linear_vector(seed, n, difference).release());
     }, py::arg("seed"), py::arg("n"), py::arg("difference"),
        "Internal: n values seed[0] + i * d of seed's dtype, d = seed[1] - seed[0] (difference) or seed[1].");
+    // `iter(x)` of a matrix or vector: CPython's sequence iterator over x[0], x[1], ... until IndexError,
+    // so each element is read by the class's sq_item slot (fast_subscript.hpp; 582: a Python generator
+    // calling x[i] made `for x in v` of 10^6 elements 1.5x slower).
+    m.def("_sequence_iter", [](const py::object& x) {
+        PyObject* it = PySeqIter_New(x.ptr());
+        if (!it) throw py::error_already_set();
+        return py::reinterpret_steal<py::object>(it);
+    }, py::arg("x"));
     m.def("_is_subview", [](const pycauset::MatrixBase& a) { return a.is_subview(); }, py::arg("a"),
           "Internal: whether a is a window of another matrix's storage.");
     m.def("_diagonal", [](const pycauset::MatrixBase& a, int64_t offset) {

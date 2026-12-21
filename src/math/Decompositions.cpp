@@ -448,6 +448,9 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
+// The widest right-hand side a triangular solve takes by substitution over the stored rows.
+constexpr uint64_t kThinRhs = 64;
+
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
@@ -470,16 +473,22 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     const bool triangular = sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL;
     core::Plan plan;
     if (!triangular) plan = core::Plan(cpu::lapack_cost(cpu::LapackWork::Solve, a.rows(), a.cols(), b.cols(), dt));
-    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
+    if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
+        throw pycauset::linalg_error("Singular matrix");
+    }
     std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
-    const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
-
     auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE);
+    // A thin right-hand side (a vector, a few columns): substitution over the triangle's stored
+    // rows, read once (catalog 593); another dtype or a view of it first as a packed triangle in dt.
+    // A wide one is ?trsm's (compute-bound) on the dense form.
+    if (sa == Structure::TRIANGULAR && !a.is_subview() && a.rows() > 0 && B.cols() <= kThinRhs) {
+        if (cpu::solve_triangular_packed(a, B, *x)) return x;
+        if (cpu::solve_triangular_packed(*convert(a, dt, Keep::Structure), B, *x)) return x;
+    }
+    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
+    const MatrixBase& A = pa ? *pa : a;
     if (triangular) {
-        if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
-            throw pycauset::linalg_error("Singular matrix");
-        }
         const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
         cpu::solve_triangular(A, B, *x, upper);
         return x;
@@ -827,9 +836,12 @@ std::unique_ptr<VectorBase> eigvals_skew(
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC)
         return times_i(*eigvals_skew(*b, k));
     require_real(a, "eigvals_skew");
-    require_skew(a, "eigvals_skew");
-
     const uint64_t n = a.rows();
+    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
+    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
+    // allocated or read, the skew check's pass over the matrix too (539).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigvalsh, n, n, 0, DataType::COMPLEX_FLOAT64));
+    require_skew(a, "eigvals_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
     if (kk > 0) cpu::eigvals_skew(a, *out, kk);  // 0 x 0: empty
@@ -851,9 +863,12 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
         return std::make_pair(times_i(*wv.first), std::move(wv.second));
     }
     require_real(a, "eig_skew");
-    require_skew(a, "eig_skew");
-
     const uint64_t n = a.rows();
+    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
+    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
+    // allocated or read, the skew check's pass over the matrix too (539).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigh, n, n, 0, DataType::COMPLEX_FLOAT64));
+    require_skew(a, "eig_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
     auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
     auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);

@@ -1,0 +1,188 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "bb365cba675c52672920ab0a647bc23e9a20f9b0",
+  "time": "2026-12-20T01:42:46+00:00",
+  "author_time": "2026-12-20T01:42:46+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-nq1xsv",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-b2une5"
+ },
+ "benchmarks": [
+  {
+   "group": "save_product",
+   "name": "save(X@Y)[12k]",
+   "fullname": "residency::save_product::save(X@Y)[12k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1159102464,
+    "peak_bytes": 1219895296,
+    "written_bytes": 1721974784,
+    "read_bytes": 35340288,
+    "device_written_bytes": 1721831424,
+    "device_read_bytes": 35340288,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.9411484740001015,
+    "max": 2.9411484740001015,
+    "mean": 2.9411484740001015,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.9411484740001015,
+    "iqr": 0.0,
+    "q1": 2.9411484740001015,
+    "q3": 2.9411484740001015,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.9411484740001015,
+    "hd15iqr": 2.9411484740001015,
+    "ops": 0.3400032364363954,
+    "total": 2.9411484740001015,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save_product",
+   "name": "save(X@Y)",
+   "fullname": "residency::save_product::save(X@Y)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1300430848,
+    "peak_bytes": 1413423104,
+    "written_bytes": 17895329792,
+    "read_bytes": 15808311296,
+    "device_written_bytes": 17897689088,
+    "device_read_bytes": 15808593920,
+    "temp_files_peak": 0,
+    "write_behind_passes": 74,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 39.10428364099994,
+    "max": 39.10428364099994,
+    "mean": 39.10428364099994,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 39.10428364099994,
+    "iqr": 0.0,
+    "q1": 39.10428364099994,
+    "q3": 39.10428364099994,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 39.10428364099994,
+    "hd15iqr": 39.10428364099994,
+    "ops": 0.025572645932619084,
+    "total": 39.10428364099994,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "save_product",
+   "name": "save(C=X@Y)+sum(C)",
+   "fullname": "residency::save_product::save(C=X@Y)+sum(C)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3346534400,
+    "peak_bytes": 3459444736,
+    "written_bytes": 17880813568,
+    "read_bytes": 32332124160,
+    "device_written_bytes": 17883193344,
+    "device_read_bytes": 32332267520,
+    "temp_files_peak": 0,
+    "write_behind_passes": 69,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 46.69762056500008,
+    "max": 46.69762056500008,
+    "mean": 46.69762056500008,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 46.69762056500008,
+    "iqr": 0.0,
+    "q1": 46.69762056500008,
+    "q3": 46.69762056500008,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 46.69762056500008,
+    "hd15iqr": 46.69762056500008,
+    "ops": 0.021414367325377198,
+    "total": 46.69762056500008,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T02:12:26.549440+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "save_product",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "10"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5130289152,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 95.816
+}

@@ -16,6 +16,7 @@
 
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/StructureResolver.hpp"
@@ -127,7 +128,7 @@ private:
 //   symmetric (no mirrored result): its bits (values::bit_words, 0.5 ms at n = 2000) under its
 //   view, so the family reads two values picked by a bit. Read as bytes, the lower half gathered
 //   down columns, S | row took 3 ms at n = 2000, NumPy 0.4.
-// (`mirrored`: every other operand is a whole symmetric matrix.)
+// (`mirrored`: every other operand is a whole symmetric matrix or a 1 x 1 constant.)
 inline ReadOperand operand(const MatrixBase& m, bool mirrored, Structure result) {
     std::unique_ptr<MatrixBase> held;
     if (m.is_transposed() && m.get_structure() != Structure::DENSE)  // (a view over bits is never dense)
@@ -159,11 +160,16 @@ std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixB
         const Structure st = rs.structure;
         const bool whole = result == DataType::BIT ? st == Structure::DENSE || st == Structure::TRIANGULAR
                                                    : st != Structure::IDENTITY;
+        out = core::Destination::take(rows, cols, result, st, rs.has_diagonal, whole, in);  // A += x, out=
         std::optional<UninitializedStorage> u;
         if (whole) u.emplace();
-        out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
+        if (!out) out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
     }
-    auto whole_symmetric = [](const MatrixBase* m) { return m->get_structure() == Structure::SYMMETRIC && !m->is_subview(); };
+    // (A 1 x 1 constant is symmetric too: the family mirrors `~S`, `S ^ True` as it mirrors `S & S`,
+    // ZipFamily.hpp's `symmetric`. Not counted, ~S wrote S out as bits first: catalog 599.)
+    auto whole_symmetric = [](const MatrixBase* m) {
+        return (m->rows() == 1 && m->cols() == 1) || (m->get_structure() == Structure::SYMMETRIC && !m->is_subview());
+    };
     std::vector<ReadOperand> ops;
     ops.reserve(N);
     std::array<const MatrixBase*, N> read;

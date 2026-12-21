@@ -20,12 +20,30 @@ namespace pycauset::core::budget {
 uint64_t room();
 // Whether the OS gives a figure at all (a platform without one: no check refuses on it).
 bool known();
-// Bytes claimed by running calls (the ledger; diagnostics and the governor's placement).
+// Bytes claimed by running calls and held by the engine's standing mechanisms (the ledger;
+// diagnostics and the governor's placement).
 uint64_t claimed();
 
-// Whether `bytes` more fit: in the room, or (Margin::none) in the free memory without the
-// reserve, for an allocation that is not PyCauset's own (an export into NumPy).
-enum class Margin { reserve, none };
+// Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
+// held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the
+// resident parts of its mappings (Windows). Each holder sets its own current figure.
+enum class Held { dirty, resident };
+void hold(Held kind, uint64_t bytes);
+uint64_t held(Held kind);
+// The room the held memory may use: room() with the held memory given back (what the write-behind
+// sizes its budget and the resident parts from, and the figure its passes are measured against).
+uint64_t room_for_held();
+// The memory a mapped file's pages may still fill: the available figure less the reserve, within
+// the cap. The claims are not taken off: what they allocated is already out of the available
+// figure, and counted again a product's own claim made the write-behind release the pages it
+// was writing (521). The write-behind's passes run while the files to come pass it.
+uint64_t room_for_files();
+
+// Whether `bytes` more fit: in the room, or (Margin::half) in the free memory less half the
+// reserve (at most half the default reserve), for an allocation that is not PyCauset's own (an export into NumPy): it may use
+// PyCauset's share of the reserve, never the machine's (an export that took the free memory to
+// 0 froze the machine as any other allocation).
+enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
 
 // A cap on the memory PyCauset may hold, for sharing a machine (pc.set_memory_limit; 0: none).
@@ -52,6 +70,17 @@ bool place_in_ram(uint64_t bytes, bool claimed = false);
 // Storage built only to make the passes that follow faster (bits built from points, from a
 // closure's pairs) takes at most this: half the room, the rest left to the work itself.
 uint64_t derived_share();
+
+// Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
+// the bytes from its start that can stay in memory between passes, with `in_flight` more of it
+// in memory while a pass runs (the panel computed on and the next one asked for): the room plus
+// what of the range is in memory now (the room counts it as used) and the write-behind's resident
+// part of it (held for it in the ledger, so not a claim against it), at most the machine's or
+// cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
+// Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
+// the range less what stays, where the LRU would evict every page before its next use (528: a
+// 1.02 GB file in 1 GiB read 130 GB in 155 passes). An estimate: it moves reads, never values.
+uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below

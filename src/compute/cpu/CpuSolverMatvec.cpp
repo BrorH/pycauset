@@ -8,9 +8,9 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
-#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
@@ -25,6 +25,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
@@ -84,77 +85,6 @@ bool bit_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
 // bits, nothing materialized. (2) A bit matrix with a real vector (bit_matvec). (3) A
 // structured float64 / complex128 product (below). Every other matrix-vector product is matmul
 // (the matvec entry, math/MatVec.cpp).
-namespace {
-// One ?gemv for a dense float / complex matrix view (cpu::dense_gemv). The storage S is
-// row-major base_rows x base_cols; the logical matrix is factor * op(S) with op one of S, S^T,
-// conj(S) (the column-major reading of S is S^T, whose conjugate transpose is conj(S)), S^H.
-template <typename T>
-bool gemv_t(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
-    auto* M = &cls::expect<DenseMatrix<T>>(m);  // (dense_gemv checked the classes and dtypes)
-    auto* X = &cls::expect<DenseVector<T>>(v);
-    auto* Y = &cls::expect<DenseVector<T>>(out);
-    constexpr bool kComplex = rules::Rules<T>::is_complex;
-    const bool conj = kComplex && m.is_conjugated();
-    if (m.is_subview() || (kComplex && v.is_conjugated()) || Y->size() != m.rows() || X->size() != m.cols())
-        throw std::logic_error("dense_gemv: contract violated (window, conjugated vector or sizes)");
-    // The one view rule (ViewValue.hpp): value = conj?(raw * s), so conj(raw) * conj(s).
-    std::complex<double> alpha = m.get_scalar();
-    if (conj) alpha = std::conj(alpha);
-    alpha *= v.get_scalar();
-    if (!kComplex && alpha.imag() != 0.0) throw std::logic_error("dense_gemv: complex factor on real storage");
-    const blas_int r = static_cast<blas_int>(m.base_rows()), c = static_cast<blas_int>(m.base_cols());
-    const T* a = M->data();
-    const T* x = X->data();
-    T* y = Y->data();
-    const bool tr = m.is_transposed();
-    const CBLAS_ORDER order = (conj && !tr) ? CblasColMajor : CblasRowMajor;
-    const CBLAS_TRANSPOSE op = conj ? CblasConjTrans : (tr ? CblasTrans : CblasNoTrans);
-    const blas_int rows = (conj && !tr) ? c : r, cols = (conj && !tr) ? r : c;  // of the stored matrix in `order`
-    // The leading dimension is at least 1: a matrix of no columns (lda 0) makes OpenBLAS print
-    // "On entry to DGEMV parameter number 6 had an illegal value"; y is then 0.
-    const blas_int ld = std::max<blas_int>(c, 1);
-    const T f = rules::Rules<T>::from_complex(alpha);
-    // A mapped file: panels of about 64 MB of stored rows, each read once in order. One ?gemv
-    // over the whole file walks it in strips (OpenBLAS ?gemv_t blocks the dot products' length,
-    // ?gemv_n splits the outputs among the threads): past the memory every product read the
-    // file 7-8 times. Untransposed, a panel is a range of outputs and each output's dot product
-    // is the one ?gemv computes, bit for bit; transposed, the panels' sums add into y.
-    const uint64_t row_bytes = static_cast<uint64_t>(ld) * sizeof(T);
-    const uint64_t panel = std::max<uint64_t>(1, (uint64_t{64} << 20) / row_bytes);
-    if (!m.is_file_backed() || static_cast<uint64_t>(r) <= panel) {
-        blas::gemv(order, op, rows, cols, f, a, ld, x, 1, T(0), y, 1);
-    } else {
-        for (uint64_t i0 = 0; i0 < static_cast<uint64_t>(r); i0 += panel) {
-            const blas_int k = static_cast<blas_int>(std::min<uint64_t>(panel, r - i0));
-            const T* ap = a + i0 * static_cast<uint64_t>(ld);
-            core::read_soon(ap, static_cast<uint64_t>(k) * row_bytes);
-            if (tr)  // y += S_p^T x_p (S_p^H with conj)
-                blas::gemv(order, op, k, cols, f, ap, ld, x + i0, 1, i0 ? T(1) : T(0), y, 1);
-            else if (order == CblasRowMajor)  // y_p = S_p x
-                blas::gemv(order, op, k, cols, f, ap, ld, x, 1, T(0), y + i0, 1);
-            else  // y_p = conj(S_p) x: columns i0.. of the column-major S^T
-                blas::gemv(order, op, rows, k, f, ap, ld, x, 1, T(0), y + i0, 1);
-        }
-    }
-    Y->set_scalar(1.0);
-    debug_trace::set_last("cpu.matvec.gemv");
-    return true;
-}
-}  // namespace
-
-bool cpu::dense_gemv(const MatrixBase& m, const VectorBase& v, VectorBase& out) {
-    require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
-    const DataType d = m.get_data_type();
-    if (m.get_structure() != Structure::DENSE || v.get_structure() != Structure::VECTOR || v.get_data_type() != d ||
-        out.get_data_type() != d)
-        return false;
-    bool done = false;
-    visit_dtype(d, [&](auto tag) {
-        if constexpr (rules::is_blas_v<typename decltype(tag)::type>) done = gemv_t<typename decltype(tag)::type>(m, v, out);
-    });
-    return done;
-}
-
 // Kernel contract (the block product of the iterative eigensolver, matrix_block_multiply): an
 // unmaterialized BitClosureMatrix k (C +- C^T) with no window and a real bit_unit k below 2^30
 // (closure_product_ok), x n x w row-major float64 with every value finite, 1 <= w and
@@ -262,7 +192,7 @@ std::vector<uint64_t> gemv_row_blocks(uint64_t rows, uint64_t cols, bool threads
 }
 }  // namespace
 
-void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
+void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen) {
     const uint64_t rows = m.rows();
     require_blas_dims({m.rows(), m.cols()}, "matrix-vector product");
     if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
@@ -342,13 +272,41 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         std::vector<W> x(cols);
         read_rows(*as_row_matrix(v), 0, 1, x.data());
         W* y = out->data();
+        if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
+            // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
+            // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
+            // every stored row per block: a float64 file of 17 GB times a float32 vector past the
+            // memory read the file once per 4 rows (catalog 555: "30 h left").
+            const auto st = m.transposed_clone();
+            const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
+            const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
+            for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
+                const uint64_t p1 = std::min(cols, p0 + pr);
+                read_rows(*st, p0, p1, buf.get());
+                if constexpr (rules::Rules<W>::is_real)  // (seen: a float64 result's caller only)
+                    if (seen) seen->add(buf.get(), (p1 - p0) * rows);
+                blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
+                           static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
+            }
+            out->set_scalar(1.0);
+            debug_trace::set_last("cpu.matvec.stored_panels");
+            return true;
+        }
         const std::vector<uint64_t> starts = gemv_row_blocks(rows, cols, m.get_structure() == Structure::DENSE);
+        std::mutex lock;
         ParallelFor(0, starts.size() - 1, [&](size_t blk) {
             const uint64_t i0 = starts[blk], i1 = starts[blk + 1];
             const core::PoolScratch<W> buf((i1 - i0) * cols);
             read_rows(m, i0, i1, buf.get());
             const int r = static_cast<int>(i1 - i0), c = static_cast<int>(cols), ld = std::max(c, 1);  // lda at least 1
             blas::gemv(CblasRowMajor, CblasNoTrans, r, c, W(1), buf.get(), ld, x.data(), 1, W(0), y + i0, 1);
+            if constexpr (rules::Rules<W>::is_real)
+                if (seen) {
+                    SeenInts part;
+                    part.add(buf.get(), (i1 - i0) * cols);
+                    const std::lock_guard<std::mutex> hold(lock);
+                    seen->merge(part);
+                }
         });
         out->set_scalar(1.0);
         debug_trace::set_last(std::is_same_v<W, double> ? "cpu.matvec.rows_f64"
@@ -357,13 +315,18 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         return true;
     };
     if (diagonal_matvec_wide<double>(m, v, result) || diagonal_matvec_wide<std::complex<double>>(m, v, result)) return;
+    // A packed class (triangular, the symmetric family) in one pass over its stored rows, half
+    // precision too: the half rows' reader below took a mirrored class a stored row and its column
+    // at a time, a walk over the whole storage per row (catalog 588: a 4.2 GB float16 symmetric
+    // file at 1.2x the memory read 298 GB in 300 s).
+    const bool structured = m.get_structure() != Structure::DENSE;
+    if (structured && packed_matvec(m, v, result, seen)) return;
     if (half_matvec(m, v, result)) return;
     // Every matrix the entry sends here but dense storage already of the result's dtype (that is
     // ?gemv on the storage, dense_gemv): structured classes, and dense storage of another dtype
     // (int8 / float16 / float64 / bits with a float32, float64 or complex result), read a block
     // of rows at a time in the result's type, never written out whole.
-    if (m.get_structure() != Structure::DENSE || m.get_data_type() != result.get_data_type()) {
-        if (packed_matvec(m, v, result)) return;
+    if (structured || m.get_data_type() != result.get_data_type()) {
         if (blocked(0.0) || blocked(std::complex<double>(0.0, 0.0)) || blocked(0.0f) ||
             blocked(std::complex<float>(0.0f, 0.0f)))
             return;

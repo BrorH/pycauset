@@ -6,7 +6,7 @@ search:
 # pycauset.gcd
 
 ```python
-pycauset.gcd(x, y)
+pycauset.gcd(x, y, out=None)
 ```
 
 Element-wise greatest common divisor of |x| and |y| (integers): `np.gcd` on PyCauset objects.
@@ -23,6 +23,7 @@ triangle, diagonal or symmetric operand keeps its class where the function keeps
 
 * **x** (*matrix, vector, array-like or scalar*): The first operand; its view is applied.
 * **y** (*matrix, vector, array-like or scalar*): The second operand (at least one of the two a matrix or vector).
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 

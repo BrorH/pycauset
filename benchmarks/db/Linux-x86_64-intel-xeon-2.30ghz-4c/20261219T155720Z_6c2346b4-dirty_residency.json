@@ -1,0 +1,433 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6c2346b4178c3acf6f9ce2d45e464ee6c61b170c",
+  "time": "2026-12-19T15:07:20+00:00",
+  "author_time": "2026-12-19T16:07:20+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-6awz14",
+  "subject": "Memory plan step 5: the tiled GEMM (522); Windows 535-537; a fork-safe write-behind (#200)"
+ },
+ "benchmarks": [
+  {
+   "group": "mirror",
+   "name": "A+A.T[free]",
+   "fullname": "residency::mirror::A+A.T[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3082915840,
+    "written_bytes": 0,
+    "read_bytes": 2049368064,
+    "device_written_bytes": 4096,
+    "device_read_bytes": 2050813952,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.274732298999879,
+    "max": 5.274732298999879,
+    "mean": 5.274732298999879,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.274732298999879,
+    "iqr": 0.0,
+    "q1": 5.274732298999879,
+    "q3": 5.274732298999879,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.274732298999879,
+    "hd15iqr": 5.274732298999879,
+    "ops": 0.18958308086831363,
+    "total": 5.274732298999879,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "A.T.copy()[free]",
+   "fullname": "residency::mirror::A.T.copy()[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 4106661888,
+    "written_bytes": 0,
+    "read_bytes": 2049798144,
+    "device_written_bytes": 0,
+    "device_read_bytes": 2049798144,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.174987344999863,
+    "max": 2.174987344999863,
+    "mean": 2.174987344999863,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2.174987344999863,
+    "iqr": 0.0,
+    "q1": 2.174987344999863,
+    "q3": 2.174987344999863,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2.174987344999863,
+    "hd15iqr": 2.174987344999863,
+    "ops": 0.4597727900803317,
+    "total": 2.174987344999863,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "A*B.T[free]",
+   "fullname": "residency::mirror::A*B.T[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2058358784,
+    "written_bytes": 0,
+    "read_bytes": 1355776,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1355776,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.4156932579999193,
+    "max": 0.4156932579999193,
+    "mean": 0.4156932579999193,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.4156932579999193,
+    "iqr": 0.0,
+    "q1": 0.4156932579999193,
+    "q3": 0.4156932579999193,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.4156932579999193,
+    "hd15iqr": 0.4156932579999193,
+    "ops": 2.4056199631705217,
+    "total": 0.4156932579999193,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "symmetric(S)[free]",
+   "fullname": "residency::mirror::symmetric(S)[free]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 2058948608,
+    "written_bytes": 0,
+    "read_bytes": 2048806912,
+    "device_written_bytes": 32768,
+    "device_read_bytes": 2049974272,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.468916903999798,
+    "max": 5.468916903999798,
+    "mean": 5.468916903999798,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.468916903999798,
+    "iqr": 0.0,
+    "q1": 5.468916903999798,
+    "q3": 5.468916903999798,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.468916903999798,
+    "hd15iqr": 5.468916903999798,
+    "ops": 0.1828515623026985,
+    "total": 5.468916903999798,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "A+A.T[1GB]",
+   "fullname": "residency::mirror::A+A.T[1GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1012375552,
+    "written_bytes": 1071370240,
+    "read_bytes": 2092564480,
+    "device_written_bytes": 854257664,
+    "device_read_bytes": 2092658688,
+    "temp_files_peak": 1,
+    "write_behind_passes": 2,
+    "pressure": 1,
+    "memory_limit_bytes": 1073741824
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.708581165999931,
+    "max": 6.708581165999931,
+    "mean": 6.708581165999931,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.708581165999931,
+    "iqr": 0.0,
+    "q1": 6.708581165999931,
+    "q3": 6.708581165999931,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.708581165999931,
+    "hd15iqr": 6.708581165999931,
+    "ops": 0.1490628160046935,
+    "total": 6.708581165999931,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "A.T.copy()[1GB]",
+   "fullname": "residency::mirror::A.T.copy()[1GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 986423296,
+    "written_bytes": 2048274432,
+    "read_bytes": 2099535872,
+    "device_written_bytes": 1876287488,
+    "device_read_bytes": 2099617792,
+    "temp_files_peak": 1,
+    "write_behind_passes": 1,
+    "pressure": 2,
+    "memory_limit_bytes": 1073741824
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.352451420000307,
+    "max": 7.352451420000307,
+    "mean": 7.352451420000307,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.352451420000307,
+    "iqr": 0.0,
+    "q1": 7.352451420000307,
+    "q3": 7.352451420000307,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.352451420000307,
+    "hd15iqr": 7.352451420000307,
+    "ops": 0.13600905913907532,
+    "total": 7.352451420000307,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "A*B.T[1GB]",
+   "fullname": "residency::mirror::A*B.T[1GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 965578752,
+    "written_bytes": 2089750528,
+    "read_bytes": 4987527168,
+    "device_written_bytes": 2024783872,
+    "device_read_bytes": 4987609088,
+    "temp_files_peak": 3,
+    "write_behind_passes": 14,
+    "pressure": 1,
+    "memory_limit_bytes": 1073741824
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.290906277999966,
+    "max": 8.290906277999966,
+    "mean": 8.290906277999966,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.290906277999966,
+    "iqr": 0.0,
+    "q1": 8.290906277999966,
+    "q3": 8.290906277999966,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.290906277999966,
+    "hd15iqr": 8.290906277999966,
+    "ops": 0.12061407600921914,
+    "total": 8.290906277999966,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "mirror",
+   "name": "symmetric(S)[1GB]",
+   "fullname": "residency::mirror::symmetric(S)[1GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1030193152,
+    "written_bytes": 0,
+    "read_bytes": 2085425152,
+    "device_written_bytes": 0,
+    "device_read_bytes": 2085511168,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0,
+    "memory_limit_bytes": 1073741824
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.035772620999978,
+    "max": 6.035772620999978,
+    "mean": 6.035772620999978,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.035772620999978,
+    "iqr": 0.0,
+    "q1": 6.035772620999978,
+    "q3": 6.035772620999978,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.035772620999978,
+    "hd15iqr": 6.035772620999978,
+    "ops": 0.16567887208354193,
+    "total": 6.035772620999978,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "matmul_ooc",
+   "name": "matmul[file,3GB]",
+   "fullname": "residency::matmul_ooc::matmul[file,3GB]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 864944128,
+    "written_bytes": 10621845504,
+    "read_bytes": 32793034752,
+    "device_written_bytes": 10630160384,
+    "device_read_bytes": 32793796608,
+    "temp_files_peak": 3,
+    "write_behind_passes": 403,
+    "pressure": 2,
+    "memory_limit_bytes": 3221225472
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 136.34464158899982,
+    "max": 136.34464158899982,
+    "mean": 136.34464158899982,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 136.34464158899982,
+    "iqr": 0.0,
+    "q1": 136.34464158899982,
+    "q3": 136.34464158899982,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 136.34464158899982,
+    "hd15iqr": 136.34464158899982,
+    "ops": 0.007334354972411906,
+    "total": 136.34464158899982,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T15:57:20.143925+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "mirror",
+  "matmul_ooc",
+  "--dir",
+  "/tmp/resid"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 198.94
+}
