@@ -1,8 +1,10 @@
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/Destination.hpp"
 #include <cmath>
 #include <limits>
 #include "bindings_common.hpp"
@@ -33,7 +35,6 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 #include "numpy_export_guard.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 
@@ -135,7 +136,8 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
 // ---------------------------------------------------------------------------
 // NumPy export (to_numpy, np.asarray, __array__), one path for every class, dtype and view:
 // the logical values as plain dense storage of the matrix's dtype (the shared typed reader:
-// convert / write_out; no copy for plain dense storage), then one copy into the array.
+// convert / write_out; no copy for plain dense storage), then one copy into the array (none for
+// values written out here: the array owns that storage).
 // bool: packed bits unpacked to bytes; float16: the uint16 bits viewed as float16;
 // complex_float16: complex64 (NumPy has no complex32). Replaces three exporters (dense-only
 // typed, generic per-element, and __array__ with a float64 default for unknown classes).
@@ -231,6 +233,16 @@ py::object export_numpy(const MatrixBase& mat) {
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
     if (!np_dt) throw py::type_error(std::string("no NumPy dtype for ") + pycauset::dtype_name(dt));
+    // Values written out here are a storage of their own: the array is that storage (it owns the
+    // object), not a second copy (560: a window of a file exported took twice its size). Not a
+    // copy-on-write mapping (read-only until the write gate opens it) or storage shared with another object.
+    if (h && h->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*h) && h->rows() == rows &&
+        h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt &&
+        h->holds_storage_alone() && !h->require_mapper()->is_private()) {
+        void* data = h->require_mapper()->get_data();
+        py::capsule owner(h.release(), [](void* p) { delete static_cast<MatrixBase*>(p); });
+        return py::array(py::dtype(np_dt->name), shape, data, owner);
+    }
     py::array out(py::dtype(np_dt->name), shape);
     const void* data = src.require_mapper()->get_data();
     export_copy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()), rows * cols);
@@ -566,6 +578,30 @@ void bind_matrix_classes(py::module_& m) {
             py::is_operator());
 
 
+
+    // A += x and out= (python/pycauset/_internal/api/inplace.py; core/Destination.hpp): the scope
+    // in which the families write their result into a matrix's own storage, and the state of a
+    // result taken over by the matrix or vector given.
+    struct DestinationScope {
+        std::shared_ptr<MatrixBase> dest;
+        std::unique_ptr<pycauset::core::Destination> scope;
+        bool taken = false;
+    };
+    py::class_<DestinationScope>(m, "_Destination", "Internal: with _Destination(M) as d: results written into M.")
+        .def(py::init([](std::shared_ptr<MatrixBase> d) { return DestinationScope{std::move(d), nullptr, false}; }),
+             py::arg("matrix"))
+        .def("__enter__", [](DestinationScope& d) -> DestinationScope& { d.scope = std::make_unique<pycauset::core::Destination>(*d.dest); return d; },
+             py::return_value_policy::reference)
+        .def("__exit__", [](DestinationScope& d, py::args) {
+            d.taken = d.scope && d.scope->taken();
+            d.scope.reset();
+            return false;
+        })
+        .def_readonly("taken", &DestinationScope::taken);
+    m.def("_assign", [](MatrixBase& dest, const MatrixBase& r, bool taken) { return pycauset::core::assign(dest, r, taken); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"), "Internal: dest takes the result's storage and view (False: it cannot).");
+    m.def("_assign", [](VectorBase& dest, const VectorBase& r, bool) { return pycauset::core::assign(dest, r); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"));
 
     // Native-side export ceiling so NumPy coercion paths (buffer protocol / native __array__)
     // honor the same policy as pycauset.to_numpy(...).
@@ -919,8 +955,9 @@ void bind_matrix_classes(py::module_& m) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
         }
         // A window's file must hold the window, not the whole storage it looks into (the view
-        // record has no offsets): saving A[1:4, 1:4] stored all of A.
-        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::write_out(*mat).release());
+        // record has no offsets): saving A[1:4, 1:4] stored all of A. Deferred: save computes it
+        // into the file (_save_pending), one write.
+        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::deferred_write_out(*mat).release());
         return mat;
     }, py::arg("matrix").none(false));
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
@@ -934,8 +971,13 @@ void bind_matrix_classes(py::module_& m) {
         if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
             return std::shared_ptr<MatrixBase>(pycauset::convert(*mat, mat->get_data_type(), pycauset::Keep::Structure).release());
         }
-        // A deferred product: compute its storage now (through the runner, which releases the GIL).
+        // A deferred product or sum: compute its storage now (through the runner, which releases
+        // the GIL); a grid's, each deferred leaf's (G @ G's leaves are deferred sums).
         if (const auto mp = mat->shared_mapper(); mp && mp->is_pending()) mp->ensure();
+        if (const auto* g = pycauset::block::grid_of(*mat))
+            for (uint64_t r = 0; r < g->block_rows(); ++r)
+                for (uint64_t c = 0; c < g->block_cols(); ++c)
+                    if (const auto mp = g->leaf(r, c)->shared_mapper(); mp && mp->is_pending()) mp->ensure();
         return mat;
     }, py::arg("matrix"), "The matrix with its elements stored (views, closures and deferred products evaluated).");
     m.def("_debug_fill", [](MatrixBase& mat, py::array_t<std::complex<double>, py::array::c_style | py::array::forcecast> arr) {

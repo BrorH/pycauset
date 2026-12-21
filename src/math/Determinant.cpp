@@ -23,7 +23,8 @@ namespace pycauset {
 //                        strict triangle (no stored diagonal) is singular
 //   otherwise:           LU (LuFactor.hpp) in NumPy's LAPACK dtype (float16/float32 in single precision),
 //                        after convert (the shared typed reader) for any other dtype, view or
-//                        structure.
+//                        structure; the factor is lu_factor's (a derived value: det after solve,
+//                        or solve after det, factors once).
 // U's diagonal (the LU pivots) and the interchanges' parity: det and slogdet both come from
 // these. Exactly singular: an exact 0 pivot.
 struct LuPivots {
@@ -49,9 +50,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
         read_diagonal(a, out.pivots.data());
         return out;
     }
-    // U's diagonal and the interchanges' parity from lu_factor (a derived value: det after solve,
-    // or solve after det, factors once).
-    const auto [f, piv] = lu_factor(a);
+    const auto [f, piv] = lu_factor(a);  // (planned there, before anything is written)
     out.pivots.resize(n);
     read_diagonal(*f, out.pivots.data());
     const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();

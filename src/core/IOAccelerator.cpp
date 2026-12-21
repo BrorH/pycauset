@@ -1,19 +1,47 @@
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include <algorithm>
+#include <vector>
+
+#include "pycauset/core/PageRange.hpp"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <memoryapi.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 // Link with kernel32.lib
 #else
 #include <sys/mman.h>
-#include "pycauset/core/PageRange.hpp"
 #endif
 
 namespace pycauset {
 namespace core {
+
+namespace {
+// Runs at(k), len(k) bytes long, k < count, one by one (`each(address, bytes)`), a run merged
+// into the range before it when they are less than a page apart.
+template <typename At, typename Len, typename Each>
+void each_run(At&& at, Len&& len, size_t count, size_t page, Each&& each) {
+    const char* lo = nullptr;
+    const char* hi = nullptr;
+    for (size_t k = 0; k < count; ++k) {
+        const char* a = at(k);
+        const size_t b = len(k);
+        if (!b) continue;
+        if (lo && a + b + page > lo && a < hi + page) {
+            lo = std::min(lo, a);
+            hi = std::max(hi, a + b);
+            continue;
+        }
+        if (lo) each(lo, static_cast<size_t>(hi - lo));
+        lo = a;
+        hi = a + b;
+    }
+    if (lo) each(lo, static_cast<size_t>(hi - lo));
+}
+}  // namespace
 
 IOAccelerator::IOAccelerator(MemoryMapper* mapper) : mapper_(mapper) {}
 
@@ -38,8 +66,7 @@ void IOAccelerator::discard(size_t offset, size_t size) {
     pycauset::debug_trace::set_last_io("io.discard");
     if (!mapper_) return;
     // Only file-backed pages can be dropped (they reload from the file). For RAM-backed
-    // storage the OS calls below free the pages and the data reads back as zeros
-    // (MADV_DONTNEED on anonymous memory; OfferVirtualMemory on VirtualAlloc memory).
+    // storage the OS calls below would free the pages and the data read back as zeros.
     if (mapper_->get_filename() == ":memory:") return;
     // A loaded snapshot is mapped copy-on-write: its written pages exist only in memory, and
     // dropping them would throw the writes away.
@@ -59,54 +86,142 @@ void IOAccelerator::discard(size_t offset, size_t size) {
 
 #ifdef _WIN32
 
-// Define VM_OFFER_PRIORITY if missing (e.g. older SDKs)
-#ifndef VM_OFFER_PRIORITY
-typedef enum _VM_OFFER_PRIORITY {
-    VmOfferPriorityVeryLow = 1,
-    VmOfferPriorityLow,
-    VmOfferPriorityBelowNormal,
-    VmOfferPriorityNormal
-} VM_OFFER_PRIORITY;
-#endif
-
 // Function pointer type for PrefetchVirtualMemory (in case we are on old Windows, though unlikely for C++20)
 typedef BOOL (WINAPI *PPrefetchVirtualMemory)(HANDLE, ULONG_PTR, PWIN32_MEMORY_RANGE_ENTRY, ULONG);
-typedef DWORD (WINAPI *POfferVirtualMemory)(PVOID, SIZE_T, VM_OFFER_PRIORITY);
 
-void IOAccelerator::prefetch_impl(void* addr, size_t len) {
+void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
+
+void read_soon(const void* p, size_t bytes) {
     static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
-    
-    if (pPrefetch) {
+    if (pPrefetch && bytes) {
         WIN32_MEMORY_RANGE_ENTRY entry;
-        entry.VirtualAddress = addr;
-        entry.NumberOfBytes = len;
-        
-        if (!pPrefetch(GetCurrentProcess(), 1, &entry, 0)) {
-            // Failed
-        }
+        entry.VirtualAddress = const_cast<void*>(p);
+        entry.NumberOfBytes = bytes;
+        pPrefetch(GetCurrentProcess(), 1, &entry, 0);  // a hint: a failure only means no read-ahead
     }
 }
 
+namespace {
+template <typename At, typename Len>
+void ask_runs(At at, Len len, size_t count) {
+    static PPrefetchVirtualMemory pPrefetch = (PPrefetchVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "PrefetchVirtualMemory");
+    if (!pPrefetch) return;
+    std::vector<WIN32_MEMORY_RANGE_ENTRY> entries;
+    entries.reserve(std::min<size_t>(count, 256));
+    auto flush = [&] {
+        if (!entries.empty()) pPrefetch(GetCurrentProcess(), static_cast<ULONG_PTR>(entries.size()), entries.data(), 0);
+        entries.clear();
+    };
+    each_run(at, len, count, 4096, [&](const char* a, size_t len) {
+        WIN32_MEMORY_RANGE_ENTRY e;
+        e.VirtualAddress = const_cast<char*>(a);
+        e.NumberOfBytes = len;
+        entries.push_back(e);
+        if (entries.size() == 256) flush();
+    });
+    flush();  // a hint: a failure only means the OS's own read-around
+}
+}  // namespace
+
+void read_done(const void* p, size_t bytes) {
+    // Whole pages inside the range only, as on Linux (a neighbouring panel's pages, and the
+    // header's, are the next pass's). VirtualUnlock on pages that are not locked removes them
+    // from the working set (and fails with ERROR_NOT_LOCKED, which is expected), as the
+    // write-behind trims a range.
+    const auto r = pages_inside(p, bytes);
+    if (r.len) VirtualUnlock(r.addr, r.len);
+}
+
+// The range's pages in the process's working set (QueryWorkingSetEx; standby pages are counted
+// as available already). At most 65,536 pages are asked, evenly spaced: an estimate (it moves
+// reads, never values), a few milliseconds for a 12 GB range.
+uint64_t resident_bytes(const void* p, size_t bytes) {
+    if (!bytes) return 0;
+    constexpr uint64_t kPage = 4096, kMost = 65536;
+    const uint64_t a0 = reinterpret_cast<uintptr_t>(p) / kPage * kPage;
+    const uint64_t pages = (reinterpret_cast<uintptr_t>(p) + bytes - a0 + kPage - 1) / kPage;
+    const uint64_t step = (pages + kMost - 1) / kMost;
+    thread_local std::vector<PSAPI_WORKING_SET_EX_INFORMATION> q;
+    q.resize((pages + step - 1) / step);
+    for (size_t i = 0; i < q.size(); ++i) q[i].VirtualAddress = reinterpret_cast<void*>(a0 + i * step * kPage);
+    if (!QueryWorkingSetEx(GetCurrentProcess(), q.data(), static_cast<DWORD>(q.size() * sizeof q[0]))) return 0;
+    uint64_t valid = 0;
+    for (const auto& e : q) valid += e.VirtualAttributes.Valid;
+    return std::min<uint64_t>(valid * step * kPage, bytes);
+}
+
 void IOAccelerator::discard_impl(void* addr, size_t len) {
-    // Flush first, so the file holds the data, then offer the pages to the OS: it may drop
-    // them at once (VmOfferPriorityVeryLow). A later access to the range is served from the
-    // file or the next mapping, never from stale memory, because the flush came first.
-    static POfferVirtualMemory pOffer = (POfferVirtualMemory)GetProcAddress(GetModuleHandleA("kernel32.dll"), "OfferVirtualMemory");
-    
-    if (pOffer) {
-        // 1 = VmOfferPriorityVeryLow
-        pOffer(addr, len, (VM_OFFER_PRIORITY)1);
-    } else {
-        // Fallback: VirtualUnlock is mostly a no-op but better than nothing
-        VirtualUnlock(addr, len);
-    }
+    // Shared file pages only (discard() checks), whole pages inside the range only, as on
+    // Linux: written to the file, then taken out of the working set (to the file cache), so a
+    // later access reads them back from the file. OfferVirtualMemory, used here before, is for
+    // VirtualAlloc memory only: on a file view it failed, and discard did nothing.
+    const auto r = pages_inside(addr, len);
+    if (!r.len) return;
+    FlushViewOfFile(r.addr, r.len);  // a hint as on Linux: on failure the pages stay, still correct
+    VirtualUnlock(r.addr, r.len);
 }
 
 #else
 
-void IOAccelerator::prefetch_impl(void* addr, size_t len) {
-    const auto r = pages_covering(addr, len);
+void IOAccelerator::prefetch_impl(void* addr, size_t len) { read_soon(addr, len); }
+
+void read_soon(const void* p, size_t bytes) {
+    if (!bytes) return;
+    const auto r = pages_covering(const_cast<void*>(p), bytes);
     madvise(r.addr, r.len, MADV_WILLNEED);  // a hint: a failure only means no read-ahead
+}
+
+namespace {
+template <typename At, typename Len>
+void ask_runs(At at, Len len, size_t count) {
+    // One madvise for each run's pages, the next run's merged in when it shares or abuts them
+    // (a window's rows a few hundred bytes wide, a page or more apart, still one call a page).
+    PageRange cur{nullptr, 0};
+    each_run(at, len, count, page_size(), [&](const char* a, size_t len) {
+        const auto r = pages_covering(const_cast<char*>(a), len);
+        auto* ra = static_cast<char*>(r.addr);
+        auto* ca = static_cast<char*>(cur.addr);
+        if (cur.len && ra >= ca && ra <= ca + cur.len) {
+            cur.len = std::max(cur.len, static_cast<size_t>(ra + r.len - ca));
+            return;
+        }
+        if (cur.len) madvise(cur.addr, cur.len, MADV_WILLNEED);
+        cur = r;
+    });
+    if (cur.len) madvise(cur.addr, cur.len, MADV_WILLNEED);  // a hint: a failure only means read-around
+}
+}  // namespace
+
+void read_done(const void* p, size_t bytes) {
+    // Whole pages inside the range only (a neighbouring panel's pages are the next pass's).
+    // MADV_PAGEOUT (Linux 5.4) frees the clean pages at once; MADV_COLD only moved them to the
+    // inactive list, and in a 512 MiB cgroup the kernel still evicted the kept part first (0 of
+    // it in memory at each pass, against all of it with PAGEOUT: 151 GB read against 107).
+#if defined(MADV_PAGEOUT)
+    const auto r = pages_inside(p, bytes);
+    if (r.len) madvise(r.addr, r.len, MADV_PAGEOUT);  // a hint: a failure only means plain LRU
+#elif defined(MADV_COLD)
+    const auto r = pages_inside(p, bytes);
+    if (r.len) madvise(r.addr, r.len, MADV_COLD);
+#else
+    (void)p;
+    (void)bytes;
+#endif
+}
+
+uint64_t resident_bytes(const void* p, size_t bytes) {
+    if (!bytes) return 0;
+    const auto r = pages_covering(p, bytes);
+    const size_t page = page_size();
+    std::vector<unsigned char> in((r.len + page - 1) / page);
+#ifdef __APPLE__
+    if (mincore(r.addr, r.len, reinterpret_cast<char*>(in.data())) != 0) return 0;
+#else
+    if (mincore(r.addr, r.len, in.data()) != 0) return 0;
+#endif
+    uint64_t pages = 0;
+    for (const unsigned char c : in) pages += c & 1;
+    return std::min<uint64_t>(pages * page, bytes);
 }
 
 void IOAccelerator::discard_impl(void* addr, size_t len) {
@@ -117,6 +232,17 @@ void IOAccelerator::discard_impl(void* addr, size_t len) {
 }
 
 #endif
+
+void read_soon_runs(const void* p, int64_t stride, size_t bytes, size_t count) {
+    ask_runs([c = static_cast<const char*>(p), stride](size_t k) { return c + static_cast<int64_t>(k) * stride; },
+             [bytes](size_t) { return bytes; }, count);
+}
+void read_soon_runs(const char* const* starts, size_t bytes, size_t count) {
+    ask_runs([starts](size_t k) { return starts[k]; }, [bytes](size_t) { return bytes; }, count);
+}
+void read_soon_runs(const char* const* starts, const size_t* bytes, size_t count) {
+    ask_runs([starts](size_t k) { return starts[k]; }, [bytes](size_t k) { return bytes[k]; }, count);
+}
 
 } // namespace core
 } // namespace pycauset

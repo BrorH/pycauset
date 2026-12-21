@@ -170,8 +170,6 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
     throw std::invalid_argument("promotion::resolve: unsupported dtype combination");
 }
 
-namespace {
-
 // The dtype a scalar takes part as (one promotion rule for matrix (+) matrix
 // and matrix (+) scalar). A NumPy scalar is an operand of its own dtype (NumPy 2, NEP 50:
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
@@ -180,7 +178,7 @@ namespace {
 // complex32: VERIFY 305), as in NumPy. A Python int with a bool
 // matrix is int8 (int32 before): the value bounds widen the
 // result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
-DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
+DataType scalar_dtype(DataType a, const ScalarArg& s) {
     if (s.strong) return s.strong_dtype;
     switch (s.kind) {
         case ScalarArg::Kind::Int:
@@ -195,7 +193,6 @@ DataType scalar_operand_dtype(DataType a, const ScalarArg& s) {
     return a;
 }
 
-}  // namespace
 
 DataType resolve_scalar(ScalarOpKind op, DataType a, const ScalarArg& s) {
     // The matrix rules (promotion::resolve) with the scalar as an operand: within-float
@@ -203,7 +200,7 @@ DataType resolve_scalar(ScalarOpKind op, DataType a, const ScalarArg& s) {
     // float16 M + np.float32(1) is float16), signed (+) uint64 is exact in int64 or uint64 (value
     // bounds; an element that fits neither raises), and integer
     // division gives float32 for 8/16-bit operands (int8 M / 1 was float64).
-    const DataType b = scalar_operand_dtype(a, s);
+    const DataType b = scalar_dtype(a, s);
     BinaryOp bop = BinaryOp::Add;
     switch (op) {
         case ScalarOpKind::Add: bop = BinaryOp::Add; break;

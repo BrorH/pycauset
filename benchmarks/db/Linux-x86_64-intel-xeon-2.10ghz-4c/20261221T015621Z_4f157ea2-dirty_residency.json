@@ -1,0 +1,318 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4f157ea2aa15ccb64c1998e73019c72181094ca1",
+  "time": "2026-12-21T01:40:00+00:00",
+  "author_time": "2026-12-21T01:40:00+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-qjp7g5",
+  "subject": "Matvec: an integer packed file times a vector in one pass, its bounds measured on the packed kernel's read (catalog 587)"
+ },
+ "benchmarks": [
+  {
+   "group": "packed_thin",
+   "name": "F64@v",
+   "fullname": "residency::packed_thin::F64@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 76697600,
+    "peak_bytes": 118841344,
+    "written_bytes": 0,
+    "read_bytes": 2117902336,
+    "device_written_bytes": 0,
+    "device_read_bytes": 2117902336,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.37462609800059,
+    "max": 1.37462609800059,
+    "mean": 1.37462609800059,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.37462609800059,
+    "iqr": 0.0,
+    "q1": 1.37462609800059,
+    "q3": 1.37462609800059,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.37462609800059,
+    "hd15iqr": 1.37462609800059,
+    "ops": 0.7274705474125014,
+    "total": 1.37462609800059,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_thin",
+   "name": "F64@X4",
+   "fullname": "residency::packed_thin::F64@X4",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 97660928,
+    "peak_bytes": 140533760,
+    "written_bytes": 0,
+    "read_bytes": 2118123520,
+    "device_written_bytes": 0,
+    "device_read_bytes": 2118123520,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.432778058000622,
+    "max": 1.432778058000622,
+    "mean": 1.432778058000622,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.432778058000622,
+    "iqr": 0.0,
+    "q1": 1.432778058000622,
+    "q3": 1.432778058000622,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.432778058000622,
+    "hd15iqr": 1.432778058000622,
+    "ops": 0.69794480339506,
+    "total": 1.432778058000622,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_thin",
+   "name": "F64@X16",
+   "fullname": "residency::packed_thin::F64@X16",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 177262592,
+    "peak_bytes": 222556160,
+    "written_bytes": 5926912,
+    "read_bytes": 2124070912,
+    "device_written_bytes": 2981888,
+    "device_read_bytes": 2124070912,
+    "temp_files_peak": 2,
+    "write_behind_passes": 20,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.636907090999557,
+    "max": 3.636907090999557,
+    "mean": 3.636907090999557,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.636907090999557,
+    "iqr": 0.0,
+    "q1": 3.636907090999557,
+    "q3": 3.636907090999557,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.636907090999557,
+    "hd15iqr": 3.636907090999557,
+    "ops": 0.2749589073844509,
+    "total": 3.636907090999557,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_thin",
+   "name": "sum(F64>1)",
+   "fullname": "residency::packed_thin::sum(F64>1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 269021184,
+    "peak_bytes": 311128064,
+    "written_bytes": 124678144,
+    "read_bytes": 2170630144,
+    "device_written_bytes": 58523648,
+    "device_read_bytes": 2170662912,
+    "temp_files_peak": 1,
+    "write_behind_passes": 6,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.237711230000059,
+    "max": 1.237711230000059,
+    "mean": 1.237711230000059,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.237711230000059,
+    "iqr": 0.0,
+    "q1": 1.237711230000059,
+    "q3": 1.237711230000059,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.237711230000059,
+    "hd15iqr": 1.237711230000059,
+    "ops": 0.8079428995727479,
+    "total": 1.237711230000059,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_thin",
+   "name": "U16@X4",
+   "fullname": "residency::packed_thin::U16@X4",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 124260352,
+    "peak_bytes": 167587840,
+    "written_bytes": 2985984,
+    "read_bytes": 2118688768,
+    "device_written_bytes": 1495040,
+    "device_read_bytes": 2118688768,
+    "temp_files_peak": 2,
+    "write_behind_passes": 10,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.710212785999829,
+    "max": 1.710212785999829,
+    "mean": 1.710212785999829,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.710212785999829,
+    "iqr": 0.0,
+    "q1": 1.710212785999829,
+    "q3": 1.710212785999829,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.710212785999829,
+    "hd15iqr": 1.710212785999829,
+    "ops": 0.584722560950436,
+    "total": 1.710212785999829,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "packed_thin",
+   "name": "I8@X4",
+   "fullname": "residency::packed_thin::I8@X4",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 144887808,
+    "peak_bytes": 188829696,
+    "written_bytes": 4141056,
+    "read_bytes": 2051420160,
+    "device_written_bytes": 2093056,
+    "device_read_bytes": 2053861376,
+    "temp_files_peak": 2,
+    "write_behind_passes": 22,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.101678588000141,
+    "max": 4.101678588000141,
+    "mean": 4.101678588000141,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.101678588000141,
+    "iqr": 0.0,
+    "q1": 4.101678588000141,
+    "q3": 4.101678588000141,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.101678588000141,
+    "hd15iqr": 4.101678588000141,
+    "ops": 0.2438026233760971,
+    "total": 4.101678588000141,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T01:56:21.920082+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "packed_thin",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "13",
+  "--timeout",
+  "150",
+  "--profile",
+  "new-a21"
+ ],
+ "profile": {
+  "name": "new-a21",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 13958643712,
+  "available_with_balloon_bytes": 2379419648,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 15.33
+}

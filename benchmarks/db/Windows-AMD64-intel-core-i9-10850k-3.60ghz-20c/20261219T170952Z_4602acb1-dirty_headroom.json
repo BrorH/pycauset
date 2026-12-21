@@ -1,0 +1,161 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4602acb15ca5d33bc636d7b5b2b9173ead4f4dde",
+  "time": "2026-12-19T16:41:19Z",
+  "author_time": "2026-12-19T17:41:19+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-4oosee",
+  "subject": "Lazy product read inside another op uses the whole pool (490); catalog 488-502 (supersedes #176) (#205)"
+ },
+ "benchmarks": [
+  {
+   "group": null,
+   "name": "C@X[n=20000]",
+   "fullname": "headroom::::C@X[n=20000]",
+   "params": {
+    "n": 20000
+   },
+   "param": "20000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_class": "DenseMatrix",
+    "min_available_gib": 21.04,
+    "peak_ws_gib": 0.07,
+    "disk_write_gib": 0.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.051330499998584855,
+    "max": 0.051330499998584855,
+    "mean": 0.051330499998584855,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.051330499998584855,
+    "iqr": 0.0,
+    "q1": 0.051330499998584855,
+    "q3": 0.051330499998584855,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.051330499998584855,
+    "hd15iqr": 0.051330499998584855,
+    "ops": 19.48159476388442,
+    "total": 0.051330499998584855,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "C@X[n=200000]",
+   "fullname": "headroom::::C@X[n=200000]",
+   "params": {
+    "n": 200000
+   },
+   "param": "200000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_class": "DenseMatrix",
+    "min_available_gib": 18.45,
+    "peak_ws_gib": 2.6,
+    "disk_write_gib": 0.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.449642999999924,
+    "max": 4.449642999999924,
+    "mean": 4.449642999999924,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.449642999999924,
+    "iqr": 0.0,
+    "q1": 4.449642999999924,
+    "q3": 4.449642999999924,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.449642999999924,
+    "hd15iqr": 4.449642999999924,
+    "ops": 0.22473713059677308,
+    "total": 4.449642999999924,
+    "iterations": 1
+   }
+  },
+  {
+   "group": null,
+   "name": "A+A.T to a file[n=16000]",
+   "fullname": "headroom::::A+A.T to a file[n=16000]",
+   "params": {
+    "n": 16000
+   },
+   "param": "16000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "result_class": "SymmetricMatrix",
+    "min_available_gib": 18.38,
+    "peak_ws_gib": 2.61,
+    "disk_write_gib": 0.0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2940143999985594,
+    "max": 0.2940143999985594,
+    "mean": 0.2940143999985594,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.2940143999985594,
+    "iqr": 0.0,
+    "q1": 0.2940143999985594,
+    "q3": 0.2940143999985594,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.2940143999985594,
+    "hd15iqr": 0.2940143999985594,
+    "ops": 3.4011939551426726,
+    "total": 0.2940143999985594,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T17:09:52.660766+00:00",
+ "version": "5.1.0",
+ "suite": "headroom",
+ "argv": [],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "limit": "2G",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 27.411
+}

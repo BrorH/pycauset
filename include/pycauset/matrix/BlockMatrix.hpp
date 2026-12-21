@@ -51,6 +51,9 @@ public:
     MatrixBase& writable_leaf(uint64_t i, uint64_t j, uint64_t& li, uint64_t& lj);
     // Block (r, c) replaced by a clone of `m` (its shape must be the block's).
     void set_leaf(uint64_t r, uint64_t c, const MatrixBase& m);
+    // This grid becomes `g`'s values as a plain grid: its partitions and its leaves (clones, copy
+    // on write). `G += x` of a grid (core/Destination.hpp).
+    void take_grid(const BlockMatrix& g);
 
     // No view state of its own: factor 1, no transposition, conjugation or window.
     bool plain() const;

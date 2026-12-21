@@ -1,0 +1,221 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "de6a26072bfef5761a6752c07e78837a25f1052e",
+  "time": "2026-12-21T16:45:51+01:00",
+  "author_time": "2026-12-21T16:45:51+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge branch 'claude/project-thread-nmcmtz-ctrlc' of https://github.com/BrorH/pycauset into HEAD"
+ },
+ "benchmarks": [
+  {
+   "group": "row8_A+=1_vs_A+1",
+   "name": "A+=1",
+   "fullname": "windows_iadd_profile::row8_A+=1_vs_A+1::A+=1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": 42.1,
+    "device_written_GB": 51.2,
+    "steady_read_GBps": 0.68,
+    "steady_write_GBps": 0.67,
+    "note": "fresh process, after a 60 s idle; part of the file cached by the previous run"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 70.5,
+    "max": 70.5,
+    "mean": 70.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 70.5,
+    "iqr": 0.0,
+    "q1": 70.5,
+    "q3": 70.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 70.5,
+    "hd15iqr": 70.5,
+    "ops": 0.014184397163120567,
+    "total": 70.5,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "row8_A+=1_vs_A+1",
+   "name": "A+1",
+   "fullname": "windows_iadd_profile::row8_A+=1_vs_A+1::A+1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": 32.7,
+    "device_written_GB": 51.3,
+    "steady_read_GBps": 0.68,
+    "steady_write_GBps": 0.71,
+    "note": "right after A+=1 (more of the file cached)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 61.6,
+    "max": 61.6,
+    "mean": 61.6,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 61.6,
+    "iqr": 0.0,
+    "q1": 61.6,
+    "q3": 61.6,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 61.6,
+    "hd15iqr": 61.6,
+    "ops": 0.016233766233766232,
+    "total": 61.6,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "row8_A+=1_vs_A+1",
+   "name": "A+=1[profiled]",
+   "fullname": "windows_iadd_profile::row8_A+=1_vs_A+1::A+=1[profiled]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": "under tools/win_sampler.py on 7 threads, /Zi build"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 83.2,
+    "max": 83.2,
+    "mean": 83.2,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 83.2,
+    "iqr": 0.0,
+    "q1": 83.2,
+    "q3": 83.2,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 83.2,
+    "hd15iqr": 83.2,
+    "ops": 0.012019230769230768,
+    "total": 83.2,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "row8_A+=1_vs_A+1",
+   "name": "A+1[profiled]",
+   "fullname": "windows_iadd_profile::row8_A+=1_vs_A+1::A+1[profiled]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": "under tools/win_sampler.py on 7 threads, /Zi build"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 68.1,
+    "max": 68.1,
+    "mean": 68.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 68.1,
+    "iqr": 0.0,
+    "q1": 68.1,
+    "q3": 68.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 68.1,
+    "hd15iqr": 68.1,
+    "ops": 0.014684287812041117,
+    "total": 68.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "device_mixed_io",
+   "name": "raw_read_while_writing",
+   "fullname": "windows_iadd_profile::device_mixed_io::raw_read_while_writing",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "GB/s",
+    "better": "higher",
+    "note": "20 GB unbuffered sequential read of a100k while 20 GB written+fsynced to another file; write 0.97 GB/s, together 1.93 GB/s"
+   },
+   "options": {},
+   "stats": {
+    "min": 1.38,
+    "max": 1.38,
+    "mean": 1.38,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.38,
+    "iqr": 0.0,
+    "q1": 1.38,
+    "q3": 1.38,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.38,
+    "hd15iqr": 1.38,
+    "ops": 0.7246376811594204,
+    "total": 1.38,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T17:16:22.836135+00:00",
+ "version": "5.1.0",
+ "suite": "windows_iadd_profile",
+ "argv": [],
+ "profile": {
+  "name": "pc-past-ram",
+  "timer": "time.perf_counter",
+  "build": "Release MSVC 2022 (pc_r2new); profiled runs: the same with /Zi",
+  "file": "a80k 51.2 GB n=80000 float64, 1.5x RAM",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.219
+}

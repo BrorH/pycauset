@@ -24,13 +24,12 @@ class _NoRam:
     def __enter__(self):
         self.previous = native._get_ram_safety_margin()
         native._set_ram_safety_margin(1 << 62)
-        self.threshold = pc.get_memory_threshold()
-        pc.set_memory_threshold(0)
+        self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
         native._set_ram_safety_margin(self.previous)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         return False
 
 
@@ -149,3 +148,24 @@ def test_write_behind_keeps_file_backed_values(no_ram, rng):
     r[3, 4] = 7.5
     native._write_behind_flush_now()
     assert to_np(r)[3, 4] == 7.5
+
+
+@pytest.mark.parametrize("dtype", ["float64", "complex64"])
+@pytest.mark.parametrize("view", ["A", "A.T", "2 * A.conj().T", "A.conj()"])
+def test_matvec_of_a_file_takes_row_panels(dtype, view, no_ram, rng):
+    # A mapped file past 64 MB is multiplied in panels of stored rows (CpuSolverMatvec.cpp
+    # gemv_t): untransposed a panel is a range of outputs, transposed its sum adds into y.
+    a = rng.standard_normal((20_000, 500))
+    if dtype == "complex64":
+        a = a + 1j * rng.standard_normal(a.shape)
+    a = a.astype(dtype)
+    with no_ram:
+        A = pc.matrix(a)
+    assert _file_backed(A)
+    M = eval(view, {}, {"A": A})
+    ref = eval(view, {}, {"A": a})
+    x = rng.standard_normal(ref.shape[1]).astype(dtype)
+    want = ref.astype(np.complex128) @ x.astype(np.complex128)
+    got = to_np(M @ pc.vector(x))
+    tol = 1e-12 if dtype == "float64" else 1e-5
+    assert np.max(np.abs(got - want)) <= tol * np.max(np.abs(want))

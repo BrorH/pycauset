@@ -1,0 +1,151 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e25f1a7563bae951944a833c364859dd5a398baf",
+  "time": "2026-12-21T09:20:29+00:00",
+  "author_time": "2026-12-21T09:20:29+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-bzwhv9",
+  "subject": "save_npy: a matrix past the budget written out dense straight into the payload (catalog 600, A43)"
+ },
+ "benchmarks": [
+  {
+   "group": "bool_symmetric",
+   "name": "~B",
+   "fullname": "residency::bool_symmetric::~B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1869901824,
+    "peak_bytes": 1911898112,
+    "written_bytes": 2691854336,
+    "read_bytes": 8405721088,
+    "device_written_bytes": 2625986560,
+    "device_read_bytes": 8405856256,
+    "temp_files_peak": 1,
+    "write_behind_passes": 25,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.913687751999532,
+    "max": 10.913687751999532,
+    "mean": 10.913687751999532,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.913687751999532,
+    "iqr": 0.0,
+    "q1": 10.913687751999532,
+    "q3": 10.913687751999532,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.913687751999532,
+    "hd15iqr": 10.913687751999532,
+    "ops": 0.09162805668659402,
+    "total": 10.913687751999532,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "bool_symmetric",
+   "name": "B&B",
+   "fullname": "residency::bool_symmetric::B&B",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1870598144,
+    "peak_bytes": 1912582144,
+    "written_bytes": 2598002688,
+    "read_bytes": 7679254528,
+    "device_written_bytes": 2522025984,
+    "device_read_bytes": 7679254528,
+    "temp_files_peak": 1,
+    "write_behind_passes": 20,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.590972312000304,
+    "max": 9.590972312000304,
+    "mean": 9.590972312000304,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 9.590972312000304,
+    "iqr": 0.0,
+    "q1": 9.590972312000304,
+    "q3": 9.590972312000304,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 9.590972312000304,
+    "hd15iqr": 9.590972312000304,
+    "ops": 0.10426471555431265,
+    "total": 9.590972312000304,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T10:01:42.497297+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "bool_symmetric",
+  "--only",
+  "~B",
+  "B&B",
+  "--balloon",
+  "11.5",
+  "--dir",
+  "/home/user/work",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3236954112,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 22.608
+}

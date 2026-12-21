@@ -6,7 +6,7 @@ search:
 # pycauset.add
 
 ```python
-pycauset.add(a, b)
+pycauset.add(a, b, out=None)
 ```
 
 The element-wise sum `a + b` with NumPy's broadcasting (the `+` operator's function form).
@@ -23,6 +23,7 @@ count in int8 for `+` / `-` (NumPy keeps bool); `bool * bool` stays bool.
 
 * **a** (*matrix, vector, array-like or scalar*): The left operand.
 * **b** (*matrix, vector, array-like or scalar*): The right operand.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting; `A += x` is `add(A, x, out=A)`). Returned.
 
 ## Returns
 

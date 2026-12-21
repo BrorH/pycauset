@@ -44,6 +44,6 @@ print(pc.lu_solve((lu, piv), pc.vector([5.0, 6.0])))
 ## See also
 
 * [[docs/functions/pycauset.lu_solve.md|pycauset.lu_solve]]: solve with the factorization
-* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the factorization as P, L, U
+* [[docs/functions/pycauset.lu.md|pycauset.lu]]: the factorization as p, L, U
 * [[docs/functions/pycauset.solve.md|pycauset.solve]]: the solution of a @ x = b
 * [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]

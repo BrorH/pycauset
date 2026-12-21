@@ -2,7 +2,8 @@ name: PR rules
 
 # The R2 rules a reviewer would otherwise check by hand, on every PR: no new hand-written dtype
 # switch, class question (dynamic_cast, cls::as) or type branch outside the shared operator layer (tools/check_dispatch.py;
-# the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), and no
+# the documented exceptions, documentation/dev/Dtype Exceptions.md, are in its baseline), no memory
+# figure read outside the memory budget (tools/check_memory.py; MEMORY_PLAN.md), and no
 # net-positive engine delta in a migration PR without the `net-positive-ok` label
 # (tools/check_pr_rules.py, which also keeps the benchmark database append-only, valid and fed:
 # BENCHMARKS.md, "The database"). It diagnoses and alerts, never fixes: a failure fails this check and
@@ -42,6 +43,8 @@ jobs:
           rc=0
           { echo '### check_dispatch.py'; echo '```'; } > report.md
           python tools/check_dispatch.py >> report.md 2>&1 || rc=1
+          { echo '```'; echo '### check_memory.py'; echo '```'; } >> report.md
+          python tools/check_memory.py >> report.md 2>&1 || rc=1
           { echo '```'; echo '### check_pr_rules.py'; echo '```'; } >> report.md
           python tools/check_pr_rules.py "$BASE" "$HEAD" --title "$TITLE" --labels "$LABELS" >> report.md 2>&1 || rc=1
           echo '```' >> report.md

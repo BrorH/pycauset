@@ -35,15 +35,15 @@ read-only: writing into it raises `ValueError`; `c.C.copy()` is an ordinary writ
 >>> c
 <CausalSet n=500 points in MinkowskiDiamond(dimension=2) seed=42>
 >>> pc.sum(c.C)                   # ordered pairs
-60317
+62391
 >>> c.L.sum()                     # links: ordered pairs with nothing in between
-2479
+2376
 >>> len(c.longest_chain())        # events in the longest chain
-36
+40
 >>> len(c.interval(0, 499))       # events between the first and the last
-417
+464
 >>> round(c.myrheim_meyer_dimension(), 2)
-2.04
+2.0
 ```
 
 ## Parameters
@@ -214,7 +214,7 @@ A causal set built from a matrix alone ([`pc.causet(C)`](../../functions/pycause
 def seed(self) -> int | None
 ```
 
-The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `c.spacetime.sprinkle(c.n, seed=c.seed)` makes the same set again. For a random synthetic order ([`pc.synthetic.transitive_percolation`](../../functions/pycauset.synthetic.md), `random_dag_order`), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again; `save` / `load` keep it. `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
+The integer seed of the sprinkle: the one given, the integer a string seed stands for, or the one drawn when none was given. `c.spacetime.sprinkle(c.n, seed=c.seed)` makes the same set again. For a random synthetic order ([`pc.synthetic.transitive_percolation`](../../functions/pycauset.synthetic.md)), the generator's seed: `transitive_percolation(p, c.n, seed=c.seed)` makes it again; `save` / `load` keep it. `None` for a set built from a matrix alone and for the other synthetic orders. The repr shows it.
 
 ### labels
 

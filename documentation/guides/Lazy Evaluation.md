@@ -113,7 +113,8 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | waits until read | computed at once |
 |---|---|
 | a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
-| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise arithmetic between matrices (`A + B`) and comparisons |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise products, quotients and comparisons between matrices, and sums of other classes |
+| a large sum or difference `A + B`, `A - B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
 | `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
 | `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
 
@@ -134,7 +135,7 @@ so they never write it out at all. For a million events, written out as float64 
 ```pycon
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=1)
 >>> pc.eigvals(c.C - c.C.T, k=2)
-DenseVector([0.+132.04742619j, 0.-132.04742619j], dtype=complex_float64)
+DenseVector([0.+127.10522114j, 0.-127.10522114j], dtype=complex_float64)
 ```
 
 ## Forcing evaluation

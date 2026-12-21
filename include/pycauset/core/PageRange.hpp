@@ -1,10 +1,12 @@
 #pragma once
 // Page-aligned ranges for msync / madvise (POSIX needs a page-aligned start). Data pointers
-// sit 64 bytes past the start of a mapping (the header), so they are never aligned.
-#ifndef _WIN32
+// sit 64 bytes past the start of a mapping (the header), so they are never aligned. One
+// definition for both systems: a range released or dropped never takes a neighbour's pages.
 #include <cstddef>
 #include <cstdint>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace pycauset::core {
 
@@ -14,8 +16,12 @@ struct PageRange {
 };
 
 inline uintptr_t page_size() {
+#ifdef _WIN32
+    return 4096;  // x64 Windows' page (the 64 KiB allocation granularity is for view offsets)
+#else
     static const uintptr_t p = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
     return p;
+#endif
 }
 
 // The pages that touch [ptr, ptr + len): for read-ahead.
@@ -33,4 +39,3 @@ inline PageRange pages_inside(const void* ptr, size_t len) {
 }
 
 }  // namespace pycauset::core
-#endif

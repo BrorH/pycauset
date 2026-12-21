@@ -11,6 +11,49 @@ Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 wer
 Pre-alpha: these changes are breaking and come without compatibility shims.
 
 ### Added
+- Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
+  `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
+  `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,
+  dtype and view, on disk when large); `pc.triu` / `pc.tril` (a square matrix with k = 0, or the
+  strict k, gives a `TriangularMatrix`; other k a dense copy), `pc.tri`, `pc.eye` (k = 0 an
+  `IdentityMatrix`), `pc.full`, `pc.arange` and `pc.linspace` (NumPy's dtypes and values), `pc.flip`
+  / `pc.flipud` / `pc.fliplr` (copies), and `pc.concatenate` / `pc.hstack` / `pc.vstack` /
+  `pc.block`, which return a `BlockMatrix` grid of the operands (O(1), no copy; `.copy()`
+  assembles it; joined vectors give a new vector), with NumPy's shape checks and messages.
+- `pc.nonzero(A)` / `A.nonzero()`, `pc.argwhere(A)`, `pc.flatnonzero(A)` and the one-argument
+  `pc.where(c)` (= `nonzero(c)`; the three-argument form raises `NotImplementedError` for now):
+  int64 PyCauset vectors (argwhere: an n x 2 int64 matrix), NumPy's row-major order, file-backed
+  when large. One index tool (`index_positions`, math/Gather.hpp) reads any class and view: a
+  causal or dense bool matrix in its own bits, other bool operands through `values::bit_words`,
+  other dtypes as `!= 0` of their rows (no temporary mask). `A[mask]` and `A[mask] = x` take a
+  mask of any class or view through it (a causal matrix, a transpose, a closure: no longer
+  written out first), and so does a PyCauset bool vector as an index (it went through NumPy);
+  `A[mask]` of a structured class reads each selected row once (no n^2 write-out).
+- `pc.expm`, `pc.sqrtm`, `pc.logm`: the matrix exponential, principal square root and principal
+  logarithm (SciPy's names and values: Pade scaling and squaring, the recursive Schur square root,
+  inverse scaling and squaring; LAPACK `?gees` / `?trsyl3` from the engine's OpenBLAS). Every dtype,
+  structure and view; a diagonal, identity, real symmetric, Hermitian or triangular matrix keeps its
+  class, and e^C of a causal matrix is the finite series of C^k / k!. Differences from SciPy: `logm`
+  of a singular matrix raises; `sqrtm` / `logm` of a matrix with inf or nan raise `ValueError`;
+  `sqrtm`'s warning is `pc.PyCausetLinAlgWarning`.
+- `M // N`, `M % N`, `divmod(M, N)`, `M << N`, `M >> N` and `M ** N` between two matrices or
+  vectors (broadcast) and with a scalar on either side, and `pc.floor_divide`, `pc.remainder`
+  (`pc.mod`), `pc.fmod`, `pc.left_shift`, `pc.right_shift`, `pc.power`, `pc.divmod` (and the NumPy
+  ufuncs): NumPy's values (an integer divided by zero is 0, a shift past the bits is 0 or -1),
+  exact integers (`INT_MIN // -1` and `int8 << 4` widen instead of wrapping), triangles and
+  diagonals kept where zeros are.
+- `pc.signbit`, `pc.isposinf`, `pc.isneginf`, `pc.isreal`, `pc.iscomplex`, `pc.logical_not` (and
+  `np.signbit`, `np.logical_not`): bool results in one pass, as `isnan`, `isinf` and `isfinite`
+  now are (bit-packed rows written directly, no intermediate matrices).
+- Reductions (R2 B6 / B7): `pc.prod` (exact integers, `OverflowError` past 64 bits: PyCauset
+  never wraps), `pc.count_nonzero` (bits by popcount), `pc.std` / `pc.var` with `ddof` (NumPy's
+  two passes; complex input gives a real result), `pc.ptp`, `pc.argmax` / `pc.argmin` (the first
+  occurrence in C order, the first nan wins, complex in lexicographic order), `pc.nansum`,
+  `pc.nanmax`, `pc.nanmin`, `pc.nanmean` (NumPy's all-nan warnings), and `pc.mean` as a
+  function; methods `.prod`, `.std`, `.var`, `.argmax`, `.argmin`, `.ptp`, so `np.std(M)`,
+  `np.argmax(M)` and the others reach the engine. Every reduction (with `max`, `min`, `any`,
+  `all`) takes `axis=0 / 1` and `keepdims` (a 1 x n / n x 1 matrix), in NumPy's result dtypes,
+  for every structure, view and dtype, causal matrices from their bits.
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of

@@ -1,0 +1,119 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "40f85a2d930c62cab3702f0ddc8eca13229526c6",
+  "time": "2026-12-20T13:59:11+00:00",
+  "author_time": "2026-12-20T13:59:11+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-k5lo1s",
+  "subject": "A thin Gram product past the memory: row panels by result size, the lower triangle by tiles (catalog 554)"
+ },
+ "benchmarks": [
+  {
+   "group": "strided",
+   "name": "A[i,j][20k]",
+   "fullname": "residency::strided::A[i,j][20k]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 83120128,
+    "peak_bytes": 126271488,
+    "written_bytes": 0,
+    "read_bytes": 82427904,
+    "device_written_bytes": 0,
+    "device_read_bytes": 82427904,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.11831617700045172,
+    "max": 0.11831617700045172,
+    "mean": 0.11831617700045172,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.11831617700045172,
+    "iqr": 0.0,
+    "q1": 0.11831617700045172,
+    "q3": 0.11831617700045172,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.11831617700045172,
+    "hd15iqr": 0.11831617700045172,
+    "ops": 8.451929612264113,
+    "total": 0.11831617700045172,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T14:00:21.329745+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "strided",
+  "--only",
+  "A[i,j][20k]",
+  "--dir",
+  "/home/user/work",
+  "--python",
+  "/home/user/pycauset/python",
+  "--balloon",
+  "10",
+  "--guard-each",
+  "1024",
+  "--timeout",
+  "300",
+  "--profile",
+  "points-551"
+ ],
+ "profile": {
+  "name": "points-551",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/pycauset/python",
+  "measured_commit": "40f85a2d930c62cab3702f0ddc8eca13229526c6",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004775,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5541724160,
+  "guard_each_floor_mb": 1024,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.871
+}

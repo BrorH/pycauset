@@ -80,14 +80,14 @@ related pairs, and its row sums are the sizes of the elements' futures:
 >>> C = c.C
 >>> C
 TriangularMatrix([[0, 0, 1, 1, 1],
-                  [0, 0, 0, 1, 1],
-                  [0, 0, 0, 0, 0],
+                  [0, 0, 1, 0, 1],
+                  [0, 0, 0, 0, 1],
                   [0, 0, 0, 0, 1],
                   [0, 0, 0, 0, 0]], dtype=bool)
 >>> C.sum()
-6
+7
 >>> C.sum(axis=1)
-DenseVector([3, 2, 0, 1, 0], dtype=int64)
+DenseVector([3, 2, 1, 1, 0], dtype=int64)
 ```
 
 ## Why

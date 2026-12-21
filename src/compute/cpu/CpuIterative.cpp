@@ -6,6 +6,7 @@
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -23,7 +24,6 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -361,7 +361,12 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader reads the matrix in one call.
+        // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
+        // that reaches n comes here at any n): past RAM refused before the copy is written.
+        const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
+                                                       : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
+        const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
+                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
@@ -433,31 +438,28 @@ void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors,
         }
         return;
     }
-    // The working set in RAM, refused up front with the sizes (an allocation past the overcommit
-    // limit raised std::bad_alloc; one below it but past RAM was OOM-killed mid-run). The block
-    // solver: its basis V and products W (n x m each) and projection (m x m), at most two more
-    // n x m temporaries (a restart's V Y and W Y, or the Ritz vectors X, A X and their fresh
-    // products), the n x k result and its copy. Arnoldi (Spectra): its basis (n x m) and
-    // projection, the complex Ritz vectors (n x k) and the result.
-    {
-        const double nd8 = 8.0 * nd, out_bytes = want ? nd * static_cast<double>(k) * (out.vc ? 16.0 : 8.0) : 0.0;
-        double bytes = 0.0;
-        uint64_t basis = 0;
-        if (symmetric || skew) {
-            basis = block_krylov_subspace(a, k, m);
-            const double md = static_cast<double>(basis);
-            bytes = 4.0 * nd8 * md + 8.0 * md * md + out_bytes + (want ? nd8 * (static_cast<double>(k) + 2.0) : 0.0);
-        } else {
-            basis = static_cast<uint64_t>(ncv);
-            const double md = static_cast<double>(basis);
-            bytes = nd8 * md + 8.0 * md * md + 2.0 * nd8 * static_cast<double>(k) + out_bytes;
-        }
-        const std::string what = "the top-k solver (k=" + std::to_string(k) + ": a Krylov basis of m=" +
-                                  std::to_string(basis) + " vectors of length n=" + std::to_string(n) +
-                                  (symmetric || skew ? ", their products and the Ritz vectors" : " and the Ritz vectors") +
-                                  (want ? ", and the n x k eigenvectors)" : ")");
-        require_ram_for(op, bytes, what.c_str(), ". A smaller k (and m) fits: the basis holds about 2 k columns");
-    }
+    // The working set, planned in RAM (core/MemoryPlan.hpp) and refused up front with the sizes
+    // (an allocation past the overcommit limit raised std::bad_alloc; one below it but past RAM
+    // was OOM-killed mid-run). The block solver: its basis V and products W (n x m each) and
+    // projection (m x m), at most two more n x m temporaries (a restart's V Y and W Y, or the Ritz
+    // vectors X, A X and their fresh products), the n x k result and its copy. Arnoldi (Spectra):
+    // its basis (n x m) and projection, the complex Ritz vectors (n x k) and the result.
+    const double nd8 = 8.0 * nd, kd = static_cast<double>(k), out_bytes = want ? nd * kd * (out.vc ? 16.0 : 8.0) : 0.0;
+    const uint64_t basis = symmetric || skew ? block_krylov_subspace(a, k, m) : static_cast<uint64_t>(ncv);
+    const double md = static_cast<double>(basis);
+    const double bytes = out_bytes + (symmetric || skew ? 4.0 * nd8 * md + 8.0 * md * md + (want ? nd8 * (kd + 2.0) : 0.0)
+                                                        : nd8 * md + 8.0 * md * md + 2.0 * nd8 * kd);
+    const std::string why = "the top-k solver's working set, k=" + std::to_string(k) + ": a Krylov basis of m=" +
+                            std::to_string(basis) + " vectors of length n=" + std::to_string(n) +
+                            (symmetric || skew ? ", their products and the Ritz vectors" : " and the Ritz vectors");
+    core::Cost cost;
+    cost.op = op;
+    const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
+    cost.routes[0] = core::Route{"ram.topk", need, need, 0, 1.0, false};
+    cost.bound_storage = false;
+    cost.why = why.c_str();
+    cost.hint = "A smaller k (and m) fits: the basis holds about 2 k columns";
+    const core::Plan plan(cost);
     if (symmetric || skew) {
         BlockVectors bv;
         std::vector<std::complex<double>> vals = block_krylov_schur(a, skew, k, m, tol, want ? &bv : nullptr, op);

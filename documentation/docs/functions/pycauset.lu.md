@@ -9,7 +9,8 @@ search:
 pycauset.lu(a)
 ```
 
-The LU decomposition with partial pivoting, `a = P L U` (SciPy's `linalg.lu`; NumPy has none).
+The LU decomposition with partial pivoting, `a = L[p] @ U` (SciPy's `linalg.lu` with
+`p_indices=True`; NumPy has none).
 
 A singular matrix still factors (U has a zero on its diagonal). Every dtype, structure and
 view, in NumPy's LAPACK dtype: integers and bool in float64,
@@ -23,7 +24,13 @@ The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 
 ## Returns
 
-* **tuple**: `(P, L, U)`: P the m x m permutation (real dtype), L m x k unit lower triangular, U k x n upper triangular; a square L or U is a `TriangularMatrix`.
+* **tuple**: `(p, L, U)`: p the permutation as m row indices (an int64 vector: row i of `a` is row `p[i]` of `L @ U`), L m x k unit lower triangular, U k x n upper triangular; a square L or U is a `TriangularMatrix`.
+
+## Notes
+
+The permutation is returned as indices, not as SciPy's default dense m x m matrix `P`
+(`P[i, p[i]] = 1`): that matrix holds m^2 numbers for m pieces of information (1.15 GB at
+m = 12,000).
 
 ## Examples
 
@@ -31,17 +38,16 @@ The factorization of LAPACK `?getrf` (a recursive LU on OpenBLAS products).
 import pycauset as pc
 
 A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
-P, L, U = pc.lu(A)
-print(P)                         # the rows were swapped (partial pivoting)
-# [ [0. 1.]
-#   [1. 0.]]
+p, L, U = pc.lu(A)
+print(p)                         # the rows were swapped (partial pivoting)
+# [1 0]
 print(L)
 # [ [1.         0.        ]
 #   [0.33333333 1.        ]]
 print(U)
 # [ [3.         4.        ]
 #   [0.         0.66666667]]
-print(P @ L @ U)                 # A again
+print((L @ U)[p])                # A again
 # [ [1. 2.]
 #   [3. 4.]]
 ```

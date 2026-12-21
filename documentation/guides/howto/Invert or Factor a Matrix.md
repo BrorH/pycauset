@@ -64,18 +64,21 @@ the inverse: it is cheaper and more accurate
 
 ## Factorizations
 
-Each factorization returns its factors, and multiplying them back gives the matrix. (`P @ L` is
-the same product as `P.dot(L)`.) [`pc.lu`](../../docs/functions/pycauset.lu.md) gives `A = P L U`:
+Each factorization returns its factors, and multiplying them back gives the matrix. (`L @ U` is
+the same product as `L.dot(U)`.) [`pc.lu`](../../docs/functions/pycauset.lu.md) gives `A = L[p] U`:
+the rows of `L U` in the order of the row indices `p`:
 
 ```pycon
->>> P, L, U = pc.lu(A)
+>>> p, L, U = pc.lu(A)
+>>> p
+DenseVector([0, 1], dtype=int64)
 >>> L
 TriangularMatrix([[1. , 0. ],
                   [0.5, 1. ]], dtype=float64)
 >>> U
 TriangularMatrix([[4. , 7. ],
                   [0. , 2.5]], dtype=float64)
->>> P.dot(L).dot(U)
+>>> L.dot(U)[p]
 DenseMatrix([[4., 7.],
              [2., 6.]], dtype=float64)
 ```
@@ -120,7 +123,8 @@ DenseMatrix([[4., 7.],
              [2., 6.]], dtype=float64)
 ```
 
-NumPy has no LU factorization; `pc.lu` matches `scipy.linalg.lu`. Eigenvalues have a page of
+NumPy has no LU factorization; `pc.lu` matches `scipy.linalg.lu(A, p_indices=True)` (SciPy's default
+returns the permutation as a dense matrix instead). Eigenvalues have a page of
 their own: [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]].
 
 ## Why

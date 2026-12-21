@@ -31,6 +31,9 @@ public:
     virtual std::unique_ptr<PersistentObject> clone() const = 0;
 
     std::string get_backing_file() const;
+    // Whether the storage is a mapped file (not RAM): kernels that read it in an order the OS's
+    // read-ahead does not follow take panels of it, or hints (IOAccelerator.hpp).
+    bool is_file_backed() const;
     void close();
     // Whether close() was called: element reads check it, since a structural zero (and an
     // identity, which stores nothing) reads no storage and would still answer.
@@ -44,6 +47,10 @@ public:
      * If the storage is shared (CoW), this triggers a deep copy.
      */
     void ensure_unique();
+    // The same for a write of these byte runs only (MemoryMapper::WriteRun): a loaded file's
+    // write is charged the pages it writes (MemoryMapper::private_charge), and the storage is
+    // copied first only when that charge does not fit the memory budget.
+    void ensure_unique(const std::vector<WriteRun>& runs);
 
     // Who may write through this object (not inherited by clones: a view (C.T, 2 * C) or copy of
     // it writes to its own copy of the storage, copy on write, never to this one's).

@@ -1,0 +1,115 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "e37759460be5045c3346f623bff8a272776df07c",
+  "time": "2026-12-20T01:22:29+00:00",
+  "author_time": "2026-12-20T01:22:29+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-b2une5",
+  "subject": "Memory plan step 9: A += x and out= write into the matrix (526)"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "6:trace(A@A)",
+   "fullname": "residency::scorecard::6:trace(A@A)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3392081920,
+    "peak_bytes": 3435139072,
+    "written_bytes": 13408772096,
+    "read_bytes": 50982346752,
+    "device_written_bytes": 10690785280,
+    "device_read_bytes": 51005775872,
+    "temp_files_peak": 3,
+    "write_behind_passes": 245,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 72.14880234500015,
+    "max": 72.14880234500015,
+    "mean": 72.14880234500015,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 72.14880234500015,
+    "iqr": 0.0,
+    "q1": 72.14880234500015,
+    "q3": 72.14880234500015,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 72.14880234500015,
+    "hd15iqr": 72.14880234500015,
+    "ops": 0.013860243933339515,
+    "total": 72.14880234500015,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T01:25:09.867895+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "6:trace(A@A)",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/work",
+  "--python",
+  "../r2base/python",
+  "--timeout",
+  "1200"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/r2base/python",
+  "measured_commit": "0c00dc43c4e23337d65bfc5cde6870df1a504157",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004769,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5421793280,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3"
+ },
+ "duration_s": 73.143
+}

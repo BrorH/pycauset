@@ -48,5 +48,10 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 // diagonal, < 0 below), view applied, as a new vector of a's dtype; NumPy's length (empty past
 // the corner). Every class, structure and view.
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset);
+// NumPy's arange / linspace values: n elements a + i * d of seed's dtype (not bool), where a is
+// seed[0] and d is seed[1] - seed[0] (`difference`: NumPy's arange fill from its first two
+// values) or seed[1] itself. Computed in the dtype (integers wrap; half precision in single,
+// rounded once, as NumPy).
+std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bool difference);
 
 }  // namespace pycauset

@@ -355,7 +355,7 @@ def test_plots_of_an_empty_set():
 
 
 def test_synthetic_random_orders_take_string_seeds_and_keep_them():
-    # transitive_percolation / random_dag_order refused a string seed (pc.causet takes one:
+    # transitive_percolation refused a string seed (pc.causet takes one:
     # "SeedSequence expects int") and the set did not keep its seed (c.seed was None), so a set
     # made without a seed could not be made again.
     import pycauset.synthetic as synthetic
@@ -364,8 +364,8 @@ def test_synthetic_random_orders_take_string_seeds_and_keep_them():
     assert isinstance(a.seed, int) and f"seed={a.seed}" in repr(a)
     again = synthetic.transitive_percolation(0.3, 40, seed=a.seed)
     assert np.array_equal(to_np(a.C), to_np(again.C)) and again.seed == a.seed
-    drawn = synthetic.random_dag_order(0.3, 40)
-    assert np.array_equal(to_np(drawn.C), to_np(synthetic.random_dag_order(0.3, 40, seed=drawn.seed).C))
+    drawn = synthetic.transitive_percolation(0.3, 40)
+    assert np.array_equal(to_np(drawn.C), to_np(synthetic.transitive_percolation(0.3, 40, seed=drawn.seed).C))
     assert synthetic.transitive_percolation(0.3, 40, seed=5).seed == 5
     with pytest.raises(ValueError, match=r"between 0 and 2\*\*64"):
         synthetic.transitive_percolation(0.3, 40, seed=-1)
@@ -384,8 +384,6 @@ def test_synthetic_percolation_refuses_a_p_that_is_no_probability():
     for p in (2, -0.5, float("nan")):
         with pytest.raises(ValueError, match="probability"):
             synthetic.transitive_percolation(p, 5, seed=1)
-        with pytest.raises(ValueError, match="probability"):
-            synthetic.random_dag_order(p, 5, seed=1)
     with pytest.raises(TypeError, match="real number"):
         synthetic.transitive_percolation("0.5", 5, seed=1)
     assert int(pc.sum(synthetic.transitive_percolation(1, 5, seed=1).C)) == 10
@@ -857,15 +855,14 @@ def test_pc_plot_draws_a_set_without_coordinates_in_layers():
 def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     """eigh(iD, k): real values, complex unit eigenvectors, the same values as eigvalsh(iD, k), the
     causal matrix in a file (it is read through products only)."""
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1 << 16)
+    previous = pc._native._set_thread_placement(1 << 16)
     try:
         c = _d2.sprinkle(2000, seed=5)
         assert c.C.is_file_backed() if hasattr(c.C, "is_file_backed") else True
         iD = pc.pauli_jordan(c)
         w, V = pc.eigh(iD, k=8)
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
     A = np.asarray(iD)
     assert w.dtype == "float64" and V.dtype == "complex_float64"
     # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)

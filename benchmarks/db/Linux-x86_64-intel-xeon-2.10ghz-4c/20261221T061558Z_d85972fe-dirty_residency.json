@@ -1,0 +1,230 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868474880,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d85972fe0c6c9ad6e994644e872ec93f6dc4b105",
+  "time": "2026-12-21T05:44:41+00:00",
+  "author_time": "2026-12-21T05:44:41+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-dd2do0",
+  "subject": "Test: an explicit-writes check reads a stored element (a lazy abs of a strict triangle answers (0, 0) without computing); red on r2 since PR 285 met catalog 595's test"
+ },
+ "benchmarks": [
+  {
+   "group": "dense_mirror",
+   "name": "C64+C64.T",
+   "fullname": "residency::dense_mirror::C64+C64.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 741158912,
+    "peak_bytes": 783736832,
+    "written_bytes": 1024143360,
+    "read_bytes": 2093125632,
+    "device_written_bytes": 948150272,
+    "device_read_bytes": 2093125632,
+    "temp_files_peak": 1,
+    "write_behind_passes": 22,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.730694780999784,
+    "max": 4.730694780999784,
+    "mean": 4.730694780999784,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.730694780999784,
+    "iqr": 0.0,
+    "q1": 4.730694780999784,
+    "q3": 4.730694780999784,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.730694780999784,
+    "hd15iqr": 4.730694780999784,
+    "ops": 0.21138544046772348,
+    "total": 4.730694780999784,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_mirror",
+   "name": "C64+C64.H",
+   "fullname": "residency::dense_mirror::C64+C64.H",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 782237696,
+    "peak_bytes": 824664064,
+    "written_bytes": 1024143360,
+    "read_bytes": 2148880384,
+    "device_written_bytes": 941846528,
+    "device_read_bytes": 2149154816,
+    "temp_files_peak": 1,
+    "write_behind_passes": 41,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 8.59534099099983,
+    "max": 8.59534099099983,
+    "mean": 8.59534099099983,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 8.59534099099983,
+    "iqr": 0.0,
+    "q1": 8.59534099099983,
+    "q3": 8.59534099099983,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 8.59534099099983,
+    "hd15iqr": 8.59534099099983,
+    "ops": 0.1163420975441345,
+    "total": 8.59534099099983,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_mirror",
+   "name": "C64-C64.H",
+   "fullname": "residency::dense_mirror::C64-C64.H",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 744726528,
+    "peak_bytes": 787271680,
+    "written_bytes": 1024151552,
+    "read_bytes": 2145808384,
+    "device_written_bytes": 954445824,
+    "device_read_bytes": 2145947648,
+    "temp_files_peak": 1,
+    "write_behind_passes": 51,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.609095014999639,
+    "max": 10.609095014999639,
+    "mean": 10.609095014999639,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.609095014999639,
+    "iqr": 0.0,
+    "q1": 10.609095014999639,
+    "q3": 10.609095014999639,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.609095014999639,
+    "hd15iqr": 10.609095014999639,
+    "ops": 0.09425874672497069,
+    "total": 10.609095014999639,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "dense_mirror",
+   "name": "save(C64+C64.H)",
+   "fullname": "residency::dense_mirror::save(C64+C64.H)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 696201216,
+    "peak_bytes": 738562048,
+    "written_bytes": 1217990656,
+    "read_bytes": 3663798272,
+    "device_written_bytes": 1221754880,
+    "device_read_bytes": 3664089088,
+    "temp_files_peak": 0,
+    "write_behind_passes": 27,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.136110532999737,
+    "max": 6.136110532999737,
+    "mean": 6.136110532999737,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 6.136110532999737,
+    "iqr": 0.0,
+    "q1": 6.136110532999737,
+    "q3": 6.136110532999737,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 6.136110532999737,
+    "hd15iqr": 6.136110532999737,
+    "ops": 0.16296968488785252,
+    "total": 6.136110532999737,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T06:15:58.026243+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "dense_mirror",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "12.5"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 13421772800,
+  "available_with_balloon_bytes": 2891735040,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 32.363
+}

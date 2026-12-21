@@ -6,7 +6,7 @@ search:
 # pycauset.rint
 
 ```python
-pycauset.rint(x)
+pycauset.rint(x, out=None)
 ```
 
 Element-wise x rounded to the nearest integer (halves to even): `np.rint` on PyCauset objects.
@@ -22,11 +22,8 @@ symmetric).
 ## Parameters
 
 * **x** (*matrix, vector or array-like*): The input; its view (transpose, factor, conjugation, window) is applied.
+* **out** (*matrix or vector, optional*): Where the result is written: a PyCauset object of exactly the result's class, dtype and shape (TypeError / ValueError otherwise; no casting). Returned.
 
 ## Returns
 
 * **matrix or vector**: f of every element.
-
-## Raises
-
-* **TypeError**: For a dtype NumPy has no loop for (np.rint of complex for floor, ceil, trunc and cbrt; sign of bool).

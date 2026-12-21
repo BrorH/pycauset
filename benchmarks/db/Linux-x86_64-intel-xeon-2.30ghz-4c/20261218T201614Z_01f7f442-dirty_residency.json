@@ -1,0 +1,345 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v2836",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868503552,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "01f7f44233912e84711e05b196e4f01d00687357",
+  "time": "2026-12-18T19:40:38+00:00",
+  "author_time": "2026-12-18T20:40:38+01:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-16bkx5",
+  "subject": "Memory audit: residency write-up, bug catalog 520-526, residency benchmark (#173)"
+ },
+ "benchmarks": [
+  {
+   "group": "chain",
+   "name": "A@v",
+   "fullname": "residency::chain::A@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 630784,
+    "written_bytes": 0,
+    "read_bytes": 1085440,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1085440,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021299587000044085,
+    "max": 0.021299587000044085,
+    "mean": 0.021299587000044085,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.021299587000044085,
+    "iqr": 0.0,
+    "q1": 0.021299587000044085,
+    "q3": 0.021299587000044085,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.021299587000044085,
+    "hd15iqr": 0.021299587000044085,
+    "ops": 46.94926713827504,
+    "total": 0.021299587000044085,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "A@(B@v)",
+   "fullname": "residency::chain::A@(B@v)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 671744,
+    "written_bytes": 0,
+    "read_bytes": 1060864,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1060864,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04079251199993905,
+    "max": 0.04079251199993905,
+    "mean": 0.04079251199993905,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04079251199993905,
+    "iqr": 0.0,
+    "q1": 0.04079251199993905,
+    "q3": 0.04079251199993905,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04079251199993905,
+    "hd15iqr": 0.04079251199993905,
+    "ops": 24.51430301721782,
+    "total": 0.04079251199993905,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "(A@B)@v",
+   "fullname": "residency::chain::(A@B)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 839680,
+    "written_bytes": 0,
+    "read_bytes": 1363968,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1363968,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04609095800003615,
+    "max": 0.04609095800003615,
+    "mean": 0.04609095800003615,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04609095800003615,
+    "iqr": 0.0,
+    "q1": 0.04609095800003615,
+    "q3": 0.04609095800003615,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04609095800003615,
+    "hd15iqr": 0.04609095800003615,
+    "ops": 21.696229442642863,
+    "total": 0.04609095800003615,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "A@B@A@v",
+   "fullname": "residency::chain::A@B@A@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 901120,
+    "written_bytes": 0,
+    "read_bytes": 1363968,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1363968,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05725811699994665,
+    "max": 0.05725811699994665,
+    "mean": 0.05725811699994665,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.05725811699994665,
+    "iqr": 0.0,
+    "q1": 0.05725811699994665,
+    "q3": 0.05725811699994665,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.05725811699994665,
+    "hd15iqr": 0.05725811699994665,
+    "ops": 17.464772723855585,
+    "total": 0.05725811699994665,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "matrix_power(A,3)@v",
+   "fullname": "residency::chain::matrix_power(A,3)@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 843776,
+    "written_bytes": 0,
+    "read_bytes": 1363968,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1363968,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04401720399994247,
+    "max": 0.04401720399994247,
+    "mean": 0.04401720399994247,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.04401720399994247,
+    "iqr": 0.0,
+    "q1": 0.04401720399994247,
+    "q3": 0.04401720399994247,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.04401720399994247,
+    "hd15iqr": 0.04401720399994247,
+    "ops": 22.718389836876213,
+    "total": 0.04401720399994247,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "eigvals_arnoldi(A,4)",
+   "fullname": "residency::chain::eigvals_arnoldi(A,4)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 5189632,
+    "written_bytes": 0,
+    "read_bytes": 1548288,
+    "device_written_bytes": 0,
+    "device_read_bytes": 1548288,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 22.171518916999958,
+    "max": 22.171518916999958,
+    "mean": 22.171518916999958,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 22.171518916999958,
+    "iqr": 0.0,
+    "q1": 22.171518916999958,
+    "q3": 22.171518916999958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 22.171518916999958,
+    "hd15iqr": 22.171518916999958,
+    "ops": 0.045102908995253925,
+    "total": 22.171518916999958,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "chain",
+   "name": "eigvals_arnoldi(2*(A+B),4)",
+   "fullname": "residency::chain::eigvals_arnoldi(2*(A+B),4)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 518201344,
+    "written_bytes": 0,
+    "read_bytes": 3690496,
+    "device_written_bytes": 0,
+    "device_read_bytes": 3862528,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 17.812254120000034,
+    "max": 17.812254120000034,
+    "mean": 17.812254120000034,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 17.812254120000034,
+    "iqr": 0.0,
+    "q1": 17.812254120000034,
+    "q3": 17.812254120000034,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 17.812254120000034,
+    "hd15iqr": 17.812254120000034,
+    "ops": 0.05614112583747475,
+    "total": 17.812254120000034,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-18T20:16:14.137900+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "chain",
+  "--dir",
+  "/home/user/data"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 46.018
+}

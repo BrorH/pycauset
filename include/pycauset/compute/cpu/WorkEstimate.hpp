@@ -25,7 +25,8 @@ enum class Work : int {
     EigValues,
     EigVectors,
     Lstsq,
-    Triangular,    // a triangular inverse or solve
+    Triangular,    // a triangular inverse or solve (and a triangular Sylvester equation)
+    Schur,         // a Schur decomposition (?gees, with its vectors)
     Count
 };
 

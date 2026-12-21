@@ -138,12 +138,12 @@ def test_solve_reuses_the_cached_lu():
     d = pc.det(A)
     assert _cache_stats()[0] == hits + 1
     hits = _cache_stats()[0]
-    P, L, U = pc.lu(A)
+    p, L, U = pc.lu(A)
     assert _cache_stats()[0] == hits + 1
     np.testing.assert_allclose(x1, np.linalg.solve(a, b1), rtol=1e-10)
     np.testing.assert_allclose(x2, np.linalg.solve(a, b2), rtol=1e-10)
     assert d == pytest.approx(np.linalg.det(a), rel=1e-10)
-    np.testing.assert_allclose(to_np(P) @ to_np(L) @ to_np(U), a, atol=1e-12)
+    np.testing.assert_allclose(to_np(L)[to_np(p)] @ to_np(U), a, atol=1e-12)
     f, piv = pc.lu_factor(A)  # the same factor solve used
     assert np.array_equal(to_np(pc.lu_solve((f, piv), b1)), x1)
     A[0, 0] = 5.0  # a write drops it

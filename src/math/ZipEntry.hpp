@@ -5,15 +5,18 @@
 #pragma once
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include <array>
 #include <complex>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Pattern.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/StructureResolver.hpp"
@@ -23,23 +26,30 @@
 
 namespace pycauset::zip {
 
-// NumPy's broadcast of two 2-D shapes: equal axes, or one of them 1 (then the other, 0 included).
+// NumPy's broadcast of 2-D shapes: equal axes, or some of them 1 (then the others', 0 included).
 // Its ValueError otherwise, after the operation's name.
-inline std::pair<uint64_t, uint64_t> broadcast_shape(const MatrixBase& a, const MatrixBase& b, const char* name) {
-    const uint64_t ar = a.rows(), ac = a.cols(), br = b.rows(), bc = b.cols();
+template <size_t N>
+std::pair<uint64_t, uint64_t> broadcast_shape(const std::array<const MatrixBase*, N>& in, const char* name) {
+    uint64_t r = 1, c = 1;
     bool ok = true;
     auto dim = [&ok](uint64_t x, uint64_t y) -> uint64_t {
         if (x == y || y == 1) return x;
         if (x == 1) return y;
         ok = false;
-        return 0;
+        return x;
     };
-    const uint64_t rr = dim(ar, br), rc = dim(ac, bc);
-    if (!ok)
-        throw std::invalid_argument(std::string(name) + ": operands could not be broadcast together with shapes (" +
-                                    std::to_string(ar) + "," + std::to_string(ac) + ") and (" + std::to_string(br) +
-                                    "," + std::to_string(bc) + ")");
-    return {rr, rc};
+    for (const MatrixBase* m : in) r = dim(r, m->rows()), c = dim(c, m->cols());
+    if (!ok) {
+        std::string shapes;
+        for (size_t q = 0; q < N; ++q)
+            shapes += std::string(q == 0 ? "" : q + 1 == N ? " and " : ", ") + "(" + std::to_string(in[q]->rows()) + "," +
+                      std::to_string(in[q]->cols()) + ")";
+        throw std::invalid_argument(std::string(name) + ": operands could not be broadcast together with shapes " + shapes);
+    }
+    return {r, c};
+}
+inline std::pair<uint64_t, uint64_t> broadcast_shape(const MatrixBase& a, const MatrixBase& b, const char* name) {
+    return broadcast_shape(std::array<const MatrixBase*, 2>{&a, &b}, name);
 }
 
 // The orientation rule: f(A^T, B^T) = f(A, B)^T. True when the entry should run on the transposes
@@ -99,9 +109,9 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
 }
 
 // An operand as the kernels see it: the original, or a copy it owns.
-class Operand {
+class ReadOperand {
 public:
-    Operand(const MatrixBase& original, std::unique_ptr<MatrixBase> copy)
+    ReadOperand(const MatrixBase& original, std::unique_ptr<MatrixBase> copy)
         : m_(copy ? copy.get() : &original), held_(std::move(copy)) {}
     const MatrixBase& operator*() const { return *m_; }
 
@@ -118,12 +128,13 @@ private:
 //   symmetric (no mirrored result): its bits (values::bit_words, 0.5 ms at n = 2000) under its
 //   view, so the family reads two values picked by a bit. Read as bytes, the lower half gathered
 //   down columns, S | row took 3 ms at n = 2000, NumPy 0.4.
-inline Operand operand(const MatrixBase& m, const MatrixBase& other, Structure result) {
+// (`mirrored`: every other operand is a whole symmetric matrix or a 1 x 1 constant.)
+inline ReadOperand operand(const MatrixBase& m, bool mirrored, Structure result) {
     std::unique_ptr<MatrixBase> held;
     if (m.is_transposed() && m.get_structure() != Structure::DENSE)  // (a view over bits is never dense)
         if (const auto* v = cls::bit_view(m); v && !v->is_materialized()) held = v->materialized_copy();
     if (result == Structure::DENSE && m.get_structure() == Structure::SYMMETRIC && m.get_data_type() == DataType::BIT &&
-        !m.is_subview() && !(other.get_structure() == Structure::SYMMETRIC && !other.is_subview())) {
+        !m.is_subview() && !mirrored) {
         auto plain = m.view_clone();  // the stored values: the view goes on the bits
         plain->set_scalar(1.0);
         plain->set_conjugated(false);
@@ -133,28 +144,49 @@ inline Operand operand(const MatrixBase& m, const MatrixBase& other, Structure r
         bits->set_conjugated(m.is_conjugated());
         held = std::move(bits);
     }
-    return Operand(m, std::move(held));
+    return ReadOperand(m, std::move(held));
 }
 
-// The result of `name` created (the broadcast shape, `result` dtype, class rs, in new storage) and the family run into it: kernel(a, b, out) with the operands as it reads them. The
-// family writes every class but an identity completely (a bool result's dense or triangular words
-// with their padding; not its bool diagonal's bytes): those are not zeroed first.
-template <typename Kernel>
-std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const MatrixBase& b, DataType result,
+// The result of `name` created (the broadcast shape, `result` dtype, class rs, in new storage) and
+// the family run into it: kernel(operands, out) with the operands as it reads them. The family
+// writes every class but an identity completely (a bool result's dense or triangular words with
+// their padding; not its bool diagonal's bytes): those are not zeroed first.
+template <size_t N, typename Kernel>
+std::unique_ptr<MatrixBase> run(const char* name, const std::array<const MatrixBase*, N>& in, DataType result,
                                 structure::ResultStructure rs, Kernel&& kernel) {
-    const auto [rows, cols] = broadcast_shape(a, b, name);
+    const auto [rows, cols] = broadcast_shape(in, name);
     std::unique_ptr<MatrixBase> out;
     {
         const Structure st = rs.structure;
         const bool whole = result == DataType::BIT ? st == Structure::DENSE || st == Structure::TRIANGULAR
                                                    : st != Structure::IDENTITY;
+        out = core::Destination::take(rows, cols, result, st, rs.has_diagonal, whole, in);  // A += x, out=
         std::optional<UninitializedStorage> u;
         if (whole) u.emplace();
-        out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
+        if (!out) out = ObjectFactory::create_matrix(rows, cols, result, st, "", MatrixOptions{rs.has_diagonal});
     }
-    const Operand oa = operand(a, b, rs.structure), ob = operand(b, a, rs.structure);
-    kernel(*oa, *ob, *out);
+    // (A 1 x 1 constant is symmetric too: the family mirrors `~S`, `S ^ True` as it mirrors `S & S`,
+    // ZipFamily.hpp's `symmetric`. Not counted, ~S wrote S out as bits first: catalog 599.)
+    auto whole_symmetric = [](const MatrixBase* m) {
+        return (m->rows() == 1 && m->cols() == 1) || (m->get_structure() == Structure::SYMMETRIC && !m->is_subview());
+    };
+    std::vector<ReadOperand> ops;
+    ops.reserve(N);
+    std::array<const MatrixBase*, N> read;
+    for (size_t q = 0; q < N; ++q) {
+        bool mirrored = true;
+        for (size_t p = 0; p < N; ++p) mirrored = mirrored && (p == q || whole_symmetric(in[p]));
+        ops.push_back(operand(*in[q], mirrored, rs.structure));
+        read[q] = &*ops.back();
+    }
+    kernel(read, *out);
     return out;
+}
+template <typename Kernel>
+std::unique_ptr<MatrixBase> run(const char* name, const MatrixBase& a, const MatrixBase& b, DataType result,
+                                structure::ResultStructure rs, Kernel&& kernel) {
+    return run(name, std::array<const MatrixBase*, 2>{&a, &b}, result, rs,
+               [&](const std::array<const MatrixBase*, 2>& x, MatrixBase& out) { kernel(*x[0], *x[1], out); });
 }
 
 }  // namespace pycauset::zip

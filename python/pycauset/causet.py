@@ -15,6 +15,7 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 """
 
 
+import math
 import numbers
 import operator
 import os
@@ -173,21 +174,6 @@ def _labels_array(labels, n: int, context: str):
     return a
 
 
-def _transitive_closure(C):
-    """Transitive closure of a strictly upper-triangular boolean matrix of direct relations.
-
-    Rows from the last up: row i's closure is its direct successors and their (already closed)
-    rows, O(n * relations) where Floyd-Warshall takes O(n^3).
-    """
-    C = _np.asarray(C, dtype=bool)
-    out = C.copy()
-    for i in range(C.shape[0] - 2, -1, -1):
-        succ = _np.flatnonzero(C[i])
-        if succ.size:
-            out[i] |= out[succ].any(axis=0)
-    return out
-
-
 _POSET_SYMBOLS = re.compile(r"(<=|>=|≤|≥|<|>|=)")
 
 
@@ -285,12 +271,12 @@ def _poset_string(text: str):
             labels[int(i)] for i in m.group(1).split(" < ")) + ")", str(e), count=1)
         raise ValueError(f"poset string: {message}".replace("natural_labelling: ", "")) from None
     perm = _np.asarray(perm)
-    closed = _transitive_closure(_pc.to_numpy(C))
+    closed = _native._closure(C)  # natural_labelling relabels; the relations implied are added here
     if labels is not None:
         labels = labels[perm]
     elif not _np.array_equal(perm, _np.arange(n)):
         labels = perm
-    return _pc.causal_matrix(closed), labels
+    return closed, labels
 
 
 def _check_seed(seed):
@@ -322,6 +308,30 @@ def _resolve_seed(seed) -> int:
     return random.Random(seed).randint(0, 2**63 - 1)
 
 
+def _stream_key(what: str, seed: int, n: int, args: str) -> int:
+    """A generator's stream key from the user's seed: SHA-256 of a fixed text naming the generator
+    and its version (`what`), the seed, n and the generator's other arguments (`args`, a fixed
+    text), so sets of different sizes or arguments are independent; the same on every platform."""
+    import hashlib
+
+    text = f"pycauset {what}|{int(seed)}|{int(n)}|{args}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
+
+
+def _stream_seed(seed: int, n: int, spacetime) -> int:
+    """The sampler's seed for sprinkling `n` points into `spacetime` with the user's `seed`: a
+    hash of all three and the sampler version, so sprinkles of different sizes (or into
+    different spaces) are independent; with one stream for every n, `sprinkle(1000, seed=1)`
+    was the first 1000 points of `sprinkle(4000, seed=1)`. The space is its class and arguments,
+    floats as Python's shortest repr."""
+    import json
+
+    from .spacetime import _sampler_version
+
+    args = json.dumps(spacetime._file_args(), sort_keys=True)
+    return _stream_key(f"sprinkle v{_sampler_version(spacetime)}", seed, n, f"{type(spacetime).__name__}|{args}")
+
+
 class CausalSet:
     def __init__(self, order=None, *, matrix=None, spacetime=None, validate: bool = True, labels=None):
         """
@@ -330,7 +340,7 @@ class CausalSet:
 
         1. a causal matrix, as the first argument or as `matrix`;
         2. a poset string, as the first argument (`"a < b, b < c"`; the rules are in
-           `pycauset.causet`'s Notes).
+           the Notes of the function `pc.causet`).
 
         Natural ordering (core invariant): elements are labelled by time, so the causal matrix
         is strictly upper-triangular (``i < j`` only when ``i < j``); a supplied matrix must
@@ -424,7 +434,10 @@ class CausalSet:
                 raise TypeError(f"density must be a real number, not {type(density).__name__} ({density!r})")
             if not 0 < float(density) < float("inf"):
                 raise ValueError(f"density must be a positive finite number, got {density!r}")
-            mean = float(density) * spacetime.volume()
+            volume = spacetime.volume()
+            # In log space where the volume underflows (past d ~ 400 a density sprinkle gave n = 0).
+            mean = float(density) * volume if volume > 0.0 else math.exp(math.log(float(density)) +
+                                                                           spacetime.log_volume())
             # A mean past what a process can address: the documented MemoryError, not NumPy's
             # "lam value too large".
             if mean * d * 8 > sys.maxsize:
@@ -442,7 +455,7 @@ class CausalSet:
             raise MemoryError(f"sprinkling {n:.0f} elements needs {n * d * 8:.3g} bytes "
                               f"for the points, more than a process can address")
         try:
-            points = _native._sprinkle_points(spacetime._native_spacetime(), n, seed)
+            points = _native._sprinkle_points(spacetime._native_spacetime(), n, _stream_seed(seed, n, spacetime))
         except MemoryError as e:
             raise MemoryError(f"sprinkling {n} elements needs {n * d * 8:.3g} bytes for "
                               f"the points, more than this machine could allocate ({e})") from None
@@ -460,8 +473,8 @@ class CausalSet:
 
     @property
     def L(self):
-        """The link matrix, `links()`: computed on each access (bit work on C: about 5 s at
-        n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once."""
+        """The link matrix, `links()`: computed on the first access (bit work on C) and kept with
+        the set, so later accesses return it at once."""
         return self.links()
 
     @property
@@ -481,7 +494,15 @@ class CausalSet:
         diamond unless one was given), a number that says nothing about the order. A set made by
         `restrict` keeps the density of the set it came from."""
         density = getattr(self, "_density", None)
-        return self._n / self._spacetime.volume() if density is None else density
+        if density is not None:
+            return density
+        volume = self._spacetime.volume()
+        if volume > 0.0 or self._n == 0:
+            return self._n / volume if volume > 0.0 else 0.0
+        # In log space: the volume underflows past d ~ 400 (n / 0 raised ZeroDivisionError);
+        # inf where the density itself is past the double range.
+        log_density = math.log(self._n) - self._spacetime.log_volume()
+        return math.exp(log_density) if log_density < 709.0 else math.inf
 
     @property
     def rho(self):
@@ -499,9 +520,11 @@ class CausalSet:
     def seed(self):
         """The integer seed of the sprinkle (the one given, the one a string seed stands for,
         or the one drawn when none was given): `c.spacetime.sprinkle(c.n, seed=c.seed)` makes
-        the same set again. For a random synthetic order (`pycauset.synthetic`), its
-        generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
-        a set built from a matrix alone and for the other synthetic orders."""
+        the same set again, on every platform. A file saved by a PyCauset whose sampler drew
+        other points from the seed loads without it (None, with a warning). For a random
+        synthetic order (`pycauset.synthetic`), its generator's seed
+        (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for a set built from
+        a matrix alone and for the other synthetic orders."""
         return self._seed if self._seed_kept else None
 
     @property

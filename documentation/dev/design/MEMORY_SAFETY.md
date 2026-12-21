@@ -12,8 +12,9 @@ promise does not hold on a machine in use. A fix of the headline feature, not ne
 - **The crash (VERIFY 293, fixed):** `(2 * C) @ x`, n = 200,000, int64 values near 2^40: the
   product wrote the scaled causal matrix out as a dense integer matrix (~320 GB); RAM and C: hit
   100%, Windows froze and restarted. Fixed by a route over the bits, and guarded by
-  `core/TempBudget.hpp` (a matrix-vector product's own storage is bounded by its operands' size or
-  half the free memory, whichever is larger; past it MemoryError before allocating).
+  a bound on a matrix-vector product's own storage (its operands' size or the free memory,
+  whichever is larger; past it MemoryError before allocating; now the plan's storage bound,
+  core/MemoryPlan.hpp).
 - **The 2,000,000-element sprinkle** (`benchmarks/out_of_core.py --n 2000000`, a 250 GB file),
   three attempts, each stopped during the sprinkle by an external watchdog:
   - default reserve (10% of RAM, at most 2 GiB): the process's working set 21.6 GB, the machine's
@@ -39,7 +40,7 @@ Never take the last free memory of the machine, and adapt continuously:
    checked in small steps.
 4. **Under pressure PyCauset gives memory back** (resident parts, pool) and **pauses its writers**
    for as long as it is the one growing; it does not give up after a fixed time.
-5. **An operation refuses a temporary the machine cannot hold** (TempBudget, already in).
+5. **An operation refuses a temporary the machine cannot hold** (the plan's storage bound, core/MemoryPlan.hpp).
 
 ## 3. Mechanisms, and where they go
 
@@ -90,7 +91,7 @@ takes nothing more (no resident growth, minimal dirty budget).
 ### 3.6 Placement and temporaries
 - `place_in_ram` (PersistentObject.cpp) asks the pressure-aware governor: a new object goes to a
   file when RAM after it would leave less than the OS's comfort level.
-- TempBudget (in): extend to the other operations with small results (reductions, `dot`, norms).
+- The storage bound (in, core/MemoryPlan.hpp): the other entries plan as MEMORY_PLAN.md §6 proceeds.
 - The integer matvec routes past 2^53 (VERIFY 294-295): an exact integer kernel over the stored
   rows (int128 sums), and OverflowError found without a dense temporary.
 
@@ -114,7 +115,7 @@ record.
 
 ## 5. Order of work
 1. Read MemoryGovernor.cpp, WriteBehind.cpp, PersistentObject.cpp (placement), Sprinkler.cpp,
-   ParallelUtils.cpp (`run_chunks`'s throttle check), core/TempBudget.hpp.
+   ParallelUtils.cpp (`run_chunks`'s throttle check), core/MemoryPlan.hpp.
 2. Measure on the VM first (no change): a sprinkle at ~1.5x RAM with the sampler logging
    MemAvailable, Dirty, Writeback, PSI; record in LOG.md.
 3. The pressure signal (3.1) and the footprint (3.2), Linux and Windows (Windows compiled by CI

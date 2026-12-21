@@ -5,7 +5,8 @@
 
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
-#include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -143,6 +144,11 @@ void report_progress(double fraction) {
 }
 
 void long_run_tick(Clock::time_point now, size_t done, size_t total, Clock::time_point started, bool& reported) {
+    // Every long loop slows down while memory is short and PyCauset is what grows (the
+    // write-behind's pause, as ParallelFor's chunks): the loops that are not ParallelFor (the
+    // product panels, the tiled GEMM, save) waited for nothing and could take the machine's
+    // memory to 0 between two passes.
+    if (write_behind_throttled()) write_behind_wait();
     if (OpState* op = t_op) {
         if (t_watching) watch(*op, now);
         if (op->stop.load(std::memory_order_relaxed)) throw interrupted("pycauset: interrupted");
@@ -294,15 +300,15 @@ void run_step_watched(const std::function<void()>& step) {
     bool finished = false;
     std::exception_ptr error;
     // The calling thread's per-thread settings and records the step must see: its kernel / IO
-    // traces (written for the caller to read) and its memory-threshold override.
+    // traces (written for the caller to read) and its placement request (MemoryBudget.hpp).
     void* trace_state = debug_trace::current_state();
-    const int64_t threshold = thread_memory_threshold();
+    const int64_t request = core::budget::thread_request();
     const char* name = t_name;
     std::thread worker([&] {
         t_op = op;
         t_name = name;
         debug_trace::use_state(trace_state);
-        set_thread_memory_threshold(threshold);
+        core::budget::set_thread_request(request);
         try {
             step();
         } catch (...) {

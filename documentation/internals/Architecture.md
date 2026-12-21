@@ -20,7 +20,8 @@ in the same commit. Deeper pages: [[internals/Compute Architecture|Compute Archi
  (linked into  operation entries        src/math (dtype and class rules)
   _pycauset)   dispatch and kernels     src/compute/cpu: the kernels (cpu::)
                order layer              src/order: relations (stored bits, points) -> families
-               storage                  PersistentObject, MemoryMapper, MemoryGovernor
+               storage                  PersistentObject, MemoryMapper, MemoryGovernor,
+                                        MemoryBudget (the one memory figure)
                causal sets              src/causet: sprinkler, Minkowski diamond
                                         (being replaced by the order layer, below)
  ──────────────────────────────────────────────────────────────────────────────────
@@ -60,12 +61,15 @@ integer result).
 transposition and conjugation combine with a stored element). Every reader uses it;
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
 its compute type a row segment at a time (the storage itself where it already is that segment);
-the map family (`src/math/MapFamily.hpp`: element-wise math, powers, every `A op s` and the
-conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, the
-six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
+the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (written as words
+where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
+(`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
 views over them read as two values picked by a bit, a comparison's bool result written as
-words) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `min` / `max`, `any` / `all`; the reduction
-an accumulator, a symmetric operand read over its upper half) run on it, and the
+words; `zip::nary` the same pieces over N operands: `where`, `clip` with matrix bounds in
+`src/math/Select.cpp`) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `prod`, `min` / `max`, `any` / `all`,
+`count_nonzero`, `var` / `std`, `argmax` / `argmin`, the nan forms; the reduction an
+accumulator, a symmetric operand read over its upper half; along an axis `each_row` and
+`each_column`, one accumulator a line) run on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `read_diagonal`)
 reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled
 with the reader, in the `Values*.cpp` units. Underneath, `math/RawRows.hpp`
@@ -98,6 +102,21 @@ and never wrong (the user's view: [[guides/Lazy Evaluation|Lazy Evaluation]]; de
   read the recipe instead (`A (B x)`, `(1^T A)(B 1)`, `sum(A * B^T)`), and a pending product times a narrow
   operand is reordered when that costs fewer multiply-adds (`reordered_product`). Recipes
   nest to depth 8; deeper trees are computed.
+- **Deferred element-wise results** (`lazy_zip` in `Elementwise.cpp`, `lazy_abs` in
+  `ElementwiseMath.cpp`, `lazy_cast` in `Conversions.cpp`; MEMORY_PLAN.md step 10): `A + B`,
+  `A - B`, `A * B` of two whole operands of one class (dense, triangles, the symmetric family),
+  float / complex, or integer and bool by the value bounds (a causal `C + 2 * C`), `abs(A)` of
+  float32 / float64, and `A.astype(dt)` of a plain one into a float32 / float64 / complex dtype
+  (`convert` with the class kept), from the same size, return the eager class over pending storage with an `ElementwiseRecipe`; not
+  while a destination is open (`A += B`). Both deferred kinds share `pending_result`
+  (`LinearAlgebraShared.hpp`: the producer and its check against the plan). Where the operands
+  share the result's storage (`elementwise_rows`: plain whole operands of its layout, of its
+  dtype or one it holds exactly (a cast's: any it reads), stored or such a result themselves) a routine reading the
+  storage by panels takes each panel's bytes from `make_rows` instead: the dense panel product
+  (`cpu::rows_gemv`), the packed kernel (`packed_t`) and the reduce family (`reduce::run_rows`),
+  each the eager result's values bit for bit, each operand read once and nothing written. A sum
+  whose operands do not share it is read term by term by a matrix-vector product (`A x + B x`,
+  each on its own route: a relation's from the order layer); axis sums go through it.
 
 The engine's switch is `lazy_enabled()` (`pc._native._set_lazy(False)` turns the bit views,
 the deferred products and integer factor views off; float factor views, transposes,
@@ -115,7 +134,13 @@ switch; the engine itself does not read it.
    its elements. Otherwise it resolves the result dtype (`promotion::resolve`; a scalar
    operand takes part as an operand of one dtype, DType System §9) and structure
    (`StructureResolver`), normalises the operands (views read in place), and allocates the
-   result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`).
+   result through `ObjectFactory` (RAM or file: `PersistentObject::initialize_storage`). Under
+   `A += x` or `out=` (python `_internal/api/inplace.py`) the call has a destination
+   (`core/Destination.hpp`): the element-wise families' result is the destination's own storage
+   when its class, dtype and shape are the result's, and otherwise the destination takes the
+   result's storage. A product's dense kernel result is one too (its operand copies never are:
+   `Destination::Aside`), and so is a pending product's payload section when `save` computes it
+   into its file (530); a lazy result computed inside another call is never that call's.
 3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
    runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount
@@ -159,9 +184,14 @@ the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 ## Storage
 
-Objects up to the memory threshold (default 1 GiB) live in RAM, larger ones in temporary
-files in the backing directory; a new object also goes to a file when it would not fit the
-`MemoryGovernor`'s RAM budget. Objects are never moved to disk after they are made (kernels
+A new object lives in RAM while it fits the memory budget (`core/MemoryBudget.hpp`,
+`budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
+working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
+less the process's private memory. Otherwise it goes to a temporary file in the backing
+directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
+a per-thread placement request (`budget::set_thread_request`). Code outside core/ never reads
+the free memory itself, it asks the budget whether something fits or claims its working memory for
+the call (`tools/check_memory.py`; the plan: documentation/dev/design/MEMORY_PLAN.md). Objects are never moved to disk after they are made (kernels
 hold raw pointers into their storage, F-120). A temporary file goes with its storage's last
 owner (views share the storage). `pc.save` writes a single-file `.pycauset` container
 (header slots, payload, typed metadata: [[internals/PyCauset Container Format|Container Format]]);
@@ -174,9 +204,11 @@ re-exports the public functions, the classes, the dtype tokens and `__all__`; ev
 native name, underscored ones included (`pc._debug_last_kernel_trace`), reaches users through
 its `__getattr__`. The functions live in
 `_internal/api/` (thin: the array-like rule `ops._import_operand`, argument checks, then the
-engine), by area: `settings.py` (backing directory, memory threshold, IO traces), `construct.py`
+engine), by area: `settings.py` (backing directory, memory limit and reserve, IO traces), `construct.py`
 (constructors), the operations by family (`arithmetic.py`: products, element-wise and bitwise;
 `reductions.py`: max, min, sum, norm, trace and the reduction methods; `linalg.py`; `eigen.py`),
+`shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,
+`math/Gather.hpp`; concatenate / stack / block: `BlockMatrix` grids of the operands),
 `io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
 export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
@@ -192,6 +224,8 @@ Minkowski diamond, synthetic orders, plots) is built on the engine: a `CausalSet
 ## Verification
 
 NumPy is the oracle, never a backend. `tests/atlas` enumerates every operation x dtype x
-structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`); `tests/engine` holds
+structure x view x storage against NumPy (`documentation/dev/atlas/ATLAS.md`), and its read gate
+(`tests/atlas/reads.py`, `core/ReadGate.hpp`) counts how many times each O(n^2) cell reads its operands'
+storage through a small window of pages, in RAM (`documentation/dev/atlas/READS.md`); `tests/engine` holds
 the subject suites and the regression tests of fixed bugs; the code in README.md, the guides
 and the API pages (`documentation/docs/`) runs (`test_doc_snippets.py`).

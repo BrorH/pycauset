@@ -6,8 +6,9 @@ kernels run on it; the operating system pages data in and out.
 ## Placement
 
 Each object is placed once, when it is made ([[internals/Memory and Data|Memory and Data]]): in
-RAM when it is below the memory threshold and fits the free RAM (minus a safety margin; the
-container's or batch job's cgroup limit counts), otherwise in a memory-mapped temporary file.
+RAM when it fits the memory budget (the free RAM less the reserve and the working memory of
+running calls, within the memory limit if one is set; the container's or batch job's cgroup
+limit counts), otherwise in a memory-mapped temporary file.
 Nothing is moved later.
 
 ## Execution
@@ -18,6 +19,36 @@ pressure. Results of a call that does not fit in RAM are placed in files, so ele
 operations, reductions, matrix-vector products, `eigvals_arnoldi`, matmul and the causal-matrix
 products work on data larger than RAM (as fast as the disk and the access pattern allow). The
 kernels that scan a causal matrix front to back read it with explicit reads instead (below).
+
+Products with a few vectors read their matrix by **panels** (`src/compute/ooc/Panels.hpp`,
+MEMORY_PLAN.md §3.3): runs of about 64 MB of stored rows in storage order, the next panel's
+bytes asked for while the current one is computed, so a file is read front to back once a
+product. The panel product (`src/compute/ooc/PanelProduct.cpp`) is `M @ v` for dense storage
+(any transpose, factor, conjugation and window: one `?gemv` a panel, the view in its
+arguments) and the top-k eigensolvers' block product `M @ X` (four vectors a read: one `?gemm` a
+panel for dense float64 or integer storage, the packed kernel w columns wide for a float64
+triangle or symmetric / antisymmetric class). The panels are the same in RAM and in a file (they
+depend on the shape and the dtype only), so the values never depend on where the matrix lives.
+The matrix-vector plan names the route: `ram.matvec` while the file fits in the room,
+`ooc.panel_product` past it (`pc.last_io_trace(op)["plan"]`). The block solver's basis (2 n m
+doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
+numbers when even its projected problem does not fit.
+
+A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
+**tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
+rows or op(B)'s columns, the full inner dimension) is held in a buffer while the other operand's
+strips stream past it, each C tile one BLAS call over the full K, written once. The held operand
+is the one whose strip is strided in its storage (read once); the streamed one is read once per
+held strip, by contiguous stored rows straight from the mapping where it can be. The matmul plan
+names the route: `ram.gemm` (the BLAS product on the storage, as before) while the files fit,
+`ooc.tiled_gemm` past it when it reads them fewer times (at least a held strip and two streamed
+ones, a block of the grid wide). The values are the RAM route's bit for bit: both routes
+make the same BLAS calls, C's blocks of `ooc::gemm_grid` (row panels of 256 rows or more, 2,048
+columns each; a Gram product's panel squares, `?syrk` on the diagonal), a function of the shape
+only. (OpenBLAS's AVX2 kernels partition a call among threads and edge kernels by its shape, so a
+split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @ B` reads 11.4 GB
+(236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
+Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
 ## Explicit reads
 
@@ -73,6 +104,36 @@ sensor near 100 C), so the top-10 eigenvalues (31 passes, 12 minutes) gained onl
 throttled 27-44% of the time, at ~2.35 GB/s otherwise. The mapped route's ~1.8 GB/s stayed below
 that limit. A cooled drive keeps the full rate.
 
+## Explicit writes
+
+The mirror of explicit reads (`core/RangeWriter.hpp`). Every family writes its result through one
+sink, chosen once per call by `choose_write_route` from the storage and from what the call writes:
+a kernel asks the sink where a piece goes (`get`), writes it, and says it is written (`put`); the
+loop is the same on every route.
+
+- **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
+  of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them
+  to the write-behind's dirty-data budget (below), so its budget and counters hold for every family.
+- **Explicit**, for a fresh file-backed result past the memory that the call writes whole: the pieces
+  go into stripes of the file (8 MiB, aligned in the file), each its own buffer; a stripe whose bytes
+  have all been put is written in one request by the sink's four writer threads (Windows: a direct,
+  write-through `WriteFile` on a handle reopened from the mapping's; POSIX: `pwrite` on a descriptor
+  kept from map time for such files only), and its buffer freed. Only whole 4 KiB units go straight to
+  the file: the data's partial first and last units go through the mapping, so no page is written
+  both ways (a mapped page dirty over direct bytes would overwrite them when written back). Workers
+  wait only while 32 complete stripes wait for the writers.
+
+The reason: on Windows a result written through its mapping past the memory ran at about half the
+disk's speed with up to one extra pass of reading, inside PyCauset and outside it (40 GB into a
+mapped file 0.53-0.73 GB/s, 15-40 GB read back), while an unbuffered, write-through `WriteFile` wrote
+the same bytes at 1.38 GB/s and read nothing (VERIFY.md on PR 258). A fresh result is "fresh" from
+its creation until its one call takes the write handle, any other write route is chosen for it, it is
+a destination (`out=`, in place) or a write passes the write gate: a byte is never written twice on
+the explicit route (a stripe asked for after it was written is a `logic_error`). The route is logged
+as `io.write.explicit` or `io.write.mapped: <reason>`; `_set_explicit_writes(0 | 1 | 2)` switches it
+off, to the automatic rule (the default) or on for every fresh file (tests), and
+`_explicit_write_bytes()` counts the bytes written directly.
+
 ## Keeping the machine responsive: write-behind
 
 Pages a kernel writes into a mapped result stay in the process until the OS evicts them, and
@@ -91,16 +152,17 @@ floor: high below it, rising below twice it) and PyCauset's own share (private m
 its writers reported, the resident parts). A background thread reads it every 200-500 ms and:
 
 - runs a **pass** (write every registered mapping's dirty pages to disk, slice by slice, and
-  release them from the process) while the mapped files could fill the memory left above the
-  reserve, while memory is rising or high, and whenever the writers reported half their budget;
+  release them from the process) while the part of the mapped files not yet in memory could fill
+  the memory left above the reserve (the resident part is already outside the available figure), while memory is rising or high, and whenever the writers reported half their budget;
   under pressure on Linux the written pages also leave the page cache (`MADV_PAGEOUT`), so other
   programs find free memory instead of waiting for reclaim;
 - keeps the **dirty-data budget**: writers report their bytes (`write_behind_account`, in steps per
   thread of a quarter of the budget shared by the threads, 1-32 MB; the sprinkle reports each row) and wait past the budget, about two seconds
   of the passes' measured write speed (at least 256 MB, at most 1/16 of the RAM, 64 MB at high
-  pressure). Writers that report nothing (matrix products into a file) are bounded by the passes
-  and the machine's own dirty-data signal;
-- **pauses** kernels between chunks (ParallelFor) while the level is high and PyCauset grew in the
+  pressure). The matrix products into a file (the RAM route's panels, the tiled GEMM's) report
+  each panel of the result they finish;
+- **pauses** kernels between chunks (ParallelFor), and every other long loop at its progress
+  tick (`long_run_tick`: the product panels, the tiled GEMM, save), while the level is high and PyCauset grew in the
   last interval (64 MB of private memory or reported bytes, or the machine's unwritten data while
   it holds writable files). The pause ends when the level falls, or two seconds after PyCauset gave
   back all it can (nothing unwritten reported, no resident part): the shortage is then another

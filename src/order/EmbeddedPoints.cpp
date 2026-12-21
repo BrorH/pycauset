@@ -123,8 +123,46 @@ private:
     core::PoolScratch<uint64_t> row_;
 };
 
+// The listed points copied coordinate-major (stride: the capacity), for the space's any_precedes.
+class PointsProbe final : public PairProbe {
+public:
+    explicit PointsProbe(const EmbeddedPoints& p)
+        : p_(p), d_(static_cast<uint64_t>(p.space().dimension())), v_(d_) {
+        grow(64);
+    }
+    void clear() override { size_ = 0; }
+    uint64_t size() const override { return size_; }
+    void add(uint64_t k) override {
+        if (size_ == cap_) grow(2 * cap_);
+        const uint64_t n = p_.rows();
+        double* x = buf_->get();
+        for (uint64_t c = 0; c < d_; ++c) x[c * cap_ + size_] = p_.coords()[c * n + k];
+        ++size_;
+    }
+    bool any_precedes(uint64_t p0, uint64_t p1, uint64_t j) override {
+        const uint64_t n = p_.rows();
+        for (uint64_t c = 0; c < d_; ++c) v_[c] = p_.coords()[c * n + j];
+        return p_.space().any_precedes(buf_->get(), cap_, p0, p1, v_.data());
+    }
+
+private:
+    void grow(uint64_t cap) {
+        auto next = std::make_unique<core::PoolScratch<double>>(d_ * cap);
+        if (buf_)
+            for (uint64_t c = 0; c < d_; ++c)
+                std::copy(buf_->get() + c * cap_, buf_->get() + c * cap_ + size_, next->get() + c * cap);
+        buf_ = std::move(next);
+        cap_ = cap;
+    }
+    const EmbeddedPoints& p_;
+    uint64_t d_, cap_ = 0, size_ = 0;
+    std::vector<double> v_;
+    std::unique_ptr<core::PoolScratch<double>> buf_;
+};
+
 }  // namespace
 
+std::unique_ptr<PairProbe> EmbeddedPoints::probe() const { return std::make_unique<PointsProbe>(*this); }
 std::unique_ptr<RowPass> EmbeddedPoints::pass() const { return std::make_unique<PointsPass>(*this); }
 std::unique_ptr<RowCursor> EmbeddedPoints::cursor() const { return std::make_unique<PointsCursor>(*this); }
 

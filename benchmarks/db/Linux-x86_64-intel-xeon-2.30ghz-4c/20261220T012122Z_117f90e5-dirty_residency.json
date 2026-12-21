@@ -1,0 +1,161 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "117f90e5416a0547d44e0b949f795f5142cc0c57",
+  "time": "2026-12-20T01:06:00+00:00",
+  "author_time": "2026-12-20T01:06:00+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-0aiir3",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-0aiir3"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "5:eigvalsh_k4(S)[w16,m256]",
+   "fullname": "residency::scorecard::5:eigvalsh_k4(S)[w16,m256]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3449516032,
+    "peak_bytes": 3490488320,
+    "written_bytes": 0,
+    "read_bytes": 866096070656,
+    "device_written_bytes": 503808,
+    "device_read_bytes": 866179494912,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 690.1691159449999,
+    "max": 690.1691159449999,
+    "mean": 690.1691159449999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 690.1691159449999,
+    "iqr": 0.0,
+    "q1": 690.1691159449999,
+    "q3": 690.1691159449999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 690.1691159449999,
+    "hd15iqr": 690.1691159449999,
+    "ops": 0.0014489202383835597,
+    "total": 690.1691159449999,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "scorecard",
+   "name": "5:eigvalsh_k4(S)[w8,m128]",
+   "fullname": "residency::scorecard::5:eigvalsh_k4(S)[w8,m128]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3446185984,
+    "peak_bytes": 3487117312,
+    "written_bytes": 0,
+    "read_bytes": 1263697899520,
+    "device_written_bytes": 196608,
+    "device_read_bytes": 1263736655872,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 909.7998701429999,
+    "max": 909.7998701429999,
+    "mean": 909.7998701429999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 909.7998701429999,
+    "iqr": 0.0,
+    "q1": 909.7998701429999,
+    "q3": 909.7998701429999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 909.7998701429999,
+    "hd15iqr": 909.7998701429999,
+    "ops": 0.0010991428256005606,
+    "total": 909.7998701429999,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T01:21:22.466458+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--python",
+  "/home/user/wt-r2/python",
+  "--dir",
+  "/home/user/pr",
+  "--cases",
+  "scorecard",
+  "--only",
+  "5:eigvalsh_k4(S)[w16,m256]",
+  "5:eigvalsh_k4(S)[w8,m128]",
+  "--balloon",
+  "10",
+  "--timeout",
+  "1500",
+  "--guard-each",
+  "1024"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/wt-r2/python",
+  "measured_commit": "a37dbcf28340b5378c6167efebda3ed6fbcb8513",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004775,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5554827264,
+  "guard_each_floor_mb": 1024,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3"
+ },
+ "duration_s": 1601.41
+}

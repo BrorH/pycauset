@@ -4,6 +4,7 @@ One trace is written around each traced ``pycauset.<op>(...)`` call. It holds fa
 
 - ``operands``: shape, dtype and storage (``"memory"``, ``"file"`` or ``"temp"``) of each input;
 - ``kernels``: every kernel the engine ran for the call, in order (the engine's kernel log);
+- ``plan``: the memory plan made at the call's entry (core/MemoryPlan.hpp), or None;
 (Out of core, kernels run on the mapped files and the OS pages; the operands' ``storage``
 says which they were.)
 
@@ -47,6 +48,18 @@ def _snapshot(facts: tuple[Any, Any, Any]) -> dict[str, Any]:
     }
 
 
+def _plan(entry: str) -> dict[str, Any]:
+    """The engine's plan entry ("plan: op; route r; claim c; result b; passes p", MemoryPlan.cpp)."""
+    op, route, claim, result, passes = entry[len("plan: "):].rsplit("; ", 4)
+    return {
+        "op": op,
+        "route": route.split(" ", 1)[1],
+        "claim": int(claim.split(" ", 1)[1]),
+        "result_bytes": int(result.split(" ", 1)[1]),
+        "passes": float(passes.split(" ", 1)[1]),
+    }
+
+
 class IOObservability:
     def __init__(self, native: Any) -> None:
         self._native = native
@@ -65,10 +78,12 @@ class IOObservability:
         if raw is None:
             return None
         name, facts, kernels, stamp = raw
+        plans = [_plan(k) for k in kernels if k.startswith("plan: ")]
         return {
             "op": name,
             "operands": [_snapshot(f) for f in facts],
-            "kernels": list(kernels),
+            "kernels": [k for k in kernels if not k.startswith("plan: ")],
+            "plan": plans[0] if plans else None,
             "timestamp": stamp,
         }
 
@@ -97,7 +112,7 @@ class _Trace:
         self.stamp = time.time()
         return None
 
-    def __exit__(self, *exc: Any) -> bool:
+    def __exit__(self, *_exc: Any) -> bool:
         if self.facts is None:
             return False
         obs = self.obs

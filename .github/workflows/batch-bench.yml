@@ -78,7 +78,8 @@ jobs:
           (sudo apt-get update -q || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others")
           sudo apt-get install -y -q valgrind
           python -m pip install --upgrade pip
-          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy scipy
+          # psutil: the benchmark guard (benchmarks/guard.py) and massive.py's memory and I/O counters
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy scipy psutil
           python -m pip install --no-build-isolation .
       - id: b
         name: Speed gate
@@ -103,6 +104,15 @@ jobs:
           python "$GITHUB_WORKSPACE/benchmarks/parity.py" --db "$GITHUB_WORKSPACE/benchmarks/db"
           python "$GITHUB_WORKSPACE/benchmarks/causal.py" --db "$GITHUB_WORKSPACE/benchmarks/db"
           python "$GITHUB_WORKSPACE/benchmarks/bit_products.py" --n 4000 20000 --db "$GITHUB_WORKSPACE/benchmarks/db"
+      - name: Massive matrices (n = 20,000 in a 1 GB memory cgroup; benchmarks/massive.py)
+        # As root: the cgroup that keeps the operands (3.2 GB each) out of the page cache, so
+        # `passes` counts reads from the disk. /mnt: the runner's large scratch disk.
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          cd /tmp
+          sudo -E env "PATH=$PATH" python "$GITHUB_WORKSPACE/benchmarks/massive.py" --preset ci \
+              --dir /mnt/massive --db "$GITHUB_WORKSPACE/benchmarks/db"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/benchmarks/db"
       - name: Commit the runs to the database
         if: always() && github.event_name != 'pull_request'
         run: |

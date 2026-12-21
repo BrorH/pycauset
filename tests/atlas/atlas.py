@@ -284,7 +284,8 @@ class Op:
     o_n2: bool = True  # O(n^2): a write-out is a cost worth flagging
     exact_dtype: bool = False  # result dtype must equal the resolver's (binary element-wise)
     resolver: str = ""
-    compare: str = "values"  # values | own (NumPy on the operands as they are) | ulp | sorted | invariant
+    # values | own (NumPy on the operands as they are) | ulp | wide (double precision) | sorted | invariant | index
+    compare: str = "values"
     ints_ok: bool = True
     bool_ok: bool = True
     # Element access by definition (x[i, j] in a loop): one accessor call per requested element
@@ -300,6 +301,89 @@ class Op:
 
 def _svals(x):
     return np.linalg.svd(np.asarray(x, dtype=np.complex128), compute_uv=False)
+
+
+# --------------------------------------------------------------------------- matrix functions
+# References for pc.expm / sqrtm / logm: scipy.linalg where it is installed, else NumPy: expm by
+# a Taylor series with scaling and squaring, sqrtm / logm by eigendecomposition (the atlas's
+# operands are well conditioned; an eigenvalue within rounding of the real axis is put on it, so
+# the principal branch is the one PyCauset's real-axis rule takes).
+try:
+    import scipy.linalg as _scipy_linalg
+except ImportError:  # pragma: no cover (the CI image has no SciPy)
+    _scipy_linalg = None
+
+
+def _expm_ref(a):
+    if _scipy_linalg is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return _scipy_linalg.expm(a)
+    a = np.asarray(a)
+    norm = np.abs(a).sum(axis=0).max() if a.size else 0.0
+    s = max(0, int(np.ceil(np.log2(norm))) + 1) if norm > 0 else 0
+    x = a / 2.0**s
+    out, term = np.eye(a.shape[0], dtype=x.dtype), np.eye(a.shape[0], dtype=x.dtype)
+    for k in range(1, 30):
+        term = term @ x / k
+        out = out + term
+    for _ in range(s):
+        out = out @ out
+    return out
+
+
+def _triangular_sqrt(t):
+    """The principal square root of an upper triangle (Bjorck-Hammarling's recurrence)."""
+    n = t.shape[0]
+    u = np.zeros_like(t, dtype=np.complex128)
+    for j in range(n):
+        u[j, j] = np.sqrt(complex(t[j, j]))
+        for i in range(j - 1, -1, -1):
+            u[i, j] = (t[i, j] - u[i, i + 1:j] @ u[i + 1:j, j]) / (u[i, i] + u[j, j])
+    return u
+
+
+def _triangular_log(t):
+    """The principal logarithm of an upper triangle: square roots until it is near I, then the
+    series of log(I + X), times 2^k."""
+    x, k = t.astype(np.complex128), 0
+    while np.abs(x - np.eye(len(x))).sum(axis=0).max() > 0.2 and k < 60:
+        x, k = _triangular_sqrt(x), k + 1
+    x = x - np.eye(len(x))
+    out, power = np.zeros_like(x), np.eye(len(x), dtype=x.dtype)
+    for j in range(1, 80):
+        power = power @ x
+        out = out + (-1) ** (j + 1) * power / j
+    return out * 2.0**k
+
+
+def _spectral_ref(a, f, name):
+    if _scipy_linalg is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return getattr(_scipy_linalg, name)(a)
+    a = np.asarray(a)
+    tri = _triangular_sqrt if name == "sqrtm" else _triangular_log
+    if np.array_equal(a, np.triu(a)):
+        r = tri(a)
+    elif np.array_equal(a, np.tril(a)):
+        r = tri(a.T).T
+    else:
+        w, v = np.linalg.eig(a)
+        w = np.where(np.abs(w.imag) <= 1e-9 * np.maximum(np.abs(w), 1e-300), w.real + 0j, w)
+        r = v @ np.diag(f(w.astype(np.complex128))) @ np.linalg.inv(v)
+    w = np.linalg.eigvals(a)
+    if not np.iscomplexobj(a) and not ((np.abs(w.imag) <= 1e-9 * np.abs(w)) & (w.real < 0)).any():
+        r = r.real
+    return r
+
+
+def _sqrtm_ref(a):
+    return _spectral_ref(a, np.sqrt, "sqrtm")
+
+
+def _logm_ref(a):
+    return _spectral_ref(np.asarray(a).astype(np.complex128 if np.iscomplexobj(a) else np.float64), np.log, "logm")
 
 
 # --------------------------------------------------------------------------- casts
@@ -453,6 +537,52 @@ def _pack_ops() -> list[Op]:
     return ops
 
 
+def _square_class(name: str):
+    """The class of triu / tril with k = 0 (or the strict k): a triangle of a square matrix."""
+    return lambda x, a: name if a.ndim == 2 and a.shape[0] == a.shape[1] else "DenseMatrix"
+
+
+def _shape_ops() -> list[Op]:
+    """Shapes and joins (shapes.py): exact copies of the view's values, in its dtype."""
+    def as_held(a):  # a transposed vector is the 1 x n matrix to NumPy (NumPy's a.T of 1-D is 1-D)
+        x = OPERAND[0]
+        return a.reshape(1, -1) if a.ndim == 1 and isinstance(x, pc.VectorBase) and x.is_transposed() else a
+
+    def op(name, run, ref, vector=True, cls=None):
+        return Op(name, "shape", run, lambda a, b: ref(as_held(a), b), vector=vector, compare="cast",
+                  dtype=lambda xdt: xdt, cls=cls)
+
+    def one_d(x):  # NumPy's ndim of the operand as PyCauset holds it (a transposed vector is 1 x n)
+        return isinstance(x, pc.VectorBase) and not x.is_transposed()
+
+    tri = _square_class("TriangularMatrix")
+    same = lambda x, a: "DenseVector" if isinstance(x, pc.VectorBase) else "DenseMatrix"  # noqa: E731 (orientation kept)
+    grid = lambda x, a: "DenseVector" if one_d(x) else "BlockMatrix"  # noqa: E731
+    return [
+        op("reshape", lambda x, y: pc.reshape(x, (2, -1)), lambda a, b: np.reshape(a, (2, -1)),
+           cls=lambda x, a: "DenseMatrix"),
+        op("ravel", lambda x, y: pc.ravel(x), lambda a, b: np.ravel(a), vector=False),
+        op("flatten", lambda x, y: x.flatten(), lambda a, b: a.flatten()),
+        op("triu", lambda x, y: pc.triu(x), lambda a, b: np.triu(a), vector=False, cls=tri),
+        op("triu_strict", lambda x, y: pc.triu(x, 1), lambda a, b: np.triu(a, 1), vector=False, cls=tri),
+        op("triu_k", lambda x, y: pc.triu(x, -2), lambda a, b: np.triu(a, -2), vector=False,
+           cls=lambda x, a: "DenseMatrix"),
+        op("tril", lambda x, y: pc.tril(x), lambda a, b: np.tril(a), vector=False, cls=tri),
+        op("tril_strict", lambda x, y: pc.tril(x, -1), lambda a, b: np.tril(a, -1), vector=False, cls=tri),
+        op("tril_k", lambda x, y: pc.tril(x, 3), lambda a, b: np.tril(a, 3), vector=False,
+           cls=lambda x, a: "DenseMatrix"),
+        op("flip", lambda x, y: pc.flip(x), lambda a, b: np.flip(a), cls=same),
+        op("flipud", lambda x, y: pc.flipud(x), lambda a, b: np.flipud(a), cls=same),
+        op("fliplr", lambda x, y: pc.fliplr(x), lambda a, b: np.fliplr(a), cls=same),
+        op("concatenate", lambda x, y: pc.concatenate([x, x]), lambda a, b: np.concatenate([a, a]), cls=grid),
+        op("hstack", lambda x, y: pc.hstack([x, x]), lambda a, b: np.hstack([a, a]), cls=grid),
+        op("vstack", lambda x, y: pc.vstack([x, x]), lambda a, b: np.vstack([a, a]),
+           cls=lambda x, a: "BlockMatrix"),
+        op("block", lambda x, y: pc.block([[x, x], [x, x]]), lambda a, b: np.block([[a, a], [a, a]]),
+           cls=lambda x, a: "BlockMatrix"),
+    ]
+
+
 def _astype_ops() -> list[Op]:
     ops = []
     for t in DTYPES:
@@ -534,14 +664,31 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
     them (the view's values are the `export` operation's question; a sign of zero NumPy's
     reference of the view computes otherwise moves a value across a branch cut)."""
     own = _to_np(OPERAND[0])
+    own2 = _to_np(OPERAND[1]) if op.arity == 2 else None
+    exact = None
+    if own2 is not None and {own.dtype.kind, own2.dtype.kind} == {"i", "u"} and np.uint64 in (own.dtype, own2.dtype):
+        with np.errstate(all="ignore"):
+            exact = np.asarray(op.ref(own.astype(np.int64), own2.astype(np.int64)))
+    if exact is not None and exact.dtype.kind in "iu":
+        # Signed with uint64: NumPy's float64 (or no loop) is no integer answer; PyCauset takes
+        # the values (int64 where both fit it, as for `+`; DType System.md §5.1): the exact ones.
+        # (A function with a float or bool loop, hypot or logical_and, is NumPy's.)
+        if cell.result_dtype != "int64":
+            cell.error = f"dtype {cell.result_dtype}, the values' int64"
+            return False
+        return bool(np.array_equal(np.asarray(got).reshape(exact.shape), exact))
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        ref = np.asarray(op.ref(own, None))
+        ref = np.asarray(op.ref(own, own2))
         # NumPy's single-precision loops are not all within an ulp (its complex64 power is off by
         # several): a result within 4 ulp of the double-precision value rounded once also passes.
         wide = None
         if ref.dtype.kind in "fc" and ref.dtype.itemsize < (16 if ref.dtype.kind == "c" else 8):
-            wide = np.asarray(op.ref(own.astype(np.complex128 if own.dtype.kind == "c" else np.float64), None))
+            def widen(v):
+                if v is None or v.dtype.kind not in "fc":
+                    return v
+                return v.astype(np.complex128 if v.dtype.kind == "c" else np.float64)
+            wide = np.asarray(op.ref(widen(own), widen(own2)))
     got = np.asarray(got)
     if got.shape != ref.shape and got.size == ref.size:  # a transposed vector is 1 x n
         got = got.reshape(ref.shape)
@@ -549,17 +696,39 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         cell.error = f"shape {got.shape}, NumPy {ref.shape}"
         return False
     want = _pc_name(str(ref.dtype))
-    if xdt == "complex_float16":  # NumPy computes complex32 as complex64; PyCauset keeps complex32
-        want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
     have = cell.result_dtype
+    if (op.arity == 2 and ref.dtype.kind in "fc" and op.name != "float_power"
+            and not (is_int(xdt) and is_int(OPERAND_DT[1]))
+            and ref.dtype == np.result_type(np.dtype(np_dtype(xdt)), np.dtype(np_dtype(OPERAND_DT[1])))):
+        # A float result of the operands' promotion: PyCauset's (float32 with float64 stays float32,
+        # complex32 is kept; DType System.md), and NumPy's value rounded once to it. (A function's
+        # own loop is NumPy's: hypot of two int8 is float16, float_power float64 always.)
+        want = pc._debug_resolve_promotion("mul" if op.name in ("power", "pow_matrix") else "add",
+                                           xdt, OPERAND_DT[1])["result_dtype"]
+        if ref.dtype.itemsize > np.dtype(np_dtype(want)).itemsize:
+            with np.errstate(all="ignore"):
+                ref = ref.astype(np_dtype(want))
+    elif xdt == "complex_float16":
+        # NumPy computes complex32 as complex64; PyCauset keeps complex32
+        want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
     if ref.dtype.kind in "iu" and have in DTYPES and kind(have) in "iu" and have != want:
         # Value bounds (DType System.md §2, §5.1): the exact values, in a wider dtype only where
         # NumPy's would wrap; a Python int with a bool operand takes part as int8 (rule 6), so
         # there the dtype is the one the values need, not NumPy's int64.
         with np.errstate(all="ignore"):
-            exact = np.asarray(op.ref(own.astype(object), None), dtype=object)
+            if op.arity == 2:  # (the atlas's integers are small: int64 holds the exact values)
+                wide_int = [v.astype(np.uint64 if v.dtype == np.uint64 else np.int64) for v in (own, own2)]
+                exact = np.asarray(op.ref(*wide_int), dtype=object)
+                # the bounds are the operands' ranges: every pair of their values counts
+                needed = np.asarray(op.ref(wide_int[0].reshape(-1, 1), wide_int[1].reshape(1, -1)))
+            elif op.group == "binary":  # a Python int operand: division by zero is 0 here
+                exact = np.asarray(op.ref(own.astype(np.int64), None), dtype=object)
+                needed = exact
+            else:
+                exact = np.asarray(op.ref(own.astype(object), None), dtype=object)
+                needed = exact
         info = np.iinfo(np_dtype(want))
-        fits = all(info.min <= int(v) <= info.max for v in exact.ravel())
+        fits = all(info.min <= int(v) <= info.max for v in np.ravel(needed))
         if fits and not (xdt == "bool" and np.dtype(np_dtype(have)).itemsize < info.bits // 8):
             cell.error = f"dtype {have}, NumPy {want} (the values fit it)"
             return False
@@ -569,12 +738,15 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         return False
     if ref.dtype.kind in "biu":
         return bool(np.array_equal(got, ref))
-    half = have in ("float16", "complex_float16") and xdt == "complex_float16"
+    half = have in ("float16", "complex_float16") and "complex_float16" in (xdt, OPERAND_DT[1] if op.arity == 2 else "")
     if _ulp_close(got, ref, half):
         return True
     if wide is not None and wide.dtype.kind == ref.dtype.kind:
         with np.errstate(all="ignore"):
-            return _ulp_close(got, wide.astype(ref.dtype), half)
+            wide = wide.astype(ref.dtype)
+        # element by element: each within reach of NumPy's value or of the rounded wide one
+        g, r, w = got.reshape(-1, 1), ref.reshape(-1, 1), wide.reshape(-1, 1)
+        return all(_ulp_close(g[i], r[i], half) or _ulp_close(g[i], w[i], half) for i in range(len(g)))
     return False
 
 
@@ -590,12 +762,32 @@ def _math_class(keeps_zero: bool):
     return cls
 
 
+def _pair_class(keeps_zero: bool):
+    """_math_class for f(x, y) of two operands: where both are of one class (a structure pair is
+    left open here: the structure rule's own tests)."""
+    one = _math_class(keeps_zero)
+
+    def cls(x, a):
+        return one(x, a) if type(OPERAND[1]) is type(x) else None
+    return cls
+
+
+def _int_reciprocal(a, b):
+    """NumPy's reciprocal, but 0 for an integer 0 (NumPy casts 1.0 / 0 to the integer type: INT_MIN
+    for int32 and int64 on x86, 0 for the narrower ones; PyCauset gives 0, as for x // 0)."""
+    r = np.reciprocal(a)
+    return np.where(a == 0, 0, r).astype(r.dtype) if a.dtype.kind in "iu" else r
+
+
+_REFS = {"reciprocal": _int_reciprocal}
+
+
 def _math_ops() -> list[Op]:
     from pycauset._internal.api import ufuncs
 
-    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x), lambda a, b, f=getattr(np, name): f(a),
-              vector=True, compare="ulp", cls=_math_class(keeps) if name not in ("isnan", "isinf", "isfinite", "square")
-              else None)
+    ops = [Op(name, "math", lambda x, y, f=getattr(pc, name): f(x),
+              _REFS.get(name, lambda a, b, f=getattr(np, name): f(a)), vector=True, compare="ulp",
+              cls=_math_class(keeps) if name != "square" else None)
            for name, (_, keeps) in ufuncs.FUNCTIONS.items()]
     # x ** k by NumPy's operator (x * x for 2, sqrt for 0.5), the ufunc np.power, and k ** x.
     ops += [
@@ -614,7 +806,108 @@ def _math_ops() -> list[Op]:
         Op("rpow_float", "math", lambda x, y: 0.5 ** x, lambda a, b: 0.5 ** a, vector=True, compare="ulp",
            cls=_math_class(False)),
     ]
+    # Functions of two operands (BinaryFunctions.hpp): both matrices, and a scalar on either side.
+    # A shift keeps zeros (0 << k is 0): a triangle or diagonal keeps its class; the divisions only
+    # for integers, so their class is left open here.
+    two = [("floor_divide", np.floor_divide, None), ("remainder", np.remainder, None), ("fmod", np.fmod, None),
+           ("left_shift", np.left_shift, _pair_class(True)), ("right_shift", np.right_shift, _pair_class(True)),
+           ("power", np.power, None),
+           # B4: zeros kept where f(0, 0) = 0 (a triangle or diagonal with itself; f(D, D) of a
+           # function without f(0, 0) = 0 is symmetric, so left open)
+           ("float_power", np.float_power, None), ("maximum", np.maximum, _pair_class(True)),
+           ("minimum", np.minimum, _pair_class(True)), ("fmax", np.fmax, _pair_class(True)),
+           ("fmin", np.fmin, _pair_class(True)), ("gcd", np.gcd, _pair_class(True)),
+           ("lcm", np.lcm, _pair_class(True)), ("logical_and", np.logical_and, None),
+           ("logical_or", np.logical_or, None), ("logical_xor", np.logical_xor, None),
+           ("hypot", np.hypot, _pair_class(True)), ("arctan2", np.arctan2, _pair_class(True)),
+           ("copysign", np.copysign, _pair_class(True)), ("logaddexp", np.logaddexp, None),
+           ("logaddexp2", np.logaddexp2, None), ("heaviside", np.heaviside, _pair_class(True)),
+           ("nextafter", np.nextafter, _pair_class(True)), ("ldexp", np.ldexp, _pair_class(True))]
+    ops += [Op(name, "binary", lambda x, y, f=getattr(pc, name): f(x, y), lambda a, b, f=f: f(a, b), 2, vector=True,
+               compare="ulp", cls=cls) for name, f, cls in two]
+    ops += [
+        Op("floordiv_scalar", "binary", lambda x, y: x // 3, lambda a, b: a // 3, vector=True, compare="ulp"),
+        Op("rfloordiv_scalar", "binary", lambda x, y: 7 // x, lambda a, b: 7 // a, vector=True, compare="ulp"),
+        Op("mod_scalar", "binary", lambda x, y: x % 3, lambda a, b: a % 3, vector=True, compare="ulp"),
+        Op("rmod_scalar", "binary", lambda x, y: 7.5 % x, lambda a, b: 7.5 % a, vector=True, compare="ulp"),
+        Op("lshift_scalar", "binary", lambda x, y: x << 2, lambda a, b: a << 2, vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("rshift_scalar", "binary", lambda x, y: x >> 1, lambda a, b: a >> 1, vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("pow_matrix", "binary", lambda x, y: x ** y, lambda a, b: a ** b, 2, vector=True, compare="ulp"),
+        Op("maximum_scalar", "binary", lambda x, y: pc.maximum(x, 0.5), lambda a, b: np.maximum(a, 0.5), vector=True,
+           compare="ulp"),
+        Op("fmin_scalar", "binary", lambda x, y: pc.fmin(2, x), lambda a, b: np.fmin(2, a), vector=True, compare="ulp"),
+        Op("logical_or_scalar", "binary", lambda x, y: pc.logical_or(x, 0), lambda a, b: np.logical_or(a, 0),
+           vector=True, compare="ulp"),
+        Op("arctan2_scalar", "binary", lambda x, y: pc.arctan2(1.0, x), lambda a, b: np.arctan2(1.0, a), vector=True,
+           compare="ulp"),
+        Op("heaviside_scalar", "binary", lambda x, y: pc.heaviside(x, 0.5), lambda a, b: np.heaviside(a, 0.5),
+           vector=True, compare="ulp"),
+        Op("ldexp_scalar", "binary", lambda x, y: pc.ldexp(x, 3), lambda a, b: np.ldexp(a, 3), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        # B5: functions with parameters (math/ElementwiseMath.hpp), parts and the conjugate
+        Op("round", "math", lambda x, y: pc.round(x), lambda a, b: np.round(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_2", "math", lambda x, y: np.round(x, 2), lambda a, b: np.round(a, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("round_neg", "math", lambda x, y: x.round(-1), lambda a, b: np.round(a, -1), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip", "math", lambda x, y: np.clip(x, 0, 2), lambda a, b: np.clip(a, 0, 2), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("clip_float", "math", lambda x, y: pc.clip(x, -0.5, 2.5), lambda a, b: np.clip(a, -0.5, 2.5), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("clip_low", "math", lambda x, y: x.clip(1), lambda a, b: np.clip(a, 1, None), vector=True, compare="ulp",
+           cls=_math_class(False)),
+        Op("nan_to_num", "math", lambda x, y: pc.nan_to_num(x), lambda a, b: np.nan_to_num(a), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("angle", "math", lambda x, y: pc.angle(x), lambda a, b: np.angle(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("angle_deg", "math", lambda x, y: pc.angle(x, deg=True), lambda a, b: np.angle(a, deg=True), vector=True,
+           compare="ulp", cls=_math_class(True)),
+        Op("real", "math", lambda x, y: np.real(x), lambda a, b: np.real(a), vector=True, compare="ulp",
+           cls=_math_class(True)),
+        Op("imag", "math", lambda x, y: x.imag, lambda a, b: np.imag(a), vector=True, compare="ulp"),
+        Op("conjugate", "math", lambda x, y: np.conjugate(x), lambda a, b: np.conjugate(a), vector=True,
+           compare="ulp"),
+        Op("gcd_scalar", "binary", lambda x, y: pc.gcd(x, 6), lambda a, b: np.gcd(a, 6), vector=True, compare="ulp",
+           cls=_math_class(False)),
+        # B9: functions of three operands (Select.cpp): y's truth value picking x or y, a causal
+        # condition picking between two scalars, clip with a matrix bound
+        Op("where", "binary", lambda x, y: pc.where(y, x, y), lambda a, b: np.where(b, a, b), 2, vector=True,
+           compare="ulp"),
+        Op("where_scalars", "binary", lambda x, y: pc.where(x, 2.5, 0.0), lambda a, b: np.where(a, 2.5, 0.0),
+           vector=True, compare="ulp"),
+        Op("where_scalar", "binary", lambda x, y: pc.where(y, x, 1), lambda a, b: np.where(b, a, 1), 2, vector=True,
+           compare="ulp"),
+        Op("clip_matrix", "binary", lambda x, y: pc.clip(x, y, 3), lambda a, b: np.clip(a, b, 3), 2, vector=True,
+           compare="ulp"),
+        Op("clip_matrix_hi", "binary", lambda x, y: pc.clip(x, 0, y), lambda a, b: np.clip(a, 0, b), 2, vector=True,
+           compare="ulp"),
+    ]
     return ops
+
+
+# B7: every reduction along each axis (a vector of NumPy's dtype). Positions, counts, extremes and
+# truth values on the operand's own values (compare="own": NumPy's nan, complex order and dtype).
+# Matrices only: a transposed vector is (1, n) here and 1-D in the reference (tests/engine covers
+# the vector forms).
+_AXIS_REDUCTIONS = [  # (name, pc, np, compare)
+    ("sum", pc.sum, np.sum, "values"), ("mean", pc.mean, np.mean, "values"), ("prod", pc.prod, np.prod, "values"),
+    ("max", pc.max, np.max, "own"), ("min", pc.min, np.min, "own"), ("ptp", pc.ptp, np.ptp, "own"),
+    ("any", lambda x, axis: x.any(axis=axis), np.any, "own"), ("all", lambda x, axis: x.all(axis=axis), np.all, "own"),
+    ("argmax", pc.argmax, np.argmax, "own"), ("argmin", pc.argmin, np.argmin, "own"),
+    ("count_nonzero", pc.count_nonzero, np.count_nonzero, "own"), ("var", pc.var, np.var, "values"),
+    ("std", pc.std, np.std, "values"), ("nansum", pc.nansum, np.nansum, "values"),
+    ("nanmax", pc.nanmax, np.nanmax, "own"), ("nanmin", pc.nanmin, np.nanmin, "own"),
+    ("nanmean", pc.nanmean, np.nanmean, "values"),
+]
+
+
+def _axis_ops() -> list[Op]:
+    return [Op(f"{name}_axis{ax}", "reduction", lambda x, y, f=f, ax=ax: f(x, axis=ax),
+               lambda a, b, g=g, ax=ax: g(a, axis=ax), compare=compare)
+            for name, f, g, compare in _AXIS_REDUCTIONS for ax in (0, 1)]
 
 
 OPS: list[Op] = [
@@ -673,6 +966,23 @@ OPS: list[Op] = [
     Op("min", "reduction", lambda x, y: pc.min(x), lambda a, b: np.min(a), vector=True),
     Op("diagonal", "reduction", lambda x, y: pc.diagonal(x, 1), lambda a, b: np.diagonal(a, 1).copy()),
     Op("norm", "reduction", lambda x, y: pc.norm(x), lambda a, b: np.linalg.norm(a), vector=True),
+    # B6: whole-matrix reductions (positions and counts on the operand's own values)
+    # (A whole product is a double / complex128 number, as sum: compared at that precision, not
+    # past a single-precision input's range.)
+    Op("prod", "reduction", lambda x, y: pc.prod(x), lambda a, b: np.prod(a), vector=True, compare="wide"),
+    Op("count_nonzero", "reduction", lambda x, y: pc.count_nonzero(x), lambda a, b: np.count_nonzero(a), vector=True,
+       compare="own"),
+    Op("ptp", "reduction", lambda x, y: pc.ptp(x), lambda a, b: np.ptp(a), vector=True, compare="own"),
+    Op("mean", "reduction", lambda x, y: pc.mean(x), lambda a, b: np.mean(a), vector=True),
+    Op("var", "reduction", lambda x, y: pc.var(x), lambda a, b: np.var(a), vector=True),
+    Op("std_ddof1", "reduction", lambda x, y: pc.std(x, ddof=1), lambda a, b: np.std(a, ddof=1), vector=True),
+    Op("argmax", "reduction", lambda x, y: pc.argmax(x), lambda a, b: np.argmax(a), vector=True, compare="own"),
+    Op("argmin", "reduction", lambda x, y: pc.argmin(x), lambda a, b: np.argmin(a), vector=True, compare="own"),
+    Op("nansum", "reduction", lambda x, y: pc.nansum(x), lambda a, b: np.nansum(a), vector=True),
+    Op("nanmax", "reduction", lambda x, y: pc.nanmax(x), lambda a, b: np.nanmax(a), vector=True, compare="own"),
+    Op("nanmin", "reduction", lambda x, y: pc.nanmin(x), lambda a, b: np.nanmin(a), vector=True, compare="own"),
+    Op("nanmean", "reduction", lambda x, y: pc.nanmean(x), lambda a, b: np.nanmean(a), vector=True),
+    *_axis_ops(),
     # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
     Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
@@ -751,6 +1061,10 @@ OPS: list[Op] = [
         compare="cholesky",
     ),
     Op("pinv", "linalg", lambda x, y: pc.pinv(x), lambda a, b: np.linalg.pinv(a), linalg=True, o_n2=False),
+    # matrix functions (math/MatrixFunctions.cpp)
+    Op("expm", "linalg", lambda x, y: pc.expm(x), lambda a, b: _expm_ref(a), linalg=True, o_n2=False),
+    Op("sqrtm", "linalg", lambda x, y: pc.sqrtm(x), lambda a, b: _sqrtm_ref(a), linalg=True, o_n2=False),
+    Op("logm", "linalg", lambda x, y: pc.logm(x), lambda a, b: _logm_ref(a), linalg=True, o_n2=False),
     Op(
         "matrix_power",
         "linalg",
@@ -776,6 +1090,14 @@ OPS: list[Op] = [
         lambda a, b: [a[i, (i * 5) % a.shape[1]] for i in range(a.shape[0])],
         per_element=1,
     ),
+    # index results (math/Gather.hpp index_positions): compare="index", exact int64 positions
+    Op("nonzero", "index", lambda x, y: pc.nonzero(x), lambda a, b: np.nonzero(a), vector=True, compare="index"),
+    Op("argwhere", "index", lambda x, y: pc.argwhere(x), lambda a, b: np.argwhere(a), vector=True, compare="index"),
+    Op("flatnonzero", "index", lambda x, y: pc.flatnonzero(x), lambda a, b: np.flatnonzero(a), vector=True,
+       compare="index"),
+    Op("where1", "index", lambda x, y: pc.where(x), lambda a, b: np.where(a), vector=True, compare="index"),
+    # A[mask] with a mask of the operand's own class and view (a bool operand is its own mask)
+    Op("mask_getitem", "index", lambda x, y: x[_mask_of(x)], lambda a, b: a[a != 0], vector=True, compare="own"),
     Op("save_load", "io", lambda x, y: _save_load(x), lambda a, b: a, vector=True),
     # casts (the comment above _np_astype)
     *_astype_ops(),
@@ -784,6 +1106,7 @@ OPS: list[Op] = [
     Op("materialize", "cast", lambda x, y: pc.materialize(x), lambda a, b: a, vector=True, compare="cast",
        dtype=lambda xdt: xdt, cls=_materialize_class),
     *_pack_ops(),
+    *_shape_ops(),
     *_math_ops(),
 ]
 OP_BY_NAME = {o.name: o for o in OPS}
@@ -793,9 +1116,33 @@ VEC: dict = {}
 VEC_REF: dict = {}
 DT: list = [""]
 VIEW: list = [""]  # the cell's view (read by _math_class)
-OPERAND: list = [None]  # the cell's first operand (read by _ulp_check)
+OPERAND: list = [None, None]  # the cell's operands (read by _ulp_check)
+OPERAND_DT: list = ["", ""]
 RHS: list = [None]
 RHS_REF: list = [None]
+
+
+def _mask_of(x):
+    """x itself when bool (its class and view are the mask's), else x != 0."""
+    return x if str(x.dtype) == "bool" else x != 0
+
+
+def _index_equal(got, ref) -> bool:
+    """Index results exactly: int64, NumPy's positions in NumPy's order. A transposed vector is a
+    (1, n) row in PyCauset (NumPy's .T of a 1-D array is itself): its row axis is all zeros."""
+    got = got if isinstance(got, tuple) else (got,)
+    ref = ref if isinstance(ref, tuple) else (ref,)
+    got = tuple(np.asarray(g) for g in got)
+    ref = tuple(np.asarray(r) for r in ref)
+    if len(got) == 2 and len(ref) == 1 and not got[0].any():  # nonzero of a (1, n) row
+        got = got[1:]
+    if len(got) == 1 and len(ref) == 1 and got[0].ndim == 2 and ref[0].ndim == 2 and got[0].shape[1] == 2 \
+            and ref[0].shape[1] == 1:  # argwhere of a (1, n) row
+        if got[0][:, 0].any():
+            return False
+        got = (got[0][:, 1:],)
+    return len(got) == len(ref) and all(
+        g.dtype == np.int64 and g.shape == r.shape and np.array_equal(g, r) for g, r in zip(got, ref))
 
 
 def _save_load(x):
@@ -957,10 +1304,10 @@ def run_cell(cell: Cell) -> Cell:
     # Stable across processes (str hash() is randomised per process: runs were not reproducible).
     seed = zlib.crc32("/".join((cell.op, cell.dtype, cell.structure, cell.view)).encode()) % 1000
     view_fn = VIEWS[cell.view][0]
-    threshold = pc.get_memory_threshold()
+    threshold = pc._native._set_thread_placement(-1)
     try:
         if cell.storage == "file":
-            pc.set_memory_threshold(1024)
+            pc._native._set_thread_placement(1024)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             try:
@@ -970,7 +1317,7 @@ def run_cell(cell: Cell) -> Cell:
                 return cell
     finally:
         if cell.storage == "file":
-            pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+            pc._native._set_thread_placement(threshold)
 
 
 def _operand(structure, dtype, view, seed, linalg):
@@ -1003,7 +1350,8 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
     # side operands for matvec / solve, in the operand's dtype
     DT[0] = xdt
     VIEW[0] = cell.view
-    OPERAND[0] = x
+    OPERAND[0], OPERAND[1] = x, y
+    OPERAND_DT[0], OPERAND_DT[1] = xdt, ydt
     vref = _values(xdt if xdt in DTYPES else "float64", (a.shape[-1],), seed + 7)
     try:
         VEC[x.dtype] = pc.vector(vref, dtype=xdt) if xdt in DTYPES else None
@@ -1105,6 +1453,8 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
+    if op.name in ("power", "pow_matrix") and cell.error.startswith("OverflowError"):
+        return True  # an integer power past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
 
@@ -1131,10 +1481,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         return _close(ac @ v, v * w, arith, True)
     if op.compare == "lu":
         p, l, u = got
-        recon = np.asarray(p) @ np.asarray(l) @ np.asarray(u)
-        return _close(recon, a.astype(np.complex128), arith, True) or _close(
-            np.asarray(p).T @ np.asarray(l) @ np.asarray(u), a, arith, True
-        )
+        recon = (np.asarray(l) @ np.asarray(u))[np.asarray(p)]  # A = L[p] @ U
+        return _close(recon, a.astype(np.complex128), arith, True)
     if op.compare == "cholesky":
         l = np.asarray(got).astype(np.complex128)
         return _close(l @ l.conj().T, a.astype(np.complex128), arith, True)
@@ -1145,6 +1493,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
         return _close(np.asarray(ld), np.asarray(rld), tol_dt, True) and _close(
             np.asarray(s), np.asarray(rs), tol_dt, True
         )
+    if op.compare == "index":
+        return _index_equal(got, op.ref(a, None))
     if op.compare == "first":
         got = got[0] if isinstance(got, tuple) else got
     if op.compare == "cast":  # NumPy's cast of the view's own values, exactly
@@ -1187,6 +1537,8 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     ref = _materialize(ref, op) if isinstance(ref, list) else np.asarray(ref)
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
+    if op.compare == "wide" and arith in DTYPES and not is_int(arith):
+        arith = "complex_float64" if kind(arith) == "c" else "float64"  # (double precision, not the input's)
     if cell.result_dtype == "int":
         pass  # an exact Python int: NumPy's wraparound is the difference documented
     elif is_int(arith) and not op.linalg and op.group != "linalg":
@@ -1240,6 +1592,12 @@ def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
         return False  # defined for Hermitian input only (NumPy reads one triangle and trusts it)
     if op.name == "cholesky" and view == "lazy_sum" and dtype == "bool":
         return False
+    if op.name in ("sqrtm", "logm") and structure in ("strict_triangular", "causal"):
+        return False  # nilpotent: no square root, no logarithm (logm raises, sqrtm warns: inf / nan)
+    if op.name in ("sqrtm", "logm") and view == "conj_cscale" and structure in ("antisymmetric", "skew_hermitian"):
+        # 2j * conj(A) is Hermitian with negative eigenvalues, on the branch cut: a dense Schur
+        # form gives them imaginary parts of either sign at rounding level (SciPy alike)
+        return False
     return True
 
 
@@ -1255,13 +1613,14 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
     # every dtype pair, dense/plain, for the binary element-wise ops and matmul
-    for name in ("add", "sub", "mul", "div", "matmul"):
+    for name in ("add", "sub", "mul", "div", "matmul", "floor_divide", "remainder", "left_shift", "power",
+                 "float_power", "maximum", "gcd", "logical_and", "hypot", "ldexp"):
         for d1, d2 in itertools.product(DTYPES, DTYPES):
             if d1 != d2:
                 cells.append(Cell(name, d1, "dense", "plain", dtype2=d2))
     # every structure pair, float64/plain
     mats = [s for s in STRUCTURES if s not in ("vector", "unit_vector", "causal", "c_plus_ct")]
-    for name in ("add", "sub", "mul", "matmul"):
+    for name in ("add", "sub", "mul", "matmul", "floor_divide", "left_shift", "maximum", "logical_and", "hypot"):
         for s1, s2 in itertools.product(mats, mats):
             if s1 != s2:
                 cells.append(Cell(name, "float64", s1, "plain", structure2=s2))

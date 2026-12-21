@@ -1,0 +1,73 @@
+#pragma once
+// The plan made at an operation's entry (documentation/dev/design/MEMORY_PLAN.md §3.2).
+//
+// An entry declares its cost as data (the result's size, and per route its working memory, the
+// storage it writes out for itself and its passes over the operands) and makes a Plan on the
+// calling thread before its first allocation. The plan picks the route, claims its working
+// memory from the budget (MemoryBudget.hpp) and holds it for the call, or refuses past every
+// route's minimum with the numbers, before anything is allocated (pycauset::storage_error:
+// MemoryError). Values never depend on the plan; only routes and places do.
+//
+// While a plan lives, the call's new storage (PersistentObject's) is drawn from its claim first,
+// so a result counted in the claim is placed in RAM; and the storage the call creates is bounded
+// by what it declared (its result and temporaries) or, past that, by the room at the plan:
+// a route that would write an undeclared copy of its operands to disk (the bits of C written out
+// as int64 for a product: 320 GB at n = 200,000) is refused instead of filling the disk. The
+// outermost plan on a thread governs; a nested one (a solve inside an inverse) draws from its
+// caller's claim when that covers it. The user's storage made inside a call (a lazy result
+// realized) is not the call's: Plan::Outside.
+
+#include <cstdint>
+#include <memory>
+
+namespace pycauset::core {
+
+struct Route {
+    const char* name = "ram";
+    uint64_t work_min = 0, work_want = 0;  // working memory claimed for the call, bytes
+    uint64_t temp_bytes = 0;               // storage the route writes out beside its result
+    double passes = 1.0;                   // reads of the operands' storage
+    bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
+};
+
+struct Cost {
+    const char* op = "";      // the operation, in a refusal and the trace (the call's own name wins)
+    uint64_t result_bytes = 0;
+    Route routes[4];
+    int n_routes = 1;
+    bool bound_storage = true;  // refuse the call's storage past result + temporaries and the room
+    const char* why = "";       // a refusal's explanation, after the need ("LAPACK works ...")
+    const char* hint = "";      // what to do instead, a sentence at the refusal's end
+};
+
+class Plan {
+public:
+    Plan();  // no plan (to be assigned one)
+    explicit Plan(const Cost& cost);
+    Plan(Plan&&) noexcept;
+    Plan& operator=(Plan&&) noexcept;
+    ~Plan();
+
+    const Route& route() const;
+    uint64_t claimed() const;  // the working memory this plan holds
+
+    // Called where a new storage of `bytes` is created on this thread: throws past the bound of
+    // the thread's governing plan; returns true when the bytes come out of its claim (RAM).
+    static bool charge(uint64_t bytes);
+
+    // Storage made inside a call that is the user's, not the call's (a lazy result realized).
+    class Outside {
+    public:
+        Outside();
+        ~Outside();
+        Outside(const Outside&) = delete;
+        Outside& operator=(const Outside&) = delete;
+    };
+
+    struct State;
+
+private:
+    std::unique_ptr<State> s_;
+};
+
+}  // namespace pycauset::core

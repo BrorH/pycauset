@@ -183,7 +183,7 @@ complex:
 
 Overflow behavior depends on the operation class:
 
-- **Elementwise** (`+`, `-`, `*` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
+- **Elementwise** (`+`, `-`, `*`, `//`, `<<` and `**` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
   a deliberate divergence from NumPy). The result's possible range, from the
   operands' exact smallest and largest elements (`A.value_bounds`), chooses the dtype: NumPy's
   when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider

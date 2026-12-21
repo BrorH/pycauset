@@ -25,14 +25,27 @@ class _NoRam:
     def __enter__(self):
         self.previous = native._get_ram_safety_margin()
         native._set_ram_safety_margin(1 << 62)
-        self.threshold = pc.get_memory_threshold()
-        pc.set_memory_threshold(0)
+        self.threshold = pc._native._set_thread_placement(0)
         return self
 
     def __exit__(self, *exc):
         native._set_ram_safety_margin(self.previous)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         return False
+
+
+class _MappedWrites(_NoRam):
+    """_NoRam, with results written through their mappings (explicit writes off): the route whose
+    dirty pages the write-behind's budget governs (a result past the memory is otherwise written
+    straight to its file: core/RangeWriter.hpp, tested in test_explicit_writes.py)."""
+
+    def __enter__(self):
+        native._set_explicit_writes(0)
+        return super().__enter__()
+
+    def __exit__(self, *exc):
+        native._set_explicit_writes(1)
+        return super().__exit__(*exc)
 
 
 class _Pressure:
@@ -131,7 +144,7 @@ def test_sprinkle_into_a_file_keeps_unwritten_data_within_the_budget():
     native._write_behind_flush_now()  # other tests' open files: their reported bytes written first
     native._reset_write_behind_stats()
     try:
-        with _NoRam():
+        with _MappedWrites():
             cs = sp.sprinkle(n, seed=11)
             native._build_bits(cs.C)  # the sprinkle stores points: its bits are written here
         assert _in_file(cs.C)
@@ -294,7 +307,7 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
     threads = pc.get_num_threads()
     pc.set_num_threads(2)  # 50 MB a thread: reported whatever the step
     try:
-        with _NoRam():
+        with _MappedWrites():
             cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(40_000, seed=3)
             native._build_bits(cs.C)  # 100 MB of bits, from the points
         assert _in_file(cs.C)
@@ -306,3 +319,16 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         pc.set_num_threads(threads)
         native._set_write_budget(0)
         native._set_io_hints(True, True, True)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux statm (Windows and macOS: no reading, 0)")
+def test_the_reading_counts_the_mapped_file_pages_in_memory():
+    # The write-behind counts only the part of its mappings not yet in memory against the
+    # available memory, which already excludes the resident part (bug catalog 521: counted
+    # whole, a product whose files fit ran 126 passes and wrote its result three times).
+    with _NoRam():
+        m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+    assert native._memory_pressure()["process_file_resident"] >= 100 * MIB

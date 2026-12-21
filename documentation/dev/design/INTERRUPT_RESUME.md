@@ -1,5 +1,8 @@
 # Ctrl-C with a choice, and resume (design, for the maintainer's approval)
 
+**Shelved (maintainer, 2026-12-19):** not built and not scheduled. Plain Ctrl-C stays as it is.
+Kept for reference if the feature comes back.
+
 R1.md §7 (maintainer, 2026-12-03 and 2026-12-06): "on Ctrl-C during a long computation, ask
 whether to stop and discard, or stop and keep the work so that running the same script again
 continues where it stopped (the finished chunks recorded with the file-backed result, keyed by

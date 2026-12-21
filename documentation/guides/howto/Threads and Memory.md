@@ -36,29 +36,27 @@ each process of a batch job:
 
 The defaults suit most work, and no setting changes a result. Two are worth knowing:
 
-- **Threshold** (default 1 GiB): a new matrix larger than this goes to a temporary file instead
-  of RAM ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]). Raise it on a
-  machine with plenty of RAM to keep larger matrices in memory.
 - **Reserve** (default 10% of the RAM, at most 2 GiB): the RAM PyCauset leaves free for the rest
   of the machine. Raise it when other programs need room.
+- **Limit** (default none): the most memory PyCauset holds, for a machine shared with other
+  work. Past it, new matrices go to temporary files instead of RAM
+  ([[guides/howto/Bigger than RAM|Work with a matrix bigger than RAM]]).
 
-Both take a number of bytes, and `None` restores the default:
+A new matrix lives in RAM while it fits in the free RAM less the reserve (and within the limit,
+when one is set); otherwise it goes to a temporary file. A matrix below 1 MiB always stays in
+RAM. It never moves after it is made. Both settings take a number of bytes, and `None` restores
+the default:
 
 ```pycon
->>> pc.get_memory_threshold()
-1073741824
->>> pc.set_memory_threshold(8 * 1024**3)
+>>> pc.get_memory_limit()
+>>> pc.set_memory_limit(8 * 1024**3)
 8589934592
->>> pc.set_memory_threshold(None)
-1073741824
+>>> pc.set_memory_limit(None)
 ```
-
-A matrix smaller than the threshold still goes to a file if it does not fit in the free RAM
-minus the reserve. It never moves after it is made.
 
 | setting | read | change |
 |---|---|---|
-| threshold | [`get_memory_threshold`](../../docs/functions/pycauset.get_memory_threshold.md) | [`set_memory_threshold`](../../docs/functions/pycauset.set_memory_threshold.md) |
+| limit | [`get_memory_limit`](../../docs/functions/pycauset.get_memory_limit.md) | [`set_memory_limit`](../../docs/functions/pycauset.set_memory_limit.md) |
 | reserve | [`get_memory_reserve`](../../docs/functions/pycauset.get_memory_reserve.md) | [`set_memory_reserve`](../../docs/functions/pycauset.set_memory_reserve.md) |
 | pool: freed memory kept for reuse by the next result of the same size (256 MiB; rarely worth changing) | [`get_memory_pool`](../../docs/functions/pycauset.get_memory_pool.md) | [`set_memory_pool`](../../docs/functions/pycauset.set_memory_pool.md) (`0` turns it off) |
 
@@ -75,6 +73,28 @@ pc.set_backing_dir("scratch")
 ```
 
 A file that does not fit raises `MemoryError` at once instead of filling the disk.
+
+## In a batch job
+
+A batch script (Slurm, PBS, a cron job) can set the defaults through the environment, read once
+at import, without changing the code:
+
+| variable | effect |
+|---|---|
+| `PYCAUSET_BACKING_DIR` | the backing directory, e.g. `$TMPDIR` or a node's local scratch disk instead of a home directory with a quota |
+| `PYCAUSET_MEMORY_LIMIT` | the memory limit, in bytes or with K, M, G or T (`16G`) |
+| `PYCAUSET_PROGRESS` | `off`, `bar` (one line rewritten in place) or `log` (a plain line once a minute) |
+| `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` | the thread count (above) |
+
+```sh
+export PYCAUSET_BACKING_DIR="$TMPDIR/pycauset" PYCAUSET_MEMORY_LIMIT=16G OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+python run.py 2> run.log
+```
+
+Without `PYCAUSET_PROGRESS`, the progress of a long call is the rewritten line in a terminal or a
+notebook, and a plain line once a minute when the error output goes to a file, so a log does not
+fill with progress frames. A value PyCauset cannot read stops the import with an error naming
+the variable.
 
 ## See where the operands were
 
@@ -99,7 +119,7 @@ means RAM, `"file"` or `"temp"` a file:
 ## See also
 
 - [[docs/functions/pycauset.set_num_threads.md|pycauset.set_num_threads]],
-  [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]],
+  [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]],
   [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]],
   [[docs/functions/pycauset.set_memory_pool.md|pycauset.set_memory_pool]]
 - [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]],

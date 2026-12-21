@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "406ab8820a878651641f243c0bef92a709fe4973",
+  "time": "2026-12-19T22:43:02+00:00",
+  "author_time": "2026-12-19T22:43:02+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "pr215",
+  "subject": "Merge remote-tracking branch 'origin/r2' into pr215"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_linalg",
+   "name": "eigvalsh_k4(S)",
+   "fullname": "residency::past_ram_linalg::eigvalsh_k4(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3466223616,
+    "peak_bytes": 3507179520,
+    "written_bytes": 0,
+    "read_bytes": 1756729737216,
+    "device_written_bytes": 3272704,
+    "device_read_bytes": 1757010110464,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1127.9327813700002,
+    "max": 1127.9327813700002,
+    "mean": 1127.9327813700002,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1127.9327813700002,
+    "iqr": 0.0,
+    "q1": 1127.9327813700002,
+    "q3": 1127.9327813700002,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1127.9327813700002,
+    "hd15iqr": 1127.9327813700002,
+    "ops": 0.0008865776547299109,
+    "total": 1127.9327813700002,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T22:39:30.727390+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/pr",
+  "--cases",
+  "past_ram_linalg",
+  "--only",
+  "eigvalsh_k4(S)",
+  "--balloon",
+  "10",
+  "--timeout",
+  "1800",
+  "--python",
+  "/home/user/w212/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/w212/python",
+  "measured_commit": "31f1d3e1b1f5335ae2067389741f74f02dd586c4",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004789,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5606277120,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 1128.837
+}

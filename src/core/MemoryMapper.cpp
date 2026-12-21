@@ -4,13 +4,18 @@
 #define _GNU_SOURCE
 #endif
 #include "pycauset/core/MemoryMapper.hpp"
+
+#include <bit>
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/PageRange.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
-#include "pycauset/core/TempBudget.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
+#include "pycauset/core/StorageUtils.hpp"
+#include "pycauset/core/Destination.hpp"
 
 uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
     static std::atomic<uint64_t> counter{0};
@@ -23,6 +28,10 @@ thread_local int g_uninitialized_depth = 0;
 pycauset::UninitializedStorage::UninitializedStorage() { ++g_uninitialized_depth; }
 pycauset::UninitializedStorage::~UninitializedStorage() { --g_uninitialized_depth; }
 bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0; }
+thread_local int g_section_depth = 0;
+pycauset::SectionStorage::SectionStorage() { ++g_section_depth; }
+pycauset::SectionStorage::~SectionStorage() { --g_section_depth; }
+bool pycauset::SectionStorage::active() { return g_section_depth > 0; }
 
 #include <filesystem>
 #include <mutex>
@@ -51,14 +60,38 @@ bool pycauset::UninitializedStorage::active() { return g_uninitialized_depth > 0
 #endif
 
 MemoryMapper::MemoryMapper(const std::string& filename, size_t data_size, size_t offset, bool create_new,
-                           bool private_writes)
+                           bool private_writes, bool section)
     : filename_(filename), data_size_(data_size), offset_(offset), mapped_ptr_(nullptr), base_ptr_(nullptr),
 #ifdef _WIN32
       hFile_(INVALID_HANDLE_VALUE), hMapping_(nullptr),
 #endif
-      private_(private_writes && !create_new && filename != ":memory:") {
+      private_(private_writes && !create_new && !section && filename != ":memory:"),
+      section_(section && !create_new && filename != ":memory:") {
     open_file(create_new);
+    if (create_new && filename_ != ":memory:") files_created_counter().fetch_add(data_size_, std::memory_order_relaxed);
 }
+
+std::atomic<uint64_t>& MemoryMapper::files_created_counter() {
+    static std::atomic<uint64_t> bytes{0};
+    return bytes;
+}
+
+uint64_t MemoryMapper::files_created_bytes() { return files_created_counter().load(std::memory_order_relaxed); }
+
+#ifdef _WIN32
+namespace {
+// A failed MapViewOfFile, with Windows' reason: ERROR_COMMITMENT_LIMIT (1455) for a copy-on-write
+// view past the commit limit (each page of one is charged when it is mapped).
+std::string map_view_error(const std::string& file, size_t bytes, DWORD err) {
+    std::string msg = "Failed to map view of file " + file + " (" + std::to_string(bytes) + " bytes): Windows error " +
+                      std::to_string(err);
+    if (err == ERROR_COMMITMENT_LIMIT || err == ERROR_NOT_ENOUGH_MEMORY)
+        msg += " (the system's commit limit: a written copy of a loaded file is charged to it; close other "
+               "objects or programs, or enlarge the page file)";
+    return msg;
+}
+}  // namespace
+#endif
 
 namespace {
 long mapper_process_id() {
@@ -74,31 +107,87 @@ long mapper_process_id() {
 // pycauset::storage_error (MemoryError in Python); anything else a runtime_error.
 [[noreturn]] void backing_size_failed(const std::string& filename, size_t bytes, bool no_room, const std::string& why) {
     std::error_code ec;
-    std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename.c_str())), ec);
+    std::filesystem::remove(pycauset::path_from_utf8(filename), ec);
     const std::string msg = "Could not size the backing file " + filename + " to " + std::to_string(bytes) + " bytes (" +
                             why + "); set_backing_dir can put the files on a disk with more room";
     if (no_room) throw pycauset::storage_error(msg);
     throw std::runtime_error(msg);
 }
 
+// The disk reserve: the free space a new backing file must leave on its disk, for the operating
+// system (the page file or swap, temporary files) and other programs. A full system disk stops
+// the whole machine, not only PyCauset. 5% of the disk, at most 10 GiB.
+uint64_t disk_reserve(uint64_t disk_bytes) { return std::min<uint64_t>(disk_bytes / 20, uint64_t{10} << 30); }
+std::string disk_reserve_note(uint64_t free_bytes, uint64_t disk_bytes) {
+    return std::to_string(free_bytes) + " bytes free, of which " + std::to_string(disk_reserve(disk_bytes)) +
+           " are kept free for the system (5% of the disk, at most 10 GiB)";
+}
+
 #ifndef _WIN32
-// Whether the file system of `fd` has `bytes` free for this user (true when it cannot tell).
+// Whether the file system of `fd` has `bytes` free for this user above the disk reserve (true
+// when it cannot tell).
 bool fits_free_space(int fd, size_t bytes) {
     struct statvfs v;
     if (fstatvfs(fd, &v) != 0) return true;
-    return static_cast<unsigned long long>(v.f_bavail) * v.f_frsize >= bytes;
+    const uint64_t free_bytes = static_cast<uint64_t>(v.f_bavail) * v.f_frsize;
+    return free_bytes >= bytes + disk_reserve(static_cast<uint64_t>(v.f_blocks) * v.f_frsize);
 }
 [[noreturn]] void backing_size_failed(int fd, const std::string& filename, size_t bytes, int err) {
     close(fd);
     std::string why = std::strerror(err);
     if (err == ENOSPC) {
         struct statvfs v;
-        if (statvfs(std::filesystem::path(filename).parent_path().c_str(), &v) == 0)
-            why += ": " + std::to_string(static_cast<unsigned long long>(v.f_bavail) * v.f_frsize) + " bytes free";
+        if (statvfs(pycauset::path_from_utf8(filename).parent_path().c_str(), &v) == 0)
+            why += ": " + disk_reserve_note(static_cast<uint64_t>(v.f_bavail) * v.f_frsize,
+                                            static_cast<uint64_t>(v.f_blocks) * v.f_frsize);
     }
     backing_size_failed(filename, bytes, err == ENOSPC || err == EDQUOT || err == EFBIG, why);
 }
 #endif
+}  // namespace
+
+namespace {
+// Waits for this process's temporaries still being closed (Windows' Closer, below), whose space
+// is free only once they are; true when there were any. Every check of the disk's room asks it
+// before refusing: the file mapping's did and the save's did not, so a save right after `del`
+// of large temporaries was refused for lack of room that came back a moment later.
+bool drain_closing_temporaries();
+bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes);
+}  // namespace
+
+void pycauset::require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what) {
+    for (bool drained = false;; drained = true) {
+        uint64_t free_bytes = 0, disk_bytes = 0;
+        if (!disk_room(os_handle, free_bytes, disk_bytes)) return;  // cannot tell
+        if (free_bytes >= bytes + disk_reserve(disk_bytes)) return;
+        if (!drained && drain_closing_temporaries()) continue;
+        throw pycauset::storage_error(what + " needs " + std::to_string(bytes) + " bytes and the disk has " +
+                                      disk_reserve_note(free_bytes, disk_bytes) + "; refused before anything was written");
+    }
+}
+
+namespace {
+// The free and total bytes of the disk holding the open file `os_handle`; false when unknown.
+bool disk_room(int64_t os_handle, uint64_t& free_bytes, uint64_t& disk_bytes) {
+#ifdef _WIN32
+    std::wstring path(32768, L'\0');
+    const DWORD len = GetFinalPathNameByHandleW(reinterpret_cast<HANDLE>(static_cast<intptr_t>(os_handle)), path.data(),
+                                                static_cast<DWORD>(path.size()), FILE_NAME_NORMALIZED);
+    if (len == 0 || len >= path.size()) return false;
+    path.resize(len);
+    const std::wstring dir = path.substr(0, path.find_last_of(L"\\") + 1);
+    ULARGE_INTEGER avail{}, disk{};
+    if (!GetDiskFreeSpaceExW(dir.c_str(), &avail, &disk, nullptr)) return false;
+    free_bytes = avail.QuadPart;
+    disk_bytes = disk.QuadPart;
+#else
+    struct statvfs v;
+    if (fstatvfs(static_cast<int>(os_handle), &v) != 0) return false;
+    free_bytes = static_cast<uint64_t>(v.f_bavail) * v.f_frsize;
+    disk_bytes = static_cast<uint64_t>(v.f_blocks) * v.f_frsize;
+#endif
+    return true;
+}
 }  // namespace
 
 // This process's live temporary files (MemoryMapper::live_temporary_files): a multiset, as
@@ -166,7 +255,7 @@ MemoryMapper::~MemoryMapper() {
             // A destructor cannot throw: a file another process holds open stays (the exit
             // sweep of the storage directory gets it).
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())), ec);
+            std::filesystem::remove(pycauset::path_from_utf8(filename_), ec);
         }
     }
 }
@@ -230,30 +319,59 @@ void MemoryMapper::realize() const {
     realize_now();
 }
 
+std::shared_ptr<MemoryMapper> MemoryMapper::run_producer() const {
+    Producer produce;
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        produce = producer_;
+    }
+    if (!produce) return nullptr;  // realized meanwhile
+    // (The user's lazy result, not the storage of the operation that reads it: MemoryPlan.hpp.)
+    const pycauset::core::Plan::Outside user_storage;
+    std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
+    if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
+    return src;
+}
+
+void MemoryMapper::take_produced(std::shared_ptr<MemoryMapper> src) const {
+    if (!src) throw std::logic_error("deferred storage: no storage to take");
+    // Adopting takes the storage away from src: it must be src's alone (a cached result's
+    // clone shares its storage with the cache entry).
+    if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
+    // The object is not const (only this accessor is): the storage is filled in once.
+    auto* self = const_cast<MemoryMapper*>(this);
+    src->ensure();
+    self->adopt(*src);
+    // The derived values the producer measured while writing (a sum's extremes) are this
+    // storage's: the values are the same (realizing does not bump the version).
+    for (auto& [key, value] : src->cache_snapshot()) self->cache_put(key, self->version(), std::move(value));
+    {
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        producer_ = nullptr;
+        recipe_.reset();  // the operands go
+    }
+    pending_.store(false, std::memory_order_release);
+}
+
+std::shared_ptr<MemoryMapper> MemoryMapper::produce() const {
+    if (!is_pending()) return nullptr;
+    if (const auto r = recipe()) r->before_realize();
+    std::shared_ptr<MemoryMapper> out;
+    if (const Runner run = g_realize_runner.load(std::memory_order_acquire)) run([&] { out = run_producer(); });
+    else out = run_producer();
+    return out;
+}
+
+void MemoryMapper::fulfil(std::shared_ptr<MemoryMapper> src) const {
+    std::call_once(realize_once_, [&] { take_produced(std::move(src)); });
+}
+
 void MemoryMapper::realize_now() const {
     std::call_once(realize_once_, [this] {
-        Producer produce;
-        {
-            std::lock_guard<std::mutex> lock(pending_mutex_);
-            produce = producer_;
-        }
-        // (The user's lazy result, not an operation's temporary: TempBudget.hpp.)
-        const pycauset::core::TempBudgetPause user_storage;
-        std::shared_ptr<MemoryMapper> src = produce();  // may throw: then still pending
-        if (!src || src.get() == this) throw std::logic_error("deferred storage: the producer returned no storage");
-        // Adopting takes the storage away from src: it must be src's alone (a cached result's
-        // clone shares its storage with the cache entry).
-        if (src.use_count() > 1) throw std::logic_error("deferred storage: the produced storage is shared");
-        // The object is not const (only this accessor is): the storage is filled in once.
-        auto* self = const_cast<MemoryMapper*>(this);
-        src->ensure();
-        self->adopt(*src);
-        {
-            std::lock_guard<std::mutex> lock(pending_mutex_);
-            producer_ = nullptr;
-            recipe_.reset();  // the operands go
-        }
-        pending_.store(false, std::memory_order_release);
+        // Nor is it the destination of that operation: a lazy operand of `A += B @ C` computed
+        // inside the sum is not written into A.
+        const pycauset::core::Destination::Aside not_the_destination;
+        take_produced(run_producer());
     });
 }
 
@@ -268,6 +386,8 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(hMapping_, src.hMapping_);
 #endif
     std::swap(private_, src.private_);
+    writable_.store(src.writable_.exchange(writable_.load()));
+    std::swap(ro_view_, src.ro_view_);
     std::swap(unlink_on_close_, src.unlink_on_close_);
     std::swap(unlink_pid_, src.unlink_pid_);
     std::swap(unlinked_, src.unlinked_);
@@ -275,8 +395,95 @@ void MemoryMapper::adopt(MemoryMapper& src) {
     std::swap(heap_bytes_, src.heap_bytes_);
     std::swap(hRead_, src.hRead_);
     std::swap(read_why_, src.read_why_);
+    std::swap(write_fd_, src.write_fd_);
+    fresh_.store(src.fresh_.exchange(fresh_.load()));
     flushed_version_.store(0);  // the adopted storage has never been flushed here
     written_.store(src.written_.exchange(written_.load()));
+    {
+        std::scoped_lock lock(written_pages_mutex_, src.written_pages_mutex_);
+        written_pages_.swap(src.written_pages_);
+    }
+}
+
+// The write gate's first pass over a private mapping: its writes become possible (copies of
+// the pages they touch; the file never changes). POSIX: the MAP_PRIVATE mapping is made
+// writable in place. Windows: a copy-on-write view of the same section, charged to the commit
+// limit now, beside the read-only one (kept until the storage closes, for readers that took its
+// pointer before the gate).
+void MemoryMapper::make_writable() {
+    std::lock_guard<std::mutex> lock(writable_mutex_);
+    if (writable_.load(std::memory_order_acquire) || !base_ptr_) return;
+    const size_t adjustment = static_cast<size_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));
+    const size_t map_size = data_size_ + adjustment;
+#ifdef _WIN32
+    ULARGE_INTEGER at;
+    at.QuadPart = offset_ - adjustment;
+    void* view = MapViewOfFile(hMapping_, FILE_MAP_COPY, at.HighPart, at.LowPart, map_size);
+    if (view == NULL) throw std::runtime_error(map_view_error(filename_, map_size, GetLastError()));
+    // (The read-only view stays registered: the pages read through it are released by the
+    // write-behind's passes as before, until the storage closes.)
+    ro_view_ = base_ptr_;
+    base_ptr_ = view;
+    mapped_ptr_ = static_cast<char*>(view) + adjustment;
+    pycauset::core::write_behind_register(base_ptr_, map_size, false);
+#else
+    if (mprotect(base_ptr_, map_size, PROT_READ | PROT_WRITE) != 0)
+        throw std::runtime_error("mprotect failed: " + std::string(std::strerror(errno)));
+#endif
+    writable_.store(true, std::memory_order_release);
+}
+
+namespace {
+// The pages [p0, p1) of a page bitmap: how many are clear, and (mark) set them. Word by word.
+uint64_t clear_pages(std::vector<uint64_t>& bits, uint64_t p0, uint64_t p1, bool mark) {
+    uint64_t clear = 0;
+    while (p0 < p1) {
+        const uint64_t w = p0 / 64, b = p0 % 64, n = std::min<uint64_t>(64 - b, p1 - p0);
+        const uint64_t m = (n == 64 ? ~uint64_t{0} : ((uint64_t{1} << n) - 1)) << b;
+        clear += static_cast<uint64_t>(std::popcount(~bits[w] & m));
+        if (mark) bits[w] |= m;
+        p0 += n;
+    }
+    return clear;
+}
+
+// Each run's pages, counted from the view's base (`lead`: the data's offset in it), to f(p0, p1).
+template <typename F>
+void each_page_range(const std::vector<WriteRun>& runs, uint64_t lead, uint64_t limit, uint64_t page, F&& f) {
+    for (const WriteRun& r : runs) {
+        if (r.bytes == 0) continue;
+        for (uint64_t k = 0; k < r.count; ++k) {
+            const uint64_t a = lead + r.offset + k * r.stride;
+            if (a >= limit) break;
+            const uint64_t e = std::min(limit, a + r.bytes);
+            f(a / page, (e + page - 1) / page);
+        }
+    }
+}
+}  // namespace
+
+bool MemoryMapper::admit_private_write(const std::vector<WriteRun>& runs) {
+    ensure();
+    if (!private_ || heap_ || !base_ptr_) return true;
+    const uint64_t lead = static_cast<uint64_t>(static_cast<char*>(mapped_ptr_) - static_cast<char*>(base_ptr_));
+    const uint64_t page = 4096, limit = data_size_ + lead;
+    std::lock_guard<std::mutex> lock(written_pages_mutex_);
+    if (written_pages_.empty()) written_pages_.assign(((limit + page - 1) / page + 63) / 64, 0);
+    // Counted before marking: overlapping runs of one call may count a page twice (an upper bound).
+    uint64_t pages = 0;
+    each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { pages += clear_pages(written_pages_, p0, p1, false); });
+    if (pages == 0) return true;
+#ifdef _WIN32
+    // The view's whole commit is charged at its first write and counted in the process's private
+    // memory from then on (the budget's own figure there): that write needs room for all of it,
+    // the later ones nothing more. Page-granular charging needs a view per written range (A13's
+    // Windows half, not done).
+    if (!writable_.load(std::memory_order_acquire) && !pycauset::core::budget::fits(limit)) return false;
+#else
+    if (!pycauset::core::budget::fits(std::min(pages * page, limit))) return false;
+#endif
+    each_page_range(runs, lead, limit, page, [&](uint64_t p0, uint64_t p1) { clear_pages(written_pages_, p0, p1, true); });
+    return true;
 }
 
 void MemoryMapper::flush_for_reads() const {
@@ -288,12 +495,50 @@ void MemoryMapper::flush_for_reads() const {
     flushed_version_.store(v, std::memory_order_release);
 }
 
+void* MemoryMapper::take_write_handle() {
+    ensure();
+    if (heap_ || private_ || !base_ptr_ || data_size_ < pycauset::core::explicit_read_min_bytes()) return nullptr;
+    if (!fresh_.exchange(false, std::memory_order_acq_rel)) return nullptr;
+#ifdef _WIN32
+    // Direct writes need requests and buffers in whole 4 KiB units (RangeWriter's), as the reads do.
+    FILE_STORAGE_INFO info{};
+    if (!GetFileInformationByHandleEx(hFile_, FileStorageInfo, &info, sizeof(info)) || info.LogicalBytesPerSector > 4096 ||
+        info.PhysicalBytesPerSectorForPerformance > 4096)
+        return nullptr;
+    HANDLE h = ReOpenFile(hFile_, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
+    return h == INVALID_HANDLE_VALUE ? nullptr : h;
+#else
+    if (write_fd_ < 0) return nullptr;
+    const int fd = write_fd_;
+    write_fd_ = -1;
+    return reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);
+#endif
+}
+
+void MemoryMapper::release_write_handle(void* handle) {
+    if (!handle) return;
+#ifdef _WIN32
+    CloseHandle(static_cast<HANDLE>(handle));
+#else
+    close(static_cast<int>(reinterpret_cast<intptr_t>(handle)) - 1);
+#endif
+}
+
 uint64_t MemoryMapper::resident_data_bytes() const {
     ensure();
     if (heap_ || !base_ptr_) return 0;
     const uint64_t keep = pycauset::core::write_behind_keep(base_ptr_);
     const uint64_t lead = static_cast<uint64_t>(static_cast<const char*>(mapped_ptr_) - static_cast<const char*>(base_ptr_));
     return keep > lead ? std::min<uint64_t>(keep - lead, data_size_) : 0;
+}
+
+// A NumPy file opened at an array's payload (`load_npy` / `load_npz` map the array's bytes,
+// copy-on-write, instead of copying them): a .npy (NumPy's magic) or a .npz (a zip archive whose
+// member is stored uncompressed), and an offset past the 64 bytes read here (NumPy pads its
+// header to a multiple of 64). Its header is NumPy's, read by the caller.
+static bool npy_payload(const char* magic, size_t offset) {
+    return (std::memcmp(magic, "\x93NUMPY", 6) == 0 || std::memcmp(magic, "PK\x03\x04", 4) == 0) && offset >= 64;
 }
 
 // mmap offsets must be multiples of this (MapViewOfFile: the allocation granularity).
@@ -382,6 +627,11 @@ Closer& closer() {
     static Closer* c = new Closer();
     return *c;
 }
+bool drain_closing_temporaries() {
+    if (!closer().pending()) return false;
+    closer().drain();
+    return true;
+}
 }  // namespace
 
 void MemoryMapper::open_file(bool create_new) {
@@ -390,8 +640,7 @@ void MemoryMapper::open_file(bool create_new) {
         offset_ = 0; // Ignore offset for memory-only
     } else {
         // Ensure directory exists
-        // Use char8_t cast for UTF-8 string
-        std::filesystem::path path(reinterpret_cast<const char8_t*>(filename_.c_str()));
+        const std::filesystem::path path = pycauset::path_from_utf8(filename_);
         if (path.has_parent_path()) {
             std::filesystem::create_directories(path.parent_path());
         }
@@ -425,7 +674,9 @@ void MemoryMapper::open_file(bool create_new) {
         FileHeader header;
         DWORD bytesProcessed = 0;
         
-        if (create_new) {
+        if (section_) {
+            // (A section being written: its file's header comes later.)
+        } else if (create_new) {
             std::memcpy(header.magic, "PYCAUSET", 8);
             header.version = 1;
             std::memset(header.reserved, 0, sizeof(header.reserved));
@@ -440,32 +691,34 @@ void MemoryMapper::open_file(bool create_new) {
                 CloseHandle(hFile_);
                 throw std::runtime_error("Failed to read file header or file too short");
             }
-            if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
-                CloseHandle(hFile_);
-                throw std::runtime_error("Invalid file format (bad magic): " + filename_);
-            }
-            if (header.version != 1) {
-                CloseHandle(hFile_);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
-            
-            // Check if it's a Simple Header (all reserved bytes are 0)
-            // But only if offset is 0! If caller provided an offset (e.g. 4096 for a snapshot),
-            // we trust them and do not skip another header.
-            bool is_simple_header = true;
-            for (int i = 0; i < 52; ++i) {
-                if (header.reserved[i] != 0) {
-                    is_simple_header = false;
-                    break;
+            if (!npy_payload(header.magic, offset_)) {
+                if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Invalid file format (bad magic): " + filename_);
                 }
-            }
+                // Check if it's a Simple Header (all reserved bytes are 0)
+                // But only if offset is 0! If caller provided an offset (e.g. 4096 for a snapshot),
+                // we trust them and do not skip another header.
+                bool is_simple_header = true;
+                for (int i = 0; i < 52; ++i) {
+                    if (header.reserved[i] != 0) {
+                        is_simple_header = false;
+                        break;
+                    }
+                }
+                // A container's version is its format revision, checked by container.py.
+                if (is_simple_header && header.version != 1) {
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
+                }
             
-            if (is_simple_header && offset_ == 0) {
-                offset_ += sizeof(FileHeader);
-            } else if (offset_ == 0) {
-                // A container header opened without its payload offset (see the POSIX branch).
-                CloseHandle(hFile_);
-                throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                if (is_simple_header && offset_ == 0) {
+                    offset_ += sizeof(FileHeader);
+                } else if (offset_ == 0) {
+                    // A container header opened without its payload offset (see the POSIX branch).
+                    CloseHandle(hFile_);
+                    throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                }
             }
         }
     }
@@ -479,28 +732,26 @@ void MemoryMapper::open_file(bool create_new) {
     LARGE_INTEGER liSize;
     liSize.QuadPart = total_required_size;
 
-    if (create_new) {
+    if (create_new || section_) {  // (a section: the file extended to its end, as a new file is sized)
         if (hFile_ != INVALID_HANDLE_VALUE) {
             // The free space first: SetEndOfFile refuses a size past NTFS's file limit with
             // ERROR_INVALID_PARAMETER (87), not ERROR_DISK_FULL (causet(n=10**8): 625 TB).
-            ULARGE_INTEGER avail{};
+            // The disk reserve is kept free too (disk_reserve).
+            ULARGE_INTEGER avail{}, disk{};
             const std::filesystem::path dir =
-                std::filesystem::path(reinterpret_cast<const char8_t*>(filename_.c_str())).parent_path();
+                pycauset::path_from_utf8(filename_).parent_path();
             auto too_little = [&] {
-                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, nullptr, nullptr) &&
-                       static_cast<unsigned long long>(total_required_size) > avail.QuadPart;
+                return GetDiskFreeSpaceExW(dir.empty() ? L"." : dir.wstring().c_str(), &avail, &disk, nullptr) &&
+                       static_cast<uint64_t>(total_required_size) + disk_reserve(disk.QuadPart) > avail.QuadPart;
             };
             // Temporaries still closing (Closer) free their space when done: waited for first.
             bool short_of_space = too_little();
-            if (short_of_space && closer().pending()) {
-                closer().drain();
-                short_of_space = too_little();
-            }
+            if (short_of_space && drain_closing_temporaries()) short_of_space = too_little();
             if (short_of_space) {
                 CloseHandle(hFile_);
                 hFile_ = INVALID_HANDLE_VALUE;
                 backing_size_failed(filename_, total_required_size, true,
-                                    "the disk has " + std::to_string(avail.QuadPart) + " bytes free");
+                                    "the disk has " + disk_reserve_note(avail.QuadPart, disk.QuadPart));
             }
             if (!SetFilePointerEx(hFile_, liSize, NULL, FILE_BEGIN)) {
                 CloseHandle(hFile_);
@@ -595,25 +846,29 @@ void MemoryMapper::open_file(bool create_new) {
     ULARGE_INTEGER liOffset;
     liOffset.QuadPart = aligned_offset;
 
+    // A private (copy-on-write) file is mapped read-only until its first write (make_writable).
     base_ptr_ = MapViewOfFile(
         hMapping_,
-        private_ ? FILE_MAP_COPY : FILE_MAP_ALL_ACCESS,
+        private_ ? FILE_MAP_READ : FILE_MAP_ALL_ACCESS,
         liOffset.HighPart,
         liOffset.LowPart,
         map_size
     );
 
     if (base_ptr_ == NULL) {
+        const DWORD err = GetLastError();
         CloseHandle(hMapping_);
         if (hFile_ != INVALID_HANDLE_VALUE) CloseHandle(hFile_);
-        throw std::runtime_error("Failed to map view of file");
+        throw std::runtime_error(map_view_error(filename_, map_size, err));
     }
+    writable_.store(!private_, std::memory_order_release);
     
     mapped_ptr_ = static_cast<char*>(base_ptr_) + adjustment;
     // Pages written or read through the mapping stay in the process until released: the
     // write-behind keeps them from filling the free memory (core/WriteBehind.hpp). A shared
     // mapping's written pages go back to the file, a copy-on-write mapping's to the page file.
     pycauset::core::write_behind_register(base_ptr_, map_size, !private_);
+    fresh_.store((create_new || section_) && !private_, std::memory_order_release);  // (take_write_handle)
     // The explicit-read handle (core/RangeReader.hpp), now, while the file's name is this file.
     // Overlapped (several workers' reads in flight at once: a synchronous handle serializes
     // them), direct (no file-cache work: a cached read of cached pages cost ~1.5 CPU-seconds per
@@ -661,6 +916,11 @@ void MemoryMapper::close_file() {
         base_ptr_ = nullptr;
         mapped_ptr_ = nullptr;
     }
+    if (ro_view_) {
+        pycauset::core::write_behind_unregister(ro_view_);
+        UnmapViewOfFile(ro_view_);
+        ro_view_ = nullptr;
+    }
     if (hRead_) {
         CloseHandle(hRead_);
         hRead_ = nullptr;
@@ -675,6 +935,10 @@ void MemoryMapper::close_file() {
     }
 }
 #else
+namespace {
+bool drain_closing_temporaries() { return false; }  // (closes are synchronous here)
+}  // namespace
+
 void MemoryMapper::open_file(bool create_new) {
     int fd = -1;  // closed once mapped: the mapping keeps the file alive
     if (filename_ == ":memory:") {
@@ -685,7 +949,7 @@ void MemoryMapper::open_file(bool create_new) {
         // result took 23 ms (NumPy ~8 ms), dominating element-wise ops.
         offset_ = 0;
     } else {
-        std::filesystem::path path(filename_);
+        const std::filesystem::path path = pycauset::path_from_utf8(filename_);
         if (path.has_parent_path()) {
             std::filesystem::create_directories(path.parent_path());
         }
@@ -698,7 +962,9 @@ void MemoryMapper::open_file(bool create_new) {
             throw std::runtime_error("Failed to open file: " + filename_ + " (" + std::strerror(errno) + ")");
         }
         FileHeader header;
-        if (create_new) {
+        if (section_) {
+            // (A section being written: its file's header comes later.)
+        } else if (create_new) {
 
 
             std::memcpy(header.magic, "PYCAUSET", 8);
@@ -715,30 +981,32 @@ void MemoryMapper::open_file(bool create_new) {
                 close(fd);
                 throw std::runtime_error("Failed to read file header or file too short");
             }
-            if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
-                close(fd);
-                throw std::runtime_error("Invalid file format (bad magic): " + filename_);
-            }
-            if (header.version != 1) {
-                close(fd);
-                throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
-            }
-            
-            bool is_simple_header = true;
-            for (int i = 0; i < 52; ++i) {
-                if (header.reserved[i] != 0) {
-                    is_simple_header = false;
-                    break;
+            if (!npy_payload(header.magic, offset_)) {
+                if (std::memcmp(header.magic, "PYCAUSET", 8) != 0) {
+                    close(fd);
+                    throw std::runtime_error("Invalid file format (bad magic): " + filename_);
                 }
-            }
+                bool is_simple_header = true;
+                for (int i = 0; i < 52; ++i) {
+                    if (header.reserved[i] != 0) {
+                        is_simple_header = false;
+                        break;
+                    }
+                }
+                // A container's version is its format revision, checked by container.py.
+                if (is_simple_header && header.version != 1) {
+                    close(fd);
+                    throw std::runtime_error("Unsupported file version: " + std::to_string(header.version));
+                }
             
-            if (is_simple_header && offset_ == 0) {
-                offset_ += sizeof(FileHeader);
-            } else if (offset_ == 0) {
-                // A container header (non-zero fields after the version) opened without its
-                // payload offset: mapping from byte 0 would read the header as data.
-                close(fd);
-                throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                if (is_simple_header && offset_ == 0) {
+                    offset_ += sizeof(FileHeader);
+                } else if (offset_ == 0) {
+                    // A container header (non-zero fields after the version) opened without its
+                    // payload offset: mapping from byte 0 would read the header as data.
+                    close(fd);
+                    throw std::runtime_error("Container file opened without a payload offset: " + filename_);
+                }
             }
         }
     }
@@ -754,7 +1022,7 @@ void MemoryMapper::open_file(bool create_new) {
     // in the :memory: branch above is already sized to data_size_ and has no header,
     // so neither the create_new resize nor the load-time fstat checks should run.
     if (filename_ != ":memory:") {
-        if (create_new) {
+        if (create_new || section_) {  // (a section: the file extended to its end, as a new file is sized)
             if (fd != -1) {
                 // Try fallocate first to pre-allocate blocks (avoids fragmentation and some metadata updates)
                 // 0 = default mode (allocate and initialize to zero)
@@ -853,18 +1121,36 @@ void MemoryMapper::open_file(bool create_new) {
     // A new file is about to be written: pre-fault it, if it fits in RAM. A file larger than
     // RAM would be faulted in whole and push the operands out before the first tile is
     // computed.
-    if (create_new && pycauset::core::MemoryGovernor::instance().can_fit_in_ram(map_size)) {
+    if (create_new && pycauset::core::budget::fits(map_size)) {
         map_flags |= MAP_POPULATE;
     }
 #endif
 
-    base_ptr_ = mmap(NULL, map_size, PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd, aligned_offset);
+    // (A private file read-only until its first write: make_writable.) MAP_NORESERVE: the
+    // kernel's default overcommit heuristic charges a writable private mapping's whole length
+    // to the commit limit when it becomes writable, so with no swap a file larger than the RAM
+    // could not be written to (543: "mprotect failed: Cannot allocate memory"); its copied
+    // pages are charged as they are written instead.
+    if (private_) map_flags |= MAP_NORESERVE;
+    base_ptr_ = mmap(NULL, map_size, private_ ? PROT_READ : PROT_READ | PROT_WRITE, map_flags, anonymous ? -1 : fd,
+                     aligned_offset);
+    writable_.store(!private_, std::memory_order_release);
 #ifdef __linux__
     // No MADV_HUGEPAGE for anonymous file-less mappings here: RAM objects come from the heap
     // above (which marks blocks of 32 MiB and more); file mappings are page cache.
 #endif
     
     const int mmap_errno = errno;
+    // A fresh result past the memory keeps a descriptor for its explicit writes (take_write_handle);
+    // every other file keeps none (one per object hit the 1,024 limit).
+    if (base_ptr_ != MAP_FAILED && !anonymous && !private_ && (create_new || section_) &&
+        data_size_ >= pycauset::core::explicit_read_min_bytes() &&
+        pycauset::core::explicit_writes_mode() != pycauset::core::ExplicitWrites::Off &&
+        (pycauset::core::explicit_writes_mode() == pycauset::core::ExplicitWrites::Always ||
+         !pycauset::core::budget::fits(map_size))) {
+        write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        fresh_.store(write_fd_ >= 0, std::memory_order_release);
+    }
     close(fd);
     if (base_ptr_ == MAP_FAILED) {
         base_ptr_ = nullptr;
@@ -882,6 +1168,10 @@ void MemoryMapper::close_file() {
         mapped_ptr_ = nullptr;
         heap_ = false;
         return;
+    }
+    if (write_fd_ >= 0) {
+        close(write_fd_);
+        write_fd_ = -1;
     }
     if (base_ptr_) {
         const size_t granularity = get_granularity();

@@ -113,7 +113,7 @@ def test_3_4_C16_int_matmul_work_buffers_and_small_arnoldi():
     a = rng.integers(-5, 6, (70, 50), dtype=np.int16)
     b = rng.integers(-5, 6, (50, 60), dtype=np.int16)
     got = pc.matrix(a) @ pc.matrix(b)
-    assert "int_via_dgemm" in pc._debug_last_kernel_trace()
+    assert "int_panels" in pc._debug_last_kernel_trace()
     np.testing.assert_array_equal(np.asarray(got), a @ b)
     s = pc.symmetric(np.array([[2.0, 1.0], [1.0, 3.0]])) * 2  # n <= 2: the dense path, a view
     np.testing.assert_allclose(sorted(np.asarray(pc.eigvals_arnoldi(s, 2, 4)).real),
@@ -240,10 +240,15 @@ def test_3_6_C17_triangular_solve_is_one_trsm():
         rhs = b[: ref.shape[0]]
         pc._debug_clear_kernel_trace()
         x = pc.solve_triangular(M, rhs)
-        # (A diagonal matrix is answered from its diagonal: VERIFY 363.)
-        want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.trsm"
+        # (A diagonal matrix is answered from its diagonal: VERIFY 363; a thin right-hand side
+        # by substitution over the stored rows: catalog 593.)
+        want = "solve.diagonal" if ref.shape[0] == 3 else "cpu.solve.packed_triangular"
         assert pc._debug_last_kernel_trace() == want
         np.testing.assert_allclose(np.asarray(x), np.linalg.solve(ref, rhs))
+    wide = rng.standard_normal((6, 65))  # past the thin limit: ?trsm on the dense form
+    pc._debug_clear_kernel_trace()
+    np.testing.assert_allclose(np.asarray(pc.solve_triangular(T, wide)), np.linalg.solve(U, wide))
+    assert pc._debug_last_kernel_trace() == "cpu.solve.trsm"
     for S in (pc.TriangularMatrix(3), pc.diag([1.0, 0.0, 2.0])):  # strictly triangular / a zero pivot
         with pytest.raises(np.linalg.LinAlgError, match="Singular"):
             pc.solve(S, np.ones((3, 1)))
@@ -699,7 +704,8 @@ def test_recursive_lu_factors_as_getrf(dtype):
         assert np.array_equal(np.tril(u, -1), np.zeros_like(u))
         # Partial pivoting: |l| <= 1, or sqrt(2) for complex (getrf's pivot measure is |re| + |im|).
         assert np.abs(l).max() <= (1.0 if real else np.sqrt(2.0)) + 1e-6
-        np.testing.assert_allclose(p @ l @ u, a, atol=tol * max(m, n))
+        assert p.dtype == np.int64 and np.array_equal(np.sort(p), np.arange(m))
+        np.testing.assert_allclose((l @ u)[p], a, atol=tol * max(m, n))
         if m == n:
             b = rand(n, 3)
             A = pc.matrix(a)
@@ -716,11 +722,11 @@ def test_recursive_lu_factors_as_getrf(dtype):
             pc.solve(pc.matrix(a), pc.matrix(rand(n, 1)))
         assert complex(pc.det(pc.matrix(a))) == 0
         p, l, u = (to_np(x) for x in pc.lu(pc.matrix(a)))
-        np.testing.assert_allclose(p @ l @ u, a, atol=tol * n)
+        np.testing.assert_allclose((l @ u)[p], a, atol=tol * n)
     # The pivot is the first largest |a| (|re| + |im| for complex): the permutation of getrf.
     a = np.array([[1, 2, 3], [4, 5, 6], [4, 9, 1]]).astype(dtype)
     p = to_np(pc.lu(pc.matrix(a))[0])
-    np.testing.assert_array_equal(p[:, 0], [0, 1, 0])
+    assert p[1] == 0  # row 1 of A is row 0 of L U (SciPy: P[:, 0] = [0, 1, 0])
 
 
 @pytest.mark.parametrize("dtype", ["float32", "float64", "complex_float32", "complex_float64"])
@@ -806,7 +812,7 @@ def test_lu_of_matrices_that_need_row_exchanges_at_every_block_size(dtype):
         np.fill_diagonal(a, 0)
         m = pc.matrix(a)
         p, lo, up = pc.lu(m)
-        np.testing.assert_allclose(to_np(p) @ to_np(lo) @ to_np(up), a, atol=tol * 10, err_msg=str(shape))
+        np.testing.assert_allclose((to_np(lo) @ to_np(up))[to_np(p)], a, atol=tol * 10, err_msg=str(shape))
         # Partial pivoting by ?getrf's measure, |re| + |im|: no multiplier's modulus above sqrt(2).
         assert np.abs(to_np(lo)).max() <= (2 ** 0.5 if npdt.startswith("complex") else 1) + 1e-6
         if shape[0] == shape[1]:
@@ -1435,6 +1441,42 @@ def test_the_eigensolvers_fresh_residual_check_raises_when_it_fails():
         assert len(pc.eigvals_arnoldi(pc.matrix(sym), 4)) == 4
 
 
+@pytest.mark.parametrize("dt", ["float32", "float64", "complex64", "complex128", "int32", "float16"])
+@pytest.mark.parametrize("n", [1, 5, 300, 1001])
+def test_a_triangular_solve_reads_the_stored_rows(dt, n):
+    # Catalog 593: a triangle was written out dense for ?trsm, which read it a block of columns at
+    # a time (a 4.2 GB float32 file at 1.2x the memory: 181 s, 133 GB read). A thin right-hand
+    # side is now a substitution over the stored rows (blocks of 256 rows: n = 300 and 1001 cross
+    # them), upper bottom-up, lower (a transposed triangle) top-down; another dtype or a view as a
+    # packed copy in the solve's dtype.
+    rng = np.random.default_rng(n)
+    u = np.triu(rng.random((n, n)) - 0.5) + 2 * np.eye(n)
+    if dt.startswith("complex"):
+        u = u + 1j * np.triu(rng.random((n, n)) - 0.5)
+    if dt == "int32":
+        u = np.triu(rng.integers(-3, 4, (n, n))) + 8 * np.eye(n)
+    u = u.astype(dt)
+    T = pc.triu(pc.matrix(u))
+    ref = u.astype(np.complex128 if dt.startswith("complex") else np.float64)
+    single = dt in ("float32", "complex64", "float16")
+    tol = 2e-3 if single else 1e-10
+    views = [(T, ref), (T.T, ref.T), (T * 2, 2 * ref)]
+    if dt.startswith("complex"):
+        views.append((T.conj(), ref.conj()))
+    for k in (None, 3):
+        b = rng.random(n) if k is None else rng.random((n, k))
+        for M, a in views:
+            pc._native._debug_kernel_log_start()
+            try:
+                x = np.asarray(pc.solve_triangular(M, b))
+            finally:
+                log = list(pc._native._debug_kernel_log_stop())
+            assert "cpu.solve.packed_triangular" in log and "cpu.solve.trsm" not in log
+            want = np.linalg.solve(a, b)
+            assert x.shape == want.shape
+            np.testing.assert_allclose(x, want, rtol=tol, atol=tol * np.abs(want).max())
+
+
 def test_a_zero_on_any_diagonal_position_of_a_triangle_is_a_singular_solve():
     """solve / solve_triangular raise NumPy's singular error for a zero pivot at every position,
     the first and the last included, on a triangle, its transpose and a diagonal."""
@@ -1695,7 +1737,7 @@ def test_factorizations_of_a_diagonal_or_identity_matrix_are_answered_from_its_d
     np.testing.assert_array_equal(np.asarray(q), np.eye(7))
     np.testing.assert_array_equal(np.asarray(r), a)
     p, low, up = pc.lu(D)
-    assert np.array_equal(np.asarray(p), np.eye(7)) and np.array_equal(np.asarray(low), np.eye(7))
+    assert np.array_equal(np.asarray(p), np.arange(7)) and np.array_equal(np.asarray(low), np.eye(7))
     np.testing.assert_array_equal(np.asarray(up), a)
     pc._native._debug_clear_kernel_trace()
     low = pc.cholesky(pc.diag(np.array([4.0, 9.0])))
@@ -2021,8 +2063,8 @@ def test_topk_refuses_a_basis_past_ram_up_front():
     for m, hermitian in ((pc.symmetric(a + a.T), True), (pc.matrix(a), False)):
         native._set_ram_safety_margin(1 << 62)  # no RAM above the reserve
         try:
-            with pytest.raises(MemoryError, match=r"top-k solver \(k=4: a Krylov basis of m=\d+ vectors of length n=300"
-                               r".*free above the memory reserve.*smaller k"):
+            with pytest.raises(MemoryError, match=r"top-k solver's working set, k=4: a Krylov basis of m=\d+ "
+                               r"vectors of length n=300.*free above the memory reserve.*smaller k"):
                 (pc.eigh if hermitian else pc.eig)(m, k=4)
         finally:
             native._set_ram_safety_margin(previous)

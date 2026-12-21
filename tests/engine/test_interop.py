@@ -77,9 +77,9 @@ def test_integer_scaled_view_reads_wrapped_value():
 def test_F016_export_guard_is_by_size_only(tmp_path):
     """A small file-backed matrix converts like any other (spilling is automatic, so the user
     cannot predict it); a size ceiling, when set, applies to RAM and file storage alike."""
-    previous, old_dir = pc.get_memory_threshold(), pc._storage_root()
+    previous, old_dir = pc._native._set_thread_placement(-1), pc._storage_root()
     pc.set_backing_dir(tmp_path)
-    pc.set_memory_threshold(1)  # every new matrix is file-backed (a .pycauset-tmp file)
+    pc._native._set_thread_placement(1)  # every new matrix is file-backed (a .pycauset-tmp file)
     try:
         m = pc.matrix(np.ones((8, 8)))
         assert m.backing_file.endswith(".pycauset-tmp")
@@ -92,7 +92,7 @@ def test_F016_export_guard_is_by_size_only(tmp_path):
         np.testing.assert_array_equal(pc.to_numpy(m, allow_huge=True), np.ones((8, 8)))
     finally:
         pc.set_export_max_bytes(None)
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
         pc.set_backing_dir(old_dir)
 
 

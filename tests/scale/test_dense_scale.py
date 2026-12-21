@@ -253,8 +253,7 @@ def test_indexing_slicing_and_in_place(dtype):
 def test_results_in_files(dtype, tmp_path):
     """The same answers when every result is file-backed."""
     a, b = values(dtype, (N, N), 21, wide=False), values(dtype, (N, N), 22, wide=False)
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(1 << 20)
+    threshold = pc._native._set_thread_placement(1 << 20)
     try:
         A, B = pc.matrix(a), pc.matrix(b)
         ex = exact_ints if a.dtype.kind in "biu" else (lambda x: x)
@@ -268,4 +267,4 @@ def test_results_in_files(dtype, tmp_path):
         pc.save(total, str(path))
         check(pc.load(str(path)), ex(a) + ex(b))
     finally:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)

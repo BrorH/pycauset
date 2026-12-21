@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -163,10 +164,11 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
-        for (uint64_t i = 0; i < n; ++i) {
-            const uint64_t r = r0 + i, c = c0 + i;
-            emit(i, base[tr ? c * bc + r : r * bc + c]);
-        }
+        const In* first = base + (tr ? c0 * bc + r0 : r0 * bc + c0);  // element i at first[i * (bc + 1)]
+        core::runs_ahead(a.is_file_backed(), first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
+                         [&](size_t k0, size_t k1) {
+                             for (uint64_t i = k0; i < k1; ++i) emit(i, first[i * (bc + 1)]);
+                         });
         flush();
     } else if constexpr (cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::Mirrored) {
         // Packed rows start at their diagonal element (a strict triangle stores none): the main
@@ -203,19 +205,26 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 auto at_row = [&](uint64_t i) -> const In& {
                     return *reinterpret_cast<const In*>(base + typed.get_row_offset(rs + i) + at);
                 };
-                if (lower) {
-                    if constexpr (cls::kind_v<Src> == cls::Kind::Mirrored)
-                        for (uint64_t i = 0; i < n; ++i) emit(i, typed.mirror(at_row(i)));
-                } else {
-                    for (uint64_t i = 0; i < n; ++i) emit(i, at_row(i));
-                }
+                // Each value is on a page of its own (a fault reads around it): the runs' pages first (566).
+                core::runs_ahead_at(a.is_file_backed(), [&](uint64_t i) { return &at_row(i); }, sizeof(In), 0, n,
+                                    [&](size_t k0, size_t k1) {
+                                        if (lower) {
+                                            if constexpr (cls::kind_v<Src> == cls::Kind::Mirrored)
+                                                for (uint64_t i = k0; i < k1; ++i) emit(i, typed.mirror(at_row(i)));
+                                        } else {
+                                            for (uint64_t i = k0; i < k1; ++i) emit(i, at_row(i));
+                                        }
+                                    });
             }
             flush();
         } else if (none) {
             const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
-            for (uint64_t i = 0; i < n; ++i) emit(i, *reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
+            auto at_row = [&](uint64_t i) { return reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)); };
+            core::runs_ahead_at(a.is_file_backed(), at_row, sizeof(In), 0, n, [&](size_t k0, size_t k1) {
+                for (uint64_t i = k0; i < k1; ++i) emit(i, *at_row(i));
+            });
             flush();
         }
     } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
@@ -389,6 +398,14 @@ void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
 
 template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { rows_as<C>(a, i0, i1, out); }
+template <typename C>
+bool reads_by_tiles(const MatrixBase& a) {
+    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
+}
+template <typename C>
+void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) {
+    values::Reader<C>(a).block(i0, i1, j0, j1, out);
+}
 template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }
 

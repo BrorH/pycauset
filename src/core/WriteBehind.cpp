@@ -3,17 +3,21 @@
 #include "pycauset/core/Errors.hpp"
 #include <string>
 
+#include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <memory>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -22,6 +26,7 @@
 #endif
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <sys/mman.h>
 #endif
 
@@ -55,6 +60,10 @@ struct State {
     };
     std::mutex ranges_m;
     std::vector<Range> ranges;
+    // The resident parts [p, p + keep) as hold_resident last set them, for resident_part: its own
+    // lock, so the budget's reading in a kernel never waits for a pass either.
+    std::mutex kept_m;
+    std::vector<std::pair<const char*, size_t>> kept;
     uint64_t next_range_id = 1;  // (ranges_m)
     std::condition_variable wake;
     bool started = false;
@@ -66,8 +75,10 @@ struct State {
     // The dirty-data budget (MEMORY_SAFETY.md 3.3): bytes written into writable views since the
     // last pass began, as the writers report them (write_behind_account), and the most that may
     // be unwritten before writers wait for a pass. The budget follows the measured speed of the
-    // passes: about two seconds of writing, at least 256 MB, at most 1/16 of the RAM; 64 MB
-    // while memory is short.
+    // passes: about two seconds of writing, at most a quarter of the memory budget's room for
+    // it, at least 256 MB (smaller ones only made the passes more frequent); 64 MB while memory is
+    // short. The unwritten bytes are held in the budget's ledger (budget::Held::dirty,
+    // MEMORY_PLAN.md §3.7).
     std::atomic<uint64_t> pending{0};
     std::atomic<uint64_t> budget{uint64_t{512} << 20};
     std::atomic<uint64_t> budget_override{0};  // tests: a fixed budget (0: the measured one)
@@ -78,9 +89,33 @@ struct State {
     std::atomic<uint64_t> max_pending{0};     // the most unwritten bytes reported (diagnostics)
 };
 
+// fork: the child has no background thread, and the parent's may have held `m` (or any lock in
+// the state) at the fork, which the child inherits locked with no thread to unlock it: its first
+// unregister (a matrix freed at the child's exit) waited forever
+// (test_a_forked_child_that_exits_leaves_the_parents_backing_files). The child starts from a new,
+// empty state (the parent's views are the parent's to write: shared mappings need nothing from
+// the child), made at its first use, not in the fork handler: under AddressSanitizer the handlers
+// run with its allocator locked (a handler that allocated, or one that waited for the pass, which
+// allocates while holding `m`, hung the fork). The old state is left as it is.
+std::atomic<bool> g_forked{false};
+State* g_state = nullptr;  // (written before any thread starts, and in a child before any runs)
+
 State& state() {
-    static State* s = new State();
-    return *s;
+    static const bool once = [] {
+        g_state = new State();
+#ifndef _WIN32
+        pthread_atfork(nullptr, nullptr, [] { g_forked.store(true, std::memory_order_relaxed); });
+#endif
+        return true;
+    }();
+    (void)once;
+    if (g_forked.load(std::memory_order_relaxed)) [[unlikely]] {
+        g_forked.store(false, std::memory_order_relaxed);
+        g_state = new State();
+        budget::hold(budget::Held::dirty, 0);  // (the parent's views, not the child's)
+        budget::hold(budget::Held::resident, 0);
+    }
+    return *g_state;
 }
 
 // Writes the view's dirty pages to the file and releases its pages from the process: clean
@@ -95,15 +130,41 @@ State& state() {
 // page file.
 constexpr size_t kSlice = size_t{256} << 20;
 
-void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
+// Writes [p, p + len) of a shared view to its file; false (and the system's error code in
+// `error`) when it was not written. Windows' FlushViewOfFile fails with ERROR_LOCK_VIOLATION
+// while workers are writing the pages: retried `attempts` times, 1 ms apart. One definition for
+// the passes and the flush before explicit reads: a pass that ignored the failure released the
+// slice's pages dirty and took its bytes off the unwritten count (and its quick return
+// inflated the measured write speed, hence the dirty budget).
+bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
+#ifdef _WIN32
+    for (int attempt = 0;; ++attempt) {
+        if (FlushViewOfFile(p, len)) return true;
+        error = GetLastError();
+        if (error != ERROR_LOCK_VIOLATION || attempt >= attempts) return false;
+        Sleep(1);
+    }
+#else
+    (void)attempts;
+    if (msync(p, len, MS_SYNC) == 0) return true;
+    error = static_cast<unsigned long>(errno);
+    return false;
+#endif
+}
+
+// False when a slice could not be written: it is left in place (not released) for the next pass.
+bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
+    bool all = true;
     for (size_t off = 0; off < v.n; off += kSlice) {
         const size_t len = std::min(kSlice, v.n - off);
-        const bool release = release_ok && off >= keep;
+        unsigned long error = 0;
+        const bool written = !v.writable || flush_range(base + off, len, 50, error);
+        all = all && written;
+        const bool release = release_ok && off >= keep && written;
 #ifdef _WIN32
         (void)drop;
-        if (v.writable) FlushViewOfFile(base + off, len);
         // VirtualUnlock on pages that are not locked removes them from the working set (and
         // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
         if (release) VirtualUnlock(base + off, len);
@@ -120,7 +181,6 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
         // (MADV_PAGEOUT, Linux 5.4: written already, so they are freed at once): a file larger
         // than RAM gains nothing from them, and other programs then find free memory instead of
         // waiting for the kernel to reclaim it.
-        if (v.writable) msync(base + off, len, MS_SYNC);
 #ifdef MADV_PAGEOUT
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
@@ -130,12 +190,28 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
 #endif
 #endif
     }
+    return all;
 }
 
-// The resident part a new view gets: three quarters of the memory available above twice the
-// reserve, less what earlier views were given (their parts may not be in memory yet, so the
-// available figure still counts them). The rest stays free for the kernels'
-// own memory and the file cache of the streamed part.
+// The resident parts in the budget's ledger (budget::Held::resident): what the views keep.
+void hold_resident(State& s) {
+    uint64_t kept = 0;
+    std::vector<std::pair<const char*, size_t>> parts;
+    for (const View& v : s.views) {
+        kept += v.keep;
+        if (v.keep) parts.emplace_back(static_cast<const char*>(v.p), v.keep);
+    }
+    {
+        std::lock_guard<std::mutex> kl(s.kept_m);
+        s.kept.swap(parts);
+    }
+    budget::hold(budget::Held::resident, kept);
+}
+
+// The resident part a new view gets: three quarters of the budget's room for held memory (the
+// room with the resident parts and the dirty budget given back) less what earlier views were
+// given, and nothing while memory is getting short. The rest stays free for the kernels' own
+// memory and the file cache of the streamed part. Held in the ledger from then on.
 // Windows only: elsewhere the kernel's page cache decides what stays, and a pass releases
 // the whole view (a part kept out of the release there only holds memory the reserve needs).
 size_t resident_share(const State& s, size_t bytes) {
@@ -144,30 +220,31 @@ size_t resident_share(const State& s, size_t bytes) {
     (void)bytes;
     return 0;
 #else
-    auto& gov = MemoryGovernor::instance();
-    const uint64_t avail = gov.get_available_system_ram(), reserve = gov.get_safety_margin();
-    if (reserve > gov.get_total_system_ram() / 2 || avail <= 2 * reserve) return 0;
-    if (gov.pressure() != MemoryPressure::none) return 0;  // getting short: no new resident part
-    uint64_t budget = (avail - 2 * reserve) / 4 * 3, given = 0;
+    if (MemoryGovernor::instance().pressure() != MemoryPressure::none) return 0;  // getting short
+    uint64_t given = 0;
     for (const View& v : s.views) given += v.keep;
-    if (given >= budget) return 0;
-    return static_cast<size_t>(std::min<uint64_t>(budget - given, bytes));
+    const uint64_t share = budget::room_for_held() / 4 * 3;
+    if (given >= share) return 0;
+    return static_cast<size_t>(std::min<uint64_t>(share - given, bytes));
 #endif
 }
 
 constexpr uint64_t kMiB = uint64_t{1} << 20;
 
-// The budget from the measured write speed and the pressure.
-void update_budget(State& s, MemoryPressure level, uint64_t total) {
-    if (const uint64_t o = s.budget_override.load()) {
-        s.budget.store(o);
-        return;
+// The budget from the measured write speed, the budget's room and the pressure; what of it is
+// unwritten is held in the ledger.
+void update_budget(State& s, MemoryPressure level) {
+    uint64_t b = s.budget_override.load();
+    if (b == 0) {
+        b = s.write_speed > 0 ? static_cast<uint64_t>(2.0 * s.write_speed) : 512 * kMiB;
+        if (budget::known()) b = std::min<uint64_t>(b, budget::room_for_held() / 4);
+        b = std::max<uint64_t>(b, 256 * kMiB);
+        if (level == MemoryPressure::high) b = 64 * kMiB;
     }
-    uint64_t b = s.write_speed > 0 ? static_cast<uint64_t>(2.0 * s.write_speed) : 512 * kMiB;
-    b = std::max<uint64_t>(b, 256 * kMiB);
-    if (total != 0) b = std::min<uint64_t>(b, std::max<uint64_t>(total / 16, 64 * kMiB));
-    if (level == MemoryPressure::high) b = 64 * kMiB;
     s.budget.store(b);
+    // Held: the unwritten bytes the writers reported (at most the budget), not the whole budget:
+    // a budget held while nothing is written took a small room from the calls that needed it.
+    budget::hold(budget::Held::dirty, s.writable_views.load() > 0 ? std::min(s.pending.load(), b) : 0);
 }
 
 // One pass over every registered view, holding the list lock. The bytes the writers reported
@@ -184,7 +261,7 @@ void pass_locked(State& s, bool drop = false, bool release = true) {
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        flush_view(v, resident, drop, release);
+        if (!flush_view(v, resident, drop, release)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -195,6 +272,7 @@ void pass_locked(State& s, bool drop = false, bool release = true) {
         s.write_speed = s.write_speed > 0 ? 0.7 * s.write_speed + 0.3 * speed : speed;
     }
     s.passes.fetch_add(1, std::memory_order_relaxed);
+    budget::hold(budget::Held::dirty, std::min(s.pending.load(), s.budget.load()));  // (what is still unwritten)
     {
         std::lock_guard<std::mutex> lk(s.throttle_m);
         s.throttle_cv.notify_all();
@@ -242,7 +320,7 @@ void run(State& s) {
         PressureReading r = gov.read_pressure();
         const uint64_t reserve = r.floor;
         const bool high = r.level == MemoryPressure::high, rising = r.level != MemoryPressure::none;
-        update_budget(s, r.level, r.total);
+        update_budget(s, r.level);
         // Passes run while the mapped files could fill the memory left above the reserve (a
         // result larger than that), while memory is short by the OS's measure, and whenever the
         // writers have reported half their budget: early and often, so each pass has little to
@@ -255,7 +333,21 @@ void run(State& s) {
         // (Getting short by unwritten data or stalls alone, with the memory itself plentiful, is
         // left to the kernel's own writeback until it is high: a pass then made a product that
         // rewrites its file-backed result fault on every page it had written, 30 s for 17.)
-        const bool short_now = mapped + reserve > r.available || r.available < 2 * reserve || r.os_low;
+        // Only the part of the mappings not yet in memory can still fill it: the resident pages
+        // are already outside `available` (a cgroup's usage, MemAvailable, Windows' available
+        // list). Counted whole, a product whose files fit ran 126 passes and wrote its result
+        // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
+        // The room is the budget's (budget::room_for_files: the one figure, the cap included).
+        uint64_t in_memory = r.process_file_resident;
+#ifdef _WIN32
+        // Windows gives no such figure (MemoryGovernor): the views' pages in the working set.
+        // Counted whole, an 11.7 GB file with 24 GB free was released past its resident part at
+        // every pass (eigvalsh(S, k=4): 501 s against 170 before the memory plan).
+        in_memory = 0;
+        for (const View& v : s.views) in_memory += resident_bytes(v.p, v.n);
+#endif
+        const uint64_t to_come = mapped - std::min(mapped, in_memory);
+        const bool short_now = to_come > budget::room_for_files() || r.available < 2 * reserve || r.os_low;
         const bool need = s.passes_on.load() &&
                           (short_now || high || (rising && r.available < 3 * reserve) ||
                            reported_now >= s.budget.load() / 2);
@@ -273,6 +365,7 @@ void run(State& s) {
                 else if (rising) v.keep = v.keep / 2 / kSlice * kSlice;
                 else if (v.keep < v.want && r.available > 3 * reserve) v.keep = std::min(v.want, v.keep + kSlice);
             }
+            hold_resident(s);
         }
         // Pages are released only while the memory itself is short (short_now: the mapped files
         // could fill what is left above the reserve, or less than twice the reserve is available,
@@ -317,6 +410,7 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     std::lock_guard<std::mutex> lk(s.m);
     const size_t share = resident_share(s, bytes);
     s.views.push_back(View{view, bytes, writable, share, share});
+    hold_resident(s);
     if (writable) {
         s.writable_views.fetch_add(1);
         std::lock_guard<std::mutex> rl(s.ranges_m);
@@ -351,6 +445,8 @@ void write_behind_unregister(void* view) {
     }
     s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
                   s.views.end());
+    hold_resident(s);
+    if (s.writable_views.load() == 0) budget::hold(budget::Held::dirty, 0);
 }
 
 bool write_behind_throttled() { return state().throttled.load(std::memory_order_relaxed); }
@@ -498,17 +594,9 @@ void flush_view_for_reads(const void* base) {
 #ifdef _WIN32
         auto* p = static_cast<char*>(v.p);
         for (size_t off = 0; off < v.n; off += kSlice) {
-            const size_t len = std::min(kSlice, v.n - off);
-            for (int attempt = 0;; ++attempt) {
-                if (FlushViewOfFile(p + off, len)) break;
-                const DWORD err = GetLastError();
-                if (err == ERROR_LOCK_VIOLATION && attempt < 10000) {  // pages being written: wait for it
-                    Sleep(1);
-                    continue;
-                }
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) +
-                                              ")");
-            }
+            unsigned long err = 0;
+            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
         }
 #endif
         return;
@@ -517,9 +605,24 @@ void flush_view_for_reads(const void* base) {
 
 uint64_t resident_bytes() {
     State& s = state();
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;  // (switched off: nothing is kept, as write_behind_keep says)
     std::lock_guard<std::mutex> lk(s.m);
     uint64_t total = 0;
     for (const View& v : s.views) total += v.keep;
+    return total;
+}
+
+uint64_t resident_part(const void* p, size_t bytes) {
+    State& s = state();
+    if (!s.resident_on.load(std::memory_order_relaxed)) return 0;
+    std::lock_guard<std::mutex> kl(s.kept_m);
+    const auto* a = static_cast<const char*>(p);
+    uint64_t total = 0;
+    for (const auto& [k0, keep] : s.kept) {
+        const char* lo = std::max(a, k0);
+        const char* hi = std::min(a + bytes, k0 + keep);
+        if (hi > lo) total += static_cast<uint64_t>(hi - lo);
+    }
     return total;
 }
 
