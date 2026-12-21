@@ -215,6 +215,25 @@ def test_a_save_over_a_loaded_file_before_its_first_scan(tmp_path):
         assert got == want
 
 
+@pytest.mark.parametrize("view", ["plain", "T"])
+def test_every_axis_reduction_of_bits_read_explicitly(tmp_path, view):
+    # A causal file read with explicit reads: sums take the bit product kernels (explicit reads),
+    # the other reductions read their lines through the mapping; every one of them answers (they
+    # raised 'no route' before) with NumPy's values.
+    with _Explicit():
+        rng = np.random.default_rng(7)
+        a = np.triu(rng.random((1500, 1500)) < 0.3, 1)
+        path = tmp_path / "c.pycauset"
+        pc.save(pc.causal_matrix(a), path)
+        L = pc.load(path)
+        X, ref = (L, a) if view == "plain" else (L.T, a.T)
+        for op in ("max", "min", "argmax", "argmin", "mean", "count_nonzero", "prod", "var", "std", "nanmax"):
+            for axis in (0, 1):
+                got = np.asarray(getattr(pc, op)(X, axis=axis)).astype(np.float64)
+                want = getattr(np, op)(ref, axis=axis).astype(np.float64)
+                np.testing.assert_allclose(got, want, err_msg=f"{op} {axis}")
+
+
 def test_dense_bool_rows_and_the_automatic_rule():
     with _Explicit():
         rng = np.random.default_rng(3)
