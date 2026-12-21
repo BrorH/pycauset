@@ -298,10 +298,12 @@ static bool bit_view_single_exact(const MatrixBase& m) {
 static std::unique_ptr<VectorBase> bit_split_product(const MatrixBase& m, const VectorBase& v, bool left) {
     const DataType md = m.get_data_type(), vd = v.get_data_type();
     if (md == DataType::FLOAT64 && vd != DataType::COMPLEX_FLOAT64 && !bit_view_single_exact(m)) return nullptr;
-    if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0 || view_leaves_range(m)) return nullptr;
+    if (is_complex_dtype(md) || m.is_subview() || m.rows() == 0 || m.cols() == 0) return nullptr;
     const BitView* bv = cls::bit_view(m);
     const bool causal = m.get_data_type() == DataType::BIT && m.get_structure() == Structure::TRIANGULAR;
-    if (!(causal || (bv && !bv->is_materialized()))) return nullptr;
+    // (The range asked last: of other storage it is a scan, `(H * 2) @ v` of a float16 file read
+    // twice, catalog 584.)
+    if (!(causal || (bv && !bv->is_materialized())) || view_leaves_range(m)) return nullptr;
     const std::complex<double> f = m.get_scalar();
     if (f.imag() != 0.0 || !std::isfinite(f.real())) return nullptr;
     const DataType rd = promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, vd).result_dtype;
@@ -1191,10 +1193,11 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             cls::closure(m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
-            // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives.
-            // (A diagonal is rounded in its own class: written out, 2 * D of float16 at n = 10^5
-            // would ask for 20 GB.)
-            if (view_rounds_values(m))
+            // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives. A
+            // dense one of the result dtype the half rows' reader reads by its values (rounded
+            // there: catalog 584); others written out. (A diagonal is rounded in its own class:
+            // written out, 2 * D of float16 at n = 10^5 would ask for 20 GB.)
+            if (view_rounds_values(m) && !(st == Structure::DENSE && !m.is_subview() && m.get_data_type() == rd))
                 return matrix_vector_multiply(m.get_structure() == Structure::DIAGONAL && !m.is_subview()
                                                   ? *convert(m, m.get_data_type(), Keep::Structure)
                                                   : *write_out(m),
