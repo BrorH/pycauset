@@ -10,7 +10,6 @@
 
 namespace pycauset {
 struct StoredMagnitudes;  // (math/Reductions.hpp)
-struct SeenInts;
 struct ElementwiseRows;  // (math/LinearAlgebra.hpp)
 class VectorBase; // Forward declaration
 template <typename T>
@@ -42,9 +41,7 @@ void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result
 // ?potrf('L'): L^T into out, an n x n upper TriangularMatrix of the LAPACK dtype with its diagonal.
 void cholesky(const MatrixBase& in, MatrixBase& out);
 
-// seen: the extremes of m's values as read, where the blocked row reader reads them (dense storage
-// of another dtype than the result's; untouched elsewhere).
-void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result, SeenInts* seen = nullptr);
+void matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 // y = M x, one ?gemv a panel of stored rows (the panel product, src/compute/ooc/PanelProduct.cpp).
 // Contract: M a DenseMatrix<T> (T float32 / float64 / complex64 / complex128) with any
 // transpose, conjugation, factor and window; x a DenseVector<T> (a factor allowed, not a

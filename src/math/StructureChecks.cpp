@@ -144,12 +144,12 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
     std::atomic<bool> ok{true};
     const auto tiled = [](const values::Reader<W>& r) { return r.tiles() || r.segments_cheap(); };
     if (tiled(rx) && tiled(rt)) {
-        // Dense values: tiles of x and y^T side by side (kMirrorTile rows, 256 columns: a mirror
+        // Dense values: tiles of x and y^T side by side (access::kTile rows, 256 columns: a mirror
         // tile's runs are its rows, so a narrower one reads the same pages and holds 1 MB), the
         // tiles in parallel. One of them is a transposed dense operand, read by mirror tiles
-        // (ooc/MirrorTiles.hpp: each stored page about once, out of core too), the other as
+        // (math/Access.hpp: each stored page about once, out of core too), the other as
         // segments of its stored rows (in place where it is stored as W). Each element is read once.
-        constexpr uint64_t b = ooc::kMirrorTile, bw = 256;
+        constexpr uint64_t b = access::kTile, bw = 256;
         const uint64_t spans = (cols + bw - 1) / bw;
         const auto scratch = [](const values::Reader<W>& r, uint64_t count) {
             return r.tiles() || !r.contiguous() ? count : 0;

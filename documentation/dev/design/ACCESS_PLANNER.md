@@ -1,6 +1,8 @@
 # The read gate and the access planner (design, 2026-12-21)
 
-Status: §2 built (the gate, this PR); §3-§4 the plan for the rest of the week. Decision of record:
+Status: §2 built (the gate, PR 311); §3 built in part (PR 1 of §4: `Layout`, `plan`, the `Any` pieces
+and `band_rows`, in `include/pycauset/math/Access.hpp`; `Rows` bands and side measurements not yet);
+§4 steps 2-5 the plan for the rest of the week. Decision of record:
 Bror, 2026-12-21 09:24 UTC: pause the memory/disk bug hunt and build these two pieces. Review that led
 to it: the project's `handoff/access-planner-review.md`.
 
@@ -43,7 +45,7 @@ bytes ... 1,024 for 16 bytes) with a window of 1/8 of their pages (at least 256)
 smaller than one line across the stored order (a page or more of each of 1,024-4,096 stored rows),
 so such a walk fails; a mirror tile band (512-element runs of every stored row, 1-2 pages each)
 does not fit it either at these sizes, so a band's neighbour reads the shared page again: tiled
-routes read about 2x here where they read about 1.1x at 17 GB (A.T.copy(), VERIFY), and are listed
+routes read about 2x here where they read about 1.1x at 17 GB (A.T.copy(), the bug catalog), and are listed
 as `twice` (1.5-2.5 reads), not failed. `reads` = pages read / pages stored; a cell passes at
 <= 1.5 (the scorecard's rule), fails above 2.5, or meets its `KNOWN` budget with a written reason.
 Output: `documentation/dev/atlas/READS.md` (failing cells grouped by structure x view) and
@@ -104,3 +106,21 @@ Order: the gate's failing cells, largest group first. Planned:
    arithmetic outside Access.cpp, baseline only going down.
 
 Done when READS.md is empty except for documented budgets, and the families above are gone.
+
+### As built: step 1 (2026-12-21)
+
+`Layout` (dense rows, a window's too, or the symmetric family's packed upper rows) and
+`plan(L, region)`: pieces of whole stored rows in stored order, a row's direct run (handed over in
+place) before the mirror piece over the same rows; mirror pieces of stored rows outside the
+region's own rows are 128 stored rows wide, gathered 8 at a time in sub-bands of about 256 KB.
+`band_rows`: a band's mirror runs are 32 KB of each stored row (8 pages), at least 512 rows, the
+band's result under 256 MB. `values::Reader::block` (the zip family's square tiles, the symmetry
+check, gathers' `read_tile`) and the map family's dense-result route read through it; Values.hpp's
+`block_typed` / `block_symmetric` / `mirrored_part` and `ooc/MirrorTiles.hpp` are deleted. The
+mirror's value rule stays `SymmetricMatrix::mirror_as`, the view's ViewValue.hpp's.
+
+Found on the way: the antisymmetric group's cause was not antisymmetric. Every mirrored kind into
+a dense result took the 512-tile route and read its storage 2.9-8.7 times through the gate (two
+passes over the off-diagonal part, times the first and last pages that 1-8 KB runs share with the
+next band); symmetric looked fine only because `S + 1` stays symmetric (`fliplr(S)` read 3.9).
+Interleaving each band's direct rows with the mirror piece over them reads it once (1.00).

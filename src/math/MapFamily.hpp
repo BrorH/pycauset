@@ -13,6 +13,7 @@
 // complex32 results are computed in float32 / complex64, as NumPy computes float16).
 
 #include <algorithm>
+#include <atomic>
 #include <complex>
 #include <cstdint>
 #include <cstring>
@@ -378,24 +379,47 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             row(i, j0, j1, buf.get(), nullptr, bytes.get(), j0);
             pack(i, j0, bytes.get(), j1 - j0, j1 == n);
         });
-    } else if (reader.tiles(st) && !packed) {
-        // A transposed dense operand (or the symmetric family into a dense result) by mirror tiles
-        // (ooc/MirrorTiles.hpp): square tiles, a band of rows at a time (A.T.copy() past the memory: 494).
-        constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t spans = (n + b - 1) / b;
-        loop((rows + b - 1) / b * spans, [&](size_t t) {
-            const uint64_t i0 = t / spans * b, i1 = std::min(rows, i0 + b), jb = t % spans * b, je = std::min(n, jb + b);
-            bool stored = false;
-            for (uint64_t i = i0; i < i1 && !stored; ++i) {
-                const auto c = pattern::stored_columns(st, opts.has_diagonal, i, n);
-                stored = std::max(c.j0, jb) < std::min(c.j1, je);
-            }
-            if (!stored) return;
-            const core::PoolScratch<C> block((i1 - i0) * (je - jb));
-            reader.block(i0, i1, jb, je, block.get());
-            for (uint64_t i = i0; i < i1; ++i)
-                through(i, jb, je, [&](Out* o) { row(i, jb, je, nullptr, block.get() + (i - i0) * (je - jb), o, 0, jb); });
-        });
+    } else if (reader.tiles(st)) {
+        // A transposed dense operand, or the symmetric family into a dense result: a band of rows
+        // at a time in the planner's pieces (math/Access.hpp), stored rows in order, so each
+        // stored page is read about once per band (A.T.copy() past the memory: 494; the
+        // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
+        // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
+        const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
+        const auto region = [&](uint64_t i0) {
+            return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
+        };
+        if (!packed) {
+            // Every band's pieces in one loop, taken in order one at a time (each call takes the
+            // next: the loop's chunks would spread the workers over a 16th of the result, its
+            // stripes all open): the workers go on into the next band while the sink writes the
+            // last one's stripes. A loop per band waited for its last piece, then for its stripes
+            // all at once: A.T.copy() of a 51 GB file 19% slower on Windows.
+            std::vector<std::pair<uint64_t, access::Piece>> all;
+            for (uint64_t i0 = 0; i0 < rows; i0 += h)
+                for (const access::Piece& p : access::plan(reader.layout(), region(i0))) all.emplace_back(i0, p);
+            std::atomic<size_t> next{0};
+            loop(all.size(), [&](size_t) {
+                const size_t t = next.fetch_add(1, std::memory_order_relaxed);
+                reader.piece(region(all[t].first), all[t].second, [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                    through(i, j0, j1, [&](Out* o) { row(i, j0, j1, nullptr, x, o, 0, j0); });
+                });
+            });
+        }
+        const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
+        for (uint64_t i0 = 0; packed && i0 < rows; i0 += h) {
+            const access::Region g = region(i0);
+            const auto pieces = access::plan(reader.layout(), g);
+            loop(pieces.size(), [&](size_t t) {
+                reader.piece(g, pieces[t], [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                    row(i, j0, j1, nullptr, x, band.get() + (i - i0) * n, 0, j0);
+                });
+            });
+            loop(g.i1 - i0, [&](size_t k) {
+                const auto cols = pattern::stored_columns(st, opts.has_diagonal, i0 + k, n);
+                if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0, true);
+            });
+        }
     } else {
         // Tiles of rows: about 128 KB of values (a row-read block stays in cache: a 32-row block
         // of n = 4096 doubles was 1 MB per thread, C + 1 ran at 0.6x; and many small tiles
@@ -470,19 +494,19 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 
 // The storage types a result computed as R may be stored in: R itself (bool: a predicate's), half precision for a
 // floating R (NumPy computes float16 in single precision; a scalar op in double, whose product
-// with an unrounded factor is the view's value), and any integer
-// dtype for an integer R (the storage tier: uint8 results computed in int16; the callers' value
-// bounds make every value fit).
+// with an unrounded factor is the view's value), and the unsigned dtypes that
+// promotion::compute_dtype_for computes in a wider signed R (the storage tier: uint8 in int16 or
+// int32, uint16 in int32, uint32 in int64). Only these pairs: each is a whole kernel, and every
+// integer dtype for every integer R (64 kernels for each integer operation, 52 never called) was
+// half of the compile time of the element-wise units (Build System.md).
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
 template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
 template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
-template <typename R>
-    requires(std::is_integral_v<R> && !std::is_same_v<R, bool>)
-struct stored_as<R> {
-    using types = std::tuple<int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t>;
-};
+template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
+template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
+template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };
 
 template <typename C, typename F, typename... Outs>
 std::unique_ptr<MatrixBase> run_stored(const MatrixBase& a, Structure st, bool has_diagonal, DataType result, const F& f,

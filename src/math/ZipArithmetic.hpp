@@ -7,7 +7,6 @@
 #include "pycauset/math/BinaryFunctions.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/Compare.hpp"
-#include "pycauset/math/Reductions.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 
 namespace pycauset::detail {
@@ -16,9 +15,7 @@ enum class Arith { Add, Sub, Mul, Div };
 
 // out = a op b, computed in `compute` (promotion::compute_dtype_for) and stored as out's dtype,
 // into out's class (created by the caller; structure::resolve_result_structure).
-// probe: the operands' values measured on the loop's reads (bounded_elementwise's optimistic rule).
-void zip_arithmetic(Arith op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute,
-                    OperandProbe* probe = nullptr);
+void zip_arithmetic(Arith op, const MatrixBase& a, const MatrixBase& b, MatrixBase& out, DataType compute);
 
 // out = a op b (a bool matrix: dense bits, an upper bit triangle or a bool diagonal), compared in
 // `compute` (promotion::resolve_compare); ZipCompare.cpp.

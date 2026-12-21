@@ -29,7 +29,7 @@ template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
 // A class whose whole rows read its storage's columns (the symmetric family's lower half, a
 // transposed dense matrix: values::Reader::tiles) is read by square tiles where its rows would be
-// read down those columns past the memory (ooc/MirrorTiles.hpp). read_tile: logical rows [i0, i1) x
+// read down those columns past the memory (math/Access.hpp). read_tile: logical rows [i0, i1) x
 // columns [j0, j1) of such a matrix into out (row-major, j1 - j0 wide), only where reads_by_tiles.
 template <typename C>
 bool reads_by_tiles(const MatrixBase& a);

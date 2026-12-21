@@ -31,7 +31,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/RangeWriter.hpp"
-#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
+#include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -414,7 +414,7 @@ std::unique_ptr<VectorBase> line_bits(const DenseMatrix<bool>& a, bool row_fixed
 
 // Selections read by tiles in any order (catalog 602): the output indices of `p` in order of
 // position (stable), and the chunks of them a tile reads (their starts, then the end): at most a
-// tile (kMirrorTile) of entries spanning less than one, a gap wider than `gap` ending one too.
+// tile (access::kTile) of entries spanning less than one, a gap wider than `gap` ending one too.
 std::vector<uint64_t> by_position(Positions p) {
     std::vector<uint64_t> o(p.size());
     for (uint64_t k = 0; k < o.size(); ++k) o[k] = k;
@@ -423,7 +423,7 @@ std::vector<uint64_t> by_position(Positions p) {
     return o;
 }
 std::vector<uint64_t> tile_chunks(Positions p, const std::vector<uint64_t>& o, uint64_t gap) {
-    constexpr uint64_t b = ooc::kMirrorTile;
+    constexpr uint64_t b = access::kTile;
     std::vector<uint64_t> at{0};
     for (uint64_t e = 1; e < o.size(); ++e)
         if (e - at.back() >= b || p[o[e]] - p[o[at.back()]] >= b || p[o[e]] - p[o[e - 1]] > gap) at.push_back(e);
@@ -456,7 +456,7 @@ void rows_into(const MatrixBase& a, Positions rows, Positions cols, T* dst) {
     // tiles from a file (S[:, p] of that file past the memory: over 600 s -> 74 s).
     if (reads_by_tiles<R>(a) && (run_step(rows) == 0 || run_step(cols) != 0 || a.is_file_backed())) {
         debug_trace::set_last("gather_rows.tiles");
-        constexpr uint64_t b = ooc::kMirrorTile;
+        constexpr uint64_t b = access::kTile;
         const uint64_t gap = a.is_file_backed() ? std::max<uint64_t>(1, 4096 / sizeof(R)) : std::max<uint64_t>(1, 64 / sizeof(R));
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
         const std::vector<uint64_t> rc = tile_chunks(rows, ro, gap), cc = tile_chunks(cols, co, b);
@@ -631,12 +631,12 @@ bool symmetric_bit_words(const SymmetricMatrix<bool>& m, Positions rows, Positio
     if (const int rs = run_step(rows), cs = run_step(cols); stride != 0 && (rs == 0 ? elements : cs < 0)) {
         debug_trace::set_last("bit_words.symmetric_tiles");
         const std::vector<uint64_t> ro = by_position(rows), co = by_position(cols);
-        const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, ooc::kMirrorTile);
+        const std::vector<uint64_t> rc = tile_chunks(rows, ro, m.is_file_backed() ? 4096 : 64), cc = tile_chunks(cols, co, access::kTile);
         const auto at = [&](uint64_t i) { return reinterpret_cast<const char*>(base + m.get_row_offset(i)); };
         const uint64_t* cp = cols.data();
         ParallelFor(0, rc.size() - 1, [&](size_t t) {
             const uint64_t r0 = rc[t], r1 = rc[t + 1], i0 = rows[ro[r0]], h = rows[ro[r1 - 1]] - i0 + 1;
-            const core::PoolScratch<uint8_t> tile(h * ooc::kMirrorTile), line(ooc::kMirrorTile);
+            const core::PoolScratch<uint8_t> tile(h * access::kTile), line(access::kTile);
             for (uint64_t k = 0; k + 1 < cc.size(); ++k) {
                 const uint64_t c0 = cc[k], c1 = cc[k + 1], j0 = cp[co[c0]], w = cp[co[c1 - 1]] - j0 + 1;
                 const uint64_t jl = std::max(j0, std::min(j0 + w, i0 + h));

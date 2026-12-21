@@ -393,3 +393,20 @@ def test_integer_boundaries(dtype):
 
 def to_np_any(x):
     return np.asarray(pc.to_numpy(x, allow_huge=True))
+
+
+@pytest.mark.parametrize("view", ["window", "transpose", "factor", "int_window"])
+def test_an_exported_view_is_its_written_out_storage_and_independent(view):
+    # Catalog 560: np.asarray of a view wrote it out, then copied that into a new array (twice
+    # its size). The array now owns the written-out storage: right values, its own memory.
+    rng = np.random.default_rng(3)
+    a = rng.random((40, 30)) if view != "int_window" else rng.integers(-9, 9, (40, 30)).astype(np.int32)
+    A = pc.matrix(a)
+    V, want = {"window": (A[3:20, 2:25], a[3:20, 2:25]), "transpose": (A.T, a.T),
+               "factor": (2.5 * A, 2.5 * a), "int_window": (A[:10], a[:10])}[view]
+    x = np.asarray(V)
+    assert x.dtype == want.dtype and np.array_equal(x, want)
+    x[0, 0] = 99
+    assert np.array_equal(np.asarray(V), want) and np.array_equal(np.asarray(A), a)
+    del V
+    assert x[0, 0] == 99 and np.array_equal(x[1:], want[1:])

@@ -1081,7 +1081,7 @@ def test_python_integers_and_sizes_at_their_exact_edges():
             f()
 
 
-@requires_lazy  # (eager, 2 * C is a stored int8 triangle: VERIFY 294)
+@requires_lazy  # (eager, 2 * C is a stored int8 triangle: catalog 294)
 def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits():
     # (2 * C) @ x with int64 values near 2^40: k C x's bound passes 2^53, and the product went to
     # the general integer route, which wrote 2 * C out as a dense integer matrix: 818 MB at
@@ -1425,7 +1425,7 @@ def test_bool_objects_print_as_blocks_when_asked():
     assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]" and pc.get_bool_print() == previous
 
 
-def test_verify_311_a_causal_power_has_the_dtype_of_the_product_chain():
+def test_catalog_311_a_causal_power_has_the_dtype_of_the_product_chain():
     """matrix_power(C, k) and C @ C @ ... @ C give the same dtype (each from the value bounds of
     its result) and the same exact values."""
     rng = np.random.default_rng(0)
@@ -1448,13 +1448,14 @@ def _scans(f):
     return out, sum(k == "reduce.extremes" for k in log)
 
 
-@pytest.mark.parametrize("case", ["A@iv", "A+A.T", "A-A.T", "A+B", "A.T*B"])
+@pytest.mark.parametrize("case", ["A@iv", "A+A.T", "A-A.T", "A+B", "A.T*B", "A+1", "1-A", "abs(A)", "A**2"])
 @pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "uint8", "uint32"])
 def test_an_integer_operation_measures_its_operands_extremes_on_its_own_read(case, dtype):
     # Catalog 557 / 558: the integer dtype rule read an operand's extremes (a scan of a file)
     # before the product or sum read it again; A + A.T scanned A and A.T apart. The result is
     # computed in NumPy's dtype while the extremes are measured on the same read, then the rule
     # applied: kept when it picks that dtype, computed again wider when the values need it.
+    # Catalog 562: the same rule for the maps (A + 1, abs(A), A ** 2: one read, not two).
     rng = np.random.default_rng(7)
     info = np.iinfo(dtype)
     for values in ("small", "edge"):
@@ -1469,19 +1470,25 @@ def test_an_integer_operation_measures_its_operands_extremes_on_its_own_read(cas
                    "A+A.T": (lambda: A + A.T, a.astype(object) + a.T.astype(object)),
                    "A-A.T": (lambda: A - A.T, a.astype(object) - a.T.astype(object)),
                    "A+B": (lambda: A + B, a.astype(object) + b.astype(object)),
-                   "A.T*B": (lambda: A.T * B, a.T.astype(object) * b.astype(object))}[case]
+                   "A.T*B": (lambda: A.T * B, a.T.astype(object) * b.astype(object)),
+                   "A+1": (lambda: A + 1, a.astype(object) + 1),
+                   "1-A": (lambda: 1 - A, 1 - a.astype(object)),
+                   "abs(A)": (lambda: abs(A), abs(a.astype(object))),
+                   "A**2": (lambda: A**2, a.astype(object) ** 2)}[case]
         got, scans = _scans(f)
         assert (to_np(got).astype(object) == want).all(), (case, dtype, values)
         if values == "small":
             assert scans == 0, (case, dtype)  # measured on the operation's read
         _, again = _scans(lambda: (pc.max(A), pc.min(A.T)) + ((pc.max(B),) if "B" in case else ()))
-        assert again == 0, (case, dtype, values)  # kept with the operands
+        # kept with the operands (abs of unsigned values is a copy: no range asked for)
+        assert again == (case == "abs(A)" and info.min == 0), (case, dtype, values)
         assert pc.max(A) == a.max() and pc.min(A.T) == a.min()
         # The same operands with their extremes known first: the same dtype and values.
         A2, B2 = pc.matrix(a), pc.matrix(b)
         pc.max(A2), pc.max(B2)
         g = {"A@iv": lambda: A2 @ v, "A+A.T": lambda: A2 + A2.T, "A-A.T": lambda: A2 - A2.T,
-             "A+B": lambda: A2 + B2, "A.T*B": lambda: A2.T * B2}[case]()
+             "A+B": lambda: A2 + B2, "A.T*B": lambda: A2.T * B2, "A+1": lambda: A2 + 1, "1-A": lambda: 1 - A2,
+             "abs(A)": lambda: abs(A2), "A**2": lambda: A2**2}[case]()
         assert str(g.dtype) == str(got.dtype) and type(g) is type(got)
 
 

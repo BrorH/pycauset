@@ -44,7 +44,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include <mutex>
 #include "../compute/ooc/Panels.hpp"  // panel_rows
-#include "../compute/ooc/MirrorTiles.hpp"  // kMirrorTile
+#include "pycauset/math/Access.hpp"  // access::kTile
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
@@ -138,7 +138,7 @@ static ReductionValue trace_eager(const MatrixBase& m);
 // in order. The products are written into scratch matrices made once, in RAM, under the call's
 // plan (core/Destination.hpp: no block's storage is placed by the memory pressure: at 3.3x the
 // RAM each went to a file, 12 GB written for nothing). A block is one panel (ooc::kPanelBytes) of
-// whole rows, or kMirrorTile rows (a page of each of R's stored rows) by as many columns.
+// whole rows, or access::kTile rows (a page of each of R's stored rows) by as many columns.
 //
 // R^T the transpose of L's own storage (trace(A @ A): the same view of one matrix, factors aside,
 // conjugated alike): L_ab R_ba is its mirror's term, so the blocks are square tiles (I, J) with
@@ -162,10 +162,10 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
         // 8 MB tiles (1,024 doubles a side): many blocks to balance, each row's piece two pages. 2,560 a
         // side (a panel) took 0.43 s in RAM at n = 12,000 against 0.09, and read 6% more past it.
         const uint64_t side = static_cast<uint64_t>(std::sqrt(static_cast<double>(ooc::kPanelBytes / 8 / e)));
-        band = width = std::max<uint64_t>(ooc::kMirrorTile, side / ooc::kMirrorTile * ooc::kMirrorTile);
-    } else if (band < ooc::kMirrorTile) {
-        band = ooc::kMirrorTile;
-        width = std::max<uint64_t>(ooc::kMirrorTile, ooc::kPanelBytes / (band * e) / ooc::kMirrorTile * ooc::kMirrorTile);
+        band = width = std::max<uint64_t>(access::kTile, side / access::kTile * access::kTile);
+    } else if (band < access::kTile) {
+        band = access::kTile;
+        width = std::max<uint64_t>(access::kTile, ooc::kPanelBytes / (band * e) / access::kTile * access::kTile);
     }
     const uint64_t bands = (rows + band - 1) / band, spans = (k + width - 1) / width;
     struct Block { uint64_t r0, c0; bool twice; };
@@ -533,14 +533,45 @@ void record_extremes(const MatrixBase& m, const Extremes& e) {
     if (const auto slot = extremes_slot(m)) slot->mapper->cache_put(slot->key, slot->mapper->version(), std::any(e));
 }
 
-void remember_extremes(const MatrixBase& m, uint64_t version, const SeenInts& s) {
-    const auto slot = extremes_slot(m);
-    if (!slot || !(s.lo <= s.hi)) return;
-    Extremes e;
-    e.lo.kind = e.hi.kind = ReductionValue::Kind::Int;
-    e.lo.i = static_cast<int128>(static_cast<int64_t>(s.lo));
-    e.hi.i = static_cast<int128>(static_cast<int64_t>(s.hi));
-    put(*slot, version, e);
+namespace {
+thread_local MeasuredReads* t_measured = nullptr;  // the innermost scope on this thread
+}  // namespace
+
+MeasuredReads::MeasuredReads(std::initializer_list<const MatrixBase*> operands, bool packed) : outer_(t_measured) {
+    if (core::Destination::open()) return;
+    for (const MatrixBase* m : operands) {
+        if (count_ == 2 || !measures_extremes(*m, packed)) continue;
+        bool seen = false;  // (A + A: one storage, one probe)
+        for (int k = 0; k < count_; ++k) seen = seen || entries_[k].m->shared_mapper() == m->shared_mapper();
+        if (seen) continue;
+        entries_[count_].m = m;
+        entries_[count_++].version = m->shared_mapper()->version();
+    }
+    if (count_ > 0) t_measured = this;
+}
+
+MeasuredReads::~MeasuredReads() {
+    if (count_ == 0) return;
+    t_measured = outer_;
+    for (int k = 0; k < count_; ++k) {
+        const Entry& e = entries_[k];
+        const auto slot = extremes_slot(*e.m);
+        if (!slot || e.probe.count.load() < e.m->rows() * e.m->cols()) continue;
+        Extremes x;
+        x.lo.kind = x.hi.kind = ReductionValue::Kind::Int;
+        x.lo.i = e.probe.lo.load(), x.hi.i = e.probe.hi.load();
+        put(*slot, e.version, x);
+    }
+}
+
+ReadProbe* MeasuredReads::of(const MatrixBase& m) {
+    if (!t_measured || m.is_subview() || m.is_conjugated()) return nullptr;
+    const auto mapper = m.shared_mapper();
+    for (MeasuredReads* s = t_measured; s; s = s->outer_)
+        for (int k = 0; k < s->count_; ++k)
+            if (s->entries_[k].m->shared_mapper() == mapper && s->entries_[k].m->get_scalar() == m.get_scalar())
+                return &s->entries_[k].probe;
+    return nullptr;
 }
 
 bool measures_extremes(const MatrixBase& m, bool packed) {
