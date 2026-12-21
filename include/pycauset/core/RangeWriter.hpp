@@ -17,7 +17,8 @@
 // - explicit, for a fresh file-backed result past the memory that the call writes whole: the
 //   pieces go into stripes of the file (kStripe bytes, aligned in the file), each a buffer of its
 //   own; a stripe whose bytes have all been put is written by the sink's writer threads in one
-//   request (Windows: a direct, write-through WriteFile; POSIX: pwrite), its buffer freed. On
+//   request (Windows: a direct, write-through WriteFile; POSIX: pwrite, on Linux written through
+//   to the disk and dropped from the cache), its buffer freed. On
 //   Windows the stripes are written in file order, by one writer, so each write starts where the
 //   last one ended (a complete stripe waits for the earlier ones; a tile loop completes them out of
 //   order): NTFS fills a gap below a write past the file's valid data with zeros first, and the
@@ -54,6 +55,9 @@ void set_explicit_writes(ExplicitWrites mode);
 ExplicitWrites explicit_writes_mode();
 // Bytes written by explicit writes so far in the process (diagnostics and tests).
 uint64_t explicit_write_bytes();
+// Bytes of the sinks' stripe buffers alive now: given back as the workers complete them and the
+// writers write them, so the write-behind's pause does not count them as growth.
+uint64_t explicit_write_buffered_bytes();
 // Stripes written by finish() with bytes no piece put, so far in the process (diagnostics and
 // tests): a kernel that puts every byte of its result has at most its last stripe there; a stripe
 // short of a byte stays in memory until finish().
@@ -104,7 +108,9 @@ private:
     uint64_t first_ = 0;  // stripe index of data byte 0 (stripes are aligned in the file)
     std::vector<std::atomic<Stripe*>> stripes_;
     std::vector<std::atomic<uint8_t>> written_;  // per stripe: 1 once complete (a later get() is a bug)
-    std::mutex m_;                // opening stripes, the queue
+    static constexpr size_t kOpening = 16;
+    std::mutex opening_[kOpening];  // opening stripe k: opening_[k % kOpening]
+    std::mutex m_;                // the queue
     std::condition_variable cv_, room_;
     std::deque<Stripe*> queue_;   // the next stripes for the writers (in file order on Windows)
     size_t queued_ = 0;

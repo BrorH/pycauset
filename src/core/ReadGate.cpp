@@ -34,8 +34,7 @@ namespace pycauset::core::read_gate {
 namespace {
 
 // The system's page (4 KB on both). (Not larger blocks: a mirror tile's runs are a page long,
-// ooc/MirrorTiles.hpp, so a 16 KB block is shared by four bands and the gate would fail every tiled
-// route.)
+// math/Access.hpp, so a 16 KB block is shared by four bands and the gate would fail every tiled route.)
 constexpr uintptr_t kPage = 4096;
 
 struct Range {

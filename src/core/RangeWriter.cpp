@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -21,6 +22,7 @@
 #include <windows.h>
 #else
 #include <cerrno>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -32,6 +34,7 @@ namespace {
 std::atomic<int> g_mode{static_cast<int>(ExplicitWrites::Auto)};
 std::atomic<uint64_t> g_written{0};
 std::atomic<uint64_t> g_unfilled{0};  // stripes finish() wrote with bytes never put (diagnostics)
+std::atomic<uint64_t> g_buffered{0};  // bytes of the sinks' stripe buffers alive now
 constexpr uint64_t kUnit = 4096;      // direct writes: offsets, lengths and buffers in whole units (a page, a sector)
 #ifdef _WIN32
 constexpr int kWriters = 1;           // one write in flight: each starts where the last ended (the header)
@@ -54,7 +57,13 @@ uint64_t up(uint64_t x) { return (x + kUnit - 1) / kUnit * kUnit; }
 char* aligned_buffer(size_t bytes) {
     void* p = pool_acquire_aligned(bytes, true);
     if (!p) throw std::bad_alloc();
+    g_buffered.fetch_add(bytes, std::memory_order_relaxed);
     return static_cast<char*>(p);
+}
+
+void release_buffer(char* p, size_t bytes) {
+    g_buffered.fetch_sub(bytes, std::memory_order_relaxed);
+    pool_release_aligned(p, bytes);
 }
 
 }  // namespace
@@ -62,6 +71,7 @@ char* aligned_buffer(size_t bytes) {
 void set_explicit_writes(ExplicitWrites mode) { g_mode.store(static_cast<int>(mode)); }
 ExplicitWrites explicit_writes_mode() { return static_cast<ExplicitWrites>(g_mode.load()); }
 uint64_t explicit_write_bytes() { return g_written.load(std::memory_order_relaxed); }
+uint64_t explicit_write_buffered_bytes() { return g_buffered.load(std::memory_order_relaxed); }
 uint64_t explicit_write_unfilled_stripes() { return g_unfilled.load(std::memory_order_relaxed); }
 
 WriteRoute choose_write_route(MemoryMapper& m, bool whole) {
@@ -122,7 +132,7 @@ RangeWriter::~RangeWriter() {
     stop();
     auto drop = [](Stripe* st) {
         if (!st) return;
-        pool_release_aligned(st->p, st->bytes);
+        release_buffer(st->p, st->bytes);
         delete st;
     };
     for (auto& a : stripes_) drop(a.load());
@@ -137,22 +147,19 @@ uint64_t RangeWriter::stripe_begin(uint64_t k) const {
 
 RangeWriter::Stripe* RangeWriter::open(uint64_t k) {
     if (Stripe* st = stripes_[k].load(std::memory_order_acquire)) return st;
-    std::lock_guard<std::mutex> lk(m_);
+    // One lock per stripe (of a few): its buffer (8 MB, zeroed) is made under it. Made under the
+    // sink's one lock, every worker reaching a new band of stripes waited for all the others'
+    // (13% of A.T.copy()'s workers on Windows, PR 323).
+    std::lock_guard<std::mutex> lk(opening_[k % kOpening]);
     if (Stripe* st = stripes_[k].load(std::memory_order_acquire)) return st;
     if (written_[k].load()) throw std::logic_error("RangeWriter: a piece of a stripe already written (a byte written twice)");
-    auto* st = new Stripe();
+    auto st = std::make_unique<Stripe>();
     st->s = first_ + k;
     st->need = stripe_begin(k + 1) - stripe_begin(k);
-    const uint64_t end = up(r_.file_offset + stripe_begin(k + 1));
-    try {
-        st->bytes = static_cast<size_t>(end - st->s * kStripe);
-        st->p = aligned_buffer(st->bytes);
-    } catch (...) {
-        delete st;
-        throw;
-    }
-    stripes_[k].store(st, std::memory_order_release);
-    return st;
+    st->bytes = static_cast<size_t>(up(r_.file_offset + stripe_begin(k + 1)) - st->s * kStripe);
+    st->p = aligned_buffer(st->bytes);
+    stripes_[k].store(st.get(), std::memory_order_release);
+    return st.release();
 }
 
 char* RangeWriter::get(uint64_t pos, uint64_t len) {
@@ -191,7 +198,7 @@ void RangeWriter::fill(uint64_t k, uint64_t bytes) {
     stripes_[k].store(nullptr, std::memory_order_release);
     std::unique_lock<std::mutex> lk(m_);
     if (failed_) {
-        pool_release_aligned(st->p, st->bytes);
+        release_buffer(st->p, st->bytes);
         delete st;
         throw pycauset::io_error("explicit write failed (see the first error)");
     }
@@ -261,6 +268,19 @@ void RangeWriter::write(Stripe& st) {
                                      std::strerror(w < 0 ? errno : EIO) + ")");
         off += static_cast<uint64_t>(w);
     }
+#ifdef __linux__
+    // Written through, as on Windows: the stripe on the disk before the writer takes the next, its
+    // pages out of the cache. Left as dirty cache, the result's own bytes were "PyCauset grows" to
+    // the write-behind (the machine's unwritten data up 64 MB in a reading) while memory was short,
+    // and every such reading paused the workers for 2 s: `K + 1` of a 4.2 GB antisymmetric float32
+    // file past the memory ran 13-82 s, 28 of 44 s paused; the clean pages also pushed the
+    // operand's out. (The queue already holds the workers to the disk's pace.)
+    if (sync_file_range(fd, static_cast<off_t>(da), static_cast<off_t>(len),
+                        SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER) != 0)
+        throw pycauset::io_error("explicit write: writing " + std::to_string(len) + " bytes at file offset " +
+                                 std::to_string(da) + " to the disk failed (" + std::strerror(errno) + ")");
+    posix_fadvise(fd, static_cast<off_t>(da), static_cast<off_t>(len), POSIX_FADV_DONTNEED);
+#endif
 #endif
     g_written.fetch_add(len, std::memory_order_relaxed);
 }
@@ -281,7 +301,7 @@ void RangeWriter::writer() {
         } catch (...) {
             err = std::current_exception();
         }
-        pool_release_aligned(st->p, st->bytes);
+        release_buffer(st->p, st->bytes);
         delete st;
         std::lock_guard<std::mutex> lk(m_);
         if (err && !failed_) failed_ = err;
