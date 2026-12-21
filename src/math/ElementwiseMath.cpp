@@ -36,6 +36,10 @@ namespace detail {
 // f(a) of a predicate f, read in `compute` (ElementwisePredicates.cpp: its own unit, the nine
 // predicates' loops over every compute type).
 std::unique_ptr<MatrixBase> map_predicate(const MatrixBase& a, MathFn f, pattern::Algebra alg, DataType compute);
+// f(a) of a transcendental function f (exp ... arctanh), computed in `compute` and stored as `result`
+// (ElementwiseTranscendental.cpp: its own unit, their loops over every float and complex type).
+std::unique_ptr<MatrixBase> map_transcendental(const MatrixBase& a, MathFn f, pattern::Algebra alg, DataType compute,
+                                               DataType result);
 }  // namespace detail
 
 namespace {
@@ -87,25 +91,6 @@ inline T real_fn(T x) {
     else if constexpr (F == MathFn::Sign) return x > T(0) ? T(1) : x < T(0) ? T(-1) : x == T(0) ? T(0) : x;
     else if constexpr (F == MathFn::Sqrt) return std::sqrt(x);
     else if constexpr (F == MathFn::Cbrt) return std::cbrt(x);
-    else if constexpr (F == MathFn::Exp) return std::exp(x);
-    else if constexpr (F == MathFn::Exp2) return std::exp2(x);
-    else if constexpr (F == MathFn::Expm1) return std::expm1(x);
-    else if constexpr (F == MathFn::Log) return std::log(x);
-    else if constexpr (F == MathFn::Log2) return std::log2(x);
-    else if constexpr (F == MathFn::Log10) return std::log10(x);
-    else if constexpr (F == MathFn::Log1p) return std::log1p(x);
-    else if constexpr (F == MathFn::Sin) return std::sin(x);
-    else if constexpr (F == MathFn::Cos) return std::cos(x);
-    else if constexpr (F == MathFn::Tan) return std::tan(x);
-    else if constexpr (F == MathFn::Arcsin) return std::asin(x);
-    else if constexpr (F == MathFn::Arccos) return std::acos(x);
-    else if constexpr (F == MathFn::Arctan) return std::atan(x);
-    else if constexpr (F == MathFn::Sinh) return std::sinh(x);
-    else if constexpr (F == MathFn::Cosh) return std::cosh(x);
-    else if constexpr (F == MathFn::Tanh) return std::tanh(x);
-    else if constexpr (F == MathFn::Arcsinh) return std::asinh(x);
-    else if constexpr (F == MathFn::Arccosh) return std::acosh(x);
-    else if constexpr (F == MathFn::Arctanh) return std::atanh(x);
     else if constexpr (F == MathFn::Floor) return std::floor(x);
     else if constexpr (F == MathFn::Ceil) return std::ceil(x);
     else if constexpr (F == MathFn::Trunc) return std::trunc(x);
@@ -121,9 +106,6 @@ inline T real_fn(T x) {
 template <MathFn F, typename C>
 inline C complex_fn(C z) {
     using P = typename C::value_type;
-    constexpr P kLog2E = P(1.442695040888963407359924681001892137);
-    constexpr P kLog10E = P(0.434294481903251827651128918916605082);
-    constexpr P kLn2 = P(0.693147180559945309417232121458176568);
     if constexpr (F == MathFn::Sign) {
         // NumPy's: an infinite part gives its sign alone (nan when both parts are infinite, or a
         // part is nan and none infinite); otherwise z / |z|, scaled first so that a modulus past
@@ -138,29 +120,6 @@ inline C complex_fn(C z) {
         const P a = re / s, b = im / s, r = std::sqrt(a * a + b * b);
         return C(a / r, b / r);
     } else if constexpr (F == MathFn::Sqrt) return std::sqrt(z);
-    else if constexpr (F == MathFn::Exp) return std::exp(z);
-    else if constexpr (F == MathFn::Exp2) return std::exp(C(z.real() * kLn2, z.imag() * kLn2));
-    else if constexpr (F == MathFn::Expm1) {
-        const P a = std::sin(z.imag() / P(2));
-        return C(std::expm1(z.real()) * std::cos(z.imag()) - P(2) * a * a, std::exp(z.real()) * std::sin(z.imag()));
-    } else if constexpr (F == MathFn::Log) return std::log(z);
-    else if constexpr (F == MathFn::Log2) { const C l = std::log(z); return C(l.real() * kLog2E, l.imag() * kLog2E); }
-    else if constexpr (F == MathFn::Log10) { const C l = std::log(z); return C(l.real() * kLog10E, l.imag() * kLog10E); }
-    else if constexpr (F == MathFn::Log1p) {
-        const P l = std::hypot(z.real() + P(1), z.imag());
-        return C(std::log(l), std::atan2(z.imag(), z.real() + P(1)));
-    } else if constexpr (F == MathFn::Sin) return std::sin(z);
-    else if constexpr (F == MathFn::Cos) return std::cos(z);
-    else if constexpr (F == MathFn::Tan) return std::tan(z);
-    else if constexpr (F == MathFn::Arcsin) return std::asin(z);
-    else if constexpr (F == MathFn::Arccos) return std::acos(z);
-    else if constexpr (F == MathFn::Arctan) return std::atan(z);
-    else if constexpr (F == MathFn::Sinh) return std::sinh(z);
-    else if constexpr (F == MathFn::Cosh) return std::cosh(z);
-    else if constexpr (F == MathFn::Tanh) return std::tanh(z);
-    else if constexpr (F == MathFn::Arcsinh) return std::asinh(z);
-    else if constexpr (F == MathFn::Arccosh) return std::acosh(z);
-    else if constexpr (F == MathFn::Arctanh) return std::atanh(z);
     else if constexpr (F == MathFn::Rint) return C(std::nearbyint(z.real()), std::nearbyint(z.imag()));
     else if constexpr (F == MathFn::Reciprocal) {
         // NumPy's (Smith's): no overflow in |z|^2.
@@ -188,7 +147,7 @@ inline T int_fn(T x) {
         // uint64 holds |int64| (the int64 values cast modulo 2^64: a "negative" one is 0 - it).
         if constexpr (std::is_same_v<T, uint64_t>) return x >= (uint64_t{1} << 63) ? uint64_t{0} - x : x;
         else if constexpr (rules::Rules<T>::kind != rules::Kind::Signed) return x;
-        else return x < 0 ? static_cast<T>(-x) : x;
+        else return x < 0 ? rules::Rules<T>::sub(T(0), x) : x;  // (wraps at the minimum: NumPy's dtype tried first)
     } else static_assert(F == MathFn::Sign, "not an integer map");
 }
 
@@ -263,16 +222,13 @@ struct ComplexPart {
     auto operator()(C z) const { return Imag ? z.imag() : z.real(); }
 };
 
-// g(Math<F>{}) for the function f: the one place a function's name becomes its loop.
+// g(Math<F>{}) for the function f: the one place a function's name becomes its loop (the transcendental
+// functions: map_transcendental, ElementwiseTranscendental.cpp).
 template <typename G>
 std::unique_ptr<MatrixBase> with_math(MathFn f, G&& g) {
     switch (f) {
 #define PYC_MATH_CASE(NAME) case MathFn::NAME: return g(Math<MathFn::NAME>{});
-        PYC_MATH_CASE(Abs) PYC_MATH_CASE(Sign) PYC_MATH_CASE(Sqrt) PYC_MATH_CASE(Cbrt) PYC_MATH_CASE(Exp)
-        PYC_MATH_CASE(Exp2) PYC_MATH_CASE(Expm1) PYC_MATH_CASE(Log) PYC_MATH_CASE(Log2) PYC_MATH_CASE(Log10)
-        PYC_MATH_CASE(Log1p) PYC_MATH_CASE(Sin) PYC_MATH_CASE(Cos) PYC_MATH_CASE(Tan) PYC_MATH_CASE(Arcsin)
-        PYC_MATH_CASE(Arccos) PYC_MATH_CASE(Arctan) PYC_MATH_CASE(Sinh) PYC_MATH_CASE(Cosh) PYC_MATH_CASE(Tanh)
-        PYC_MATH_CASE(Arcsinh) PYC_MATH_CASE(Arccosh) PYC_MATH_CASE(Arctanh) PYC_MATH_CASE(Floor)
+        PYC_MATH_CASE(Abs) PYC_MATH_CASE(Sign) PYC_MATH_CASE(Sqrt) PYC_MATH_CASE(Cbrt) PYC_MATH_CASE(Floor)
         PYC_MATH_CASE(Ceil) PYC_MATH_CASE(Trunc) PYC_MATH_CASE(Rint) PYC_MATH_CASE(Reciprocal)
         PYC_MATH_CASE(Fabs) PYC_MATH_CASE(Deg2rad) PYC_MATH_CASE(Rad2deg)
 #undef PYC_MATH_CASE
@@ -294,7 +250,9 @@ DataType real_of_complex(DataType d) {
 
 // f(a) in the result's compute dtype (float16 in float32, as NumPy).
 std::unique_ptr<MatrixBase> float_map(const MatrixBase& a, MathFn f, DataType result) {
-    return with_math(f, [&](auto fn) { return map::unary(a, algebra_of(f), promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math), result, fn, "map.float"); });
+    const DataType compute = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
+    if (f >= MathFn::Exp && f <= MathFn::Arctanh) return detail::map_transcendental(a, f, algebra_of(f), compute, result);
+    return with_math(f, [&](auto fn) { return map::unary(a, algebra_of(f), compute, result, fn, "map.float"); });
 }
 
 // abs and sign of integers; floor, ceil, trunc of integers and bool are their values.
@@ -312,15 +270,20 @@ std::unique_ptr<MatrixBase> int_route(const MatrixBase& a, MathFn f) {
         const DataType r = d == DataType::BIT ? DataType::INT8 : d;
         return map::unary(a, algebra_of(f), promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic), r, Math<MathFn::Reciprocal>{}, "map.int");
     }
-    // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps).
+    // abs of a signed integer: value bounds (|min| needs the next wider dtype; NumPy wraps), in
+    // the operand's dtype first where its range would take a scan (`measured`, math/Reductions.hpp).
+    auto go = [&](DataType dt) {
+        const DataType c = promotion::compute_dtype_for(dt, d, promotion::Compute::Arithmetic);
+        return map::unary(a, algebra_of(f), c, dt, Math<MathFn::Abs>{}, "map.int");
+    };
+    auto kept = measured({&a}, [&] { return go(d); });
     const auto r = int_range(a);
     if (!r) throw std::logic_error("unary_math: integer range");
     const int128 hi = std::max(r->hi < 0 ? -r->hi : r->hi, r->lo < 0 ? -r->lo : r->lo);
     const auto dt = bounded_int_dtype(IntRange{0, hi}, d);
     if (!dt) throw std::overflow_error("absolute: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
     // (uint64 holds |int64|: the operand read modulo 2^64, a "negative" one is 0 - it.)
-    const DataType c = promotion::compute_dtype_for(*dt, d, promotion::Compute::Arithmetic);
-    return map::unary(a, algebra_of(f), c, *dt, Math<MathFn::Abs>{}, "map.int");
+    return kept && *dt == d ? std::move(kept) : go(*dt);
 }
 
 // ---- power: a ** s, s ** a (OPERATOR_LAYER.md §3.5) -----------------------------------------
@@ -368,7 +331,7 @@ struct IntSquare {
     template <typename C>
     static constexpr bool accepts = std::is_integral_v<C>;
     template <typename C>
-    C operator()(C x) const { return static_cast<C>(x * x); }
+    C operator()(C x) const { return rules::Rules<C>::mul(x, x); }  // (wraps: NumPy's dtype tried first)
 };
 struct IntRPow {
     uint64_t b;  // the base modulo 2^64
@@ -385,28 +348,29 @@ struct IntRPow {
 // An integer result: exact under value bounds (the dtype widens where a value needs it; NumPy
 // wraps), computed in 64-bit modular arithmetic.
 std::unique_ptr<MatrixBase> int_power(const MatrixBase& a, const ScalarArg& s, bool reflected, DataType floor) {
-    const auto ar = int_range(a);
     const auto sr = int_range(s);
-    if (!ar || !sr) throw std::logic_error("power: integer range");
+    if (!sr) throw std::logic_error("power: integer range");
     const int128 sv = sr->lo;
-    IntRange r{};
-    pattern::Algebra alg{false, 0, true, false};
-    if (!reflected) {
-        if (sv < 0) negative_int_power();
-        const uint64_t k = static_cast<uint64_t>(sv);
-        r = range_power(*ar, {sv, sv});
-        alg = {k > 0, k == 0 || (k & 1) == 0 ? 2 : 1, true, false};
-    } else {
-        if (a.rows() * a.cols() > 0 && ar->lo < 0) negative_int_power();
-        r = a.rows() * a.cols() > 0 ? range_power({sv, sv}, *ar) : IntRange{1, 1};
-    }
+    if (!reflected && sv < 0) negative_int_power();
+    const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
+    const pattern::Algebra alg = reflected ? pattern::Algebra{false, 0, true, false}
+                                           : pattern::Algebra{sbits > 0, sbits == 0 || (sbits & 1) == 0 ? 2 : 1, true, false};
+    auto go = [&](DataType dt) {
+        const DataType c = promotion::compute_dtype_for(dt, a.get_data_type(), promotion::Compute::Arithmetic);
+        if (reflected) return map::unary(a, alg, c, dt, IntRPow{sbits}, "map.power.int");
+        if (sbits == 2) return map::unary(a, alg, c, dt, IntSquare{}, "map.power.int");
+        return map::unary(a, alg, c, dt, IntPow{sbits}, "map.power.int");
+    };
+    // (NumPy's dtype first where a's range would take a scan: `measured`, math/Reductions.hpp.)
+    auto kept = measured({&a}, [&] { return go(floor); });
+    const auto ar = int_range(a);
+    if (!ar) throw std::logic_error("power: integer range");
+    const bool empty = a.rows() * a.cols() == 0;
+    if (reflected && !empty && ar->lo < 0) negative_int_power();
+    const IntRange r = !reflected ? range_power(*ar, {sv, sv}) : !empty ? range_power({sv, sv}, *ar) : IntRange{1, 1};
     const auto dt = bounded_int_dtype(r, floor);
     if (!dt) throw std::overflow_error("power: integer result does not fit int64 / uint64 (PyCauset does not wrap)");
-    const DataType c = promotion::compute_dtype_for(*dt, a.get_data_type(), promotion::Compute::Arithmetic);
-    const uint64_t sbits = static_cast<uint64_t>(sv);  // modulo 2^64
-    if (reflected) return map::unary(a, alg, c, *dt, IntRPow{sbits}, "map.power.int");
-    if (sbits == 2) return map::unary(a, alg, c, *dt, IntSquare{}, "map.power.int");
-    return map::unary(a, alg, c, *dt, IntPow{sbits}, "map.power.int");
+    return kept && *dt == floor ? std::move(kept) : go(*dt);
 }
 
 // A float or complex result, in its compute dtype (float16 in float32, as NumPy).

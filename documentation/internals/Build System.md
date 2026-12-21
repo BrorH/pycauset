@@ -158,6 +158,26 @@ instantiates holds only what depends on its argument; a type-erased wrapper
 instantiation. To look for the next one: the sizes of the library's sections
 (`dumpbin /headers`) and the strings in `.data` (type names start with `.?AV`).
 
+**A stored type for each compute type, not every one.** The map family (`MapFamily.hpp`) once
+compiled each integer operation's whole kernel for every stored integer dtype under every
+integer compute type: 8 x 8 kernels for abs, sign, the integer powers, the scalar ops, clip,
+round and the rest, of which promotion::compute_dtype_for gives 12 (each type into itself, and
+uint8 in int16 / int32, uint16 in int32, uint32 in int64). That grew with uint8/16/32 becoming
+compute types (R2), and it was 37-53% of the three heaviest units (clang `-ftime-trace`: 93% of
+their time was optimizing and emitting code, the parsing a few seconds). `stored_as` now names
+those pairs only, as the zip family's does; any other pair is a logic_error, never a silent
+path. Measured on Linux (GCC 13, Release, 4 jobs, 2026-12-21): `ElementwiseMath.cpp` 557 ->
+298 CPU-s and 4.0 -> 2.8 GB, `ScalarOps.cpp` 339 -> 140 s, `ElementwiseParams.cpp` 212 -> 101 s;
+the clean build 3,478 -> 2,812 CPU-s, 890 -> 723 s wall, its longest unit 514 -> 299 s.
+That left `ElementwiseMath.cpp` the longest unit and over the 2.5 GB rule (about 40 functors over
+every compute type): its nineteen transcendental functions (exp ... arctanh, no integer loops and
+nothing shared with the rest) are a unit of their own, `ElementwiseTranscendental.cpp`, as the
+predicates are. `ElementwiseMath.cpp` 296 -> 143 CPU-s and 2.76 -> 2.42 GB, the new unit 94 s and
+1.6 GB; the clean build 2,812 -> 2,495 CPU-s, 723 -> 643 s wall, its longest unit 299 -> 144 s
+(`ElementwiseMath.cpp`, then `ValuesInt.cpp` at 136 s). To profile a build: `tools/build_profile.py` (a compiler launcher that
+records every unit's time and peak memory, and their ranking); for the templates inside a unit,
+compile it with clang's `-ftime-trace`.
+
 **One module, no export tables.** The core was a shared library of its own, and on Windows
 both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in
 the core's export table, ~210 characters each (5.7 MB of names), for the 178 the extension

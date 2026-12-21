@@ -5,7 +5,7 @@ the test stays as a regression guard after the fix.
 
 ## Bug documentation
 
-Bugs go into `documentation/dev/VERIFY.md`, one numbered row each (the number is the finding's name), with:
+Bugs go into `documentation/dev/BUG_CATALOG.md`, one numbered row each (the number is the finding's name), with:
 
 - the source (a large-size pass, an independent trial, the random comparison with NumPy, the
   author's own use, a deliberately broken kernel);

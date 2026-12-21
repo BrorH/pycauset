@@ -1,0 +1,238 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "bfa2defd73673ea321e2ab096cd5f43133374bce",
+  "time": "2026-12-21T19:55:46Z",
+  "author_time": "2026-12-21T19:55:46Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "One meaning of available memory and resident pages, one write-behind registration rule, one GIL adapter with an audit (catalog 614-617)"
+ },
+ "benchmarks": [
+  {
+   "group": "a80k[51GB]",
+   "name": "A+=1[base]",
+   "fullname": "windows_pr339_proof::a80k[51GB]::A+=1[base]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.6,
+     31.4,
+     31.4
+    ],
+    "device_written_GB": [
+     51.3,
+     51.2,
+     51.2
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 63.0,
+    "max": 64.0,
+    "mean": 63.333333333333336,
+    "stddev": 0.5773502691896257,
+    "rounds": 3,
+    "median": 63.0,
+    "iqr": 0.5,
+    "q1": 63.0,
+    "q3": 63.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 63.0,
+    "hd15iqr": 64.0,
+    "ops": 0.015789473684210527,
+    "total": 190.0,
+    "iterations": 1,
+    "data": [
+     64.0,
+     63.0,
+     63.0
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "A+=1[PR 339]",
+   "fullname": "windows_pr339_proof::a80k[51GB]::A+=1[PR 339]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.4,
+     32.2,
+     32.2
+    ],
+    "device_written_GB": [
+     51.2,
+     51.3,
+     51.3
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 63.8,
+    "max": 64.1,
+    "mean": 63.93333333333333,
+    "stddev": 0.15275252316519297,
+    "rounds": 3,
+    "median": 63.9,
+    "iqr": 0.15000000000000568,
+    "q1": 63.849999999999994,
+    "q3": 64.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 63.8,
+    "hd15iqr": 64.1,
+    "ops": 0.01564129301355579,
+    "total": 191.79999999999998,
+    "iterations": 1,
+    "data": [
+     64.1,
+     63.9,
+     63.8
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "A+1[base]",
+   "fullname": "windows_pr339_proof::a80k[51GB]::A+1[base]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     31.9,
+     31.3,
+     31.6
+    ],
+    "device_written_GB": [
+     51.2,
+     51.2,
+     51.2
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 61.2,
+    "max": 61.8,
+    "mean": 61.4,
+    "stddev": 0.3464101615137722,
+    "rounds": 3,
+    "median": 61.2,
+    "iqr": 0.29999999999999716,
+    "q1": 61.2,
+    "q3": 61.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 61.2,
+    "hd15iqr": 61.8,
+    "ops": 0.016286644951140065,
+    "total": 184.2,
+    "iterations": 1,
+    "data": [
+     61.2,
+     61.2,
+     61.8
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "A+1[PR 339]",
+   "fullname": "windows_pr339_proof::a80k[51GB]::A+1[PR 339]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.2,
+     32.2,
+     32.5
+    ],
+    "device_written_GB": [
+     51.2,
+     51.2,
+     51.3
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 61.4,
+    "max": 62.1,
+    "mean": 61.76666666666667,
+    "stddev": 0.3511884584284259,
+    "rounds": 3,
+    "median": 61.8,
+    "iqr": 0.3500000000000085,
+    "q1": 61.599999999999994,
+    "q3": 61.95,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 61.4,
+    "hd15iqr": 62.1,
+    "ops": 0.016189962223421478,
+    "total": 185.3,
+    "iterations": 1,
+    "data": [
+     62.1,
+     61.4,
+     61.8
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-21T21:08:14.712763+00:00",
+ "version": "5.1.0",
+ "suite": "windows_pr339_proof",
+ "argv": [],
+ "profile": {
+  "name": "pc-past-ram",
+  "timer": "time.perf_counter",
+  "build": "Release MSVC 2022; old = 094202ca (PR 339's base), new = PR 339 bfa2defd",
+  "file": "a80k 51.2 GB n=80000 float64, 1.5x RAM",
+  "method": "fresh process per run, 3 alternating rounds, 120 s idle between, machine-wide device bytes",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.79
+}

@@ -118,6 +118,6 @@ send a pull request from a fork:
 3.  Run the gates: the three test commands above, `ruff check python tests benchmarks tools`,
     `python tools/check_dead_code.py` (needs `skylos==5.8.0`),
     `PYTHONPATH=python python tools/gen_stub.py --check` and `mkdocs build --strict`. A change to
-    an operation or a type also runs the gates CI does not run (the atlas, the read gate, the
-    speed gate): the full list is in [[project/protocols/Adding Operations|Adding Operations]] §6.
+    an operation or a type also runs the gates CI does not run in full (the speed gate, the
+    read gate's other dtypes): the full list is in [[project/protocols/Adding Operations|Adding Operations]] §6.
 4.  Push the branch and open a pull request against `r2`.

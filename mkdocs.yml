@@ -1,7 +1,7 @@
 site_name: PyCauset
 site_url: https://brorh.github.io/pycauset/
 docs_dir: documentation
-# The developer records (the R2 plan, the bug log, design records, the operation atlas) live in
+# The developer records (the R2 plan, the bug catalog, design records, the operation atlas) live in
 # documentation/dev/ but are not part of the site.
 exclude_docs: |
   dev/
@@ -322,6 +322,7 @@ nav:
       - project/protocols/index.md
       - project/protocols/Adding Operations.md
       - project/protocols/Adding Types.md
+      - project/protocols/Docs Dogfooding.md
       - project/protocols/Documentation Protocol.md
       - project/protocols/NumPy Alignment Protocol.md
       - project/protocols/Pre-alpha Policy.md

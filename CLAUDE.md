@@ -11,7 +11,7 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
   state: issue #216. Work not in it waits until after the week.
 - `documentation/dev/R2.md`: **the R2 plan: its scope in order (§0) and decisions** (it governs).
-- `documentation/dev/README.md`: the developer records (the bug log `VERIFY.md`, the R1 record
+- `documentation/dev/README.md`: the developer records (the bug catalog `BUG_CATALOG.md`, the R1 record
   and its decisions, the design records in `design/`, the operation atlas) and where the history is.
 - `documentation/project/protocols/Adding Operations.md`: **the procedure for adding or
   changing an operation** (check it does not exist; a functor in a family; §1b, the systems every

@@ -684,6 +684,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "iA@iv": (ib + "v = pc.vector(np.ones(N, dtype=np.int32))\n", "w = A @ v", None),
         "iA@X4": (ib + "X = pc.matrix(rng.random((N, 4)))\n", "Y = A @ X; Y[0, 0]", None),
         "iA+iA.T": (ib, "C = A + A.T; C[0, 0]", None),
+        "iA+1": (ib, "C = A + 1; C[0, 0]", None),
+        "abs(iA)": (ib, "C = abs(A); C[0, 0]", None),
+        "asarray(iA[:8000])": (ib, "x = np.asarray(A[:8000]); x[0, 0]", None),
+        "asarray(iA[:8000].T)": (ib, "x = np.asarray(A[:8000].T); x[0, 0]", None),
         "max(iA)": (ib, "s = pc.max(A)", None),
     }, 1)
     # A16 (catalog 563): a uint8 file (n = 80,000, 6.4 GB; 1.3x at --balloon 10) negated, saved as
@@ -743,7 +747,10 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # Below RAM, no limit: eigvalsh(S, k=4) of a file-backed symmetric n = 30,000 (3.6 GB packed;
     # the hunt's 23 GB case on a 64 GB machine took twice as long after the memory plan).
     s30 = "S = pc.load('s30k.pycauset'); S[0, 0]\n"
-    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None)}, 1)
+    out["eig_below_ram"] = ({"eigvalsh_k4[30k]": (s30, "e = pc.eigvalsh(S, k=4)", None),
+                             # The packed block product's width (PR 224's 16-wide block, PR 250's tiles).
+                             **{f"eigvalsh_k4[30k,w{w}]": (s30 + f"pc._native._set_eigen_block_width({w})\n",
+                                                          "e = pc.eigvalsh(S, k=4)", None) for w in (4, 16)}}, 1)
     # Hunt round 4's extra passes (catalog 552, 553, 501) on the 17 GB file: a lazy sum with a
     # transposed term, a window saved, a scaled view's product (A @ v for one pass).
     out["hunt4_fixes"] = ({
@@ -1259,6 +1266,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     }, 1)
     # Lane A (catalog 578): the complex64 file above's mirror sums (the Hermitian ones read it three
     # times: their class's finite-diagonal check an element at a time, twice); --balloon 12.5.
+    # Lane D (the access planner, math/Access.hpp): a dense float32 file read transposed and an
+    # antisymmetric float32 one (K = A - A.T, 4.2 GB packed) into dense results, past the memory
+    # (--balloon 11.5 on a 15 GB machine). Files: a46k_f32 and k46k_f32 in --dir.
+    k32 = "K = pc.load('k46k_f32.pycauset'); K[0, 1]; N = K.shape[0]\n"
+    out["planner"] = ({
+        "A.T.copy()": (a32, "C = A.T.copy(); C[0, 0]", None),
+        "A.T+1": (a32, "C = A.T + 1; C[0, 0]", None),
+        "K+1": (k32, "C = K + 1; C[0, 0]", None),
+        "sqrt(K)": (k32, "C = pc.sqrt(K); C[0, 0]", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1337,7 +1354,7 @@ def main(argv=None) -> int:
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
                 "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
-                "npy_write", "bool_symmetric", "export_view")
+                "npy_write", "bool_symmetric", "export_view", "planner")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)

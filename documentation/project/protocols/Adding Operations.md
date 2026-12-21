@@ -68,7 +68,7 @@ If nothing notices it, your PR description must say how you checked it.
 | Bit matrices | the reader hands out bits and counts (`repeat`): never unpack a causal matrix to bytes or to dense | ReduceFamily.hpp's header; [[internals/Order Layer]] for questions about the order | atlas `path` column (`written-out`, `generic`); speed gate's bit cases |
 | **Grids** (`BlockMatrix`) | the entry's first line: `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return op(x, ...); })) return g;`. Not where an element of the result depends on elements of other leaves (a scan, a sort): the value reader reads a grid as one operand | [[internals/Block Matrices]], "Operations that return grids" | atlas structure `block` |
 | **Memory plan** | an entry that allocates more than its result (temporaries, a copy, LAPACK workspace, a basis; not a tile's or a band's scratch of a few MB, a `core::PoolScratch`, nor O(n) per line) declares a `Cost` and makes a `core::Plan` before its first allocation. Working memory is claimed (`budget::Claim`), and fit is asked of the budget (`budget::fits`); no code reads the machine's free memory | [[internals/Memory and Data]], "The plan at the entry"; `documentation/dev/design/MEMORY_PLAN.md` §3.1-3.2 | `tools/check_memory.py` (CI) for reading memory figures; `tests/scale/test_no_quadratic_ram.py` (CI, Linux) only for the operations it lists: add yours |
-| **Reads in stored order** | an operand is read front to back in its storage order: a transposed or mirrored half by tiles, never one element per stored row. A measurement the operation needs (an integer range, NaN or inf, a checksum) is taken on that same read, never by a pass before it. Stored offsets are computed only where the access planner computes them (`ACCESS_PLANNER.md` §3, being built) | `documentation/dev/design/ACCESS_PLANNER.md`; catalog 470, 501, 533, 557 | the read gate `python -m tests.atlas.reads` (≤ 1.5 reads per stored page). Not in CI: run it |
+| **Reads in stored order** | an operand is read front to back in its storage order: a transposed or mirrored half by tiles, never one element per stored row. A measurement the operation needs (an integer range, NaN or inf, a checksum) is taken on that same read, never by a pass before it. Stored offsets are computed only where the access planner computes them (`ACCESS_PLANNER.md` §3, being built) | `documentation/dev/design/ACCESS_PLANNER.md`; catalog 470, 501, 533, 557 | the read gate `python -m tests.atlas.reads` (≤ 1.5 reads per stored page): CI (Linux) on bool, int8 and float64 against the committed snapshot; every dtype locally |
 | **Disk routes** | the values never depend on where an operand lives, on the route the plan chose or on the thread count: panels, tiles and split points are a function of the shape only. A kernel that scans large storage front to back reads it through `core::RangeReader` (explicit reads, Windows, 64 MiB and up); a result loop written by hand writes through the families' sink: `map::OutRows` (MapFamily.hpp: a packed row's padding, the structural diagonal), over `core/RangeWriter.hpp` (`choose_write_route`). The explicit sink writes a stripe once every byte of it is put, so a loop writes the result's rows in order, a band at a time: column spans that each run down every row before the next starts hold the whole result in memory (catalog 595) | [[internals/Out of Core]], "Execution", "Explicit reads", "Explicit writes" | nothing at test sizes: the atlas's files are small, so they never leave RAM and never take the explicit route. Test past the memory with [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] (`tests/engine/test_out_of_core.py`) |
 | `out=` and in place | the families write into a `core::Destination` when one is open; an entry that makes its result itself gets `out=` only as a copy | `include/pycauset/core/Destination.hpp`; MEMORY_PLAN.md §3.6 | engine tests of `out=` |
 | Lazy results | an operand may be pending (a lazy product or sum, LAZY.md L3, L5): reading its storage realizes it, so nothing is needed unless the operation can use the recipe instead. Realizing the user's lazy object is outside the call's plan (`Plan::Outside`) | `documentation/dev/design/LAZY.md` §2, L3 | CI's `PYCAUSET_LAZY=0` run (lazy against eager) |
@@ -243,21 +243,21 @@ a flag.
 
 ## 6. The gates (all must pass before the merge)
 
-CI runs only some of them, and PRs merge when CI is green, so the column "CI" matters: a gate
-marked **local** is checked by nobody unless the PR's author runs it and quotes the result in the
-PR description.
+PRs merge when CI is green, so the column "CI" matters: a gate marked **local** is checked by
+nobody unless the PR's author runs it and quotes the result in the PR description.
 
 | Gate | CI | Command | Requirement |
 |---|---|---|---|
-| Correctness | **local** | `pytest tests/atlas` | 0 ✗ cells, no correct cell on the `generic` or `numpy` path outside `KNOWN_SLOW`, no regression against `documentation/dev/atlas/atlas.json.gz` |
-| Reads | **local** (Linux) | `python -m tests.atlas.reads [op ...]` | every O(n²) cell at ≤ 1.5 reads per stored page, or a `KNOWN` budget with its reason (`documentation/dev/atlas/READS.md`) |
+| Correctness | CI (Linux) | `pytest tests/atlas` | 0 ✗ cells, no correct cell on the `generic` or `numpy` path outside `KNOWN_SLOW`, no regression against `documentation/dev/atlas/atlas.json.gz` |
+| Reads | CI (Linux): bool, int8, float64 at one engine thread, against the snapshot; **local**: every dtype | `python -m tests.atlas.reads [op ...]` | every O(n²) cell at ≤ 1.5 reads per stored page, or a `KNOWN` budget with its reason (`documentation/dev/atlas/READS.md`). CI fails a cell that passed in the committed snapshot (`reads.json.gz`) and now reads past 2.5, or one it can no longer measure; a PR that improves cells regenerates it, so the next PR is held to the new level |
 | Memory | CI (Linux) | `pytest tests/scale/test_no_quadratic_ram.py`; `python tools/check_memory.py` (PR rules) | the operation's case added to the first; no memory figure read outside the budget |
-| Speed | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
+| Speed | **local**; the batch benchmark every ~5 PRs | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
 | Suites | CI | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
 | Dispatch | CI | `python tools/check_dispatch.py` | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family |
 | PR rules | CI | `python tools/check_pr_rules.py BASE HEAD` | benchmark runs added, never changed; a migration's net engine line delta not positive |
 | Lint, stub, docs | CI | `ruff check python tests benchmarks tools`; `python tools/check_dead_code.py`; `python tools/gen_stub.py --check` (in `test_typing.py`); `mkdocs build --strict` | pass |
 | Regressions | CI | `tests/engine/test_regress_<subject>.py` | a test per bug fixed |
+| Docs dogfooding | **once per release**, before it | a fresh agent builds one new thing from the documents alone ([[project/protocols/Docs Dogfooding]]) | every guess logged under "What the docs missed" in the PR and fixed there; an entry in `documentation/dev/DOGFOOD_LOG.md` |
 
 ### What the atlas does not see
 
@@ -339,7 +339,7 @@ rest with engine tests, or say in the PR why it does not apply:
 - [ ] The family chosen by §2; a functor or accumulator, its algebra stated.
 - [ ] Every row of §1b answered (in the PR description where nothing in CI checks it).
 - [ ] Atlas entry (and the mixed-pair lists for two operands); `pytest tests/atlas` and
-      `python -m tests.atlas.reads` pass, quoted in the PR (CI does not run them).
+      `python -m tests.atlas.reads <op>` (every dtype: CI runs three) pass.
 - [ ] Engine tests for what the atlas does not see (§6): NaN / inf / extremes, past the memory, `out=`.
 - [ ] Benchmarks in the PR: no case slower than r2 or NumPy, bit matrices included; the runs in `benchmarks/db/`.
 - [ ] Suites pass in both lazy modes; `check_dispatch` passes.

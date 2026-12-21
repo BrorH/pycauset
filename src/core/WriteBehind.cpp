@@ -8,8 +8,10 @@
 #include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/RangeWriter.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <memory>
 #include <atomic>
 #include <chrono>
@@ -42,6 +44,11 @@ struct View {
     // Bytes the writers reported into this view since a pass last wrote it (write_behind_account):
     // its share of State::pending, taken off when a pass writes the view or the view goes.
     std::shared_ptr<std::atomic<uint64_t>> reported = std::make_shared<std::atomic<uint64_t>>(0);
+    // Raised by write_behind_unregister before it waits for the pass (which holds State::m): the
+    // pass leaves the view at its next slice. A pass wrote the whole of a file being freed (a
+    // 3.6 GB temporary dropped after Ctrl-C: 1-2 s more in `del`, tens of seconds while the disk
+    // was busy) and its owner waited for all of it, pages it was about to discard.
+    std::shared_ptr<std::atomic<bool>> gone = std::make_shared<std::atomic<bool>>(false);
 };
 
 // Allocated once and never freed: the background thread is detached and may still run while
@@ -55,6 +62,7 @@ struct State {
         const char* b;
         size_t n;
         std::shared_ptr<std::atomic<uint64_t>> reported;
+        std::shared_ptr<std::atomic<bool>> gone;  // the view's (View::gone)
         uint64_t id;  // unique per mapping: a freed file's address range is often the next one's
     };
     std::mutex ranges_m;
@@ -129,15 +137,42 @@ State& state() {
 // page file.
 constexpr size_t kSlice = size_t{256} << 20;
 
-void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
+// Writes [p, p + len) of a shared view to its file; false (and the system's error code in
+// `error`) when it was not written. Windows' FlushViewOfFile fails with ERROR_LOCK_VIOLATION
+// while workers are writing the pages: retried `attempts` times, 1 ms apart. One definition for
+// the passes and the flush before explicit reads: a pass that ignored the failure released the
+// slice's pages dirty and took its bytes off the unwritten count (and its quick return
+// inflated the measured write speed, hence the dirty budget).
+bool flush_range(char* p, size_t len, int attempts, unsigned long& error) {
+#ifdef _WIN32
+    for (int attempt = 0;; ++attempt) {
+        if (FlushViewOfFile(p, len)) return true;
+        error = GetLastError();
+        if (error != ERROR_LOCK_VIOLATION || attempt >= attempts) return false;
+        Sleep(1);
+    }
+#else
+    (void)attempts;
+    if (msync(p, len, MS_SYNC) == 0) return true;
+    error = static_cast<unsigned long>(errno);
+    return false;
+#endif
+}
+
+// False when a slice could not be written: it is left in place (not released) for the next pass.
+bool flush_view(const View& v, bool resident, bool drop, bool release_ok) {
     auto* base = static_cast<char*>(v.p);
     const size_t keep = resident ? v.keep : 0;
+    bool all = true;
     for (size_t off = 0; off < v.n; off += kSlice) {
+        if (v.gone->load(std::memory_order_relaxed)) return false;  // being unmapped (its owner waits): unregister takes its bytes off
         const size_t len = std::min(kSlice, v.n - off);
-        const bool release = release_ok && off >= keep;
+        unsigned long error = 0;
+        const bool written = !v.writable || flush_range(base + off, len, 50, error);
+        all = all && written;
+        const bool release = release_ok && off >= keep && written;
 #ifdef _WIN32
         (void)drop;
-        if (v.writable) FlushViewOfFile(base + off, len);
         // VirtualUnlock on pages that are not locked removes them from the working set (and
         // fails with ERROR_NOT_LOCKED, which is expected): the documented way to trim a range.
         if (release) VirtualUnlock(base + off, len);
@@ -154,7 +189,6 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
         // (MADV_PAGEOUT, Linux 5.4: written already, so they are freed at once): a file larger
         // than RAM gains nothing from them, and other programs then find free memory instead of
         // waiting for the kernel to reclaim it.
-        if (v.writable) msync(base + off, len, MS_SYNC);
 #ifdef MADV_PAGEOUT
         if (release && v.writable && drop) madvise(base + off, len, MADV_PAGEOUT);
 #endif
@@ -164,6 +198,7 @@ void flush_view(const View& v, bool resident, bool drop, bool release_ok) {
 #endif
 #endif
     }
+    return all;
 }
 
 // The resident parts in the budget's ledger (budget::Held::resident): what the views keep.
@@ -234,7 +269,7 @@ void pass_locked(State& s, bool drop = false, bool release = true) {
     const auto t0 = std::chrono::steady_clock::now();
     for (const View& v : s.views) {
         const uint64_t r = v.reported->load();  // reported before this view's flush: written by it
-        flush_view(v, resident, drop, release);
+        if (!flush_view(v, resident, drop, release)) continue;  // still unwritten: counted, and the speed left alone
         v.reported->fetch_sub(r);
         take_off_pending(s, r);
         reported += r;
@@ -327,7 +362,12 @@ void run(State& s) {
         // PyCauset grows: its private memory, the bytes its writers reported, or (for writers
         // that report nothing) the machine's unwritten data while it holds writable files rose
         // by 64 MB since the last reading.
-        const bool grew = have_last && (r.process_private > last_private + 64 * kMiB ||
+        // (Not the explicit sinks' stripe buffers: a pause cannot give them back, only the workers
+        // completing them can, and the sink holds the workers to the disk's pace itself. Counted, a
+        // band of stripes opening after the last one's were written read as 80 MB of growth: a
+        // 2 s pause each time, a third of `K + 1` of a 4.2 GB file past the memory.)
+        const uint64_t private_now = r.process_private - std::min(r.process_private, explicit_write_buffered_bytes());
+        const bool grew = have_last && (private_now > last_private + 64 * kMiB ||
                                         reported_now > last_reported + 64 * kMiB ||
                                         (s.writable_views.load() > 0 && r.system_dirty > last_dirty + 64 * kMiB));
         // The resident parts give way (MEMORY_SAFETY.md 3.4): released whole while memory is
@@ -367,7 +407,7 @@ void run(State& s) {
             const bool given_back = s.pending.load() == 0 && kept == 0;
             if (!high || (given_back && now - paused_since > std::chrono::seconds(2))) set_throttled(s, false);
         }
-        last_private = r.process_private;
+        last_private = private_now;
         last_reported = s.pending.load();
         last_dirty = r.system_dirty;
         have_last = true;
@@ -387,7 +427,8 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     if (writable) {
         s.writable_views.fetch_add(1);
         std::lock_guard<std::mutex> rl(s.ranges_m);
-        s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported, s.next_range_id++});
+        s.ranges.push_back(State::Range{static_cast<const char*>(view), bytes, s.views.back().reported,
+                                         s.views.back().gone, s.next_range_id++});
     }
     if (!s.started) {
         s.started = true;
@@ -399,6 +440,11 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
 void write_behind_unregister(void* view) {
     if (view == nullptr) return;
     State& s = state();
+    {  // a pass writing this view stops at its next slice (View::gone), before `m` is waited for
+        std::lock_guard<std::mutex> rl(s.ranges_m);
+        for (const State::Range& r : s.ranges)
+            if (r.b == static_cast<const char*>(view)) r.gone->store(true, std::memory_order_relaxed);
+    }
     std::lock_guard<std::mutex> lk(s.m);
     {
         std::lock_guard<std::mutex> rl(s.ranges_m);
@@ -567,17 +613,9 @@ void flush_view_for_reads(const void* base) {
 #ifdef _WIN32
         auto* p = static_cast<char*>(v.p);
         for (size_t off = 0; off < v.n; off += kSlice) {
-            const size_t len = std::min(kSlice, v.n - off);
-            for (int attempt = 0;; ++attempt) {
-                if (FlushViewOfFile(p + off, len)) break;
-                const DWORD err = GetLastError();
-                if (err == ERROR_LOCK_VIOLATION && attempt < 10000) {  // pages being written: wait for it
-                    Sleep(1);
-                    continue;
-                }
-                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) +
-                                              ")");
-            }
+            unsigned long err = 0;
+            if (!flush_range(p + off, std::min(kSlice, v.n - off), 10000, err))
+                throw pycauset::io_error("flushing a file before explicit reads failed (error " + std::to_string(err) + ")");
         }
 #endif
         return;

@@ -16,6 +16,8 @@ If you are adding or changing behavior, start with:
 
 - [[project/protocols/Pre-alpha Policy|Pre-alpha Policy]]
 - [[project/protocols/Documentation Protocol|Documentation Protocol]]
+- [[project/protocols/Docs Dogfooding|Docs Dogfooding]]: once per release, a fresh agent builds one new
+  thing from the documents alone and logs every guess; the same PR fixes the documents.
 - [[project/protocols/Adding Operations|Adding Matrix/Vector Operations]]
 - [[project/protocols/Adding Types|Adding Matrix/Vector Types]]
 - [[project/protocols/Release Process|Release Process]]

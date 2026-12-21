@@ -46,6 +46,11 @@
 //     using Lane = ...;                                          // a column's running value
 //     static void lanes(Lane* z, const C* x, uint64_t len);      // z[q] += x[q]
 //     void absorb(const Lane& z);                                // a lane's rows into it
+//     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
+//                                                                // as one (default z += y)
+// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen) must offer join:
+// each_column adds the blocks' lanes of a column before absorbing them, and 1 + 1 of Seen's
+// "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of ones was False).
 
 #include <algorithm>
 #include <atomic>
@@ -67,10 +72,18 @@
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
+#include "pycauset/math/Access.hpp"
+#include "pycauset/matrix/SymmetricMatrix.hpp"
 
 namespace pycauset::reduce {
 
 enum class Mirror { None, Same, Negated, Conjugated, NegConjugated };
+
+// An antisymmetric element's mirror: the class's one rule (an integer's negation wraps).
+template <typename C>
+PYCAUSET_SCALAR_INLINE C negated(C v) {
+    return SymmetricMatrix<C>::template mirror_as<Structure::ANTISYMMETRIC>(v);
+}
 
 // The least work of a part (values, or 32-bit words of bits): ParallelFor runs fewer than 32
 // items on the calling thread, so an operand of 32 parts' work is cut into 32 to 64 of them.
@@ -476,8 +489,9 @@ void diagonal_line(Acc& acc, uint64_t q, C v, C zero, uint64_t len) {
     if (len > 1) acc.repeat(zero, len - 1, Mirror::None);
 }
 
-// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp), which the
-// lines below do not read.
+// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp): the lines below
+// read them through the mapping (the same values), the bit product kernels (a sum's route) by the
+// explicit reads.
 template <typename C>
 bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
     if (!S.r.two_valued()) return false;
@@ -485,7 +499,7 @@ bool explicit_bits(const MatrixBase& a, const zip::Side<C>& S) {
     return core::choose_read_route(*mp).explicit_route();
 }
 
-// Whether each_row / each_column read a (not bits read with explicit reads).
+// Whether a's line sums are best read by each_row / each_column (not bits read with explicit reads).
 template <typename C>
 bool reads_lines(const MatrixBase& a) {
     const zip::Side<C> S(a, a.rows(), a.cols());
@@ -507,6 +521,12 @@ template <typename Acc, typename C>
 struct LaneOf<Acc, C, std::void_t<typename Acc::Lane>> {
     using type = typename Acc::Lane;
 };
+// Lanes of two row blocks of a column as one: the accumulator's join, else their sum.
+template <typename Acc, typename Lane>
+inline void join_lane(Lane& z, const Lane& y) {
+    if constexpr (requires { Acc::join(z, y); }) Acc::join(z, y);
+    else z += y;
+}
 // Rows a lane takes before it is absorbed (32-bit values in 64-bit lanes stay exact).
 inline constexpr uint64_t kLaneRows = uint64_t{1} << 16;
 
@@ -541,7 +561,7 @@ PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
         if (m == Mirror::Conjugated) return std::conj(x);
         if (m == Mirror::NegConjugated) return -std::conj(x);
     }
-    if (m == Mirror::Negated) return C(0) - x;
+    if (m == Mirror::Negated) return negated(x);
     return x;
 }
 
@@ -664,16 +684,14 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
 }
 
 // acc over each row of a (NumPy's axis 1): one accumulator a row (init(i)), rows in tiles in
-// parallel; positions are columns. Empty for bits whose file is read with explicit reads: the bit
-// row pass reads those.
+// parallel; positions are columns.
 template <typename C, typename Acc, typename Init>
-std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) {
+std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(rows, init);
     if (rows == 0 || n == 0) return out;
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
-    if (explicit_bits(a, S)) return std::nullopt;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
     // page of every stored row each): for an accumulator with lanes, and for the others from
     // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
@@ -682,6 +700,34 @@ std::optional<std::vector<Acc>> each_row(const MatrixBase& a, const Init& init) 
     // stored triangle is at most 150 MB.
     if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
+    // A transposed dense operand (whole rows read its storage's columns; a file of any size):
+    // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
+    // band, the band's rows then reduced from the band. Tiles of rows read by the reader's rows
+    // were 16-64 rows tall, each reading a run that short of every stored row: a page of each read
+    // by every tile over it. (The symmetric family below kMirroredRows keeps the reader's rows: at
+    // most 150 MB stored, and the band's extra pass through memory made max(S, axis=1) 1.7x
+    // slower at n = 1448.)
+    if (!S.bits && S.r.tiles() && a.get_structure() == Structure::DENSE) {
+        const access::Layout& L = S.r.layout();
+        const uint64_t h = access::band_rows(L, sizeof(C)), parts = 64;
+        const core::PoolScratch<C> band(std::min(rows, h) * n);
+        for (uint64_t i0 = 0; i0 < rows; i0 += h) {
+            const access::Region g{i0, std::min(rows, i0 + h), 0, n};
+            const auto pieces = access::plan(L, g);
+            ParallelFor(0, pieces.size(), [&](size_t t) {
+                S.r.piece(g, pieces[t], [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                    std::copy(x, x + (b - a), band.get() + (i - i0) * n + a);
+                });
+            });
+            const uint64_t k = g.i1 - i0, per = (k + parts - 1) / parts;
+            ParallelFor(0, (k + per - 1) / per, [&](size_t t) {
+                zip::Scratch<C> sc(n, n, 1);
+                for (uint64_t i = i0 + t * per; i < std::min(g.i1, i0 + (t + 1) * per); ++i)
+                    reduce_row(S, i, 0, n, out[i], sc, band.get() + (i - i0) * n, Mirror::None);
+            });
+        }
+        return out;
+    }
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);  // (a closure: its lower half from C^T's bits)
     const bool bulk = !S.bits && S.r.reads_rows();
     const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
@@ -759,15 +805,13 @@ bool bit_block(const zip::Side<C>& S, PieceCache<C>& pc, uint64_t r0, uint64_t h
 //   bits       a two-valued operand goes by blocks of 64 x 64 bits (one bit transpose each): each
 //              column's ones and zeros counted (held a part long while the two values stay), or
 //              its first set and clear bit (positions); a block that is not bits as values.
-// Empty as each_row.
 template <typename C, typename Acc, typename Init>
-std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& init) {
+std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     if (rows == 0 || n == 0) return out;
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t j, C v) { diagonal_line(out[j], j, v, S.r.zero(), rows); })) return out;
-    if (explicit_bits(a, S)) return std::nullopt;
     if (const Mirror m = line_mirror(a, S); m != Mirror::None) return mirrored_lines<C, Acc>(S, n, init, m, false);
     std::unique_ptr<MatrixBase> lower = zip::lower_bits(S);
     const bool bulk = !S.bits && S.r.reads_rows();
@@ -782,7 +826,14 @@ std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& ini
     // values read as stored: panels of a long row cost twice the time at n = 4096) one panel.
     // Their accumulators within 64 MB.
     const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
-    uint64_t np = panels ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
+    // A file's panels at least a page of each row wide (4 KB of values, of bits): narrower panels
+    // shared each stored page, which every part over it read again in turn, and how often depended
+    // on which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35 times its
+    // pages through the read gate on 1 thread, 4.7 on 20).
+    // (A file only: in memory 64-column panels balance better, argmax(A, axis=0) at n = 1448 1.6x
+    // faster than page-wide ones.)
+    const uint64_t page = !a.is_file_backed() ? 64 : S.bits ? 4096 * 8 : 4096 / sizeof(C);
+    uint64_t np = panels ? std::clamp<uint64_t>(n / std::max<uint64_t>(64, page), 1, 64) : 1;
     const uint64_t width = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
     np = (n + width - 1) / width;
     // (Blocks of at least 32 rows (64 for bits): one panel of 1024 rows is 32 parts, which
@@ -926,7 +977,7 @@ std::optional<std::vector<Acc>> each_column(const MatrixBase& a, const Init& ini
             Lane* z0 = lanes[0]->get();
             for (uint64_t b = 1; b < nb; ++b) {
                 const Lane* __restrict zb = lanes[b]->get();
-                for (uint64_t j = 0; j < n; ++j) z0[j] += zb[j];
+                for (uint64_t j = 0; j < n; ++j) join_lane<Acc>(z0[j], zb[j]);
             }
             for (uint64_t j = 0; j < n; ++j) out[j].absorb(z0[j]);
             return out;

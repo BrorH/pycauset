@@ -34,6 +34,9 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
 
 ## How to release
 
+0. The release's round of [[project/protocols/Docs Dogfooding|Docs Dogfooding]] is merged: one
+   new thing built from the documents alone, its guess log fixed in the same PR, and its entry in
+   `documentation/dev/DOGFOOD_LOG.md` (which names the kind due next).
 1. Make sure CI is green on `main`: `ci.yml` (the suites on Linux and Windows, the C++ tests;
    macOS is not supported in Release 1 and has no job) and the
    sanitizers (`asan.yml`, a separate workflow that does not run for a push of prose only: look

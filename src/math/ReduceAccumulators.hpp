@@ -291,6 +291,7 @@ auto pick_minmax_span() -> void (*)(const T*, uint64_t, T&, T&, bool&) {
 //   Real     real storage otherwise (integers under a fractional factor: float64);
 //   Complex  complex storage or a complex factor.
 using reduce::Mirror;
+using reduce::negated;
 
 inline ReductionValue::Kind value_kind(const MatrixBase& m) {
     const DataType dt = m.get_data_type();
@@ -418,7 +419,9 @@ std::unique_ptr<VectorBase> float_sums_vector(const std::vector<W>& v, DataType 
 // sums into a vector of the sum's dtype (`lines`).
 template <typename C>
 struct IntSum {
-    static constexpr bool kCounts = true, kNegates = false;
+    // (An antisymmetric span: each element and its mirror, the dtype's wrapped negation: a signed
+    // minimum stored through a cast is its own, an unsigned x its 2^k - x.)
+    static constexpr bool kCounts = true, kNegates = true;
     using Line = int128;
     int128 s = 0;
     Line line() const { return s; }
@@ -434,11 +437,15 @@ struct IntSum {
     void absorb(const Lane& z) { s = checked_add(s, static_cast<int128>(z)); }
     void values(const C* x, uint64_t len, Mirror m) {
         const int128 v = int_span_sum<C>(x, len);
-        s = checked_add(s, m == Mirror::None ? v : 2 * v);
+        if (m != Mirror::Negated) return void(s = checked_add(s, m == Mirror::None ? v : 2 * v));
+        int128 w = 0;
+        for (uint64_t q = 0; q < len; ++q) w += static_cast<int128>(negated(x[q]));
+        s = checked_add(checked_add(s, v), w);
     }
     void repeat(C v, uint64_t count, Mirror m) {
         const int128 t = static_cast<int128>(v) * static_cast<int128>(count);
-        s = checked_add(s, m == Mirror::None ? t : 2 * t);
+        if (m != Mirror::Negated) return void(s = checked_add(s, m == Mirror::None ? t : 2 * t));
+        s = checked_add(checked_add(s, t), static_cast<int128>(negated(v)) * static_cast<int128>(count));
     }
     void scaled(const C*, uint64_t, double, Mirror) {}
     bool covers(C) const { return false; }
@@ -660,12 +667,13 @@ struct SquareSum {
 
 // Real extremes (integers and floats): the span kernel (pick_minmax_span); a nan makes both nan
 // (kNan: nanmax / nanmin, a nan is passed over; none but nans: nan). An antisymmetric span also
-// stands for its negation (floats: integers would wrap at the minimum). Bits stop once a 0 and a
-// 1 are seen (`top`: the largest value there can be).
+// stands for its negation (the dtype's: an integer's wraps, so where the span's least value
+// negates below its largest one's negation, a signed minimum or an unsigned 0, element by
+// element). Bits stop once a 0 and a 1 are seen (`top`: the largest value there can be).
 template <typename C, bool kNan = false>
 struct RealExt {
     using R = rules::Rules<C>;
-    static constexpr bool kCounts = false, kNegates = R::is_real;
+    static constexpr bool kCounts = false, kNegates = true;
     C lo{}, hi{};
     bool any = false, nan = false, bounded = false;
     void (*span)(const C*, uint64_t, C&, C&, bool&) = pick_minmax_span<C>();
@@ -686,9 +694,9 @@ struct RealExt {
             return;
         }
         take(l), take(h);
-        if constexpr (kNegates) {
-            if (m == Mirror::Negated) take(-h), take(-l);
-        }
+        if (m != Mirror::Negated) return;
+        if (negated(h) <= negated(l)) return take(negated(h)), take(negated(l));
+        for (uint64_t q = 0; q < len; ++q) take(negated(x[q]));
     }
     // The view's x * k is monotone in x (k finite): the stored extremes' images.
     void scaled(const C* x, uint64_t len, double k, Mirror m) {
@@ -706,9 +714,7 @@ struct RealExt {
     }
     void repeat(C v, uint64_t, Mirror m) {
         take(v);
-        if constexpr (kNegates) {
-            if (m == Mirror::Negated) take(-v);
-        }
+        if (m == Mirror::Negated) take(negated(v));
     }
     bool covers(C v) const { return (kNan && R::isnan(v)) || nan || (any && !(v < lo) && !(hi < v) && v == v); }
     void merge(const RealExt& o) {
@@ -808,6 +814,7 @@ struct Seen {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
     }
     void absorb(uint8_t z) { hit = hit || (z & (zero ? 2 : 1)) != 0; }
+    static void join(uint8_t& z, uint8_t y) { z |= y; }  // (bits, not counts: ReduceFamily.hpp join_lane)
     bool done() const { return hit; }
 };
 
@@ -1126,9 +1133,7 @@ struct Fixed {  // every line's accumulator the same
 
 template <typename C, typename Acc, typename Init = Fixed<Acc>>
 std::vector<Acc> lines_of(const MatrixBase& m, bool by_rows, const Init& init = Init{Acc{}}) {
-    auto r = by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
-    if (!r) throw std::runtime_error("reduction along an axis: bits read from a file with explicit reads have no route");
-    return std::move(*r);
+    return by_rows ? reduce::each_row<C, Acc>(m, init) : reduce::each_column<C, Acc>(m, init);
 }
 
 template <typename T, typename F>

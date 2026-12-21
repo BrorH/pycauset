@@ -297,6 +297,9 @@ class Op:
     # where the documentation leaves the class open.
     dtype: Callable | None = None
     cls: Callable | None = None
+    # The second operand is only a truth value (where's condition): it takes no part in the
+    # result's dtype and is never read as a number by the reference.
+    condition2: bool = False
 
 
 def _svals(x):
@@ -666,7 +669,8 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
     own = _to_np(OPERAND[0])
     own2 = _to_np(OPERAND[1]) if op.arity == 2 else None
     exact = None
-    if own2 is not None and {own.dtype.kind, own2.dtype.kind} == {"i", "u"} and np.uint64 in (own.dtype, own2.dtype):
+    if (own2 is not None and not op.condition2 and {own.dtype.kind, own2.dtype.kind} == {"i", "u"}
+            and np.uint64 in (own.dtype, own2.dtype)):
         with np.errstate(all="ignore"):
             exact = np.asarray(op.ref(own.astype(np.int64), own2.astype(np.int64)))
     if exact is not None and exact.dtype.kind in "iu":
@@ -697,7 +701,7 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         return False
     want = _pc_name(str(ref.dtype))
     have = cell.result_dtype
-    if (op.arity == 2 and ref.dtype.kind in "fc" and op.name != "float_power"
+    if (op.arity == 2 and not op.condition2 and ref.dtype.kind in "fc" and op.name != "float_power"
             and not (is_int(xdt) and is_int(OPERAND_DT[1]))
             and ref.dtype == np.result_type(np.dtype(np_dtype(xdt)), np.dtype(np_dtype(OPERAND_DT[1])))):
         # A float result of the operands' promotion: PyCauset's (float32 with float64 stays float32,
@@ -706,8 +710,13 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         want = pc._debug_resolve_promotion("mul" if op.name in ("power", "pow_matrix") else "add",
                                            xdt, OPERAND_DT[1])["result_dtype"]
         if ref.dtype.itemsize > np.dtype(np_dtype(want)).itemsize:
-            with np.errstate(all="ignore"):
-                ref = ref.astype(np_dtype(want))
+            with np.errstate(all="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                # The work is done at the result's precision (the wider operand is read rounded
+                # to it): NumPy's ufunc on the operands in that dtype is a reference too, so an
+                # ill-conditioned element (logaddexp near 0) is judged by its own precision.
+                wide = ref
+                ref = np.asarray(op.ref(own.astype(np_dtype(want)), own2.astype(np_dtype(want))))
     elif xdt == "complex_float16":
         # NumPy computes complex32 as complex64; PyCauset keeps complex32
         want = {"complex_float32": "complex_float16", "float32": "float16"}.get(want, want)
@@ -718,6 +727,8 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
         with np.errstate(all="ignore"):
             if op.arity == 2:  # (the atlas's integers are small: int64 holds the exact values)
                 wide_int = [v.astype(np.uint64 if v.dtype == np.uint64 else np.int64) for v in (own, own2)]
+                if op.condition2:
+                    wide_int[1] = own2
                 exact = np.asarray(op.ref(*wide_int), dtype=object)
                 # the bounds are the operands' ranges: every pair of their values counts
                 needed = np.asarray(op.ref(wide_int[0].reshape(-1, 1), wide_int[1].reshape(1, -1)))
@@ -879,7 +890,7 @@ def _math_ops() -> list[Op]:
         Op("where_scalars", "binary", lambda x, y: pc.where(x, 2.5, 0.0), lambda a, b: np.where(a, 2.5, 0.0),
            vector=True, compare="ulp"),
         Op("where_scalar", "binary", lambda x, y: pc.where(y, x, 1), lambda a, b: np.where(b, a, 1), 2, vector=True,
-           compare="ulp"),
+           compare="ulp", condition2=True),
         Op("clip_matrix", "binary", lambda x, y: pc.clip(x, y, 3), lambda a, b: np.clip(a, b, 3), 2, vector=True,
            compare="ulp"),
         Op("clip_matrix_hi", "binary", lambda x, y: pc.clip(x, 0, y), lambda a, b: np.clip(a, 0, b), 2, vector=True,
@@ -1676,6 +1687,10 @@ def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
     return True
 
 
+# The groups whose two-operand operations get the mixed-dtype and mixed-structure cells.
+PAIRED_GROUPS = ("binary", "elementwise", "bitwise", "compare", "product")
+
+
 def enumerate_cells(storages=("ram",)) -> list[Cell]:
     cells = []
     for op in OPS:
@@ -1687,18 +1702,20 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                             if st == "file" and view != "plain":
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
-    # every dtype pair, dense/plain, for the binary element-wise ops and matmul
-    for name in ("add", "sub", "mul", "div", "matmul", "floor_divide", "remainder", "left_shift", "power",
-                 "float_power", "maximum", "gcd", "logical_and", "hypot", "ldexp"):
+    # Every two-operand matrix operation (arity 2, PAIRED_GROUPS) on every dtype pair (dense, plain)
+    # and every structure pair (float64, plain): derived from the operation, not listed by name, so a
+    # new two-operand operation gets its mixed cells without an edit here (a name list missed most
+    # of them until 2026-12-21).
+    paired = [op for op in OPS if op.arity == 2 and op.matrix and op.group in PAIRED_GROUPS]
+    for op in paired:
         for d1, d2 in itertools.product(DTYPES, DTYPES):
             if d1 != d2:
-                cells.append(Cell(name, d1, "dense", "plain", dtype2=d2))
-    # every structure pair, float64/plain
+                cells.append(Cell(op.name, d1, "dense", "plain", dtype2=d2))
     mats = [s for s in STRUCTURES if s not in ("vector", "unit_vector", "causal", "c_plus_ct")]
-    for name in ("add", "sub", "mul", "matmul", "floor_divide", "left_shift", "maximum", "logical_and", "hypot"):
+    for op in paired:
         for s1, s2 in itertools.product(mats, mats):
             if s1 != s2:
-                cells.append(Cell(name, "float64", s1, "plain", structure2=s2))
+                cells.append(Cell(op.name, "float64", s1, "plain", structure2=s2))
     return cells
 
 

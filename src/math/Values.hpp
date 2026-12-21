@@ -31,11 +31,13 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/RawRows.hpp"
+#include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
-#include "../compute/ooc/MirrorTiles.hpp"
+#include "pycauset/math/Access.hpp"
 
 namespace pycauset::values {
 
@@ -287,12 +289,25 @@ public:
             return;
         }
         visit_matrix(a, [&](const auto& typed) { bind(typed); });
+        // Measured (MeasuredReads, math/Reductions.hpp): every value through segment, rows, block
+        // or read, none from storage behind the reader's back.
+        if (probe_) flat_ = nullptr, raw_fn_ = nullptr;
     }
 
     // (i, j) for j in [j0, j1): a pointer into storage when the segment is stored in C as it is,
     // else into buf (a.cols() elements: the general path reads the whole row and returns
     // buf + j0).
-    const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const { return fn_(*this, i, j0, j1, buf); }
+    const C* segment(uint64_t i, uint64_t j0, uint64_t j1, C* buf) const {
+        const C* p = fn_(*this, i, j0, j1, buf);
+        measure(p, j1 - j0);
+        return p;
+    }
+    // Logical rows [i0, i1) into buf (row-major, cols() wide) whatever the class: read_rows
+    // (ViewRead.hpp), measured under a MeasuredReads scope as every read here is.
+    void read(uint64_t i0, uint64_t i1, C* buf) const {
+        pycauset::read_rows<C>(a_, i0, i1, buf);
+        measure(buf, (i1 - i0) * a_.cols());
+    }
 
     // Row i's columns [j0, j1) as stored, where they lie in storage contiguously and the view
     // changes no value (factor 1, no conjugation, no antisymmetric or Hermitian diagonal among
@@ -310,21 +325,49 @@ public:
     // where segments are read from storage (use segment()). `result`: the class of what the
     // kernel writes; a result that stores the symmetric family's upper half only reads its stored
     // rows as segments (zero copy).
-    bool rows(uint64_t i0, uint64_t i1, C* buf) const { return rows_fn_ && rows_fn_(*this, i0, i1, buf); }
+    bool rows(uint64_t i0, uint64_t i1, C* buf) const {
+        if (!rows_fn_ || !rows_fn_(*this, i0, i1, buf)) return false;
+        measure(buf, (i1 - i0) * a_.cols());
+        return true;
+    }
     bool reads_rows(Structure result = Structure::DENSE) const {
         return rows_fn_ != nullptr && (result == Structure::DENSE || !mirrored_rows_);
     }
 
     // An operand whose whole rows read its storage's columns: a transposed dense one, or the
     // symmetric family where the result is dense (its lower half), read by mirror tiles
-    // (ooc/MirrorTiles.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns [j0, j1) into dst
+    // (math/Access.hpp). block(i0, i1, j0, j1, dst): rows [i0, i1) x columns [j0, j1) into dst
     // (j1 - j0 wide), through the view, for every dense operand and the symmetric family
     // (`blocks`): a routine tiled for one operand reads its other such operands by the same blocks.
     bool tiles(Structure result = Structure::DENSE) const {
         return block_fn_ != nullptr && (mirrored_rows_ ? result == Structure::DENSE : a_.is_transposed());
     }
     bool blocks() const { return block_fn_ != nullptr; }
-    void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const { block_fn_(*this, i0, i1, j0, j1, dst); }
+    void block(uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) const {
+        const access::Region g{i0, i1, j0, j1};
+        const uint64_t w = j1 - j0;
+        for (const access::Piece& p : access::plan(layout_, g, access::kTile))
+            piece(g, p, [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                C* to = dst + (i - i0) * w + (a - j0);
+                if (x != to) std::copy(x, x + (b - a), to);
+            }, dst);
+    }
+    // Where blocks(): the storage's layout (the planner's input: math/Access.hpp), and piece p of a
+    // region it planned, f(i, j0, j1, x) for each logical row of it (x[j - j0] is (i, j)). Pieces
+    // of one region may be read in parallel.
+    const access::Layout& layout() const { return layout_; }
+    // (Each run measured as it is handed over, under a MeasuredReads scope.)
+    template <typename F>
+    void piece(const access::Region& g, const access::Piece& p, F&& f, C* tile = nullptr) const {
+        const auto measured = [&](uint64_t i, uint64_t a, uint64_t b, const C* x) {
+            measure(x, b - a);
+            f(i, a, b, x);
+        };
+        using G = decltype(measured);
+        block_fn_(*this, g, p, {const_cast<void*>(static_cast<const void*>(&measured)), [](void* c, uint64_t i, uint64_t a, uint64_t b, const C* x) {
+                                    (*static_cast<const G*>(c))(i, a, b, x);
+                                }, tile});
+    }
 
     // A real dense operand stored in C under a real factor k (2.5 * M): row i's storage from j0,
     // whose logical values are C(double(x) * k) (logical_span's rule), so a kernel can apply the
@@ -437,7 +480,12 @@ private:
     using Fn = const C* (*)(const Reader&, uint64_t, uint64_t, uint64_t, C*);
     using RowsFn = bool (*)(const Reader&, uint64_t, uint64_t, C*);
     using RawFn = const void* (*)(const Reader&, uint64_t, uint64_t, uint64_t);
-    using BlockFn = void (*)(const Reader&, uint64_t, uint64_t, uint64_t, uint64_t, C*);
+    struct RowSink {
+        void* ctx;
+        void (*call)(void*, uint64_t, uint64_t, uint64_t, const C*);
+        C* tile = nullptr;  // where a mirror piece the region's width wide may be gathered (block())
+    };
+    using BlockFn = void (*)(const Reader&, const access::Region&, const access::Piece&, RowSink);
 
     template <typename Src>
     void bind(const Src& typed) {
@@ -452,10 +500,14 @@ private:
         if (!kStoredRows || a_.is_transposed()) rows_fn_ = &Reader::rows_typed<Src>;
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
             runs_file_ = !a_.is_transposed() && (a_.cols() + 4096 / sizeof(In)) <= typed.base_cols() && typed.is_file_backed();
+        if constexpr (kStoredRows && !std::is_same_v<Src, DiagonalMatrix<In>>)
+            if (!a_.is_transposed() && !runs_file_ && typed.is_file_backed())
+                ahead_ = std::max<uint64_t>(1, (uint64_t{8} << 20) / std::max<uint64_t>(1, typed.base_cols() * sizeof(In)));
         if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>)
-            block_fn_ = &Reader::block_typed<In>;
+            layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) rows_fn_ = &Reader::rows_typed<Src>, mirrored_rows_ = true;
-        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>) block_fn_ = &Reader::block_symmetric<In>;
+        if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && has_raw_rows_v<In, Src>)
+            layout_ = access::layout_of(typed), block_fn_ = &Reader::piece_typed<Src, In>;
         constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
         constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
         if constexpr (kTri || kDiag) {
@@ -518,6 +570,13 @@ private:
                 }
             }
         }
+        // Integer storage of at most 32 bits read in a type that holds its values exactly: its
+        // extremes measured where a MeasuredReads scope asks for them.
+        if constexpr (std::is_same_v<Src, DenseMatrix<In>> && std::is_integral_v<In> && !std::is_same_v<In, bool> && sizeof(In) <= 4)
+            if constexpr (std::is_same_v<C, double> ||
+                          (std::is_integral_v<C> && (std::is_signed_v<C> == std::is_signed_v<In> ? sizeof(C) >= sizeof(In)
+                                                                                                    : std::is_signed_v<C> && sizeof(C) > sizeof(In))))
+                probe_ = MeasuredReads::of(a_);
         if constexpr (std::is_same_v<Src, DenseMatrix<C>>) {
             if (!a_.is_transposed() && !a_.is_subview() && s_ == std::complex<double>(1.0, 0.0) && !conj_ &&
                 typed.base_cols() == a_.cols())
@@ -540,84 +599,71 @@ private:
         return true;
     }
 
-    template <typename In>
-    static void block_typed(const Reader& r, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) {
-        const auto& m = *static_cast<const DenseMatrix<In>*>(r.typed_);
-        const uint64_t bc = m.base_cols();
-        const bool direct = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
-        const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * (j1 - j0));
-        In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
-        const In* base = m.data() + m.row_offset() * bc + m.col_offset();
-        if (m.is_transposed()) ooc::mirror_tile(base, bc, i0, i1, j0, j1, into, m.is_file_backed());
-        else ooc::straight_tile(base, bc, i0, i1, j0, j1, into, m.is_file_backed());
-        if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * (j1 - j0), r.s_, r.conj_);
+    // Piece p of region g (access::plan) through the view, f(i, j0, j1, x) for each logical row of it:
+    // the mirror's value rule on the gathered stored values (SymmetricMatrix::mirror_as), then the
+    // factor and conjugation; the symmetric family's diagonal (+0 when antisymmetric, the Hermitian
+    // rule's otherwise). A direct run stored in C with no view to apply is handed over in place.
+    // The mirror's kind of a layout's class (DENSE: a transposed dense storage, no value rule).
+    template <typename Src>
+    static Structure kind_of(const Src& m) {
+        if constexpr (requires { m.kind(); }) return m.kind();
+        else return Structure::DENSE;
     }
 
-    // The symmetric family by square blocks (as raw_rows reads its rows: the view's transposition
-    // is in its factor and conjugation): the part on or above the diagonal from the block's stored
-    // rows, the part below mirrored from a run of each stored row of its columns, every run asked
-    // for first in one request where the storage is a file. A dense result's band of rows so reads
-    // each stored page about once, where whole rows gather their lower part a value of every
-    // stored row at a time (catalog 598: where(S > 1, S, 0) of a 4.2 GB file past the memory read
-    // it 35 times in 150 s).
-    template <typename In>
-    static void block_symmetric(const Reader& r, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* dst) {
-        const auto& m = *static_cast<const SymmetricMatrix<In>*>(r.typed_);
-        const uint64_t w = j1 - j0;
-        const bool direct = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
-        const core::PoolScratch<In> raw(direct ? 0 : (i1 - i0) * w);
-        In* into = direct ? reinterpret_cast<In*>(dst) : raw.get();
-        const auto* bytes = static_cast<const char*>(m.require_mapper()->get_data());
-        const auto stored_row = [&](uint64_t i) { return reinterpret_cast<const In*>(bytes + m.get_row_offset(i)); };
-        // Row i's columns [max(i, j0), j1) at stored_row(i); column j's rows [max(i0, j + 1), i1)
-        // at stored_row(j) + (row - j).
-        const uint64_t jl = std::max(j0, std::min(j1, i1));  // [j0, jl): columns with a part below the diagonal
-        if (m.is_file_backed()) {
-            core::PoolScratch<const char*> starts((i1 - i0) + (jl - j0));
-            core::PoolScratch<size_t> sizes((i1 - i0) + (jl - j0));
-            size_t count = 0;
-            for (uint64_t i = i0; i < i1; ++i)
-                if (const uint64_t lo = std::max(i, j0); lo < j1)
-                    starts.get()[count] = reinterpret_cast<const char*>(stored_row(i) + (lo - i)), sizes.get()[count++] = (j1 - lo) * sizeof(In);
-            for (uint64_t j = j0; j < jl; ++j)
-                if (const uint64_t from = std::max(i0, j + 1); from < i1)
-                    starts.get()[count] = reinterpret_cast<const char*>(stored_row(j) + (from - j)), sizes.get()[count++] = (i1 - from) * sizeof(In);
-            core::read_soon_runs(starts.get(), sizes.get(), count);
-        }
-        for (uint64_t i = i0; i < i1; ++i)
-            if (const uint64_t lo = std::max(i, j0); lo < j1)
-                std::memcpy(into + (i - i0) * w + (lo - j0), stored_row(i) + (lo - i), (j1 - lo) * sizeof(In));
-        switch (m.kind()) {
-            case Structure::ANTISYMMETRIC: mirrored_part<Structure::ANTISYMMETRIC>(m, into, w, i0, i1, j0, jl); break;
-            case Structure::HERMITIAN: mirrored_part<Structure::HERMITIAN>(m, into, w, i0, i1, j0, jl); break;
-            case Structure::SKEW_HERMITIAN: mirrored_part<Structure::SKEW_HERMITIAN>(m, into, w, i0, i1, j0, jl); break;
-            default: mirrored_part<Structure::SYMMETRIC>(m, into, w, i0, i1, j0, jl); break;
-        }
-        if (!direct) logical_span<C>(raw.get(), 1, dst, (i1 - i0) * w, r.s_, r.conj_);
-        // The diagonal: +0 when antisymmetric (read_rows_into's), the Hermitian rule's otherwise.
-        for (uint64_t i = std::max(i0, j0); i < std::min(i1, j1); ++i) {
-            C* d = dst + (i - i0) * w + (i - j0);
-            if (m.kind() == Structure::ANTISYMMETRIC) *d = C(0);
-            else patch_hermitian<C>(m, r.a_, d, 1, 1);
-        }
-    }
-
-    // The block's part below the diagonal (columns [j0, jl)): (i, j) = mirror(stored(j, i)), 32
-    // columns at a time (32 runs read side by side, each row's 32 values written together).
-    template <Structure K, typename In>
-    static void mirrored_part(const SymmetricMatrix<In>& m, In* into, uint64_t w, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t jl) {
-        const auto* bytes = static_cast<const char*>(m.require_mapper()->get_data());
-        constexpr uint64_t B = 32;
-        for (uint64_t jb = j0; jb < jl; jb += B) {
-            const uint64_t je = std::min(jl, jb + B);
-            const In* p[B];
-            for (uint64_t j = jb; j < je; ++j) p[j - jb] = reinterpret_cast<const In*>(bytes + m.get_row_offset(j));  // (j, i) at [i - j]
-            for (uint64_t i = std::max(i0, jb + 1); i < i1; ++i) {
-                In* row = into + (i - i0) * w - j0;
-                const uint64_t end = std::min(je, i);
-                for (uint64_t j = jb; j < end; ++j) row[j] = SymmetricMatrix<In>::template mirror_as<K>(p[j - jb][i - j]);
+    template <typename Src, typename In>
+    static void piece_typed(const Reader& r, const access::Region& g, const access::Piece& p, RowSink sink) {
+        const auto& m = *static_cast<const Src*>(r.typed_);
+        // (A mirror piece stored in C with no view to apply, as wide as the region, straight into
+        // the caller's block.)
+        const bool into = sink.tile && p.mirror && p.r1 - p.r0 == g.j1 - g.j0 && std::is_same_v<In, C> &&
+                          r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_ && kind_of(m) == Structure::DENSE;
+        const core::PoolScratch<In> tile(into ? 0 : access::scratch_values(r.layout_, g, p));
+        const core::PoolScratch<C> buf(g.j1 - g.j0);
+        const bool plain = std::is_same_v<In, C> && r.s_ == std::complex<double>(1.0, 0.0) && !r.conj_;
+        const Structure kind = kind_of(m);
+        access::read<In>(r.layout_, g, p, into ? reinterpret_cast<In*>(sink.tile) : tile.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const In* run, bool mirrored) {
+            const uint64_t len = j1 - j0;
+            const bool diagonal = kind != Structure::DENSE && kind != Structure::SYMMETRIC && j0 <= i && i < j1;
+            if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>) {
+                if (mirrored && kind != Structure::SYMMETRIC) {  // (run is the piece's scratch)
+                    In* x = const_cast<In*>(run);
+                    switch (kind) {
+                        case Structure::ANTISYMMETRIC:
+                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::ANTISYMMETRIC>(x[q]);
+                            break;
+                        case Structure::HERMITIAN:
+                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::HERMITIAN>(x[q]);
+                            break;
+                        default:
+                            for (uint64_t q = 0; q < len; ++q) x[q] = Src::template mirror_as<Structure::SKEW_HERMITIAN>(x[q]);
+                            break;
+                    }
+                }
             }
-        }
+            if (plain && !diagonal) return sink.call(sink.ctx, i, j0, j1, reinterpret_cast<const C*>(run));
+            logical_span<C>(run, 1, buf.get(), len, r.s_, r.conj_);
+            if (diagonal) {
+                C* d = buf.get() + (i - j0);
+                if (kind == Structure::ANTISYMMETRIC) *d = C(0);
+                else patch_hermitian<C>(m, r.a_, d, 1, 1);
+            }
+            sink.call(sink.ctx, i, j0, j1, buf.get());
+        }, into);
+    }
+
+    // A file read a stored row after another: at the first row of each panel of `ahead_` rows
+    // (about 8 MB), the next panel asked for (the first too, at row 0), so the disk reads ahead of
+    // the faults. Without it a reduction of a dense file on Windows read 1.6 GB/s, a product's
+    // panels 2.3 GB/s; A + 1 waited on its faults (72% of the disk's rate).
+    template <typename Row>
+    void ask_ahead(uint64_t i, const Row& row) const {
+        if (i % ahead_ != 0) return;
+        const uint64_t n = a_.rows();
+        const auto ask = [&](uint64_t r0, uint64_t r1) {
+            if (r0 + 1 < r1) core::read_soon(row(r0), static_cast<size_t>(row(r1 - 1) - row(r0)));
+        };
+        if (i == 0) ask(0, std::min(n, ahead_ + 1));
+        if (i + ahead_ < n) ask(i + ahead_, std::min(n, i + 2 * ahead_ + 1));
     }
 
     // Where the segment lies in storage: its first stored value and the step, or null.
@@ -632,6 +678,7 @@ private:
                 if (runs_file_ && i % core::kRunsAhead == 0)
                     core::read_soon_runs(base + i * bc + j0, static_cast<int64_t>(bc * sizeof(In)), (j1 - j0) * sizeof(In),
                                          std::min<uint64_t>(core::kRunsAhead, a_.rows() - i));
+                else if (ahead_ && j0 == 0) ask_ahead(i, [&](uint64_t r) { return reinterpret_cast<const char*>(base + r * bc); });
                 return base + i * bc + j0;
             }
             stride = static_cast<int64_t>(bc);  // (i, j) is base[j * bc + i]
@@ -642,6 +689,10 @@ private:
             uint64_t first = i;
             if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) first += m.has_diagonal() ? 0 : 1;
             if (j0 < first || j1 <= j0) return nullptr;
+            if (ahead_ && j0 == first) {
+                const char* data = static_cast<const char*>(m.require_mapper()->get_data());
+                ask_ahead(i, [&](uint64_t r) { return data + m.get_row_offset(r); });
+            }
             return reinterpret_cast<const In*>(static_cast<const char*>(m.require_mapper()->get_data()) +
                                                m.get_row_offset(i)) + (j0 - first);
         } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
@@ -728,8 +779,10 @@ private:
     RowsFn rows_fn_ = nullptr;
     RawFn raw_fn_ = nullptr;
     BlockFn block_fn_ = nullptr;
+    access::Layout layout_;
     bool cheap_ = false, mirrored_rows_ = false;
     bool runs_file_ = false;  // a narrow window of a mapped file (stored(): its runs asked for ahead)
+    uint64_t ahead_ = 0;      // a file's stored rows read in turn: rows of a panel asked for ahead (ask_ahead)
     const C* scaled_ = nullptr;
     uint64_t scaled_stride_ = 0;
     const C* (*diag_fn_)(const Reader&, uint64_t, uint64_t, C*) = nullptr;
@@ -740,6 +793,11 @@ private:
     const DenseMatrix<bool>* lower_ = nullptr;
     bool closure_ = false, has_diag_const_ = false;
     const C* flat_ = nullptr;
+    ReadProbe* probe_ = nullptr;
+    void measure(const C* p, uint64_t len) const {
+        if constexpr (std::is_arithmetic_v<C>)
+            if (probe_) probe_->add(p, len);
+    }
     Structure pattern_ = Structure::DENSE;
     bool has_diagonal_ = false;
     C zero_{};

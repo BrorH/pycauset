@@ -9,7 +9,7 @@ promise does not hold on a machine in use. A fix of the headline feature, not ne
 
 ## 1. What happened (Windows, 10 cores, 32 GB, NVMe; the maintainer using the machine)
 
-- **The crash (VERIFY 293, fixed):** `(2 * C) @ x`, n = 200,000, int64 values near 2^40: the
+- **The crash (catalog 293, fixed):** `(2 * C) @ x`, n = 200,000, int64 values near 2^40: the
   product wrote the scaled causal matrix out as a dense integer matrix (~320 GB); RAM and C: hit
   100%, Windows froze and restarted. Fixed by a route over the bits, and guarded by
   a bound on a matrix-vector product's own storage (its operands' size or the free memory,
@@ -24,8 +24,8 @@ promise does not hold on a machine in use. A fix of the headline feature, not ne
     (modified) pages stayed at 0.3-0.5 GB throughout; available memory plateaued at 3.1-3.5 GB,
     held by clean mapped pages in the process's working set (reclaimable, already on disk).
 - **A killed run holds its memory for minutes**: Windows writes a killed process's unwritten
-  mapped pages to the (deleted) file before releasing them (the same mechanism as VERIFY 261).
-- **Round 22 (VERIFY 294-295):** `C @ v` with int64 values whose sums overflow builds a dense
+  mapped pages to the (deleted) file before releasing them (the same mechanism as catalog 261).
+- **Round 22 (catalog 294-295):** `C @ v` with int64 values whose sums overflow builds a dense
   temporary of 40-56 bytes per element before raising OverflowError (n = 20,011: past 6 GB).
 
 ## 2. The principle
@@ -92,7 +92,7 @@ takes nothing more (no resident growth, minimal dirty budget).
 - `place_in_ram` (PersistentObject.cpp) asks the pressure-aware governor: a new object goes to a
   file when RAM after it would leave less than the OS's comfort level.
 - The storage bound (in, core/MemoryPlan.hpp): the other entries plan as MEMORY_PLAN.md §6 proceeds.
-- The integer matvec routes past 2^53 (VERIFY 294-295): an exact integer kernel over the stored
+- The integer matvec routes past 2^53 (catalog 294-295): an exact integer kernel over the stored
   rows (int128 sums), and OverflowError found without a dense temporary.
 
 ## 4. Proof: a test in the project, no external tool
@@ -138,7 +138,7 @@ above, with these details settled by the Linux measurements (LOG.md, session 22)
   not PyCauset's readings, so it can judge the old engine too (all four cases fail there).
 Windows (session 23, the maintainer's machine in use): the `machine` case passes (n = 906,012,
 a 48 GB file on 32 GB: never below the floor, max unwritten 434 MB, a 16 MB allocation p99
-13 ms, min available 6.56 GB); the write budget counts reported bytes per file (VERIFY 428, 438).
+13 ms, min available 6.56 GB); the write budget counts reported bytes per file (catalog 428, 438).
 The `balloon` case passes too (min available 3.85 GB), and the 2,000,000-element run completed
 (a 233 GB file; min available 3.65 GB, a 16 MB allocation at most 11 ms; run at 10 of 20 threads
 with pauses for temperature, so its times are not the §6 speed comparison). Left: the

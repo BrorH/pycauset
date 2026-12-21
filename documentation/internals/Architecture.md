@@ -60,7 +60,10 @@ integer result).
 **One definition of view semantics:** `include/pycauset/math/ViewValue.hpp` (how scale,
 transposition and conjugation combine with a stored element). Every reader uses it;
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
-its compute type a row segment at a time (the storage itself where it already is that segment);
+its compute type a row segment at a time (the storage itself where it already is that segment),
+or a region in stored-order pieces from the access planner (`include/pycauset/math/Access.hpp`:
+the one place that knows where packed and transposed storage keeps a logical element and in
+which order a region is read; design `documentation/dev/design/ACCESS_PLANNER.md`);
 the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (written as words
 where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
 (`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
