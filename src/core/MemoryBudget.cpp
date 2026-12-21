@@ -67,14 +67,14 @@ uint64_t limit() { return g_limit.load(std::memory_order_relaxed); }
 
 int64_t set_thread_request(int64_t ram_up_to) {
     const int64_t previous = t_request;
-    t_request = ram_up_to < 0 ? -1 : ram_up_to;
+    t_request = ram_up_to == kInRam ? kInRam : ram_up_to < 0 ? -1 : ram_up_to;
     return previous;
 }
 int64_t thread_request() { return t_request; }
 
 bool place_in_ram(uint64_t bytes, bool claimed) {
     if (t_request >= 0 && bytes > static_cast<uint64_t>(t_request)) return false;
-    if (claimed) return true;
+    if (claimed || t_request == kInRam) return true;
     if (bytes < kSmallBytes) return true;
     const uint64_t reserve = MemoryGovernor::instance().get_safety_margin();
     switch (MemoryGovernor::instance().read_pressure().level) {  // a reading at most 50 ms old

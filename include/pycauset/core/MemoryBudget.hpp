@@ -64,8 +64,11 @@ uint64_t limit();
 
 // The calling thread's placement request (storage="disk", max_in_ram_bytes): a new storage of
 // more than `ram_up_to` bytes goes to a file (0: every one); -1, the default: no request, the
-// budget decides alone. Returns the previous request, to restore. An operation's worker thread
-// takes on its caller's (LongRun's run_step_watched).
+// budget decides alone; kInRam: every one in RAM whatever the room (a test's operand in memory
+// while other processes take the machine's: placement by the room is a heuristic). Returns the
+// previous request, to restore. An operation's worker thread takes on its caller's (LongRun's
+// run_step_watched).
+inline constexpr int64_t kInRam = -2;
 int64_t set_thread_request(int64_t ram_up_to);
 int64_t thread_request();
 
