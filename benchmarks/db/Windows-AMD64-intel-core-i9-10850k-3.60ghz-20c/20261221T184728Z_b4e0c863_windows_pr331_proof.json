@@ -1,0 +1,142 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "b4e0c8631d10c84713c791e04ea3dffb20970fb9",
+  "time": "2026-12-21T18:15:24Z",
+  "author_time": "2026-12-21T18:15:24Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Benchmark database: the planner's residency runs after the write-pause fix (K + 1 steady 16.0-16.3 s)"
+ },
+ "benchmarks": [
+  {
+   "group": "K+1[k100k_f32]",
+   "name": "K+1[base]",
+   "fullname": "windows_pr331_proof::K+1[k100k_f32]::K+1[base]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     5.5,
+     2.2,
+     0.7
+    ],
+    "device_written_GB": [
+     40.0,
+     40.0,
+     40.0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 35.4,
+    "max": 40.7,
+    "mean": 37.9,
+    "stddev": 2.6627053911388714,
+    "rounds": 3,
+    "median": 37.6,
+    "iqr": 2.6500000000000057,
+    "q1": 36.5,
+    "q3": 39.150000000000006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 35.4,
+    "hd15iqr": 40.7,
+    "ops": 0.026385224274406333,
+    "total": 113.7,
+    "iterations": 1,
+    "data": [
+     40.7,
+     37.6,
+     35.4
+    ]
+   }
+  },
+  {
+   "group": "K+1[k100k_f32]",
+   "name": "K+1[PR 331]",
+   "fullname": "windows_pr331_proof::K+1[k100k_f32]::K+1[PR 331]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     2.6,
+     2.9,
+     0.5
+    ],
+    "device_written_GB": [
+     40.0,
+     40.0,
+     40.0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 29.9,
+    "max": 31.5,
+    "mean": 30.900000000000002,
+    "stddev": 0.8717797887081357,
+    "rounds": 3,
+    "median": 31.3,
+    "iqr": 0.7999999999999972,
+    "q1": 30.6,
+    "q3": 31.4,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 29.9,
+    "hd15iqr": 31.5,
+    "ops": 0.032362459546925564,
+    "total": 92.7,
+    "iterations": 1,
+    "data": [
+     31.5,
+     31.3,
+     29.9
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-21T18:47:28.442449+00:00",
+ "version": "5.1.0",
+ "suite": "windows_pr331_proof",
+ "argv": [],
+ "profile": {
+  "name": "pc-past-ram",
+  "timer": "time.perf_counter",
+  "build": "Release MSVC 2022; base = pc_pre317 (r2 39d8e3b3 + read gate, PR 323's base), head = PR 331 b4e0c863",
+  "file": "k100k_f32: packed float32 antisymmetric n=100000 (20 GB, B - B.T of a100k cast to float32); the dense result 40 GB, 1.2x RAM",
+  "method": "fresh process per run, 3 alternating rounds, 60 s idle between, machine-wide device bytes",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.188
+}
