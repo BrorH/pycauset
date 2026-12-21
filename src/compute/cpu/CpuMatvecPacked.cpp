@@ -369,7 +369,11 @@ void fused4_call(const W* const* pr, const W* xs, W* ds, uint64_t len, const W* 
 
 // A stored row's run of T in W (packed_t's converted rows): half precision through floats, eight
 // per instruction (F16C; the scalar conversion made a float16 product at n = 1024 1.2x slower than
-// the half rows' reader it replaced), integers element by element. f: 2 * len floats of scratch.
+// the half rows' reader it replaced), integers and bool bytes element by element. f: 2 * len floats of scratch.
+// Storage packed_t reads converted to W: integers, half precision, bool bytes.
+template <typename T>
+constexpr bool kConverted = rules::Rules<T>::is_int || rules::Rules<T>::is_half || rules::Rules<T>::is_bool;
+
 template <typename W, typename T>
 void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
     if constexpr (rules::Rules<T>::is_half) {
@@ -400,11 +404,17 @@ void stored_in_wide(const T* t, uint64_t len, W* d, float* f) {
 // is formed (a stored inf times x's zero would be nan): catalog 571.
 template <typename W, typename T = W>
 bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedWindow* win = nullptr) {
-    constexpr bool kConvert = rules::Rules<T>::is_int || rules::Rules<T>::is_half;  // (read in W)
+    constexpr bool kConvert = kConverted<T>;
     const uint64_t n = m.rows();
-    const std::complex<double> sv = m.get_scalar();
-    const bool cj = m.is_conjugated() && rules::Rules<W>::is_complex;
     const Structure st = m.get_structure();
+    // A transposed Hermitian kind is its conjugate (A^T = conj(A), -conj(A) skew): the stored rows
+    // under the view's conjugation flipped and its factor conjugated, conj(s A^T x) = s' conj(A x).
+    const bool herm_t = rules::Rules<W>::is_complex && m.is_transposed() &&
+                        (st == Structure::HERMITIAN || st == Structure::SKEW_HERMITIAN);
+    const std::complex<double> sv = herm_t ? std::conj(m.get_scalar()) : m.get_scalar();
+    const bool cj = (m.is_conjugated() != herm_t) && rules::Rules<W>::is_complex;
+    if constexpr (rules::Rules<T>::is_bool)  // (bool bytes: the symmetric class; a bool triangle is bits)
+        if (st != Structure::SYMMETRIC) return false;
     if (m.is_subview() || (!rules::Rules<W>::is_complex && sv.imag() != 0.0) || n != m.cols() ||
         m.get_data_type() != MatrixTraits<T>::data_type || cls::bit_view(m) || (kConvert && w != 1) ||
         (st != Structure::TRIANGULAR && !is_symmetric_family(st)) || w < 1 ||
@@ -438,7 +448,6 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     } else if (st == Structure::ANTISYMMETRIC) {
         scatter = true; sign = -1;
     } else if constexpr (rules::Rules<W>::is_complex) {
-        if (transposed) return false;  // A^T is conj(A): the typed path
         if (st == Structure::HERMITIAN) { scatter = true; conj_scatter = true; }
         else if (st == Structure::SKEW_HERMITIAN) { scatter = true; conj_scatter = true; sign = -1; }
         else return false;
@@ -643,7 +652,8 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
                 for (size_t j = j0; j < j1; ++j) acc[j] += sg * d[j];
         }, 4096);
     }
-    const W t_sign = (st == Structure::ANTISYMMETRIC && transposed) ? W(-1) : W(1);  // A^T = -A
+    // A^T = -A; a skew-Hermitian A^T = -conj(A)
+    const W t_sign = ((st == Structure::ANTISYMMETRIC || st == Structure::SKEW_HERMITIAN) && transposed) ? W(-1) : W(1);
     for (uint64_t i = 0; i < n * w; ++i) y[i] = finish(t_sign * acc[i]);
     return true;
 }
@@ -695,7 +705,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     using Wide = std::conditional_t<rules::Rules<W>::is_complex, std::complex<double>, double>;  // (read_x's)
     W* y = out->data();
     if (st == Structure::DIAGONAL) {
-        if constexpr (rules::Rules<T>::is_int || rules::Rules<T>::is_half) return false;  // (their rules' own)
+        if constexpr (kConverted<T>) return false;  // (their rules' own)
         // x read once into pooled scratch and the stored diagonal by pointer (two vector
         // copies of x and an accessor per element: 12-15 ms at n = 10^6, NumPy's d * x 1.1).
         const auto* d = &cls::expect<DiagonalMatrix<W>>(m);
@@ -718,6 +728,7 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
     out->set_scalar(1.0);
     debug_trace::set_last(rules::Rules<T>::is_int ? "cpu.matvec.packed_int_f64"
                           : rules::Rules<T>::is_half ? "cpu.matvec.packed_half"
+                          : rules::Rules<T>::is_bool ? "cpu.matvec.packed_bool"
                           : std::is_same_v<W, double> ? "cpu.matvec.packed_f64"
                           : std::is_same_v<W, float> ? "cpu.matvec.packed_f32"
                           : std::is_same_v<W, std::complex<double>> ? "cpu.matvec.packed_c128" : "cpu.matvec.packed_c64");
@@ -727,11 +738,12 @@ bool packed_matvec_t(const MatrixBase& m, const VectorBase& v, VectorBase& resul
 
 bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result) {
     bool done = false;
-    // Integer storage read in double (a float64 result); half precision in the result's type.
+    // Integer storage read in double (a float64 result); half precision and bool bytes in the
+    // result's type.
     visit_dtype(m.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
         if constexpr (rules::Rules<T>::is_int) done = packed_matvec_t<double, T>(m, v, result);
-        else if constexpr (rules::Rules<T>::is_half && rules::Rules<T>::is_real)
+        else if constexpr ((rules::Rules<T>::is_half && rules::Rules<T>::is_real) || rules::Rules<T>::is_bool)
             done = packed_matvec_t<double, T>(m, v, result) || packed_matvec_t<float, T>(m, v, result);
         else if constexpr (rules::Rules<T>::is_half)
             done = packed_matvec_t<std::complex<double>, T>(m, v, result) ||

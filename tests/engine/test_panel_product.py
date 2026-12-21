@@ -254,7 +254,7 @@ def test_integer_packed_matvec_reads_the_stored_rows(dt, n):
 
 
 
-@pytest.mark.parametrize("vt", [np.float16, np.float64])
+@pytest.mark.parametrize("vt", [np.float16, np.float32, np.float64])
 @pytest.mark.parametrize("n", [1, 5, 130, 1001])
 def test_half_packed_matvec_reads_the_stored_rows(vt, n):
     # Catalog 588: a float16 / complex32 packed matrix times a vector went through the half rows'
@@ -267,15 +267,39 @@ def test_half_packed_matvec_reads_the_stored_rows(vt, n):
     for make, a in kinds:
         s, v, ref, xr = make(a), pc.vector(x), a.astype(np.float64), x.astype(np.float64)
         # (A float16 result is the float64 product rounded once; `s * 3` of float16 a rounded view.)
-        tol = 1e-3 if vt == np.float16 else 1e-12
+        tol = {np.float16: 1e-3, np.float32: 1e-5}.get(vt, 1e-12)
         for got, want in [(s @ v, ref @ xr), (s.T @ v, ref.T @ xr), (v @ s, xr @ ref)]:
             np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
         assert _route(lambda: s @ v) == "cpu.matvec.packed_half"
     c = rng.random((n, n)) + 1j * rng.random((n, n))
     H = pc.hermitian(pc.matrix(c + c.conj().T, dtype=pc.complex_float16))
     ref, z = np.asarray(H).astype(np.complex128), rng.random(n) + 1j * rng.random(n)
-    np.testing.assert_allclose(np.asarray(H @ pc.vector(z)), ref @ z, rtol=1e-12, atol=1e-12 * n)
-    assert _route(lambda: H @ pc.vector(z)) == "cpu.matvec.packed_half"
+    if vt == np.float32:  # a complex64 vector: a complex64 result (catalog 591)
+        z = z.astype(np.complex64)
+    tol = 1e-5 if vt == np.float32 else 1e-12
+    Z = pc.vector(z)
+    for got, want in [(H @ Z, ref @ z), (H.T @ Z, ref.T @ z), (H.conj() @ Z, ref.conj() @ z), (Z @ H, z @ ref),
+                      ((H * 1j).T @ Z, (1j * ref).T @ z)]:
+        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+    for product in (lambda: H @ Z, lambda: H.T @ Z, lambda: Z @ H):
+        assert _route(product) == "cpu.matvec.packed_half"
+
+
+@pytest.mark.parametrize("vt", [np.float32, np.float64])
+@pytest.mark.parametrize("n", [1, 5, 130, 1001])
+def test_bool_symmetric_matvec_reads_the_stored_bytes(vt, n):
+    # Catalog 592: a bool symmetric matrix (C | C.T) times a float vector was written out as dense
+    # bits first (a 4.2 GB file at 1.2x the memory: 9.7 s, 2.2 GB written); now the packed kernel
+    # over its stored bytes, one pass.
+    rng = np.random.default_rng(n)
+    c = rng.random((n, n)) < 0.3
+    B = pc.symmetric(pc.matrix(c | c.T))
+    ref, x = (c | c.T).astype(np.float64), (rng.random(n) - 0.5).astype(vt)
+    v, tol = pc.vector(x), 1e-5 if vt == np.float32 else 1e-12
+    for got, want in [(B @ v, ref @ x), (v @ B, x @ ref), (B.T @ v, ref @ x)]:
+        assert np.asarray(got).dtype == vt
+        np.testing.assert_allclose(np.asarray(got), want, rtol=tol, atol=tol * np.abs(want).max(initial=1))
+    assert _route(lambda: B @ v) == "cpu.matvec.packed_bool"
 
 
 def _route(product) -> str:
