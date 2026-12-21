@@ -1245,6 +1245,16 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "save_npy(T*2)": (tr, "pc.save_npy(T * 2, 'tmp_out.npy')", None),
         "T+1": (tr, "C = T + 1; C[0, 0]", None),
     }, 1)
+    # Lane A (catalog 599): element-wise bool results of the packed bool symmetric file (4.2 GB,
+    # n = 92,000) at --balloon 11.5.
+    out["bool_symmetric"] = ({
+        "~B": (bb, "C = ~B; C[0, 0]", None),
+        "B^True": (bb, "C = B ^ True; C[0, 0]", None),
+        "B&B": (bb, "C = B & B; C[0, 0]", None),
+        "sum(B&B)": (bb, "d = pc.sum(B & B)", None),
+        "sum(B)": (bb, "d = pc.sum(B)", None),
+        "B*2": (bb, "C = B * 2; C[0, 0]", None),
+    }, 1)
     return out
 
 
@@ -1294,7 +1304,7 @@ def main(argv=None) -> int:
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
-                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half", "npy_write")
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half", "npy_write", "bool_symmetric")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
