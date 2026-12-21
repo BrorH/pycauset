@@ -419,7 +419,7 @@ std::shared_ptr<const R> pending_recipe(const MatrixBase& m, std::shared_ptr<con
     a = r->a, b = r->b;
     if (m.is_transposed()) {
         a = std::shared_ptr<const MatrixBase>(r->a->transpose());
-        b = std::shared_ptr<const MatrixBase>(r->b->transpose());
+        if (r->b) b = std::shared_ptr<const MatrixBase>(r->b->transpose());
     }
     return r;
 }
@@ -435,9 +435,9 @@ std::optional<ProductView> pending_product_view(const MatrixBase& m) {
 
 std::optional<SumView> pending_sum_view(const MatrixBase& m) {
     SumView out;
-    const auto r = pending_recipe<SumRecipe>(m, out.left, out.right);
-    if (!r) return std::nullopt;
-    out.subtract = r->subtract;
+    const auto r = pending_recipe<ElementwiseRecipe>(m, out.left, out.right);
+    if (!r || (r->op != ElementwiseRecipe::Op::Add && r->op != ElementwiseRecipe::Op::Sub)) return std::nullopt;
+    out.subtract = r->op == ElementwiseRecipe::Op::Sub;
     out.factor = m.get_scalar();
     return out;
 }

@@ -1077,7 +1077,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "I8@X4": (i8 + x4, "Y = S @ X; Y[0, 0]", None),
     }, 1)
     # Lane A (catalog 574): element-wise results of packed files consumed whole (a product, a
-    # reduction) and a scaled view's product; the float64 and bool files above (--balloon 13).
+    # reduction) and a scaled view's product; the float64, bool and int8 files above (--balloon 13).
     out["packed_lazy"] = ({
         "F64@v": (f64, "w = S @ v", None),
         "(2*F64)@v": (f64, "w = (2.0 * S) @ v", None),
@@ -1088,6 +1088,9 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "max(abs(F64))": (f64, "s = pc.max(pc.abs(S))", None),
         "abs(F64)@v": (f64, "w = pc.abs(S) @ v", None),
         "sum(B&B)": (bs, "s = pc.sum(B & B)", None),
+        "(I8+I8)@v": (i8, "w = (S + S) @ v", None),
+        "(I8+I8)@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = (S + S) @ u", None),
+        "sum(I8*I8)": (i8, "s = pc.sum(S * S)", None),
     }, 1)
     return out
 

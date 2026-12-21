@@ -52,11 +52,11 @@ def test_products_with_a_vector_read_the_terms(dt):
     v = pc.vector(x, dtype=dt)
     S = A - B
     for f, want, kernel in (
-        (lambda: S @ v, (a - b) @ x, "cpu.matvec.sum_panels"),  # (stored terms: one pass)
-        (lambda: v @ S, x @ (a - b), "cpu.matvec.sum_panels"),
+        (lambda: S @ v, (a - b) @ x, "cpu.matvec.rows_panels"),  # (stored terms: one pass)
+        (lambda: v @ S, x @ (a - b), "cpu.matvec.rows_panels"),
         (lambda: (2.5 * S) @ v, 2.5 * (a - b) @ x, "lazy.sum.matvec"),  # (a factor: term by term)
         (lambda: v @ (2.5 * S), 2.5 * x @ (a - b), "lazy.sum.vecmat"),
-        (lambda: S.T @ v, (a - b).T @ x, "cpu.matvec.sum_panels"),
+        (lambda: S.T @ v, (a - b).T @ x, "cpu.matvec.rows_panels"),
     ):
         got = f()
         assert native._debug_last_kernel_trace() == kernel
@@ -150,7 +150,7 @@ def test_stored_terms_take_one_pass_and_the_eager_bits(dt, sub):
         E = A - B if sub else A + B
     for f in (lambda M: M @ v, lambda M: v @ M, lambda M: M.T @ v):
         got = f(S)
-        assert native._debug_last_kernel_trace() == "cpu.matvec.sum_panels"
+        assert native._debug_last_kernel_trace() == "cpu.matvec.rows_panels"
         np.testing.assert_array_equal(to_np(got), to_np(f(E)))
     assert S.is_lazy
 

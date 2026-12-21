@@ -951,16 +951,6 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     };
     const DataType r = mv(m);
     if (!lazy_float(r) || mv(*s->left) != r || mv(*s->right) != r) return nullptr;
-    // Two stored dense terms of the sum's dtype, no factor on either side: the sum's stored row
-    // panels made from one read of both (its eager product, bit for bit; one pass a file).
-    if (m.get_scalar() == std::complex<double>(1.0, 0.0) && r == m.get_data_type()) {
-        const auto rc = std::static_pointer_cast<const SumRecipe>(m.shared_mapper()->recipe());
-        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
-        if (cpu::sum_gemv(*rc->a, *rc->b, rc->subtract, m.is_transposed() != left, v, *out)) {
-            if (left) out->set_transposed(v.is_transposed());
-            return out;
-        }
-    }
     std::unique_ptr<VectorBase> sv;
     if (s->factor != std::complex<double>(1.0, 0.0) && !(sv = scaled_vector_view(v, s->factor))) return nullptr;
     const VectorBase& x = sv ? *sv : v;
@@ -969,19 +959,6 @@ std::unique_ptr<VectorBase> lazy_sum_product(const MatrixBase& m, const VectorBa
     if (out->get_data_type() != r) throw std::logic_error("lazy sum product: the terms' products are not the planned dtype");
     if (left) out->set_transposed(v.is_transposed());
     debug_trace::set_last(left ? "lazy.sum.vecmat" : "lazy.sum.matvec");
-    return out;
-}
-
-// A pending stepped selection and a vector: S[rows, cols] x read where it is used (A15,
-// cpu::selection_gemv: the gathered copy's panels from S's selected stored rows, nothing written).
-// A vector of the selection's dtype without factor or conjugation; null otherwise (the selection
-// is gathered, then multiplied).
-std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const VectorBase& v, bool left) {
-    const auto s = pending_selection_view(m);
-    if (!s || v.get_data_type() != m.get_data_type()) return nullptr;
-    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
-    if (!cpu::selection_gemv(*s->source, s->rows, s->cols, left, v, *out)) return nullptr;
-    if (left) out->set_transposed(v.is_transposed());
     return out;
 }
 
@@ -1001,11 +978,58 @@ std::unique_ptr<VectorBase> measured_packed_product(const MatrixBase& m, const V
     auto out = ObjectFactory::create_vector(m.rows(), md, Structure::VECTOR);
     StoredMagnitudes seen;
     const uint64_t version = m.shared_mapper()->version();
-    if (!cpu::packed_gemv(op, v, *out, seen)) return nullptr;
+    if (!cpu::packed_gemv(op, v, *out, &seen)) return nullptr;
     remember_magnitudes(m, version, seen);
     const std::complex<double> f = (carried_factor(m) ? m.get_scalar() : std::complex<double>(1.0, 0.0)) *
                                    (carried_vector_factor(v) ? v.get_scalar() : std::complex<double>(1.0, 0.0));
     if (view_leaves_range(m, seen) || carried_result_suspect(*out, f)) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
+
+// A pending element-wise result whose stored rows its operands give (elementwise_rows) and a
+// vector of its dtype, no factor on either: the product from those rows made a panel at a time
+// (dense: the panel product, the eager result's product bit for bit; packed: the packed kernel),
+// each operand read once, nothing n x n written ((A + A) @ v, (S + S) @ v, abs(S) @ v; catalog
+// 574). Null otherwise (the terms' products, or the result computed).
+std::unique_ptr<VectorBase> rows_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const DataType dt = m.get_data_type();
+    // Packed integer rows times a float64 vector: the packed kernel reading them in float64 (as the
+    // stored result's product).
+    const bool int_rows = is_int_dtype(dt) && m.get_structure() != Structure::DENSE && v.get_data_type() == DataType::FLOAT64 &&
+                          m.get_scalar() == std::complex<double>(1.0, 0.0) && v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+                          promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, dt, DataType::FLOAT64).result_dtype ==
+                              DataType::FLOAT64;
+    if ((!lazy_float(dt) || v.get_data_type() != dt || (m.is_conjugated() && is_complex_dtype(dt))) && !int_rows) return nullptr;
+    const auto src = elementwise_rows(m);
+    if (!src) return nullptr;
+    if (int_rows) {
+        auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), DataType::FLOAT64, Structure::VECTOR);
+        cpu::matrix_vector_multiply(left ? *m.transpose() : m, v, *out);
+        if (left) out->set_transposed(v.is_transposed());
+        return out;
+    }
+    // A factor: the packed kernel's (its range measured on the same read), as for stored rows.
+    if (m.get_scalar() != std::complex<double>(1.0, 0.0))
+        return m.get_structure() == Structure::DENSE ? nullptr : measured_packed_product(m, v, left);
+    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), dt, Structure::VECTOR);
+    const bool done = m.get_structure() == Structure::DENSE
+                          ? cpu::rows_gemv(*src, m.base_rows(), m.base_cols(), m.is_transposed() != left, v, *out)
+                          : cpu::packed_gemv(left ? *m.transpose() : m, v, *out);
+    if (!done) return nullptr;
+    if (left) out->set_transposed(v.is_transposed());
+    return out;
+}
+
+// A pending stepped selection and a vector: S[rows, cols] x read where it is used (A15,
+// cpu::selection_gemv: the gathered copy's panels from S's selected stored rows, nothing written).
+// A vector of the selection's dtype without factor or conjugation; null otherwise (the selection
+// is gathered, then multiplied).
+std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const VectorBase& v, bool left) {
+    const auto s = pending_selection_view(m);
+    if (!s || v.get_data_type() != m.get_data_type()) return nullptr;
+    auto out = ObjectFactory::create_vector(left ? m.cols() : m.rows(), m.get_data_type(), Structure::VECTOR);
+    if (!cpu::selection_gemv(*s->source, s->rows, s->cols, left, v, *out)) return nullptr;
     if (left) out->set_transposed(v.is_transposed());
     return out;
 }
@@ -1050,6 +1074,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (auto r = real_complex_product(m, v, false)) return r;
     if (auto r = single_precision_product(m, v, false)) return r;
     if (auto r = nonfinite_product(m, v, false)) return r;
+    if (auto out = rows_product(m, v, false)) return out;
     if (auto out = lazy_sum_product(m, v, false)) return out;
     if (auto out = lazy_selection_product(m, v, false)) return out;
     // A pending product: (A @ B) x = A (B x), two matrix-vector products and no
@@ -1414,6 +1439,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
     if (auto r = real_complex_product(m, v, true)) return r;
     if (auto r = single_precision_product(m, v, true)) return r;
     if (auto r = nonfinite_product(m, v, true)) return r;
+    if (auto out = rows_product(m, v, true)) return out;
     if (auto out = lazy_sum_product(m, v, true)) return out;
     if (auto out = lazy_selection_product(m, v, true)) return out;
     // A pending product: v (A @ B) = (v A) B (as matrix_vector_multiply).

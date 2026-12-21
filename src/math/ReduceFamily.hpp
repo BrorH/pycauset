@@ -61,6 +61,7 @@
 
 #include "ZipFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/order/Families.hpp"
@@ -221,11 +222,106 @@ Acc merge_parts(const std::vector<Acc>& part) {
     return tree(tree, 0, part.size());
 }
 
+// The general loop's parts: tiles of `tile` rows, each row in `spans` column spans of `span`
+// columns. At least kPartCost values a part (bits count a 32nd: a popcount), at most 64 of them; a
+// few long rows (a vector) cut into column spans instead. Fixed by the shape alone.
+struct Parts {
+    uint64_t tile, spans, span, tiles;
+};
+inline Parts parts_of(uint64_t rows, uint64_t n, bool bits) {
+    const uint64_t row_cost = bits ? (n + 31) / 32 : n;
+    const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
+    uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows), spans = 1;
+    if (rows < 32 && rows * row_cost >= 2 * target) spans = std::clamp<uint64_t>(row_cost / target, 1, 64), tile = 1;
+    uint64_t span = (n + spans - 1) / spans;
+    span = (span + 63) / 64 * 64;
+    spans = (n + span - 1) / span;
+    return {tile, spans, span, (rows + tile - 1) / tile};
+}
+
+// The reduction of a pending element-wise result whose stored rows its operands give
+// (elementwise_rows): those rows made a panel at a time and reduced as run reduces the stored
+// result (the same parts, the same calls in the same order: the same value, bit for bit), each
+// operand read once and nothing n x n written (sum(S * S), max(abs(S)) of a file: catalog 574).
+// Dense rows as run's flat span; packed rows as its general loop does a symmetric matrix (the
+// upper triangle, each off-diagonal value standing for its mirror where the accumulator allows)
+// or an upper triangle (its zeros repeated). None where run would read it otherwise.
+template <typename C, typename Acc>
+std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, const Acc& init) {
+    const uint64_t rows = a.rows(), n = a.cols();
+    const Structure st = a.get_structure();
+    if (positions_v<Acc> || src.dtype != MatrixTraits<C>::data_type || a.is_transposed() || a.is_subview() ||
+        a.is_conjugated() || a.get_scalar() != std::complex<double>(1.0, 0.0))
+        return std::nullopt;
+    const uint64_t panel = uint64_t{64} << 20;  // (ooc::kPanelBytes)
+    if (st == Structure::DENSE) {  // (run's flat span: its parts, panels of whole parts)
+        const uint64_t total = rows * n;
+        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
+        std::vector<Acc> part((total + chunk - 1) / chunk, init);
+        const uint64_t group = std::max<uint64_t>(1, panel / (chunk * sizeof(C)));
+        const core::PoolScratch<C> made(std::min(total, group * chunk));
+        for (uint64_t g0 = 0; g0 < part.size(); g0 += group) {
+            const uint64_t g1 = std::min<uint64_t>(part.size(), g0 + group), e0 = g0 * chunk, e1 = std::min(total, g1 * chunk);
+            make_rows(src, e0 * sizeof(C), e1 * sizeof(C), made.get(), std::min(total, (g1 + group) * chunk) * sizeof(C));
+            ParallelFor(g0, g1, [&](size_t c) {
+                const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
+                part[c].values(made.get() + (k0 - e0), len, Mirror::None);
+            });
+        }
+        return merge_parts(part);
+    }
+    Mirror m = mirror_of<Acc>(a);
+    const bool upper = m != Mirror::None;
+    if (!Acc::kCounts && m == Mirror::Same) m = Mirror::None;
+    if ((!upper && st != Structure::TRIANGULAR) || rows != n) return std::nullopt;
+    const Parts pt = parts_of(rows, n, false);
+    if (pt.spans != 1) return std::nullopt;
+    const auto& tri = cls::expect<TriangularMatrixBase>(a);
+    const bool diag = st != Structure::TRIANGULAR || tri.has_diagonal();
+    auto offset = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : src.bytes; };
+    // Panels of whole tiles, about `panel` bytes of stored rows each.
+    std::vector<uint64_t> starts{0};
+    for (uint64_t t = 1; t < pt.tiles; ++t)
+        if (offset(t * pt.tile) - offset(starts.back() * pt.tile) >= panel) starts.push_back(t);
+    starts.push_back(pt.tiles);
+    uint64_t most = 0;
+    for (size_t p = 0; p + 1 < starts.size(); ++p)
+        most = std::max(most, offset(std::min(rows, starts[p + 1] * pt.tile)) - offset(starts[p] * pt.tile));
+    const core::PoolScratch<char> made(most);
+    std::vector<Acc> part(pt.tiles, init);
+    for (size_t p = 0; p + 1 < starts.size(); ++p) {
+        const uint64_t r0 = starts[p] * pt.tile, r1 = std::min(rows, starts[p + 1] * pt.tile);
+        const uint64_t r2 = p + 2 < starts.size() ? std::min(rows, starts[p + 2] * pt.tile) : r1;
+        make_rows(src, offset(r0), offset(r1), made.get(), offset(r2));
+        ParallelFor(starts[p], starts[p + 1], [&](size_t t) {
+            Acc acc = init;
+            for (uint64_t i = t * pt.tile; i < std::min(rows, (t + 1) * pt.tile); ++i) {
+                const C* x = reinterpret_cast<const C*>(made.get() + (offset(i) - offset(r0)));
+                const uint64_t j0 = diag ? i : i + 1;  // the row's first stored column
+                if (!upper) {  // an upper triangle: its zeros, then its stored columns
+                    if (j0 > 0) acc.repeat(C(0), std::min(j0, n), Mirror::None);
+                    if (j0 < n) acc.values(x, n - j0, Mirror::None);
+                } else if (m == Mirror::None) {
+                    acc.values(x, n - i, Mirror::None);
+                } else {  // the diagonal stands for itself, the rest for its mirror too
+                    acc.values(x, 1, Mirror::None);
+                    if (i + 1 < n) acc.values(x + 1, n - i - 1, m);
+                }
+            }
+            part[t] = acc;
+        });
+    }
+    return merge_parts(part);
+}
+
 // The reduction of every logical element of a (a matrix the value reader reads), from `init`.
 template <typename C, typename Acc>
 Acc run(const MatrixBase& a, const Acc& init) {
     const uint64_t rows = a.rows(), n = a.cols();
     if (rows == 0 || n == 0) return init;
+    if (a.shared_mapper() && a.shared_mapper()->is_pending())
+        if (const auto src = elementwise_rows(a))
+            if (auto r = run_rows<C>(*src, a, init)) return *r;
     zip::Side<C> S(a, rows, n);
     // Read over the upper triangle (m: what each off-diagonal element stands for; only which
     // values occur: a symmetric matrix's upper half holds them all, read as it is).
@@ -296,16 +392,8 @@ Acc run(const MatrixBase& a, const Acc& init) {
     // A closure read in full rows: its lower half from C^T's bits (one bit transpose).
     std::unique_ptr<MatrixBase> lower = upper ? nullptr : zip::lower_bits(S);
     const bool bulk = !S.bits && S.r.reads_rows() && !upper;
-    // Parts of at least kPartCost values (bits count a 32nd: a popcount), at most 64 of them; a
-    // few long rows (a vector) cut into column spans instead. Fixed by the shape alone.
-    const uint64_t row_cost = S.bits ? (n + 31) / 32 : n;
-    const uint64_t target = std::max<uint64_t>(kPartCost, rows * row_cost / 64);
-    uint64_t tile = std::clamp<uint64_t>(target / std::max<uint64_t>(row_cost, 1), 1, rows), spans = 1;
-    if (rows < 32 && rows * row_cost >= 2 * target) spans = std::clamp<uint64_t>(row_cost / target, 1, 64), tile = 1;
-    uint64_t span = (n + spans - 1) / spans;
-    span = (span + 63) / 64 * 64;
-    spans = (n + span - 1) / span;
-    const uint64_t tiles = (rows + tile - 1) / tile, parts = tiles * spans;
+    const Parts pt = parts_of(rows, n, S.bits);
+    const uint64_t tile = pt.tile, spans = pt.spans, span = pt.span, parts = pt.tiles * pt.spans;
     std::vector<Acc> part(parts, init);
     // Only which values occur, of a two-valued operand: done once each value it can take is in.
     C vals[6];

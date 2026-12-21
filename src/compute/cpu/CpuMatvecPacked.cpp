@@ -11,6 +11,7 @@
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/Reductions.hpp"  // (SeenInts)
 #include "pycauset/math/ScalarOps.hpp"
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <complex>
 #include <cstring>
+#include <optional>
 #include <type_traits>
 #include <vector>
 #if defined(__x86_64__) || defined(_M_X64)
@@ -459,11 +461,16 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
     } else {
         return false;
     }
-    const MemoryMapper* mp = m.require_mapper();
-    const char* base = static_cast<const char*>(mp->get_data());
-    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + tri->get_row_offset(i)); };
+    // A pending element-wise result whose rows its operands give: each panel's rows made into
+    // scratch (`base`, its rows from `shift` on), the operands read once (catalog 574).
+    const std::optional<ElementwiseRows> src = m.shared_mapper()->is_pending() ? elementwise_rows(m) : std::nullopt;
+    if (src && src->dtype != MatrixTraits<T>::data_type) return false;
+    const MemoryMapper* mp = src ? nullptr : m.require_mapper();
+    const char* base = src ? nullptr : static_cast<const char*>(mp->get_data());
+    uint64_t shift = 0;
+    auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(base + (tri->get_row_offset(i) - shift)); };
     auto first = [&](uint64_t i) { return diag ? i : i + 1; };  // first stored column of row i
-    auto offset = [&](uint64_t i) { return i < n ? tri->get_row_offset(i) : mp->get_data_size(); };
+    auto offset = [&](uint64_t i) { return i < n ? tri->get_row_offset(i) : src ? src->bytes : mp->get_data_size(); };
     // One pass over the stored rows, four at a time (every packed layout: the symmetric family
     // gathers and scatters, an upper triangle gathers, a transposed one scatters with its
     // diagonal): each stored element read once for both halves, the reductions vectorized
@@ -514,11 +521,23 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
         std::vector<uint64_t> starts{lo, hi};
-        if (ooc::read_by_panels(m.is_file_backed(), base + offset(lo), offset(hi) - offset(lo))) {
+        if (src || ooc::read_by_panels(m.is_file_backed(), base + offset(lo), offset(hi) - offset(lo))) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
-        ooc::for_each_panel(starts, base, m.is_file_backed(), offset, [&](size_t p, uint64_t r0, uint64_t r1) {
+        auto panels = [&](auto&& body) {
+            if (!src) return ooc::for_each_panel(starts, base, m.is_file_backed(), offset, body);
+            uint64_t most = 0;
+            for (size_t p = 0; p + 1 < starts.size(); ++p) most = std::max(most, offset(starts[p + 1]) - offset(starts[p]));
+            const core::PoolScratch<char> made(most);
+            for (size_t p = 0; p + 1 < starts.size(); ++p) {
+                const uint64_t r0 = starts[p], r1 = starts[p + 1];
+                make_rows(*src, offset(r0), offset(r1), made.get(), p + 2 < starts.size() ? offset(starts[p + 2]) : 0);
+                base = made.get(), shift = offset(r0);
+                body(p, r0, r1);
+            }
+        };
+        panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
             ParallelFor(0, qchunks, [&](size_t c) {
                 W* dq = nullptr;
@@ -902,12 +921,13 @@ void packed_solve_t(const TriangularMatrixBase& tri, const char* base, uint64_t 
 namespace pycauset::cpu {
 // Kernel contract: m a square triangle or symmetric-family class stored in y's dtype (float32 /
 // float64 / complex64 / complex128; any factor and conjugation, not a window, not over bits), x any
-// vector of n values, y a DenseVector of n. y = m x by the packed kernel, the stored values'
-// magnitudes measured on its read into `seen` (merged). False outside the contract.
-bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes& seen) {
+// vector of n values, y a DenseVector of n; m's storage stored, or a pending element-wise result's
+// rows (elementwise_rows). y = m x by the packed kernel, the stored values' magnitudes measured on
+// its read into `seen` where given (merged). False outside the contract.
+bool packed_gemv(const MatrixBase& m, const VectorBase& x, VectorBase& y, StoredMagnitudes* seen) {
     using namespace cpu_detail;
-    return packed_matvec_t<float>(m, x, y, nullptr, &seen) || packed_matvec_t<std::complex<float>>(m, x, y, nullptr, &seen) ||
-           packed_matvec_t<double>(m, x, y, nullptr, &seen) || packed_matvec_t<std::complex<double>>(m, x, y, nullptr, &seen);
+    return packed_matvec_t<float>(m, x, y, nullptr, seen) || packed_matvec_t<std::complex<float>>(m, x, y, nullptr, seen) ||
+           packed_matvec_t<double>(m, x, y, nullptr, seen) || packed_matvec_t<std::complex<double>>(m, x, y, nullptr, seen);
 }
 
 // Kernel contract: a square TriangularMatrix with its diagonal stored, plain (no factor, no
