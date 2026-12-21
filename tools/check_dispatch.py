@@ -79,7 +79,7 @@ def type_branches(text: str) -> int:
 
 
 # The kernel families (Adding Operations.md §2). Change only with an approved design note.
-FAMILIES = {"MapFamily.hpp", "ZipFamily.hpp", "ReduceFamily.hpp"}
+FAMILIES = {"MapFamily.hpp", "ZipFamily.hpp", "ReduceFamily.hpp", "ScanFamily.hpp"}  # (scan: SCAN_FAMILY.md)
 
 
 def families_ok() -> bool:

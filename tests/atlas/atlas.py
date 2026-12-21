@@ -910,6 +910,75 @@ def _axis_ops() -> list[Op]:
             for name, f, g, compare in _AXIS_REDUCTIONS for ax in (0, 1)]
 
 
+# The scan family (SCAN_FAMILY.md): running sums and products along each axis and in C order.
+_SCANS = [("cumsum", pc.cumsum, np.cumsum), ("cumprod", pc.cumprod, np.cumprod),
+          ("nancumsum", pc.nancumsum, np.nancumsum), ("nancumprod", pc.nancumprod, np.nancumprod)]
+
+
+def _scan_ops() -> list[Op]:
+    return [Op(f"{name}_axis{ax}" if ax is not None else name, "scan", lambda x, y, f=f, ax=ax: f(x, axis=ax),
+               lambda a, b, g=g, ax=ax: g(a, axis=ax), vector=ax is None)
+            for name, f, g in _SCANS for ax in (0, 1, None)]
+
+
+def _scan_defined(name: str, a, got, ref, result: str):
+    """got and ref where a scan's answer is defined: a line's positions from the one where its running
+    value (in complex128) leaves the result dtype's range, with room for one more step's partial
+    products, are set to 0 in both (inf or nan there depends on intermediate rounding, as the
+    float16 overflow threshold in _close)."""
+    if result not in DTYPES or is_int(result):
+        return got, ref
+    base, _, ax = name.partition("_axis")
+    axis = int(ax) if ax else None
+    x = np.asarray(a).astype(np.complex128)
+    if base.startswith("nan"):
+        x = np.where(np.isnan(x), 0 if base == "nancumsum" else 1, x)
+    with np.errstate(all="ignore"):
+        wide = (np.cumsum if base.endswith("sum") else np.cumprod)(x, axis=axis)
+        part = {"float16": np.float16, "complex_float16": np.float16, "float32": np.float32,
+                "complex_float32": np.float32}.get(result, np.float64)
+        top = float(np.finfo(part).max) / (2 * max(1.0, float(np.nanmax(np.abs(x))) if x.size else 1.0))
+        out = ~np.isfinite(wide) | (np.abs(wide.real) > top) | (np.abs(wide.imag) > top)
+    out = np.logical_or.accumulate(out.reshape(-1) if axis is None else out, axis=0 if axis is None else axis)
+    got, ref = np.asarray(got), np.asarray(ref)
+    if out.size != ref.size or not out.any():
+        return got, ref
+    out = out.reshape(ref.shape)
+    return np.where(out, 0, got.reshape(ref.shape)), np.where(out, 0, ref)
+
+
+def _scan_reference(name: str, a, result: str):
+    """NumPy's scan `name` (cumsum_axis0, nancumprod, ...) of a, every prefix rounded to the result
+    dtype as it is stored (NumPy's float16 does so; complex32, which NumPy lacks, the same way): a
+    product chain that passes the half range and comes back is inf there, not the wide answer."""
+    base, _, ax = name.partition("_axis")
+    axis = int(ax) if ax else None
+    x = np.asarray(a)
+    if base.startswith("nan"):
+        x = np.where(np.isnan(x), 0 if base == "nancumsum" else 1, x)
+    if axis is None:
+        x = x.reshape(1, -1)
+    elif axis == 0:
+        x = x.T
+    step = np.add if base.endswith("sum") else np.multiply
+
+    def held(v):
+        if result == "complex_float16":
+            return v.real.astype(np.float16).astype(np.float32) + 1j * v.imag.astype(np.float16).astype(np.float32)
+        return v.astype(np_dtype(result))
+
+    out = np.empty(x.shape, dtype=np.result_type(x.dtype, np.complex64 if result.startswith("complex") else x.dtype))
+    with np.errstate(all="ignore"):
+        r = held(x[:, 0])
+        out[:, 0] = r
+        for k in range(1, x.shape[1]):
+            r = held(step(r, x[:, k]))
+            out[:, k] = r
+    if axis is None:
+        return out.reshape(-1)
+    return out.T if axis == 0 else out
+
+
 OPS: list[Op] = [
     # element-wise, matrix (+) matrix (same dtype, structure, view; a second seed)
     Op("add", "elementwise", lambda x, y: x + y, lambda a, b: a + b, 2, vector=True, exact_dtype=True, resolver="add"),
@@ -983,6 +1052,7 @@ OPS: list[Op] = [
     Op("nanmin", "reduction", lambda x, y: pc.nanmin(x), lambda a, b: np.nanmin(a), vector=True, compare="own"),
     Op("nanmean", "reduction", lambda x, y: pc.nanmean(x), lambda a, b: np.nanmean(a), vector=True),
     *_axis_ops(),
+    *_scan_ops(),
     # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
     Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
@@ -1531,10 +1601,15 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.name in ("matvec", "vecmat"):
         inputs = [inputs[0]]
     with np.errstate(all="ignore"):
-        ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
+        if op.group == "scan" and cell.result_dtype in ("float16", "complex_float16"):
+            ref = _scan_reference(op.name, inputs[0], cell.result_dtype)
+        else:
+            ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
     if isinstance(ref, tuple):
         ref = ref[0]
     ref = _materialize(ref, op) if isinstance(ref, list) else np.asarray(ref)
+    if op.group == "scan":
+        got, ref = _scan_defined(op.name, inputs[0], got, ref, cell.result_dtype)
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
     if op.compare == "wide" and arith in DTYPES and not is_int(arith):

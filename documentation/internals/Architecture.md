@@ -69,7 +69,9 @@ words; `zip::nary` the same pieces over N operands: `where`, `clip` with matrix 
 `src/math/Select.cpp`) and the reduce family (`src/math/ReduceFamily.hpp`: `sum`, `prod`, `min` / `max`, `any` / `all`,
 `count_nonzero`, `var` / `std`, `argmax` / `argmin`, the nan forms; the reduction an
 accumulator, a symmetric operand read over its upper half; along an axis `each_row` and
-`each_column`, one accumulator a line) run on it, and the
+`each_column`, one accumulator a line) and the scan family (`src/math/ScanFamily.hpp`: `cumsum`,
+`cumprod` and their nan forms; a step along each line, every prefix written through the families'
+sink, SCAN_FAMILY.md) run on it, and the
 rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `read_diagonal`)
 reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled
 with the reader, in the `Values*.cpp` units. Underneath, `math/RawRows.hpp`
