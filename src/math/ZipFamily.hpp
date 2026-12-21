@@ -436,14 +436,14 @@ bool stored_in(const Cols& cols, uint64_t i0, uint64_t i1, uint64_t jb, uint64_t
 // `span` columns. Tiles of rows (about 128 KB of values, at most 32 rows, at least 64 tiles where
 // there are rows for them) or, for a few long rows (a vector), column spans. A dense result reads
 // an operand read row by row anyway (transposed, closures) a tile of rows at a time (`bulk`).
-// `square`: an operand is read by mirror tiles (a transposed dense one: ooc/MirrorTiles.hpp), so
-// the tiles are kMirrorTile square, a band of rows at a time.
+// `square`: an operand is read by mirror tiles (a transposed dense one: math/Access.hpp), so
+// the tiles are access::kTile square, a band of rows at a time.
 struct Tiling {
     uint64_t tile, spans, span;
 };
 template <typename C, typename Out>
 Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span, bool square = false) {
-    if (square) return {std::min(rows, ooc::kMirrorTile), (n + ooc::kMirrorTile - 1) / ooc::kMirrorTile, ooc::kMirrorTile};
+    if (square) return {std::min(rows, access::kTile), (n + access::kTile - 1) / access::kTile, access::kTile};
     uint64_t tile, spans;
     if (rows < 32 && rows * n >= (uint64_t{1} << 15)) {
         tile = 1;

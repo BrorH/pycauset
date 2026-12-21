@@ -378,24 +378,29 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
             row(i, j0, j1, buf.get(), nullptr, bytes.get(), j0);
             pack(i, j0, bytes.get(), j1 - j0, j1 == n);
         });
-    } else if (reader.tiles(st) && !packed) {
-        // A transposed dense operand (or the symmetric family into a dense result) by mirror tiles
-        // (ooc/MirrorTiles.hpp): square tiles, a band of rows at a time (A.T.copy() past the memory: 494).
-        constexpr uint64_t b = ooc::kMirrorTile;
-        const uint64_t spans = (n + b - 1) / b;
-        loop((rows + b - 1) / b * spans, [&](size_t t) {
-            const uint64_t i0 = t / spans * b, i1 = std::min(rows, i0 + b), jb = t % spans * b, je = std::min(n, jb + b);
-            bool stored = false;
-            for (uint64_t i = i0; i < i1 && !stored; ++i) {
-                const auto c = pattern::stored_columns(st, opts.has_diagonal, i, n);
-                stored = std::max(c.j0, jb) < std::min(c.j1, je);
-            }
-            if (!stored) return;
-            const core::PoolScratch<C> block((i1 - i0) * (je - jb));
-            reader.block(i0, i1, jb, je, block.get());
-            for (uint64_t i = i0; i < i1; ++i)
-                through(i, jb, je, [&](Out* o) { row(i, jb, je, nullptr, block.get() + (i - i0) * (je - jb), o, 0, jb); });
-        });
+    } else if (reader.tiles(st)) {
+        // A transposed dense operand, or the symmetric family into a dense result: a band of rows
+        // at a time in the planner's pieces (math/Access.hpp), stored rows in order, so each
+        // stored page is read about once per band (A.T.copy() past the memory: 494; the
+        // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
+        // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
+        const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
+        const core::PoolScratch<Out> band(packed ? std::min(rows, h) * n : 0);
+        for (uint64_t i0 = 0; i0 < rows; i0 += h) {
+            const access::Region g{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
+            const auto pieces = access::plan(reader.layout(), g);
+            loop(pieces.size(), [&](size_t t) {
+                reader.piece(g, pieces[t], [&](uint64_t i, uint64_t j0, uint64_t j1, const C* x) {
+                    if (packed) return row(i, j0, j1, nullptr, x, band.get() + (i - i0) * n, 0, j0);
+                    through(i, j0, j1, [&](Out* o) { row(i, j0, j1, nullptr, x, o, 0, j0); });
+                });
+            });
+            if (packed)
+                loop(g.i1 - i0, [&](size_t k) {
+                    const auto cols = pattern::stored_columns(st, opts.has_diagonal, i0 + k, n);
+                    if (cols.j0 < cols.j1) pack(i0 + k, 0, band.get() + k * n + cols.j0, cols.j1 - cols.j0, true);
+                });
+        }
     } else {
         // Tiles of rows: about 128 KB of values (a row-read block stays in cache: a 32-row block
         // of n = 4096 doubles was 1 MB per thread, C + 1 ran at 0.6x; and many small tiles
