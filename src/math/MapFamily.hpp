@@ -84,14 +84,19 @@ template <typename Out>
 class OutRows {
 public:
     OutRows(MatrixBase& out, bool whole)
-        : out_(out), base_(static_cast<char*>(out.require_mapper()->get_data())), sink_(*out.require_mapper(), whole) {}
+        : out_(out), base_(static_cast<char*>(out.require_mapper()->get_data())), sink_(*out.require_mapper(), whole),
+          packed_(out.get_structure() == Structure::DENSE || out.get_structure() == Structure::DIAGONAL
+                      ? nullptr : static_cast<const TriangularMatrixBase&>(out).layout().get()) {}
     // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
-    // p[j] is (i, j).
+    // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
     Out* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        return reinterpret_cast<Out*>(sink_.get(at(i, j0, c0), (j1 - j0) * sizeof(Out))) - j0;
+        const uint64_t a = at(i, j0, c0);
+        return reinterpret_cast<Out*>(sink_.get(a, end(i, j1, c0) - a)) - j0;
     }
     void put(Out* p, uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
-        sink_.put(reinterpret_cast<char*>(p + j0), at(i, j0, c0), (j1 - j0) * sizeof(Out));
+        const uint64_t a = at(i, j0, c0), e = at(i, j1, c0), pe = end(i, j1, c0);
+        if (pe > e) std::memset(reinterpret_cast<char*>(p + j1), 0, static_cast<size_t>(pe - e));  // the padding's zeros
+        sink_.put(reinterpret_cast<char*>(p + j0), a, pe - a);
     }
     // `len` values from row i's first stored one, the storage being contiguous from there (whole
     // rows of a dense or packed result, a diagonal's values).
@@ -106,9 +111,23 @@ private:
     uint64_t at(uint64_t i, uint64_t j, uint64_t c0) const {
         return static_cast<uint64_t>(reinterpret_cast<char*>(out_row<Out>(out_, i) + (j - c0)) - base_);
     }
+    // The byte after a piece of row i ending at column j1, the row's padding included where the
+    // piece ends the row's values: packed rows are padded to 8 bytes (TriangularMatrix.cpp's
+    // layout), and a stripe of the explicit sink is written once every byte of it is put. Left
+    // out, the padding kept every stripe open: `T + T` of a 4.2 GB float32 triangle held the whole
+    // result in memory until finish() (an OOM kill past the memory; catalog 595).
+    uint64_t end(uint64_t i, uint64_t j1, uint64_t c0) const {
+        const uint64_t e = at(i, j1, c0);
+        if (!packed_) return e;
+        const auto& offsets = packed_->row_offsets;
+        const uint64_t values = offsets[i] + (packed_->first > i ? packed_->first - i : 0) * sizeof(Out);
+        if (e != values) return e;
+        return i + 1 < offsets.size() ? offsets[i + 1] : packed_->size_in_bytes;
+    }
     MatrixBase& out_;
     char* base_;
     core::RangeWriter sink_;
+    const TriangularLayout* packed_;  // a packed result's row layout (null: dense, diagonal)
 };
 
 // The result class's structural part of its diagonal: an antisymmetric diagonal is 0, a

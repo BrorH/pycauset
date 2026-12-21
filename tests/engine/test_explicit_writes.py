@@ -113,3 +113,27 @@ def test_the_automatic_rule_keeps_results_that_fit_on_the_mapping():
         np.asarray(A + 1.0)
         log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
         assert log == {"io.write.mapped: fits in memory"}
+
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float16, np.int8, np.complex64])
+def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_complete(dtype):
+    """A packed row is padded to 8 bytes; the padding goes through the sink with the row's last
+    piece, so each stripe is written once its rows are, not held to finish() (catalog 595: the
+    padding left out kept every stripe open, and `T + T` of a 4.2 GB float32 triangle held the
+    whole result in memory until the OOM killer stopped a process)."""
+    n = int((48e6 / np.dtype(dtype).itemsize) ** 0.5)  # a 24 MB packed result: 3 stripes
+    a = (np.random.default_rng(5).random((n, n)) * 10).astype(dtype)
+    with _Explicit():
+        T, S = pc.triu(pc.matrix(a)), pc.matrix(a) + pc.matrix(a).T
+        for M, m in ((T, np.triu(a)), (S, a + a.T), (pc.triu(pc.matrix(a), 1), np.triu(a, 1))):
+            for f in (lambda x: x + x, abs, np.sqrt):  # (the zip and map families)
+                native._set_explicit_writes(2)
+                unfilled, written = native._explicit_write_unfilled_stripes(), native._explicit_write_bytes()
+                C = f(M)
+                C[0, 0]
+                if f is abs:  # (a sum of a strict triangle with itself is its scaled view: nothing written)
+                    assert native._explicit_write_bytes() > written
+                assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
+                native._set_explicit_writes(1)
+                np.testing.assert_array_equal(np.asarray(C), f(m))

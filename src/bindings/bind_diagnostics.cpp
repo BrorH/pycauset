@@ -94,6 +94,8 @@ void bind_diagnostics(py::module_& m) {
           "past the memory) or for every fresh result with a write handle (2).");
     m.def("_explicit_write_bytes", []() { return pycauset::core::explicit_write_bytes(); },
           "Internal (tests): bytes written by explicit writes so far in the process.");
+    m.def("_explicit_write_unfilled_stripes", []() { return pycauset::core::explicit_write_unfilled_stripes(); },
+          "Internal (tests): stripes the explicit writes' finish() wrote with bytes never put, so far in the process.");
     m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
           "Internal (tests): explicit reads issued so far in the process.");
 
