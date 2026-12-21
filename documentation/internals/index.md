@@ -7,7 +7,7 @@ what happens under a call.
 
 1. `CLAUDE.md` (repository root): the short version and the rules that are easy to break;
    `documentation/dev/R2.md` (the plan for Release 2: it governs) and `documentation/dev/README.md`
-   for the rest of the developer records (bug log, design records, the operation atlas).
+   for the rest of the developer records (bug catalog, design records, the operation atlas).
 2. **[[internals/Architecture|Architecture]]**: the map of the moving parts and how a call
    travels through them.
 3. **[[internals/Codebase Structure|Codebase Structure]]**: what lives where.

@@ -605,7 +605,7 @@ def test_float16_values_are_rounded_once_from_double():
     rng = np.random.default_rng(5)
     vals = rng.standard_normal(4000) * 10.0 ** rng.integers(-8, 6, 4000)
     assert np.array_equal(pc.to_numpy(pc.matrix(vals.reshape(1, -1)).astype("float16"))[0], vals.astype(np.float16))
-    # The complex_float16 import of double input (VERIFY 168, route of 128: through complex64).
+    # The complex_float16 import of double input (catalog 168, route of 128: through complex64).
     z = np.array([[x + 1j * x]])
     for f in (lambda: pc.matrix(z, dtype="complex_float16"), lambda: pc.asarray(z, dtype="complex_float16"),
               lambda: pc.vector(z[0], dtype="complex_float16")):
@@ -756,7 +756,7 @@ def test_issue100_ufunc_power_is_pow_for_every_exponent():
 @pytest.mark.parametrize("dtype", ["complex64", "complex128", "float32", "float64"])
 @pytest.mark.parametrize("shape", [(1, 1, 1), (3, 1, 4), (1, 2, 1), (1, 7, 3), (4, 7, 1), (3, 5, 4)])
 def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
-    """VERIFY 290 / 323: an overflowing sum's nan / inf parts depend on the routine, so a product
+    """catalog 290 / 323: an overflowing sum's nan / inf parts depend on the routine, so a product
     takes NumPy's for its shape (an inner dimension of 1: its own loop; a 1 x 1 result: ?dot; a row
     or a column: ?gemv; else ?gemm). [4.1] @ [3.4e38 + 1.08j] in complex64 is inf + 4.43j as NumPy,
     not ?gemm's inf + nan j."""
@@ -779,7 +779,7 @@ def test_a_dense_product_takes_numpys_routine_for_its_shape(dtype, shape):
         np.testing.assert_array_equal(got.view(real), want.view(real))
 
 
-def test_verify_323_a_real_row_times_a_complex_column():
+def test_catalog_323_a_real_row_times_a_complex_column():
     a = np.array([[4.1, 0]], dtype=np.float32)
     b = np.array([[3.4e38 + 1.08j], [2.73 - 0.41j]], dtype=np.complex64)
     with np.errstate(all="ignore"), warnings.catch_warnings():
@@ -791,7 +791,7 @@ def test_verify_323_a_real_row_times_a_complex_column():
 
 @pytest.mark.parametrize("dtype", ["float32", "float64", "complex128"])
 @pytest.mark.parametrize("s", [np.inf, -np.inf, np.nan, 1e308])
-def test_verify_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
+def test_catalog_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
     """(1j * X) * inf: the chained factors give NumPy's step-by-step values (nan + inf j, not a
     folded factor's nan + nan j)."""
     x = np.array([[1.0, -2.0], [0.0, 3.5]], dtype=dtype)
@@ -806,7 +806,7 @@ def test_verify_265_chained_complex_factors_times_inf_are_numpys(dtype, s):
 
 
 @pytest.mark.parametrize("op", ["*", "+", "-", "/"])
-def test_verify_305_float16_times_a_python_complex_is_complex64(op):
+def test_catalog_305_float16_times_a_python_complex_is_complex64(op):
     """NumPy has no complex32: float16 (+) a Python complex is complex64 there, and here."""
     x = np.array([[8.7421875, -2.5]], dtype=np.float16)
     f = {"*": lambda a: a * 1.5j, "+": lambda a: a + 1.5j, "-": lambda a: 1.5j - a, "/": lambda a: a / 1.5j}[op]

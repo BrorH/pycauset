@@ -104,7 +104,7 @@ def _closures(n=300):
 @pytest.mark.parametrize("side", ["left", "right"])
 @pytest.mark.parametrize("cplx", [False, True])
 def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(which, side, cplx):
-    # VERIFY 275 / 331: iD @ X wrote the lazy operator out dense (n = 20,000, 4 columns: 9-25 s).
+    # catalog 275 / 331: iD @ X wrote the lazy operator out dense (n = 20,000, 4 columns: 9-25 s).
     iD, iDn, D, Dn = _closures()
     M, Mn = (iD, iDn) if which == "iD" else (D, Dn)
     if not pc._native._debug_is_closure(M):
@@ -126,7 +126,7 @@ def test_a_lazy_closure_times_a_thin_matrix_takes_its_bits_not_a_dense_copy(whic
 @pytest.mark.parametrize("side", ["left", "right"])
 @pytest.mark.parametrize("cplx", [False, True])
 def test_bits_times_a_thin_matrix_take_the_bits_not_a_dense_copy(view, side, cplx):
-    # VERIFY 485: C @ X wrote C out as float64 (n = 10,000: 0.8 GB, 30x C @ v); a grid's @ v too.
+    # catalog 485: C @ X wrote C out as float64 (n = 10,000: 0.8 GB, 30x C @ v); a grid's @ v too.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         C = pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=2).C

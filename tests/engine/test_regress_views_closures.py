@@ -930,7 +930,7 @@ def test_a_scaled_single_precision_view_has_one_value_by_every_route(dt, s):
     want = a.astype(np.complex128) * s
     single = np.complex64 if (np.iscomplexobj(a) or isinstance(s, complex)) else np.dtype(dt)
     if dt in ("float16", "float32") and isinstance(s, complex):
-        # A complex product of float16 / float32 data: NumPy's own value, in complex64 (VERIFY 305).
+        # A complex product of float16 / float32 data: NumPy's own value, in complex64 (catalog 305).
         want = (a * s).astype(np.complex128)
     elif not isinstance(s, complex) and dt != "complex64":
         want = (a.astype(np.float64) * s).astype(dt).astype(np.float64)  # the real product, rounded
@@ -979,7 +979,7 @@ def test_transpose_takes_numpys_axes():
 
 
 def test_a_matrix_product_with_inf_or_nan_skips_structural_zeros_on_every_route():
-    # VERIFY 192 (matrix-matrix products; R1.md §8: a structural zero times anything is 0, a stored
+    # catalog 192 (matrix-matrix products; R1.md §8: a structural zero times anything is 0, a stored
     # value follows NumPy): D @ X and X @ D with X dense, the bit kernels against a dense float
     # operand, triangular / antisymmetric @ dense and T @ T from n = 128 (the BLAS route) read the
     # structural zeros as stored 0 (0 * inf = nan); D @ v kept the rule.
@@ -1292,7 +1292,7 @@ def _structural_mask(name, n):
 @pytest.mark.parametrize("name", ["tri", "diag", "identity", "causal"])
 @pytest.mark.parametrize("view", ["neg", "neg_scale", "conj_neg", "inf_neg"])
 def test_structural_zeros_are_plus_zero_under_every_view(name, view, tmp_path):
-    # VERIFY 94 / 118 / 132 / 179 / 284: a structural zero is +0.0 whatever the view, through
+    # catalog 94 / 118 / 132 / 179 / 284: a structural zero is +0.0 whatever the view, through
     # every route (export, M[i, j], windows, copies, save / load).
     n = 4
     if name == "tri":

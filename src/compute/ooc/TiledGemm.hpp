@@ -106,7 +106,7 @@ void packed_tiles(const GemmOut<T>& out, blas_int p0, blas_int p1, blas_int j0, 
 // are the panels' squares: ?syrk on the diagonal one, ?gemm right of it, the lower triangle
 // copied). Below that, one call. Each call repacks its operands and starts OpenBLAS's threads:
 // at n = 8,000 in RAM, 124 calls (a panel per 2 x 10^10 flops) cost 26% over one call, 20 calls
-// (these) 8% (VERIFY.md, "Rows 5 and 12 explained").
+// (these) 8% (BUG_CATALOG.md, "Rows 5 and 12 explained").
 struct GemmGrid {
     blas_int rows, cols;
 };
