@@ -544,7 +544,7 @@ struct TriangleBitRows {
 // Rows `rows`, columns [c0, c0 + width) of bit storage (`transposed`: its stored rows are the
 // columns) into `words` (`stride` words a row, zeroed). Row by row, each stored row's words
 // shifted into place (row_window). Transposed, for a run of rows only (false otherwise): 64 x 64
-// bit blocks of the stored rows transposed in registers, a block row per task, the blocks before
+// bit blocks of the stored rows transposed in registers, 64 stored rows per task, the blocks before
 // the stored rows' first columns (a triangle's empty half) skipped. (Through int64 rows: ~C at
 // n = 4000 took 0.05 s, C.T ~30 ms; element by element a closure's lower half was most of
 // X < Y of two closures.)
@@ -568,18 +568,32 @@ bool stored_bit_words(const Src& src, bool transposed, Positions rows, uint64_t 
     if (!is_run(rows)) return false;
     debug_trace::set_last("bit_words.transposed");
     const uint64_t r0 = rows[0];
-    ParallelFor(0, (nr + 63) / 64, [&](size_t kb) {
+    // Groups of 64-row blocks of the stored rows (output columns), about 256 KB of them, each
+    // read across all its output rows before the next: a block of output rows at a time over all
+    // the stored rows read 8 bytes of every stored row per block, so each stored page was read by
+    // every block over it in turn (C.T's bit words of a bool n = 4096 matrix read 16 times its
+    // pages through the read gate, on 1 thread too). A group's words of an output row are side by side.
+    // (A group at least 8 blocks: a task's words of an output row fill whole cache lines, which
+    // tasks writing 2 words each shared: 1.5x slower at n = 4096.)
+    const uint64_t row_bytes = std::max<uint64_t>(8, src.words(c0) * 8);
+    const uint64_t group = std::clamp<uint64_t>((uint64_t{256} << 10) / (64 * row_bytes), 8, 64);
+    ParallelBlocks((nw + group - 1) / group, group * 64 * ((nr + 63) / 64), [&](size_t b0, size_t b1) {
         uint64_t blk[64];
-        const uint64_t col = r0 + 64 * kb;  // the stored column of output row 64 kb
-        for (uint64_t q = 0; q < nw; ++q) {
-            const uint64_t s0 = c0 + 64 * q;  // the stored row of output column 64 q
-            if (src.first(s0) >= col + 64) break;  // (first columns never decrease: zero from here)
-            const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
-            // blk[r] bit c: stored (s0 + r, col + c), output (64 kb + c, 64 q + r).
-            for (uint64_t r = 0; r < 64; ++r)
-                blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
-            transpose_bits64(blk);
-            for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) words[(64 * kb + c) * stride + q] = blk[c];
+        for (uint64_t g = b0; g < b1; ++g) {
+            const uint64_t g0 = g * group, g1 = std::min<uint64_t>(nw, g0 + group);
+            for (uint64_t kb = 0; kb < (nr + 63) / 64; ++kb) {
+                const uint64_t col = r0 + 64 * kb;  // the stored column of output row 64 kb
+                for (uint64_t q = g0; q < g1; ++q) {
+                    const uint64_t s0 = c0 + 64 * q;  // the stored row of output column 64 q
+                    if (src.first(s0) >= col + 64) continue;  // (before the stored rows' first columns: zero)
+                    const uint64_t m = std::min<uint64_t>(64, width - 64 * q);
+                    // blk[r] bit c: stored (s0 + r, col + c), output (64 kb + c, 64 q + r).
+                    for (uint64_t r = 0; r < 64; ++r)
+                        blk[r] = r < m ? bits_from(src.row(s0 + r), src.words(s0 + r), src.first(s0 + r), col) : 0;
+                    transpose_bits64(blk);
+                    for (uint64_t c = 0; c < 64 && 64 * kb + c < nr; ++c) words[(64 * kb + c) * stride + q] = blk[c];
+                }
+            }
         }
     });
     return true;

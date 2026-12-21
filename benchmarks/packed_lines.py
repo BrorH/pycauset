@@ -9,7 +9,8 @@ Each build (this tree's python/ as `this`, and every --against directory holding
 turns for `--rounds` rounds; a benchmark's samples are every timed call of every round (`repeat`
 a round, after one warm call), its `min` the figure to compare (the machine's noise is one-sided).
 Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for a random float64 b
-(seed 0). Names: op, operand, axis (`argA1`: argmax(A, axis=1)); `addA` A + 1, `DTcopy` D.T.copy()
+(seed 0), B = matrix(b < 0.5) (bool, bit storage). Names: op, operand, axis (`argA1`:
+argmax(A, axis=1)); `addA` A + 1, `DTcopy` D.T.copy()
 (results materialized: pc.materialize).
 """
 
@@ -32,7 +33,9 @@ OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.
        "cntA0": "pc.count_nonzero(A, axis=0)", "meanA1": "pc.mean(A, axis=1)", "varS0": "pc.var(S, axis=0)",
        "varA0": "pc.var(A, axis=0)", "varA1": "pc.var(A, axis=1)", "prodS1": "pc.prod(S, axis=1)",
        "prodA0": "pc.prod(A, axis=0)", "addA": "pc.materialize(A + 1)", "sqrtA": "pc.materialize(pc.sqrt(A))",
-       "DTcopy": "pc.materialize(D.T.copy())", "DTadd": "pc.materialize(D.T + 1)", "DpDT": "pc.materialize(D + D.T)"}
+       "DTcopy": "pc.materialize(D.T.copy())", "DTadd": "pc.materialize(D.T + 1)", "DpDT": "pc.materialize(D + D.T)",
+       "maxS1": "pc.max(S, axis=1)", "argS1": "pc.argmax(S, axis=1)", "argDT1": "pc.argmax(D.T, axis=1)",
+       "argD0": "pc.argmax(D, axis=0)", "minD0": "pc.min(D, axis=0)", "BTcopy": "pc.materialize(B.T.copy())"}
 CHILD = r'''
 import json, sys, time
 import numpy as np, pycauset as pc
@@ -40,6 +43,7 @@ n, repeat = int(sys.argv[1]), int(sys.argv[2])
 b = np.random.default_rng(0).random((n, n))
 S, A = pc.symmetric(b + b.T), pc.antisymmetric(b - b.T)
 D = pc.matrix(b)
+B = pc.matrix(b < 0.5)
 out = {}
 for name, expr in json.loads(sys.argv[3]).items():
     f = eval("lambda: " + expr)
