@@ -159,6 +159,12 @@ space for k-orders). Its contract:
 | optional | a chart in which the relation is Minkowski's (conformally flat spaces: de Sitter in conformal time, FLRW) | points stored in that chart reuse Minkowski's row test, box bounds and sweeps (built, M7: `ConformalDiamond` derives from `MinkowskiDiamond` and changes only volume and sampling; `coordinates()` gives the conformal chart) |
 | measured | the pair test's cost per pair | the planner |
 
+In the C++ (`include/pycauset/causet/Spacetime.hpp`, `CausalSpacetime`) the members are named
+differently: `sample(rng, n)` is `generate_point(rng)`, one point per call (the sprinkler,
+`src/causet/Sprinkler.cpp`, draws n); `precedes(u, v)` is `causality(u, v)`; the time key is
+coordinate 0, by which the sprinkler sorts. `row_test`, `any_precedes` and `dominance_chart` keep
+their names. `box_relation` is not built yet: cell tiles are a planned route.
+
 A space passes the **conformance suite** before it is used: `row_test` equals `precedes` bit for
 bit on random and near-null pairs, in both directions; box bounds are never wrong; the time key
 holds; sampling is uniform in the volume element (fixed seeds, statistical bounds); a save and
@@ -362,7 +368,7 @@ Built parts and their files; planned parts in italics. This table changes with t
 | stored bits (the first representation) | `include/pycauset/order/StoredBits.hpp`, `src/order/StoredBits.cpp` (M2) |
 | families: products, counts, ranks, reduction, materialise, intervals, restriction | `include/pycauset/order/Families.hpp`, `src/order/families/{Products,Counts,Ranks,Reduction,Materialise,Intervals,Restriction}.cpp` (M2; materialise M3, #18; intervals, restriction M5, #12) |
 | edges (the third representation), the lists capability, `EdgesBuilder` | `include/pycauset/order/Edges.hpp`, `src/order/Edges.cpp` (M5, #12); `SparseRows` in `Relation.hpp` |
-| the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay) | `src/order/families/Sweeps.cpp` (M3, #18) |
+| the dominance shortcuts (sums, ranks; the near-cone pairs; rows when the chart does not pay); the sweep plan (keys, queries, insertion ends and related near-cone pairs, independent of x) made by the first pass and kept with the chart | `src/order/families/Sweeps.cpp` (M3, #18) |
 | fixed and count domains: lift, lower | `include/pycauset/math/ExactSum.hpp` (M1) |
 | the matrix engine's calls into the layer | `CpuSolverMatvec.cpp` (bit products), `CausalMatrix.cpp` (links, interval counts, chain ranks), `Reductions.cpp` (relation count) |
 | *cell tiles* | *`include/pycauset/order/Relation.hpp`* |
@@ -406,8 +412,7 @@ write down why in the design record before writing code.
   workloads.
 
 **Gates:** conformance; routes equality (every family x representation x route equals the
-generic stored route exactly); the generic route against NumPy on small sets; `tests/order`,
-`tests/engine` and `tests/blockmatrix` in both lazy modes; the workloads no slower; this page's
+generic stored route exactly); the generic route against NumPy on small sets; `tests/engine` (`test_order_*.py`) and `tests/blockmatrix` in both lazy modes; the workloads no slower; this page's
 tables updated.
 
 **Forbidden:** a kernel per representation x question; a dtype-specific route or a family that

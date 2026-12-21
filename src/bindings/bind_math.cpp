@@ -147,16 +147,24 @@ void bind_math_ops(py::module_& m) {
         std::array<std::shared_ptr<pycauset::MatrixBase>, 3> m;
         for (size_t q = 0; q < 3; ++q)
             if (py::isinstance<pycauset::MatrixBase>(in[q])) m[q] = in[q].cast<std::shared_ptr<pycauset::MatrixBase>>();
-        // Each scalar against: where's x / y the other value (else c), clip's bounds a.
-        const std::array<std::array<size_t, 2>, 3> like = name == "where" ? std::array<std::array<size_t, 2>, 3>{{{1, 2}, {2, 0}, {1, 0}}}
-                                                                           : std::array<std::array<size_t, 2>, 3>{{{0, 0}, {0, 0}, {0, 0}}};
+        // A scalar is weak (NEP 50) against the dtype of the matrix values beside it: where's x / y
+        // the other value (else c, for where(C, a, b) of two scalars), clip's bounds a and a
+        // matrix bound together (values_dtype).
+        const bool where = name == "where";
+        std::vector<pycauset::DataType> dtypes;
+        for (size_t q = where ? 1 : 0; q < 3; ++q)
+            if (m[q]) dtypes.push_back(m[q]->get_data_type());
+        if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
+        std::shared_ptr<pycauset::MatrixBase> like;
+        if (!dtypes.empty())
+            like = pycauset::ObjectFactory::create_matrix(1, 1, pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes),
+                                                          pycauset::Structure::DENSE, std::string());
         for (size_t q = 0; q < 3; ++q) {
             if (m[q] || in[q].is_none()) continue;
-            const auto& other = m[like[q][0]] ? m[like[q][0]] : m[like[q][1]];
             pycauset::ScalarArg s;
-            if (!other || !to_scalar_arg(in[q], s))
+            if (!like || !to_scalar_arg(in[q], s))
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*other, s).release());
+            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*like, s).release());
         }
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;
@@ -275,6 +283,35 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(
             pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::solve(a, *col); }), /*transposed=*/false).release());
     }, py::arg("a"), py::arg("b"), "Solve linear system Ax=b for a vector b");
+    m.def("lu_factor", [](const pycauset::MatrixBase& a) {
+        auto [f, piv] = without_gil({&a}, [&] { return pycauset::lu_factor(a); });
+        return py::make_tuple(std::shared_ptr<pycauset::MatrixBase>(f.release()),
+                              std::shared_ptr<pycauset::VectorBase>(piv.release()));
+    }, py::arg("a"), "SciPy's lu_factor: (LU, piv), cached with the matrix");
+    m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::MatrixBase& b,
+                         int trans) {
+        auto out = without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, b, trans); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve");
+    m.def("lu_solve", [](const pycauset::MatrixBase& lu, const pycauset::VectorBase& piv, const pycauset::VectorBase& b,
+                         int trans) {
+        auto col = pycauset::as_row_matrix(b);
+        col->set_transposed(true);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, *col, trans); }),
+                                /*transposed=*/false).release());
+    }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve for a vector b");
+    m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::MatrixBase& b) {
+        auto out = without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, b); });
+        return std::shared_ptr<pycauset::MatrixBase>(out.release());
+    }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve");
+    m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::VectorBase& b) {
+        auto col = pycauset::as_row_matrix(b);
+        col->set_transposed(true);
+        return std::shared_ptr<pycauset::VectorBase>(
+            pycauset::as_vector(without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, *col); }),
+                                /*transposed=*/false).release());
+    }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve for a vector b");
     m.def("lstsq", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, b); }).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b (NumPy's lstsq x, ?gelsd)");

@@ -15,13 +15,6 @@ class VectorBase; // Forward declaration
 template <typename T>
 class TriangularMatrix;
 
-// LU pivots (U's diagonal) and permutation parity of a plain square matrix: det and slogdet
-// both come from these (math/Determinant.cpp). Exactly singular: an exact 0 pivot.
-struct LuPivots {
-    std::vector<std::complex<double>> pivots;
-    bool odd_permutation = false;
-};
-
 // The CPU kernels, which do all the work: the entry functions (math/) call them directly. Each
 // kernel's contract (operand classes and views it reads, result it writes) is at its definition.
 namespace cpu {
@@ -88,8 +81,9 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     const std::string& output_path);
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
-enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
-// The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq) in
+enum class LapackWork { LuFactor, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
+// The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
+// Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
 // LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
 // the call. The entry functions (math/) make the plan before they write anything for the call (a
 // conversion of the operand, an output, a right-hand side), so a refusal past RAM costs nothing
@@ -97,11 +91,23 @@ enum class LapackWork { Det, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svd
 // the top-k solvers, which work out of core.
 core::Cost lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs, DataType dt);
 
-LuPivots lu_pivots(const MatrixBase& m);
 void qr(const MatrixBase& in, MatrixBase& Q, MatrixBase& R);
-void lu(const MatrixBase& in, VectorBase& p, MatrixBase& L, MatrixBase& U);  // A = L[p] U
-void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
+// LU with partial pivoting (?getrf's), as SciPy's lu_factor: F (n x m, new dense) holds the
+// m x n factor column by column in its row-major buffer; piv (int32, min(m, n)) the 0-based
+// row interchanges.
+void lu_factor(const MatrixBase& in, MatrixBase& F, VectorBase& piv);
+// SciPy's lu with p_indices (p int64 m row indices, A = L[p] U) from lu_factor's F and piv.
+void lu_unpack(const MatrixBase& F, const VectorBase& piv, VectorBase& p, MatrixBase& L, MatrixBase& U);
+// X = op(A)^-1 B from lu_factor's F (square) and piv: trans 0 A, 1 A^T, 2 A^H. F and B plain
+// dense of one LAPACK dtype; `singular_raises`: an exact zero pivot raises LinAlgError.
+void lu_solve(const MatrixBase& F, const std::vector<int64_t>& piv, const MatrixBase& B, MatrixBase& X, int trans,
+              bool singular_raises);
+// A X = B (A square; plain dense A and B of one LAPACK dtype): lu_factor then lu_solve, for a
+// kernel's own matrix (expm); the entry solve reuses the cached factor instead.
 void solve(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
+// X = A^-1 B for A = L L^H (`lower`: C's lower triangle is L) or U^H U (C's upper triangle is U).
+void cho_solve(const MatrixBase& C, bool lower, const MatrixBase& B, MatrixBase& X);
+void svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT);
 // A X = B for a triangular A (dense, plain, `upper` or lower, non-unit diagonal): one ?trsm.
 void solve_triangular(const MatrixBase& A, const MatrixBase& B, MatrixBase& X, bool upper);
 // A X = B by substitution over a packed TriangularMatrix's stored rows, read once (contract at

@@ -31,16 +31,37 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools" / "dispatch_baseline.json"
 SOURCES = ("src", "include")
-# A switch whose first case label is a DataType: the hand-written dtype ladder.
-SWITCH = re.compile(r"switch\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:pycauset::)?DataType::")
+# A switch whose first case label is a DataType: the hand-written dtype ladder. Matched by the
+# enumerator's name under any qualifier (`DataType::`, `pycauset::DataType::`, an alias `D::`): two
+# switches under `using D = DataType` went uncounted until 2026-12-21.
+_DTYPE_NAMES = ("BIT|INT8|INT16|INT32|INT64|UINT8|UINT16|UINT32|UINT64|FLOAT16|FLOAT32|FLOAT64|"
+                "COMPLEX_FLOAT16|COMPLEX_FLOAT32|COMPLEX_FLOAT64")
+SWITCH = re.compile(
+    r"switch\s*\((?:[^()]|\([^()]*\))*\)\s*\{\s*(?://[^\n]*\n\s*)*case\s+(?:\w+::)*(?:" + _DTYPE_NAMES + r")\s*:"
+)
 CAST = re.compile(r"\bdynamic_cast\s*<|\bcls::as\s*<")
 # An `if constexpr` whose condition names a type trait or a storage type.
 BRANCH = re.compile(r"\bif\s+constexpr\s*\(")
 # (`Rules<T>::is_complex` is the rulebook's own member: asking it is not a branch outside the rulebook.)
-TRAIT = re.compile(
-    r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|(?<!::)is_complex|"
-    r"is_std_complex_v|float16_t|complex_half"
-)
+_TRAITS = (r"is_same_v|is_integral_v|is_floating_point_v|is_signed_v|is_unsigned_v|is_arithmetic_v|(?<!::)is_complex|"
+           r"is_std_complex_v")
+# The element types of PyCauset's own (not C++'s built-in or std:: ones: float16_t, complex_half, ...), read
+# from visit_dtype's cases (core/DTypeDispatch.hpp), so a dtype added there is counted here without an edit.
+_BUILTIN = {"bool", "float", "double", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
+            "uint32_t", "uint64_t"}
+
+
+def element_types() -> list[str]:
+    text = (ROOT / "include/pycauset/core/DTypeDispatch.hpp").read_text(encoding="utf-8")
+    body = text[text.index("decltype(auto) visit_dtype("):]
+    body = body[: body.index("default:")]
+    found = re.findall(r"case DataType::\w+: return f\(type_tag<([^>]+(?:<[^>]*>)?)>\{\}\)", body)
+    if len(found) < 15:
+        raise SystemExit(f"check_dispatch: read {len(found)} element types from visit_dtype; its form changed")
+    return sorted({t for t in found if t not in _BUILTIN and not t.startswith("std::")})
+
+
+TRAIT = re.compile(_TRAITS + "|" + "|".join(rf"\b{re.escape(t)}\b" for t in element_types()))
 # The shared operator layer: the rulebook, the value reader, promotion and dtype dispatch. Dispatch
 # lives here, so nothing in these files is counted.
 SHARED_LAYER = {

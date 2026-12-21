@@ -292,6 +292,16 @@ ParsedIndex parse_matrix_subscript(const py::handle& key, uint64_t rows, uint64_
         first = py::reinterpret_borrow<py::object>(key);
         second = full();
     }
+    // np.ix_(r, c) (or any (p, 1) and (1, q) integer arrays): the grid of rows r and columns c.
+    if (py::isinstance<py::array>(first) && py::isinstance<py::array>(second)) {
+        const auto a = py::reinterpret_borrow<py::array>(first), b = py::reinterpret_borrow<py::array>(second);
+        if (a.ndim() == 2 && b.ndim() == 2 && a.shape(1) == 1 && b.shape(0) == 1 && a.dtype().kind() != 'b' &&
+            b.dtype().kind() != 'b') {
+            ParsedIndex out{slice_from_object(a.attr("reshape")(-1), rows), slice_from_object(b.attr("reshape")(-1), cols)};
+            out.outer = true;
+            return out;
+        }
+    }
     SliceInfo r = slice_from_object(first, rows);
     SliceInfo c = slice_from_object(second, cols);
     return ParsedIndex{r, c};
@@ -389,9 +399,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
     msg += src_name;
     msg += " to ";
     msg += tgt_name;
-    warn_with_category(msg,
-        "PyCausetDTypeWarning",
-        /*stacklevel=*/3);
+    warn_with_category(msg, "PyCausetDTypeWarning");
 
     if constexpr (pycauset::rules::Rules<T>::is_int) {
         const py::ssize_t src_size = src_dtype.itemsize();
@@ -402,9 +410,7 @@ inline void maybe_warn_assignment_cast(const py::dtype& src_dtype) {
             risk += src_name;
             risk += " to ";
             risk += tgt_name;
-            warn_with_category(risk,
-                "PyCausetOverflowRiskWarning",
-                /*stacklevel=*/3);
+            warn_with_category(risk, "PyCausetOverflowRiskWarning");
         }
     }
 }
@@ -558,7 +564,7 @@ inline py::object dense_getitem(const DenseMatrix<T>& mat, const ParsedIndex& pa
     // arrays pick elements (M[[0, 1], [2, 1]] is 1-D): the result is a vector of the stored
     // values with the view kept (an integer factor folded in: the vector element readers take
     // none), in one pass (math/Gather.hpp; M[i] of a row-major matrix is one memcpy).
-    const bool paired = r.is_array && c.is_array;
+    const bool paired = parsed.paired();
     if (!paired && !r.is_scalar && !c.is_scalar) return py::cast(slice_dense_matrix(mat, r, c));
     (void)mat.require_mapper();  // a closed matrix has no storage
     // One integer axis and a slice on the other: a strided copy, no position list.
@@ -640,7 +646,7 @@ inline void dense_setitem(DenseMatrix<T>& mat, const ParsedIndex& parsed, const 
         return;
     }
     const auto rows = slice_positions(r), cols = slice_positions(c);
-    dense_assign(mat, rows, cols, r.is_array && c.is_array, r.is_scalar, c.is_scalar, value);
+    dense_assign(mat, rows, cols, parsed.paired(), r.is_scalar, c.is_scalar, value);
 }
 
 
@@ -888,7 +894,7 @@ inline void setitem_elementwise(MatrixBase& mat, const ParsedIndex& parsed, cons
     const py::object value = zero_d ? block_scalar_value(mat, value_in) : value_in;
     const auto rows = slice_positions(parsed.rows);
     const auto cols = slice_positions(parsed.cols);
-    const pycauset::Targets targets{rows, cols, parsed.rows.is_array && parsed.cols.is_array};
+    const pycauset::Targets targets{rows, cols, parsed.paired()};
     // The selection's shape, NumPy's: two index arrays pair up into one axis (a length-1 array
     // repeated), an integer index drops its axis. The value broadcasts to it as in NumPy
     // (`T[0:2, :] = np.zeros(4)`, `T[[0, 1], [3]] = 0`).
@@ -1046,7 +1052,7 @@ inline Selection select(const ParsedIndex& parsed) {
     Selection sel;
     sel.rows = slice_positions(parsed.rows);
     sel.cols = slice_positions(parsed.cols);
-    sel.paired = parsed.rows.is_array && parsed.cols.is_array;
+    sel.paired = parsed.paired();
     if (sel.paired && sel.rows.size() != sel.cols.size() && sel.rows.size() != 1 && sel.cols.size() != 1) {
         throw py::index_error("shape mismatch: index arrays of lengths " + std::to_string(sel.rows.size()) + " and " +
                               std::to_string(sel.cols.size()) + " could not be broadcast together");
@@ -1168,11 +1174,23 @@ inline std::unique_ptr<MatrixBase> pending_product_window(const MatrixBase& mat,
 inline std::optional<py::object> principal_window(const MatrixBase& mat, const ParsedIndex& p) {
     const SliceInfo& r = p.rows;
     const SliceInfo& c = p.cols;
-    if (r.is_scalar || c.is_scalar || r.is_array || c.is_array) return std::nullopt;
-    // The same index set, increasing (a positive step), for rows and columns: A[1:4, 1:4], A[::2, ::2].
-    if (r.step < 1 || r.step != c.step || r.start != c.start || r.length != c.length || r.length == 0) return std::nullopt;
+    if (r.is_scalar || c.is_scalar || r.is_array != c.is_array) return std::nullopt;
     using S = pycauset::Structure;
     const S st = mat.get_structure();
+    // A principal submatrix by index arrays, M[np.ix_(idx, idx)]: the same positions for rows and
+    // columns. Any order and repeats keep a mirrored class (the pairs (i, j) and (j, i) are both
+    // picked, a repeated i's off-diagonal entries are M[i, i]); a triangle, diagonal or identity
+    // needs them strictly increasing.
+    if (r.is_array) {
+        if (!p.outer || r.indices != c.indices || r.indices.empty()) return std::nullopt;
+        const bool mirror = st == S::SYMMETRIC || st == S::ANTISYMMETRIC || st == S::HERMITIAN || st == S::SKEW_HERMITIAN;
+        bool increasing = true;
+        for (size_t k = 1; increasing && k < r.indices.size(); ++k) increasing = r.indices[k] > r.indices[k - 1];
+        if (!mirror && !increasing) return std::nullopt;
+    } else if (r.step < 1 || r.step != c.step || r.start != c.start || r.length != c.length || r.length == 0) {
+        // The same index set, increasing (a positive step), for rows and columns: A[1:4, 1:4], A[::2, ::2].
+        return std::nullopt;
+    }
     bool has_diagonal = false;
     switch (st) {
         case S::TRIANGULAR:
@@ -1192,7 +1210,7 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
     }
     // Contiguous (step 1): the rows in bulk (window_copy), then packed; the element-wise gather
     // took 62 ms for C[:2000, :2000] of a 4000 causal matrix (an off-diagonal window: 0.28 ms).
-    if (r.step == 1) {
+    if (!r.is_array && r.step == 1) {
         std::vector<uint64_t> rows(r.length);
         for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
         // A small window of a pending integer product from its operands' rows and columns (the

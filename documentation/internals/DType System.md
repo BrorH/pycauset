@@ -281,7 +281,7 @@ Which (structure, dtype) pairs exist is decided by one catalogue
 of the promotion resolver. What every operation does on every pair, view and storage mode is
 enumerated against NumPy by the operation atlas (`tests/atlas/`, report in
 `documentation/dev/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
-commit; CI does not run it). (The hand-maintained support matrix it replaced is removed.)
+commit; CI runs it on Linux). (The hand-maintained support matrix it replaced is removed.)
 
 ## 9) Matrix with scalar
 

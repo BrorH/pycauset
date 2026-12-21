@@ -162,28 +162,6 @@ template void gemm_panels<std::complex<double>>(int, int, int64_t, int64_t, int6
 using namespace cpu_detail;
 
 namespace {
-    // Runtime CPU detection for AVX-512 VPOPCNTDQ
-    bool has_avx512_vpopcntdq() { return cpu_has_avx512_vpopcntdq(); }  // CpuKernelsCommon.hpp
-
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-    __attribute__((target("avx512f,avx512vpopcntdq")))
-#endif
-#if defined(__x86_64__) || defined(_M_X64)
-    int64_t dot_product_avx512(const uint64_t* a_row, const uint64_t* b_col, uint64_t count) {
-        __m512i vsum = _mm512_setzero_si512();
-        for (uint64_t w = 0; w < count; w += 8) {
-            __m512i va = _mm512_loadu_si512((const void*)&a_row[w]);
-            __m512i vb = _mm512_loadu_si512((const void*)&b_col[w]);
-            __m512i vand = _mm512_and_si512(va, vb);
-            __m512i vpop = _mm512_popcnt_epi64(vand);
-            vsum = _mm512_add_epi64(vsum, vpop);
-        }
-        return _mm512_reduce_add_epi64(vsum);
-    }
-#endif
-}
-
-namespace {
     // Exact integer accumulation for the matmul kernels: 128 bits hold any 64 x 64-bit product.
     inline int128 checked_add_i128(int128 a, int128 b) {
         int128 out;
@@ -195,21 +173,6 @@ namespace {
         if (v < static_cast<int128>((std::numeric_limits<T>::min)()) || v > static_cast<int128>((std::numeric_limits<T>::max)())) {
             throw std::overflow_error("Integer matmul overflow: result does not fit in output dtype");
         }
-    }
-
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-    // popcount(x & y) summed over n words with the POPCNT instruction (the baseline build makes
-    // std::popcount a libgcc call per word: the whole cost of a bit product without AVX-512).
-    __attribute__((target("popcnt"))) int64_t and_popcount_hw(const uint64_t* x, const uint64_t* y, uint64_t n) {
-        int64_t s = 0;
-        for (uint64_t w = 0; w < n; ++w) s += __builtin_popcountll(x[w] & y[w]);
-        return s;
-    }
-#endif
-    int64_t and_popcount_sw(const uint64_t* x, const uint64_t* y, uint64_t n) {
-        int64_t s = 0;
-        for (uint64_t w = 0; w < n; ++w) s += std::popcount(x[w] & y[w]);
-        return s;
     }
 
     // The words of each packed row that can hold set bits: [lo, hi) (lo == hi for an empty row).
@@ -247,30 +210,14 @@ namespace {
         // bumped the storage version (two contended atomics) per element.
         c.ensure_unique();
         int32_t* c_data = c.data();
-        const bool use_avx512 = has_avx512_vpopcntdq();
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-        const auto scalar = cpu_has_popcnt() ? and_popcount_hw : and_popcount_sw;
-#else
-        const auto scalar = and_popcount_sw;
-#endif
         auto dot = [&](const uint64_t* x, const uint64_t* y, uint64_t lo, uint64_t hi) -> int64_t {
             if (lo >= hi) return 0;
-            // The row's last word is masked (padding bits are not trusted), so the vector and the
-            // unmasked scalar parts stop before it.
+            // The row's last word is masked (padding bits are not trusted).
             const bool tail = hi == wpr && rem_bits != 0u;
             const uint64_t body = tail ? hi - 1 : hi;
-            int64_t s = 0;
-            uint64_t w = lo;
-#if defined(__x86_64__) || defined(_M_X64)
-            if (use_avx512 && body > w + 8) {
-                const uint64_t cnt = (body - w) & ~7ULL;
-                s += dot_product_avx512(x + w, y + w, cnt);
-                w += cnt;
-            }
-#endif
-            if (body > w) s += scalar(x + w, y + w, body - w);
-            if (tail) s += std::popcount(x[hi - 1] & y[hi - 1] & last_mask);
-            return s;
+            uint64_t s = body > lo ? popcount_and(x + lo, y + lo, body - lo) : 0;
+            if (tail) s += popcount_word(x[hi - 1] & y[hi - 1] & last_mask);
+            return static_cast<int64_t>(s);
         };
         ParallelFor(0, m, [&](size_t i) {
             const uint64_t* a_row = a_rows + i * wpr;

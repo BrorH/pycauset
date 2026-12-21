@@ -147,7 +147,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
             dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
     bytes *= width;
-    static constexpr const char* kName[] = {"det", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
+    static constexpr const char* kName[] = {"lu_factor", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
                                             "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
@@ -155,9 +155,10 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
     // The outputs (placed in RAM from the claim while they fit): about one copy of the operand;
-    // values only, a vector; det, none; a solve, n x nrhs.
+    // values only, a vector; a solve, n x nrhs. lu_factor's factor is its working copy (counted
+    // in the claim, which places it in RAM).
     double out = mn;
-    if (w == LapackWork::Det) out = 0;
+    if (w == LapackWork::LuFactor) out = 0;
     if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * static_cast<double>(std::min(m, n));
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
@@ -348,63 +349,50 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
     transpose_into<false, T>(c.data(), static_cast<size_t>(qc), static_cast<size_t>(m), q);
 }
 
-// --- LU with partial pivoting (LuFactor.hpp, ?getrf's result): A = P L U, P m x m (real), L m x k unit lower, U k x n.
-// A singular A still factors (U has a zero pivot), as SciPy's lu.
+// --- LU with partial pivoting (LuFactor.hpp, ?getrf's result), held as SciPy's lu_factor: the
+// m x n factor (L below the diagonal, its unit diagonal implied; U on and above it) column by
+// column in F's storage (F is n x m: its row-major buffer is the factor in column-major order,
+// what ?getrf works on and the solves read), and the 0-based row interchanges. The LU of A
+// itself, as NumPy's: the LU of the row-major buffer (A^T) has the same determinant in exact
+// arithmetic but other roundings (an exactly singular integer matrix gives -5.3e-15 where NumPy
+// gives 0.0, and solve a huge "inverse" where NumPy raises). A singular A still factors (U has a
+// zero pivot), as SciPy's. Its RAM was claimed by the entry's plan (lapack_cost).
 template <typename T>
-void lu_t(const MatrixBase& in, VectorBase& pv, MatrixBase& lm, MatrixBase& um) {
-    std::vector<T> a;
-    copy_input<T>(in, a);
+void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
+    const T* a = cls::expect<DenseMatrix<T>>(in).data();
     const lapack_int m = static_cast<lapack_int>(in.rows()), n = static_cast<lapack_int>(in.cols());
     const lapack_int k = std::min(m, n);
+    T* c = out_matrix<T>(f).data();
+    transpose_into<false, T>(a, static_cast<size_t>(m), static_cast<size_t>(n), c);
     std::vector<lapack_int> ipiv(std::max<lapack_int>(k, 1));
-    lapack_int info = 0;
-    debug_trace::set_last("cpu.lu");
-    if (k > 0) {
-        // The factorization works on columns: A's transpose in and out (as LAPACKE's row-major
-        // interface did), O(mn) next to the O(mn min(m, n)) factorization.
-        std::vector<T> c(a.size());
-        transpose_into<false, T>(a.data(), static_cast<size_t>(m), static_cast<size_t>(n), c.data());
-        info = lu_factor<T>(m, n, c.data(), m, ipiv.data());
-        transpose_into<false, T>(c.data(), static_cast<size_t>(n), static_cast<size_t>(m), a.data());
-    }
-    (void)info;  // a zero pivot: A is singular and still factored
-    T* u = out_matrix<T>(um).data();
-    for (lapack_int i = 0; i < k; ++i)
-        for (lapack_int j = 0; j < n; ++j) u[i * n + j] = j >= i ? a[i * n + j] : T(0);
-    T* l = out_matrix<T>(lm).data();
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < k; ++j) l[i * k + j] = j < i ? a[i * n + j] : (j == i ? T(1) : T(0));
-    // Row i of L U is row perm[i] of A (the swaps applied in order), so A = L[p] U with p the
-    // inverse permutation.
-    std::vector<lapack_int> perm(m);
-    for (lapack_int i = 0; i < m; ++i) perm[i] = i;
-    for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ipiv[i] - 1]);
-    int64_t* p = out_vector<int64_t>(pv).data();
-    for (lapack_int i = 0; i < m; ++i) p[perm[i]] = i;
+    debug_trace::set_last("cpu.lu_factor");
+    if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
+    int32_t* p = out_vector<int32_t>(piv).data();
+    for (lapack_int i = 0; i < k; ++i) p[i] = static_cast<int32_t>(ipiv[i] - 1);
 }
 
-// --- LU pivots for det / slogdet (LuFactor.hpp): the diagonal of U and the permutation's parity.
+// SciPy's lu with p_indices from the factor: A = L[p] U, p the m row indices, L m x k unit
+// lower, U k x n.
 template <typename T>
-void pivots_t(const MatrixBase& in, LuPivots& out) {
-    std::vector<T> a;
-    copy_input<T>(in, a, true);
-    const lapack_int n = static_cast<lapack_int>(in.rows());
-    std::vector<lapack_int> ipiv(std::max<lapack_int>(n, 1));
-    lapack_int info = 0;
-    debug_trace::set_last("cpu.det.lu");
-    if (n > 0) {
-        // The LU of A itself, as NumPy's (the buffer copied column-major above). The LU of A^T
-        // has the same determinant in exact arithmetic but other roundings: an exactly singular
-        // integer matrix gives -5.3e-15 where NumPy gives 0.0.
-        info = lu_factor<T>(n, n, a.data(), n, ipiv.data());
-    }
-    (void)info;  // > 0: an exact zero pivot, which the diagonal of U shows
-    out.pivots.resize(n);
-    out.odd_permutation = false;
-    for (lapack_int i = 0; i < n; ++i) {
-        out.pivots[i] = std::complex<double>(a[static_cast<size_t>(i) * n + i]);
-        if (ipiv[i] != i + 1) out.odd_permutation = !out.odd_permutation;
-    }
+void lu_unpack_t(const MatrixBase& f, const VectorBase& piv, VectorBase& pv, MatrixBase& lm, MatrixBase& um) {
+    const T* c = cls::expect<DenseMatrix<T>>(f).data();
+    const lapack_int m = static_cast<lapack_int>(f.cols()), n = static_cast<lapack_int>(f.rows());
+    const lapack_int k = std::min(m, n);
+    auto at = [&](lapack_int i, lapack_int j) { return c[static_cast<size_t>(j) * m + i]; };
+    T* u = out_matrix<T>(um).data();
+    for (lapack_int i = 0; i < k; ++i)
+        for (lapack_int j = 0; j < n; ++j) u[static_cast<size_t>(i) * n + j] = j >= i ? at(i, j) : T(0);
+    T* l = out_matrix<T>(lm).data();
+    for (lapack_int i = 0; i < m; ++i)
+        for (lapack_int j = 0; j < k; ++j) l[static_cast<size_t>(i) * k + j] = j < i ? at(i, j) : (j == i ? T(1) : T(0));
+    // Row i of L U is row perm[i] of A (the swaps applied in order), so A = L[p] U with p the
+    // inverse permutation.
+    const int32_t* ip = cls::expect<DenseVector<int32_t>>(piv).data();
+    std::vector<lapack_int> perm(m);
+    for (lapack_int i = 0; i < m; ++i) perm[i] = i;
+    for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ip[i]]);
+    int64_t* p = out_vector<int64_t>(pv).data();
+    for (lapack_int i = 0; i < m; ++i) p[perm[i]] = i;
 }
 
 }  // namespace
@@ -436,15 +424,12 @@ void cpu::cholesky(const MatrixBase& in, MatrixBase& out) {
     with_lapack_input("cholesky", {&in}, [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
 }
 
-LuPivots cpu::lu_pivots(const MatrixBase& in) {
-    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    LuPivots out;
-    with_lapack_input("lu_pivots", {&in}, [&](auto t) { pivots_t<typename decltype(t)::type>(in, out); });
-    return out;
+void cpu::lu_factor(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
+    with_lapack_input("lu_factor", {&in}, [&](auto t) { lu_factor_t<typename decltype(t)::type>(in, f, piv); });
 }
 
-void cpu::lu(const MatrixBase& in, VectorBase& p, MatrixBase& l, MatrixBase& u) {
-    with_lapack_input("lu", {&in}, [&](auto t) { lu_t<typename decltype(t)::type>(in, p, l, u); });
+void cpu::lu_unpack(const MatrixBase& f, const VectorBase& piv, VectorBase& p, MatrixBase& l, MatrixBase& u) {
+    with_lapack_input("lu", {&f}, [&](auto t) { lu_unpack_t<typename decltype(t)::type>(f, piv, p, l, u); });
 }
 
 void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
@@ -509,18 +494,6 @@ void cpu::svd(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT
 }
 
 namespace {
-// A X = B for dense row-major storage, the algorithm of LAPACK ?gesv (LU with partial
-// pivoting, NumPy's solve). A is transposed into column-major and factored, A = P L U, as
-// NumPy's (the LU of the row-major buffer, A^T, has other roundings: an exactly singular
-// integer matrix gets no zero pivot and a huge "inverse" where NumPy raises). The
-// row-major B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
-// X^T = B^T P L^-T U^-T: the row interchanges as column swaps of B^T in order, then two
-// right-sided triangular solves with the transposed factors. No copies besides A's and B's.
-template <typename T>
-lapack_int lu_columns(lapack_int n, T* a, lapack_int* ipiv) {
-    return lu_factor<T>(n, n, a, n, ipiv);  // LuFactor.hpp: ?getrf's result
-}
-
 // One ?trsm, B := B inv(op(F)), on m rows of B (leading dimension ldb) and the k x k triangle at
 // f (leading dimension ldf).
 template <typename T>
@@ -573,30 +546,81 @@ void trsm_right(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrh
     }
 }
 
+// trsm_right for B's rows, except one row (a vector b), solved as op(F)^T x = b on the left:
+// OpenBLAS's right-sided ?trsm of a single row ran at a third of the left-sided speed (lu_solve
+// of one vector at n = 2000: 9 ms, SciPy's getrs 3). conj(F) x = b is F conj(x) = conj(b).
 template <typename T>
-bool solve_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    auto* A = &cls::expect<DenseMatrix<T>>(a);
-    auto* B = &cls::expect<DenseMatrix<T>>(b);
-    auto* X = &cls::expect<DenseMatrix<T>>(x);
-    debug_trace::set_last("cpu.solve.lu_trsm");
-    const uint64_t n = a.rows(), nrhs = b.cols();
-    // A in column-major (the LU overwrites it with its factors).
-    std::vector<T> wa(n * n);
-    transpose_into<false, T>(A->data(), n, n, wa.data());
-    std::vector<lapack_int> ipiv(std::max<uint64_t>(n, 1));
-    T* xp = X->data();
-    std::copy(B->data(), B->data() + n * nrhs, xp);
-    if (n == 0) return true;
-    const lapack_int info = lu_columns<T>((lapack_int)n, wa.data(), ipiv.data());
-    if (info > 0) throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(info) + ")");
-    if (nrhs == 0) return true;
-    for (uint64_t j = 0; j < n; ++j) {  // B^T P: the interchanges in order, as columns of B^T (rows of X)
-        const uint64_t p = static_cast<uint64_t>(ipiv[j] - 1);
+void trsm_rows(CBLAS_UPLO uplo, CBLAS_TRANSPOSE trans, CBLAS_DIAG diag, int nrhs, int n, const T* f, T* b) {
+    if (nrhs != 1) return trsm_right<T>(uplo, trans, diag, nrhs, n, f, b);
+    const bool conj = rules::Rules<T>::is_complex && trans == CblasConjTrans;
+    auto conjugate = [&] {
+        for (int i = 0; i < n; ++i) b[i] = rules::Rules<T>::conj(b[i]);
+    };
+    if (conj) conjugate();
+    blas::trsm(CblasColMajor, CblasLeft, uplo, trans == CblasNoTrans ? CblasTrans : CblasNoTrans, diag, n, 1, T(1), f, n, b, n);
+    if (conj) conjugate();
+}
+
+// X = op(A)^-1 B from lu_factor_t's factor F (A = P L U column by column in F's row-major
+// buffer) and its 0-based interchanges: trans 0 A, 1 A^T, 2 A^H (SciPy's lu_solve). The row-major
+// B buffer is the column-major B^T (nrhs x n), and A X = B <=> X^T A^T = B^T, so
+// X^T = B^T P L^-T U^-T: the interchanges as column swaps of B^T in order, then two right-sided
+// triangular solves with the transposed factors (NumPy's solve, ?gesv's algorithm). A^T X = B:
+// X^T = B^T U^-1 L^-1 P^T, the interchanges in reverse order last; A^H X = B is
+// A^T conj(X) = conj(B). `singular_raises`: an exact zero pivot raises (solve's LinAlgError)
+// instead of giving inf / nan (SciPy's lu_solve).
+template <typename T>
+void lu_solve_t(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
+                bool singular_raises) {
+    const T* fa = cls::expect<DenseMatrix<T>>(f).data();
+    const T* bp = cls::expect<DenseMatrix<T>>(b).data();
+    T* xp = out_matrix<T>(x).data();
+    debug_trace::set_last("cpu.lu_solve");
+    const uint64_t n = f.rows(), nrhs = b.cols();
+    if (singular_raises)
+        for (uint64_t j = 0; j < n; ++j)
+            if (fa[j * n + j] == T(0))
+                throw pycauset::linalg_error("Singular matrix (zero pivot at " + std::to_string(j + 1) + ")");
+    std::copy(bp, bp + n * nrhs, xp);
+    if (n == 0 || nrhs == 0) return;
+    constexpr bool cplx = rules::Rules<T>::is_complex;
+    auto conjugate = [&] {
+        for (uint64_t i = 0; i < n * nrhs; ++i) xp[i] = rules::Rules<T>::conj(xp[i]);
+    };
+    auto swap_row = [&](uint64_t j) {
+        const uint64_t p = static_cast<uint64_t>(piv[j]);
         if (p != j) std::swap_ranges(xp + j * nrhs, xp + (j + 1) * nrhs, xp + p * nrhs);
+    };
+    if (trans == 0) {
+        for (uint64_t j = 0; j < n; ++j) swap_row(j);
+        trsm_rows<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
+        trsm_rows<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+        return;
     }
-    trsm_right<T>(CblasLower, CblasTrans, CblasUnit, (int)nrhs, (int)n, wa.data(), xp);
-    trsm_right<T>(CblasUpper, CblasTrans, CblasNonUnit, (int)nrhs, (int)n, wa.data(), xp);
-    return true;
+    if (cplx && trans == 2) conjugate();
+    trsm_rows<T>(CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(CblasLower, CblasNoTrans, CblasUnit, (int)nrhs, (int)n, fa, xp);
+    for (uint64_t j = n; j-- > 0;) swap_row(j);
+    if (cplx && trans == 2) conjugate();
+}
+
+// X = A^-1 B for A = L L^H (lower: C's lower triangle is L) or A = U^H U (C's upper triangle is
+// U), SciPy's cho_solve (?potrs's two triangular solves). Only that triangle of C is read. C's
+// row-major buffer is the column-major F = C^T. A X = B <=> X^T A^T = B^T, with
+// A^T = conj(L) L^T (lower; L^T is F's upper triangle) or U^T conj(U) (upper; U^T is F's lower
+// triangle): the right factor's solve first, then the left's.
+template <typename T>
+void cho_solve_t(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
+    const T* fa = cls::expect<DenseMatrix<T>>(c).data();
+    const T* bp = cls::expect<DenseMatrix<T>>(b).data();
+    T* xp = out_matrix<T>(x).data();
+    debug_trace::set_last("cpu.cho_solve");
+    const uint64_t n = c.rows(), nrhs = b.cols();
+    std::copy(bp, bp + n * nrhs, xp);
+    if (n == 0 || nrhs == 0) return;
+    const CBLAS_UPLO uplo = lower ? CblasUpper : CblasLower;
+    trsm_rows<T>(uplo, lower ? CblasNoTrans : CblasConjTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
+    trsm_rows<T>(uplo, lower ? CblasConjTrans : CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, fa, xp);
 }
 }  // namespace
 
@@ -665,7 +689,7 @@ bool solve_triangular_dense(const MatrixBase& a, const MatrixBase& b, MatrixBase
     std::copy(B->data(), B->data() + n * nrhs, xp);
     if (n == 0 || nrhs == 0) return true;
     // The buffer read column-major is A^T: lower for an upper A.
-    trsm_right<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
+    trsm_rows<T>(upper ? CblasLower : CblasUpper, CblasNoTrans, CblasNonUnit, (int)nrhs, (int)n, ap, xp);
     return true;
 }
 }  // namespace
@@ -754,11 +778,29 @@ void cpu::triangular_inverse(MatrixBase& a) {
     });
 }
 
-// Inputs are dense, plain and of the result dtype (LinearAlgebra::solve writes them out).
+// Inputs are dense, plain and of the result dtype (the entries in math/ write them out).
+void cpu::lu_solve(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
+                   bool singular_raises) {
+    with_lapack_input("lu_solve", {&f, &b},
+                      [&](auto tag) { lu_solve_t<typename decltype(tag)::type>(f, piv, b, x, trans, singular_raises); });
+}
+
+// A X = B by lu_factor and lu_solve (a zero pivot raises), for a kernel that solves with a
+// matrix of its own (expm's Pade step).
 void cpu::solve(const MatrixBase& a, const MatrixBase& b, MatrixBase& x) {
-    if (a.rows() != a.cols()) throw pycauset::linalg_error("Last 2 dimensions of the array must be square");
-    if (a.rows() != b.rows()) throw std::invalid_argument("solve: A and B must have same row count");
-    with_lapack_input("solve", {&a, &b}, [&](auto tag) { solve_dense<typename decltype(tag)::type>(a, b, x); });
+    with_lapack_input("solve", {&a, &b}, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        const uint64_t n = a.rows();
+        DenseMatrix<T> f(n, n, std::string());
+        DenseVector<int32_t> piv(n, std::string());
+        lu_factor_t<T>(a, f, piv);
+        const std::vector<int64_t> p(piv.data(), piv.data() + n);
+        lu_solve_t<T>(f, p, b, x, 0, true);
+    });
+}
+
+void cpu::cho_solve(const MatrixBase& c, bool lower, const MatrixBase& b, MatrixBase& x) {
+    with_lapack_input("cho_solve", {&c, &b}, [&](auto tag) { cho_solve_t<typename decltype(tag)::type>(c, lower, b, x); });
 }
 
 }  // namespace pycauset

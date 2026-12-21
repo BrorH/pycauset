@@ -5,10 +5,7 @@ All notable changes to PyCauset are documented in this file. The project follows
 
 ## [Unreleased]
 
-Release 1: its version number is chosen at release. Versions 0.7.0 and 0.7.1 were tagged on
-2026-09-03 without release notes; the changes since 0.6.1 are listed here together.
-
-Pre-alpha: these changes are breaking and come without compatibility shims.
+Built on the `r2` branch (Release 2).
 
 ### Added
 - Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
@@ -55,6 +52,26 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   `all`) takes `axis=0 / 1` and `keepdims` (a 1 x n / n x 1 matrix), in NumPy's result dtypes,
   for every structure, view and dtype, causal matrices from their bits.
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
+
+### Changed
+- `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
+  first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
+  `pycauset._numpy_imported_first` is gone).
+
+### Fixed
+- A scalar product of a scaled complex view folds the new factor into the view's only where that
+  is exact (#100): `(M * 2) * 0.5` of a complex `M` holding `-inf + 0j` is `nan + nan j` as in
+  NumPy (it read `-inf + 0j`), and `(M * 1j) * inf` of finite values is no longer `nan + nan j`
+  everywhere.
+
+## [0.8.0] - Release 1
+
+Release 1. Versions 0.7.0 and 0.7.1 were tagged on 2026-09-03 without release notes and never
+reached PyPI; the changes since 0.6.1 are listed here together.
+
+Pre-alpha: these changes are breaking and come without compatibility shims.
+
+### Added
 - `pycauset.max` and `pycauset.min` are in `pycauset.__all__` (as `sum`).
 - `pc.eigh(M, k=10)` (and `pc.eig`, `pc.eigvalsh`, `pc.eigvals` with `k`): the k eigenpairs of
   largest magnitude through matrix-vector products only, so the matrix can be larger than RAM
@@ -262,9 +279,7 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
 - Faster linear algebra (no API change): solve / invert / det 1.6-1.8x NumPy's speed,
   cholesky 2.4x, svd 1.3x (was 0.5-0.7x). `svd(compute_uv=False)` and `svdvals` compute
   only the values. `import pycauset` sets `OPENBLAS_THREAD_TIMEOUT=18` unless it is already set
-  (OpenBLAS's threads wait about 0.1 ms for more work; Performance Guide), and gives NumPy's
-  OpenBLAS the same value when NumPy was imported first: the import order no longer matters
-  (it slowed PyCauset's calls 1.5-4x after a NumPy call; `pycauset._numpy_imported_first` is gone).
+  (OpenBLAS's threads wait about 0.1 ms for more work; Performance Guide).
 - Indexing follows NumPy's shapes: `M[0, :]`, `M[:, 0]` and paired index arrays
   (`M[[0, 1], [2, 1]]`) return 1-D vectors (were 1 x n / n x 1 matrices).
 - Requires Python 3.10+ and NumPy 2 (the code already needed 3.10; NumPy 2's promotion rules
@@ -388,10 +403,6 @@ Pre-alpha: these changes are breaking and come without compatibility shims.
   extra (CUDA moved to `experimental/cuda`, on hold), the per-class buffer protocol.
 
 ### Fixed
-- A scalar product of a scaled complex view folds the new factor into the view's only where that
-  is exact (#100): `(M * 2) * 0.5` of a complex `M` holding `-inf + 0j` is `nan + nan j` as in
-  NumPy (it read `-inf + 0j`), and `(M * 1j) * inf` of finite values is no longer `nan + nan j`
-  everywhere.
 - `pc.det` of a matrix with an infinite and a zero pivot is 0 (as NumPy), not nan.
 - Ctrl-C stops a sprinkle while it draws and sorts the points.
 - `pc.set_backing_dir` onto a file leaves the previous directory in use, in the engine and in

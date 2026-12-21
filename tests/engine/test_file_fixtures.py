@@ -1,6 +1,6 @@
 """Golden files (tests/files/format<N>/, written once by tests/files/make_fixtures.py): every
 build loads every revision's files with the same values, class and dtype, and `pc.info` reads
-them without loading (hidden.md 7: no fixture held the format, and #133 changed it unnoticed)."""
+them without loading (no fixture held the format, and #133 changed it unnoticed)."""
 import json
 from pathlib import Path
 

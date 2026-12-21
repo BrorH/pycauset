@@ -3,7 +3,8 @@
 // protocol: Adding Operations).
 //
 //   result:     where: NumPy's promotion of x and y (maximum's rule: bool with bool a bool);
-//               clip: maximum's then minimum's dtype (NumPy's promotion of the three)
+//               clip: the three's (values_dtype: NumPy's promotion of the three; a scalar
+//               bound is weak against the matrices' dtype, bind_math's _ternary)
 //   class:      the N-operand structure rule (StructureResolver.hpp): x and y's (a, lo and hi's)
 //               zero patterns where f is 0 on them, their mirror (c's must be symmetric)
 //   kernels:    one functor each; c read as the compute type (its truth value as 0 / 1: a causal
@@ -68,11 +69,12 @@ bool all_dense(std::span<const MatrixBase* const> values, std::span<const Matrix
 }
 bool is_zero(const MatrixBase& m) { return m.get_element_as_complex(0, 0) == std::complex<double>(0.0, 0.0); }
 
-// The dtype of the values of `ops` together (maximum's rule); signed with uint64 is int64 only
+// The dtype of the values of `ops` together (values_dtype, maximum's rule); signed with uint64 is int64 only
 // where every uint64 value fits it.
 DataType common_dtype(const char* name, std::initializer_list<const MatrixBase*> ops) {
-    DataType r = DataType::UNKNOWN;
-    for (const MatrixBase* m : ops) r = r == DataType::UNKNOWN ? m->get_data_type() : binary_function_dtype(BinaryFn::Maximum, r, m->get_data_type());
+    std::vector<DataType> dtypes;
+    for (const MatrixBase* m : ops) dtypes.push_back(m->get_data_type());
+    const DataType r = values_dtype(BinaryFn::Maximum, dtypes);
     if (r == DataType::INT64)
         for (const MatrixBase* m : ops)
             if (m->get_data_type() == DataType::UINT64 && m->rows() * m->cols() > 0) {
