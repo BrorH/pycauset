@@ -12,7 +12,7 @@
 // out-of-core passes it would make past the memory (bug catalog 470, 494, 569, 581, 588, 593, 601,
 // 602), found at 64 MB in RAM instead of a balloon run at 17 GB.
 //
-// Test and measurement only (tests/atlas/reads.py). Linux; elsewhere supported() is false.
+// Test and measurement only (tests/atlas/reads.py). Linux and Windows; elsewhere supported() is false.
 // One gate at a time; regions are RAM (heap or anonymous) storage, readable and writable.
 
 #include <cstddef>

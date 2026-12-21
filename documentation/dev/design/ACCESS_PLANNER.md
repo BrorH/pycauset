@@ -27,7 +27,7 @@ next hunt round found the next one. Two pieces close the class instead:
 
 ## 2. The read gate (built)
 
-`core/ReadGate.hpp` (Linux): `start(regions, window, cap)` takes every page of the operands'
+`core/ReadGate.hpp` (Linux and Windows): `start(regions, window, cap)` takes every page of the operands'
 storage away (`mprotect(PROT_NONE)`); a SIGSEGV on one of them gives that page back and counts a
 read; only `window` pages are given back at a time, the oldest taken away again (first in, first
 out: a page cache under pressure). So a stored-order pass reads each page about once, and a walk
