@@ -31,12 +31,23 @@ def test_the_environment_sets_the_backing_dir_and_limit(tmp_path):
     assert int(limit) == int(restored) == 1536
 
 
-@pytest.mark.parametrize("value", ["8G", "512MiB", "1024", "2 t"])
+@pytest.mark.parametrize("value", ["8G", "512MiB", "1024", "2 t", "4e9", "1.5e3K"])
 def test_byte_units(value):
     from pycauset._internal.api.settings import _env_bytes
 
-    units = {"8G": 8 << 30, "512MiB": 512 << 20, "1024": 1024, "2 t": 2 << 40}
+    units = {"8G": 8 << 30, "512MiB": 512 << 20, "1024": 1024, "2 t": 2 << 40, "4e9": 4 * 10**9,
+             "1.5e3K": 1500 * 1024}
     assert _env_bytes("X", value) == units[value]
+
+
+@pytest.mark.parametrize("value", ["0", "0G", "1.3"])
+def test_the_limit_variable_refuses_what_set_memory_limit_refuses(value):
+    # set_memory_limit(0) raises (None is no limit) and a limit is a whole number of bytes: the
+    # variable under the same rule (it meant no limit at 0, and refused 4e9, catalog 612).
+    from pycauset._internal.api.settings import _env_bytes
+
+    with pytest.raises(ValueError, match="X="):
+        _env_bytes("X", value)
 
 
 @pytest.mark.parametrize("name,value", [("PYCAUSET_MEMORY_LIMIT", "lots"), ("PYCAUSET_PROGRESS", "maybe")])

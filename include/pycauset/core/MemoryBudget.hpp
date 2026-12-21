@@ -26,8 +26,10 @@ uint64_t claimed();
 
 // Memory the engine holds across calls (MEMORY_PLAN.md §3.7), counted with the claims while it is
 // held: the write-behind's dirty-data budget (unwritten pages of PyCauset's files) and the
-// resident parts of its mappings (Windows). Each holder sets its own current figure.
-enum class Held { dirty, resident };
+// resident parts of its mappings (Windows), and the pages of freed temporaries still being
+// closed (MemoryMapper's Closer: in memory until their mapping goes). Each holder sets its own
+// current figure.
+enum class Held { dirty, resident, closing };
 void hold(Held kind, uint64_t bytes);
 uint64_t held(Held kind);
 // The room the held memory may use: room() with the held memory given back (what the write-behind
