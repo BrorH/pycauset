@@ -769,7 +769,7 @@ bool contains(const VectorBase& v, bool zero) {
 //   count           Count: non-zero values (bits: popcounts), or values that are not nan
 //   nansum          SumOf<C, true>: nan as 0
 //   nanextremes     ExtremesOf<C, true>: nan passed over (none but nans: nan)
-//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), the mean from sum
+//   sq_deviations   SqDev: sum |x - mean|^2 (var / std), one pass (each span's mean, joined)
 //   arg_extreme     ArgOf: positions in C order, read as the view is (no mirror, no transpose
 //                   as stored): the first of equal values, the first nan
 ReductionValue prod(const MatrixBase& m) {
@@ -845,16 +845,10 @@ Extremes nanextremes(const MatrixBase& m) {
 double sq_deviations(const MatrixBase& m) {
     const uint64_t n = m.rows() * m.cols();
     if (n == 0) return 0.0;
-    const std::complex<double> mean = mean_of(sum(m), n);
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     double s = 0.0;
-    with_reduce_compute(m, value_kind(m), [&](auto c) {
-        using C = decltype(c);
-        SqDev<C> init;
-        init.mu[0] = mean.real(), init.mu[1] = mean.imag();
-        s = reduce::run<C>(a, init).s;
-    });
+    with_reduce_compute(m, value_kind(m), [&](auto c) { s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s; });
     debug_trace::set_last("reduce.var");
     return s;
 }
