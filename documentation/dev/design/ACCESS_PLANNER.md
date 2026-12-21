@@ -124,3 +124,50 @@ a dense result took the 512-tile route and read its storage 2.9-8.7 times throug
 passes over the off-diagonal part, times the first and last pages that 1-8 KB runs share with the
 next band); symmetric looked fine only because `S + 1` stays symmetric (`fliplr(S)` read 3.9).
 Interleaving each band's direct rows with the mirror piece over them reads it once (1.00).
+
+### As built: step 4, part 1 (2026-12-21): products and solves
+
+The layout now covers every packed byte storage: `access::packed_layout(m, elem, base, bytes,
+transposed)` takes any `TriangularMatrixBase` (a triangle with or without its diagonal: `skip`, so
+stored row r holds columns `[r + skip, n)`; the symmetric family; bit rows with `elem` 0), and
+`layout_of(TriangularMatrix<T>)` joins the dense and symmetric ones. `Layout::first(r)`,
+`offset(r)` (stored row r's byte offset, `offset(stored_rows())` the storage's size: the panels'
+boundaries), `stored_row(r)` and `rebased(p, r0)` (rows made into scratch, a pending element-wise
+result's) are the only offset arithmetic a product or solve uses. `plan()` / `read()` still take
+dense and symmetric-family layouts (a triangle's structural zeros are the caller's).
+
+On it: the packed product (`CpuMatvecPacked.cpp` `packed_t`: every packed class, integers, half
+precision and bool bytes converted as their rows are read), the packed substitution
+(`packed_solve_t`, now given a `Layout`) and the bool symmetric product's rows
+(`MatVec.cpp` `bool_symmetric_counts`). Their own offset lambdas over `get_row_offset` are gone.
+Panels stay `ooc/Panels.hpp`'s (`panel_starts` / `for_each_panel` over `Layout::offset`).
+
+Transposed operands are read in stored panels, every block of outputs through one panel before
+the next (the panel fits the cache, so each stored page is read once):
+- float16 / complex32 dense `A.T @ x`, `x @ A` (`CpuMatvecHalf.cpp`): 1 MB panels read in place,
+  16 MB when copied (a file, a rounded view); each output block keeps its sums across panels.
+  Read gate: 16 -> 1.0.
+- bit matrices `A.T @ x` with a bool x (`order/families/Counts.cpp` `count_product`): the
+  selected rows in bands of 256 KB (at least 64 rows, a multiple of 8 for the adder tree), the
+  32 column blocks through each band. Read gate: 8 -> 1.0.
+
+A scaled float16 / complex32 view of a packed class or a diagonal whose product is half precision
+(`(2 * S) @ v`) is rounded in its own class first (one pass in stored order:
+`MatVec.cpp` `half_view_values`) instead of the range test's scan and a dense write-out
+(3-16 reads -> 1.0).
+
+Gate, matvec and vecmat (550 cells): 18 over 2.5 reads -> 6. Left: `C + C^T` closures with a
+bool vector (2.8-3.0: two bit passes, `C x` and `C^T x`, plus the closure's integer range), and
+dense float64 `x @ (s A)` (3.0: OpenBLAS's transposed ?gemv reads a 64 MB panel twice through the
+window, and the stored magnitudes are measured on the panel after it).
+
+`tools/check_dispatch.py` counts `get_row_offset` / `row_offsets_data` outside the planner and
+the classes that own the table (`packed_offsets`, baseline 61, only going down): step 5 moves
+those files onto `Layout`.
+
+For whoever adds a product or a solve: read a packed operand through `access::Layout`
+(`stored_row`, `offset`, `at`), never the class's offset table; take its rows by
+`ooc::for_each_panel` over `Layout::offset`; read a transposed operand's stored rows a panel at a
+time with every output block through the panel before the next one; measure what the product
+needs (magnitudes, integer range) on the product's own read; and run
+`python -m tests.atlas.reads matvec vecmat` before and after.

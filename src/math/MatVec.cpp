@@ -96,12 +96,13 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     if (!x || !is_int_dtype(rd) || v.get_scalar() != std::complex<double>(1.0, 0.0)) return nullptr;
     const uint64_t n = sb.rows();
     auto U = std::make_unique<TriangularMatrix<bool>>(n, std::string(), true);
+    // (math/Access.hpp: S's rows of 0 / 1 bytes, U's of bits, both from column i.)
+    const access::Layout S = access::layout_of(sb);
+    const access::Layout B = access::packed_layout(*U, 0, U->data(), U->require_mapper()->get_data_size(), false);
     {
-        auto* ub = reinterpret_cast<char*>(U->data());
-        const auto* base = static_cast<const uint8_t*>(sb.require_mapper()->get_data());
         ParallelFor(0, n, [&](size_t i) {
-            const uint8_t* r = base + sb.get_row_offset(i);  // columns i .., one 0 / 1 byte each
-            auto* w = reinterpret_cast<uint64_t*>(ub + U->get_row_offset(i));
+            const auto* r = reinterpret_cast<const uint8_t*>(S.stored_row(i).ptr);  // columns i .., one 0 / 1 byte each
+            auto* w = reinterpret_cast<uint64_t*>(const_cast<char*>(B.stored_row(i).ptr));
             const uint64_t len = n - i;
             uint64_t k = 0, q = 0;
             for (; k + 64 <= len; k += 64, ++q) {  // 8 bytes to 8 bits by one multiply (Conversions.cpp)
@@ -126,9 +127,8 @@ static std::unique_ptr<VectorBase> bool_symmetric_counts(const SymmetricMatrix<b
     cpu::matrix_vector_multiply(*U->transposed_clone(), v, *down);
     int64_t* y = up->data();
     const int64_t* z = down->data();
-    const auto* ub = reinterpret_cast<const char*>(U->data());
     for (uint64_t i = 0; i < n; ++i) {
-        const uint64_t diag = *reinterpret_cast<const uint64_t*>(ub + U->get_row_offset(i)) & 1;  // bit 0: (i, i)
+        const uint64_t diag = *reinterpret_cast<const uint64_t*>(B.stored_row(i).ptr) & 1;  // bit 0: (i, i)
         y[i] += z[i] - static_cast<int64_t>(diag & (x[i / 64] >> (i % 64)));
     }
     debug_trace::set_last("cpu.matvec.bool_symmetric");
@@ -1037,6 +1037,23 @@ std::unique_ptr<VectorBase> lazy_selection_product(const MatrixBase& m, const Ve
     if (left) out->set_transposed(v.is_transposed());
     return out;
 }
+
+// A scaled half-precision view of a triangle, a symmetric-family class or a diagonal (not a
+// window) whose product is half precision: its values are rounded products (2 * 40000 is inf in
+// float16), made in its own class first, one pass in stored order, and the product taken on that.
+// Through the range test and the general rules it was read three or four times (the magnitudes'
+// scan, then the view written out dense: a mirrored or transposed packed view 3-16 times through
+// the read gate, ACCESS_PLANNER.md §2); a diagonal written out dense at n = 10^5 would ask for
+// 20 GB. Its values in its class (M @ v and v @ M), or null.
+std::unique_ptr<MatrixBase> half_view_values(const MatrixBase& m, const VectorBase& v) {
+    const DataType md = m.get_data_type();
+    const Structure st = m.get_structure();
+    if ((md != DataType::FLOAT16 && md != DataType::COMPLEX_FLOAT16) || m.is_subview() || !view_rounds_values(m) ||
+        (st != Structure::DIAGONAL && st != Structure::TRIANGULAR && !is_symmetric_family(st)) ||
+        promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, md, v.get_data_type()).result_dtype != md)
+        return nullptr;
+    return convert(m, md, Keep::Structure);
+}
 }  // namespace
 
 // Matrix-vector products, NumPy's matmul with a 1-D operand: one path with matmul. The vector
@@ -1102,6 +1119,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         }
     }
     if (auto out = measured_packed_product(m, v, false)) return out;
+    if (const auto w = half_view_values(m, v)) return matrix_vector_multiply(*w, v);
     // A structured view whose factor takes its values out of range (T * inf: nan at its stored
     // zeros, 0 at the structural ones; row sums would be inf where the values give nan): its values
     // first, class kept (dense views: dense_gemv_rule).
@@ -1190,13 +1208,10 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
             // in float64 they are finite, and (2 M) x would miss the inf / nan NumPy gives. A
             // dense one of the result dtype the half rows' reader reads by its values (rounded
-            // there: catalog 584); others written out. (A diagonal is rounded in its own class:
-            // written out, 2 * D of float16 at n = 10^5 would ask for 20 GB.)
+            // there: catalog 584); a packed class or a diagonal was rounded in its own class
+            // above (half_view_values); others written out.
             if (view_rounds_values(m) && !(st == Structure::DENSE && !m.is_subview() && m.get_data_type() == rd))
-                return matrix_vector_multiply(m.get_structure() == Structure::DIAGONAL && !m.is_subview()
-                                                  ? *convert(m, m.get_data_type(), Keep::Structure)
-                                                  : *write_out(m),
-                                              v);
+                return matrix_vector_multiply(*write_out(m), v);
             if (const auto rv = as_row_matrix(v); view_rounds_values(*rv) || factor_not_finite(*rv))
                 return matrix_vector_multiply(m, *as_vector(write_out(*rv), false));
             // A non-finite factor is no factor of the sum ((M * inf) x is not inf * (M x): -inf
@@ -1467,6 +1482,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         }
     }
     if (auto out = measured_packed_product(m, v, true)) return out;
+    if (const auto w = half_view_values(m, v)) return vector_matrix_multiply(v, *w);
     // A structured view whose factor takes its values out of range: its values first (as
     // matrix_vector_multiply; column sums of T * inf).
     if (m.get_structure() != Structure::DENSE && !m.is_subview() && (view_leaves_range(m) || factor_not_finite(m))) {
