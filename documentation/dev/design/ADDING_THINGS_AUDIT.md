@@ -146,6 +146,11 @@ The same PR then did them (Bror, 2026-12-21: "fix these things").
 
 ## How to keep it true
 
+Once per release, a fresh agent builds one new thing from the documents alone and logs every
+guess; the same PR fixes the documents (`documentation/project/protocols/Docs Dogfooding.md`,
+the log `documentation/dev/DOGFOOD_LOG.md`; Bror, 2026-12-21). cumsum (PR 332, 15 gaps) was the
+first round.
+
 The protocol's §1b is the list to extend: a PR that adds a system an operation must use (a new
 gate, a new route, a new registry) adds its row, with what catches a miss. A system whose row says
 "nothing" is a candidate for a check in `tools/`.

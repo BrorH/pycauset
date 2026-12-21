@@ -250,6 +250,7 @@ nobody unless the PR's author runs it and quotes the result in the PR descriptio
 | PR rules | CI | `python tools/check_pr_rules.py BASE HEAD` | benchmark runs added, never changed; a migration's net engine line delta not positive |
 | Lint, stub, docs | CI | `ruff check python tests benchmarks tools`; `python tools/check_dead_code.py`; `python tools/gen_stub.py --check` (in `test_typing.py`); `mkdocs build --strict` | pass |
 | Regressions | CI | `tests/engine/test_regress_<subject>.py` | a test per bug fixed |
+| Docs dogfooding | **once per release**, before it | a fresh agent builds one new thing from the documents alone ([[project/protocols/Docs Dogfooding]]) | every guess logged under "What the docs missed" in the PR and fixed there; an entry in `documentation/dev/DOGFOOD_LOG.md` |
 
 ### What the atlas does not see
 
