@@ -1,0 +1,272 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868474880,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "4037f47ee2a8aa519fc26e8b9aeb330dee206182",
+  "time": "2026-12-21T07:47:12+00:00",
+  "author_time": "2026-12-21T07:47:12+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fbpzqo",
+  "subject": "Bool symmetric flips: tiles of bytes, not element by element (catalog 601)"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt13",
+   "name": "S[perm]",
+   "fullname": "residency::hunt13::S[perm]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1819893760,
+    "peak_bytes": 1863462912,
+    "written_bytes": 9820364800,
+    "read_bytes": 10808471552,
+    "device_written_bytes": 9739538432,
+    "device_read_bytes": 10810310656,
+    "temp_files_peak": 1,
+    "write_behind_passes": 26,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 42.86166986299986,
+    "max": 42.86166986299986,
+    "mean": 42.86166986299986,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 42.86166986299986,
+    "iqr": 0.0,
+    "q1": 42.86166986299986,
+    "q3": 42.86166986299986,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 42.86166986299986,
+    "hd15iqr": 42.86166986299986,
+    "ops": 0.023330868890463957,
+    "total": 42.86166986299986,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[2000 rows]",
+   "fullname": "residency::hunt13::S[2000 rows]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1819652096,
+    "peak_bytes": 1862823936,
+    "written_bytes": 489816064,
+    "read_bytes": 7168217088,
+    "device_written_bytes": 487030784,
+    "device_read_bytes": 7169376256,
+    "temp_files_peak": 1,
+    "write_behind_passes": 36,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.97420051600011,
+    "max": 10.97420051600011,
+    "mean": 10.97420051600011,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.97420051600011,
+    "iqr": 0.0,
+    "q1": 10.97420051600011,
+    "q3": 10.97420051600011,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.97420051600011,
+    "hd15iqr": 10.97420051600011,
+    "ops": 0.09112281104596412,
+    "total": 10.97420051600011,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[2000 sorted rows]",
+   "fullname": "residency::hunt13::S[2000 sorted rows]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1813598208,
+    "peak_bytes": 1856786432,
+    "written_bytes": 399187968,
+    "read_bytes": 7160750080,
+    "device_written_bytes": 399491072,
+    "device_read_bytes": 7161135104,
+    "temp_files_peak": 1,
+    "write_behind_passes": 41,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.879698181000094,
+    "max": 10.879698181000094,
+    "mean": 10.879698181000094,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.879698181000094,
+    "iqr": 0.0,
+    "q1": 10.879698181000094,
+    "q3": 10.879698181000094,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.879698181000094,
+    "hd15iqr": 10.879698181000094,
+    "ops": 0.09191431447485954,
+    "total": 10.879698181000094,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[:,perm]",
+   "fullname": "residency::hunt13::S[:,perm]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1854394368,
+    "peak_bytes": 1897639936,
+    "written_bytes": 22985711616,
+    "read_bytes": 9576189952,
+    "device_written_bytes": 22815518720,
+    "device_read_bytes": 9577975808,
+    "temp_files_peak": 1,
+    "write_behind_passes": 25,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 73.99063822400012,
+    "max": 73.99063822400012,
+    "mean": 73.99063822400012,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 73.99063822400012,
+    "iqr": 0.0,
+    "q1": 73.99063822400012,
+    "q3": 73.99063822400012,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 73.99063822400012,
+    "hd15iqr": 73.99063822400012,
+    "ops": 0.013515223330992069,
+    "total": 73.99063822400012,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13",
+   "name": "S[:,2000 cols]",
+   "fullname": "residency::hunt13::S[:,2000 cols]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1866551296,
+    "peak_bytes": 1909800960,
+    "written_bytes": 370819072,
+    "read_bytes": 4394516480,
+    "device_written_bytes": 355864576,
+    "device_read_bytes": 4394647552,
+    "temp_files_peak": 1,
+    "write_behind_passes": 35,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.383060550999971,
+    "max": 7.383060550999971,
+    "mean": 7.383060550999971,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.383060550999971,
+    "iqr": 0.0,
+    "q1": 7.383060550999971,
+    "q3": 7.383060550999971,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.383060550999971,
+    "hd15iqr": 7.383060550999971,
+    "ops": 0.13544518470250913,
+    "total": 7.383060550999971,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T08:06:26.303810+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt13",
+  "--dir",
+  "/tmp/work",
+  "--balloon",
+  "11.5"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3864858624,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 153.429
+}
