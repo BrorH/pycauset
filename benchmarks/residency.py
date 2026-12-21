@@ -856,6 +856,22 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "var(I32,axis=0)": (i32, "s = pc.var(S, axis=0)", None),
         "trace(I32)": (i32, "s = pc.trace(S)", None),
     }, 1)
+    # Lane A (catalog 566, 571, 590): packed storage read by its stored rows, the 8.5 GB packed file
+    # (1.6x at --balloon 10) and its uint16 copy (u16s46k.pycauset, 4.2 GB: made by hand,
+    # save(S.astype(uint16))); random points of the 17 GB file.
+    pu = "S = pc.load('u16s46k.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    pts = big + "I = rng.integers(0, N, 20000); J = rng.integers(0, N, 20000)\n"
+    out["packed_windows"] = ({
+        "trace(S)": (ps, "s = pc.trace(S)", None),
+        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
+        "S[N//2:,N//2:]": (ps, "W = S[N // 2:, N // 2:]; W[0, 0]", None),
+        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
+        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
+        "v@S[:,:N//2]": (ps, "w = v @ S[:, :N // 2]", None),
+        "u16:S[N//2:,N//2:]@v": (pu, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
+        "A[I,J]": (pts, "p = A[I, J]; p[0]", None),
+    }, 1)
     # Hunt round 7: a packed complex64 Hermitian (4.1 GB, n = 32,000), a packed int8 symmetric (4.2 GB,
     # n = 92,000) and a packed uint16 symmetric (4.2 GB, n = 65,000), each made as A + A.H / A + A.T of a
     # random .npy; 1.2x at --balloon 11.5.
@@ -1012,22 +1028,6 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "max(abs(K))": (sk, "s = pc.max(pc.abs(K))", None),
         "sum(K+K.H)": (sk, "s = pc.sum(K + K.H)", None),
         "save(K)": (sk, "pc.save(K, 'tmp_out.pycauset')", None),
-    }, 1)
-    # Lane A (catalog 566, 571, 590): packed storage read by its stored rows, the 8.5 GB packed file
-    # (1.6x at --balloon 10) and its uint16 copy (u16s46k.pycauset, 4.2 GB: made by hand,
-    # save(S.astype(uint16))); random points of the 17 GB file.
-    pu = "S = pc.load('u16s46k.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
-    pts = big + "I = rng.integers(0, N, 20000); J = rng.integers(0, N, 20000)\n"
-    out["packed_windows"] = ({
-        "trace(S)": (ps, "s = pc.trace(S)", None),
-        "diagonal(S)": (ps, "s = pc.diagonal(S); s[0]", None),
-        "S[N//2:,N//2:]": (ps, "W = S[N // 2:, N // 2:]; W[0, 0]", None),
-        "S[N//2:,N//2:]@v": (ps, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
-        "S[:,:N//2]@v": (ps, "w = S[:, :N // 2] @ v[:N // 2]", None),
-        "S[:N//2]@v": (ps, "w = S[:N // 2] @ v", None),
-        "v@S[:,:N//2]": (ps, "w = v @ S[:, :N // 2]", None),
-        "u16:S[N//2:,N//2:]@v": (pu, "w = S[N // 2:, N // 2:] @ v[N // 2:]", None),
-        "A[I,J]": (pts, "p = A[I, J]; p[0]", None),
     }, 1)
     return out
 
