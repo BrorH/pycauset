@@ -1092,6 +1092,25 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "(I8+I8)@v64": (i8 + "u = pc.vector(rng.random(N))\n", "w = (S + S) @ u", None),
         "sum(I8*I8)": (i8, "s = pc.sum(S * S)", None),
     }, 1)
+    # Lane A (catalog 576): conversions of packed files consumed whole (a product, a reduction, a
+    # save): a float32 symmetric n = 32,000, the float16 n = 46,000 and int8 n = 64,000 files
+    # above and a complex64 Hermitian n = 23,000, each 2 GB, A + A.T / A + A.H of a random .npy
+    # in 1000-row blocks (int8 0..49), saved (--balloon 13).
+    s32 = "S = pc.load('s32k_f32.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    f16c = ("S = pc.load('s46k_f16.pycauset'); S[0, 0]; N = S.shape[0]\n"
+            "v = pc.vector(rng.random(N)); u = pc.vector(rng.random(N).astype(np.float32))\n")
+    i8c = "S = pc.load('s64k_i8.pycauset'); S[0, 0]; N = S.shape[0]\nv = pc.vector(rng.random(N))\n"
+    h64 = ("H = pc.load('h23k_c64.pycauset'); H[0, 0]; N = H.shape[0]\n"
+           "z = pc.vector(rng.random(N) + 1j * rng.random(N))\n")
+    out["packed_cast"] = ({
+        "S32.astype(f64)@v": (s32, "w = S.astype(np.float64) @ v", None),
+        "sum(S32.astype(f64))": (s32, "s = pc.sum(S.astype(np.float64))", None),
+        "F16.astype(f64)@v": (f16c, "w = S.astype(np.float64) @ v", None),
+        "F16.astype(f32)@u": (f16c, "w = S.astype(np.float32) @ u", None),
+        "I8.astype(f64)@v": (i8c, "w = S.astype(np.float64) @ v", None),
+        "H64.astype(c128)@z": (h64, "w = H.astype(np.complex128) @ z", None),
+        "save(S32.astype(f64))": (s32, "pc.save(S.astype(np.float64), 'tmp_out.pycauset')", None),
+    }, 1)
     return out
 
 
@@ -1140,7 +1159,8 @@ def main(argv=None) -> int:
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
-                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin")
+                "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
+                "packed_lazy", "packed_cast")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
