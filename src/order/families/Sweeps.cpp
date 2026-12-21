@@ -465,7 +465,7 @@ std::shared_ptr<const Edges> dominance_links(const Relation& rel, const Dominanc
     const NearCone cone(rel, ch);
     if (!chart_pays(sweep_plan(rel, ch))) return nullptr;
     if (!cone.order_is_relation()) {
-        debug_trace::log_only("order.rows: the chart's order differs cone the cone");
+        debug_trace::log_only("order.rows: the chart's order differs near the cone");
         return nullptr;
     }
     core::long_run_check_interrupt();
