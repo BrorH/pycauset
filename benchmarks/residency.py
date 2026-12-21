@@ -1304,8 +1304,8 @@ def main(argv=None) -> int:
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "scorecard", "scorecard_pc", "eig_width", "save_product", "grid_product", "past_ram_writes",
                 "selections", "unsigned_file", "packed_windows", "packed_converted", "packed_int", "packed_thin",
-                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half", "npy_write",
-                "bool_symmetric")
+                "packed_lazy", "packed_cast", "dense_scaled", "dense_mirror", "dense_half",
+                "npy_write", "bool_symmetric")
     chosen = a.cases or [c for c in allc if c not in optional]
     if any(c in chosen for c in ("writebehind", "matmul_ooc", "load_npy")):
         make_npy(work / "a16k.npy", 16000, 0)
