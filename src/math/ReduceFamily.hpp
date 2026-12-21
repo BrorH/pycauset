@@ -97,13 +97,11 @@ inline uint64_t count_bits(const uint64_t* w, uint64_t b, uint64_t len) {
     const uint64_t r = b % 64;
     if (r) {
         const uint64_t m = std::min<uint64_t>(len, 64 - r);
-        c += std::popcount((p[0] >> r) & (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1));
+        c += cpu_detail::popcount_word((p[0] >> r) & (m == 64 ? ~uint64_t{0} : (uint64_t{1} << m) - 1));
         len -= m;
         ++p;
     }
-    c += cpu_detail::popcount_words(p, len / 64);
-    p += len / 64;
-    if (len % 64) c += std::popcount(p[0] & ((uint64_t{1} << (len % 64)) - 1));
+    c += cpu_detail::popcount_bits(p, len);
     return c;
 }
 
@@ -963,7 +961,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                         if (counting && !(v0 == cv0 && v1 == cv1)) flush();
                         cv0 = v0, cv1 = v1, counting = true;
                         for (uint64_t c = 0; c < wc; ++c) {
-                            const uint64_t k = std::popcount(bits[c] & all);
+                            const uint64_t k = cpu_detail::popcount_word(bits[c] & all);
                             ones[c0 - j0 + c] += k, zeros[c0 - j0 + c] += h - k;
                         }
                     }
