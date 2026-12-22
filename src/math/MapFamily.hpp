@@ -384,7 +384,8 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
         // stored page is read about once per band (A.T.copy() past the memory: 494; the
         // antisymmetric family into a dense result read its storage 4-9 times through the read gate).
         // A bool result stored as bits: the band's rows as bytes, packed once the band is read.
-        const uint64_t h = access::band_rows(reader.layout(), sizeof(Out));
+        const access::Bands bands = access::bands(reader.layout(), sizeof(Out));  // (held for the loops)
+        const uint64_t h = bands.rows;
         const auto region = [&](uint64_t i0) {
             return access::Region{i0, std::min(rows, i0 + h), pattern::stored_columns(st, opts.has_diagonal, i0, n).j0, n};
         };
