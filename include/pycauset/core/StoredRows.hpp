@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/BufferPool.hpp"
 #include "pycauset/math/Access.hpp"
 
 namespace pycauset::core {
@@ -89,9 +90,20 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes);
 // rows end at their run).
 Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64_t min_rows, uint64_t bytes, uint64_t run = 0);
 
+// Rows that no storage holds yet, made a piece at a time (a pending element-wise result's:
+// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out, next) writes the stored
+// bytes [from, to) into out and asks for the bytes [to, next) of what it reads ahead (0: none).
+struct MadeRows {
+    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, uint64_t next) = nullptr;
+    const void* ctx = nullptr;
+};
+
 class StoredRows {
 public:
-    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes);
+    // `made`: the walk's rows are made, not stored (the layout's offsets only; no base, no file):
+    // each piece made into one buffer of the walk's widest piece, the next one's bytes asked for.
+    // A made walk runs forward.
+    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {});
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
     // next piece is asked for while f runs; a used piece is let go past what stays resident.
@@ -99,6 +111,15 @@ public:
     void for_each(F&& f) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
+        if (made_.make) {
+            const core::PoolScratch<char> buf(widest());
+            for (size_t p = 0; p < np; ++p) {
+                const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
+                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), p + 1 < np ? end_of(r1, pieces_.starts[p + 2]) : 0);
+                f(Piece{p, r0, r1, buf.get()});
+            }
+            return;
+        }
         const uint64_t keep = keep_from();
         for (size_t k = 0; k < np; ++k) {
             const size_t p = pieces_.backward ? np - 1 - k : k;
@@ -164,6 +185,7 @@ public:
     };
 
 private:
+    uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
@@ -171,6 +193,7 @@ private:
     access::Layout layout_;
     Pieces pieces_;
     Passes passes_;
+    MadeRows made_;
 };
 
 }  // namespace pycauset::io

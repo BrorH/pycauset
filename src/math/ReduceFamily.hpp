@@ -75,6 +75,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ReadRoute.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -303,20 +304,22 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         a.is_conjugated() || a.get_scalar() != std::complex<double>(1.0, 0.0))
         return std::nullopt;
     const uint64_t panel = uint64_t{64} << 20;  // (ooc::kPanelBytes)
-    if (st == Structure::DENSE) {  // (run's flat span: its parts, panels of whole parts)
+    if (st == Structure::DENSE) {  // (run's flat span: its parts, panels of whole parts; a row an element)
         const uint64_t total = rows * n;
         const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
         std::vector<Acc> part((total + chunk - 1) / chunk, init);
         const uint64_t group = std::max<uint64_t>(1, panel / (chunk * sizeof(C)));
-        const core::PoolScratch<C> made(std::min(total, group * chunk));
-        for (uint64_t g0 = 0; g0 < part.size(); g0 += group) {
-            const uint64_t g1 = std::min<uint64_t>(part.size(), g0 + group), e0 = g0 * chunk, e1 = std::min(total, g1 * chunk);
-            make_rows(src, e0 * sizeof(C), e1 * sizeof(C), made.get(), std::min(total, (g1 + group) * chunk) * sizeof(C));
-            ParallelFor(g0, g1, [&](size_t c) {
-                const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-                part[c].values(made.get() + (k0 - e0), len, Mirror::None);
+        io::Pieces pieces{{0}};
+        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
+        pieces.starts.push_back(total);
+        io::StoredRows(io::pitched_rows(nullptr, total, sizeof(C), false), std::move(pieces), io::Passes::once, made_rows(src))
+            .for_each([&](const io::Piece& q) {
+                const C* made = reinterpret_cast<const C*>(q.data);
+                ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
+                    const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
+                    part[c].values(made + (k0 - q.r0), len, Mirror::None);
+                });
             });
-        }
         return merge_parts(part);
     }
     Mirror m = mirror_of<Acc>(a);
@@ -330,23 +333,17 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     const access::Layout L = access::packed_layout(tri, sizeof(C), nullptr, src.bytes, false);  // (rows made: no base)
     auto offset = [&](uint64_t i) { return L.offset(i); };
     // Panels of whole tiles, about `panel` bytes of stored rows each.
-    std::vector<uint64_t> starts{0};
+    io::Pieces pieces{{0}};
     for (uint64_t t = 1; t < pt.tiles; ++t)
-        if (offset(t * pt.tile) - offset(starts.back() * pt.tile) >= panel) starts.push_back(t);
-    starts.push_back(pt.tiles);
-    uint64_t most = 0;
-    for (size_t p = 0; p + 1 < starts.size(); ++p)
-        most = std::max(most, offset(std::min(rows, starts[p + 1] * pt.tile)) - offset(starts[p] * pt.tile));
-    const core::PoolScratch<char> made(most);
+        if (offset(t * pt.tile) - offset(pieces.starts.back()) >= panel) pieces.starts.push_back(t * pt.tile);
+    pieces.starts.push_back(rows);
     std::vector<Acc> part(pt.tiles, init);
-    for (size_t p = 0; p + 1 < starts.size(); ++p) {
-        const uint64_t r0 = starts[p] * pt.tile, r1 = std::min(rows, starts[p + 1] * pt.tile);
-        const uint64_t r2 = p + 2 < starts.size() ? std::min(rows, starts[p + 2] * pt.tile) : r1;
-        make_rows(src, offset(r0), offset(r1), made.get(), offset(r2));
-        ParallelFor(starts[p], starts[p + 1], [&](size_t t) {
+    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::Piece& q) {
+        const uint64_t r0 = q.r0;
+        ParallelFor(r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
             Acc acc = init;
             for (uint64_t i = t * pt.tile; i < std::min(rows, (t + 1) * pt.tile); ++i) {
-                const C* x = reinterpret_cast<const C*>(made.get() + (offset(i) - offset(r0)));
+                const C* x = reinterpret_cast<const C*>(q.data + (offset(i) - offset(r0)));
                 const uint64_t j0 = diag ? i : i + 1;  // the row's first stored column
                 if (!upper) {  // an upper triangle: its zeros, then its stored columns
                     if (j0 > 0) acc.repeat(C(0), std::min(j0, n), Mirror::None);
@@ -360,7 +357,7 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
             }
             part[t] = acc;
         });
-    }
+    });
     return merge_parts(part);
 }
 

@@ -306,14 +306,12 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
                 std::fill(yp, yp + Y->size(), T(0));
             } else {
                 const uint64_t row_bytes = sc * sizeof(T);
-                const std::vector<uint64_t> starts = ooc::row_panels(sr, row_bytes);
-                const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr) * sc);
-                for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                    const uint64_t i0 = starts[p], i1 = starts[p + 1];
-                    make_rows(s, i0 * row_bytes, i1 * row_bytes, panel.get(), p + 2 < starts.size() ? starts[p + 2] * row_bytes : 0);
-                    ooc::panel_call(tr, false, i0, static_cast<blas_int>(i1 - i0), sc, panel.get(), static_cast<blas_int>(sc), T(1),
-                                    xp, 1, yp);
-                }
+                io::StoredRows(io::pitched_rows(nullptr, sr, row_bytes, false), {ooc::row_panels(sr, row_bytes)}, io::Passes::once,
+                               made_rows(s))
+                    .for_each([&](const io::Piece& q) {
+                        ooc::panel_call(tr, false, q.r0, static_cast<blas_int>(q.r1 - q.r0), sc, reinterpret_cast<const T*>(q.data),
+                                        static_cast<blas_int>(sc), T(1), xp, 1, yp);
+                    });
             }
             Y->set_scalar(1.0);
             done = true;

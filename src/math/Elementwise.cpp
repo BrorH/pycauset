@@ -4,6 +4,7 @@
 #include "LinearAlgebraShared.hpp"
 #include "Values.hpp"
 #include "ZipEntry.hpp"
+#include "pycauset/core/StoredRows.hpp"
 
 namespace pycauset {
 
@@ -776,6 +777,13 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
             throw std::logic_error("make_rows: not a dtype of element-wise rows");
         }
     });
+}
+
+io::MadeRows made_rows(const ElementwiseRows& s) {
+    return {[](const void* c, uint64_t from, uint64_t to, void* out, uint64_t next) {
+                make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out, next);
+            },
+            &s};
 }
 
 std::unique_ptr<MatrixBase> add(const MatrixBase& a, const MatrixBase& b) {

@@ -529,18 +529,11 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
-        auto panels = [&](auto&& body) {
-            if (!src)
-                return io::StoredRows(L, {starts}, io::Passes::again).for_each([&](const io::Piece& q) { body(q.index, q.r0, q.r1); });
-            uint64_t most = 0;
-            for (size_t p = 0; p + 1 < starts.size(); ++p) most = std::max(most, offset(starts[p + 1]) - offset(starts[p]));
-            const core::PoolScratch<char> made(most);
-            for (size_t p = 0; p + 1 < starts.size(); ++p) {
-                const uint64_t r0 = starts[p], r1 = starts[p + 1];
-                make_rows(*src, offset(r0), offset(r1), made.get(), p + 2 < starts.size() ? offset(starts[p + 2]) : 0);
-                L = rows_at.rebased(made.get(), r0);
-                body(p, r0, r1);
-            }
+        auto panels = [&](auto&& body) {  // (made rows: L is the made piece's)
+            io::StoredRows(rows_at, {starts}, io::Passes::again, src ? made_rows(*src) : io::MadeRows{}).for_each([&](const io::Piece& q) {
+                if (src) L = rows_at.rebased(q.data, q.r0);
+                body(q.index, q.r0, q.r1);
+            });
         };
         panels([&](size_t p, uint64_t r0, uint64_t r1) {
             const uint64_t qa = r0 / 4, qb = (r1 + 3) / 4;
