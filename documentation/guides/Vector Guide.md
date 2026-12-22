@@ -116,7 +116,7 @@ DenseVector([4., 6.], dtype=float64)
 |---|---|
 | [`v.dot(w)`](../docs/classes/vector/pycauset.VectorBase.md#dot-product), [`pc.dot(v, w)`](../docs/functions/pycauset.dot.md) | the dot product, a Python number |
 | [`pc.vecdot(v, w)`](../docs/functions/pycauset.vecdot.md) | `sum(conj(v) * w)`, the complex inner product |
-| [`pc.outer(v, w)`](../docs/functions/pycauset.outer.md), `v.dot(w.T)` | the outer product, a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) |
+| [`pc.outer(v, w)`](../docs/functions/pycauset.outer.md) | the outer product, a [`DenseMatrix`](../docs/classes/matrix/pycauset.DenseMatrix.md) |
 | [`pc.cross(v, w)`](../docs/functions/pycauset.cross.md) | the cross product of two 3-vectors |
 | `M.dot(x)` | a vector of length `M.shape[0]` |
 | `x.dot(M)` | a vector of length `M.shape[1]` |
@@ -133,26 +133,27 @@ vector with itself gives its squared length:
 A dot product of integer vectors is exact: it never wraps ([[guides/Value Bounds|Value
 Bounds]]).
 
-## Rows: `v.T`
+## Rows and `v.T`
 
-In NumPy, `v.T` of a 1-D array is the same array, so an outer product needs `np.outer` or a
-reshape. In PyCauset `v.T` is a row vector, of shape `(1, n)`, so products read as they do on
-paper: a row times a column is a number, a column times a row a matrix. The double brackets in
-the output mark the row; `v.T.T` is the plain vector again.
+A vector has no orientation, as NumPy's 1-D arrays: `v.T` is a view of `v` (and `v.H` is
+`v.conj()`). A row or a column is a matrix, made with `reshape`, and an outer product is
+[`pc.outer`](../docs/functions/pycauset.outer.md).
 
 ```pycon
->>> v.T
-DenseVector([[1, 2, 3]], dtype=int32)
 >>> v.T.shape
-(1, 3)
+(3,)
 >>> v.T.dot(w)
 32
->>> v.T.dot(pc.ones((3, 2)))
-DenseVector([[6., 6.]], dtype=float64)
+>>> v.reshape(1, -1).shape
+(1, 3)
+>>> pc.outer(v, w).shape
+(3, 3)
 ```
 
-A row times a matrix gives a row, and `v.dot(w.T)` is the outer product. An element-wise
-operation with a row in it gives a row.
+Until 2026-12-22, `v.T` was a row vector of shape `(1, n)`, so `v @ w.T` was the outer product
+and `v.T @ w` the inner one. Code written for that now gets the inner product from `v @ w.T`:
+write `pc.outer(v, w)` for the outer product. A vector saved or pickled transposed before then
+is refused when it is read.
 
 ## Indexing
 

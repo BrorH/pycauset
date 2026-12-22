@@ -72,6 +72,7 @@
 #include "ZipFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
+#include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
@@ -603,7 +604,8 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
         // logical value, and mirror(k * x) differs from it in the sign of a zero part (2.5 times
         // an antisymmetric 0j). mirrored_lines mirrors the stored values and then applies the
         // view (complex64 / complex128 storage; complex32's through the reader's whole rows).
-        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 && a.get_data_type() == DataType::COMPLEX_FLOAT16)
+        if (pycauset::detail::complex_factor_kind(a.get_scalar()) == 2 &&
+            pycauset::visit_dtype_in<pycauset::complex_half>(a.get_data_type(), [](auto) {}))
             return Mirror::None;
     }
     if (s == Structure::ANTISYMMETRIC) return Mirror::Negated;
@@ -629,7 +631,8 @@ template <bool kScale, typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines_as(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
     std::optional<zip::Side<C>> raw;
     [[maybe_unused]] const std::complex<double> k = S.m.get_scalar();
-    [[maybe_unused]] const bool conj = S.m.is_conjugated(), c64 = S.m.get_data_type() == DataType::COMPLEX_FLOAT32;
+    [[maybe_unused]] const bool conj = S.m.is_conjugated(), 
+        c64 = pycauset::visit_dtype_in<std::complex<float>>(S.m.get_data_type(), [](auto) {});  // the stored precision
     if constexpr (kScale) raw.emplace(S.m, n, n, values::Reader<C>(S.m, 1.0, false));
     // The logical value of stored x (mirrored by `to`): the view of its mirror (ViewValue.hpp).
     const auto logical = [&](C x, Mirror to) {

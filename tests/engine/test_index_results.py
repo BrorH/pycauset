@@ -50,8 +50,9 @@ def test_empty_and_vectors():
     v = pc.vector([0, 5, 0, 7, 0])
     check_all(v, np.array([0, 5, 0, 7, 0]))
     assert pc.argwhere(v).shape == (2, 1)
-    # A transposed vector is a (1, n) row: two index vectors, as its indexing reads it.
-    r, c = pc.nonzero(v.T)
+    # A (1, n) row: two index vectors (v.T is v, one).
+    assert len(pc.nonzero(v.T)) == 1
+    r, c = pc.nonzero(v.reshape(1, -1))
     np.testing.assert_array_equal(to_np(r), [0, 0])
     np.testing.assert_array_equal(to_np(c), [1, 3])
     np.testing.assert_array_equal(to_np(v.nonzero()[0]), [1, 3])

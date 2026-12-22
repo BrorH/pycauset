@@ -27,8 +27,7 @@ def nonzero(a: Any) -> tuple:
     Returns
     -------
     tuple of DenseVector
-        int64 index vectors, as many as `a` has dimensions (a transposed vector is a (1, n) row:
-        two).
+        int64 index vectors, as many as `a` has dimensions.
 
     Examples
     --------

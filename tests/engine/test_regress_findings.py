@@ -494,8 +494,8 @@ def test_F117_written_closure_is_not_answered_from_shared_cache():
 def test_F118_bool_vector_write_copies_on_write():
     v = pc.vector(np.array([True, True, False]))
     assert pc.sum(v) == 2
-    w = v.T
-    w[0, 0] = False  # w is the (1, 3) row: w[0] would be the whole row, as NumPy's
+    w = v.T  # a view of v (NumPy's transpose of a 1-d array)
+    w[0] = False
     np.testing.assert_array_equal(np.asarray(v), [True, True, False])
     assert pc.sum(v) == 2 and pc.sum(w) == 1
 
