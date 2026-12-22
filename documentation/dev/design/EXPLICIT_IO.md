@@ -95,7 +95,7 @@ a speed property the object exploits, never a rule an operation must follow. A n
   many passes), its result's bytes, and each route's working memory; then `core::Plan plan(cost)`. (2) Its reads: a
   `StoredRows` walk whose pieces are a function of shape and dtype, or the value reader / the planner's pieces above
   it. (3) Its result: storage from the plan's placement, written through the sink in stored order; a result it must
-  read back, through the update object of G1.
+  read back, through the same object (G1).
 - It never writes: a `budget::` call, `is_file_backed()` to choose a route, a read hint (`read_soon`, `read_done`,
   `keep_resident`), a write-behind report, a system call on a file, or a refusal text of its own.
   `tools/check_memory.py` fails the PR that adds one (below).
@@ -190,7 +190,7 @@ order, not a list of things left out. The freeze stands unless the maintainer li
 | E1a + E1b (PRs 420, 426): every panel loop on the source | Step 2's switches to explicit reads, family by family, measured on both systems |
 | E1c: `RangeReader`'s users on the source | Step 3 beyond `save`: products, gathers, order writers, solver outputs |
 | E4 step 1 (PR 430): one placement call, the plan on pool workers, the export check through the plan | E4 steps 3 and 4 (operands through the source; the remaining sites) |
-| G2's fix for the resident part, once the PC probe confirms it | Move 22 (G1): the update object, then `SlabLu.cpp`, the dense Gram mirror and the Krylov basis onto it |
+| G2's fix for the resident part, once the PC probe confirms it | Move 22 (G1): rewrites and read-back in `io::Stored`, then `SlabLu.cpp`, the dense Gram mirror and the Krylov basis onto it |
 | `save` through the sink (move 8), if PR 384 lands by Wednesday | Step 5, and the budget as a ledger |
 | At risk: E4 step 2 (one write-route decision, the sink's bound); needs a measurement past RAM on both systems | G4's single refusal text |
 
