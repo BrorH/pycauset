@@ -1966,6 +1966,23 @@ def test_top_k_findings_of_the_first_sweep():
     assert list(np.sign(w)) == [1, 1, -1, -1]
 
 
+def test_top_k_a_tie_at_the_cut_at_the_default_tol_is_positive_first():
+    # +-10, +-9, +-8 and 40 smaller: at tol = 1e-6 the Ritz values are good to about 2.5e-11,
+    # past the 1e-12 tie test, and the partner at the cut was never made to converge: k = 1
+    # gave [-10], k = 5 ended with -8 (numerics analysis). Ties are judged by error bounds now.
+    vals = np.concatenate([[10, -10, 9, -9, 8, -8], np.linspace(5, 0.1, 40)])
+    for n in (1000, 2000):
+        Q = np.linalg.qr(np.random.default_rng(3).standard_normal((n, len(vals))))[0]
+        S = (Q * vals) @ Q.T
+        M = pc.matrix(0.5 * (S + S.T))
+        for k, want in ((1, [10]), (3, [10, -10, 9]), (5, [10, -10, 9, -9, 8])):
+            for tol in (1e-6, 1e-10):
+                w = np.asarray(pc.eigvalsh(M, k=k, tol=tol))
+                np.testing.assert_allclose(w, want, rtol=1e-9)
+                assert list(np.sign(w)) == list(np.sign(want))
+                assert list(np.sign(np.asarray(pc.eigh(M, k=k, tol=tol)[0]))) == list(np.sign(want))
+
+
 def test_top_k_findings_of_the_independent_tester():
     """The independent tester of the top-k eigen functions (2026-12-11): a dense iD = 1j * K (not a
     closure) refused although the message described it as accepted; k = 1 on a symmetric +-l pair
