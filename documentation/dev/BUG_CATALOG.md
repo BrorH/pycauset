@@ -1454,3 +1454,30 @@ Windows is unchanged: its copy-on-write view is charged to the commit limit whol
 write and counted as private memory from then on, so that write still needs room for the whole
 file (else the copy, as before). The Windows half needs a view per written range.
 
+
+### A file's bands past the memory: PR 377 before it merges (2026-12-22, 10:10-11:05 UTC; cloud)
+
+`python benchmarks/residency.py --cases file_bands --balloon 10 --guard-each 1024 --timeout 900`
+(a new case: a dense int8 file, n = 80,000, 6.4 GB, read transposed, with the scorecard's row 4 on
+the 17 GB float64 file), old = r2 6329d6b (before PR 348), new = PR 377's head ce7c718 (PRs 348
+and 377), in turns on one machine (Xeon 2.80 GHz, 4 cores, 15 GB; slower disk than the scorecard's
+machine above, so its times do not compare with that table). Runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T10*_residency.json`: 101826Z, 102611Z,
+104220Z old; 101007Z, 103627Z, 105310Z new.
+
+| Row | old (three runs) | new (three runs) | read, old / new |
+|---|---|---|---|
+| `A.T.copy()` of the int8 file | 50.4, 43.4, 44.9 s | 114.7, 25.7, 27.8 s | 6.4 / 6.4 GB |
+| `A.T.astype(int16)` of it | 65.3, 56.0, 68.4 s | refused (disk), 44.8, 45.4 s | 6.4 / 6.4 GB |
+| `max(A.T, axis=1)` of it | 24.6, 21.2, 23.3 s | 10.7, 8.9, 8.3 s | 6.1 / 6.1 GB |
+| `A.T.copy()` (float64, 17 GB) | refused (disk), 236.9, 249.8 s | refused (disk), 87.6, 85.3 s | 16.3 / 18.1 GB |
+| `A + A.T` (float64, 17 GB) | 251.9, 233.1, 238.1 s | 356.2, 161.3, 160.4 s | 16.3 / 16.6 GB |
+
+The first new run came right after the int8 file was made, with the disk nearly full (two rows
+refused for space: the result and the 10 GiB kept free did not fit); its two slow rows did not
+repeat. In the two clean pairs the new build is faster on every row: the float64 `A.T.copy()`
+2.8x, `A + A.T` 1.5x, the int8 rows 1.3-2.6x (`max(A.T, axis=1)` may be PR 348's column lanes, not
+the bands). Every row is one pass over its file on both builds: the extra page reads the read
+gate counts for short runs (catalog 627) are served by the kernel's read-around here, with 5 GB
+of page cache for a 6.4 GB file. The time goes to the number of bands (each one a walk over every
+stored row), not to pages read twice.
