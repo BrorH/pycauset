@@ -38,7 +38,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 
 namespace pycauset::cls {
 
@@ -142,10 +141,6 @@ template <typename T>
 struct Tag<DenseVector<T>> {
     static bool of(const VectorBase& v) { return v.get_structure() == Structure::VECTOR && dtype_is<T>(v); }
 };
-template <>
-struct Tag<UnitVector> {
-    static bool of(const VectorBase& v) { return v.get_structure() == Structure::UNIT_VECTOR; }
-};
 
 template <typename C, typename B>
 using like_t = std::conditional_t<std::is_const_v<B>, const C, C>;
@@ -231,9 +226,6 @@ inline const TriangularMatrix<bool>* bit_triangle(const MatrixBase& m) { return 
 
 // Bit storage as dense rows of words (fixed stride), or nullptr.
 inline const DenseMatrix<bool>* dense_bits(const MatrixBase& m) { return as<DenseMatrix<bool>>(m); }
-
-// A standard basis vector e_k, or nullptr.
-inline const UnitVector* unit(const VectorBase& v) { return as<UnitVector>(v); }
 
 // A causal matrix as the order layer reads it: a strictly upper bool triangle (no diagonal) with
 // no view (not transposed, no window, the factor 1); nullptr for anything else.

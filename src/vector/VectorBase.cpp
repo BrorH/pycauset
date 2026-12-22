@@ -32,7 +32,6 @@ VectorBase::VectorBase(uint64_t n,
                        size_t offset,
                        uint64_t seed,
                        std::complex<double> scalar,
-                       bool is_transposed,
                        pycauset::Structure structure, 
                        pycauset::DataType data_type)
     : PersistentObject(), n_(n) {
@@ -40,11 +39,10 @@ VectorBase::VectorBase(uint64_t n,
     initialize_storage(size_in_bytes, backing_file, "", element_size, structure, data_type, n, 1, offset, false);
     set_seed(seed);
     set_scalar(scalar);
-    set_transposed(is_transposed);
 }
 
 std::unique_ptr<PersistentObject> VectorBase::clone() const {
-    auto out = ObjectFactory::clone_vector(mapper_, rows_, cols_, data_type_, structure_, seed_, scalar_, is_transposed_);
+    auto out = ObjectFactory::clone_vector(mapper_, rows_, cols_, data_type_, structure_, seed_, scalar_);
     out->set_conjugated(is_conjugated());
     out->set_view_origin(view_origin());
     return out;

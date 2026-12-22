@@ -6,7 +6,7 @@ search:
 # pycauset.eigvals
 
 ```python
-pycauset.eigvals(a, *, k=None, m=None, tol=None)
+pycauset.eigvals(a, *, k=None, m=None, tol=None, dtype=None)
 ```
 
 The eigenvalues of a general square matrix (NumPy's `linalg.eigvals`).
@@ -29,11 +29,12 @@ the vectors.
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see `eig`).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision, 1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input) solves in double precision, reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the whole spectrum, gives none.
 
 ## Returns
 
-* **DenseVector**: Always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order (a triangular, diagonal or identity matrix: the diagonal's order; NumPy promises no order either). With `k`: complex128, by descending magnitude.
+* **DenseVector**: Always complex (complex64 or complex128; NumPy: real when they all are), in LAPACK's order (a triangular, diagonal or identity matrix: the diagonal's order; NumPy promises no order either). With `k`: the same dtype, by descending magnitude.
 
 ## Raises
 

@@ -8,7 +8,6 @@
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/Float16.hpp"
 #include <complex>
 #include <stdexcept>
@@ -45,10 +44,6 @@ std::unique_ptr<VectorBase> ObjectFactory::create_vector(
         });
     }
 
-    if (mtype == Structure::UNIT_VECTOR) {
-        throw std::runtime_error("UnitVector requires an active index for creation");
-    }
-
     throw std::runtime_error("Unknown Vector Type");
 }
 
@@ -76,25 +71,16 @@ std::unique_ptr<VectorBase> ObjectFactory::clone_vector(
     DataType dtype,
     Structure mtype,
     uint64_t seed,
-    std::complex<double> scalar,
-    bool is_transposed
+    std::complex<double> scalar
 ) {
-    uint64_t n = rows;
-    std::unique_ptr<VectorBase> vec;
-
-    if (mtype == Structure::UNIT_VECTOR) {
-        vec = std::make_unique<UnitVector>(n, mapper, dtype);
-    } else {
-        vec = visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
-            using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
-            return std::make_unique<V>(n, mapper);
-        });
-    }
-
+    (void)mtype;  // the one vector structure
+    std::unique_ptr<VectorBase> vec = visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
+        using V = typename DenseVectorOf<typename decltype(tag)::type>::type;
+        return std::make_unique<V>(rows, mapper);
+    });
     if (vec) {
         vec->set_seed(seed);
         vec->set_scalar(scalar);
-        vec->set_transposed(is_transposed);
     }
     return vec;
 }

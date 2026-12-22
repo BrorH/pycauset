@@ -316,7 +316,10 @@ pattern and better on the step's entries; `tools/check_memory.py`'s baseline low
    `single_scan`; `passes` is a number for now, a function of the claim once step 4 has routes
    that depend on it), `Cost` and `Plan`, an RAII object that picks the route, holds its claim and
    governs the storage created on its thread: a new storage is drawn from the outermost plan's
-   claim first (so `budget::place_in_ram` puts it in RAM), and with `bound_storage` it is refused
+   claim first (so `budget::place_in_ram` puts it in RAM: `Plan::place(bytes)`, the one placement
+   call, which also answers with the trivial plan, the budget alone, when no plan governs), and the
+   pool's workers run their chunks under the caller's plan (`Plan::OnWorker`, ParallelUtils.cpp and
+   LongRun's watched step: E4 step 1), and with `bound_storage` it is refused
    past the larger of the declared result + temporaries and the room at the plan (TempBudget's
    bound, the free-memory share now all of the room: decision 3). The matvec entries and the
    LAPACK entries plan (`cpu::lapack_cost` keeps the copies table, as the routines' declared
