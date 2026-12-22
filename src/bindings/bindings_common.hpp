@@ -162,9 +162,11 @@ inline bool must_not_retake_gil() {
 // PyEval_RestoreThread: the destructor lets that unwinding through (noexcept(false); pybind11's
 // dispatcher rethrows it), where a noexcept one stopped it with std::terminate (the check alone
 // left the CI failure as it was).
+// (Each release is counted, g_gil_releases, for the GIL audit's small-call side.)
+extern std::atomic<uint64_t> g_gil_releases;
 class GilRelease {
 public:
-    GilRelease() : state_(PyEval_SaveThread()) {}
+    GilRelease() : state_(PyEval_SaveThread()) { g_gil_releases.fetch_add(1, std::memory_order_relaxed); }
     ~GilRelease() noexcept(false) {
         if (must_not_retake_gil())
             for (;;) std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -199,14 +201,15 @@ inline constexpr uint64_t kGilFreeElements = 1u << 14;
 enum class Release { Watched, Early };
 
 template <typename F>
-auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, Release from, F&& f) {
+auto without_gil_over(double elements, const PersistentObject* const* operands, size_t count, Release from, F&& f,
+                      bool sized_by_operands = true) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
     pins.reserve(count);
     for (size_t i = 0; i < count; ++i) {
         const PersistentObject* o = operands[i];
         if (o == nullptr) continue;
         pins.push_back(o->shared_mapper());
-        elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
+        if (sized_by_operands) elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
     }
     const double watch_from = pycauset::core::watch_from_elements();
     if (elements < (from == Release::Early ? std::min(watch_from, static_cast<double>(kGilFreeElements)) : watch_from))
@@ -223,8 +226,9 @@ auto without_gil_over(double elements, const PersistentObject* const* operands, 
     }
 }
 
-// The one adapter, in two forms: over engine objects (pinned and sized by their elements), or
-// over work given by its size alone (no operands to pin). `watched(...)` below is the same for a
+// The one adapter, in three forms: over engine objects (pinned and sized by their elements), over
+// work given by its size alone (no operands to pin), or over engine objects pinned but sized by the
+// work (a selection of a few elements of a large matrix: C[[1, 2]] keeps the GIL). `watched(...)` below is the same for a
 // binding whose whole body is engine work.
 template <typename F>
 auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f, Release from = Release::Watched) {
@@ -234,6 +238,11 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f,
 template <typename F>
 auto without_gil(double elements, F&& f, Release from = Release::Watched) {
     return without_gil_over(elements, nullptr, 0, from, std::forward<F>(f));
+}
+
+template <typename F>
+auto without_gil(double elements, std::initializer_list<const PersistentObject*> pinned, F&& f, Release from = Release::Watched) {
+    return without_gil_over(elements, pinned.begin(), pinned.size(), from, std::forward<F>(f), false);
 }
 
 // A binding that keeps the GIL over engine work by rule (a write: another thread could otherwise
