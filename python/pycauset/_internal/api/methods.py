@@ -108,7 +108,7 @@ def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
             return (_unpickle_bit_view, (*parts, str(self.dtype), complex(self.scalar), self.is_transposed(),
                                          self.is_conjugated()))
         self = _native._materialize_for_save(self)
-    transposed = bool(self.is_transposed())
+    transposed = not is_vector and bool(self.is_transposed())
     if is_vector:
         rows, cols = self.size, 1
     else:

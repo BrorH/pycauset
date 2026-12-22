@@ -230,5 +230,9 @@ introduced revision N (`tests/files/make_fixtures.py`, run once per revision, ne
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
 the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
 still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
-reading code's tests, not by files a revision-1 build wrote.
+reading code's tests, not by files a revision-1 build wrote. The causal set
+builder (`python/pycauset/_web/builder.html`, opened by `pc.build` and served by the docs site)
+has its own JavaScript reader and writer of the format and changes with it:
+`tests/engine/test_build.py` sends files both ways between the page and the engine in a headless
+browser (CI's Linux job installs Playwright for it).
 
