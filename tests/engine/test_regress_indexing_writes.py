@@ -1121,16 +1121,6 @@ def test_half_precision_slices_take_arrays_and_matrices_of_other_dtypes(dt):
             assert to_np(M)[0].tolist() == [1 + 2j, 0.5j, -3]
 
 
-def test_matrix_times_a_row_vector_is_numpys_matmul():
-    # A transposed vector is a (1, n) row, but M @ v.T ignored it: (3, 3) @ (1, 3) gave M @ v
-    # (NumPy raises) and (3, 1) @ (1, 3) raised (NumPy: the 3 x 3 product).
-    x = np.array([1.0, 2.0, 3.0])
-    v = pc.vector(x)
-    with pytest.raises(ValueError):
-        pc.matrix(np.arange(9.0).reshape(3, 3)) @ v.T
-    np.testing.assert_array_equal(to_np(pc.matrix(np.ones((3, 1))) @ v.T), np.ones((3, 1)) @ x[None, :])
-
-
 def test_coordinates_take_element_indices():
     # coordinates(indices) dropped an index out of range ([0, 7, 1] on 5 elements gave 2 rows),
     # truncated 0.9 to 0, read a bool mask as indices 1 / 0, refused -1 with the binding's
@@ -1173,20 +1163,6 @@ def test_a_ragged_list_index_raises_numpys_error_instead_of_crashing():
     assert np.array_equal(np.asarray(M), np.eye(3)) and np.array_equal(np.asarray(v), [1.0, 2.0])
 
 
-def test_writes_into_a_transposed_vector_honour_the_row_selection():
-    # v.T is (1, n); a row selection of no rows wrote the columns anyway.
-    for key in ((slice(1, 2), 3), slice(2, None), (np.array([False]), 3), (slice(0, 0), slice(None))):
-        vt = pc.vector(np.arange(6.0)).T
-        ref = np.arange(6.0).reshape(1, 6)
-        vt[key] = -1
-        ref[key] = -1
-        assert np.array_equal(np.asarray(vt), ref), key
-    vt = pc.vector(np.arange(6.0)).T
-    vt[0, 3] = -1
-    vt[:, 1] = -2
-    assert np.array_equal(np.asarray(vt), [[0.0, -2.0, 2.0, -1.0, 4.0, 5.0]])
-
-
 def test_an_empty_tuple_key_is_the_whole_matrix():
     # M[()] raised "too many indices"; NumPy reads and writes the whole array.
     for M in (pc.matrix(np.arange(6.0).reshape(2, 3)), pc.causal_matrix(4), pc.symmetric(np.eye(3))):
@@ -1199,20 +1175,7 @@ def test_an_empty_tuple_key_is_the_whole_matrix():
 
 
 def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
-    # Vector writes went element by element (5-9x slower than now), a transposed
-    # vector's fancy write with index arrays of mismatched lengths wrote some values before
-    # raising, and `v.T[[0], j] = [False]` on bool stored True.
-    vt = pc.vector([1.0, 2.0, 3.0, 4.0]).T
-    with pytest.raises((IndexError, ValueError)):
-        vt[np.array([0, 0, 0]), np.array([1, 3])] = -1.0
-    assert np.asarray(vt).tolist() == [[1.0, 2.0, 3.0, 4.0]]
-    for key, rhs in ((([0], 2), [False]), (([0, 0], 2), [False, False]), ((np.array([0]), 2), np.array([False]))):
-        bt = pc.vector([True, True, True]).T
-        bt[key] = rhs
-        assert np.asarray(bt).tolist() == [[True, True, False]]
-    it = pc.vector(np.zeros(3, np.int8)).T
-    it[[0, 0], 2] = [5, 7]
-    assert np.asarray(it).tolist() == [[0, 0, 7]]
+    # Vector writes went element by element (5-9x slower than now).
     rng = np.random.default_rng(5)
     for dt in ("float64", "int32", "bool", "complex_float64", "float16"):
         npdt = {"complex_float64": "complex128"}.get(dt, dt)
@@ -1225,7 +1188,7 @@ def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
             a[key] = val
             v[key] = val
             np.testing.assert_array_equal(np.asarray(v), a)
-        for X, E in ((keep, before), (T, before.reshape(1, -1)), (s, 2 * before)):
+        for X, E in ((keep, before), (T, before), (s, 2 * before)):
             np.testing.assert_array_equal(np.asarray(X), E)
     w = 2.5 * pc.vector([1.0, 2.0, 3.0])
     w[0:2] = 1.0
@@ -1233,9 +1196,6 @@ def test_vector_writes_take_the_matrix_path_and_keep_copies_apart():
     c = pc.vector([1 + 1j, 2]).conj()
     c[1:] = [3j]
     assert np.asarray(c).tolist() == [1 - 1j, 3j]
-    t = pc.vector([1.0, 2.0, 3.0]).T
-    t[0, 1:] = [8.0, 9.0]
-    assert np.asarray(t).tolist() == [[1.0, 8.0, 9.0]] and t.shape == (1, 3)
 
 
 def test_an_ellipsis_in_a_matrix_key_stands_for_the_missing_axes():
@@ -1680,31 +1640,6 @@ def test_bits_and_integer_classes_times_complex64_read_their_rows():
     w = np.array([1, 2 + 1j], np.complex64)
     for M in (pc.matrix(B), pc.matrix(B).T, pc.matrix(B.astype(np.int16))):
         np.testing.assert_array_equal(to_np(M @ pc.vector(w)), to_np(M).astype(np.complex64) @ w)
-
-
-def test_a_one_element_row_times_a_row_is_numpys_matrix():
-    # (1, 1) @ (1, 3) raised "a row times a row"; NumPy gives [[8, 10, 12]].
-    r = pc.vector([2]).T @ pc.vector([4, 5, 6]).T
-    assert isinstance(r, pc.MatrixBase)
-    assert np.array_equal(np.asarray(r), np.array([[2]]) @ np.array([[4, 5, 6]]))
-    r = pc.vector([2.0]).T @ pc.vector([3.0]).T
-    assert isinstance(r, pc.MatrixBase) and np.asarray(r).tolist() == [[6.0]]
-    with pytest.raises(ValueError):
-        pc.vector([1, 2]).T @ pc.vector([4, 5, 6]).T
-
-
-def test_a_transposed_bool_vector_masks_a_row():
-    # v.T[v.T > 0] raised IndexError; NumPy's (1, n) mask selects the values.
-    a = np.array([1.0, -2.0, 3.0])
-    v = pc.vector(a)
-    assert np.asarray(v.T[v.T > 0]).tolist() == a[None, :][a[None, :] > 0].tolist()
-    M = pc.matrix(a[None, :])
-    assert np.asarray(M[v.T > 0]).tolist() == [1.0, 3.0]
-    y = v.T
-    y[y < 0] = 0
-    assert np.asarray(y).tolist() == [[1.0, 0.0, 3.0]]
-    with pytest.raises(IndexError):
-        pc.matrix(np.ones((2, 3)))[v.T > 0]
 
 
 def test_a_write_into_a_scaled_hermitian_with_an_infinite_diagonal_keeps_the_viewed_values():

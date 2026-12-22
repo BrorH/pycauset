@@ -196,7 +196,7 @@ def test_vectors():
         same(getattr(pc, f)(v), getattr(np, f)(x))
         same(getattr(pc, f)(v, axis=0), getattr(np, f)(x, axis=0))
         same(getattr(pc, f)(v, axis=0, keepdims=True), getattr(np, f)(x, axis=0, keepdims=True))
-        same(getattr(pc, f)(v.T, axis=1), getattr(np, f)(x[None, :], axis=1))
+        same(getattr(pc, f)(v.reshape(1, -1), axis=1), getattr(np, f)(x[None, :], axis=1))
     same(pc.prod(pc.vector(np.array([2, 3, 7], dtype=np.int8))), 42)
 
 
