@@ -2172,3 +2172,48 @@ def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
     a = np.triu(np.random.default_rng(n).standard_normal((n, n)), 1)
     with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
         pc.inv(pc.antisymmetric(a - a.T))
+
+
+
+@pytest.mark.parametrize("dtype", ["float64", "complex128", "float32", "complex64"])
+@pytest.mark.parametrize("kind", [1, 2, 3])
+def test_generalized_eigh_matches_scipy(dtype, kind):
+    # pc.eigh(a, b, type=...) is SciPy's eigh(a, b, type=..., driver='gvd') (?sygvd / ?hegvd on
+    # the lower triangles): ascending values, b-orthonormal vectors, signs included.
+    sl = pytest.importorskip("scipy.linalg")
+    rng = np.random.default_rng(kind)
+    cplx = dtype.startswith("complex")
+    tol = 1e-2 if dtype in ("float32", "complex64") else 1e-8
+    for n in (1, 4, 30):
+        x, y = rng.standard_normal((2, n, n))
+        if cplx:
+            x, y = x + 1j * rng.standard_normal((n, n)), y + 1j * rng.standard_normal((n, n))
+        a = (x + x.conj().T).astype(dtype)
+        b = (y @ y.conj().T + n * np.eye(n)).astype(dtype)
+        w, v = pc.eigh(pc.matrix(a), pc.matrix(b), type=kind)
+        W, V = sl.eigh(a, b, type=kind, driver="gvd")
+        assert to_np(w).dtype == W.dtype and to_np(v).dtype == V.dtype
+        np.testing.assert_allclose(to_np(w), W, atol=tol)
+        np.testing.assert_allclose(to_np(v), V, atol=tol)
+        np.testing.assert_allclose(to_np(pc.eigvalsh(pc.matrix(a), pc.matrix(b), type=kind)), W, atol=tol)
+
+
+def test_generalized_eigh_any_structure_and_its_errors():
+    sl = pytest.importorskip("scipy.linalg")
+    a = np.array([[2.0, 1.0], [1.0, 3.0]])
+    w, v = pc.eigh(pc.symmetric(a), pc.diag(np.array([1, 2], dtype=np.int64)))  # mixed: float64
+    W, V = sl.eigh(a, np.diag([1.0, 2.0]))
+    np.testing.assert_allclose(to_np(w), W, rtol=1e-14)
+    np.testing.assert_allclose(to_np(v), V, rtol=1e-14)
+    with pytest.raises(np.linalg.LinAlgError, match="leading minor of order 1 of B is not positive definite"):
+        pc.eigh(np.eye(3), -np.eye(3))
+    with pytest.raises(ValueError, match="wrong b dimensions"):
+        pc.eigh(np.eye(3), np.eye(2))
+    with pytest.raises(ValueError, match="type must be 1, 2 or 3"):
+        pc.eigh(np.eye(2), np.eye(2), type=4)
+    with pytest.raises(TypeError, match="no UPLO argument"):
+        pc.eigh(np.eye(2), "U")
+    with pytest.raises(TypeError, match="standard problem only"):
+        pc.eigh(np.eye(2), np.eye(2), k=1)
+    with pytest.raises(TypeError, match="generalized problem only"):
+        pc.eigvalsh(np.eye(2), type=2)

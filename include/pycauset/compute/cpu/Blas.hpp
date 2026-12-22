@@ -136,6 +136,10 @@ inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, float* a, lap
 inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, double* a, lapack_int lda, double* w) { return LAPACKE_dsyevd(l, jobz, uplo, n, a, lda, w); }
 inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, std::complex<float>* a, lapack_int lda, float* w) { return LAPACKE_cheevd(l, jobz, uplo, n, a, lda, w); }
 inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, std::complex<double>* a, lapack_int lda, double* w) { return LAPACKE_zheevd(l, jobz, uplo, n, a, lda, w); }
+inline lapack_int hegvd(int l, lapack_int it, char jobz, char uplo, lapack_int n, float* a, lapack_int lda, float* b, lapack_int ldb, float* w) { return LAPACKE_ssygvd(l, it, jobz, uplo, n, a, lda, b, ldb, w); }
+inline lapack_int hegvd(int l, lapack_int it, char jobz, char uplo, lapack_int n, double* a, lapack_int lda, double* b, lapack_int ldb, double* w) { return LAPACKE_dsygvd(l, it, jobz, uplo, n, a, lda, b, ldb, w); }
+inline lapack_int hegvd(int l, lapack_int it, char jobz, char uplo, lapack_int n, std::complex<float>* a, lapack_int lda, std::complex<float>* b, lapack_int ldb, float* w) { return LAPACKE_chegvd(l, it, jobz, uplo, n, a, lda, b, ldb, w); }
+inline lapack_int hegvd(int l, lapack_int it, char jobz, char uplo, lapack_int n, std::complex<double>* a, lapack_int lda, std::complex<double>* b, lapack_int ldb, double* w) { return LAPACKE_zhegvd(l, it, jobz, uplo, n, a, lda, b, ldb, w); }
 inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, float* a, lapack_int lda, const float* tau) { return LAPACKE_sorgqr(l, m, n, k, a, lda, tau); }
 inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, double* a, lapack_int lda, const double* tau) { return LAPACKE_dorgqr(l, m, n, k, a, lda, tau); }
 inline lapack_int orgqr(int l, lapack_int m, lapack_int n, lapack_int k, std::complex<float>* a, lapack_int lda, const std::complex<float>* tau) { return LAPACKE_cungqr(l, m, n, k, a, lda, tau); }

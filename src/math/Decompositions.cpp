@@ -1346,6 +1346,28 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
     return std::make_pair(std::move(w), std::move(v));
 }
 
+// SciPy's eigh(a, b, type=...) (driver 'gvd'): the generalized Hermitian problem by ?sygvd /
+// ?hegvd on the lower triangles, in lapack_dtype(a, b); values ascending, vectors b-orthonormal
+// or none. Not kept as a derived value (it belongs to two matrices).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& a, const MatrixBase& b, int type,
+                                                                         bool vectors) {
+    require_square(a, "eigh");
+    const uint64_t n = a.rows();
+    if (b.rows() != n || b.cols() != n)
+        throw std::invalid_argument("eigh: wrong b dimensions (" + std::to_string(b.rows()) + ", " + std::to_string(b.cols()) +
+                                    "), should be (" + std::to_string(n) + ", " + std::to_string(n) + ")");  // SciPy's
+    if (type < 1 || type > 3) throw std::invalid_argument("eigh: type must be 1, 2 or 3");
+    const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::EighGeneral, n, n, 0, dt));
+    order::build_planned(a);
+    order::build_planned(b);
+    const auto pa = ready_input(a, dt), pb = ready_input(b, dt);
+    auto w = ObjectFactory::create_vector(n, real_dtype(dt), Structure::VECTOR, "");
+    auto v = vectors ? ObjectFactory::create_matrix(n, n, dt, Structure::DENSE, "") : nullptr;
+    cpu::eigh_general(pa ? *pa : a, pb ? *pb : b, type, *w, v.get());
+    return std::make_pair(std::move(w), std::move(v));
+}
+
 static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
     require_square(in, "eigvalsh");
     {

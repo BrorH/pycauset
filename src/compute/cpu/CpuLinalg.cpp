@@ -129,6 +129,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     double copies = 1.1;
     switch (w) {
         case LapackWork::Eigh: copies = 3.0; break;
+        case LapackWork::EighGeneral: copies = 4.0; break;  // eigh's, and b's copy
         case LapackWork::Eig: copies = 2.2; break;
         case LapackWork::Qr: case LapackWork::Lu: copies = 2.0; break;
         case LapackWork::Svd: copies = 4.0; break;
@@ -148,9 +149,9 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
     bytes *= width;
     static constexpr const char* kName[] = {"lu_factor", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
-                                            "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
+                                            "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm", "eigh(a, b)"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
-                       w == LapackWork::Eig;
+                       w == LapackWork::Eig;  // (not EighGeneral: its top-k form does not exist)
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
@@ -194,23 +195,36 @@ double cube_work(double n) {
     return n * n * n * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
 }
 
+// eigh / eigvalsh, and with `b` the generalized problem of SciPy's eigh(a, b, type=itype)
+// (?sygvd / ?hegvd, SciPy's driver 'gvd', lower triangles of both on their column-major copies):
+// type 1 a x = w b x, 2 a b x = w x, 3 b a x = w x, b Hermitian positive definite; the vectors
+// are b-orthonormal (v^H b v = I; type 3, v^H b^-1 v = I).
 template <typename T>
-void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
-    std::vector<T> a;
+void eigh_t(const MatrixBase& in, const MatrixBase* bm, lapack_int itype, VectorBase& w, MatrixBase* v) {
+    std::vector<T> a, b;
     // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
     copy_input<T>(in, a, /*column_major=*/true);
+    if (bm) copy_input<T>(*bm, b, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w);
-    debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
+    debug_trace::set_last(bm ? (v ? "cpu.eigh.hegvd" : "cpu.eigvalsh.hegvd") : v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
     // One LAPACK call (minutes at n = 10^4 on a laptop): a blocking step of the operation, for
     // its progress line and the Ctrl-C notice (WorkEstimate.hpp).
     const char job = v ? 'V' : 'N';
-    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n),
-                                          [&] { return heevd<T>(job, n, a.data(), wv.data()); });
-    // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging).
+    const lapack_int ld = std::max<lapack_int>(1, n);
+    const lapack_int info = cpu::blocking(v ? cpu::Work::EighVectors : cpu::Work::EighValues, cube_work<T>(n) * (bm ? 2.0 : 1.0), [&] {
+        return bm ? blas::hegvd(LAPACK_COL_MAJOR, itype, job, 'L', n, a.data(), ld, b.data(), ld, wv.data())
+                  : heevd<T>(job, n, a.data(), wv.data());
+    });
+    // NumPy's LinAlgError and message (a NaN or infinity can stop ?heevd converging); for b,
+    // SciPy's.
+    if (info > n && bm)
+        throw linalg_error("The leading minor of order " + std::to_string(info - n) +
+                           " of B is not positive definite. The factorization of B could not be completed and no "
+                           "eigenvalues or eigenvectors were computed.");
     if (info > 0) throw linalg_error("Eigenvalues did not converge");
-    if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
+    if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd / ?hegvd");
     if (v) {
         auto& vm = out_matrix<T>(*v);
         // The eigenvectors are the columns of the column-major result.
@@ -403,13 +417,19 @@ void lu_unpack_t(const MatrixBase& f, const VectorBase& piv, VectorBase& pv, Mat
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
 void cpu::eigh(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input("eigh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, &v); });
+    with_lapack_input("eigh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, nullptr, 1, w, &v); });
+}
+
+void cpu::eigh_general(const MatrixBase& a, const MatrixBase& b, int itype, VectorBase& w, MatrixBase* v) {
+    if (a.rows() != a.cols() || b.rows() != a.rows() || b.cols() != a.cols()) contract("eigh(a, b)");
+    with_lapack_input("eigh(a, b)", {&a, &b},
+                      [&](auto t) { eigh_t<typename decltype(t)::type>(a, &b, static_cast<lapack_int>(itype), w, v); });
 }
 
 // The lower triangle of `in` is read (NumPy's UPLO = 'L').
 void cpu::eigvalsh(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input("eigvalsh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, w, nullptr); });
+    with_lapack_input("eigvalsh", {&in}, [&](auto t) { eigh_t<typename decltype(t)::type>(in, nullptr, 1, w, nullptr); });
 }
 
 void cpu::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {

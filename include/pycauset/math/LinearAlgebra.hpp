@@ -170,6 +170,10 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig(const Ma
 std::unique_ptr<VectorBase> eigvals(const MatrixBase& in);
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& in);
 std::unique_ptr<VectorBase> eigvalsh(const MatrixBase& in);
+// SciPy's eigh(a, b, type=type): the generalized Hermitian problem, b positive definite (vectors
+// null when not asked for).
+std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh(const MatrixBase& a, const MatrixBase& b, int type,
+                                                                         bool vectors);
 
 
 // --- Vector Operations ---

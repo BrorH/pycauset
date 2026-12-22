@@ -6,7 +6,7 @@ search:
 # pycauset.eigh
 
 ```python
-pycauset.eigh(a, *, k=None, m=None, tol=None)
+pycauset.eigh(a, b=None, *, type=1, k=None, m=None, tol=None)
 ```
 
 The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
@@ -61,9 +61,20 @@ resolves behave the same way (as for `eigvals_arnoldi`, whose page has the measu
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 
+**Generalized problem (`b`).** `pc.eigh(a, b)` solves `a v = w b v` (SciPy's
+`linalg.eigh(a, b)` with its default driver `gvd`: LAPACK `?sygvd` / `?hegvd`), reading the
+lower triangles of `a` and `b`; `type=2` solves `a b v = w v` and `type=3` `b a v = w v`. `b`
+must be Hermitian positive definite (else LinAlgError, with SciPy's message). The values are
+ascending; the vectors are b-orthonormal, `v^H b v = I` (type 3: `v^H b^-1 v = I`), not
+orthonormal. Every dtype, structure and view of either, in the LAPACK dtype of the pair (as
+`solve`). In RAM, as the standard solve, with both copies (about 4 times the n x n matrix);
+not kept as a derived value, and `k` does not apply.
+
 ## Parameters
 
 * **a** (*matrix or array-like*): Square.
+* **b** (*matrix or array-like or None*): None (the default): the standard problem. A Hermitian positive definite n x n matrix: the generalized problem of SciPy's `linalg.eigh(a, b)` (see "Generalized problem").
+* **type** (*int*): With `b`: 1 (the default) `a v = w b v`, 2 `a b v = w v`, 3 `b a v = w v` (SciPy's).
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
 * **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
