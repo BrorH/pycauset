@@ -140,6 +140,36 @@ struct Ritz {
     Mat Yr;                       // real columns: y (symmetric), Re y and Im y (antisymmetric)
 };
 
+// Converged symmetric values of opposite signs whose magnitudes agree within their error bounds
+// (min(res, res^2 / gap), the residual res of the fresh check, gap to the nearest other Ritz
+// value: Kato-Temple) are a tie: each takes the magnitude of the best-bounded one, its own sign
+// (a move within the bounds), so the caller's order puts the positive first. The first `count`
+// items, in their |value| order.
+void snap_ties(Ritz& r, size_t count, const std::vector<double>& res, double tie) {
+    std::vector<double> bound(count);
+    for (size_t t = 0; t < count; ++t) {
+        double gap = INFINITY;
+        for (size_t u = 0; u < r.items.size(); ++u)
+            if (u != t) gap = std::min(gap, std::abs(r.items[t].mu - r.items[u].mu));
+        bound[t] = gap > 0.0 ? std::min(res[t], res[t] * res[t] / gap) : res[t];
+    }
+    for (size_t g0 = 0; g0 < count;) {
+        size_t g1 = g0 + 1, best = g0;
+        while (g1 < count && std::abs(r.items[best].mu) - std::abs(r.items[g1].mu) <= std::max(tie, bound[best] + bound[g1])) {
+            if (bound[g1] < bound[best]) best = g1;
+            ++g1;
+        }
+        bool pos = false, neg = false;
+        for (size_t t = g0; t < g1; ++t) (r.items[t].mu > 0.0 ? pos : neg) = true;
+        const double mag = std::abs(r.items[best].mu);
+        if (pos && neg)
+            for (size_t t = g0; t < g1; ++t)
+                if (std::abs(std::abs(r.items[t].mu) - mag) <= std::max(tie, bound[t] + bound[best]))
+                    r.items[t].mu = std::copysign(mag, r.items[t].mu);
+        g0 = g1;
+    }
+}
+
 class BlockKrylov {
 public:
     BlockKrylov(const BlockOperator& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
@@ -510,23 +540,12 @@ std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, boo
             }
             since_ritz = 0;
         }
-        const Ritz r = bk.ritz();
+        Ritz r = bk.ritz();
         if (!r.items.empty()) bk.scale_ = std::max(bk.scale_, std::abs(r.items.front().mu));
         // The items that give the k values.
         size_t nitems = 0;
         int64_t values = 0;
         while (nitems < r.items.size() && values < kk) values += r.items[nitems++].pair ? 2 : 1;
-        // Values tied with the last one at the cut (equal magnitudes to rounding: +-l of a symmetric
-        // matrix) are wanted too, so the caller's order (ties positive first) picks which are kept;
-        // k = 1 returned -l for a symmetric +-l pair. Not near 0 (a null space ties in bulk).
-        if (nitems > 0 && nitems < r.items.size()) {
-            const double last = std::abs(r.items[nitems - 1].mu);
-            const double tie = 1e-12 * bk.scale_;
-            const double tiny = 64.0 * eps * static_cast<double>(n) * bk.scale_;
-            if (last > tiny)
-                while (nitems < r.items.size() && last - std::abs(r.items[nitems].mu) <= tie)
-                    values += r.items[nitems++].pair ? 2 : 1;
-        }
         // Converged: every wanted value's residual within half the threshold (the fresh check
         // below then passes it despite rounding in the products).
         const double rho = 64.0 * eps * std::sqrt(static_cast<double>(n)) * bk.scale_;
@@ -534,6 +553,21 @@ std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, boo
         // value), not Spectra's absolute eps^(2/3): with that, every Ritz value of a matrix of
         // norm 1e-16 (rounding noise) or 1e-150 passed at once, wrong by up to 60%.
         auto threshold = [&](double mu) { return std::max(tol * std::max(std::abs(mu), eps23 * bk.scale_), rho); };
+        const double tie = 1e-12 * bk.scale_;
+        // Values that may tie with the last one at the cut (+-l of a symmetric matrix) are wanted
+        // too, so the caller's order (ties positive first) picks which are kept: every value whose
+        // magnitude is within the last one's threshold, which converges with the rest; the
+        // converged ones are then tied by their error bounds (snap_ties). A tie test of 1e-12
+        // alone missed the partner at tol = 1e-6 (Ritz values good to about 2.5e-11): k = 1 of
+        // +-10 returned -10. Not near 0 (a null space ties in bulk).
+        if (nitems > 0 && nitems < r.items.size()) {
+            const double last = std::abs(r.items[nitems - 1].mu);
+            const double tiny = 64.0 * eps * static_cast<double>(n) * bk.scale_;
+            const double window = skew ? tie : std::max(tie, threshold(last));
+            if (last > tiny)
+                while (nitems < r.items.size() && last - std::abs(r.items[nitems].mu) <= window)
+                    values += r.items[nitems++].pair ? 2 : 1;
+        }
         Eigen::Index need = 0;
         if (values >= kk) {
             need = r.items[nitems - 1].col + r.items[nitems - 1].ncols;
@@ -589,6 +623,7 @@ std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, boo
                         if (!(chk[t] <= threshold(r.items[t].mu))) failed = t;
                 }
                 if (done && failed == nitems) {
+                    if (!skew) snap_ties(r, nitems, chk, tie);
                     std::vector<std::complex<double>> vals;
                     auto vec = [&](Eigen::Index col, int sign) {
                         if (vectors) {
