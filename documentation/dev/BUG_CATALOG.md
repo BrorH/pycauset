@@ -1167,8 +1167,8 @@ bd15ccd built here and run on the same files, then r2 at 59464ce (dc4318a with P
 | `A.T @ v` | 14.9 s | 14.3 s |
 
 So no merge since 2026-12-20 slowed the product: the same build is 1.5x slower on this machine
-(and writes 21.9 GB here where it wrote 15.7 GB there: the write-behind's passes follow the
-machine's pace). Cloud numbers compare only within one session. Runs 20261222T030935Z (bd15ccd),
+(and writes 21.9 GB here where it wrote 15.7 GB there, presumably the write-behind's passes following the
+machine's pace: not looked into). Cloud numbers compare only within one session. Runs 20261222T030935Z (bd15ccd),
 031802Z (59464ce), 032559Z (bd15ccd, `A @ v` only: the second round was stopped).
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
