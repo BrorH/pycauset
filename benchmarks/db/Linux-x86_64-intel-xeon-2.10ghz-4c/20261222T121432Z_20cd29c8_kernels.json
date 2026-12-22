@@ -1,0 +1,639 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "20cd29c881965ec32c5f4cfcdc3c5a6500fc93f9",
+  "time": "2026-12-22T12:14:30+00:00",
+  "author_time": "2026-12-22T12:14:30+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/panel-loops",
+  "subject": "Merge branch 'claude/file-pages-limit' into claude/panel-loops"
+ },
+ "benchmarks": [
+  {
+   "group": "panels",
+   "name": "A[::2, ::-3] @ x[where=ram,sha=edb6bc04c934]",
+   "fullname": "kernels::panels::A[::2, ::-3] @ x[where=ram,sha=edb6bc04c934]",
+   "params": {
+    "where": "ram",
+    "sha": "edb6bc04c934"
+   },
+   "param": "ram,edb6bc04c934",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00623565600017173,
+    "max": 0.0080697040002633,
+    "mean": 0.0068813351999779115,
+    "stddev": 0.0006992008516621896,
+    "rounds": 5,
+    "median": 0.006686641999294807,
+    "iqr": 0.00023642800078960136,
+    "q1": 0.00658912299968506,
+    "q3": 0.006825551000474661,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00623565600017173,
+    "hd15iqr": 0.006825551000474661,
+    "ops": 145.32063486795556,
+    "total": 0.03440667599988956,
+    "iterations": 1,
+    "data": [
+     0.0080697040002633,
+     0.006825551000474661,
+     0.00658912299968506,
+     0.006686641999294807,
+     0.00623565600017173
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "x @ A[::-2, 1::2][where=ram,sha=aae3ea033364]",
+   "fullname": "kernels::panels::x @ A[::-2, 1::2][where=ram,sha=aae3ea033364]",
+   "params": {
+    "where": "ram",
+    "sha": "aae3ea033364"
+   },
+   "param": "ram,aae3ea033364",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009211918999426416,
+    "max": 0.013161663000573753,
+    "mean": 0.010922680799922091,
+    "stddev": 0.0016690643380289423,
+    "rounds": 5,
+    "median": 0.010426914000163379,
+    "iqr": 0.0024318900004800525,
+    "q1": 0.009690508999483427,
+    "q3": 0.01212239899996348,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.009211918999426416,
+    "hd15iqr": 0.013161663000573753,
+    "ops": 91.55261591157482,
+    "total": 0.054613403999610455,
+    "iterations": 1,
+    "data": [
+     0.01212239899996348,
+     0.013161663000573753,
+     0.010426914000163379,
+     0.009690508999483427,
+     0.009211918999426416
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "A[::2, ::-3] @ x[where=file,sha=e6493cb03372]",
+   "fullname": "kernels::panels::A[::2, ::-3] @ x[where=file,sha=e6493cb03372]",
+   "params": {
+    "where": "file",
+    "sha": "e6493cb03372"
+   },
+   "param": "file,e6493cb03372",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008438677999947686,
+    "max": 0.011253300000134914,
+    "mean": 0.009512765199906426,
+    "stddev": 0.0011156491694397583,
+    "rounds": 5,
+    "median": 0.009124430999690958,
+    "iqr": 0.0011009909994754707,
+    "q1": 0.00882321300014155,
+    "q3": 0.00992420399961702,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.008438677999947686,
+    "hd15iqr": 0.011253300000134914,
+    "ops": 105.1219050386986,
+    "total": 0.04756382599953213,
+    "iterations": 1,
+    "data": [
+     0.011253300000134914,
+     0.00882321300014155,
+     0.009124430999690958,
+     0.00992420399961702,
+     0.008438677999947686
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "x @ A[::-2, 1::2][where=file,sha=4d69fa20bb92]",
+   "fullname": "kernels::panels::x @ A[::-2, 1::2][where=file,sha=4d69fa20bb92]",
+   "params": {
+    "where": "file",
+    "sha": "4d69fa20bb92"
+   },
+   "param": "file,4d69fa20bb92",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.009212536000632099,
+    "max": 0.010482497000339208,
+    "mean": 0.009709607200238678,
+    "stddev": 0.0005313755209601379,
+    "rounds": 5,
+    "median": 0.009449316000427643,
+    "iqr": 0.0006589830009033903,
+    "q1": 0.009372351999445527,
+    "q3": 0.010031335000348918,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.009212536000632099,
+    "hd15iqr": 0.010482497000339208,
+    "ops": 102.99077803841729,
+    "total": 0.048548036001193395,
+    "iterations": 1,
+    "data": [
+     0.010031335000348918,
+     0.009449316000427643,
+     0.009212536000632099,
+     0.009372351999445527,
+     0.010482497000339208
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "A[::2, ::-3] @ x[where=disk,sha=e6493cb03372]",
+   "fullname": "kernels::panels::A[::2, ::-3] @ x[where=disk,sha=e6493cb03372]",
+   "params": {
+    "where": "disk",
+    "sha": "e6493cb03372"
+   },
+   "param": "disk,e6493cb03372",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007482760000129929,
+    "max": 0.011300588000267453,
+    "mean": 0.009229896200122312,
+    "stddev": 0.0015713082264203562,
+    "rounds": 5,
+    "median": 0.008740797999962524,
+    "iqr": 0.0021367589997680625,
+    "q1": 0.008244288000241795,
+    "q3": 0.010381047000009858,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.007482760000129929,
+    "hd15iqr": 0.011300588000267453,
+    "ops": 108.34358028714865,
+    "total": 0.04614948100061156,
+    "iterations": 1,
+    "data": [
+     0.011300588000267453,
+     0.008740797999962524,
+     0.010381047000009858,
+     0.008244288000241795,
+     0.007482760000129929
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "x @ A[::-2, 1::2][where=disk,sha=4d69fa20bb92]",
+   "fullname": "kernels::panels::x @ A[::-2, 1::2][where=disk,sha=4d69fa20bb92]",
+   "params": {
+    "where": "disk",
+    "sha": "4d69fa20bb92"
+   },
+   "param": "disk,4d69fa20bb92",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00905070600038016,
+    "max": 0.01196722500026226,
+    "mean": 0.010178487800112634,
+    "stddev": 0.0014218234313791885,
+    "rounds": 5,
+    "median": 0.009282412999709777,
+    "iqr": 0.002359773000534915,
+    "q1": 0.00911616099983803,
+    "q3": 0.011475934000372945,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.00905070600038016,
+    "hd15iqr": 0.01196722500026226,
+    "ops": 98.24642124038643,
+    "total": 0.05089243900056317,
+    "iterations": 1,
+    "data": [
+     0.00905070600038016,
+     0.00911616099983803,
+     0.011475934000372945,
+     0.01196722500026226,
+     0.009282412999709777
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "tiled P @ Q[where=file,sha=8122e82b0ae2]",
+   "fullname": "kernels::panels::tiled P @ Q[where=file,sha=8122e82b0ae2]",
+   "params": {
+    "where": "file",
+    "sha": "8122e82b0ae2"
+   },
+   "param": "file,8122e82b0ae2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.6924777009999161,
+    "max": 0.7580105540000659,
+    "mean": 0.732685138600209,
+    "stddev": 0.027255945992769197,
+    "rounds": 5,
+    "median": 0.7460679770001661,
+    "iqr": 0.0326590730001044,
+    "q1": 0.7171051940003963,
+    "q3": 0.7497642670005007,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.6924777009999161,
+    "hd15iqr": 0.7580105540000659,
+    "ops": 1.3648427507489704,
+    "total": 3.663425693001045,
+    "iterations": 1,
+    "data": [
+     0.7497642670005007,
+     0.7171051940003963,
+     0.6924777009999161,
+     0.7460679770001661,
+     0.7580105540000659
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "A.T @ x int8[where=ram,sha=8aeeba6ff5a7]",
+   "fullname": "kernels::panels::A.T @ x int8[where=ram,sha=8aeeba6ff5a7]",
+   "params": {
+    "where": "ram",
+    "sha": "8aeeba6ff5a7"
+   },
+   "param": "ram,8aeeba6ff5a7",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.057599909000600746,
+    "max": 0.09125696299997799,
+    "mean": 0.07264943160007534,
+    "stddev": 0.013335561735824637,
+    "rounds": 5,
+    "median": 0.06763371099987125,
+    "iqr": 0.01499336899996706,
+    "q1": 0.0658816029999798,
+    "q3": 0.08087497199994687,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.057599909000600746,
+    "hd15iqr": 0.09125696299997799,
+    "ops": 13.764732606647993,
+    "total": 0.36324715800037666,
+    "iterations": 1,
+    "data": [
+     0.057599909000600746,
+     0.08087497199994687,
+     0.0658816029999798,
+     0.06763371099987125,
+     0.09125696299997799
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "A.T @ x int8[where=file,sha=8aeeba6ff5a7]",
+   "fullname": "kernels::panels::A.T @ x int8[where=file,sha=8aeeba6ff5a7]",
+   "params": {
+    "where": "file",
+    "sha": "8aeeba6ff5a7"
+   },
+   "param": "file,8aeeba6ff5a7",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08084544600023946,
+    "max": 0.11233242200069071,
+    "mean": 0.09121245500009537,
+    "stddev": 0.012636341753877263,
+    "rounds": 5,
+    "median": 0.08686476799994125,
+    "iqr": 0.009567080999659083,
+    "q1": 0.08322627899997315,
+    "q3": 0.09279335999963223,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.08084544600023946,
+    "hd15iqr": 0.09279335999963223,
+    "ops": 10.96341502921892,
+    "total": 0.4560622750004768,
+    "iterations": 1,
+    "data": [
+     0.08084544600023946,
+     0.09279335999963223,
+     0.11233242200069071,
+     0.08686476799994125,
+     0.08322627899997315
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "A.T @ x int8[where=disk,sha=8aeeba6ff5a7]",
+   "fullname": "kernels::panels::A.T @ x int8[where=disk,sha=8aeeba6ff5a7]",
+   "params": {
+    "where": "disk",
+    "sha": "8aeeba6ff5a7"
+   },
+   "param": "disk,8aeeba6ff5a7",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.05496450900045602,
+    "max": 0.08138413100004982,
+    "mean": 0.06264027040015208,
+    "stddev": 0.010732422793500552,
+    "rounds": 5,
+    "median": 0.059052874999906635,
+    "iqr": 0.0043909229989367304,
+    "q1": 0.05670445700070559,
+    "q3": 0.06109537999964232,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.05496450900045602,
+    "hd15iqr": 0.06109537999964232,
+    "ops": 15.964171189107322,
+    "total": 0.3132013520007604,
+    "iterations": 1,
+    "data": [
+     0.08138413100004982,
+     0.06109537999964232,
+     0.059052874999906635,
+     0.05496450900045602,
+     0.05670445700070559
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "v @ H float16[where=ram,sha=419b5a9c7654]",
+   "fullname": "kernels::panels::v @ H float16[where=ram,sha=419b5a9c7654]",
+   "params": {
+    "where": "ram",
+    "sha": "419b5a9c7654"
+   },
+   "param": "ram,419b5a9c7654",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0036073299997951835,
+    "max": 0.006657602999439405,
+    "mean": 0.0044325663999188695,
+    "stddev": 0.0012582407955264155,
+    "rounds": 5,
+    "median": 0.004018831999928807,
+    "iqr": 0.0002950850002889638,
+    "q1": 0.0037919910000709933,
+    "q3": 0.004087076000359957,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0036073299997951835,
+    "hd15iqr": 0.004087076000359957,
+    "ops": 225.60293739047052,
+    "total": 0.022162831999594346,
+    "iterations": 1,
+    "data": [
+     0.004018831999928807,
+     0.006657602999439405,
+     0.004087076000359957,
+     0.0037919910000709933,
+     0.0036073299997951835
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "v @ H float16[where=file,sha=419b5a9c7654]",
+   "fullname": "kernels::panels::v @ H float16[where=file,sha=419b5a9c7654]",
+   "params": {
+    "where": "file",
+    "sha": "419b5a9c7654"
+   },
+   "param": "file,419b5a9c7654",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.020982701000320958,
+    "max": 0.024663033000251744,
+    "mean": 0.022625821600013297,
+    "stddev": 0.001720278833303501,
+    "rounds": 5,
+    "median": 0.02185013500002242,
+    "iqr": 0.00293695900018065,
+    "q1": 0.021348139999645355,
+    "q3": 0.024285098999826005,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.020982701000320958,
+    "hd15iqr": 0.024663033000251744,
+    "ops": 44.19729005550951,
+    "total": 0.11312910800006648,
+    "iterations": 1,
+    "data": [
+     0.024663033000251744,
+     0.024285098999826005,
+     0.02185013500002242,
+     0.020982701000320958,
+     0.021348139999645355
+    ]
+   }
+  },
+  {
+   "group": "panels",
+   "name": "v @ H float16[where=disk,sha=419b5a9c7654]",
+   "fullname": "kernels::panels::v @ H float16[where=disk,sha=419b5a9c7654]",
+   "params": {
+    "where": "disk",
+    "sha": "419b5a9c7654"
+   },
+   "param": "disk,419b5a9c7654",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.01959302100021887,
+    "max": 0.027463727999929688,
+    "mean": 0.024107363600342067,
+    "stddev": 0.003351741134135095,
+    "rounds": 5,
+    "median": 0.024207431000832003,
+    "iqr": 0.005044324000664346,
+    "q1": 0.02211415700003272,
+    "q3": 0.027158481000697066,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.01959302100021887,
+    "hd15iqr": 0.027463727999929688,
+    "ops": 41.481101649199445,
+    "total": 0.12053681800171034,
+    "iterations": 1,
+    "data": [
+     0.02211415700003272,
+     0.01959302100021887,
+     0.024207431000832003,
+     0.027158481000697066,
+     0.027463727999929688
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T12:14:32.868779+00:00",
+ "version": "5.1.0",
+ "suite": "kernels",
+ "argv": [
+  "--only",
+  "panels",
+  "--repeat",
+  "5"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "repeat": 5,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "23028"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "20cd29c88196"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.581
+}
