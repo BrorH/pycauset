@@ -539,7 +539,7 @@ def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, pa
         os.lseek(fd, meta_offset, os.SEEK_SET)
         _write_all(fd, block)
         os.lseek(fd, 0, os.SEEK_SET)
-        _write_all(fd, _container_header(payload_offset, payload_length, meta_offset, len(block)))
+        _write_all(fd, _container_header(payload_offset, payload_length, meta_offset, len(block), meta))
         # The container's bytes reach the disk before it replaces the old file, and the
         # rename itself after (only the staging copy was synced).
         os.fsync(fd)

@@ -139,3 +139,34 @@ def test_a_written_bit_view_still_saves_its_values(tmp_path):
     x[0, 1] = 5  # written: no longer a view over the bits
     pc.save(x, tmp_path / "w.pycauset")
     _same(x, pc.load(tmp_path / "w.pycauset"), "written", storage=False)
+
+
+def test_a_bit_view_file_is_refused_by_a_reader_that_does_not_know_it(tmp_path, monkeypatch):
+    """Revision 3 only where it is needed: an older reader would load the bits alone as a causal
+    matrix (another matrix, without an error); it says it needs a newer PyCauset instead."""
+    from pycauset._internal import container
+
+    c = _bits(64)
+    pc.save(c.pauli_jordan(), tmp_path / "v.pycauset")
+    pc.save(c.C, tmp_path / "c.pycauset")
+    assert pc.info(tmp_path / "v.pycauset")["format"] == 3
+    assert pc.info(tmp_path / "c.pycauset")["format"] == container._FORMAT_VERSION == 2
+    monkeypatch.setattr(container, "_READABLE_VERSIONS", (1, 2))
+    with pytest.raises(ValueError, match="newer PyCauset"):
+        pc.load(tmp_path / "v.pycauset")
+    pc.load(tmp_path / "c.pycauset")
+
+
+def test_a_bit_view_saved_written_out_still_loads(tmp_path):
+    """Files from before (a view saved as its values) load as they did: the written class."""
+    c = _bits(64)
+    x = c.pauli_jordan()
+    _native._set_lazy(False)
+    try:
+        pc.save(c.C - c.C.T, tmp_path / "old.pycauset")
+    finally:
+        _native._set_lazy(True)
+    y = pc.load(tmp_path / "old.pycauset")
+    assert _native._bit_view_parts(y) is None and pc.info(tmp_path / "old.pycauset")["format"] == 2
+    assert np.array_equal(pc.to_numpy(y), pc.to_numpy(c.C - c.C.T))
+    assert x is not None

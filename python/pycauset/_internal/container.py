@@ -14,8 +14,11 @@ _MAGIC = b"PYCAUSET"  # 8 bytes
 # The file format's revision. 2 (R2): block matrices as one grid of sections (#133), the writer
 # record (`writer`, `created`) and user `attrs`. Revision 1 files (0.8) load, except block
 # matrices, whose layout changed (a clear error instead of "invalid file").
+# 3: a lazy view over a causal matrix's bits saved as its bits and a `bit_view` record. Only such
+# files carry it: a reader of 1-2 would load the bits alone, as a causal matrix, without an error.
 _FORMAT_VERSION = 2
-_READABLE_VERSIONS = (1, 2)
+_BIT_VIEW_VERSION = 3
+_READABLE_VERSIONS = (1, 2, 3)
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -195,12 +198,17 @@ def _decode_metadata_top_map(payload: bytes) -> dict[str, Any]:
     return value
 
 
-def _pack_preamble() -> bytes:
+def _revision_for(meta: dict[str, Any] | None) -> int:
+    """The oldest revision that reads `meta` as written: the one a reader must know."""
+    return _BIT_VIEW_VERSION if meta is not None and "bit_view" in meta else _FORMAT_VERSION
+
+
+def _pack_preamble(version: int = _FORMAT_VERSION) -> bytes:
     # 16 bytes total: 8 + 4 + 1 + 2 + 1
     return struct.pack(
         "<8sIBHB",
         _MAGIC,
-        _FORMAT_VERSION,
+        version,
         _ENDIAN_LITTLE,
         _HEADER_BYTES,
         0,
@@ -363,15 +371,16 @@ def _metadata_block(meta: dict[str, Any]) -> bytes:
     return block_header + meta_payload
 
 
-def _container_header(payload_offset: int, payload_length: int, meta_offset: int, meta_length: int) -> bytes:
-    """The container's first _HEADER_BYTES: the preamble, slot A (generation 1) and slot B
-    (generation 0, the CRC-checked backup), zeros after."""
+def _container_header(payload_offset: int, payload_length: int, meta_offset: int, meta_length: int,
+                      meta: dict[str, Any] | None = None) -> bytes:
+    """The container's first _HEADER_BYTES: the preamble (with `meta`'s revision), slot A
+    (generation 1) and slot B (generation 0, the CRC-checked backup), zeros after."""
     slots = [
         _pack_slot(generation=g, payload_offset=payload_offset, payload_length=payload_length,
                    metadata_offset=meta_offset, metadata_length=meta_length, hot_offset=0, hot_length=0)
         for g in (1, 0)
     ]
-    head = _pack_preamble() + slots[0] + slots[1]
+    head = _pack_preamble(_revision_for(meta)) + slots[0] + slots[1]
     if len(head) != _SLOT_B_OFFSET + _SLOT_SIZE:
         raise AssertionError("container header layout mismatch")
     return head + b"\x00" * (_HEADER_BYTES - len(head))
