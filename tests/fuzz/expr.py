@@ -60,6 +60,7 @@ KINDS = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
 EXPECTED_RAISES: list[tuple[str, str]] = [
     (r"ValueError: no integer dtype holds both", "Value Bounds: int64 with uint64 has no exact integer dtype"),
     (r"TypeError: .*\(no casting\)", "Differences from NumPy: `A += x` and `out=` take no casting"),
+    (r"OverflowError: \w+: a uint64 value past int64 with a signed operand", "Value Bounds: uint64 with a signed operand"),
 ]
 
 
@@ -137,11 +138,13 @@ def _finite(x) -> bool:
 
 
 def _past_64_bits(x) -> bool:
+    """An exact integer result past int64 (a signed result's dtype; an unsigned one may go to
+    2^64 - 1, and a raise between the two is not told apart here)."""
     x = np.asarray(x)
     if x.dtype != object or not x.size:
         return False
     flat = [int(v) for v in x.ravel()]
-    return max(flat) > 2 ** 64 - 1 or min(flat) < -2 ** 63 or (min(flat) < 0 and max(flat) > 2 ** 63 - 1)
+    return max(flat) > 2 ** 63 - 1 or min(flat) < -2 ** 63
 
 
 # --------------------------------------------------------------------------- nodes
@@ -149,11 +152,15 @@ def _past_64_bits(x) -> bool:
 class Value:
     """A node's two results: PyCauset's (`pc`) and the reference in PyCauset's dtype (`ref`)."""
 
-    __slots__ = ("pc", "ref", "dtype", "text", "shape")
+    __slots__ = ("pc", "ref", "dtype", "text", "shape", "bits")
 
-    def __init__(self, obj, ref, text: str):
+    def __init__(self, obj, ref, text: str, bits: int = 64):
         self.pc, self.text = obj, text
         self.dtype = A._pc_dtype_of(obj)
+        # The narrowest float precision among this value and what it was computed from.
+        own = 64 if self.dtype not in A.DTYPES or A.kind(self.dtype) not in "fc" else \
+            16 if self.dtype.endswith("16") else 32 if self.dtype.endswith("32") else 64
+        self.bits = min(bits, own)
         self.ref = _to_dtype(ref, self.dtype)
         self.shape = "V" if np.asarray(self.ref).ndim == 1 else "M" if np.asarray(self.ref).ndim == 2 else "S"
 
@@ -170,8 +177,12 @@ class Node:
     operands (their dtype kinds, values); `floor` is the least arithmetic the reference is
     computed in (2: float64, for a division or a float function of integers)."""
 
-    def __init__(self, name, run, ref, shapes="M", out="M", text=None, accepts=None, floor=0, weight=1.0):
+    def __init__(self, name, run, ref, shapes="M", out="M", text=None, accepts=None, floor=0, weight=1.0,
+                 own=False):
         self.name, self.run, self.ref, self.shapes, self.out = name, run, ref, shapes, out
+        # own: on float operands NumPy's function runs in the operands' own dtype (a running sum
+        # is rounded at every step: no rounding of a double result gives a float16 scan).
+        self.own = own
         self.text = text or (name + "(" + ", ".join("{}" for _ in shapes) + ")")
         self.accepts, self.floor, self.weight = accepts, floor, weight
 
@@ -250,7 +261,10 @@ def _nodes() -> list[Node]:
         small = _bounded(8)
         for name in ("sin", "cos", "tanh", "arctan"):
             f = getattr(np, name)
-            add(name, lambda x, f=f: f(x), lambda a, f=f: f(a), text=f"np.{name}({{}})", accepts=small, floor=2, **s)
+            # (arctan of a complex value: a branch cut along the imaginary axis, where the sign
+            # of a zero decides; the single-operation fuzz counts those as "signed zero".)
+            add(name, lambda x, f=f: f(x), lambda a, f=f: f(a), text=f"np.{name}({{}})",
+                accepts=_both(small, _real) if name == "arctan" else small, floor=2, **s)
         add("sqrt_abs", lambda x: np.sqrt(abs(x)), lambda a: np.sqrt(np.abs(a)), text="np.sqrt(abs({}))",
             accepts=small, floor=2, **s)
         add("square", lambda x: np.square(x), lambda a: a * a, text="np.square({})", accepts=_numeric, **s, floor=1)
@@ -268,7 +282,9 @@ def _nodes() -> list[Node]:
         add("copy", lambda x: x.copy(), lambda a: a, text="{}.copy()", **s)
         add("materialize", lambda x: pc.materialize(x), lambda a: a, text="pc.materialize({})", **s)
         for target in ("float32", "float64", "complex_float64", "int64"):
-            add(f"astype_{target}", lambda x, t=target: x.astype(t), lambda a: a, text=f'{{}}.astype("{target}")',
+            add(f"astype_{target}", lambda x, t=target: x.astype(t),
+                (lambda a: A._cast(a, "int64")) if target == "int64" else (lambda a: a),  # (a cast wraps, as NumPy's)
+                text=f'{{}}.astype("{target}")',
                 accepts=(_ints if target == "int64" else _real if target.startswith("float") else None),
                 floor={"int64": 0, "float32": 2, "float64": 2}.get(target, 3), **s)
         # the scan family (PR 332)
@@ -279,13 +295,13 @@ def _nodes() -> list[Node]:
             prod = "prod" in name
             ok = _both(_bounded(4), lambda x: x.shape == "V" or True) if prod else None
             if shape == "V":
-                add(name, lambda x, f=f: f(x), lambda a, g=g: g(a), text=f"pc.{name}({{}})", accepts=ok, **s)
+                add(name, lambda x, f=f: f(x), lambda a, g=g: g(a), text=f"pc.{name}({{}})", accepts=ok, own=True, floor=1, **s)
             else:
                 for ax in (0, 1):
                     add(f"{name}_axis{ax}", lambda x, f=f, ax=ax: f(x, axis=ax), lambda a, g=g, ax=ax: g(a, axis=ax),
-                        text=f"pc.{name}({{}}, axis={ax})", accepts=ok, **s)
+                        text=f"pc.{name}({{}}, axis={ax})", accepts=ok, own=True, floor=1, **s)
                 add(f"{name}_flat", lambda x, f=f: f(x), lambda a, g=g: g(a), shapes="M", out="V",
-                    text=f"pc.{name}({{}})", accepts=ok)
+                    text=f"pc.{name}({{}})", accepts=ok, own=True, floor=1)
         # the lines family (sort, diff), when it lands
         if _pcf("sort"):
             if shape == "V":
@@ -349,8 +365,8 @@ def _roots() -> list[Node]:
 
     for name, g, ok, floor in (("sum", np.sum, None, 1), ("max", np.max, _real, 0), ("min", np.min, _real, 0),
                                ("mean", np.mean, None, 2), ("count_nonzero", np.count_nonzero, None, 0),
-                               ("ptp", np.ptp, _both(_real, _numeric), 1), ("var", np.var, None, 2), ("std", np.std, None, 2),
-                               ("argmax", np.argmax, _real, 0), ("argmin", np.argmin, _real, 0)):
+                               ("ptp", lambda a: a.max() - a.min(), _both(_real, _numeric), 1), ("var", np.var, None, 2), ("std", np.std, None, 2),
+                               ("argmax", np.argmax, _ints, 0), ("argmin", np.argmin, _ints, 0)):
         add(name, _pcf(name), lambda a, g=g: g(a), ok, floor)
     add("norm", _pcf("norm"), lambda a: np.sqrt(np.sum(np.abs(a) ** 2)), None, 2)
     add("any", lambda x: x.any(), lambda a: np.any(a), text="{}.any()")
@@ -473,10 +489,10 @@ def _parametric(r: random.Random, shape: tuple) -> Node | None:
     if kind == "power":
         return Node("power2", lambda x: x ** 2, lambda a: a * a, text="({} ** 2)", accepts=_numeric, floor=1, **same)
     if kind == "floordiv":
-        return Node("floordiv2", lambda x: x // 2, lambda a: a // 2, text="({} // 2)", accepts=_both(_real, _numeric),
+        return Node("floordiv2", lambda x: x // 2, lambda a: a // 2, text="({} // 2)", accepts=_both(_ints, _numeric),
                     floor=1, **same)
     if kind == "mod":
-        return Node("mod3", lambda x: x % 3, lambda a: a % 3, text="({} % 3)", accepts=_both(_real, _numeric),
+        return Node("mod3", lambda x: x % 3, lambda a: a % 3, text="({} % 3)", accepts=_both(_ints, _numeric),
                     floor=1, **same)
     if kind == "clip" and hasattr(pc, "clip"):
         return Node("clip", lambda x: pc.clip(x, -1, 2), lambda a: np.clip(a, -1, 2), text="pc.clip({}, -1, 2)",
@@ -496,7 +512,6 @@ class Tree:
     reference values and dtypes only, so a case replays step for step."""
 
     overflow = False
-    bits = 64  # the narrowest float dtype among the values
 
     def __init__(self, seed: int, index: int, check_nodes: bool = False, verbose: bool = False):
         self.r = random.Random(f"expr/{seed}/{index}")
@@ -558,8 +573,6 @@ class Tree:
         name = f"v{len(self.pool)}"
         if not _finite(value.ref):
             self.nonfinite = True
-        if value.dtype in A.DTYPES and A.kind(value.dtype) in "fc":
-            self.bits = min(self.bits, 16 if value.dtype.endswith("16") else 32 if value.dtype.endswith("32") else 64)
         shape = "x".join(map(str, np.shape(value.ref))) or "scalar"
         line = f"{name} = {text}"
         self.program.append(line)
@@ -580,11 +593,16 @@ class Tree:
         if value.dtype not in A.DTYPES:
             return False
         dtype = value.dtype
-        if A.kind(dtype) in "fc" and self.bits < 64:
-            # Downstream of a single- or half-precision node the values carry its rounding (a
+        if A.kind(dtype) in "fc" and value.bits < 64:
+            # Downstream of a single- or half-precision value the values carry its rounding (a
             # float32 cosine is not the rounded double one), whatever dtype they are held in
-            # now: the tolerance of the narrowest float among the values.
-            dtype = f"complex_float{self.bits}" if A.kind(dtype) == "c" else f"float{self.bits}"
+            # now: the tolerance of the narrowest float the value was computed from (unless
+            # the values have outgrown that dtype's range).
+            narrow = f"complex_float{value.bits}" if A.kind(dtype) == "c" else f"float{value.bits}"
+            r = np.asarray(value.ref)
+            top = float(np.max(np.abs(r[np.isfinite(r)]), initial=0.0)) if r.dtype != object else 0.0
+            if top < float(np.finfo(np.float16 if value.bits == 16 else np.float32).max) / 4:
+                dtype = narrow
         return A._close(got, value.ref, dtype, False)
 
     def apply(self, node: Node, args: list[Value]) -> Value:
@@ -596,6 +614,8 @@ class Tree:
                 x, y = _domain([args[1].ref, args[2].ref])
                 c = np.asarray(args[0].ref)
                 ref = np.where(c != 0 if c.dtype == object else c.astype(bool), x, y)
+            elif node.own and all(np.asarray(a.ref).dtype.kind in "fc" for a in args):
+                ref = node.ref(*(np.asarray(a.ref) for a in args))
             else:
                 ref = node.ref(*_domain([a.ref for a in args], node.floor))
             if _past_64_bits(ref):
@@ -604,7 +624,7 @@ class Tree:
                 got = node.run(*(a.pc for a in args))
             except Exception as e:  # noqa: BLE001 - classified by the caller
                 raise Raised(f"v{len(self.pool)} = {text}", e) from None
-        value = Value(got, ref, text)
+        value = Value(got, ref, text, min([64, *(a.bits for a in args)]))
         low = max([node.floor if node.floor >= 2 else 0, *(a.kind for a in args)]) if node.name not in _LOWERS else 0
         if value.kind < low and value.dtype in A.DTYPES:
             raise Raised(f"v{len(self.pool)} = {text}", TypeError(
