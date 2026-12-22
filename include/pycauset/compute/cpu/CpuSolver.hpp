@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Int128.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -25,10 +26,10 @@ namespace cpu {
 // complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
 // one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
-// An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
-// a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
+// An integer product (operands of any class and view, values integers with |a| <= A, |b| <= B)
+// into a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
-bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
+bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B);
 // A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
 // panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
 void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
