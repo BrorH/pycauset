@@ -73,9 +73,26 @@ def test_integers_already_natural_keep_range_labels():
 
 
 def test_integer_equality_keeps_the_lower_number():
+    """3 = 1 makes one element, numbered 1 (rule 7): 3 is no element of its own, and 0, never
+    named, is an element with no relations. It was an isolated fourth element, so
+    "2 = 0, 2 < 1" had 3 elements and its element labelled 2 did not precede 1."""
     c = pc.causet("3 = 1, 1 < 2")
-    assert c.n == 4  # 0 and 3 have no relations
+    assert c.n == 3 and c.labels.tolist() == [0, 1, 2]
     assert _relations(c) == {(1, 2)}
+
+
+@pytest.mark.parametrize("text, n, relations", [
+    ("1 = 0", 1, set()),
+    ("2 = 0, 2 < 1", 2, {(0, 1)}),
+    ("0 = 2, 1 < 2", 2, {(1, 0)}),
+    ("1 = 0, 2 < 3", 3, {(2, 3)}),
+    ("4 = 1 = 3, 3 < 2", 3, {(1, 2)}),
+])
+def test_integer_equality_merges_the_numbers(text, n, relations):
+    c = pc.causet(text)
+    assert c.n == n
+    assert _relations(c) == relations
+    assert len(set(c.labels.tolist())) == n
 
 
 def test_le_is_read_as_lt_with_a_warning_and_lt_alone_is_quiet():

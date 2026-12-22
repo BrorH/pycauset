@@ -2,6 +2,7 @@
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Determinant.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -61,31 +62,40 @@ static LuPivots pivots_of(const MatrixBase& a) {
 
 static std::complex<double> determinant_compute(const MatrixBase& matrix) {
     const LuPivots lu = pivots_of(matrix);
-    std::complex<double> det = lu.odd_permutation ? -1.0 : 1.0;
-    for (const auto& p : lu.pivots) det *= p;
-    if (std::isfinite(det.real()) && std::isfinite(det.imag()) && det != std::complex<double>(0.0, 0.0)) return det;
-    // The running product left double range on the way (1e200 * 1e200 * 1e-200 * 1e-200 is
-    // inf, then nan; a complex product with an infinite part is nan at once), or reached 0.
-    // The answer may still be finite: sign * exp(sum of logs), as NumPy computes every
-    // determinant. Where it is not, this gives +-inf or 0, never nan from the overflow.
-    // An exact zero pivot makes the determinant 0 wherever it sits (inf * 0 is nan in the product,
-    // but NumPy gives 0), unless some pivot is nan, which keeps the product's nan.
-    bool has_zero = false;
+    // At the edges: an exact zero pivot gives 0 (even beside an inf, as NumPy), a nan pivot nan
+    // (also beside a zero, where NumPy's sign * exp(log 0 + nan) gives 0: a nan input stays nan
+    // here), an inf pivot the plain product (+-inf, or nan for inf * 0 parts).
+    bool has_nan = false, has_zero = false, has_inf = false;
     for (const auto& p : lu.pivots) {
-        if (std::isnan(p.real()) || std::isnan(p.imag())) return det;
-        if (p.real() == 0.0 && p.imag() == 0.0) has_zero = true;
+        has_nan = has_nan || std::isnan(p.real()) || std::isnan(p.imag());
+        has_zero = has_zero || (p.real() == 0.0 && p.imag() == 0.0);
+        has_inf = has_inf || std::isinf(p.real()) || std::isinf(p.imag());
     }
-    if (has_zero) return {0.0, 0.0};
-    std::complex<double> sign = lu.odd_permutation ? -1.0 : 1.0;
-    double logabs = 0.0;
+    if (has_zero && !has_nan) return {0.0, 0.0};
+    std::complex<double> m = lu.odd_permutation ? -1.0 : 1.0;
+    if (has_nan || has_inf) {
+        for (const auto& p : lu.pivots) m *= p;
+        return m;
+    }
+    // The product as m 2^e, m and each pivot scaled to [1/2, 1) in their larger part, so no
+    // partial product overflows, underflows or passes through subnormals (1e-200 * 1e-120 is
+    // 1e-320, a subnormal of 5 digits, and a product that ended finite kept them: det of
+    // diag(1e-200, 1e-120, 1e200, 1e120) gave 0.99998887). One rounding at the end (ldexp).
+    int64_t e = 0;
+    auto exponent = [](const std::complex<double>& z) {
+        int x = 0;
+        std::frexp(std::max(std::abs(z.real()), std::abs(z.imag())), &x);
+        return x;
+    };
     for (const auto& p : lu.pivots) {
-        const double a = std::abs(p);
-        if (!std::isfinite(a)) return det;  // an inf pivot: the product stands
-        sign *= p / a;
-        logabs += std::log(a);
+        const int ep = exponent(p);
+        m *= std::complex<double>(std::ldexp(p.real(), -ep), std::ldexp(p.imag(), -ep));
+        const int em = exponent(m);
+        m = {std::ldexp(m.real(), -em), std::ldexp(m.imag(), -em)};
+        e += static_cast<int64_t>(ep) + em;
     }
-    const double magnitude = std::exp(logabs);
-    return {sign.real() == 0.0 ? 0.0 : sign.real() * magnitude, sign.imag() == 0.0 ? 0.0 : sign.imag() * magnitude};
+    const int ex = static_cast<int>(std::clamp<int64_t>(e, -4000, 4000));  // past either end: 0 or inf
+    return {std::ldexp(m.real(), ex), std::ldexp(m.imag(), ex)};
 }
 
 // The determinant in its LAPACK dtype's range: a single-precision one (float16 / float32,

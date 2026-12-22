@@ -10,8 +10,6 @@ from pycauset.spacetime import MinkowskiDiamond
 import numpy as np
 import pytest
 
-from tests.conftest import pinned_room
-
 native = pc._native
 
 
@@ -98,8 +96,7 @@ def test_tiny_sets():
 def test_a_sprinkle_counts_from_the_bits_it_builds_as_planned():
     c = MinkowskiDiamond(4).sprinkle(1200, seed=9)
     r = pc.causet(MinkowskiDiamond(4).sprinkle(1200, seed=9).C.copy())  # its order as stored bits
-    with pinned_room(1 << 30):  # the bits fit (the planner's rule), whatever the machine holds
-        a = c.interval_abundances(4)
+    a = c.interval_abundances(4)  # (the bits fit the room: tests/engine/conftest.py's _order_room)
     assert not c.C._pending  # rows and columns on demand: the bits were built first (planned)
     np.testing.assert_array_equal(a, r.interval_abundances(4))
     hits = native._derived_cache_stats()[0]
