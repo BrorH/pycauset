@@ -78,6 +78,18 @@ PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgetrf_work, (int l, lapack_int m, lapack_i
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zgetrf_work, (int l, lapack_int m, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_int* ipiv), (l, m, n, a, lda, ipiv))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cpotrf, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda), (l, uplo, n, a, lda))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zpotrf, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda), (l, uplo, n, a, lda))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_ssytrf, (int l, char uplo, lapack_int n, float* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_ssytri, (int l, char uplo, lapack_int n, float* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dsytrf, (int l, char uplo, lapack_int n, double* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dsytri, (int l, char uplo, lapack_int n, double* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_csytrf, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_csytri, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zsytrf, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zsytri, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_chetrf, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_chetri, (int l, char uplo, lapack_int n, lapack_complex_float* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zhetrf, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_zhetri, (int l, char uplo, lapack_int n, lapack_complex_double* a, lapack_int lda, const lapack_int* ipiv), (l, uplo, n, a, lda, ipiv))
 // Schur decompositions (no ordering: `select` is null), Sylvester equations of (quasi-)triangular
 // matrices (the level-3 ?trsyl3) and the 1-norm estimator's reverse-communication step: the matrix
 // functions (CpuMatrixFunctions.cpp).
