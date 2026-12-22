@@ -162,3 +162,23 @@ def test_bits_times_a_window_writes_the_window_out(dtype):
         np.testing.assert_allclose(got, want, rtol=1e-5)
         got = np.asarray(pc.to_numpy(pc.materialize(pc.matrix(b) @ (pc.matrix(a)[:, cols] * 3))))
         np.testing.assert_allclose(got, b.astype(dtype) @ (a[:, cols] * 3), rtol=1e-5)
+
+
+def test_an_integer_product_near_2_53_is_exact():
+    # The exact float panels (CpuProductPanels.cpp) took A B formed in double: 321 * 28059810762433
+    # = 2^53 + 1 rounded to 2^53 and passed the bound, and the product came out 2^53. An operand
+    # past 2^53 is not exact in double either. The bound is integer now; NumPy's int64 is the oracle.
+    big = (2**53 + 1) // 321
+    cases = [([[321]], [[big]]), ([[2**53 + 1]], [[1]]), ([[1]], [[2**53 + 1]]), ([[2**24 + 1]], [[1]]),
+             ([[3, 2**52]], [[2**52 // 3 + 1], [1]]), ([[2**62]], [[0]])]
+    for x, y in cases:
+        x, y = np.array(x, np.int64), np.array(y, np.int64)
+        for fx in (np.int64, np.int32):
+            if np.abs(x).max() >= 2**31:
+                fx = np.int64
+            got = np.asarray(pc.matrix(x.astype(fx)) @ pc.matrix(y))
+            np.testing.assert_array_equal(got, x.astype(fx) @ y)
+    k = 300  # a k past one 256-term panel, at the edge of the double bound
+    a = np.full((2, k), 2**20, np.int64)
+    b = np.full((k, 2), 2**32 // 7, np.int64)
+    np.testing.assert_array_equal(np.asarray(pc.matrix(a) @ pc.matrix(b)), a @ b)
