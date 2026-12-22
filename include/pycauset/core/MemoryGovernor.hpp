@@ -120,6 +120,13 @@ public:
      * next reading on (the cached one is dropped).
      */
     void set_pressure_override(int level);
+    /**
+     * @brief Tests: the available figure and the commit room read `bytes` (0: the system's again),
+     * from the next reading on. A test that needs a given room sets it here: a room derived from
+     * the machine's free memory or the process's own moved under it (four sanitizer shards, each
+     * with ASan's 128 MB quarantine, against a test's 120 MB room).
+     */
+    void set_available_override(uint64_t bytes);
 
 private:
     MemoryGovernor();
@@ -133,6 +140,7 @@ private:
     // The level of the last reading (read_pressure() is const: it only refreshes this cache).
     mutable std::atomic<int> last_level_{0};
     std::atomic<int> pressure_override_{-1};
+    std::atomic<uint64_t> available_override_{0};
 
     // Cached system stats
     mutable std::atomic<uint64_t> cached_total_ram_{0};

@@ -14,7 +14,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import to_np
+from tests.conftest import pinned_room, to_np
 
 native = pc._native
 MIB = 1 << 20
@@ -183,9 +183,9 @@ def test_new_objects_go_to_files_while_memory_is_short():
     assert _in_file(m)  # above 64 MB: a file while memory is short
     assert not _in_file(small)
     np.testing.assert_array_equal(to_np(m), a)
-    with _Pressure(0):  # (forced: the machine itself may be short while the suite runs)
+    with pinned_room(1 << 30):  # memory fine again, whatever the machine holds while the suite runs
         m2 = pc.matrix(a)
-    assert not _in_file(m2)  # memory is fine again: RAM
+    assert not _in_file(m2)  # RAM
 
 
 def _start_pause():
