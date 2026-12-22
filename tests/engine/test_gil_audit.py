@@ -65,11 +65,21 @@ CASES = {
     "trace": lambda A, B, v, c, C: A.trace(),
     "dot": lambda A, B, v, c, C: v.dot(v),
     "diagonal": lambda A, B, v, c, C: pc.diagonal(A),
+    "invert": lambda A, B, v, c, C: ~C,
+    "vector invert": lambda A, B, v, c, C: ~(v > 0),
+    "principal window": lambda A, B, v, c, C: C[100:3000, 100:3000],
+    "packed window": lambda A, B, v, c, C: C[100:2000, 50:3000],
+    "packed rows": lambda A, B, v, c, C: C[np.arange(0, 4000, 3)],
+    "packed columns": lambda A, B, v, c, C: C[:, np.arange(0, 4000, 3)],
+    "causet": lambda A, B, v, c, C: pc.causet(C),
+    "save_npy bool": lambda A, B, v, c, C: pc.save_npy(C, _DIR[0] / "c.npy"),
 }
+_DIR = [None]  # the test's tmp_path
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_engine_work_never_runs_holding_the_gil(audit, case):
+def test_engine_work_never_runs_holding_the_gil(audit, case, tmp_path):
+    _DIR[0] = tmp_path
     ops = _operands()
     native._gil_audit(True)  # (clears what building the operands recorded)
     CASES[case](*ops)
