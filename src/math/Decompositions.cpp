@@ -514,8 +514,11 @@ constexpr uint64_t kThinRhs = 64;
 
 // The LAPACK kernels read dense storage of one dtype: any structure, view or other dtype is
 // written out first (O(n^2) in front of O(n^3)); nullptr when m is ready as it is.
+static bool reads_in_place(const MatrixBase& m, DataType dt) {
+    return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
+}
 static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt) {
-    if (m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m)) return nullptr;
+    if (reads_in_place(m, dt)) return nullptr;
     return convert(m, dt);
 }
 
@@ -566,7 +569,10 @@ std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv
     if (!is_integer_or_bit(piv.get_data_type()))
         throw std::invalid_argument("lu_solve: piv must hold integers (lu_factor's row interchanges)");
     const DataType dt = lapack_dtype(lu.get_data_type(), b.get_data_type());
-    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8);  // (before anything is written; the positions)
+    // (Before anything is written: the positions, and the factor written out in dt when it is not
+    // lu_factor's view in dt.)
+    const uint64_t copy = reads_in_place(*lu.transpose(), dt) ? 0 : n * n * lapack_elem(dt);
+    const core::Plan plan = solve_plan(n, b.cols(), dt, "lu_solve", n * 8 + copy);
     // The positions through the shared reader (any integer dtype and view), as int64.
     const auto row = convert(*as_row_matrix(piv), DataType::INT64);
     const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();

@@ -141,6 +141,19 @@ def test_lu_solve_trans_by_slabs(trans, dtype, rng):
     assert np.allclose(_np(ram), np.linalg.solve(op, b), atol=1e-9)
 
 
+@pytest.mark.parametrize("fa, fb, trans", [(np.float32, np.float64, 0), (np.complex64, np.float64, 2)])
+def test_lu_solve_with_a_factor_in_another_dtype_by_slabs(fa, fb, trans, rng):
+    # The factor is written out in the solve's dtype: the plan counts it (review of PR 390,
+    # "would create more storage than its plan declared" past the memory).
+    n = 300
+    a = (_rand(rng, (n, n), fa) + 4 * np.eye(n)).astype(fa)
+    b = _rand(rng, (n, 4), fb)
+    op = {0: a, 2: a.conj().T}[trans].astype(np.complex128 if np.iscomplexobj(a) else np.float64)
+    ram, disk = _both(lambda m: pc.lu_solve(pc.lu_factor(m), pc.matrix(b), trans=trans), lambda: pc.matrix(a))
+    _same_bits(ram, disk)
+    assert np.allclose(_np(ram), np.linalg.solve(op, b), atol=1e-4)
+
+
 @pytest.mark.parametrize("dtype", DTYPES)
 @pytest.mark.parametrize("shape", [(300, 300), (340, 230), (230, 340)])
 def test_lu_by_slabs(shape, dtype, rng):
