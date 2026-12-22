@@ -6,16 +6,16 @@ wrong results still open are in [BUG_CATALOG.md](BUG_CATALOG.md). Last updated 2
 
 ## Restore points
 
-Each is a git tag on an r2 commit that passed the merge gate: CI green on the PRs it contains,
+Each is an r2 commit that passed the merge gate (r2 is never force-pushed, so the commit stays): CI green on the PRs it contains,
 the engine and block-matrix suites (both lazy modes), the atlas and the read gate no worse than
 the committed snapshot. "Passed the gate" is not "free of wrong results": the ones known at the
 time are listed with it.
 
-| Tag | Commit | What it contains | Known wrong at the time |
+| Name | Commit | What it contains | Known wrong at the time |
 |---|---|---|---|
 | `r2-gated-2026-12-22` | `5ee3a67` | the access planner through step 5 and the reductions' column lanes (348), the write sink, the scan family, block-matrix fixes 355 / 361 / 363 | int `min % -1` crashes (SIGFPE); int64 products off by one near 2^53; in-place `^=` / `-=` cases and `out=` of comparisons with a bit operand (catalog, W4-W7) |
 
-To go back: `git checkout r2-gated-2026-12-22` (or `git switch -c rescue r2-gated-2026-12-22`).
+To go back: `git switch -c rescue 5ee3a67`. Tag it once (`git tag r2-gated-2026-12-22 5ee3a67`, then push the tag) if a name helps.
 `main` (2026-12-18) is far behind r2 and is not a restore point for this work.
 
 ## The week in numbers (r2, 19 to 22 December)
