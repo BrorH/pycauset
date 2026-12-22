@@ -153,7 +153,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--label", required=True, help="the build's name (e.g. base-5336bc7), kept in the profile")
     ap.add_argument("--sizes", nargs="+", default=["small", "medium", "large"])
-    ap.add_argument("--only", nargs="*", default=[], help="groups: elementwise products reductions indexing linalg causal")
+    ap.add_argument("--only", nargs="*", default=[], help="groups: elementwise products reductions "
+                    "indexing linalg causal")
     ap.add_argument("--repeat", type=int, default=7)
     ap.add_argument("--budget", type=float, default=6.0, help="seconds per case, at least 3 samples")
     ap.add_argument("--past-ram", default=None, metavar="DIR")
