@@ -73,3 +73,27 @@ def test_bool_in_place_word_for_word_keeps_the_storage():
     np.testing.assert_array_equal(np.asarray(Z), z | w)
     Z ^= Z
     np.testing.assert_array_equal(np.asarray(Z), np.zeros_like(z))
+
+
+
+_ONE_BY_ONE = {
+    "identity": lambda: pc.identity(1, dtype="bool"),
+    "diagonal": lambda: pc.DiagonalMatrix(1, dtype="bool"),
+    "causal": lambda: pc.causal_matrix(1, seed=1),
+}
+_CASES = ([(op, k, dt) for op in ("__ior__", "__iand__", "__ixor__") for k in _ONE_BY_ONE for dt in ("bool", "int8")] +
+          [(op, k, dt) for op in ("__iadd__", "__isub__", "__imul__") for k in _ONE_BY_ONE for dt in ("int8", "float64")] +
+          [(op, "triangle", "float64") for op in ("__iadd__", "__isub__", "__imul__")])
+
+
+@pytest.mark.parametrize("op, kind, dt", _CASES)
+def test_a_1x1_dense_destination_with_a_1x1_structured_operand(op, kind, dt):
+    """Catalog 626: D += T of 1 x 1 operands raised "a result other than the call's was written
+    into the destination": the question of the result's class (f(0, k), ZipEntry.hpp's
+    result_class) ran inside the call and took D."""
+    X = pc.TriangularMatrix(1, dtype="float64", has_diagonal=True) if kind == "triangle" else _ONE_BY_ONE[kind]()
+    if kind == "triangle":
+        X[0, 0] = 2.5
+    D, d = pc.matrix(np.full((1, 1), 3, dtype=dt)), np.full((1, 1), 3, dtype=dt)
+    D = getattr(D, op)(X)
+    np.testing.assert_array_equal(np.asarray(D), getattr(d, op)(np.asarray(X)))
