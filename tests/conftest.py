@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
 import threading
 
 import pycauset as pc  # before NumPy: one quiet BLAS thread policy (F-096)
@@ -23,6 +24,13 @@ requires_lazy = pytest.mark.skipif(not LAZY, reason="asserts a lazy result; PYCA
 
 
 def pytest_configure(config):
+    # The Ctrl-C tests press it with _thread.interrupt_main, which does nothing while SIGINT is
+    # ignored: a shell without job control starts a command run with `&` so (the shards run in
+    # the background), and Python then installs no handler. Every Ctrl-C test then failed with
+    # "DID NOT RAISE KeyboardInterrupt" there and passed in the foreground. Python's own handler,
+    # as an interactive session has it.
+    if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     # A test that asserts a wall-clock bound (an interrupt arriving in time, a call that must not
     # go element by element through Python). tools/pytest_shards.py runs these after the parallel
     # groups, with the machine to themselves.
