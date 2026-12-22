@@ -14,6 +14,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    # Whether the engine jobs (test, cpp-tests) have anything to check: a pull request that
+    # changes only documentation, Markdown or the benchmark database skips them (lint and the
+    # docs build still run). Pushes and the batch benchmark's call always run everything.
+    name: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.s.outputs.engine }}
+    steps:
+      - id: s
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          engine=true
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files?per_page=100" --jq '.[].filename') || files=""
+            if [ -n "$files" ]; then
+              engine=false
+              while IFS= read -r f; do
+                case "$f" in
+                  documentation/*|overrides/*|benchmarks/db/*|mkdocs.yml|requirements-docs.txt|*.md) ;;
+                  *) engine=true; echo "engine file: $f"; break ;;
+                esac
+              done <<< "$files"
+            fi
+          fi
+          echo "engine=$engine" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
     # its own section, pyupgrade UP): the codebase is clean for all of it.
@@ -49,6 +79,8 @@ jobs:
 
   test:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
+    needs: scope
+    if: needs.scope.outputs.engine == 'true'
     runs-on: ${{ matrix.os }}
     # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
@@ -192,6 +224,8 @@ jobs:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW,
     # the 128-bit integer. Built with warnings on.
     name: C++ unit tests · Linux
+    needs: scope
+    if: needs.scope.outputs.engine == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90  # a full build at -j 1 took ~38 minutes before the split units
     steps:

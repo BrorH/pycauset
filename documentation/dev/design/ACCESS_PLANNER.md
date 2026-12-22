@@ -375,7 +375,10 @@ deviation grouped its sums differently (MEMORY_PLAN.md §3.4: split points are t
   reads that split in parts of whole panels 8-32 KB of a row wide (as many as make 32 parts,
   `ParallelForFew` below 32), its panels in turn within each tile, so a tile's pages are read about
   once (logged `reduce.columns: a file's runs`). `each_row` takes the stored rows at every size for
-  a float accumulator that counts (`kGrouped`: a product, a sum of squares, squared deviations).
+  an accumulator that counts in floating point (`kGrouped`: not `kExact`, so an integer operand's
+  squared deviations too: a product, a sum of squares, squared deviations), and a complex factor
+  other than +-1 on the antisymmetric and Hermitian kinds reads whole rows in both (`mirror(k x)`
+  differs from `k mirror(x)` in a zero's sign; the prover's 307 cases, 0 now of 51,408).
   tests/engine/test_reduce_placement_bits.py: every line reduction bit for bit in RAM and a file
   (16 cells differed before).
 - **Speed** (benchmarks/packed_lines.py, recorded, old = 377's head): a file's `argmax(D, axis=0)`
