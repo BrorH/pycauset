@@ -59,6 +59,13 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- In place and `out=` where the destination is also an operand: bool `&=`, `|=`, `^=`, `*=` with a
+  transposed or structured (causal) operand wrote a packed word before reading all of it (all False,
+  or the destination unchanged); such a bool result now goes to new storage, which the destination
+  takes (word-for-word routes such as `C |= D` still write in place). `A -= B` with `B` uint64 and `A`
+  an int64 triangle wrote B's widened copy into A and raised an internal error: operand copies
+  (`widen`) never take a destination. A strict triangle `S += T` (a result with a diagonal) raises the
+  no-casting `TypeError`, not a `ValueError` from the diagonal write.
 - A scalar product of a scaled complex view folds the new factor into the view's only where that
   is exact (#100): `(M * 2) * 0.5` of a complex `M` holding `-inf + 0j` is `nan + nan j` as in
   NumPy (it read `-inf + 0j`), and `(M * 1j) * inf` of finite values is no longer `nan + nan j`
