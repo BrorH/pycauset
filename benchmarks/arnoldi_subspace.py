@@ -6,7 +6,8 @@
 Out of core every pass is a read of the causal matrix's file (about 31 s at n = 10^6), so the
 pass count is the cost of `pc.eigvals_arnoldi`. This sprinkles 4D diamond causal sets of the
 sizes `--n` in RAM and, for each block width `--width` (vectors multiplied in one pass: 4, 8 or 16;
-never one, which finds one copy of a repeated eigenvalue) and subspace size `--m` (0: the engine's default), counts the passes of
+never one, which finds one copy of a repeated eigenvalue) and subspace size `--m` (0: the
+engine's default), counts the passes of
 `pc.eigvals_arnoldi(0.5 * (C - C.T), k, m)` (the kernel log records one entry per single
 product and one per block pass), its wall time, and the largest difference of its eigenvalues
 from those of the last run (relative to the largest eigenvalue), compared as sorted imaginary
