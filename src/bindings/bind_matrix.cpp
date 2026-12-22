@@ -129,11 +129,10 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
     if (s == S::VECTOR) {
         return pycauset::visit_dtype(dt, [&](auto tag) -> py::object {
             using V = typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type;
-            return py::cast(std::shared_ptr<VectorBase>(std::make_shared<V>(rows, path, offset, seed, scalar, is_transposed)));
+            auto v = std::make_shared<V>(rows, path, offset, seed, scalar);
+            v->set_transposed(is_transposed);  // refuses a transposed vector (VectorBase.hpp)
+            return py::cast(std::shared_ptr<VectorBase>(std::move(v)));
         });
-    }
-    if (s == S::UNIT_VECTOR) {
-        return py::cast(std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, is_transposed, dt)));
     }
     pycauset::MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
@@ -294,7 +293,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other, Ari
     if (o.kind == Operand::Kind::Vector) {
         // NumPy's message with the vector's own shape, (n,), not the 1 x n row.
         if (const uint64_t n = o.vector->size(), c = a.cols(); n != c && n != 1 && c != 1) {
-            const std::string vs = o.row() ? "(1," + std::to_string(n) + ")" : "(" + std::to_string(n) + ",)";
+            const std::string vs = "(" + std::to_string(n) + ",)";
             const std::string ms = "(" + std::to_string(a.rows()) + "," + std::to_string(c) + ")";
             throw py::value_error("operands could not be broadcast together with shapes " + (reflected ? vs + " " + ms : ms + " " + vs));
         }
@@ -517,15 +516,12 @@ void bind_matrix_classes(py::module_& m) {
         })
         .def(
             "__matmul__",
-            // M @ other for any operand (operand.hpp). A 1-d one is NumPy's vector (matvec); a
-            // transposed vector is a row, shape (1, n): the product with a (k, 1) matrix is the
-            // (k, n) outer product and any other inner size raises, as NumPy's matmul (M @ v.T was
-            // M @ v). A scalar or another type: NotImplemented (a BlockMatrix's __rmatmul__).
+            // M @ other for any operand (operand.hpp). A 1-d one is NumPy's vector (matvec). A
+            // scalar or another type: NotImplemented (a BlockMatrix's __rmatmul__).
             [](const MatrixBase& a, const py::object& other) -> py::object {
                 const Operand o = operand_of(other);
                 if (o.kind == Operand::Kind::Matrix) return py::cast(matmul_mm(a, *o.matrix));
-                if (o.kind == Operand::Kind::Vector)
-                    return o.row() ? py::cast(matmul_mm(a, *o.as_matrix())) : py::cast(matvec(a, *o.vector));
+                if (o.kind == Operand::Kind::Vector) return py::cast(matvec(a, *o.vector));
                 return not_implemented();
             },
             py::arg("other"), py::is_operator())
@@ -862,12 +858,10 @@ void bind_matrix_classes(py::module_& m) {
             const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
             py::object out;
             std::shared_ptr<MemoryMapper> mp;
-            if (s == S::VECTOR || s == S::UNIT_VECTOR) {
-                auto v = s == S::UNIT_VECTOR  // stores nothing: its index is the seed
-                    ? std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, "", dt))
-                    : pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
-                          return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
-                      });
+            if (s == S::VECTOR) {
+                auto v = pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
+                    return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
+                });
                 v->set_seed(seed);
                 v->set_scalar(scalar);
                 v->set_transposed(is_transposed);

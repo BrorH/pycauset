@@ -1,8 +1,4 @@
 #pragma once
-#if defined(__SSE2__) || defined(_M_X64)
-#include <emmintrin.h>
-#include "pycauset/math/DtypeRules.hpp"
-#endif
 #include <type_traits>
 #include <vector>
 
@@ -26,6 +22,8 @@
 #include <span>
 #include <type_traits>
 
+#include "pycauset/core/BufferPool.hpp"  // PoolScratch: planned_rows
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
@@ -225,178 +223,25 @@ inline void row_window(const uint64_t* words, uint64_t nw, uint64_t first, uint6
     if (width % 64) out[n - 1] &= (uint64_t{1} << (width % 64)) - 1;
 }
 
-// dst[(i - i0) * cols + j] = f(col(j)[i - first(j)]) for j in [0, jn) and i in
-// [max(i0, start(j)), i1), start(j) >= first(j): a
-// column gather done 16 columns at a time, so each destination row is written in contiguous
-// runs. Writing one column at a time down the rows (stride = a row, 4 KB for 1024 int32)
-// mapped every store to the same cache set and ran at memory latency.
-// Dense case (every column starts at row 0, no mirror): a branch-free blocked transpose.
-// Blocks of 8 columns x the tile's rows; the per-element start test of gather_columns below
-// halved its speed.
-template <typename T>
-void gather_dense_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, const T* base, uint64_t bc) {
-    constexpr uint64_t B = 8;  // 8 source rows a row apart: within L1 associativity (16 thrashed)
-    for (uint64_t jb = 0; jb < cols; jb += B) {
-        const uint64_t w = std::min(B, cols - jb);
-        if (w == B) {
-            const T* p[B];
-            for (uint64_t q = 0; q < B; ++q) p[q] = base + (jb + q) * bc;
-            for (uint64_t i = i0; i < i1; ++i) {
-                T* __restrict out = dst + (i - i0) * cols + jb;
-                for (uint64_t q = 0; q < B; ++q) out[q] = p[q][i];
-            }
-        } else {
-            for (uint64_t q = 0; q < w; ++q) {
-                const T* __restrict p = base + (jb + q) * bc;
-                for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * cols + jb + q] = p[i];
-            }
-        }
-    }
-}
-
-#if defined(__SSE2__) || defined(_M_X64)
-// SSE2 transposes of 16-byte rows (in[q] -> out[r] = element r of every in[q]): 16 x 16 bytes
-// and 8 x 8 int16 by unpack stages. static: this header is compiled into many units (CLAUDE.md).
-static inline void transpose_16x16_bytes(const __m128i in[16], __m128i out[16]) {
-    __m128i a[16], b[16];
-    for (int k = 0; k < 8; ++k) {
-        a[2 * k] = _mm_unpacklo_epi8(in[2 * k], in[2 * k + 1]);
-        a[2 * k + 1] = _mm_unpackhi_epi8(in[2 * k], in[2 * k + 1]);
-    }
-    for (int k = 0; k < 4; ++k) {
-        b[4 * k + 0] = _mm_unpacklo_epi16(a[4 * k + 0], a[4 * k + 2]);
-        b[4 * k + 1] = _mm_unpackhi_epi16(a[4 * k + 0], a[4 * k + 2]);
-        b[4 * k + 2] = _mm_unpacklo_epi16(a[4 * k + 1], a[4 * k + 3]);
-        b[4 * k + 3] = _mm_unpackhi_epi16(a[4 * k + 1], a[4 * k + 3]);
-    }
-    for (int k = 0; k < 2; ++k)
-        for (int t = 0; t < 4; ++t) {
-            a[8 * k + 2 * t] = _mm_unpacklo_epi32(b[8 * k + t], b[8 * k + 4 + t]);
-            a[8 * k + 2 * t + 1] = _mm_unpackhi_epi32(b[8 * k + t], b[8 * k + 4 + t]);
-        }
-    for (int t = 0; t < 8; ++t) {
-        out[2 * t] = _mm_unpacklo_epi64(a[t], a[8 + t]);
-        out[2 * t + 1] = _mm_unpackhi_epi64(a[t], a[8 + t]);
-    }
-}
-static inline void transpose_8x8_words(const __m128i in[8], __m128i out[8]) {
-    __m128i a[8], b[8];
-    for (int k = 0; k < 4; ++k) {
-        a[2 * k] = _mm_unpacklo_epi16(in[2 * k], in[2 * k + 1]);
-        a[2 * k + 1] = _mm_unpackhi_epi16(in[2 * k], in[2 * k + 1]);
-    }
-    for (int k = 0; k < 2; ++k) {
-        b[4 * k + 0] = _mm_unpacklo_epi32(a[4 * k + 0], a[4 * k + 2]);
-        b[4 * k + 1] = _mm_unpackhi_epi32(a[4 * k + 0], a[4 * k + 2]);
-        b[4 * k + 2] = _mm_unpacklo_epi32(a[4 * k + 1], a[4 * k + 3]);
-        b[4 * k + 3] = _mm_unpackhi_epi32(a[4 * k + 1], a[4 * k + 3]);
-    }
-    for (int t = 0; t < 4; ++t) {
-        out[2 * t] = _mm_unpacklo_epi64(b[t], b[4 + t]);
-        out[2 * t + 1] = _mm_unpackhi_epi64(b[t], b[4 + t]);
-    }
-}
-#endif
-
-template <typename T, typename Col, typename First, typename Start, typename F>
-void gather_columns(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, uint64_t jn, Col col, First first,
-                    Start start, F f) {
-    constexpr uint64_t B = 16;
-    const T* p[B];
-    uint64_t lo[B], f0[B];
-    for (uint64_t jb = 0; jb < jn; jb += B) {
-        const uint64_t w = std::min(B, jn - jb);
-        uint64_t lo_min = i1, lo_max = i0;
-        for (uint64_t q = 0; q < w; ++q) {
-            p[q] = col(jb + q);
-            f0[q] = first(jb + q);
-            lo[q] = std::max(i0, start(jb + q));
-            lo_min = std::min(lo_min, lo[q]);
-            lo_max = std::max(lo_max, lo[q]);
-        }
-        uint64_t i = lo_min;
-#if defined(__SSE2__) || defined(_M_X64)
-        // 1- and 2-byte elements of a full block, past the rows where a column starts: K x K tiles
-        // transposed in registers, then f over the written rows (element by element, int8 ran at
-        // a third of this). 4 / 8-byte elements gained nothing from it (measured).
-        constexpr uint64_t S = sizeof(T);
-        if constexpr ((S == 1 || S == 2) && std::is_trivially_copyable_v<T>) {
-            constexpr uint64_t K = 16 / S;
-            if (w == B) {
-                for (; i < lo_max && i < i1; ++i) {
-                    T* __restrict out = dst + (i - i0) * cols + jb;
-                    for (uint64_t q = 0; q < w; ++q)
-                        if (i >= lo[q]) out[q] = f(p[q][i - f0[q]]);
-                }
-                for (; i + K <= i1; i += K) {
-                    for (uint64_t qb = 0; qb < B; qb += K) {
-                        __m128i in[K], o[K];
-                        for (uint64_t q = 0; q < K; ++q)
-                            in[q] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p[qb + q] + (i - f0[qb + q])));
-                        if constexpr (S == 1) transpose_16x16_bytes(in, o);
-                        else transpose_8x8_words(in, o);
-                        for (uint64_t r = 0; r < K; ++r)
-                            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (i + r - i0) * cols + jb + qb), o[r]);
-                    }
-                    for (uint64_t r = 0; r < K; ++r) {
-                        T* __restrict out = dst + (i + r - i0) * cols + jb;
-                        for (uint64_t q = 0; q < B; ++q) out[q] = f(out[q]);
-                    }
-                }
-            }
-        }
-#endif
-        for (; i < i1; ++i) {
-            T* __restrict out = dst + (i - i0) * cols + jb;
-            for (uint64_t q = 0; q < w; ++q)
-                if (i >= lo[q]) out[q] = f(p[q][i - f0[q]]);
-        }
-    }
-}
-
-// The part of rows [i0, i1) (dst row-major, cols wide) below a packed upper class's diagonal:
-// dst[(i - i0) * cols + j] = f(row(j)[i - j - skip]) for j <= i - lo, where packed row j holds
-// columns j + skip .. (lo = 1: strictly below; skip = 1: a strict triangle's rows). Each column's
-// elements are a run of its packed row: 32 x 32 tiles, each run read whole into a buffer and the
-// buffer written out by rows (wider than 2 bytes: gather_columns' 16-column blocks took twice the
-// instructions on float32). Either directly walks a row's stride down a column (4 KiB at
-// n = 1024 float32, every line of a tile in one L1 set): a 1024 x 1024 float32 symmetric matrix
-// written out took 2.4 ms against a 0.3 ms copy.
-template <typename T, typename Row, typename F>
-void lower_tiles(T* __restrict dst, uint64_t cols, uint64_t i0, uint64_t i1, uint64_t lo, uint64_t skip, Row row, F f) {
-#if defined(__SSE2__) || defined(_M_X64)
-    // 1- and 2-byte elements: 16 columns at a time, K x K blocks transposed in registers
-    // (gather_columns; through the buffer an int8 one took twice the instructions).
-    if constexpr ((sizeof(T) == 1 || sizeof(T) == 2) && std::is_trivially_copyable_v<T>) {
-        if (i1 > lo)
-            gather_columns(dst, cols, i0, i1, std::min(cols, i1 - lo), row, [skip](uint64_t j) { return j + skip; },
-                           [lo](uint64_t j) { return j + lo; }, f);
-        return;
-    }
-#endif
-    constexpr uint64_t B = 32;
-    alignas(64) unsigned char raw[B * (B + 1) * sizeof(T)];
-    T* buf = reinterpret_cast<T*>(raw);  // buf[(j - j0) (B + 1) + i - r0]
-    for (uint64_t r0 = i0; r0 < i1; r0 += B) {
-        const uint64_t r1 = std::min(i1, r0 + B);
-        if (r1 <= lo) continue;
-        const uint64_t jn = std::min(cols, r1 - lo);  // columns j <= r1 - 1 - lo
-        for (uint64_t j0 = 0; j0 < jn; j0 += B) {
-            const uint64_t j1 = std::min(jn, j0 + B);
-            for (uint64_t j = j0; j < j1; ++j) {
-                const uint64_t from = std::max(r0, j + lo);
-                if (from >= r1) continue;
-                const T* __restrict sp = row(j) + (from - j - skip);
-                T* __restrict b = buf + (j - j0) * (B + 1) + (from - r0);
-                for (uint64_t k = 0; k < r1 - from; ++k) b[k] = f(sp[k]);
-            }
-            for (uint64_t i = std::max(r0, j0 + lo); i < r1; ++i) {
-                T* __restrict d = dst + (i - i0) * cols;
-                const uint64_t jend = std::min(j1, i + 1 - lo);
-                for (uint64_t j = j0; j < jend; ++j) d[j] = buf[(j - j0) * (B + 1) + (i - r0)];
-            }
-        }
-    }
+// Rows [i0, i1) of a byte storage whose logical rows read its stored columns (a transposed
+// dense or triangle, the symmetric family's part below the diagonal) into dst (row-major, the
+// layout's cols wide): the planner's pieces (math/Access.hpp plan / read), mirrored values through
+// `mirror` (the symmetric family's value rule), a triangle's structural zeros 0.
+template <typename T, typename F>
+void planned_rows(const access::Layout& L, uint64_t i0, uint64_t i1, T* __restrict dst, F mirror) {
+    const uint64_t cols = L.cols;
+    const access::Region g{i0, i1, 0, cols};
+    const std::vector<access::Piece> pieces = access::plan(L, g);
+    uint64_t most = 0;
+    for (const access::Piece& p : pieces) most = std::max(most, access::scratch_values(L, g, p));
+    const core::PoolScratch<T> scratch(most);
+    for (const access::Piece& p : pieces)
+        access::read<T>(L, g, p, scratch.get(), [&](uint64_t i, uint64_t j0, uint64_t j1, const T* run, bool mirrored) {
+            T* __restrict out = dst + (i - i0) * cols + j0;
+            if (!run) std::fill(out, out + (j1 - j0), T(0));
+            else if (!mirrored) std::memcpy(out, run, (j1 - j0) * sizeof(T));
+            else for (uint64_t k = 0; k < j1 - j0; ++k) out[k] = mirror(run[k]);
+        });
 }
 
 // Whether raw_rows reads a view over causal bits (k * C, C +- C^T) from its bits: not once a
@@ -524,9 +369,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                                      for (uint64_t i = k0; i < k1; ++i)
                                          std::memcpy(dst + (i - i0) * cols, base + i * bc, cols * sizeof(T));
                                  });
-            } else {
-                // Element (i, j) is base[j * bc + i]: storage row j read contiguously over i.
-                gather_dense_columns(dst, cols, i0, i1, base, bc);
+            } else {  // element (i, j) is stored (j, i)
+                planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
             }
             return true;
         } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
@@ -537,45 +381,28 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             return true;
         } else {
             if (m.is_subview()) return false;
-            const access::Layout L = access::layout_of(m);
-            auto stored_row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr); };
             if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
-                const bool diag = m.has_diagonal();
-                std::fill(dst, dst + nr * cols, T(0));
-                if (!m.is_transposed()) {
-                    // Row i stores columns [first, n).
-                    for (uint64_t i = i0; i < i1; ++i) {
-                        const uint64_t first = diag ? i : i + 1;
-                        if (first < cols) std::memcpy(dst + (i - i0) * cols + first, stored_row(i), (cols - first) * sizeof(T));
-                    }
-                } else {
-                    // Lower triangle: (i, j) = stored(j, i) for j <= i (j < i strict). Stored
-                    // row j holds columns from its first; read it contiguously over i.
-                    // (stored(j, i) is stored_row(j)[i - first(j)]).
-                    lower_tiles(dst, cols, i0, i1, diag ? 0 : 1, diag ? 0 : 1, stored_row, [](T v) { return v; });
-                }
-                return true;
+                planned_rows(access::layout_of(m), i0, i1, dst, [](T v) { return v; });
             } else {
-                // Symmetric family: (i, j) = stored(i, j) for j >= i, mirror(stored(j, i))
-                // below (transposition is not applied by get() here either).
-                for (uint64_t i = i0; i < i1; ++i)
-                    std::memcpy(dst + (i - i0) * cols + i, stored_row(i), (cols - i) * sizeof(T));
+                // Symmetric family: (i, j) = stored(i, j) for j >= i, mirror(stored(j, i)) below
+                // (transposition is not applied by get() here either), the mirror of each kind
+                // chosen once (a loop over many elements).
+                const access::Layout L = access::layout_of(m);
+                auto rows = [&]<Structure K>() {
+                    planned_rows(L, i0, i1, dst, [](T v) { return Src::template mirror_as<K>(v); });
+                };
+                switch (m.kind()) {
+                    case Structure::ANTISYMMETRIC: rows.template operator()<Structure::ANTISYMMETRIC>(); break;
+                    case Structure::HERMITIAN: rows.template operator()<Structure::HERMITIAN>(); break;
+                    case Structure::SKEW_HERMITIAN: rows.template operator()<Structure::SKEW_HERMITIAN>(); break;
+                    default: rows.template operator()<Structure::SYMMETRIC>(); break;
+                }
                 // The antisymmetric diagonal is +0 whatever is stored (a packed scalar op can
                 // store 0 * -1 = -0.0): the one place this differs from get().
                 if (m.kind() == Structure::ANTISYMMETRIC)
-                    for (uint64_t i = i0; i < i1; ++i) dst[(i - i0) * cols + i] = T(0);
-                // The mirror of each kind chosen once (a loop over many elements).
-                auto lower = [&]<Structure K>() {
-                    lower_tiles(dst, cols, i0, i1, 1, 0, stored_row, [](T v) { return Src::template mirror_as<K>(v); });
-                };
-                switch (m.kind()) {
-                    case Structure::ANTISYMMETRIC: lower.template operator()<Structure::ANTISYMMETRIC>(); break;
-                    case Structure::HERMITIAN: lower.template operator()<Structure::HERMITIAN>(); break;
-                    case Structure::SKEW_HERMITIAN: lower.template operator()<Structure::SKEW_HERMITIAN>(); break;
-                    default: lower.template operator()<Structure::SYMMETRIC>(); break;
-                }
-                return true;
+                    for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = T(0);
             }
+            return true;
         }
     }
 }

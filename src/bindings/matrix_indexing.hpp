@@ -52,11 +52,9 @@ void element_set(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& valu
 void element_set_checked(MatrixBase& mat, uint64_t i, uint64_t j, const py::object& value);
 std::optional<py::object> pending_product_element(const MatrixBase& mat, uint64_t i, uint64_t j);
 
-// M[key] and M[key] = value for every class; a 2-D mask key as the pair of index arrays (vectors);
-// the other operand of a bitwise operator as a matrix.
+// M[key] and M[key] = value for every class; the other operand of a bitwise operator as a matrix.
 py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& key);
 void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const py::object& value);
-py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols);
 
 template <typename M>
 using element_of_t = std::decay_t<decltype(std::declval<const M&>().get(uint64_t{0}, uint64_t{0}))>;

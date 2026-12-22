@@ -112,27 +112,8 @@ def test_3_7_C5_matrix_right_hand_sides_are_not_exported():
     np.testing.assert_array_equal(to_np(m), ref)
 
 
-def test_transposed_vectors_index_as_rows_and_ellipsis_fills_nothing():
-    """v.T has shape (1, n) but was indexed as 1-D (v.T[2] was an
-    element, v.T[0, 2] raised); it is indexed as NumPy's (1, n) array now, reads and writes.
-    And `...` in a vector key fills no dimension (v[..., 1] raised "too many indices")."""
-    v = pc.vector(np.arange(5.0)) * 2
-    t, a = v.T, (np.arange(5.0) * 2).reshape(1, 5)
-    for key in ((0, 2), 0, (slice(None), 1), (0, slice(1, 4)), (slice(None), slice(None, None, -2)), (Ellipsis, 1),
-                (-1, -1), (np.array([0, 0]), np.array([1, 3]))):
-        got = t[key]
-        got = to_np(got) if hasattr(got, "dtype") and not isinstance(got, float) else got
-        np.testing.assert_array_equal(np.asarray(got), a[key])
-    with pytest.raises(IndexError):
-        t[2]
-    w, ref = pc.vector(np.arange(5.0)).T, np.arange(5.0).reshape(1, 5)
-    w[0, 2] = 9
-    w[0, 3:5] = [7, 8]
-    w[:, 0:1] = [[5]]
-    ref[0, 2], ref[0, 3:5], ref[:, 0:1] = 9, [7, 8], [[5]]
-    np.testing.assert_array_equal(to_np(w), ref)
-    with pytest.raises(IndexError):
-        w[1, 0] = 3
+def test_ellipsis_in_a_vector_key_fills_nothing():
+    """`...` in a vector key fills no dimension (v[..., 1] raised "too many indices")."""
     u = pc.vector(np.arange(4.0))
     assert u[..., 1] == u[1, ...] == 1.0
     np.testing.assert_array_equal(to_np(u[...]), np.arange(4.0))
@@ -524,26 +505,6 @@ def test_compare_wide_tiles_every_kind():
                 p, q = np.asarray(P), np.asarray(Q)
                 for f in ops:
                     np.testing.assert_array_equal(np.asarray(f(P, Q)), f(p, q), err_msg=f"{da} {ka} {db} {kb}")
-
-
-def test_unit_vector_compare_with_a_scalar():
-    # A unit vector compared with a scalar is a word fill plus the active bit (read
-    # off the length-2 proxy); it was written out first (2^20 elements: u >= k 0.37x NumPy).
-    import operator as o
-    for n in (3, 64, 65, 1000):
-        for dt in ("bool", "int8", "uint16", "float32", "float64", "complex128"):
-            for k in (0, n // 2, n - 1):
-                U = pc.UnitVector(n, k, dtype=dt)
-                views = [U] + ([U * 3, U * -2.5] if dt != "bool" else [])
-                views += [U.conj() * 1j] if dt == "complex128" else []
-                for V in views:
-                    v = np.asarray(V)
-                    for s in (0, 1, -1, 2.5, float("nan")) + ((1j,) if dt == "complex128" else ()):
-                        for f in (o.eq, o.ne, o.lt, o.le, o.gt, o.ge):
-                            if dt == "complex128" and f not in (o.eq, o.ne):
-                                continue  # (complex order: lexicographic, compared elsewhere)
-                            got = f(V, s)
-                            np.testing.assert_array_equal(np.asarray(got), f(v, s), err_msg=f"{n} {dt} {k} {s}")
 
 
 def test_bitwise_on_causal_closure_pairs():
@@ -1332,7 +1293,7 @@ def test_a_scaled_rectangular_integer_identity_in_a_matrix_product_does_not_wrap
 
 def test_compute_k_errors_name_what_is_wrong():
     # compute_k of a dense bool matrix said "expects ... dtype bool, got bool". (C & a list was
-    # a TypeError called a "comparison"; a list is now an operand: catalog 635.)
+    # a TypeError called a "comparison"; a list is now an operand: catalog 644.)
     with pytest.raises(TypeError, match="another class"):
         pc.compute_k(pc.matrix(np.zeros((3, 3), bool)), 2.0)
     C = pc.causal_matrix(3)
@@ -1430,7 +1391,7 @@ def test_a_bool_symmetric_matrix_with_a_constant_is_mirrored_without_its_bits_wr
 
 def test_an_int_past_float64_still_compares_with_integers_as_numpy():
     # NumPy 2 answers int8 [1] == 10**400 (False); float(10**400) raised OverflowError on every
-    # operator once every operand went through one scalar reading (catalog 635). Arithmetic and a
+    # operator once every operand went through one scalar reading (catalog 644). Arithmetic and a
     # float operand still raise, as NumPy's.
     a = np.array([[1, -2]], dtype=np.int8)
     M, v = pc.matrix(a), pc.vector(a[0])

@@ -23,7 +23,7 @@ file-backed when large, as any result.
 
 ## Returns
 
-* **tuple of DenseVector**: int64 index vectors, as many as `a` has dimensions (a transposed vector is a (1, n) row: two).
+* **tuple of DenseVector**: int64 index vectors, as many as `a` has dimensions.
 
 ## Examples
 

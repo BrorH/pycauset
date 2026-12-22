@@ -47,11 +47,9 @@ struct Operand {
     // NumPy's shape of the operand: (n,) for a vector, (1, n) for a transposed one.
     std::vector<uint64_t> shape() const {
         if (kind == Kind::Matrix) return {matrix->rows(), matrix->cols()};
-        if (kind == Kind::Vector) return vector->is_transposed() ? std::vector<uint64_t>{1, vector->size()} : std::vector<uint64_t>{vector->size()};
+        if (kind == Kind::Vector) return {vector->size()};
         return {};
     }
-    // A transposed vector: a row, which a vector result keeps.
-    bool row() const { return kind == Kind::Vector && vector->is_transposed(); }
     // The operand as the engine computes on it: a vector as its 1 x n row; null for a scalar.
     std::shared_ptr<pycauset::MatrixBase> as_matrix() const {
         if (kind == Kind::Matrix) return matrix;
@@ -177,7 +175,7 @@ inline std::shared_ptr<pycauset::MatrixBase> bitwise_operand(const pycauset::Mat
 inline void check_vector_broadcast(const pycauset::VectorBase& a, const Operand& o, bool reflected) {
     const std::vector<uint64_t> sb = o.shape();
     if (sb.empty()) return;  // a scalar
-    const std::vector<uint64_t> sa = a.is_transposed() ? std::vector<uint64_t>{1, a.size()} : std::vector<uint64_t>{a.size()};
+    const std::vector<uint64_t> sa{a.size()};
     bool ok = true;
     for (size_t k = 1; k <= std::min(sa.size(), sb.size()); ++k) {
         const uint64_t x = sa[sa.size() - k], y = sb[sb.size() - k];
