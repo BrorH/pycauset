@@ -7,6 +7,7 @@ tests.
 from __future__ import annotations
 
 import contextlib
+import gc
 import os
 import signal
 import threading
@@ -93,6 +94,30 @@ def eager():
         yield
     finally:
         native._set_lazy(previous)
+
+
+@contextlib.contextmanager
+def pinned_room(room):
+    """Inside: PyCauset's room for memory is `room` bytes (the available figure pinned at the
+    reserve plus `room`, no memory limit, the pressure level "fine"), whatever the machine and the
+    process hold. A room derived from either moved under the tests that need one: four ASan shards
+    on one runner, each with a 128 MB quarantine in its private memory, against a 120 MB room."""
+    native = pc._native
+    limit = pc.get_memory_limit()
+    pc.set_memory_limit(None)
+    gc.collect()  # (closing temporaries)
+    # The room is the available figure less the reserve and what the budget holds already: file
+    # pages kept resident or dirty (the write-behind; on Windows those of earlier tests' files
+    # stay held), so the room is `room` on top of them.
+    held = native._memory_budget()[1]
+    native._set_available_override(max(1, native._get_ram_safety_margin() + held + room))  # (0: no override)
+    native._set_pressure_override(0)
+    try:
+        yield
+    finally:
+        native._set_pressure_override(-1)
+        native._set_available_override(0)
+        pc.set_memory_limit(limit)
 
 
 def to_np(x):

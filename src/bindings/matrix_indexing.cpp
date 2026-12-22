@@ -1081,16 +1081,15 @@ E chunk_value(const ValueChunk& c, size_t t) {
 // 0 under an infinite or nan factor (ViewValue.hpp's structural-zero rule) and an antisymmetric
 // diagonal +0.0. The stored value times the factor read (identity(3) * inf)[1] as
 // [nan, inf, nan] where export and M[1, 0] give 0, and (A * -2.0)[1] with a -0.0 diagonal.
-inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0, uint64_t k1, ValueChunk& out) {
-    out.ints.clear();
-    out.values.clear();
+template <class At>
+inline void read_values(const MatrixBase& mat, uint64_t k0, uint64_t k1, const At& at, ValueChunk& out) {
     const std::complex<double> s = mat.get_scalar();
     const bool conj = mat.is_conjugated() && is_complex_dtype(mat.get_data_type());
     pycauset::visit_matrix(mat, [&](const auto& typed) {
         using M = std::decay_t<decltype(typed)>;
         using E = element_of_t<M>;
         for (uint64_t k = k0; k < k1; ++k) {
-            const auto [i, j] = sel.at(k);
+            const auto [i, j] = at(k);
             if constexpr (pycauset::rules::Rules<E>::is_bool) {
                 out.ints.push_back(typed.get(i, j) ? 1 : 0);  // bit matrices carry no factor
             } else if constexpr (pycauset::rules::Rules<E>::is_int) {
@@ -1100,6 +1099,21 @@ inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0,
             }
         }
     });
+}
+
+inline void read_chunk(const MatrixBase& mat, const Selection& sel, uint64_t k0, uint64_t k1, ValueChunk& out) {
+    out.ints.clear();
+    out.values.clear();
+    if (const auto* g = pycauset::block::grid_of(mat)) {
+        // A block matrix: each element in the grid's dtype, from its leaf (element_get's rule; a
+        // grid is no typed class, so a few selected elements of one raised).
+        for (uint64_t k = k0; k < k1; ++k) {
+            const auto [i, j] = sel.at(k);
+            read_values(*g->element(i, j), 0, 1, [](uint64_t) { return std::pair<uint64_t, uint64_t>{0, 0}; }, out);
+        }
+        return;
+    }
+    read_values(mat, k0, k1, [&](uint64_t k) { return sel.at(k); }, out);
 }
 
 // Writes chunk values [k0, k1) of a selection into the new dense `out_m` (`cols` wide) or `out_v`

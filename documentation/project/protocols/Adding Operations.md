@@ -100,7 +100,7 @@ the planner fixes the read order (bands of `band_rows`, panels of the claim, the
 passes every value test: the read gate and the scale test are where it shows.
 
 Checklist for a new route (the rows above, in the PR description where CI does not check them):
-- [ ] Every operand is read through the reader or the planner's pieces, in stored order; `python -m tests.atlas.reads <op>` at ≤ 1.5 for every dtype, or a `KNOWN` budget with its reason.
+- [ ] Every operand is read through the reader or the planner's pieces, in stored order; `python -m tests.atlas.reads <op>` at ≤ 1.5 for every dtype, or a budget (`KNOWN` for one cell, `RULES` for a route) with its reason. A budget is for a route chosen for RAM speed where the storage cannot page (the symmetric family's line reductions below n = 6,144); it comes with an engine test that the route taken where it can page reads about once (`test_reduce_mirrored_reads.py`).
 - [ ] No stored offset outside `Layout`; `check_dispatch` passes.
 - [ ] Any value range the result needs is measured on the kernel's own read (`measured`).
 - [ ] Memory beyond the result: a `Cost`, a `core::Plan`, claims; a case in `test_no_quadratic_ram.py`.
@@ -234,7 +234,12 @@ binding, `out=` and NumPy ufunc hook are shared.
   run). `Bitwise.cpp` is the shortest pattern.
 - **Reduce:** an accumulator (the contract is in ReduceFamily.hpp's header: `values`,
   `repeat`, `merge`, ...). The family hands it spans of values, counts of a repeated value
-  (bits, structural zeros: an O(n²/64) sum of a causal matrix) and mirrored halves.
+  (bits, structural zeros: an O(n²/64) sum of a causal matrix) and mirrored halves: a span
+  passed with a `Mirror` stands for its mirror too (Same, Negated, Conjugated, NegConjugated), so
+  a symmetric-family operand is read over its stored half only. Say what the mirror does to your
+  value (`kNegates`, `kConjugates`; a positional accumulator takes `at(k, step)` and keeps the
+  first of equal values in any order); without it the family reads whole logical rows, a
+  walk across the stored order that the read gate fails at 16.
   `SumOf` / `ExtremesOf` (`src/math/ReduceAccumulators.hpp`, entries in `Reductions.cpp`,
   along an axis `ReductionsAxis.cpp`) are the pattern. Exact integer sums; float sums in
   fixed parts merged in order, so results do not depend on the thread count.
