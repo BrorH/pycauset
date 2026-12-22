@@ -182,3 +182,22 @@ def test_an_integer_product_near_2_53_is_exact():
     a = np.full((2, k), 2**20, np.int64)
     b = np.full((k, 2), 2**32 // 7, np.int64)
     np.testing.assert_array_equal(np.asarray(pc.matrix(a) @ pc.matrix(b)), a @ b)
+
+
+def test_a_bool_matrix_times_integers_past_one_panel_reads_each_rows_bits():
+    # bool @ int64 with 256-term double panels (the bound near 2^53) and k > 256: the second
+    # panel read a window of the bits, and a window of a bool matrix ignored its offsets (row 1
+    # got row 0's first column, 9007199254741217 for 8972151786823936).
+    k = 257
+    v = 2**53 // k + 1
+    bits = np.ones((2, k), bool)
+    bits[1, 256] = False
+    b = np.full((k, 1), v, np.int64)
+    exact = bits.astype(object) @ b.astype(object)
+    np.testing.assert_array_equal(np.asarray(pc.matrix(bits) @ pc.matrix(b)).astype(object), exact)
+    rng = np.random.default_rng(5)
+    for k in (300, 700):
+        bits = rng.random((5, k)) < 0.5
+        b = rng.integers(0, 2**53 // k + 5, (k, 3))
+        got = np.asarray(pc.matrix(bits) @ pc.matrix(b)).astype(object)
+        np.testing.assert_array_equal(got, bits.astype(object) @ b.astype(object))
