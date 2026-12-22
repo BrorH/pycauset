@@ -1192,6 +1192,36 @@ struct ArgOf {
         if (o.any) take(o.best, o.pos);
     }
     bool done() const { return nan; }
+    // Each column's lane (real and integer C): its best value and row so far, a row at a time
+    // (each_column's whole rows, as the extremes' lanes: without them argmax(A, axis=0) of a file
+    // read each row in 8-32 KB parts and transposed tiles, 1.7x max's time on Windows). A row
+    // replaces the lane's value where it is better or the first nan; a nan stays (no comparison
+    // with it holds). Lane{}: none seen (pos kNone).
+    static constexpr uint64_t kNone = ~uint64_t{0};
+    struct ArgLane {
+        C best{};
+        uint64_t pos = kNone;
+    };
+    using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ArgLane, void>;
+    template <typename L = Lane>
+    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len, uint64_t row) {
+        for (uint64_t q = 0; q < len; ++q) {
+            const C v = x[q], b = z[q].best;
+            const bool take = b == b && (z[q].pos == kNone || (kMax ? b < v : v < b) || v != v);
+            z[q].best = take ? v : b;
+            z[q].pos = take ? row : z[q].pos;
+        }
+    }
+    template <typename L = Lane>
+    static void join(L& z, const L& y) {  // (z: the earlier rows)
+        if (y.pos == kNone || (z.pos != kNone && (z.best != z.best || !(y.best != y.best || (kMax ? z.best < y.best : y.best < z.best)))))
+            return;
+        z = y;
+    }
+    template <typename L = Lane>
+    void absorb(const L& z) {
+        if (z.pos != kNone) take(z.best, z.pos);
+    }
 };
 
 
