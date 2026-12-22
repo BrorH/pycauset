@@ -778,7 +778,7 @@ What this means for the plan:
 
 ## Notes for future agents
 
-**CPU findings from this report's benchmark run** (VM, 2026-12-15). These are not GPU work but worth a VERIFY row each:
+**CPU findings from this report's benchmark run** (VM, 2026-12-15). These are not GPU work but worth a bug catalog row each:
 
 - `C @ M` with a dense n × w matrix M converts C to dense float64 and runs GEMM: 4.7 s at n = 2×10^4 for any w, n^2·8 bytes of memory. A plain C has no block kernel; `_matrix_block_multiply` loops w single products. Only the lazy closure `C − C.T` has one (`cpu.matvec.bit_closure_block`).
 - Dense float64 GEMM at n = 4,096 ran at 127 GFLOP/s against NumPy's about 195 on the same machine (5 runs, consistent).

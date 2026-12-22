@@ -1,0 +1,316 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "fcff74bc2b429b52c17575803e5a5d545f956295",
+  "time": "2026-12-21T19:11:58Z",
+  "author_time": "2026-12-21T19:11:58Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge remote-tracking branch 'origin/claude/project-thread-27imco' into claude/lane-d-reduce-planner"
+ },
+ "benchmarks": [
+  {
+   "group": "a80k[51GB]",
+   "name": "sum(A,axis=1)[PR 331]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::sum(A,axis=1)[PR 331]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     33.9,
+     32.2,
+     32.2
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 21.6,
+    "max": 23.9,
+    "mean": 22.433333333333334,
+    "stddev": 1.2741009902410914,
+    "rounds": 3,
+    "median": 21.8,
+    "iqr": 1.1499999999999986,
+    "q1": 21.700000000000003,
+    "q3": 22.85,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 21.6,
+    "hd15iqr": 23.9,
+    "ops": 0.04457652303120357,
+    "total": 67.3,
+    "iterations": 1,
+    "data": [
+     23.9,
+     21.6,
+     21.8
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "sum(A,axis=1)[PR 336]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::sum(A,axis=1)[PR 336]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.5,
+     32.5,
+     33.0
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 13.8,
+    "max": 14.1,
+    "mean": 13.9,
+    "stddev": 0.17320508075688712,
+    "rounds": 3,
+    "median": 13.8,
+    "iqr": 0.14999999999999858,
+    "q1": 13.8,
+    "q3": 13.95,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 13.8,
+    "hd15iqr": 14.1,
+    "ops": 0.07194244604316546,
+    "total": 41.7,
+    "iterations": 1,
+    "data": [
+     13.8,
+     14.1,
+     13.8
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "max(A,axis=0)[PR 331]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::max(A,axis=0)[PR 331]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     201.9,
+     158.4,
+     123.7
+    ],
+    "note": "2.4-4 reads of the file"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 106.6,
+    "max": 163.9,
+    "mean": 132.66666666666666,
+    "stddev": 28.997298724766306,
+    "rounds": 3,
+    "median": 127.5,
+    "iqr": 28.64999999999999,
+    "q1": 117.05,
+    "q3": 145.7,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 106.6,
+    "hd15iqr": 163.9,
+    "ops": 0.007537688442211056,
+    "total": 398.0,
+    "iterations": 1,
+    "data": [
+     163.9,
+     127.5,
+     106.6
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "max(A,axis=0)[PR 336]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::max(A,axis=0)[PR 336]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     159.0,
+     158.8,
+     156.6
+    ],
+    "note": "~3 reads of the file"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 125.3,
+    "max": 128.4,
+    "mean": 127.0,
+    "stddev": 1.571623364550175,
+    "rounds": 3,
+    "median": 127.3,
+    "iqr": 1.5499999999999972,
+    "q1": 126.3,
+    "q3": 127.85,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 125.3,
+    "hd15iqr": 128.4,
+    "ops": 0.007874015748031496,
+    "total": 381.0,
+    "iterations": 1,
+    "data": [
+     127.3,
+     128.4,
+     125.3
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "A+1[PR 331]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::A+1[PR 331]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.2,
+     32.2,
+     32.2
+    ],
+    "device_written_GB": [
+     51.3,
+     51.2,
+     51.2
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 60.3,
+    "max": 61.1,
+    "mean": 60.76666666666667,
+    "stddev": 0.4163331998932285,
+    "rounds": 3,
+    "median": 60.9,
+    "iqr": 0.4000000000000057,
+    "q1": 60.599999999999994,
+    "q3": 61.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 60.3,
+    "hd15iqr": 61.1,
+    "ops": 0.01645639056500274,
+    "total": 182.3,
+    "iterations": 1,
+    "data": [
+     60.3,
+     60.9,
+     61.1
+    ]
+   }
+  },
+  {
+   "group": "a80k[51GB]",
+   "name": "A+1[PR 336]",
+   "fullname": "windows_pr336_proof::a80k[51GB]::A+1[PR 336]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "device_read_GB": [
+     32.2,
+     32.2,
+     32.2
+    ],
+    "device_written_GB": [
+     51.3,
+     51.2,
+     51.2
+    ]
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 53.2,
+    "max": 53.5,
+    "mean": 53.36666666666667,
+    "stddev": 0.15275252316519297,
+    "rounds": 3,
+    "median": 53.4,
+    "iqr": 0.15000000000000568,
+    "q1": 53.3,
+    "q3": 53.45,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 53.2,
+    "hd15iqr": 53.5,
+    "ops": 0.018738288569643973,
+    "total": 160.1,
+    "iterations": 1,
+    "data": [
+     53.2,
+     53.4,
+     53.5
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-21T20:31:17.994416+00:00",
+ "version": "5.1.0",
+ "suite": "windows_pr336_proof",
+ "argv": [],
+ "profile": {
+  "name": "pc-past-ram",
+  "timer": "time.perf_counter",
+  "build": "Release MSVC 2022; old = PR 331 head b4e0c863 (= r2 f92c323's code), new = PR 336 fcff74bc",
+  "file": "a80k 51.2 GB n=80000 float64, 1.5x RAM",
+  "method": "fresh process per run, 3 alternating rounds, 60-120 s idle between, machine-wide device bytes; ~19 GB of the file stays cached between runs",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 5.716
+}

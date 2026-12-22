@@ -175,7 +175,7 @@ Decision resolve(BinaryOp op, DataType a, DataType b) {
 // "strong"). A Python scalar is weak: it takes the matrix's dtype within its kind; a Python
 // float with an integer matrix is float64 and a Python complex with a real matrix is the
 // complex of its precision (complex128 for integers; complex64 for float16, as NumPy has no
-// complex32: VERIFY 305), as in NumPy. A Python int with a bool
+// complex32: catalog 305), as in NumPy. A Python int with a bool
 // matrix is int8 (int32 before): the value bounds widen the
 // result as far as the scalar needs (C * 2 is int8, C * 300 int16), never wrapping.
 DataType scalar_dtype(DataType a, const ScalarArg& s) {
@@ -257,16 +257,10 @@ DataType resolve_compare(DataType a, DataType b) {
     if (is_real_float_dtype(a) || is_real_float_dtype(b)) return in_single(a) && in_single(b) ? D::FLOAT32 : D::FLOAT64;
     auto unsigned_like = [](D d) { return d == D::BIT || d == D::UINT8 || d == D::UINT16 || d == D::UINT32 || d == D::UINT64; };
     if (a == D::UINT64 || b == D::UINT64) return unsigned_like(a) && unsigned_like(b) ? D::UINT64 : D::UNKNOWN;
-    auto bits = [](D d) {  // the signed width holding d
-        switch (d) {
-            case D::BIT:
-            case D::INT8: return 8;
-            case D::UINT8:
-            case D::INT16: return 16;
-            case D::UINT16:
-            case D::INT32: return 32;
-            default: return 64;
-        }
+    auto bits = [](D d) {  // the signed width holding d (bool: 8; an unsigned width w: 2w)
+        if (d == D::BIT) return 8;
+        const int w = rules::int_bits(d);
+        return is_unsigned_int_dtype(d) ? std::min(2 * w, 64) : w;
     };
     const int w = std::max(bits(a), bits(b));
     return w == 8 ? D::INT8 : w == 16 ? D::INT16 : w == 32 ? D::INT32 : D::INT64;

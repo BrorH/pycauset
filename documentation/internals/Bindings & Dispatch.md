@@ -21,8 +21,9 @@ kernel) is [[internals/Compute Architecture]].
 | `matrix_indexing.hpp` / `.cpp` | matrix indexing (the header declares the entry points bind_matrix.cpp and bind_vector.cpp share; the bodies are one unit): subscript parsing (index arrays read in place), slicing, element get / set through views, `__getitem__` / `__setitem__`; index-array and mask selections and their assignments go to the engine's `math/Gather.hpp` kernels (below) |
 | `fast_subscript.hpp` | `M[i, j]`, `M[i, j] = x`, `v[i]`, `v[i] = x` and `for x in v` through CPython slots (below) |
 | `bind_vector.cpp` | the vector classes |
-| `bind_math.cpp` | the linear algebra: `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `cholesky`, the inverse, the `eig` family and the top-k / skew solvers, `compute_k`; `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
-| `bind_causet.cpp` | the Minkowski diamond and the sprinkler |
+| `bind_math.cpp` | the element-wise math (`_unary_math`, `_binary_function`: every map and two-operand function of the catalogues), the linear algebra: `norm`, `qr`, `lu`, `svd`, `pinv`, `matrix_rank`, `solve`, `lstsq`, `cholesky`, the inverse, the `eig` family and the top-k / skew solvers, `compute_k`; `outer`, `cross`, the causal-order operations (transitive reduction, chain ranks, a longest chain) |
+| `bind_causet.cpp` | the spacetimes (`_CausalSpacetime` and its subclasses: Minkowski and conformal diamonds, the dominance cube, ...) |
+| `bind_order.cpp` | the order layer: the sprinkler (`_sprinkle_points`), edges and embedded points, and the test hooks that run a family on a chosen representation |
 | `numpy_import.hpp` | NumPy arrays as operands (one importer for every binding), the dtype warnings and the vector @ matrix helper shared by the matrix and vector classes |
 | `numpy_export_guard.hpp` | the size guard on export to NumPy |
 | `numpy_dtypes.hpp` | the one table between engine dtypes and NumPy's |

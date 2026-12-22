@@ -60,7 +60,10 @@ integer result).
 **One definition of view semantics:** `include/pycauset/math/ViewValue.hpp` (how scale,
 transposition and conjugation combine with a stored element). Every reader uses it;
 The value reader, `src/math/Values.hpp`, gives a kernel an operand's logical values in
-its compute type a row segment at a time (the storage itself where it already is that segment);
+its compute type a row segment at a time (the storage itself where it already is that segment),
+or a region in stored-order pieces from the access planner (`include/pycauset/math/Access.hpp`:
+the one place that knows where packed and transposed storage keeps a logical element and in
+which order a region is read; design `documentation/dev/design/ACCESS_PLANNER.md`);
 the map family (`src/math/MapFamily.hpp`: element-wise math, the bool tests (written as words
 where the result is bit-packed), powers, every `A op s` and the conversions a scalar op makes) and the zip family (`src/math/ZipFamily.hpp`: `+ - * /`, `// % fmod << >> **`
 (`src/math/BinaryFunctions.cpp`), the six comparisons and `& | ^ ~` between two matrices or a matrix and a scalar, broadcasting; causal bits and the
@@ -210,7 +213,7 @@ engine), by area: `settings.py` (backing directory, memory limit and reserve, IO
 `shapes.py` (reshape, ravel, triu / tril, eye, arange, flips: copies through the row reader,
 `math/Gather.hpp`; concatenate / stack / block: `BlockMatrix` grids of the operands),
 `io.py` (files and NumPy), `plots.py`, and `methods.py`, whose `install()` patches the native classes at import: `__array__` through the
-export guard, `__array_ufunc__ = None`, pickling, `.dtype` as a `DType`, `save` and the
+export guard, `__array_ufunc__` (NumPy's ufuncs on a PyCauset operand run PyCauset's own function: `ufuncs.array_ufunc`), pickling, `.dtype` as a `DType`, `save` and the
 ndarray-style methods. `_internal/context.py` loads the native module and builds the shared
 objects (the IO observer, `io_observer`, which the ops layer reads at each call); `_internal/debug.py` reads `pc.debug_mode` at
 each call. `repr` / `str` come from `_internal/formatting.py`; `_internal/warnings.py` holds the warning

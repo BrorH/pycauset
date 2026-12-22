@@ -14,11 +14,17 @@ macOS, in-tree CMake) build different things: `build.ps1` is the pip / scikit-bu
 | `repair_windows_wheel.py` | Windows wheel repair (copies the BLAS in) | `wheels.yml` |
 | `test_wheel.py` | smoke test and suites for an installed wheel | `wheels.yml` |
 | `check_dead_code.py` | fails on dead Python code (Skylos) | `ci.yml` lint job |
+| `check_dispatch.py` (+ `dispatch_baseline.json`) | fails on a new dtype switch, class question or type branch outside the shared operator layer, or a new kernel family (Adding Operations.md) | `ci.yml` lint job; `pr-rules.yml` |
+| `check_memory.py` | fails when code outside core/ reads the machine's memory figures instead of asking the budget (MEMORY_PLAN.md §3.1) | `pr-rules.yml` |
+| `check_pr_rules.py` | per-PR rules a diff shows: the benchmark database append-only and fed, a migration's net engine line delta | `pr-rules.yml` |
+| `check_docs_style.py` | the documentation's style rules | by hand |
+| `speed_gate.py` | the speed gate: instructions per call under callgrind, base against new build (Adding Operations.md §6) | by hand; `batch-bench.yml` |
 | `gen_stub.py` | regenerates the class section of `__init__.pyi` | `tests/engine/test_typing.py`; CLAUDE.md |
 | `gen_api_docs.py` | regenerates the function pages from docstrings | `tests/engine/test_api_docs.py`; CLAUDE.md |
 | `make_gallery.py` | regenerates the plot images the guides show (needs plotly and kaleido) | by hand |
 | `pytest_shards.py` | runs the suites as several pytest processes | `asan.yml`; CLAUDE.md |
 | `win_sampler.py` | sampling profiler for a Windows Python thread | by hand; CLAUDE.md |
+| `build_profile.py` | per-unit compile time and peak memory (a compiler launcher), and their ranking | by hand (`documentation/internals/Build System.md`) |
 | `int_sweep.py`, `extreme_sweep.py` | integer and extreme-value sweeps against exact references | by hand |
 
 The API-surface checks are tests (`tests/engine/test_api_surface.py`), not scripts here.

@@ -17,6 +17,7 @@
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/core/Destination.hpp"
+#include "../compute/cpu/Popcount.hpp"  // (popcount_word: no libgcc call in the baseline build)
 
 uint64_t MemoryMapper::next_version() {  // one counter per process (MemoryMapper.hpp)
     static std::atomic<uint64_t> counter{0};
@@ -445,7 +446,7 @@ uint64_t clear_pages(std::vector<uint64_t>& bits, uint64_t p0, uint64_t p1, bool
     while (p0 < p1) {
         const uint64_t w = p0 / 64, b = p0 % 64, n = std::min<uint64_t>(64 - b, p1 - p0);
         const uint64_t m = (n == 64 ? ~uint64_t{0} : ((uint64_t{1} << n) - 1)) << b;
-        clear += static_cast<uint64_t>(std::popcount(~bits[w] & m));
+        clear += pycauset::cpu_detail::popcount_word(~bits[w] & m);
         if (mark) bits[w] |= m;
         p0 += n;
     }

@@ -228,6 +228,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatvecPacked.cpp
     src/compute/cpu/CpuMatvecHalf.cpp
+    src/compute/cpu/Popcount.cpp
     src/compute/cpu/CpuProductPanels.cpp
     src/compute/ooc/PanelProduct.cpp
     src/compute/ooc/TiledGemm.cpp
@@ -255,6 +256,7 @@ set(PYCAUSET_SOURCES
     src/math/Determinant.cpp
     src/math/ElementwiseMath.cpp
     src/math/ElementwisePredicates.cpp
+    src/math/ElementwiseTranscendental.cpp
     src/math/BinaryFunctions.cpp
     src/math/ValuesInt.cpp
     src/math/ValuesUInt.cpp

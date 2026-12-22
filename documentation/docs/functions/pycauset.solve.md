@@ -13,8 +13,10 @@ The solution X of `a @ X = b` (NumPy's `linalg.solve`).
 
 NumPy's algorithm: LU with partial pivoting (the factorization of LAPACK `?getrf`, then
 triangular solves) in the operands'
-common LAPACK dtype; a triangular or diagonal `a` is one triangular solve. Every dtype,
-structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
+common LAPACK dtype. The factorization is `lu_factor(a)`'s and is remembered with `a`
+(in RAM, up to 64 MB), so a second solve with the same matrix costs O(n²); for larger
+matrices keep `lu_factor(a)` and call `lu_solve`. A triangular or diagonal `a` is one
+triangular solve. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
 in complex64, complex128 as is.
 

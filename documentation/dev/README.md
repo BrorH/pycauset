@@ -1,4 +1,4 @@
-# `documentation/dev/`: plans, the bug log, design records
+# `documentation/dev/`: plans, the bug catalog, design records
 
 Working records for whoever develops PyCauset. They name decisions, dates and record numbers,
 so they are not part of the documentation site (`exclude_docs` in `mkdocs.yml`) and are not
@@ -10,19 +10,20 @@ broken and why the code is built the way it is.
 |---|---|
 | [R2.md](R2.md) | **the plan for Release 2**: its scope in order (§0, it governs), the decisions behind it, estimates, open questions |
 | [FINISH_R2_WEEK.md](FINISH_R2_WEEK.md) | **the plan of record until 2026-12-24 22:00 Paris**: memory and disk as one system, the scorecard, the lanes' queues (live state: issue #216) |
-| [VERIFY.md](VERIFY.md) | the bug log: every finding by number ("VERIFY 424"), fixed (with its regression test), open, or accepted (with the date) |
+| [DOGFOOD_LOG.md](DOGFOOD_LOG.md) | the docs-dogfooding rounds (one per release: a fresh agent builds one new thing from the documents alone and logs every guess; protocol: Docs Dogfooding): what was built, how many gaps, and the kind due next |
+| [BUG_CATALOG.md](BUG_CATALOG.md) | the bug catalog: every finding by number ("catalog 424"), fixed (with its regression test), open, or accepted (with the date) |
 | [R1.md](R1.md) | the record of Release 1 (0.8.0, 2026-12-15): what it promised, its definition of done, and its decisions (§8), which stand until R2.md changes them |
 | [Dtype Exceptions.md](Dtype%20Exceptions.md) | every compile-time type branch outside the dtype rulebook that `tools/check_dispatch.py` counts: where it is, what it tests, why it stays |
-| `design/` | one design record per feature (the operator layer, the order layer, the dtype tiers, lazy evaluation, value bounds, the derived-value cache, memory safety, explicit reads, Ctrl-C with a choice and resume, the block eigensolver, the BLAS, the atlas, bit planes, Pauli-Jordan spectra, fields on relations; the residency audit of 2026-12-18; the memory plan, its proposed revamp): why it is built this way, alternatives, measurements. Code comments cite them |
+| `design/` | one design record per feature (the operator layer, the order layer, the dtype tiers, lazy evaluation, value bounds, the derived-value cache, memory safety, explicit reads, Ctrl-C with a choice and resume, the block eigensolver, the BLAS, the atlas, bit planes, Pauli-Jordan spectra, fields on relations; the residency audit of 2026-12-18; the audit of the "how to add" documentation of 2026-12-21 (`ADDING_THINGS_AUDIT.md`: what it fixed and what is open); the memory plan, its proposed revamp): why it is built this way, alternatives, measurements. Code comments cite them |
 | `atlas/` | the operation atlas (`ATLAS.md`, `atlas.json.gz`: the regression snapshot `pytest tests/atlas` compares against) and the timing tables (`TIMING.md`, `TIMING_WIN.md`), written by `tests/atlas`. Do not edit by hand |
 
 How to keep them:
 
 - **R2.md is edited in place**, not appended to. A decision changes R2.md (and the Roadmap or
   the docs it affects) in the same commit.
-- **A finding gets the next free number in VERIFY.md** and keeps it; numbers are never reused.
+- **A finding gets the next free number in BUG_CATALOG.md** and keeps it; numbers are never reused.
   [Testing and Bug Tracking](../project/protocols/Testing%20and%20Bug%20Tracking.md) has the procedure.
-- **A new feature's design note goes in `design/`** (Adding Operations, step 2). When the
+- **A new feature's design note goes in `design/`** (Adding Operations, "No family fits"). When the
   feature is built, its internals page holds the description of record and the note keeps the
   why.
 - Code comments carry no session numbers or record ids; commit messages do.

@@ -186,6 +186,12 @@ constexpr int int_bits(DataType d) {
     }
 }
 
+// The stored width in bits of one element (bool: 1; complex: both parts), 0 for UNKNOWN.
+constexpr int element_bits(DataType d) {
+    if (d == DataType::BIT) return 1;
+    return int_bits(d) + float_part_bits(d) * (is_complex_dtype(d) ? 2 : 1);
+}
+
 // The integer dtype of a sign and a width (8, 16, 32, 64); UNKNOWN for another width.
 constexpr DataType int_dtype(bool is_signed, int bits) {
     if (bits == 8) return is_signed ? DataType::INT8 : DataType::UINT8;

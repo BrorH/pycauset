@@ -211,6 +211,17 @@ const char* binary_fn_name(BinaryFn f) { return info(f).name; }
 
 DataType binary_function_dtype(BinaryFn f, DataType a, DataType b) { return result_dtype(info(f), a, b); }
 
+DataType values_dtype(BinaryFn f, std::span<const DataType> dtypes) {
+    DataType part[2] = {DataType::UNKNOWN, DataType::UNKNOWN};  // floats, integers and bools
+    for (const DataType d : dtypes) {
+        DataType& p = part[is_integer_or_bit(d) ? 1 : 0];
+        p = p == DataType::UNKNOWN ? d : binary_function_dtype(f, p, d);
+    }
+    if (part[0] == DataType::UNKNOWN) return part[1];
+    if (part[1] == DataType::UNKNOWN) return part[0];
+    return binary_function_dtype(f, part[0], part[1]);
+}
+
 std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBase& b, BinaryFn f) {
     if (auto g = block::tilewise({&a, &b}, [&](const auto& t) { return binary_function(*t[0], *t[1], f); })) return g;  // a grid: per leaf (BlockOps.hpp)
     const FnInfo& fi = info(f);

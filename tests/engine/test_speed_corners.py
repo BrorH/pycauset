@@ -1,4 +1,4 @@
-"""Group A speed corners (VERIFY 277, 345, 397, 409, 411): the routes they take now, and their
+"""Group A speed corners (catalog 277, 345, 397, 409, 411): the routes they take now, and their
 values against NumPy."""
 
 import pycauset as pc

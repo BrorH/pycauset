@@ -97,14 +97,23 @@ inline std::complex<P> npy_cpow(std::complex<P> a, std::complex<P> b) {
         }
         return br < P(0) ? cdiv(C(1, 0), aa) : aa;
     }
-    // exp(b log a), as glibc's cpow (NumPy's on Linux) and NumPy's own fallback compute it;
-    // MSVC's std::pow(complex) takes another route, far past 4 ulp of NumPy's for 1.5-0.5j. A
+    // The C library's cpow, which is NumPy's on Linux: called, not copied. A copy of one glibc's
+    // formula drifts from another's (Ubuntu 26.04's glibc moved the atlas's complex powers past
+    // 4 ulp of NumPy's). MSVC has no C99 cpow and its std::pow(complex) takes another route, far
+    // past 4 ulp of NumPy's for 1.5-0.5j: there exp(b log a), NumPy's own fallback, with C99's
+    // product (Annex G: an infinite factor stays infinite where the plain formula gives nan). A
     // complex64 power goes through complex128 (exp(b log a) in single precision loses the bits of
     // b log a; the result is rounded once).
-    // The product is C99's (Annex G, glibc's __muldc3: an infinite factor stays infinite where the
-    // plain formula gives nan), as in glibc's cpow.
     const std::complex<double> ad(a), bd(b);
+#if defined(__GNUC__) && !defined(_MSC_VER)
+    _Complex double x, y;
+    __real__ x = ad.real(), __imag__ x = ad.imag();
+    __real__ y = bd.real(), __imag__ y = bd.imag();
+    const _Complex double r = __builtin_cpow(x, y);
+    return C(std::complex<double>(__real__ r, __imag__ r));
+#else
     return C(std::exp(cmul_c99(bd, std::log(ad))));
+#endif
 }
 
 template <typename T>

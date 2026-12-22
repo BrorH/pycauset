@@ -2,7 +2,7 @@
 
 Written for the pattern review of the week's bug hunt (Tuesday 22 December at the latest). It
 records how the engine decides today, on r2 at 72861f0c, what that costs when measured, and an
-early recommendation. The findings are entries 520-534 (527-534: round 2, below) of the bug catalog (VERIFY.md, "The
+early recommendation. The findings are entries 520-534 (527-534: round 2, below) of the bug catalog (BUG_CATALOG.md, "The
 week's speed and memory hunt"; mirror in the project files).
 
 ## How residency is decided today

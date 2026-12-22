@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../../compute/cpu/Popcount.hpp"
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -146,11 +147,8 @@ IntervalCounts intervals(const Relation& m, uint64_t kmax, uint64_t layers) {
                         // The same total in any order.
                         // (qe < q0: j = i + 1 across a word boundary, an empty interval.)
                         const uint64_t mid = qe < q0 ? q0 : q0 + (qe - q0) / 2;
-                        uint64_t size = 0;
-                        for (uint64_t p = mid; p <= qe && size <= kmax; ++p)
-                            size += static_cast<uint64_t>(std::popcount(a[p] & cj[p]));
-                        for (uint64_t p = q0; p < mid && size <= kmax; ++p)
-                            size += static_cast<uint64_t>(std::popcount(a[p] & cj[p]));
+                        uint64_t size = qe < mid ? 0 : cpu_detail::popcount_and_until(a + mid, cj + mid, qe + 1 - mid, kmax);
+                        if (size <= kmax) size += cpu_detail::popcount_and_until(a + q0, cj + q0, mid - q0, kmax - size);
                         if (size > kmax) continue;
                         ++hist[size];
                         if (size < layers) found[(i - b0) * layers + size].push_back(static_cast<uint32_t>(j));

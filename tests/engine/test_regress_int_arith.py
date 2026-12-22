@@ -1081,7 +1081,7 @@ def test_python_integers_and_sizes_at_their_exact_edges():
             f()
 
 
-@requires_lazy  # (eager, 2 * C is a stored int8 triangle: VERIFY 294)
+@requires_lazy  # (eager, 2 * C is a stored int8 triangle: catalog 294)
 def test_a_scaled_causal_matrix_times_a_large_integer_vector_stays_on_the_bits():
     # (2 * C) @ x with int64 values near 2^40: k C x's bound passes 2^53, and the product went to
     # the general integer route, which wrote 2 * C out as a dense integer matrix: 818 MB at
@@ -1425,7 +1425,7 @@ def test_bool_objects_print_as_blocks_when_asked():
     assert str(C) == "[[0 1 1]\n [0 0 1]\n [0 0 0]]" and pc.get_bool_print() == previous
 
 
-def test_verify_311_a_causal_power_has_the_dtype_of_the_product_chain():
+def test_catalog_311_a_causal_power_has_the_dtype_of_the_product_chain():
     """matrix_power(C, k) and C @ C @ ... @ C give the same dtype (each from the value bounds of
     its result) and the same exact values."""
     rng = np.random.default_rng(0)
