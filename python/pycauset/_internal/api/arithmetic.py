@@ -3,7 +3,6 @@ bitwise operations, invert, outer, kron, inner, tensordot, multi_dot, diff, cros
 and materialize."""
 from __future__ import annotations
 
-import numbers as _numbers
 import operator as _operator
 from typing import Any
 
@@ -154,8 +153,8 @@ def dot(a: Any, b: Any) -> Any:
     b_is_vector = native_vector_base is not None and isinstance(b, native_vector_base)
 
     # A scalar operand scales the other, as NumPy's dot of a 0-d array.
-    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
-        return a * b
+    if _ops._is_scalar(a) or _ops._is_scalar(b):
+        return _ops._scalar(a) * _ops._scalar(b)
     # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product.
     if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
         return _ops.matmul(a, b)
@@ -947,8 +946,8 @@ def kron(a: Any, b: Any) -> Any:
     outer : the outer product of two vectors
     multiply : the element-wise product
     """
-    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
-        return a * b
+    if _ops._is_scalar(a) or _ops._is_scalar(b):
+        return _ops._scalar(a) * _ops._scalar(b)
     (x, nx), (y, ny) = _operand_2d(a), _operand_2d(b)
     out = _native._kron(_native._row_matrix(x) if nx == 1 else x, _native._row_matrix(y) if ny == 1 else y)
     return _native._ravel(out) if nx == ny == 1 else out
@@ -995,8 +994,8 @@ def inner(a: Any, b: Any) -> Any:
     tensordot : sums over chosen axes
     vecdot : the conjugate dot product of two vectors
     """
-    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
-        return a * b
+    if _ops._is_scalar(a) or _ops._is_scalar(b):
+        return _ops._scalar(a) * _ops._scalar(b)
     a, b = _ops._import_operand(a), _ops._import_operand(b)
     if isinstance(a, _native.VectorBase) and isinstance(b, _native.VectorBase):
         # Two vectors, either transposed: NumPy's 1-D inner product, a scalar (NumPy's v.T is v).
@@ -1279,7 +1278,7 @@ def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = 
         from .shapes import concatenate as _concatenate
 
         def edge(v: Any) -> Any:
-            if isinstance(v, _numbers.Number) or _np.ndim(v) == 0:
+            if _ops._is_scalar(v):
                 import pycauset as _pc
 
                 shape = (1,) if nd == 1 else ((1, x.cols()) if ax == 0 else (x.rows(), 1))
