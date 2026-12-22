@@ -456,7 +456,7 @@ Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span) {
 
 // The square route's pieces (an operand read by mirror tiles: a transposed dense one, the symmetric
 // family under a dense result; math/Access.hpp): bands of rows whose stored pages are read about
-// once a band (access::band_rows; `out_bytes` a result value's bytes), each band's region (its rows
+// once a band (h rows: access::bands, whose claim the caller holds while they are read), each band's region (its rows
 // x the result's stored columns from its first row's) in the planner's pieces of the first such
 // operand's layout L, every band's pieces in one list in stored order. 512-square tiles read runs
 // of 512 values of each stored row: the next band's tiles read their pages again (eq(K, K) of an
@@ -467,8 +467,7 @@ struct PieceTask {
     size_t band;       // the band's index
 };
 template <typename Cols>
-std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint64_t n, uint64_t out_bytes, const Cols& row_cols) {
-    const uint64_t h = access::band_rows(L, out_bytes);
+std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint64_t n, uint64_t h, const Cols& row_cols) {
     std::vector<PieceTask> out;
     for (uint64_t i0 = 0, b = 0; i0 < rows; i0 += h, ++b) {
         const access::Region g{i0, std::min(rows, i0 + h), row_cols(i0).j0, n};
@@ -781,7 +780,8 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     if (square) {
         const access::Layout& L = (tiled_a ? A : B).r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
-        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
             const access::Region x = piece_box(L, k);
@@ -1130,7 +1130,8 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         while (!(!S[ref].row_bc && !S[ref].col_bc && S[ref].r.tiles(st))) ++ref;
         const access::Layout& L = S[ref].r.layout();
         const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
-        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        const access::Bands bands = access::bands(L, bits ? 1 : sizeof(Out));  // (held for the pieces)
+        const auto tasks = piece_tasks(L, rows, n, bands.rows, row_cols);
         Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
         by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
             const access::Region x = piece_box(L, k);
