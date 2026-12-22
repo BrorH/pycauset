@@ -1018,6 +1018,14 @@ pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form)
                                 [&] { return pycauset::index_positions(m.bytes, form); });
 }
 
+// mat[mask] of a dense matrix in one pass over the mask (math/Gather.hpp gather_dense_masked),
+// without the GIL for a large mask; null where that does not apply.
+std::unique_ptr<VectorBase> masked_values(const MatrixBase& mat, const MaskKey& m) {
+    if (m.matrix) return without_gil({&mat, m.matrix.get()}, [&] { return pycauset::gather_dense_masked(mat, *m.matrix); });
+    return released_and_watched(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
+                                [&] { return pycauset::gather_dense_masked(mat, m.bytes); });
+}
+
 inline py::array_t<int64_t> positions_array(pycauset::Positions p) {
     py::array_t<int64_t> out(static_cast<py::ssize_t>(p.size()));
     if (!p.empty()) std::memcpy(out.mutable_data(), p.data(), p.size() * sizeof(int64_t));
@@ -1298,6 +1306,7 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
     // A 2-D mask: its positions (popcount offsets, count-trailing-zeros), then the 1-D gather of a
     // dense matrix, or the paired element gather of any other class.
     if (auto m = mask_key(key, mat.rows(), mat.cols())) {
+        if (auto v = masked_values(mat, *m)) return py::cast(std::shared_ptr<VectorBase>(v.release()));
         const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
         if (auto v = pycauset::gather_dense_points(mat, pos.row_positions(), pos.col_positions(), pos.count, release_gil_if_large))
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
