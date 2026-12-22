@@ -12,8 +12,8 @@ where the same cell in RAM, at the same size, is correct: every working memory i
 engine's 1 MiB floor, so a refusal is a bug, not a limit. A cell the RAM routes get wrong at
 this size too is a note (python -m tests.atlas.past_memory prints them), not a failure here.
 
-CI runs a subset (SUBSET_VIEWS on SUBSET_DTYPES, every operation and structure; about a fifth
-of the column). The whole column: `PYCAUSET_ATLAS_FULL=1`, or `python -m tests.atlas.past_memory`.
+CI runs a subset (SUBSET_VIEWS on SUBSET_DTYPES, every operation and structure; 42k of
+the 620k cells). The whole column: `PYCAUSET_ATLAS_FULL=1`, or `python -m tests.atlas.past_memory`.
 """
 from __future__ import annotations
 

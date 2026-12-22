@@ -260,7 +260,7 @@ rest with engine tests, or say in the PR why it does not apply:
   the memory. The **past-memory column** (`disk` cells, `tests/atlas/past_memory.py`, gate
   `tests/atlas/test_past_memory.py`) runs every cell again at 64 x 64, every view, with every
   object in a file, the budget's room 0 ([[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] below what the process holds) and
-  the explicit reads and writes forced on for files of any size. CI runs a subset (5 views, 4
+  the explicit reads and writes forced on for files of any size. CI runs a subset (4 views, 4
   dtypes); the whole column is `python -m tests.atlas.past_memory` (about 620,000 cells). It
   still does not reach what needs real sizes: a second panel (64 MB, `ooc/Panels.hpp`), a
   second explicit-write stripe (8 MiB), a working memory past the 1 MiB floor (a plan's disk
