@@ -288,8 +288,8 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
     }
     // The runs a sub-band of rows at a time (the scratch stays in the cache; the next sub-band's
     // part of each run is the next bytes of the same pages), 8 stored rows side by side so each
-    // scratch row is written in runs (RawRows.hpp's gather_dense_columns: a column at a time down
-    // the rows ran at memory latency). `whole`: scratch holds every row of g (block()).
+    // scratch row is written in runs (a column at a time down the rows ran at memory latency).
+    // `whole`: scratch holds every row of g (block()).
     constexpr uint64_t B = 8;
     const uint64_t sub = whole ? g.i1 - g.i0 : sub_rows(L, g, w);
     for (uint64_t a0 = g.i0; a0 < g.i1; a0 += sub) {
