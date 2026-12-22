@@ -11,6 +11,7 @@
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/core/WriteBehind.hpp"
@@ -124,6 +125,8 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     stripes_ = std::vector<std::atomic<Stripe*>>(count);
     written_ = std::vector<std::atomic<uint8_t>>(count);
     ready_.assign(count, nullptr);
+    claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe, "explicit writes");
+    queue_cap_ = std::clamp<size_t>(static_cast<size_t>(claim_->bytes() / kStripe), kWriters + 2, kQueue + kWriters) - kWriters;
     for (int t = 0; t < kWriters; ++t) threads_.emplace_back([this] { writer(); });
 }
 
@@ -212,7 +215,7 @@ void RangeWriter::fill(uint64_t k, uint64_t bytes) {
     }
     // Only the queued stripes count: a stripe waiting for an earlier one does not hold a worker
     // (the worker that completes the earlier one may be the one that would wait).
-    room_.wait(lk, [&] { return queued_ < kQueue || failed_; });
+    room_.wait(lk, [&] { return queued_ < queue_cap_ || failed_; });
     if (failed_) throw pycauset::io_error("explicit write failed (see the first error)");
 }
 
