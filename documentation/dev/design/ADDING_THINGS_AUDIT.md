@@ -112,8 +112,10 @@ The same PR then did them (Bror, 2026-12-21: "fix these things").
    passed and now reads past 2.5, a new cell past 2.5, or a cell it can no longer measure (an
    operand in a mapped file under memory pressure, which used to pass unseen). A second full run
    and the CI subset both pass against the snapshot.
-2. **A past-the-memory column in the atlas.** Open: handed to a fresh thread (it is the week's
-   goal, and larger than a fix).
+2. **A past-the-memory column in the atlas.** Done (2026-12-22): the `disk` cells
+   (`tests/atlas/past_memory.py`, Adding Operations §6). A deliberate off-by-one in the explicit
+   writes' last partial unit made 528 of 1,872 disk cells wrong while the RAM atlas and
+   `test_out_of_core.py` passed.
 3. **Axis reductions of bits on the explicit read route.** The Windows PC thread confirms and
    fixes it (Windows only).
 4. **`check_dispatch.py`'s `TRAIT`.** Done: the element types are read from `visit_dtype`, and
