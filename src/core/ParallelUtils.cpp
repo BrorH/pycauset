@@ -337,6 +337,7 @@ void run_chunks(Shared& st, bool* reported) {
 }  // namespace
 
 void parallel_for_chunks(size_t start, size_t end, size_t num_threads, ChunkFn chunk, const void* ctx) {
+    pycauset::core::gil_audit_point("parallel loop");
     if (num_threads == 1) {
         one_thread(start, end, chunk, ctx);
         return;
