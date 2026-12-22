@@ -287,6 +287,7 @@ set(PYCAUSET_SOURCES
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
     src/math/ReductionsAxis.cpp
+    src/math/Scans.cpp
     src/math/ReductionsAxisOrder.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
