@@ -400,8 +400,17 @@ bool reads_by_tiles(const MatrixBase& a) {
     return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
 }
 template <typename C>
-void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) {
-    values::Reader<C>(a).block(i0, i1, j0, j1, out);
+void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, PieceRows<C> f) {
+    const values::Reader<C> r(a);
+    const access::Region g{i0, i1, j0, j1};
+    const auto pieces = access::plan(r.layout(), g);
+    ParallelFor(0, pieces.size(), [&](size_t t) {
+        r.piece(g, pieces[t], [&](uint64_t i, uint64_t x0, uint64_t x1, const C* x) { f.fn(f.ctx, i, x0, x1, x); });
+    });
+}
+template <typename C>
+uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes) {
+    return access::band_rows(values::Reader<C>(a).layout(), out_bytes);
 }
 template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }

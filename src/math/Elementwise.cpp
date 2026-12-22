@@ -360,7 +360,8 @@ static std::unique_ptr<MatrixBase> bounded_elementwise(Ew op, promotion::BinaryO
     // Operands whose extremes would take a scan: the result in NumPy's dtype with the reads
     // measured (`measured`, Reductions.hpp; catalog 558), kept where the rule picks that dtype.
     std::unique_ptr<MatrixBase> optimistic;
-    if (floor != DataType::UINT64) optimistic = measured({&a, &b}, [&] { return elementwise_entry(op, a, b, floor); });
+    // (Packed kinds too: the kernels read their stored part, measured.)
+    if (floor != DataType::UINT64) optimistic = measured({&a, &b}, [&] { return elementwise_entry(op, a, b, floor); }, true);
     const auto ra = int_range(a), rb = int_range(b);
     if (!ra || !rb) return optimistic;
     const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);
@@ -547,7 +548,7 @@ std::unique_ptr<MatrixBase> lazy_zip(Ew op, const MatrixBase& a, const MatrixBas
         // Its dtype now would take a scan of an operand: computed now instead, the operands
         // measured on the result's own read (bounded_elementwise; one pass, not a scan and then
         // the result's: catalog 558).
-        if (measures_extremes(a) || measures_extremes(b)) return nullptr;
+        if (measures_extremes(a, true) || measures_extremes(b, true)) return nullptr;
         const auto ra = int_range(a), rb = int_range(b);
         if (!ra || !rb) return nullptr;
         const IntRange r = op == Ew::Add ? range_add(*ra, *rb) : op == Ew::Sub ? range_sub(*ra, *rb) : range_mul(*ra, *rb);

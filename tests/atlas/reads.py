@@ -141,6 +141,9 @@ def run_cell(c: A.Cell) -> dict:
     except Exception as e:  # noqa: BLE001 - a view PyCauset does not offer
         return dict(row, outcome="unavailable", error=f"{type(e).__name__}: {str(e)[:160]}")
     stored = [b for b in bases if hasattr(b, "dtype")]
+    # As timing.py: value ranges remembered, as by default (an integer operation measures an
+    # operand's range on its own read, once), except while max / min, the range scan, run.
+    T.keep_ranges(c.op)
     t0 = time.perf_counter()
     try:
         pc._native._debug_read_gate_start(stored, WINDOW, CAP)
