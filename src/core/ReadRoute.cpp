@@ -290,7 +290,7 @@ void StoredRows::Cursor::cancel() {
 #endif
 }
 
-// Piece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
+// RowPiece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
 void StoredRows::Cursor::prefetch(size_t q) {
     const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
     if (!r_.explicit_route() || len == 0 || len > kMaxRead || pos + len <= r_.resident || pos > r_.size ||
@@ -304,15 +304,15 @@ void StoredRows::Cursor::prefetch(size_t q) {
     pending_p_ = q;
 }
 
-Piece StoredRows::Cursor::get(size_t p) {
+RowPiece StoredRows::Cursor::get(size_t p) {
     const uint64_t r0 = s_.pieces_.starts[p], r1 = s_.pieces_.starts[p + 1], pos = s_.begin_of(r0);
     if (pending_ && pending_p_ == p) {  // the prefetched piece
         pending_ = false;
         cur_ = 1 - cur_;
         finish(buf_[cur_]);
-        return Piece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
+        return RowPiece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
     }
-    return Piece{p, r0, r1, read_bytes(pos, s_.end_of(r0, r1) - pos)};
+    return RowPiece{p, r0, r1, read_bytes(pos, s_.end_of(r0, r1) - pos)};
 }
 
 const char* StoredRows::Cursor::read_bytes(uint64_t pos, uint64_t len) {
