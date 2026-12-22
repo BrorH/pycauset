@@ -224,8 +224,10 @@ array([[False,  True,  True,  True],
        [False, False, False, False]])
 ```
 
-`c.C` is the set's own matrix, not a copy. If you change it in place, `c.seed` becomes `None`,
-since the seed would no longer make this set.
+`c.C` is the set's own matrix, not a copy. The matrix of a sprinkled or generated set is
+read-only: to change it, edit a copy (`c.C.copy()`) and make a new set from it. Moving the
+points instead (`c.coordinates()` is writable) makes `c.seed` `None`, since the seed would no
+longer make this set.
 
 ## Saving and loading
 

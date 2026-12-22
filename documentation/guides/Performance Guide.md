@@ -87,8 +87,8 @@ diagonal ([[guides/Lazy Evaluation|Lazy Evaluation]]). To make the most of it:
   of `C`. Written as `0.5 * C - (0.5 * C).T`, the two halves are separate objects, PyCauset
   cannot tell they are the same, and the result is computed in full.
 * **Leave views as views.** [`pc.materialize`](../docs/functions/pycauset.materialize.md) computes
-  a view into a matrix of its own. It helps only for very many single-element reads of one
-  view, not for speed in general.
+  a view into a matrix of its own. It does not make later reads faster, and it costs the
+  memory of the stored matrix.
 
 To time code fairly, see [[guides/howto/Time an Operation|Time an Operation]].
 

@@ -154,9 +154,9 @@ False
 True
 ```
 
-You rarely need it, because every operation reads views and pending results directly. It pays
-when you will read single elements of a view very many times: each read of a view applies the
-factor again, and a stored matrix does not.
+You rarely need it, because every operation and every element read uses views and pending
+results directly, at the same speed. Use it to choose the line where the work is done (to time
+it, or before a save), or to hand a stored matrix to code that needs one.
 
 ### Timing an operation fairly
 

@@ -46,7 +46,7 @@ import pycauset as pc
 st = pc.spacetime.DeSitter(4, eta0=-2.0, eta1=-1.0)
 print(round(st.volume(), 4))                   # 0.0279
 c = st.sprinkle(3000, seed=1)
-print(round(c.myrheim_meyer_dimension(), 1))   # 3.9
+print(round(c.myrheim_meyer_dimension(), 1))   # 4.0
 ```
 
 ## See also
