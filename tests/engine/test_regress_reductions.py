@@ -739,20 +739,12 @@ def test_a_bit_matrix_times_int64_is_exact_when_only_a_partial_sum_leaves_int64(
 
 
 def test_axis_reductions_of_a_transposed_or_empty_vector_follow_numpy():
-    # mean(axis=0) of an empty vector divided by zero; v.T's (1, n) shape was
-    # ignored by sum / mean / any / all with an axis; all(axis=1.0) named sum.
+    # mean(axis=0) of an empty vector divided by zero; all(axis=1.0) named sum.
     e = pc.vector(np.zeros(0))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         assert np.isnan(e.mean(axis=0))
     v = pc.vector([1.0, 2.0, 3.0])
-    a = np.array([1.0, 2.0, 3.0])[None, :]
-    for axis in (0, 1, -1, -2):
-        np.testing.assert_array_equal(np.asarray(pc.sum(v.T, axis=axis)).ravel(), a.sum(axis=axis))
-        np.testing.assert_array_equal(np.asarray(v.T.mean(axis=axis)).ravel(), a.mean(axis=axis))
-        np.testing.assert_array_equal(np.asarray(v.T.any(axis=axis)).ravel(), a.any(axis=axis))
-    with pytest.raises(np.exceptions.AxisError):
-        v.T.sum(axis=2)
     with pytest.raises(np.exceptions.AxisError):
         v.sum(axis=1)
     M = pc.matrix(np.eye(2))
@@ -1081,16 +1073,15 @@ def test_trace_of_a_vector_raises_numpys_error():
         pc.trace(pc.vector(np.ones(5)))
     with pytest.raises(ValueError, match="at least two dimensions"):
         pc.trace([1, 2])
-    assert pc.trace(pc.vector(np.array([3.0, 4.0])).T) == 3.0
 
 
 def test_a_row_vector_sum_past_its_dtype_raises_the_sum_message():
-    """u.sum(axis=1) of a uint64 row (a transposed vector) past uint64 raised
-    "OverflowError: int too big to convert"; a matrix says the row sum does not fit."""
-    u = pc.vector(np.array([-1, -2, 3], np.int64)).T.astype("uint64")
+    """u.sum(axis=1) of a uint64 row past uint64 raised "OverflowError: int too big to convert";
+    a matrix says the row sum does not fit."""
+    u = pc.vector(np.array([-1, -2, 3], np.int64)).reshape(1, -1).astype("uint64")
     with pytest.raises(OverflowError, match="row sum does not fit uint64"):
         u.sum(axis=1)
-    assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).T.sum(axis=1)).tolist() == [6]
+    assert np.asarray(pc.vector(np.array([1, 2, 3], np.uint64)).reshape(1, -1).sum(axis=1)).tolist() == [6]
 
 
 # Bug catalog 527: an axis reduction of a transpose reads it as stored, its axis flipped (column by

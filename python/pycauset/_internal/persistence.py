@@ -231,7 +231,7 @@ def _describe_section(o: Any) -> dict[str, Any]:
         "rows": int(rows),
         "cols": int(cols),
         "seed": int(getattr(o, "seed", 0)),
-        "is_transposed": bool(o.is_transposed()),
+        "is_transposed": False if is_vector else bool(o.is_transposed()),
         "is_conjugated": bool(o.is_conjugated()),
         "scalar": {"real": float(complex(scalar).real), "imag": float(complex(scalar).imag)},
     }
@@ -325,7 +325,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         if isinstance(payload_obj, _native.MatrixBase):
             rows, cols = payload_obj.rows(), payload_obj.cols()
         else:  # a vector
-            rows, cols = payload_obj.size, 1  # the stored length (len of a transposed vector is 1)
+            rows, cols = payload_obj.size, 1  # the stored length
 
         scalar = getattr(payload_obj, "scalar", 1.0)
         view: dict[str, Any] = {
