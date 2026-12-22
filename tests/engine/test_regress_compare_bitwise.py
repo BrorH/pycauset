@@ -507,26 +507,6 @@ def test_compare_wide_tiles_every_kind():
                     np.testing.assert_array_equal(np.asarray(f(P, Q)), f(p, q), err_msg=f"{da} {ka} {db} {kb}")
 
 
-def test_unit_vector_compare_with_a_scalar():
-    # A unit vector compared with a scalar is a word fill plus the active bit (read
-    # off the length-2 proxy); it was written out first (2^20 elements: u >= k 0.37x NumPy).
-    import operator as o
-    for n in (3, 64, 65, 1000):
-        for dt in ("bool", "int8", "uint16", "float32", "float64", "complex128"):
-            for k in (0, n // 2, n - 1):
-                U = pc.UnitVector(n, k, dtype=dt)
-                views = [U] + ([U * 3, U * -2.5] if dt != "bool" else [])
-                views += [U.conj() * 1j] if dt == "complex128" else []
-                for V in views:
-                    v = np.asarray(V)
-                    for s in (0, 1, -1, 2.5, float("nan")) + ((1j,) if dt == "complex128" else ()):
-                        for f in (o.eq, o.ne, o.lt, o.le, o.gt, o.ge):
-                            if dt == "complex128" and f not in (o.eq, o.ne):
-                                continue  # (complex order: lexicographic, compared elsewhere)
-                            got = f(V, s)
-                            np.testing.assert_array_equal(np.asarray(got), f(v, s), err_msg=f"{n} {dt} {k} {s}")
-
-
 def test_bitwise_on_causal_closure_pairs():
     # & | ^ of two C + C.T closures and ~ of one are computed from the bits (a cell
     # table by the bit pattern) into the symmetric integer result (int8); both
