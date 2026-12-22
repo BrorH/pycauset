@@ -983,9 +983,9 @@ static std::unique_ptr<MatrixBase> int_panel_product(const MatrixBase& a, const 
     // Every partial sum lies between 0 and the bound of the whole sum: the target holds it.
     if (!is_int_dtype(target) || !bounded_int_dtype(IntRange{std::min<int128>(sum.lo, 0), std::max<int128>(sum.hi, 0)}, target))
         return nullptr;
-    auto mag = [](const IntRange& x) { return static_cast<double>(std::max<int128>(x.hi, -x.lo)); };
+    auto mag = [](const IntRange& x) { return std::max<int128>(x.hi, -x.lo); };
     auto out = ObjectFactory::create_matrix(a.rows(), b.cols(), target, Structure::DENSE);
-    if (!cpu::int_product_panels(a, b, *out, mag(*ra) * mag(*rb))) return nullptr;
+    if (!cpu::int_product_panels(a, b, *out, mag(*ra), mag(*rb))) return nullptr;
     return out;
 }
 
