@@ -12,7 +12,6 @@
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -29,24 +28,6 @@ namespace pycauset {
 
 std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
     const uint64_t n = v.size();
-    if (v.get_structure() == Structure::UNIT_VECTOR) {
-        // One non-zero, already through the view rule; the zeros are structural zeros under the
-        // view (UnitVector::element_as_complex): `u.conj()` writes 0 - 0j, as every reader.
-        const auto& u = static_cast<const UnitVector&>(v);
-        auto out = ObjectFactory::create_matrix(1, n, v.get_data_type(), Structure::DENSE, "");
-        const std::complex<double> z = u.active_value();
-        const uint64_t k = u.get_active_index();
-        const std::complex<double> z0 = u.element_as_complex(k == 0 ? (n > 1 ? 1 : 0) : 0);
-        const bool signed_zero = n > 1 && (std::signbit(z0.real()) || std::signbit(z0.imag()));
-        visit_matrix(*out, [&](auto& typed) {
-            using E = rules::Rules<std::decay_t<decltype(typed.get(0, 0))>>;
-            if constexpr (E::is_float)
-                if (signed_zero)
-                    for (uint64_t i = 0; i < n; ++i) typed.set(0, i, E::from_complex(z0));
-            typed.set(0, k, E::from_complex(z));
-        });
-        return out;
-    }
     return visit_dtype(v.get_data_type(), [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
         using M = typename DenseMatrixOf<T>::type;
@@ -67,19 +48,6 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         out->set_conjugated(v.is_conjugated());
         return out;
     });
-}
-
-// A reduction's proxy for a unit vector (math/VectorOps.hpp): the one-hot vector of length
-// min(n, 2), same dtype, factor and conjugation. Its sum, extremes and norm are the long one's
-// (the zeros are exact zeros under any view, as above, and more of them change none of these),
-// computed without writing n elements out (min / max / norm / sum of a 2^20 unit vector wrote
-// 8-16 MB first). Null: not a unit vector, or already that short.
-std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v) {
-    if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2) return nullptr;
-    auto out = std::make_unique<UnitVector>(2, 0, std::string(), v.get_data_type());
-    out->set_scalar(v.get_scalar());
-    out->set_conjugated(v.is_conjugated());
-    return out;
 }
 
 std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m) {
@@ -109,128 +77,17 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m) {
     return out;
 }
 
-// Unit vectors (one-hot) under element-wise operations: the result is one value everywhere
-// but the active positions, read off the same operation on short one-hot proxies (the same
-// dtype and view: the same result dtype, bounds and values, the ops being element by element).
-// The n elements were written out first (two or three passes: u + w of 2^20-element unit vectors
-// 0.2-0.5x NumPy). Proxies are at most 3 long, so the recursion ends there.
-namespace {
-std::unique_ptr<VectorBase> unit_proxy_of(const VectorBase& u, uint64_t len, uint64_t idx) {
-    auto p = std::make_unique<UnitVector>(len, idx, std::string(), u.get_data_type());
-    p->set_scalar(u.get_scalar());
-    p->set_conjugated(u.is_conjugated());
-    return p;
-}
-uint64_t active_of(const VectorBase& u) { return static_cast<const UnitVector&>(u).get_active_index(); }
-
-// A dense vector of n elements: rp[fill] everywhere, rp[pi] at fi for each (pi, fi). Null when
-// rp is not a plain dense vector of a byte-addressed dtype.
-std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fill,
-                                   std::initializer_list<std::pair<uint64_t, uint64_t>> sets) {
-    const DataType dt = rp.get_data_type();
-    if (dt == DataType::BIT || rp.get_scalar() != std::complex<double>(1.0, 0.0) || rp.is_conjugated())
-        return nullptr;
-    std::unique_ptr<VectorBase> out;
-    visit_dtype(dt, [&](auto tag) {
-        using T = typename decltype(tag)::type;
-        if constexpr (!rules::Rules<T>::is_bool) {
-            using V = typename DenseVectorOf<T>::type;
-            const T* p = cls::data<T>(rp);
-            if (!p) return;
-            std::unique_ptr<V> o;
-            {
-                UninitializedStorage u;  // every element is written below
-                o = std::make_unique<V>(n, std::string());
-            }
-            auto* d = o->data();
-            const auto f = p[fill];
-            ParallelForRange(0, n, [&](size_t b, size_t e) { std::fill(d + b, d + e, f); });
-            for (const auto& [pi, fi] : sets) d[fi] = p[pi];
-            out = std::move(o);
-        }
-    });
-    if (out) debug_trace::set_last("vector.unit_spread");
-    return out;
-}
-}  // namespace
-
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s) {
-    if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
-        const auto rp = scalar_op(*unit_proxy_of(v, 2, 0), op, s);
-        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}})) return out;
-    }
     auto row = as_row_matrix(v);
     return as_vector(scalar_op(*row, op, s));
 }
 
 std::unique_ptr<VectorBase> negate(const VectorBase& v) {
-    if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
-        const auto rp = negate(*unit_proxy_of(v, 2, 0));
-        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}})) return out;
-    }
     auto row = as_row_matrix(v);
     return as_vector(negate(*row));
 }
 
-// A bool vector of n elements from a 1 x len bool comparison result pr:
-// pr[fill] everywhere, pr[pi] at fi for each (pi, fi); a word fill (zero padding past n). Null
-// when pr is not that.
-static std::unique_ptr<VectorBase> unit_spread_bits(const MatrixBase& pr, uint64_t n, uint64_t fill,
-                                               std::initializer_list<std::pair<uint64_t, uint64_t>> sets) {
-    if (pr.rows() != 1 || pr.get_data_type() != DataType::BIT) return nullptr;
-    const uint64_t words = (n + 63) / 64;
-    auto out = std::make_unique<DenseVector<bool>>(n, std::string());
-    uint64_t* w = out->data();
-    const uint64_t f = pr.get_element_as_double(0, fill) != 0.0 ? ~uint64_t{0} : 0;
-    ParallelForRange(0, words, [&](size_t b, size_t e) { std::fill(w + b, w + e, f); });
-    if (n % 64) w[words - 1] &= (uint64_t{1} << (n % 64)) - 1;  // padding stays zero
-    for (const auto& [pi, k] : sets) {
-        if (pr.get_element_as_double(0, pi) != 0.0) w[k / 64] |= uint64_t{1} << (k % 64);
-        else w[k / 64] &= ~(uint64_t{1} << (k % 64));
-    }
-    debug_trace::set_last("vector.unit_compare");
-    return out;
-}
-
-std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op) {
-    // A unit vector against a scalar (1 x 1): the comparison of the length-2 proxy gives the
-    // active element's bit and every other one's; the result is a word fill with the active bit
-    // set or cleared. The n elements were written out first (2^20 elements: u >= k 0.37x NumPy).
-    if (v.get_structure() != Structure::UNIT_VECTOR || v.size() <= 2 || other.rows() != 1 || other.cols() != 1)
-        return nullptr;
-    const auto pr = compare(*as_row_matrix(*unit_proxy_of(v, 2, 0)), other, op);
-    if (pr->cols() != 2) return nullptr;
-    return unit_spread_bits(*pr, v.size(), 1, {{0, active_of(v)}});
-}
-
-std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const VectorBase& b, CompareOp op) {
-    // Two unit vectors of one length: as against a scalar, the comparison of
-    // proxies of length 2 (one active index) or 3 (two) gives the bits at the active indices and
-    // everywhere else (u == w at 2^20 wrote both out: 0.35x NumPy).
-    if (a.get_structure() != Structure::UNIT_VECTOR || b.get_structure() != Structure::UNIT_VECTOR || a.size() != b.size() ||
-        a.size() <= 3)
-        return nullptr;
-    const uint64_t ka = active_of(a), kb = active_of(b);
-    if (ka == kb) {
-        const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 2, 0)), *as_row_matrix(*unit_proxy_of(b, 2, 0)), op);
-        return pr->cols() == 2 ? unit_spread_bits(*pr, a.size(), 1, {{0, ka}}) : nullptr;
-    }
-    const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 3, 0)), *as_row_matrix(*unit_proxy_of(b, 3, 1)), op);
-    return pr->cols() == 3 ? unit_spread_bits(*pr, a.size(), 2, {{0, ka}, {1, kb}}) : nullptr;
-}
-
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
-    if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR &&
-        a.size() == b.size() && a.size() > 3) {
-        const uint64_t ka = active_of(a), kb = active_of(b);
-        if (ka == kb) {
-            const auto rp = binary_op(*unit_proxy_of(a, 2, 0), *unit_proxy_of(b, 2, 0), op);
-            if (auto out = spread(*rp, a.size(), 1, {{0, ka}})) return out;
-        } else {
-            const auto rp = binary_op(*unit_proxy_of(a, 3, 0), *unit_proxy_of(b, 3, 1), op);
-            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}})) return out;
-        }
-    }
     // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised)
     // ; other differing lengths raise there.
     auto ra = as_row_matrix(a);

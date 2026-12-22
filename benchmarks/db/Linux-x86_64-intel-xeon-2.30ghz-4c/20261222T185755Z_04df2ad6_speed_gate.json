@@ -1,0 +1,255 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "04df2ad672dd576ab6bd85d55cfe3bde08be73f4",
+  "time": "2026-12-22T16:10:52+00:00",
+  "author_time": "2026-12-22T17:10:52+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ib2sij",
+  "subject": "Tests: large results exported past the export guard (#416)"
+ },
+ "benchmarks": [
+  {
+   "group": "instructions",
+   "name": "complex128 sum axis0",
+   "fullname": "speed_gate::instructions::complex128 sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 7935763.0,
+    "max": 7935763.0,
+    "mean": 7935763.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7935763.0,
+    "iqr": 0.0,
+    "q1": 7935763.0,
+    "q3": 7935763.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7935763.0,
+    "hd15iqr": 7935763.0,
+    "ops": 1.2601182772217366e-07,
+    "total": 7935763.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "bits sum",
+   "fullname": "speed_gate::instructions::bits sum",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 323865.6666666667,
+    "max": 323865.6666666667,
+    "mean": 323865.6666666667,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 323865.6666666667,
+    "iqr": 0.0,
+    "q1": 323865.6666666667,
+    "q3": 323865.6666666667,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 323865.6666666667,
+    "hd15iqr": 323865.6666666667,
+    "ops": 3.087699941436624e-06,
+    "total": 323865.6666666667,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "bits sum axis0",
+   "fullname": "speed_gate::instructions::bits sum axis0",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 2267968.0,
+    "max": 2267968.0,
+    "mean": 2267968.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2267968.0,
+    "iqr": 0.0,
+    "q1": 2267968.0,
+    "q3": 2267968.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2267968.0,
+    "hd15iqr": 2267968.0,
+    "ops": 4.409233287242148e-07,
+    "total": 2267968.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "bits sum axis1",
+   "fullname": "speed_gate::instructions::bits sum axis1",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 357740.0,
+    "max": 357740.0,
+    "mean": 357740.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 357740.0,
+    "iqr": 0.0,
+    "q1": 357740.0,
+    "q3": 357740.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 357740.0,
+    "hd15iqr": 357740.0,
+    "ops": 2.79532621456924e-06,
+    "total": 357740.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float32 det",
+   "fullname": "speed_gate::instructions::float32 det",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 806991.3333333334,
+    "max": 806991.3333333334,
+    "mean": 806991.3333333334,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 806991.3333333334,
+    "iqr": 0.0,
+    "q1": 806991.3333333334,
+    "q3": 806991.3333333334,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 806991.3333333334,
+    "hd15iqr": 806991.3333333334,
+    "ops": 1.2391706808912445e-06,
+    "total": 806991.3333333334,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "instructions",
+   "name": "float64 det",
+   "fullname": "speed_gate::instructions::float64 det",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "instructions",
+    "better": "lower"
+   },
+   "options": {},
+   "stats": {
+    "min": 1320057.5,
+    "max": 1320057.5,
+    "mean": 1320057.5,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1320057.5,
+    "iqr": 0.0,
+    "q1": 1320057.5,
+    "q3": 1320057.5,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1320057.5,
+    "hd15iqr": 1320057.5,
+    "ops": 7.575427585540782e-07,
+    "total": 1320057.5,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T18:57:55.361816+00:00",
+ "version": "5.1.0",
+ "suite": "speed_gate",
+ "argv": [
+  "/home/user/base/python",
+  "/home/user/bis/python",
+  "--cases",
+  "float32 det,float64 det,bits sum,complex128 sum axis0",
+  "--jobs",
+  "4",
+  "--profile",
+  "ab-speed-gate-bisect"
+ ],
+ "profile": {
+  "name": "ab-speed-gate-bisect",
+  "timer": "time.perf_counter",
+  "tool": "valgrind callgrind",
+  "threads": 1,
+  "n": 1024,
+  "reps": 6,
+  "build": "r2 at 64f5e05 (new) against r2 at 5336bc7 (base), built side by side; commit_info is the checkout that ran the gate",
+  "env": {
+   "PYCAUSET_GUARD_PID": "25449"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 0.236
+}

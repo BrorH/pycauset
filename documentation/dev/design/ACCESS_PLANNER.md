@@ -429,3 +429,17 @@ file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid 
 - **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
   (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
   and reads again at an odd one fails.
+
+### As built: one tiling for byte classes' whole rows (consolidation move 13, 2026-12-22)
+`raw_rows` (RawRows.hpp), the reader's whole rows (`Reader::rows`, `read_rows`), read what lies
+across the stored order through the planner: a transposed dense storage, a byte triangle (either
+way) and the symmetric family go through `planned_rows`, which takes `plan()`'s pieces of the
+tile's rows and copies `read()`'s runs (mirrored values through the kind's `mirror_as`, null runs
+as the structural zero). Its own copies are deleted: `gather_dense_columns`, `gather_columns`, the
+SSE2 16 x 16 byte and 8 x 8 word transposes and `lower_tiles` (RawRows.hpp: -212 / +39 lines).
+Same bits (36 export / map / scan / reduce cases at n = 3,000 hashed old vs new, engine suite,
+atlas), the same speed in RAM (A/B, three rounds at n = 3,000 and 5,000: every case within the
+machine's noise, int8 included, where the SSE transposes had been measured against an element loop
+and not against the planner's 8-row gather). What still reads whole rows and not `tiles()`: a
+triangle's transpose into a triangular result, the bit classes and closures (the bit layouts,
+after the week).

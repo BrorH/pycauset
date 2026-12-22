@@ -66,6 +66,10 @@ safe halfway point; its design is [VECTORS_AS_MATRICES.md](design/VECTORS_AS_MAT
 
 ## The rules that keep it from happening again
 
-`tools/check_pr_rules.py`, on every PR: a migration does not grow the engine; no PR grows it by
-more than 150 lines without the `net-positive-ok` label and a reason; an engine PR that adds a
-file or more than 60 lines changes its page under documentation/ (or carries `docs-unchanged`).
+Growth is fine; second copies are not (Bror, 22 December). `tools/check_pr_rules.py`, on every PR:
+a migration does not grow the engine; a PR that grows it by more than 150 lines names the shared
+piece it extends (or why none fits) and carries the `net-positive-ok` label; an engine PR that adds
+a file or more than 60 lines changes its page under documentation/ (or carries `docs-unchanged`).
+`tools/check_dispatch.py` ratchets, per file, the structure, dtype and class questions outside the
+shared layer, and `tools/check_memory.py` the memory-and-disk decisions outside core/ (budget
+questions, read and write loops, raw file I/O): none may be added, and each count only falls.

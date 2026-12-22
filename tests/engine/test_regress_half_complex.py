@@ -112,8 +112,6 @@ def test_4_1e_complex_float16_is_one_generic_class(tmp_path):
     # windows of structured complex_float16 matrices (a gather copy) keep their imaginary parts
     t = pc._native._pack_as(pc.matrix(a[:5, :5], dtype="complex_float16"), "triangular", True)
     np.testing.assert_array_equal(np.asarray(t[1:3, 0:4]), np.triu(q[:5, :5])[1:3, 0:4])
-    u = pc.UnitVector(3, 1, dtype="complex_float16") * (2 + 1j)
-    np.testing.assert_array_equal(np.asarray(u + u), np.array([0, 4 + 2j, 0], dtype=np.complex64))
     path = tmp_path / "c16.pycauset"
     pc.save(m, path)
     np.testing.assert_array_equal(np.asarray(pc.load(path)), q)

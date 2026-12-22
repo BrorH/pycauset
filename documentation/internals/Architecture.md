@@ -40,7 +40,7 @@ storage. Transposing, conjugating, scaling and slicing change only metadata (O(1
 The class is the structure: `DenseMatrix`, `TriangularMatrix` (strictly upper or with a
 diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (packed upper triangle),
-`DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`, `UnitVector`. One Python
+`DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`. One Python
 class per structure, each for all 15 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
 what the class guarantees. A class is named by its tag, (structure, dtype) and whether it is a
@@ -79,7 +79,9 @@ rule's span forms there are the ones `ViewRead` uses. `ViewRead` (`read_rows`, `
 reads whole rows or a diagonal of any matrix into a buffer of any compute type; it is compiled
 with the reader, in the `Values*.cpp` units. Underneath, `math/RawRows.hpp`
 copies rows of stored values out of dense (windows, transposes), triangular,
-symmetric-family and diagonal storage in bulk (no per-element `get`); the view rule is then
+symmetric-family and diagonal storage in bulk (no per-element `get`; what lies across the stored
+order, a transpose or the symmetric family's lower half, by the access planner's pieces,
+`planned_rows`); the view rule is then
 applied per element. Whole-matrix kernels (`convert`, element-wise row loads, sums) read
 through it.
 

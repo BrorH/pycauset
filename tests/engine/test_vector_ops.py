@@ -100,14 +100,6 @@ def test_bit_vectors_of_any_length(n):
     np.testing.assert_array_equal(to_np(pc.vector(a) * 5), a.astype(np.int32) * 5)
 
 
-def test_unit_vector_and_numpy_operands():
-    e = pc.UnitVector(4, 2)
-    np.testing.assert_array_equal(to_np(e * 2.0), [0, 0, 2, 0])
-    v = pc.vector(np.ones(4))
-    np.testing.assert_array_equal(to_np(v + np.arange(4.0)), 1 + np.arange(4.0))
-    np.testing.assert_array_equal(to_np(np.arange(4.0) - v), np.arange(4.0) - 1)
-
-
 def test_errors():
     v = pc.vector(np.ones(3))
     with pytest.raises(ValueError):

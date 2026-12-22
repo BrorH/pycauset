@@ -175,10 +175,13 @@ that limit. A cooled drive keeps the full rate.
 
 ## Explicit writes
 
-The mirror of explicit reads (`core/RangeWriter.hpp`). Every family writes its result through one
-sink, chosen once per call by `choose_write_route` from the storage and from what the call writes:
-a kernel asks the sink where a piece goes (`get`), writes it, and says it is written (`put`); the
-loop is the same on every route.
+The mirror of explicit reads. A call writes stored data through one object, `io::Stored`
+(`core/Stored.hpp`; design: documentation/dev/design/EXPLICIT_IO.md, week-plan shared-writer.md): it
+asks where a piece of stored rows goes (`write`), writes it, says it is complete (`done`) and calls
+`finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
+padding and the class's structural diagonal set on the way). The route underneath is the sink
+(`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
+what the call writes; the loop is the same on every route.
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them

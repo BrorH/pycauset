@@ -127,11 +127,6 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
             return py::cast(std::shared_ptr<VectorBase>(std::move(v)));
         });
     }
-    if (s == S::UNIT_VECTOR) {
-        auto u = std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, dt);
-        u->set_transposed(is_transposed);
-        return py::cast(std::shared_ptr<VectorBase>(std::move(u)));
-    }
     pycauset::MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
     auto m = pycauset::open_matrix(s, dt, rows, cols, path, offset, seed, scalar, is_transposed, opts);
@@ -878,12 +873,10 @@ void bind_matrix_classes(py::module_& m) {
             const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
             py::object out;
             std::shared_ptr<MemoryMapper> mp;
-            if (s == S::VECTOR || s == S::UNIT_VECTOR) {
-                auto v = s == S::UNIT_VECTOR  // stores nothing: its index is the seed
-                    ? std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, "", dt))
-                    : pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
-                          return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
-                      });
+            if (s == S::VECTOR) {
+                auto v = pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
+                    return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
+                });
                 v->set_seed(seed);
                 v->set_scalar(scalar);
                 v->set_transposed(is_transposed);
