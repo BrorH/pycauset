@@ -1,0 +1,1 @@
+ASan probe on plain r2 5336bc7 (merge gate, 2026-12-22): this branch exists only to run the sanitizer job; close without merging.
