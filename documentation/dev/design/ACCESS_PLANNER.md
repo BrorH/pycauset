@@ -60,7 +60,7 @@ read; products past the memory are the tiled GEMM's, MEMORY_PLAN.md §3.4). Wind
 
 ## 3. The access planner (to build)
 
-One header pair, `include/pycauset/math/Access.hpp` / `src/math/Access.cpp`, with two parts.
+One header, `include/pycauset/math/Access.hpp` (planned as a header pair; as built it needs no `.cpp`), with two parts.
 
 **Layout** (the only place that computes stored offsets): built once per operand from its class,
 `access::Layout L(const MatrixBase&)`: the stored kind (dense rows, packed upper rows, bit rows,

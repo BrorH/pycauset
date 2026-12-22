@@ -48,7 +48,7 @@ fig.show()
 6. **If every name is an integer, the integers are the indices**, counted from 0. `"1 < 3"` has
    four elements, and 0 and 2 have no relations.
 7. **`A = B` makes them one element**, named by the one that appears first (or by the lower
-   number).
+   number: `"3 = 1, 1 < 2"` has three elements, 0, 1 and 2, as the number 3 is now 1).
 8. **The relation is strict.** PyCauset uses `x < y` everywhere: nothing precedes itself, and
    the causal matrix has zeros on its diagonal. `<=` and `>=` (and `≤`, `≥`) are read as `<`
    and `>`, with a `PyCausetWarning` to remind you.
