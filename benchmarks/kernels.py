@@ -11,6 +11,12 @@ Groups (``--only``):
   matrix (n = 40,000).
 * ``sweep``: the dominance sweeps of 2D points (n = 10^5, 10^6): a 4-wide block-product pass,
   ``C @ x`` and the top-10 Pauli-Jordan eigenvalues.
+* ``panels``: the routines that read an operand by panels (ooc/Panels.hpp for_each_panel), in RAM
+  and in a file, a file also with no room (every panel let go: read from the disk each pass): a
+  stepped selection's products (``A[::2, ::-3] @ x``, ``x @ A[::-2, 1::2]``, dense float64 6000 x
+  6000), the tiled GEMM (6000 x 600 @ 600 x 6000 from files), ``A.T @ x`` of int8 12000 x 12000
+  with a float64 x (the stored panels) and ``v @ H`` of float16 8000 x 8000.
+  Each row prints a hash of its result's bytes (a refactor must leave them all unchanged).
 
 Compare two builds on one machine with nothing else running:
 ``python benchmarks/benchdb.py compare OLD NEW``.
@@ -76,7 +82,79 @@ def sweep_rows() -> None:
         row("sweep", "eigvalsh(iD, k=10)", lambda: pc.eigvalsh(iD, k=10), repeat=1, d=2, n=n)
 
 
-GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows}
+def panels_rows() -> None:
+    import hashlib
+
+    native = pc._native
+
+    def placed(request, make):
+        previous = native._set_thread_placement(request)
+        try:
+            return make()
+        finally:
+            native._set_thread_placement(previous)
+
+    def h(y) -> str:
+        return hashlib.sha1(np.ascontiguousarray(pc.to_numpy(y, allow_huge=True)).tobytes()).hexdigest()[:12]
+
+    def limited(room, f):
+        # f() under no room (room 0: every panel let go after use), `room` bytes beside the
+        # process's memory, or the default limit (None).
+        old = pc.get_memory_limit()
+        try:
+            if room == 0:
+                pc.set_memory_limit(1)
+            elif room is not None:
+                private = native._memory_pressure()["process_private"] + native._memory_budget()[1]
+                pc.set_memory_limit(private + room)
+            return f()
+        finally:
+            pc.set_memory_limit(old)
+
+    def timed(name, fn, room=None, **params):
+        def run():
+            out = fn()
+            out[0]  # (realized under the limit: a lazy product)
+            return out
+        sha = h(limited(room, run))
+        limited(room, lambda: row("panels", name, run, **params, sha=sha))
+
+    rng = np.random.default_rng(11)
+    a = rng.standard_normal((6000, 6000))
+    for where, req in (("ram", -2), ("file", 1)):
+        A = placed(req, lambda: pc.matrix(a))
+        S1, S2 = A[::2, ::-3], A[::-2, 1::2]
+        x1, x2 = pc.vector(rng.standard_normal(S1.shape[1])), pc.vector(rng.standard_normal(S2.shape[0]))
+        for room in ((None,) if where == "ram" else (None, 0)):
+            tag = where if room is None else "disk"
+            timed("A[::2, ::-3] @ x", lambda S1=S1, x1=x1: S1 @ x1, room, where=tag)
+            timed("x @ A[::-2, 1::2]", lambda S2=S2, x2=x2: x2 @ S2, room, where=tag)
+        del A, S1, S2
+    previous = native._set_gemm_panel_flops(2e9)  # (the grid of a product 100 times this size)
+    try:
+        p, q = rng.standard_normal((6000, 600)), rng.standard_normal((600, 6000))
+        P, Q = placed(1, lambda: pc.matrix(p)), placed(1, lambda: pc.matrix(q))
+        timed("tiled P @ Q", lambda P=P, Q=Q: pc.matmul(P, Q), 120 << 20, where="file")
+        del P, Q
+    finally:
+        native._set_gemm_panel_flops(previous)
+    ai = rng.integers(-9, 9, (12000, 12000)).astype(np.int8)  # (another dtype than x: the stored panels)
+    vi = pc.vector(rng.standard_normal(12000))
+    for where, req in (("ram", -2), ("file", 1)):
+        A = placed(req, lambda: pc.matrix(ai))
+        for room in ((None,) if where == "ram" else (None, 0)):
+            timed("A.T @ x int8", lambda A=A: A.T @ vi, room, where=where if room is None else "disk")
+        del A
+    hh = rng.standard_normal((8000, 8000)).astype(np.float16)
+    v = pc.vector(rng.standard_normal(8000).astype(np.float16))
+    for where, req in (("ram", -2), ("file", 1)):
+        H = placed(req, lambda: pc.matrix(hh))
+        for room in ((None,) if where == "ram" else (None, 0)):
+            timed("v @ H float16", lambda H=H: v @ H, room, where=where if room is None else "disk")
+        del H
+
+
+GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "panels": panels_rows}
 
 
 def main() -> None:
