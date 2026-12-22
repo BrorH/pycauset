@@ -252,13 +252,12 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> 
         How many eigenvalues (1 <= k <= n).
     m : int, optional
         The Krylov subspace size (vectors of length n kept; the block solver keeps two arrays of
-        m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(2k + 1, 30)
-        for one product per pass (from product counts on 4D Pauli-Jordan matrices:
-        benchmarks/arnoldi_subspace.py), max(64, 2k + 16) for 4-vector passes,
-        max(2k + 1, 60) for Arnoldi (non-symmetric
-        input: a crowded spectrum converges in fewer restarts). A given m, and the default, is raised to at least
-        2k + 2b for symmetric and antisymmetric `a` with b vectors a pass (so max(2k + 2, 30) by
-        default with one), to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
+        m, the vectors and their products: 1 GB at n = 10^6 and m = 64). Default: max(64, 2k + 16)
+        for symmetric and antisymmetric `a` (blocks of 4 vectors, 16 from 8 GB stored: max(256,
+        2k + 64); one vector would find one copy of a repeated eigenvalue), max(2k + 1, 60) for
+        Arnoldi (non-symmetric input: a crowded spectrum converges in fewer restarts). A given m,
+        and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with
+        blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float
         The relative residual each eigenvalue w must reach for its unit Ritz vector x:
         symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1

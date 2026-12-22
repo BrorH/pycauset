@@ -100,31 +100,22 @@ def test_arnoldi_is_deterministic(rng):
 
 @pytest.mark.filterwarnings("ignore:pycauset subtract")  # documented: C - C.T counts its bits
 def test_arnoldi_default_subspace_on_the_pauli_jordan_closure():
-    # The default subspace, max(2k + 1, 30) (measured by product counts, benchmarks/arnoldi_subspace.py),
-    # on the closure 0.5 (C - C^T) of a 4D sprinkle, a view over C's bits: the dense solver's
-    # top 10 to the tolerance, as with m = 2k + 1. The eigenvalues are +-i mu pairs, compared as
-    # sorted imaginary parts (the order within a pair rests on real parts that are rounding noise).
+    # The default subspace, max(16 w, 2k + 4w) with blocks of w = 4 on every operator, on the
+    # closure 0.5 (C - C^T) of a 4D sprinkle (lazy: a view over C's bits; eager: a stored
+    # antisymmetric matrix): the dense solver's top 10 to the tolerance, also with the smallest
+    # subspace 2k + 2w. The eigenvalues are +-i mu pairs, compared as sorted imaginary parts (the
+    # order within a pair rests on real parts that are rounding noise).
     cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(1500, seed=5)
     D = 0.5 * (cs.C - cs.C.T)
     c = to_np(cs.C).astype(np.float64)
     mu = np.linalg.eigvalsh(0.5j * (c - c.T))  # iD is Hermitian; D's eigenvalues are -i mu
     ref = np.sort(_top_k(mu, 10))
     scale = np.abs(ref).max()
-    # Single products (block width 1): eager, D is a stored antisymmetric matrix, whose default
-    # width is 4 (the panel product) and its default subspace max(64, 2k + 4w).
-    previous = pc._native._set_eigen_block_width(1)
-    try:
-        default = to_np(pc.eigvals_arnoldi(D, 10))
-        np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 30)))
-        for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 21))):
-            assert np.abs(w.real).max() <= 1e-6 * scale
-            np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
-        # Small k: the default is 30, not 2k + 1.
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 4)), to_np(pc.eigvals_arnoldi(D, 4, 30)))
-    finally:
-        pc._native._set_eigen_block_width(previous)
-    if not LAZY:  # the stored matrix's blocks of 4: the default subspace max(64, 2k + 4w)
-        np.testing.assert_array_equal(to_np(pc.eigvals_arnoldi(D, 10)), to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    default = to_np(pc.eigvals_arnoldi(D, 10))
+    np.testing.assert_array_equal(default, to_np(pc.eigvals_arnoldi(D, 10, 64)))
+    for w in (default, to_np(pc.eigvals_arnoldi(D, 10, 28))):
+        assert np.abs(w.real).max() <= 1e-6 * scale
+        np.testing.assert_allclose(np.sort(w.imag), ref, rtol=0, atol=1e-6 * scale)
 
 
 def test_arnoldi_small_problem_uses_exact_fallback(rng):

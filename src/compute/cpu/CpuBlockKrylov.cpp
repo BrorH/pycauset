@@ -376,7 +376,7 @@ namespace cpu_detail {
 uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
     const uint64_t w = matrix_block_width(a);
     const int64_t kk = k;
-    const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w)));
+    const int64_t mdef = m > 0 ? m : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w));
     return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
 }
 
@@ -566,7 +566,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
             if (done) {
                 // The independent check: the Ritz vectors multiplied afresh (up to 16 a pass where
                 // the block product takes one pass), each value's residual within the threshold.
-                const uint64_t cw = w == 1 ? 1 : (need <= 4 ? 4 : need <= 8 ? 8 : 16);
+                const uint64_t cw = need <= 4 ? 4 : need <= 8 ? 8 : 16;
                 Mat AXf(X.rows(), need);
                 for (Eigen::Index j0 = 0; j0 < need; j0 += static_cast<Eigen::Index>(cw)) {
                     const Eigen::Index q = std::min<Eigen::Index>(static_cast<Eigen::Index>(cw), need - j0);

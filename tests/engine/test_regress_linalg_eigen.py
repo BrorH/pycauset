@@ -2206,3 +2206,27 @@ def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
     a = np.triu(np.random.default_rng(n).standard_normal((n, n)), 1)
     with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
         pc.inv(pc.antisymmetric(a - a.T))
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("view", ["stored", "window"])
+def test_topk_finds_every_copy_of_a_repeated_eigenvalue(dtype, view):
+    # Catalog 641: an operator without a block product (float32, a window, a small closure) ran
+    # the top-k solver from one start vector, whose Krylov space holds one direction of each
+    # eigenspace: of 10, 10, -10, 7, -6 it returned 10, -10, 7 for k = 3. Blocks of 4 everywhere.
+    warnings.simplefilter("ignore", pc.PyCausetWarning)
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        n = 401
+        d = np.concatenate([[10, 10, -10, 7, -6.0], rng.uniform(-1.8, 1.8, n - 5)])
+        q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+        a = (q * d) @ q.T
+        a = ((a + a.T) / 2).astype(dtype)
+        m = pc.matrix(a)
+        if view == "window":
+            pad = np.zeros((n + 1, n + 1), dtype)
+            pad[1:, 1:] = a
+            m = pc.matrix(pad)[1:, 1:]
+        for k, want in ((2, [10, 10]), (3, [10, 10, -10]), (4, [10, 10, -10, 7])):
+            got = np.asarray(to_np(pc.eigvalsh(m, k=k)), float)
+            np.testing.assert_allclose(got, want, rtol=0, atol=1e-3)

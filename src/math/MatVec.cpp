@@ -1240,15 +1240,11 @@ static bool closure_product_rule(const MatrixBase& m) {
                DataType::FLOAT64 &&
            !view_leaves_range(m) && !factor_not_finite(m) && cpu::closure_product_ok(m);
 }
-// Where the eigensolver takes blocks of several vectors: the closure from 32,768 columns.
-static bool closure_block_rule(const MatrixBase& m) {
-    return closure_product_rule(m) && cpu::closure_block_ok(m);
-}
 
-static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 1, 4, 8 or 16
+static std::atomic<uint64_t> g_block_width{0};  // set_block_width: 0 automatic, else 4, 8 or 16
 
 uint64_t set_block_width(uint64_t w) {
-    if (w != 0 && w != 1 && w != 4 && w != 8 && w != 16) throw std::invalid_argument("block width: 0 (automatic), 1, 4, 8 or 16");
+    if (w != 0 && w != 4 && w != 8 && w != 16) throw std::invalid_argument("block width: 0 (automatic), 4, 8 or 16");
     return g_block_width.exchange(w);
 }
 
@@ -1272,7 +1268,10 @@ static bool stored_block_rule(const MatrixBase& m) {
 static constexpr uint64_t kWideBlockBytes = uint64_t{8000} * 1000 * 1000;  // 8 GB stored: 16-wide blocks
 
 uint64_t matrix_block_width(const MatrixBase& m) {
-    if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
+    // Never one vector: a Krylov space from one start vector holds one direction of each
+    // eigenspace, so a repeated eigenvalue showed once (float32's single products, a view, a
+    // small closure: 10, 10, -10 gave 10, -10, 7; catalog 641). A block of w finds up to w copies;
+    // without a block product its columns are single products, one after another.
     const uint64_t w = g_block_width.load();
     if (w) return w;
     // 4 by default: out of core a 4-wide pass of a closure costs a single pass (the disk is the
