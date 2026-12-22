@@ -1,18 +1,4 @@
 {
-  "budget_questions": {
-    "include/pycauset/math/Access.hpp": 1,
-    "src/bindings/bind_core.cpp": 2,
-    "src/bindings/bind_persistence.cpp": 4,
-    "src/bindings/numpy_export_guard.hpp": 1,
-    "src/compute/cpu/CpuBlockKrylov.cpp": 1,
-    "src/compute/ooc/Panels.hpp": 2,
-    "src/compute/ooc/SlabLu.cpp": 1,
-    "src/math/CausalMatrix.cpp": 2,
-    "src/math/Elementwise.cpp": 1,
-    "src/math/LinearAlgebra.cpp": 1,
-    "src/math/ReduceFamily.hpp": 1,
-    "src/order/StoredBits.cpp": 1
-  },
   "class_named": {
     "include/pycauset/math/DerivedAlgebra.hpp": 3,
     "include/pycauset/math/DerivedCache.hpp": 3,
@@ -106,16 +92,6 @@
     "src/math/ZipBitwise.cpp": 1,
     "src/math/ZipEntry.hpp": 2,
     "src/math/ZipFloatFunctions.cpp": 1
-  },
-  "let_go": {
-    "include/pycauset/math/Access.hpp": 1,
-    "src/compute/ooc/Panels.hpp": 2,
-    "src/compute/ooc/SlabLu.cpp": 1,
-    "src/math/Elementwise.cpp": 2,
-    "src/math/Values.hpp": 1
-  },
-  "raw_writes": {
-    "src/bindings/bind_persistence.cpp": 2
   },
   "structure_tests": {
     "include/pycauset/math/Access.hpp": 1,

@@ -71,5 +71,5 @@ a migration does not grow the engine; a PR that grows it by more than 150 lines 
 piece it extends (or why none fits) and carries the `net-positive-ok` label; an engine PR that adds
 a file or more than 60 lines changes its page under documentation/ (or carries `docs-unchanged`).
 `tools/check_dispatch.py` ratchets, per file, the structure, dtype and class questions outside the
-shared layer and the memory-and-disk decisions outside core/ (budget questions, read hints, raw
-writes): none may be added, and each count only falls.
+shared layer, and `tools/check_memory.py` the memory-and-disk decisions outside core/ (budget
+questions, read and write loops, raw file I/O): none may be added, and each count only falls.
