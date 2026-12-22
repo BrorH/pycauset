@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../src/compute/ooc/Panels.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/StoredRows.hpp"
 
 using namespace pycauset;
@@ -110,4 +111,14 @@ TEST(StoredRows, PitchedRowsAreADenseLayout) {
     EXPECT_EQ(L.offset(7), 7u * 24);
     expect_walk(L, {0, 2, 7}, 0, false);
     expect_walk(L, {0, 2, 7}, 8, true);
+}
+
+TEST(StoredRows, ReadByPiecesOnlyForAFileThatDoesNotStay) {
+    const std::vector<char> buf(4096);
+    EXPECT_FALSE(io::read_by_pieces(false, buf.data(), buf.size()));  // RAM: one piece
+    core::MemoryGovernor& g = core::MemoryGovernor::instance();
+    g.set_available_override(1);  // a full machine: nothing stays
+    const bool full = io::read_by_pieces(true, buf.data(), uint64_t{1} << 30);
+    g.set_available_override(0);
+    EXPECT_TRUE(full);
 }

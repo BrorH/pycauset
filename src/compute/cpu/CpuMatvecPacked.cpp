@@ -525,7 +525,7 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
         // (their gathers) and those among its columns up to its last row (their scatters).
         const uint64_t lo = std::min(wr0, wc0) / 4 * 4, hi = std::max(lo, std::min(wr1, wc1));
         std::vector<uint64_t> starts{lo, hi};
-        if (src || ooc::read_by_panels(L.file, L.stored_row(lo).ptr, offset(hi) - offset(lo))) {
+        if (src || io::read_by_pieces(L.file, L.stored_row(lo).ptr, offset(hi) - offset(lo))) {
             starts = ooc::panel_starts(hi - lo, 4, [&](uint64_t i) { return offset(lo + i); });
             for (auto& i : starts) i += lo;
         }
@@ -862,7 +862,7 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
         return d;
     };
     std::copy(b, b + n * k, x);  // (updated in place, then divided)
-    const std::vector<uint64_t> starts = ooc::read_by_panels(L.file, L.base + offset(0), offset(n) - offset(0))
+    const std::vector<uint64_t> starts = io::read_by_pieces(L.file, L.base + offset(0), offset(n) - offset(0))
                                              ? ooc::panel_starts(n, kSolveBlock, offset)
                                              : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());

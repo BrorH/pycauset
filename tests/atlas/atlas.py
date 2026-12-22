@@ -1401,7 +1401,7 @@ def _match_spectra(got, ref, dtype: str) -> bool:
 
 # The memory limit of the past-memory cells (storage "disk"): far below what the process holds
 # (Python, NumPy and the engine's pools, ~100 MB), so the budget's room is 0 and every route that
-# asks it (placement, read_by_panels, the explicit writes' "past the memory") takes its disk
+# asks it (placement, read_by_pieces, the explicit writes' "past the memory") takes its disk
 # branch. The machine's available figure is overridden to the same: the limit does not cap a
 # file's clean pages (keep_resident), a full machine does. The engine's 1 MiB floor
 # (MemoryBudget.hpp kSmallBytes) still lets the atlas's small working memories through: the cells

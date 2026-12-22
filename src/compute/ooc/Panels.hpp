@@ -18,7 +18,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -48,15 +47,6 @@ std::vector<uint64_t> panel_starts(uint64_t rows, uint64_t unit, Offset&& offset
     }
     starts.push_back(rows);
     return starts;
-}
-
-// Whether a routine whose values do not depend on the panels (the packed kernel's chunks; not
-// ?gemv, whose last bits depend on its row count) reads [p, p + bytes) by panels: a file that
-// does not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one
-// panel: each panel waits for its slowest thread (the packed product of a 1.02 GB file in the
-// page cache: 25.8 ms by panels, 18.0 in one).
-inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
-    return file_backed && core::budget::keep_resident(p, bytes, 2 * kPanelBytes) < bytes;
 }
 
 // Whether read_block reads x's columns through a window (windowed_clone: dense storage of a

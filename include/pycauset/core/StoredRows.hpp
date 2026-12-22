@@ -68,6 +68,13 @@ inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pit
     return L;
 }
 
+// Whether a routine whose values do not depend on its pieces (the packed kernel's chunks; not
+// ?gemv, whose last bits depend on its row count) walks [p, p + bytes) by pieces: a file that does
+// not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one piece: each
+// piece waits for its slowest thread (the packed product of a 1.02 GB file in the page cache:
+// 25.8 ms by panels, 18.0 in one).
+bool read_by_pieces(bool file, const void* p, uint64_t bytes);
+
 class StoredRows {
 public:
     StoredRows(const access::Layout& layout, Pieces pieces, Passes passes);
@@ -84,7 +91,7 @@ public:
             if (k == 0) ask_first(p);
             if (k + 1 < np) ask(pieces_.backward ? p - 1 : p + 1);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            f(Piece{p, r0, r1, layout_.base + (layout_.offset(r0) - layout_.origin)});
+            f(Piece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
         }
     }
