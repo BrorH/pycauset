@@ -13,6 +13,7 @@
 // Values never depend on the budget; only routes and places do.
 
 #include <cstdint>
+#include <string>
 
 namespace pycauset::core::budget {
 
@@ -47,6 +48,16 @@ uint64_t room_for_files();
 // 0 froze the machine as any other allocation).
 enum class Margin { reserve, half };
 bool fits(uint64_t bytes, Margin margin = Margin::reserve);
+
+// The one refusal of a fit (MemoryError in Python; every "does not fit" is this text): `what`
+// needs about `need` bytes of RAM, more than its room (room(), or with Margin::half an export's;
+// `extra`: a caller's claim a nested plan may draw from). The text names what bounded the room,
+// the machine's free memory less the reserve or set_memory_limit less what PyCauset holds, with
+// both figures, says nothing was allocated, and ends with `hint` (what to do instead).
+[[noreturn]] void refuse(const std::string& what, uint64_t need, const char* why = "", const char* hint = "",
+                         Margin margin = Margin::reserve, uint64_t extra = 0);
+// Bytes as a person reads them in a message ("3.2 GB", "512 MB").
+std::string human(double bytes);
 
 // Below this an allocation always fits: in RAM whatever the room (place_in_ram), a working
 // memory a plan or a claim never refuses, an export the guard never refuses (fits with
