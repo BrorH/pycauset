@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Int128.hpp"
 #include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/Gather.hpp"  // StepAxis
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -24,10 +25,10 @@ namespace cpu {
 // complex operands then run as tiles (same values). `add`: result += a @ b (three dense operands of
 // one BLAS dtype, no factors: one term of a sum of products, dense_product_sum).
 void matmul(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, uint64_t tiled = 0, bool add = false);
-// An integer product (operands of any class and view, values integers with |a| |b| <= ab) into
-// a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
+// An integer product (operands of any class and view, values integers with |a| <= A, |b| <= B)
+// into a plain DenseMatrix of an integer dtype, as exact float GEMM panels read through the shared
 // reader. Contract at the definition (CpuProductPanels.cpp); false outside it.
-bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, double ab);
+bool int_product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result, int128 A, int128 B);
 // A product of any classes, dtypes and views into a plain DenseMatrix of a BLAS dtype, as GEMM
 // panels of A's rows read in that dtype through the shared reader (CpuProductPanels.cpp).
 void product_panels(const MatrixBase& a, const MatrixBase& b, MatrixBase& result);
@@ -116,6 +117,11 @@ bool solve_triangular_packed(const MatrixBase& A, const MatrixBase& B, MatrixBas
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);
+// In place, a dense square matrix of the symmetric family to its inverse in the same class, by the
+// Bunch-Kaufman factorization: `kind` 0 symmetric (?sytrf / ?sytri, complex symmetric too),
+// 1 Hermitian (?hetrf / ?hetri), 2 skew-Hermitian (iA is Hermitian: A^-1 = i (iA)^-1).
+// A zero pivot raises LinAlgError("Singular matrix"). False (A unchanged): an inf or nan element.
+bool symmetric_inverse(MatrixBase& A, int kind);
 
 // Matrix functions (CpuMatrixFunctions.cpp; the entries are math/MatrixFunctions.cpp).
 // e^A by Pade approximation with scaling and squaring (Al-Mohy & Higham 2009, as scipy.linalg's

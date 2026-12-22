@@ -1,13 +1,14 @@
 name: Batch benchmark
 
 # Every 5 PRs merged into r2 (counted as commits since the last benchmarked one: PRs are squash
-# merged; the database's own commits do not count), run the whole of CI (ci.yml) and the
+# merged; the database's own commits do not count), run the whole of CI (ci.yml), the sanitizers
+# (asan.yml: pull requests do not run them) and the
 # benchmark: tools/speed_gate.py's instruction counts (every dtype, bit-packed causal matrices,
 # diagonal, symmetric, BLAS / LAPACK), compared with the last batch's counts in the benchmark
 # database (benchmarks/db, profile `ci-batch`), then the wall-clock suites (parity, the causal-set
 # workloads, the bit products). Every run is committed to the database on r2 (`[skip ci]`). It
 # diagnoses and alerts, never fixes: a case more than 10% slower opens an issue labelled
-# `benchmark-regression`, a CI failure one labelled `batch-ci-failure`, each listing the PRs
+# `benchmark-regression`, a CI or sanitizer failure one labelled `batch-ci-failure`, each listing the PRs
 # merged since the last batch.
 # Run it now: Actions > Batch benchmark > Run workflow (on r2).
 
@@ -56,6 +57,11 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
+
+  asan:
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/asan.yml
 
   bench:
     needs: gate
@@ -133,8 +139,8 @@ jobs:
           path: report.md
 
   alert:
-    needs: [gate, ci, bench]
-    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.bench.outputs.status != 'ok')
+    needs: [gate, ci, asan, bench]
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.asan.result == 'failure' || needs.bench.outputs.status != 'ok')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -146,6 +152,7 @@ jobs:
           GH_REPO: ${{ github.repository }}  # (no checkout here: gh issue / label need the repository named)
           PREV: ${{ needs.gate.outputs.prev }}
           CI: ${{ needs.ci.result }}
+          ASAN: ${{ needs.asan.result }}
           STATUS: ${{ needs.bench.outputs.status }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -158,9 +165,10 @@ jobs:
           fi
           prs=$(for s in $shas; do gh api "repos/$R/commits/$s/pulls" --jq '.[] | "- #\(.number) \(.title)"'; done | sort -u)
           head="r2 at ${SHA:0:8} (since ${PREV:0:8}). Run: $RUN"$'\n\n'"PRs merged since the last batch:"$'\n'"$prs"$'\n'
-          if [ "$CI" = failure ]; then
-            gh label create batch-ci-failure --color B60205 --description "CI failed on r2 in a batch run" 2>/dev/null || true
-            gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "CI failed on $head"
+          if [ "$CI" = failure ] || [ "$ASAN" = failure ]; then
+            what=$( [ "$CI" = failure ] && echo CI ); [ "$ASAN" = failure ] && what="${what:+$what and }the sanitizers (ASan + UBSan)"
+            gh label create batch-ci-failure --color B60205 --description "CI or the sanitizers failed on r2 in a batch run" 2>/dev/null || true
+            gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "$what failed on $head"
           fi
           if [ "$STATUS" != ok ]; then
             gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true

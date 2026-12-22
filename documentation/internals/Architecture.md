@@ -145,7 +145,10 @@ switch; the engine itself does not read it.
    when its class, dtype and shape are the result's, and otherwise the destination takes the
    result's storage. A product's dense kernel result is one too (its operand copies never are:
    `Destination::Aside`), and so is a pending product's payload section when `save` computes it
-   into its file (530); a lazy result computed inside another call is never that call's.
+   into its file (530); a lazy result computed inside another call is never that call's, nor
+   is an operand's preparation (its cast or written-out view: `convert_operand`; a logical
+   function's truth values). A packed bool result is written word for word into the destination
+   only when every operand is bits in the result's own layout.
 3. **Kernel call:** the entry function calls the kernel (`cpu::matmul`, `cpu::eigh`, ...), which
    runs on the operands' storage (mapped files out of core: the OS pages; [[internals/Out of Core|Out of Core]]).
 4. **Kernel** (`src/compute/cpu`): BLAS for float / complex, exact integer paths, popcount

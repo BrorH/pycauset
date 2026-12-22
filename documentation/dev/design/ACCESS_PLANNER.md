@@ -1,7 +1,7 @@
 # The read gate and the access planner (design, 2026-12-21)
 
 Status: §2 built (the gate, PR 311); §3 built in part (`Layout` for dense, packed and bit storage,
-`plan` / `read` over dense, the symmetric family and byte triangles, `band_rows`, in
+`plan` / `read` over dense, the symmetric family and byte triangles, `bands`, in
 `include/pycauset/math/Access.hpp`); §4 steps 1-3 and step 4 part 1 built (the "As built"
 sections below), step 5 the plan for the rest of the week. Decision of record:
 Bror, 2026-12-21 09:24 UTC: pause the memory/disk bug hunt and build these two pieces. Review that led
@@ -60,7 +60,7 @@ read; products past the memory are the tiled GEMM's, MEMORY_PLAN.md §3.4). Wind
 
 ## 3. The access planner (to build)
 
-One header pair, `include/pycauset/math/Access.hpp` / `src/math/Access.cpp`, with two parts.
+One header, `include/pycauset/math/Access.hpp` (planned as a header pair; as built it needs no `.cpp`), with two parts.
 
 **Layout** (the only place that computes stored offsets): built once per operand from its class,
 `access::Layout L(const MatrixBase&)`: the stored kind (dense rows, packed upper rows, bit rows,
@@ -114,7 +114,7 @@ Done when READS.md is empty except for documented budgets, and the families abov
 `plan(L, region)`: pieces of whole stored rows in stored order, a row's direct run (handed over in
 place) before the mirror piece over the same rows; mirror pieces of stored rows outside the
 region's own rows are 128 stored rows wide, gathered 8 at a time in sub-bands of about 256 KB.
-`band_rows`: a band's mirror runs are 32 KB of each stored row (8 pages), at least 512 rows, the
+`bands`: a band's mirror runs are 32 KB of each stored row (8 pages), at least 512 rows, the
 band's result under 256 MB. `values::Reader::block` (the zip family's square tiles, the symmetry
 check, then gathers' `read_tile`: step 3 replaced it) and the map family's dense-result route read through it; Values.hpp's
 `block_typed` / `block_symmetric` / `mirrored_part` and `ooc/MirrorTiles.hpp` are deleted. The
@@ -240,7 +240,7 @@ packed layout's elements against the classes' `get()` and fails without that rul
 ### As built: step 3 (2026-12-21)
 
 Every caller that read a matrix whose rows are not its stored rows by 512-square tiles now reads it
-in the planner's pieces, a band of `band_rows` rows at a time. The 512-square tiles were the
+in the planner's pieces, a band of `bands` rows at a time. The 512-square tiles were the
 common cause of the remaining gather, comparison and `where` cells: a tile's mirror runs are 512
 values of each stored row (512 bytes of int8, 2 KB of float32), so the next band's tiles read
 the same pages again (3-8 reads through the gate, 16 and more where whole rows were read).
@@ -254,7 +254,7 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   `nonzero_words`): a band's `!= 0` bits from the pieces, the words two pieces share OR-ed.
 - **Mask selection** (`A[mask]`; `points_pieces`): many points (at least 1/64 of the matrix)
   sorted by row and column, read band by band; fewer points are still read one by one. Row
-  gathers and points share one band walk (`row_bands`: bands of `band_rows`, a gap rule, each
+  gathers and points share one band walk (`row_bands`: bands of `bands`' rows, a gap rule, each
   row's entries); only the scatter differs (a grid of rows x columns, or points).
 - **The zip family's square route** (comparisons, `where`, every binary or n-ary op with a
   transposed or mirrored operand): `piece_tasks` / `by_pieces` (ZipFamily.hpp) list every band's
@@ -366,3 +366,32 @@ What the reductions still read past 2.5 times through the gate after the budgets
 - **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
   5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
   of tiles.
+
+### As built: a file's bands, and odd sides in the gate (2026-12-22)
+
+At sides that are not a whole number of pages a row (the prover's run at every side + 37), 44
+int8 cells read more than at the gate's sides, all the same cause: `band_rows` (now `bands`) held a band to
+64 MB of its result, and a 1-byte operand read into an 8-byte result (`A.T.astype(float64)`, a
+float map of an antisymmetric int8 operand into a dense result) got bands of 64 MB / (8 n) rows.
+A band's run of each stored row is its rows' values, here 2,029 bytes at n = 4,133: under a page,
+so every band read every page (3 reads at n = 4,133, 7.1 at 12,000, and about 9 at n = 100,000 on a
+file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid it as `twice`).
+- **A file's bands are as tall as the runs ask** (`kRunBytes` of each stored row): `access::bands`
+  claims the band's memory past 64 MB from the budget (`budget::Claim` "access.bands", at most half
+  the room; the caller holds the claim for its band loop, so the write-behind, the derived cache
+  and the result's placement see it), the height from what was granted (64 MB at least, unclaimed
+  as before), logged as `access.bands: a file's` (tests/engine/test_file_bands.py: a file logs it
+  and a RAM operand does not, the values equal NumPy's; under a memory limit the claim grants
+  less and the bands are shorter). Gate cells at n = 4,133 and 12,000 with bands that tall: 3.0
+  and 7.1 reads to 1.0.
+- **RAM keeps the 64 MB bands**: the RAM route's code is unchanged (an untimed trial of one band
+  in RAM was slower; no committed run measures it). A
+  file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs
+  26.7 ms at n = 4,133, 98.7 vs 110.3 at 8,192, 232.6 vs 220.0 at 12,000; the same build's
+  unchanged `DTcopy` moved by as much (28.3 / 26.7, 100.2 / 114.3), so within the machine's noise.
+- **The gate's budgets** (tests/atlas/reads.py RULES): 1-byte values read across their stored
+  order (a `T` view or the symmetric family) outside line reductions, up to 3.5 reads in RAM, the
+  bands above. The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
+- **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
+  (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
+  and reads again at an odd one fails.

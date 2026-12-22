@@ -10,12 +10,14 @@ Haswell, Zen, SkylakeX and Sandybridge: the AVX2 kernels' bits depend on a call'
 """
 from __future__ import annotations
 
-import time
+import contextlib
 
 import pycauset as pc  # before NumPy
 
 import numpy as np
 import pytest
+
+from tests.conftest import pinned_room
 
 native = pc._native
 
@@ -45,30 +47,18 @@ def _in_ram(make):
     return _placed(-2, make)
 
 
-def _limit_for_room(room):
-    """A memory limit that leaves about `room` bytes beside the process's private memory."""
-    time.sleep(0.06)  # a fresh reading of the memory (the governor keeps one for 50 ms)
-    # The limit's room is the limit less the private memory and the claimed bytes (budget's
-    # free_less), both read here. Read back from room() under a 2 GiB probe instead, it was
-    # wrong whenever the free memory less the reserve was the smaller figure (CI's sanitizer
-    # runner): the limit came out too large and the tiled case took the RAM route.
-    private = native._memory_pressure()["process_private"] + native._memory_budget()[1]
-    pc.set_memory_limit(private + room)
-
-
-def _product(x, y, limit=None):
-    """x @ y (computed under the memory limit given), its plan's route (from the kernel log), and
-    its values."""
-    old = pc.get_memory_limit()
+def _product(x, y, room=None):
+    """x @ y (computed with `room` bytes of memory room, tests/conftest.py's pinned_room; None:
+    the machine's), its plan's route (from the kernel log), and its values. (A memory limit of
+    the private memory plus the room, read just before, left the room to ASan's quarantine: 128
+    MB moving in the private figure against a 120 MB room.)"""
     native._debug_kernel_log_start()
     try:
-        if limit is not None:
-            limit()
-        out = pc.matmul(x, y)
-        out[0, 0]  # realized here (a lazy product)
+        with pinned_room(room) if room is not None else contextlib.nullcontext():
+            out = pc.matmul(x, y)
+            out[0, 0]  # realized here (a lazy product)
     finally:
         log = list(native._debug_kernel_log_stop())
-        pc.set_memory_limit(old)
     # (The plan carries the call's name: the element read realizing the lazy product.)
     plans = [k for k in log if k.startswith("plan: ") and "gemm;" in k]
     _product.plans = plans
@@ -122,7 +112,7 @@ def test_the_tiled_product_has_the_ram_routes_bits(operands, case):
     want, routes = _product(x, y)
     assert routes == ["ram.gemm"]
     xf, yf = pick(file)
-    got, routes = _product(xf, yf, lambda: _limit_for_room(room))
+    got, routes = _product(xf, yf, room)
     assert routes == ["ooc.tiled_gemm"], _product.plans
     assert np.array_equal(want, got)
 
@@ -131,7 +121,7 @@ def test_a_small_room_still_runs_the_ram_route(operands):
     # Below the tiled route's minimum (a 256-row strip and two panels) the BLAS product runs on
     # the mapped files, as before the tiled route.
     xf, yf = operands["p"][1], operands["q"][1]
-    got, routes = _product(xf, yf, lambda: pc.set_memory_limit(1))
+    got, routes = _product(xf, yf, 0)
     assert routes == ["ram.gemm"]
     want, _ = _product(operands["p"][0], operands["q"][0])
     assert np.array_equal(want, got)
@@ -153,7 +143,7 @@ def test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_fil
     X = pc.matrix(x)
     want, routes = _product(ram, X)
     assert routes == ["ram.gemm"]
-    got, _ = _product(file, X, lambda: pc.set_memory_limit(1))
+    got, _ = _product(file, X, 0)
     assert np.array_equal(want, got)
     np.testing.assert_allclose(want, (a.T if transposed else a) @ x, rtol=1e-12, atol=1e-9)
 
@@ -175,7 +165,7 @@ def test_a_gram_product_is_written_packed_with_the_dense_products_values(operand
     # the values those of the same product computed dense (np.matmul of the arrays: tolerance).
     o = {k: v[0 if route == "ram" else 1] for k, v in operands.items()}
     p = np.asarray(operands["p"][0])
-    out, routes = _product(o["p"], o["p"].T, None if route == "ram" else lambda: _limit_for_room(120 * MB))
+    out, routes = _product(o["p"], o["p"].T, None if route == "ram" else 120 * MB)
     assert routes == ["ram.gemm" if route == "ram" else "ooc.tiled_gemm"], _product.plans
     np.testing.assert_allclose(out, p @ p.T, rtol=1e-12, atol=1e-9)
     assert type(pc.matmul(o["p"], o["p"].T)) is pc.SymmetricMatrix

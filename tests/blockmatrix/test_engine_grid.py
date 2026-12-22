@@ -182,6 +182,18 @@ def test_an_integer_grid_product_adds_in_place():
     np.testing.assert_array_equal(np.asarray(G @ G), a.astype(np.int64) @ a)
 
 
+@pytest.mark.parametrize("dtype", ["int64", "float32", "float64", "complex128", "bool"])
+def test_a_mask_selecting_few_elements_of_a_grid_reads_them_from_the_leaves(dtype):
+    # A few selected elements of a large grid go element by element; a grid is no typed class,
+    # so that path raised "no block matrix of dtype ..." (the expression fuzz, F4).
+    a = np.random.default_rng(1).uniform(-1, 1, (85, 85))
+    x = a > 0 if dtype == "bool" else (a * 10).astype(dtype)
+    g = BlockMatrix([[pc.matrix(x[:28])], [pc.matrix(x[28:])]])
+    few = np.arange(85 * 85).reshape(85, 85) % 997 == 0
+    np.testing.assert_array_equal(np.asarray(g[pc.matrix(few)]), x[few])
+    np.testing.assert_array_equal(np.asarray(g[few]), x[few])
+
+
 def _leaf_of(structure, dtype):
     rng = np.random.default_rng(3)
     a = rng.integers(-4, 5, (3, 3)).astype(dtype)
@@ -235,3 +247,43 @@ def test_an_empty_window_of_a_grid_takes_every_operation():
         for r1 in range(r0, 7):
             np.testing.assert_array_equal(np.asarray(v[r0:r1, :] * 2 - v[r0:r1, :]), x[r0:r1])
             np.testing.assert_array_equal(np.asarray(v[:, r0 % 5:r1 % 5] + 1), x[:, r0 % 5:r1 % 5] + 1)
+
+
+@pytest.mark.parametrize("make", [lambda B: B + B.T, lambda B: B * B.T, lambda B: B & B.T,
+                                  lambda B: pc.maximum(B, B.T)])
+def test_a_write_into_a_grid_changes_one_element_whatever_its_leaf_class(make):
+    """A leaf's class is the grid's storage: B + B.T has symmetric diagonal leaves, and a write
+    into one makes it dense first rather than writing its mirror too (bug hunt 13)."""
+    a = np.arange(1, 37, dtype=np.int64).reshape(6, 6)
+    B = BlockMatrix([[pc.matrix(a[:3, :3]), pc.matrix(a[:3, 3:])], [pc.matrix(a[3:, :3]), pc.matrix(a[3:, 3:])]])
+    S = make(B)
+    ref = np.asarray(S).copy()
+    S[2, 0] = -4
+    ref[2, 0] = -4
+    np.testing.assert_array_equal(np.asarray(S), ref)
+
+
+def test_a_write_below_a_causal_leaf_or_into_an_identity_leaf():
+    C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))
+    G = BlockMatrix([[C, pc.identity(4, dtype="bool")]])
+    ref = np.asarray(G).copy()
+    G[1, 0] = True
+    G[0, 5] = True
+    ref[1, 0] = ref[0, 5] = True
+    np.testing.assert_array_equal(np.asarray(G), ref)
+
+
+def test_a_write_into_a_grid_takes_the_grids_dtype_not_its_leafs():
+    """The int8 leaf of a float64 grid holds 0.5 and 300 once written (NumPy's cast is the grid's)."""
+    G = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)), pc.matrix(np.ones((2, 2)))]])
+    ref = np.asarray(G).copy()
+    for v in (0.5, 2.5, 300):
+        G[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(G), ref)
+    H = BlockMatrix([[pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.ones((2, 2), dtype=complex))]])
+    ref = np.asarray(H).copy()
+    for v in (1j, 7):
+        H[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(H), ref)
