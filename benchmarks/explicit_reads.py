@@ -46,6 +46,8 @@ fns = {"rowsum": lambda: pc.sum(C, axis=1), "colsum": lambda: pc.sum(C, axis=0),
        "add1": lambda: pc.materialize(C + 1.0), "square": lambda: pc.materialize(C * C),
        # a narrow window of a file (its rows' runs asked for, not whole rows: catalog 551)
        "winsum": lambda: pc.sum(C[:, : n // 8]),
+       # reductions of pending element-wise results (the made rows' walk and its inputs)
+       "sumsq": lambda: pc.sum(C * C), "maxabs": lambda: pc.max(pc.abs(C)), "nested": lambda: pc.sum((C + C) * C),
        # the payload's walks as plain bytes: save's (written into a file in tmp) and load's checksum
        "save": lambda: pc.save(C, os.path.join(tmp, "explicit_reads_save.pycauset")),
        "checksum": lambda: pc._native._payload_checksum(C)}
