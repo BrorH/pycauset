@@ -180,3 +180,41 @@ def test_an_integer_grid_product_adds_in_place():
     A = pc.matrix(a)
     G = BlockMatrix([[A[:3, :3], A[:3, 3:]], [A[3:, :3], A[3:, 3:]]])
     np.testing.assert_array_equal(np.asarray(G @ G), a.astype(np.int64) @ a)
+
+
+def _leaf_of(structure, dtype):
+    rng = np.random.default_rng(3)
+    a = rng.integers(-4, 5, (3, 3)).astype(dtype)
+    if np.issubdtype(np.dtype(dtype), np.complexfloating):
+        a = a + 1j * rng.integers(-4, 5, (3, 3))
+    if structure == "dense":
+        return pc.matrix(a), a
+    if structure == "triangular":
+        t = np.triu(a)
+        return pc.triu(pc.matrix(a)), t
+    if structure == "skew_hermitian":
+        full = a - a.conj().T
+        m = pc.SkewHermitianMatrix(3, dtype=dtype)
+        for i in range(3):
+            for j in range(i, 3):
+                m[i, j] = full[i, j]
+        return m, full
+    full = {"symmetric": a + a.T, "antisymmetric": a - a.T, "hermitian": a + a.conj().T}[structure]
+    return getattr(pc, structure)(pc.matrix(full)), full
+
+
+@pytest.mark.parametrize(
+    "structure, dtype",
+    [("dense", "float64"), ("triangular", "float64"), ("symmetric", "int64"), ("antisymmetric", "int64"),
+     ("antisymmetric", "complex128"), ("hermitian", "complex128"), ("skew_hermitian", "complex128")],
+)
+def test_a_grids_transpose_is_each_leafs_own(structure, dtype):
+    # A leaf class that ignores the transposed flag (the symmetric family) transposes by its own
+    # rule (antisymmetric: -A, Hermitian: conj(A)); the grid took the flag and kept them as they were.
+    m, a = _leaf_of(structure, dtype)
+    g = pc.hstack([m, 2 * m])
+    want = np.hstack([a, 2 * a])
+    for got, ref in ((g.T, want.T), (g.H, want.conj().T), ((3 * g).T, 3 * want.T), (g.T.T, want),
+                     (g.T[1:5, 1:3], want.T[1:5, 1:3]), (g.conj().T, want.conj().T)):
+        np.testing.assert_array_equal(np.asarray(got), ref)
+    np.testing.assert_array_equal(np.asarray(g.T @ np.ones(3)), want.T @ np.ones(3))

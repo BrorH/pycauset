@@ -1,4 +1,5 @@
 #include "pycauset/math/BlockOps.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
@@ -171,13 +172,13 @@ py::object export_numpy(const MatrixBase& mat) {
         const auto* t = &cls::expect<pycauset::TriangularMatrix<bool>>(mat);
         py::array_t<bool> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
         bool* dst = out.mutable_data();
-        const auto* base = reinterpret_cast<const char*>(t->data());
+        const pycauset::access::Layout L = pycauset::access::layout_of(*t);
         without_gil(n_elements, [&] {
             pycauset::ParallelFor(0, rows, [&](size_t i) {
                 bool* o = dst + i * cols;
                 const uint64_t fc = std::min<uint64_t>(t->first_col(i), cols), len = t->row_bits(i);
                 std::memset(o, 0, fc);
-                pycauset::unpack_bits(reinterpret_cast<const uint64_t*>(base + t->get_row_offset(i)), 0, len, o + fc);
+                pycauset::unpack_bits(reinterpret_cast<const uint64_t*>(L.stored_row(i).ptr), 0, len, o + fc);
             });
         });
         return out;
