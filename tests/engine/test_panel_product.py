@@ -13,6 +13,8 @@ import pycauset as pc  # before NumPy
 import numpy as np
 import pytest
 
+from tests.conftest import pinned_room
+
 native = pc._native
 
 # Past one 64 MB panel: a dense float64 3000 x 3000 is 72 MB (two panels), a packed symmetric
@@ -193,11 +195,12 @@ def test_the_block_krylov_basis_is_planned():
     want = np.linalg.eigvalsh(a + a.T)
     want = want[np.argsort(-np.abs(want))][:3]
     old = pc.get_memory_limit()
-    native._debug_kernel_log_start()
-    try:
-        got = pc.eigvalsh(s, k=3)
-    finally:
-        log = list(native._debug_kernel_log_stop())
+    with pinned_room(256 << 20):  # (the basis fits whatever the machine holds: ASan's shards)
+        native._debug_kernel_log_start()
+        try:
+            got = pc.eigvalsh(s, k=3)
+        finally:
+            log = list(native._debug_kernel_log_stop())
     assert any(k.startswith("plan: eigenvalues; route ram.block_krylov") for k in log), log[:5]
     assert np.allclose(np.asarray(got), want, rtol=1e-10)
     pc.set_memory_limit(1)  # no room: the basis is a file

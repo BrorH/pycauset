@@ -60,6 +60,56 @@ split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @
 (236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
 Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
+## Dense factorizations: the slab LU and Cholesky
+
+`lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv` of a dense result)
+and `cholesky` have one code path at every size (`src/compute/ooc/SlabLu.cpp`; the LAPACK-copy
+routines they replaced are deleted): left-looking by column **slabs** of the factor, about 1 GiB
+each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
+lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
+file. Slab J is read from A through the value reader (any class, dtype and view, no converted
+copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
+factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
+row order it was factored in, so the earlier slabs' updates read it as they need it; the
+interchanges of later slabs reach it in one pass at the end. The Cholesky is the same without
+pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
+L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
+a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
+the identity's columns without writing the identity.
+
+The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
+factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each
+is copied in and the next earlier slab is read on a thread of its own while one is used (the OS
+asked for its pages first, used slabs let go past the part that stays). Both make the same BLAS
+calls on the same shapes, so the values do not depend on where F lives. A matrix of one slab is
+the LU kernel's whole call, with no chunk buffers. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
+`ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
+they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
+the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
+Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab; the flops per
+byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
+drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
+recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
+20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
+(one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
+`ab-new-slab-rows` of `dense_linalg.py`, three rounds in turns, 20261222T121950Z-122258Z): `cholesky` 20
+to 30 % faster from n = 2000, `lu` 9 to 12 % faster at every n (the unpack writes each row across, in
+parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slower), `lu_factor` the
+same within this VM's noise.
+
+The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
+the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /
+`RangeWriter`, for reasons that are the shared source's to remove (the explicit I/O plan): F is
+written and read back within one call (each slab reads every earlier one), while a read route is
+chosen and the mapping flushed once per call, so an explicit read would miss the slabs written
+after; `RangeWriter` writes each piece once, and the last pass rewrites L's rows (the later
+interchanges); and the reads are parts of columns (rows from the chunk's first column down), not
+one contiguous range per piece. They move onto the shared source when it reads back what its own
+sink wrote in the call.
+QR, lstsq, the SVD and the whole-spectrum eigenproblems still need the matrix in memory and refuse
+past it.
+
 ## Explicit reads
 
 Reading a file through its mapping stops at ~2 GB/s on the development machine's NVMe (Samsung 970 EVO),
@@ -222,8 +272,8 @@ Values never depend on any of it.
 `core/LongRun.hpp`. **Operations.** A call from Python is named on its thread
 (`core::OperationName`: the Python layer wraps every public function, causal-set method and heavy
 matrix method between `_native._operation_enter(name)` and `_operation_exit()`, `operation_names.py`; the bindings name the
-operators, the export and lazy computations). **Watched calls.** The bindings' `without_gil`
-(and `released_and_watched`, `maybe_without_gil`) run an engine call of 2^18 operand elements or
+operators, the export and lazy computations). **Watched calls.** The bindings' one adapter,
+`without_gil` (and `watched`, its form for a whole binding), runs an engine call of 2^18 operand elements or
 more through `core::run_watched`: the work on a thread of its own, the Python thread watching.
 Every 100 ms the watcher asks the registered poll function (Python's signals) for Ctrl-C; on one
 it raises the operation's stop flag and shows a notice. **Checks.** `long_run_tick` (ParallelFor

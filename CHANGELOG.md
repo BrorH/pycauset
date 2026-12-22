@@ -8,6 +8,12 @@ All notable changes to PyCauset are documented in this file. The project follows
 Built on the `r2` branch (Release 2).
 
 ### Added
+- Dense linear algebra past the memory: `lu_factor`, `solve`, `det`, `slogdet`, `lu`, `lu_solve`,
+  `inv` and `cholesky` of a matrix whose factor is over a slab (1 GiB) run by column slabs of the
+  factor (`src/compute/ooc/SlabLu.cpp`), with about 1.6 GB of RAM; the factor and the results are
+  files when they do not fit. The slabs depend on the shape only, so the values are the same in RAM
+  and in a file. At n = 40,000 (a 12.8 GB matrix) under a 4.3 GB memory limit: `solve` 229 s,
+  `cholesky` 120 s, relative errors 1e-15 (they raised `MemoryError` before).
 - Running sums and products: `pc.cumsum`, `pc.cumprod`, `pc.nancumsum`, `pc.nancumprod` and the
   methods `A.cumsum(axis)` / `A.cumprod(axis)` (so `np.cumsum(A)` stays in PyCauset), with `axis`
   (0, 1 or None: a vector in C order), `dtype=` (a safe cast) and `out=`. The first operation of the
@@ -68,6 +74,11 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- out= and in place gave wrong values or changed an operand: `M ^= True` on a bool matrix, `logical_and/or/xor` with out=,
+  `np.not_equal(X, C, out=C)` with a float triangle X, a refused `x -= D` that still wrote into the scaled view x,
+  and an operand's cast taking the out= (`subtract(S, np.uint64(3), out=)`). An operand's preparation (its cast,
+  its truth values) never takes the call's destination now (`convert_operand`), and a packed bool result is
+  written word for word only from bit operands in its own layout.
 - The signed minimum divided by -1: `remainder`, `fmod`, `%` and `divmod` of int32 / int64 killed
   the process (SIGFPE, the hardware division traps); they give NumPy's 0 (floor division: `-x`, or
   OverflowError past int64).

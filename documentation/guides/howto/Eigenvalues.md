@@ -61,8 +61,9 @@ call that would not fit is refused with a `MemoryError` that points to `k`.
 ![Top-k against the whole spectrum](../../docs/assets/figures/linalg_topk.png)
 
 Here the matrix is a 2000 x 2000 Hermitian matrix that PyCauset builds from a causal set, the
-Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any symmetric or Hermitian matrix
-works the same way:
+Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any real symmetric matrix works the
+same way, and so does a complex one whose values are all real or all imaginary (with `k`, a
+general complex Hermitian matrix raises `TypeError`; leave `k` out for it):
 
 ```pycon
 >>> P = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1).pauli_jordan()
@@ -86,7 +87,7 @@ this for sets of a million elements.
 
 | matrix | all eigenvalues | the k largest by magnitude |
 |---|---|---|
-| real symmetric or complex Hermitian | `eigvalsh(A)`, `eigh(A)` | `eigvalsh(A, k=k)`, `eigh(A, k=k)` |
+| real symmetric or complex Hermitian | `eigvalsh(A)`, `eigh(A)` | `eigvalsh(A, k=k)`, `eigh(A, k=k)` (complex: only when the values are all real or all imaginary, such as iΔ) |
 | general square | `eigvals(A)`, `eig(A)` | `eigvals(A, k=k)`, `eig(A, k=k)` |
 | singular values instead | `svdvals(A)`, `svd(A)` | |
 
