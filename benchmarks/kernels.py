@@ -85,10 +85,14 @@ def products_rows() -> None:
         pv = pc.vector(v)
         row("products", "outer", lambda pv=pv: pc.outer(pv, pv), dtype=dt, n=1024, impl="pycauset")
         row("products", "outer", lambda v=v: np.outer(v, v), dtype=dt, n=1024, impl="numpy")
+        if not hasattr(pc, "kron"):  # a build from before kron: its outer alone, for old vs new
+            continue
         a = (np.random.default_rng(3).random((48, 48)) * 3).astype(dt)
         pa = pc.matrix(a)
         row("products", "kron", lambda pa=pa: pc.kron(pa, pa), dtype=dt, n=48, impl="pycauset")
         row("products", "kron", lambda a=a: np.kron(a, a), dtype=dt, n=48, impl="numpy")
+    if not hasattr(pc, "kron"):
+        return
     rng = np.random.default_rng(4)
     a = rng.random((2048, 2048))
     pa = pc.matrix(a)
@@ -112,10 +116,13 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", default=[], help="groups: " + " ".join(GROUPS))
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--threads", type=int, default=0, help="PyCauset's thread count (0: its default)")
     add_arguments(ap)
     args = ap.parse_args()
     REPEAT = args.repeat
-    REC = Run("kernels", args, settings={"repeat": args.repeat})
+    if args.threads:
+        pc.set_num_threads(args.threads)
+    REC = Run("kernels", args, settings={"repeat": args.repeat, "threads": args.threads or pc.get_num_threads()})
     for name, fn in GROUPS.items():
         if not args.only or name in args.only:
             fn()
