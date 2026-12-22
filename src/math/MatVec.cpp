@@ -777,7 +777,8 @@ namespace {
 // file in memory beside its result (its working memory: the file's bytes; nothing for storage
 // already in RAM); past the room, the out-of-core route reads the file once by panels of stored
 // rows (the panel product, ooc/Panels.hpp: one panel of working memory, a single front-to-back
-// scan). Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
+// scan). The RAM route's claim names the file's pages (Route::pages): keeping them between the
+// passes is what it is for. Both declare twice the operands' storage and the result plus 64 MB as temporaries: a
 // copy of the matrix (an int8 matrix widened for a float vector) runs while it fits in the room;
 // a temporary that would spill to disk (the bits of C written out as int64: 320 GB at
 // n = 200,000) is refused. The plan decides whether a call runs and names its route; the panels
@@ -785,16 +786,17 @@ namespace {
 core::Cost matvec_cost(const MatrixBase& m, const VectorBase& v, bool left) {
     uint64_t ms = m.rows() * m.cols() * 16;  // (no storage of its own read here: the widest element)
     uint64_t file = 0;
+    const void* pages = nullptr;
     if (const auto mp = m.shared_mapper(); mp && !mp->is_pending()) {
         ms = mp->get_data_size();
-        if (m.is_file_backed()) file = ms;
+        if (m.is_file_backed()) file = ms, pages = mp->get_data();
     }
     const uint64_t vs = (v.size() + m.rows() + m.cols()) * 16;
     const uint64_t temps = 2 * (ms + vs) + (uint64_t{64} << 20);
     core::Cost c;
     c.op = left ? "vector @ matrix" : "matrix @ vector";
     c.result_bytes = (left ? m.cols() : m.rows()) * 16;
-    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false};
+    c.routes[0] = core::Route{"ram.matvec", file, file, temps, 1.0, false, pages, file};
     c.n_routes = 1;
     if (file) {
         const uint64_t panel = std::min<uint64_t>(file, ooc::kPanelBytes);
