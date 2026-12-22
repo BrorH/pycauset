@@ -31,8 +31,8 @@ def _is_pc(x: Any) -> bool:
 
 
 def _ndim(x: Any) -> int:
-    """NumPy's ndim of a PyCauset object: a vector 1, a transposed vector (1, n) and a matrix 2."""
-    return 1 if isinstance(x, _native.VectorBase) and not x.is_transposed() else 2
+    """NumPy's ndim of a PyCauset object: a vector 1, a matrix 2."""
+    return 1 if isinstance(x, _native.VectorBase) else 2
 
 
 def _operand(x: Any) -> Any:
@@ -183,7 +183,7 @@ def ravel(a: Any, order: str = "C") -> Any:
     _order(order, "ravel")
     a = _operand(a)
     if isinstance(a, _native.VectorBase):
-        return a.T if a.is_transposed() else a
+        return a
     return _native._ravel(a)
 
 
@@ -263,7 +263,7 @@ def triu(m: Any, k: int = 0) -> Any:
 
     A square matrix with `k = 0` (or `k = 1`) gives a `TriangularMatrix` (with its diagonal, or
     strictly upper): half the storage. Other `k` and rectangular matrices give a `DenseMatrix`.
-    Every class, dtype and view; a transposed vector is its 1 x n matrix.
+    Every class, dtype and view.
 
     Parameters
     ----------
