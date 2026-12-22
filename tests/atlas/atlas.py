@@ -1390,8 +1390,9 @@ def _match_spectra(got, ref, dtype: str) -> bool:
 # (Python, NumPy and the engine's pools, ~100 MB), so the budget's room is 0 and every route that
 # asks it (placement, read_by_panels, the explicit writes' "past the memory") takes its disk
 # branch. The machine's available figure is overridden to the same: the limit does not cap a
-# file's clean pages (keep_resident), a full machine does. The engine's 1 MiB floor (MemoryBudget.hpp kSmallBytes) still lets the atlas's
-# small working memories through: the cells test the routes, not refusals.
+# file's clean pages (keep_resident), a full machine does. The engine's 1 MiB floor
+# (MemoryBudget.hpp kSmallBytes) still lets the atlas's small working memories through: the cells
+# test the routes, not refusals.
 PAST_MEMORY_LIMIT = 8 << 20
 
 
@@ -1400,9 +1401,10 @@ def past_memory():
     """Storage "disk": the cell runs past the memory, with every disk route forced on.
 
     Every object goes to a file (the thread's placement request 0), the budget has no room (a
-    memory limit below what the process holds, and the machine's available figure as low), and the explicit routes run for every file of
-    any size: reads through the read handle (_set_explicit_reads(2, 0)), fresh results written
-    by explicit writes (_set_explicit_writes(2)). Restored on exit, whatever happens inside."""
+    memory limit below what the process holds, and the machine's available figure as low), and
+    the explicit routes run for every file of any size: reads through the read handle
+    (_set_explicit_reads(2, 0)), fresh results written by explicit writes
+    (_set_explicit_writes(2)). Restored on exit, whatever happens inside."""
     native = pc._native
     threshold = native._set_thread_placement(0)
     limit = native._memory_limit()
