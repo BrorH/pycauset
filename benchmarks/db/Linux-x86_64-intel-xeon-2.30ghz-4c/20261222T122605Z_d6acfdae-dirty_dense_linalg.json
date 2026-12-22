@@ -1,0 +1,263 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "d6acfdaeb71f6782011b521271c58af14a7c755c",
+  "time": "2026-12-22T12:15:08+00:00",
+  "author_time": "2026-12-22T12:15:08+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-5sja5g",
+  "subject": "In-RAM A/B of the final build against the deleted routines (runs kept)"
+ },
+ "benchmarks": [
+  {
+   "group": "lu_factor",
+   "name": "lu_factor[n=4000]",
+   "fullname": "dense_linalg::lu_factor::lu_factor[n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.9093009391807297
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.28537399299966637,
+    "max": 0.6050813709998693,
+    "mean": 0.40259610528560835,
+    "stddev": 0.10816044656444733,
+    "rounds": 7,
+    "median": 0.3757444929997291,
+    "iqr": 0.11021889900030146,
+    "q1": 0.33288377049984774,
+    "q3": 0.4431026695001492,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.28537399299966637,
+    "hd15iqr": 0.6050813709998693,
+    "ops": 2.4838789716820124,
+    "total": 2.8181727369992586,
+    "iterations": 1,
+    "data": [
+     0.447893684000519,
+     0.4383116549997794,
+     0.3757444929997291,
+     0.36188969500017265,
+     0.30387784599952283,
+     0.28537399299966637,
+     0.6050813709998693
+    ]
+   }
+  },
+  {
+   "group": "lu_factor",
+   "name": "lu_factor numpy[n=4000]",
+   "fullname": "dense_linalg::lu_factor::lu_factor numpy[n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.34113617799994245,
+    "max": 0.45989459799966426,
+    "mean": 0.4062254189999034,
+    "stddev": 0.04465564543918641,
+    "rounds": 7,
+    "median": 0.4132234740000058,
+    "iqr": 0.05728235450033026,
+    "q1": 0.3786897434997627,
+    "q3": 0.43597209800009296,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.34113617799994245,
+    "hd15iqr": 0.45989459799966426,
+    "ops": 2.461687411048588,
+    "total": 2.843577932999324,
+    "iterations": 1,
+    "data": [
+     0.44992471400018985,
+     0.4132234740000058,
+     0.402388788999815,
+     0.42201948199999606,
+     0.3549906979997104,
+     0.34113617799994245,
+     0.45989459799966426
+    ]
+   }
+  },
+  {
+   "group": "lu_factor",
+   "name": "lu_factor[n=6000]",
+   "fullname": "dense_linalg::lu_factor::lu_factor[n=6000]",
+   "params": {
+    "n": 6000
+   },
+   "param": "6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 1.1281004535471424
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.765734789999442,
+    "max": 1.2002769529999568,
+    "mean": 0.9798760452858915,
+    "stddev": 0.136744664068485,
+    "rounds": 7,
+    "median": 1.000847715999953,
+    "iqr": 0.12588952700025402,
+    "q1": 0.9101234510003451,
+    "q3": 1.036012978000599,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.765734789999442,
+    "hd15iqr": 1.2002769529999568,
+    "ops": 1.0205372453086523,
+    "total": 6.85913231700124,
+    "iterations": 1,
+    "data": [
+     1.0201399080006013,
+     1.2002769529999568,
+     1.000847715999953,
+     0.929926262000663,
+     0.8903206400000272,
+     1.051886048000597,
+     0.765734789999442
+    ]
+   }
+  },
+  {
+   "group": "lu_factor",
+   "name": "lu_factor numpy[n=6000]",
+   "fullname": "dense_linalg::lu_factor::lu_factor numpy[n=6000]",
+   "params": {
+    "n": 6000
+   },
+   "param": "6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8247071380001216,
+    "max": 1.2565720180000426,
+    "mean": 0.9445325870000099,
+    "stddev": 0.14844296945202534,
+    "rounds": 7,
+    "median": 0.8871973350005646,
+    "iqr": 0.07765091499913979,
+    "q1": 0.8719874470002651,
+    "q3": 0.9496383619994049,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.8247071380001216,
+    "hd15iqr": 1.0071689849992254,
+    "ops": 1.0587247213737365,
+    "total": 6.611728109000069,
+    "iterations": 1,
+    "data": [
+     0.8725058640002317,
+     1.2565720180000426,
+     1.0071689849992254,
+     0.8921077389995844,
+     0.8871973350005646,
+     0.8247071380001216,
+     0.8714690300002985
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T12:26:05.228844+00:00",
+ "version": "5.1.0",
+ "suite": "dense_linalg",
+ "argv": [
+  "--ops",
+  "lu_factor",
+  "--n",
+  "4000",
+  "6000",
+  "--repeat",
+  "7",
+  "--profile",
+  "ab-new-slab-rows"
+ ],
+ "profile": {
+  "name": "ab-new-slab-rows",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "26513"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "d6acfdaeb71f-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 20.747
+}

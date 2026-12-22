@@ -519,24 +519,17 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
 }
 
 // Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (row-major, leading
-// dimension ld) from the factor's columns from j0 (column-major s, leading dimension m), in 64 x 64
-// tiles: each tile's columns read down, its rows written across.
+// dimension ld) from the factor's columns from j0 (column-major s, leading dimension m): each row
+// written across, in parallel blocks of rows (64 x 64 tiles were 20% slower at n = 1000).
 template <typename T, bool upper>
-void unpack_tiles(const T* s, uint64_t m, uint64_t j0, uint64_t c1, T* out, uint64_t rows, uint64_t ld) {
+void unpack_rows(const T* s, uint64_t m, uint64_t j0, uint64_t c1, T* out, uint64_t rows, uint64_t ld) {
     if (c1 <= j0) return;
-    constexpr uint64_t B = 64;
+    constexpr uint64_t B = 16;
     ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [=](size_t rb) {
-        const uint64_t i0 = rb * B, i1 = std::min(rows, i0 + B);
-        for (uint64_t c0 = j0; c0 < c1; c0 += B) {
-            const uint64_t e1 = std::min(c1, c0 + B);
-            for (uint64_t j = c0; j < e1; ++j) {
-                const T* col = s + (j - j0) * m;
-                T* o = out + j;
-                for (uint64_t i = i0; i < i1; ++i) {
-                    const T v = col[i];
-                    o[i * ld] = upper ? (j >= i ? v : T(0)) : (j < i ? v : j == i ? T(1) : T(0));
-                }
-            }
+        for (uint64_t i = rb * B; i < std::min(rows, rb * B + B); ++i) {
+            T* o = out + i * ld;
+            const T* x = s + i - j0 * m;  // x[j m] = F(i, j)
+            for (uint64_t j = j0; j < c1; ++j) o[j] = upper ? (j >= i ? x[j * m] : T(0)) : (j < i ? x[j * m] : j == i ? T(1) : T(0));
         }
     });
 }
@@ -557,8 +550,8 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
         }
         if (j0) core::long_run_check_interrupt();
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
-        unpack_tiles<T, true>(s, m, j0, j1, u, k, n);
-        unpack_tiles<T, false>(s, m, j0, std::min(j1, k), l, m, k);
+        unpack_rows<T, true>(s, m, j0, j1, u, k, n);
+        unpack_rows<T, false>(s, m, j0, std::min(j1, k), l, m, k);
         if (f_file) loader.used(f + j0 * m, (j1 - j0) * m * sizeof(T));
     }
     if (u_file) core::write_behind_account(u, k * n * sizeof(T));
