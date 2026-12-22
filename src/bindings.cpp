@@ -33,6 +33,7 @@ bool python_interrupt_pending() {
 
 }  // namespace
 thread_local int t_gil_kept = 0;  // (bindings_common.hpp GilKept)
+std::atomic<uint64_t> g_gil_releases{0};  // (bindings_common.hpp GilRelease)
 namespace {
 // The GIL audit (core/LongRun.hpp set_gil_audit): a fan-out point reached while this thread
 // holds the GIL records the Python frames above the call (the innermost three), with the
@@ -202,6 +203,8 @@ PYBIND11_MODULE(_pycauset, m) {
     }, py::arg("on"),
           "Internal: the GIL audit on or off (core/LongRun.hpp); returns, and clears, the engine work "
           "recorded so far that ran while its thread held the GIL.");
+    m.def("_gil_releases", []() { return g_gil_releases.load(); },
+          "Internal: how many times an engine call has released the GIL (the GIL audit's small calls).");
     m.def("_set_debug_events", [](bool on) {
         pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
     }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
