@@ -223,7 +223,6 @@ set(PYCAUSET_SOURCES
     src/core/ObjectFactory.cpp
     src/vector/VectorBase.cpp
     src/vector/DenseVector.cpp
-    src/vector/UnitVector.cpp
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatvecPacked.cpp

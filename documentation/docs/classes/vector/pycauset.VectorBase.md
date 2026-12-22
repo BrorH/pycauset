@@ -37,7 +37,7 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
   `v.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `v.seed`: 0 (the storage's random seed; matrices drawn at random record theirs).
 * `v.close()`: drop this object's hold on the storage now (other views keep it). Its
-  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  elements are not read afterwards (`ValueError`); an identity matrix, which
   stores nothing, still takes part in operations.
 * `v.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `v.ndim`: 1 (NumPy's attribute).

@@ -54,7 +54,6 @@ void bind_order(py::module_& m);
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 
 namespace pycauset_bindings {
@@ -92,7 +91,6 @@ inline const void* structure_class_of(const pycauset::VectorBase* src, const std
         type = nullptr;
         return nullptr;
     }
-    if (src->get_structure() == S::UNIT_VECTOR) return as_structure<pycauset::UnitVector>(src, type);
     return as_structure<pycauset::DenseVectorBase>(src, type);
 }
 
@@ -251,24 +249,6 @@ auto maybe_without_gil(uint64_t elements, std::initializer_list<const Persistent
 inline uint64_t dim_arg(int64_t n) {
     if (n < 0) throw py::value_error("negative dimensions are not allowed");
     return static_cast<uint64_t>(n);
-}
-
-// An element index along an axis of length `dim`: negative counts from the end, as A[i, j].
-inline uint64_t index_arg(int64_t i, uint64_t dim) {
-    if (i < 0) i += static_cast<int64_t>(dim);
-    if (i < 0 || static_cast<uint64_t>(i) >= dim) throw py::index_error("index out of bounds");
-    return static_cast<uint64_t>(i);
-}
-
-// An index given as any Python integer (2**64 too: IndexError, not a signature dump).
-inline uint64_t index_arg(const py::handle& i, uint64_t dim) {
-    if (py::isinstance<py::bool_>(i) || !PyIndex_Check(i.ptr())) throw py::type_error("an index must be an integer");
-    const py::object k = py::reinterpret_steal<py::object>(PyNumber_Index(i.ptr()));
-    if (!k) throw py::error_already_set();
-    int overflow = 0;
-    const long long v = PyLong_AsLongLongAndOverflow(k.ptr(), &overflow);
-    if (overflow != 0) throw py::index_error("index out of bounds");
-    return index_arg(static_cast<int64_t>(v), dim);
 }
 
 // A user's dtype argument (a name, a NumPy code, np.float32, np.dtype(...), int, ...) through

@@ -138,7 +138,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
         const double bits = width == 0 ? 64 : width;
         const double r = static_cast<double>(rows), c = static_cast<double>(cols);
         double elements = r * c;
-        if (structure == S::IDENTITY || structure == S::UNIT_VECTOR) elements = 0;
+        if (structure == S::IDENTITY) elements = 0;
         else if (structure == S::DIAGONAL) elements = r < c ? r : c;
         else if (structure == S::TRIANGULAR || structure == S::SYMMETRIC || structure == S::ANTISYMMETRIC ||
                  structure == S::HERMITIAN || structure == S::SKEW_HERMITIAN) elements = r * r / 2;

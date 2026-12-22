@@ -321,7 +321,6 @@ ReductionValue trace(const MatrixBase& m) {
 }
 
 ReductionValue sum(const VectorBase& v) {
-    if (auto p = unit_reduction_proxy(v)) return sum(*p);
     auto row = as_row_matrix(v);
     return sum(*row);
 }
@@ -779,7 +778,6 @@ bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& magnitudes) 
 }
 
 Extremes extremes(const VectorBase& v) {
-    if (auto p = unit_reduction_proxy(v)) return extremes(*p);
     auto row = as_row_matrix(v);
     return extremes(*row);
 }
@@ -803,7 +801,6 @@ bool contains(const MatrixBase& m, bool zero) {
 }
 
 bool contains(const VectorBase& v, bool zero) {
-    if (auto p = unit_reduction_proxy(v)) return contains(*p, zero);
     return contains(*as_row_matrix(v), zero);
 }
 
@@ -909,23 +906,18 @@ uint64_t arg_extreme(const MatrixBase& m, bool max) {
     return pos;
 }
 
-// A vector through its 1 x n row; a unit vector's sum-like reductions through its length-2
-// one-hot proxy (the same values, apart from how many zeros: not for counts, means or positions).
+// A vector through its 1 x n row.
 ReductionValue prod(const VectorBase& v) {
-    if (auto p = unit_reduction_proxy(v)) return prod(*p);
     return prod(*as_row_matrix(v));
 }
 Extremes nanextremes(const VectorBase& v) {
-    if (auto p = unit_reduction_proxy(v)) return nanextremes(*p);
     return nanextremes(*as_row_matrix(v));
 }
 ReductionValue nansum(const VectorBase& v) {
-    if (auto p = unit_reduction_proxy(v)) return nansum(*p);
     return nansum(*as_row_matrix(v));
 }
 double sq_deviations(const VectorBase& v) { return sq_deviations(*as_row_matrix(v)); }
 uint64_t count(const VectorBase& v, bool not_nan) {
-    if (auto p = not_nan ? nullptr : unit_reduction_proxy(v)) return count(*p, not_nan);
     return count(*as_row_matrix(v), not_nan);
 }
 uint64_t arg_extreme(const VectorBase& v, bool max) { return arg_extreme(*as_row_matrix(v), max); }

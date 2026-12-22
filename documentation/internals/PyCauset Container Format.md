@@ -198,7 +198,7 @@ Load: pick the valid slot with the highest generation, check its pointers and CR
 metadata, map the payload at `payload_offset` copy-on-write, then (with `verify=True`; the
 default is `verify=False`) read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
 without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
-silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
+silently, when only the header and metadata had CRCs). Identity matrices have
 no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file
 larger than RAM (a causal matrix of 10^6 elements is 62.5 GB) of which only a part will be
 read. Under `verify=False` a file that carries derived values (a saved determinant, norms,

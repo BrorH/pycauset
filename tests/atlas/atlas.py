@@ -72,7 +72,7 @@ def is_int(d: str) -> bool:
 # --------------------------------------------------------------------------- operands
 
 STRUCTURES = ["dense", "triangular", "strict_triangular", "diagonal", "identity", "symmetric",
-              "antisymmetric", "hermitian", "skew_hermitian", "causal", "c_plus_ct", "block", "vector", "unit_vector"]
+              "antisymmetric", "hermitian", "skew_hermitian", "causal", "c_plus_ct", "block", "vector"]
 # A block matrix's grid: uneven partitions, so element-wise pairs with another grid or matrix refine.
 BLOCK_ROWS, BLOCK_COLS = (0, 5, N), (0, 9, 11, N)
 
@@ -145,10 +145,6 @@ def reference(structure: str, dtype: str, seed: int) -> np.ndarray:
         return u | u.T if dtype == "bool" else u + u.T
     if structure == "vector":
         return _values(dtype, (N,), seed)
-    if structure == "unit_vector":
-        v = np.zeros(N, dtype=np_dtype(dtype))
-        v[seed % N] = 1
-        return v
     raise ValueError(structure)
 
 
@@ -165,8 +161,6 @@ def build(structure: str, dtype: str, ref: np.ndarray, seed: int):
             return pc.BlockMatrix(grid)
         if structure == "vector":
             return pc.vector(ref, dtype=dtype)
-        if structure == "unit_vector":
-            return pc.UnitVector(N, seed % N, dtype=dtype)
         if structure == "identity":
             return pc.IdentityMatrix(N, dtype=dtype)
         if structure in ("triangular", "strict_triangular"):
@@ -447,14 +441,12 @@ def _cast_class(x, ref: np.ndarray, target: str):
     """The class `x.astype(target)` has: the operand's, where that class holds the result.
 
     documentation/docs/classes: matrix/pycauset.MatrixBase.md (astype), AntiSymmetricMatrix.md,
-    HermitianMatrix.md, IdentityMatrix.md, vector/pycauset.UnitVector.md. Not written there and
+    HermitianMatrix.md, IdentityMatrix.md. Not written there and
     taken from the engine (the reasoning of the documented cases): `A != 0` of an antisymmetric or
     skew-Hermitian matrix is a SymmetricMatrix, and the real part of a skew-Hermitian matrix
     follows the antisymmetric rules."""
     name = type(x).__name__
     k = kind(target)
-    if name == "UnitVector":
-        return "DenseVector"
     if name == "IdentityMatrix":  # "depending on the dtypes and the shape": either, never dense here
         return ("IdentityMatrix", "DiagonalMatrix")
     if name == "HermitianMatrix":
@@ -473,8 +465,7 @@ def _cast_class(x, ref: np.ndarray, target: str):
 
 
 def _copy_class(x, a):
-    name = type(x).__name__
-    return "DenseVector" if name == "UnitVector" else name
+    return type(x).__name__
 
 
 def _materialize_class(x, a):
@@ -1686,7 +1677,7 @@ def _hermitian_input(structure: str, dtype: str) -> bool:
 
 
 def applicable(op: Op, dtype: str, structure: str, view: str) -> bool:
-    is_vec = structure in ("vector", "unit_vector")
+    is_vec = structure == "vector"
     if is_vec and not op.vector:
         return False
     if not is_vec and not op.matrix:
@@ -1736,7 +1727,7 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
         for d1, d2 in itertools.product(DTYPES, DTYPES):
             if d1 != d2:
                 cells.append(Cell(op.name, d1, "dense", "plain", dtype2=d2))
-    mats = [s for s in STRUCTURES if s not in ("vector", "unit_vector", "causal", "c_plus_ct")]
+    mats = [s for s in STRUCTURES if s not in ("vector", "causal", "c_plus_ct")]
     for op in paired:
         for s1, s2 in itertools.product(mats, mats):
             if s1 != s2:
