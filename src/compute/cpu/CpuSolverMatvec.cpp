@@ -7,6 +7,7 @@
 #include "pycauset/core/BufferPool.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
+#include "../ooc/Panels.hpp"  // for_each_panel
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -260,8 +261,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if (!out) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
-        read_rows(*as_row_matrix(v), 0, 1, x.data());
         W* y = out->data();
+        if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
+        else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
             // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
             // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
@@ -271,12 +273,20 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             const values::Reader<W> reader(*st);
             const uint64_t pr = std::max<uint64_t>(1, (uint64_t{16} << 20) / (rows * sizeof(W)));
             const core::PoolScratch<W> buf(std::min(pr, cols) * rows);
-            for (uint64_t p0 = 0; p0 < cols; p0 += pr) {
-                const uint64_t p1 = std::min(cols, p0 + pr);
+            // The panels by ooc::for_each_panel: a whole file's next panel asked for ahead, a used
+            // one let go past what stays resident (a window's panels: read as they come).
+            std::vector<uint64_t> starts;
+            for (uint64_t p0 = 0; p0 < cols; p0 += pr) starts.push_back(p0);
+            starts.push_back(cols);  // (no columns: the one start, no panel)
+            const bool file = cols > 0 && st->is_file_backed() && !st->is_subview() && !st->shared_mapper()->is_pending();
+            const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
+            const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;
+            ooc::for_each_panel(starts, base, file, [row_bytes](uint64_t p) { return p * row_bytes; },
+                                [&](size_t, uint64_t p0, uint64_t p1) {
                 reader.read(p0, p1, buf.get());
                 blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),
                            static_cast<int>(rows), x.data() + p0, 1, p0 == 0 ? W(0) : W(1), y, 1);
-            }
+            });
             out->set_scalar(1.0);
             debug_trace::set_last("cpu.matvec.stored_panels");
             return true;
