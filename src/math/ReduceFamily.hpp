@@ -48,9 +48,12 @@
 //     void absorb(const Lane& z);                                // a lane's rows into it
 //     static void join(Lane& z, const Lane& y);                  // optional: z, y of two row blocks
 //                                                                // as one (default z += y)
-// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen) must offer join:
-// each_column adds the blocks' lanes of a column before absorbing them, and 1 + 1 of Seen's
-// "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of ones was False).
+//     static constexpr bool kLanesFirst;                         // optional: its lanes beat whole
+//                                                                // rows at every size (each_row)
+// A lane that is not a running sum (Seen's bits: a non-zero seen, a zero seen; the extremes' lo
+// and hi) must offer join: each_column adds the blocks' lanes of a column before absorbing them,
+// and 1 + 1 of Seen's "non-zero seen" bit is its "zero seen" bit (all(M, axis=0) of a matrix of
+// ones was False). Lane{} is an empty lane (each_column and mirrored_lines start from it).
 
 #include <algorithm>
 #include <atomic>
@@ -137,7 +140,11 @@ inline void bits_seen(const uint64_t* w, uint64_t b, uint64_t len, bool& one, bo
 template <typename Acc>
 inline constexpr bool positions_v = requires { requires Acc::kPositions; };
 template <typename Acc>
-inline constexpr bool lanes_v = requires { typename Acc::Lane; };
+inline constexpr bool lanes_v = requires { typename Acc::Lane; requires !std::is_void_v<typename Acc::Lane>; };
+// Whether each_row reads a packed kind's rows by its lanes at every size (kLanesFirst), not only
+// from kMirroredRows.
+template <typename Acc>
+inline constexpr bool lanes_first_v = requires { requires Acc::kLanesFirst; };
 // Whether Acc takes a span standing for its conjugate mirror too (kConjugates: a Hermitian kind).
 template <typename Acc>
 inline constexpr bool conjugates_v = requires { requires Acc::kConjugates; };
@@ -517,7 +524,7 @@ struct LaneOf {
 };
 template <typename Acc, typename C>
 struct LaneOf<Acc, C, std::void_t<typename Acc::Lane>> {
-    using type = typename Acc::Lane;
+    using type = std::conditional_t<std::is_void_v<typename Acc::Lane>, C, typename Acc::Lane>;
 };
 // Lanes of two row blocks of a column as one: the accumulator's join, else their sum.
 template <typename Acc, typename Lane>
@@ -573,6 +580,9 @@ template <typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
+    // (Lanes where they come first: the extremes' and the counts' lanes were 1.2-2.3x slower here
+    // than the transposed tiles, max(S, axis=0) at n = 1-4k.)
+    constexpr bool kLanes = lanes_v<Acc> && lanes_first_v<Acc>;
     std::vector<Acc> out = line_accumulators<Acc>(n, init);
     const uint64_t cap = std::max<uint64_t>(32, (uint64_t{64} << 20) / (n * sizeof(Acc)));  // (32: ParallelFor's least)
     const uint64_t nb = std::clamp<uint64_t>(n / 32, 1, std::min<uint64_t>(64, cap));
@@ -595,14 +605,14 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
         for (uint64_t q = i0; q < n; ++q) cols[b].push_back(init(q));
         Acc* col = cols[b].data() - i0;  // (col[q] for q > i0)
         zip::Scratch<C> sc(n, n, 1);
-        const core::PoolScratch<C> rows(th * n), T(lanes_v<Acc> ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
+        const core::PoolScratch<C> rows(th * n), T(kLanes ? 0 : kS * kW), mir(m == Mirror::Same ? 0 : n);
         using Lane = typename LaneOf<Acc, C>::type;  // (lanes: a column part a running value, a row at a time)
-        const core::PoolScratch<Lane> lanes(lanes_v<Acc> ? n : 0);
+        const core::PoolScratch<Lane> lanes(kLanes ? n : 0);
         Lane* z = lanes.get();
-        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(z), 0, n * sizeof(Lane));
+        if constexpr (kLanes) std::fill(z, z + n, Lane{});
         uint64_t held = 0;
         const auto absorb = [&] {
-            if constexpr (lanes_v<Acc>) {
+            if constexpr (kLanes) {
                 for (uint64_t c = i0 + 1; c < n; ++c) col[c].absorb(z[c]), z[c] = Lane{};
             }
             held = 0;
@@ -635,7 +645,7 @@ std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& i
             }
             // Column parts: column c takes rows [ra, min(rb, c)): a row at a time into the lanes, or
             // transposed 64 columns at a time.
-            if constexpr (lanes_v<Acc>) {
+            if constexpr (kLanes) {
                 for (uint64_t i = ra; i < rb && i + 1 < n; ++i) {
                     const C* x = rows.get() + (i - ra) * n + i + 1;
                     if (mc != Mirror::None) {
@@ -691,12 +701,14 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     zip::Side<C> S(a, rows, n);
     if (diagonal_values(a, S, [&](uint64_t i, C v) { diagonal_line(out[i], i, v, S.r.zero(), n); })) return out;
     // A packed kind's rows from its stored rows (one pass; full rows read the stored columns, a
-    // page of every stored row each): for an accumulator with lanes, and for the others from
+    // page of every stored row each): for a sum's lanes (kLanesFirst), and for the others from
     // n = kMirroredRows. Below it the reader's full rows (each a long span) are faster for those
     // (the mirrored column parts are spans of a block's height, 16-32 rows at n = 1-2k: argmax 1.6x,
-    // max 1.4x slower at n = 1,024, argmax 1.1x at 5,500; 1.1-1.2x faster from 6,000), and the
-    // stored triangle is at most 150 MB.
-    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_v<Acc> || n >= kMirroredRows))
+    // max 1.4x slower at n = 1,024, argmax 1.1x at 5,500; 1.1-1.2x faster from 6,000; with the
+    // extremes' and the counts' lanes max 1.2-2x, count_nonzero of int8 1.7x slower at n = 1-3k),
+    // and the stored triangle is at most 150 MB: in RAM (the read gate's 16 reads there are pages
+    // a file that small keeps).
+    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (lanes_first_v<Acc> || n >= kMirroredRows))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
     // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
@@ -865,7 +877,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
         const core::PoolScratch<const C*> rowp(hmax);
         if constexpr (lanes_v<Acc>) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
         Lane* z = lanes_v<Acc> ? lanes[b]->get() : nullptr;
-        if constexpr (lanes_v<Acc>) std::memset(static_cast<void*>(z), 0, n * sizeof(Lane));  // (zero bits: 0 of every lane type)
+        if constexpr (lanes_v<Acc>) std::fill(z, z + n, Lane{});  // (Lane{}: an empty lane, 0 for a sum)
         C* T = tile.get();
         uint64_t held = 0;  // rows added to the lanes since they were absorbed
         const auto absorb = [&] {
