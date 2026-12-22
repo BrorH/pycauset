@@ -22,6 +22,8 @@ import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must
 import numpy as np  # noqa: E402
 from benchdb import Run, add_arguments
 
+_TOL = None
+
 
 def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
     if op == "det":
@@ -48,6 +50,8 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.inv(m)), (lambda: np.linalg.inv(a))
     if op == "inv_sym":  # the symmetric class (?sytri), against NumPy's general inverse
         return (lambda m: pc.inv(m)), (lambda: np.linalg.inv(a))
+    if op == "eigvalsh_topk":  # the 5 of largest magnitude, the iterative solver (--tol)
+        return (lambda m: pc.eigvalsh(m, k=5, tol=_TOL)), (lambda: np.linalg.eigvalsh(a))
     raise SystemExit(f"unknown op {op}")
 
 
@@ -56,8 +60,11 @@ def main():
     ap.add_argument("--ops", nargs="*", default=["det", "solve", "eigh", "svd"])
     ap.add_argument("--n", type=int, nargs="*", default=[256, 1024, 2000])
     ap.add_argument("--repeat", type=int, default=0, help="0: 15 below n = 512, 7 to 2048, 4 above")
+    ap.add_argument("--tol", type=float, default=None, help="eigvalsh_topk's tol (None: the default)")
     add_arguments(ap)
     args = ap.parse_args()
+    global _TOL
+    _TOL = args.tol
     rec = Run("dense_linalg", args)
     pc.set_progress(False)
     rng = np.random.default_rng(0)
@@ -66,7 +73,7 @@ def main():
         r = args.repeat or (15 if n < 512 else 7 if n <= 2048 else 4)
         for op in args.ops:
             a = rng.standard_normal((n + n // 2, n) if op == "svd" else (n, n))
-            if op in ("eigh", "inv_sym"):
+            if op in ("eigh", "inv_sym", "eigvalsh_topk"):
                 a = a + a.T
             if op == "cholesky":
                 a = a @ a.T + n * np.eye(n)
@@ -88,7 +95,8 @@ def main():
             del mats
             ratio = statistics.median(tp) / statistics.median(tn)
             print(f"{op:>6} {n:6d} {statistics.median(tp):11.5f} {statistics.median(tn):9.5f} {ratio:6.2f}", flush=True)
-            rec.add(op, tp, group=op, params={"n": n}, ratio=ratio)
+            params = {"n": n, "tol": args.tol} if op == "eigvalsh_topk" else {"n": n}
+            rec.add(op, tp, group=op, params=params, ratio=ratio)
             rec.add(f"{op} numpy", tn, group=op, params={"n": n})
     rec.save()
 

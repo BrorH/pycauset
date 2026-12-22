@@ -868,7 +868,7 @@ def test_top_k_eigenvectors_of_the_pauli_jordan_matrix_out_of_core():
     # (The +- pairs are equal in magnitude to rounding: NumPy's order within a pair is its rounding's.)
     np.testing.assert_allclose(np.sort(np.asarray(w)), np.sort(_topk_reference(A, 8, True)), rtol=1e-6)
     _assert_eigenpairs(A, w, V, 8)
-    np.testing.assert_array_equal(np.asarray(pc.eigvalsh(iD, k=8)), np.asarray(w))
+    np.testing.assert_allclose(np.asarray(pc.eigvalsh(iD, k=8)), np.asarray(w), rtol=1e-10)  # (tol 1e-6 vs 1e-10)
     Vn = np.asarray(V)
     np.testing.assert_allclose(Vn.conj().T @ Vn, np.eye(8), atol=1e-10)
     assert np.asarray(w)[0] > 0 and np.asarray(w)[1] == -np.asarray(w)[0]  # ties: positive first
