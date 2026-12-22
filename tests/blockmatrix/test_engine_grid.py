@@ -148,6 +148,41 @@ def test_a_grids_symmetry_is_read_from_its_tiles_for_the_top_k_solvers():
         pc.eigvalsh(S2, k=3)
 
 
+def test_a_complex_grid_reaches_the_top_k_solvers_leaf_by_leaf():
+    """Two causal sets joined with pc.zeros blocks (workflow hunt, part 2): the top-k solvers made
+    one dense real copy of the whole complex grid (7.2 GB at 30,000) and iterated on it, 20x the
+    parts' time. Each leaf now becomes real in its class: the Pauli-Jordan leaves stay closures
+    over their bits, and the grid's values equal the joined matrix's."""
+    from pycauset.spacetime import MinkowskiDiamond
+
+    D1 = MinkowskiDiamond(2).sprinkle(60, seed=1).pauli_jordan()
+    D2 = MinkowskiDiamond(2).sprinkle(40, seed=2).pauli_jordan()
+    U = pc.block([[D1, pc.zeros((60, 40), dtype="complex128")], [pc.zeros((40, 60), dtype="complex128"), D2]])
+    full = np.block([[pc.to_numpy(D1), np.zeros((60, 40))], [np.zeros((40, 60)), pc.to_numpy(D2)]])
+    pc._native._debug_kernel_log_start()
+    try:
+        w = np.asarray(pc.eigvalsh(U, k=4))
+    finally:
+        log = pc._native._debug_kernel_log_stop()
+    assert any(e.startswith("cpu.matvec.bit_closure") for e in log), log
+    ref = np.sort(np.linalg.eigvalsh(full))[[0, 1, -2, -1]]
+    np.testing.assert_allclose(np.sort(w), ref, rtol=1e-8, atol=1e-10)
+    # One factor for the whole grid: real values (a complex grid of real leaves) work as real ones;
+    # a real leaf beside an imaginary one is both, refused as for one matrix.
+    rng = np.random.default_rng(3)
+    a = rng.standard_normal((30, 30))
+    R = pc.block([[pc.matrix((a + a.T).astype(complex)), pc.zeros((30, 20), dtype="complex128")],
+                  [pc.zeros((20, 30), dtype="complex128"), pc.identity(20, dtype="complex128")]])
+    r = np.block([[a + a.T, np.zeros((30, 20))], [np.zeros((20, 30)), np.eye(20)]])
+    np.testing.assert_allclose(np.sort(np.asarray(pc.eigvalsh(R, k=3))),
+                               np.sort(np.linalg.eigvalsh(r)[np.argsort(-np.abs(np.linalg.eigvalsh(r)))[:3]]),
+                               rtol=1e-8)
+    M = pc.block([[D1, pc.zeros((60, 30), dtype="complex128")],
+                  [pc.zeros((30, 60), dtype="complex128"), pc.matrix((a + a.T).astype(complex))]])
+    with pytest.raises(TypeError, match="all real or all imaginary"):
+        pc.eigvalsh(M, k=2)
+
+
 @pytest.mark.parametrize("dtype", [np.float64, np.float32, np.complex128])
 def test_a_grid_product_adds_its_terms_into_one_tile(dtype):
     """G @ G: each block's dense terms add into one tile (?gemm with beta 1), the leaves (windows

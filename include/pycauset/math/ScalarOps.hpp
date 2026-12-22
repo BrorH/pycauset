@@ -79,6 +79,12 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
 // pair (math/BlockOps.hpp's mirrored_tiles).
 bool has_exact_structure(const MatrixBase& a, Structure s);
 
+// Whether a's class holds structure s by construction, exactly, with no value read: a real
+// symmetric, identity or diagonal matrix (any view) is symmetric; a real antisymmetric matrix (no
+// window) is antisymmetric. False means only "not by its class". The top-k solvers' first question,
+// and a grid's diagonal tiles' in has_exact_structure.
+bool class_has_structure(const MatrixBase& a, Structure s);
+
 // For pc.causal_matrix(data): (some value is neither 0 nor 1, some non-zero value is on or below
 // the diagonal), read a block of rows at a time.
 std::pair<bool, bool> causal_input_check(const MatrixBase& a);

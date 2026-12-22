@@ -190,10 +190,23 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
 // Whether a (square) has structure s, read as W: a grid tile pair by tile pair (a diagonal tile
 // as a matrix of its own, an off-diagonal pair against each other: BlockOps' mirrored_tiles), any
 // other matrix by mirrored_pair.
+// Exactly (t.exact), a tile answered by its class reads nothing: a diagonal tile whose class holds
+// s (a joined set's antisymmetric blocks), and an off-diagonal pair of identity tiles (scaled
+// identities: zero blocks, held so by the top-k solvers), mirrored when their one value is.
 template <typename W>
 bool mirrored(const MatrixBase& a, Structure s, const Tol& t) {
     bool all = true;
+    auto identity_pair = [&](const MatrixBase& x, const MatrixBase& y) {
+        if (x.get_structure() != Structure::IDENTITY || y.get_structure() != Structure::IDENTITY ||
+            is_complex_dtype(x.get_data_type()) || is_complex_dtype(y.get_data_type()))
+            return false;
+        const double sign = s == Structure::ANTISYMMETRIC ? -1.0 : 1.0;
+        all = std::min(x.rows(), x.cols()) == 0 || x.get_element_as_double(0, 0) == sign * y.get_element_as_double(0, 0);
+        return true;
+    };
     if (block::mirrored_tiles(a, [&](const MatrixBase& x, const MatrixBase& y, bool diagonal) {
+            if (t.exact && diagonal && class_has_structure(x, s)) return all = true;
+            if (t.exact && !diagonal && s != Structure::HERMITIAN && identity_pair(x, y)) return all;
             all = diagonal ? mirrored<W>(x, s, t) : mirrored_pair<W>(x, y, s, t, false);
             return all;
         }))
@@ -245,6 +258,13 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     bool r = false;
     with_compute_type(a, [&](auto tag) { r = mirrored<typename decltype(tag)::type>(a, s, Tol{rtol, atol, false}); });
     return r;
+}
+
+bool class_has_structure(const MatrixBase& a, Structure s) {
+    if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
+    const Structure st = a.get_structure();
+    if (s == Structure::SYMMETRIC) return st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL;
+    return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !a.is_subview();
 }
 
 bool has_exact_structure(const MatrixBase& a, Structure s) {
