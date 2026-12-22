@@ -7,6 +7,7 @@
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/vector/VectorBase.hpp"
@@ -75,8 +76,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
     const uint64_t n = C.rows();
     auto K = std::make_unique<TriangularMatrix<double>>(n, output_path);
 
-    const char* c_raw_bytes = reinterpret_cast<const char*>(C.data());
-    char* k_base_ptr = reinterpret_cast<char*>(K->data());
+    const access::Layout Lc = access::layout_of(C), Lk = access::layout_of(*K);
 
     // K = C (aI + C)^-1 = I - a (aI + C)^-1 (C commutes with aI + C), so K's strict upper part is
     // -a times that of the inverse: one LAPACK ?trtri on the dense aI + C.
@@ -95,7 +95,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         ParallelFor(0, n, [&](size_t i) {
             double* r = m + i * n;
             r[i] = a;  // below the diagonal is not read
-            const uint64_t* w = reinterpret_cast<const uint64_t*>(c_raw_bytes + C.get_row_offset(i));
+            const uint64_t* w = reinterpret_cast<const uint64_t*>(Lc.stored_row(i).ptr);
             for (uint64_t b = 0; b + i + 1 < n; ++b) r[i + 1 + b] = ((w[b / 64] >> (b % 64)) & 1u) ? 1.0 : 0.0;
         });
         debug_trace::set_last("cpu.compute_k.trtri");
@@ -103,7 +103,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         const lapack_int info = LAPACKE_dtrtri(LAPACK_ROW_MAJOR, 'U', 'N', ln, m, ln);
         if (info != 0) throw std::logic_error("compute_k: ?trtri failed (" + std::to_string(info) + ")");
         ParallelFor(0, n, [&](size_t i) {
-            double* k = reinterpret_cast<double*>(k_base_ptr + K->get_row_offset(i));
+            double* k = reinterpret_cast<double*>(Lk.writable_row(i));
             const double* r = m + i * n;
             for (uint64_t j = i + 1; j < n; ++j) k[j - i - 1] = -a * r[j];
         });
@@ -116,8 +116,7 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
         for (int64_t i = static_cast<int64_t>(j) - 1; i >= 0; --i) {
             double sum = 0.0;
 
-            const uint64_t row_offset = C.get_row_offset(static_cast<uint64_t>(i));
-            const uint64_t* row_ptr = reinterpret_cast<const uint64_t*>(c_raw_bytes + row_offset);
+            const uint64_t* row_ptr = reinterpret_cast<const uint64_t*>(Lc.stored_row(static_cast<uint64_t>(i)).ptr);
 
             if (j > static_cast<uint64_t>(i) + 1) {
                 const uint64_t max_bit_index = j - static_cast<uint64_t>(i) - 2;
@@ -155,9 +154,8 @@ std::unique_ptr<TriangularMatrix<double>> cpu::compute_k_matrix(
             const double val = ((c_ij ? 1.0 : 0.0) - sum) / a;
             col_j[static_cast<uint64_t>(i)] = val;
 
-            const uint64_t k_row_offset = K->get_row_offset(static_cast<uint64_t>(i));
             const uint64_t k_col_idx = j - (static_cast<uint64_t>(i) + 1);
-            double* k_row_ptr = reinterpret_cast<double*>(k_base_ptr + k_row_offset);
+            double* k_row_ptr = reinterpret_cast<double*>(Lk.writable_row(static_cast<uint64_t>(i)));
             k_row_ptr[k_col_idx] = val;
         }
     });

@@ -52,6 +52,11 @@ def into(out: Any, compute: Callable[[], Any], name: str, window: bool = False) 
     if not isinstance(r, native) or (type(r) is not type(out) and not dense) or r.dtype != out.dtype:
         what = _describe(r) if isinstance(r, native) else type(r).__name__
         raise TypeError(f"{name}: the result is a {what}; the output is a {_describe(out)} (no casting)")
+    # A triangle without its diagonal holds no diagonal values (S += T): not its class. (The other
+    # way, T *= S, its zero diagonal is written.)
+    if isinstance(out, _native.TriangularMatrix) and isinstance(r, _native.TriangularMatrix) and \
+            r.has_diagonal and not out.has_diagonal:
+        raise TypeError(f"{name}: the result is a triangle with its diagonal; the output is one without (no casting)")
     if tuple(r.shape) != tuple(out.shape):
         raise ValueError(f"{name}: the result's shape {tuple(r.shape)} is not the output's {tuple(out.shape)}")
     if _native._assign(out, r, taken):

@@ -5,6 +5,7 @@
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace pycauset::core {
@@ -50,11 +51,26 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
         return nullptr;
     if (structure == Structure::TRIANGULAR && cls::stored_diagonal(*d) != has_diagonal) return nullptr;
     const auto storage = d->shared_mapper();
+    // A bool result in packed words (dense, a triangle) is written a word (64 elements) at a time.
+    // The zip family's word routes that read every operand word for word in the result's layout
+    // (C |= D of two causal matrices, Z &= W of two dense ones) read a word before writing it; its
+    // other bit routes (an operand read by tiles, a transpose, a structured operand's constant
+    // pieces under a dense result, a view over bits, a broadcast) write a word before reading all
+    // of it from an operand over the same storage: Z &= D.T, Z ^= C gave all False / Z unchanged
+    // (prover 6, W1). There the result takes no storage an operand reads (a new one, which the
+    // destination then takes: n^2 / 8 bytes).
+    const bool packed = dtype == DataType::BIT && (structure == Structure::DENSE || structure == Structure::TRIANGULAR);
+    const bool word_for_word = std::all_of(operands.begin(), operands.end(), [&](const MatrixBase* m) {
+        return (m->rows() == 1 && m->cols() == 1) ||
+               (!m->is_transposed() && !m->is_subview() && !cls::bit_view(*m) && m->get_structure() == structure &&
+                m->rows() == rows && m->cols() == cols &&
+                (structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == has_diagonal));
+    });
     for (const MatrixBase* m : operands) {
         // An operand over the same storage reads it where the result writes, or not at all.
         const bool over_bits = cls::bit_view(*m) && cls::bit_view(*m)->bits().shared_mapper() == storage;
-        if (over_bits || (m->shared_mapper() == storage &&
-                          (m->is_subview() || m->is_transposed() || m->rows() != rows || m->cols() != cols)))
+        if (over_bits || (m->shared_mapper() == storage && ((packed && !word_for_word) || m->is_subview() ||
+                                                            m->is_transposed() || m->rows() != rows || m->cols() != cols)))
             return nullptr;
     }
     storage->end_fresh();  // written by this call through its mapping or a sink: never an explicit write (RangeWriter.hpp)

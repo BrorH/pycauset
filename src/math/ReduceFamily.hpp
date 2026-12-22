@@ -289,7 +289,8 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
     if (pt.spans != 1) return std::nullopt;
     const auto& tri = cls::expect<TriangularMatrixBase>(a);
     const bool diag = st != Structure::TRIANGULAR || tri.has_diagonal();
-    auto offset = [&](uint64_t i) { return i < n ? tri.get_row_offset(i) : src.bytes; };
+    const access::Layout L = access::packed_layout(tri, sizeof(C), nullptr, src.bytes, false);  // (rows made: no base)
+    auto offset = [&](uint64_t i) { return L.offset(i); };
     // Panels of whole tiles, about `panel` bytes of stored rows each.
     std::vector<uint64_t> starts{0};
     for (uint64_t t = 1; t < pt.tiles; ++t)
@@ -824,14 +825,14 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // values read as stored: panels of a long row cost twice the time at n = 4096) one panel.
     // Their accumulators within 64 MB.
     const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
-    // A file's panels at least a page of each row wide (4 KB of values, of bits): narrower panels
-    // shared each stored page, which every part over it read again in turn, and how often depended
-    // on which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35 times its
-    // pages through the read gate on 1 thread, 4.7 on 20).
-    // (A file only: in memory 64-column panels balance better, argmax(A, axis=0) at n = 1448 1.6x
-    // faster than page-wide ones.)
-    const uint64_t page = !a.is_file_backed() ? 64 : S.bits ? 4096 * 8 : 4096 / sizeof(C);
-    uint64_t np = panels ? std::clamp<uint64_t>(n / std::max<uint64_t>(64, page), 1, 64) : 1;
+    // A file: one panel, every part a block of whole rows (one range of the file). Panels shared
+    // the stored pages at their edges, which every part over them read again in turn, and how often
+    // depended on which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35
+    // times its pages through the read gate on 1 thread, 4.7 on 20); page-wide panels still read
+    // a 51 GB float32 file 2.4-4 times on Windows (max(A, axis=0): 124-202 GB, sum(A, axis=0)'s
+    // whole rows one pass). (In memory 64-column panels balance better: argmax(A, axis=0) at
+    // n = 1448 1.6x faster than page-wide ones.)
+    uint64_t np = panels && !a.is_file_backed() ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
     const uint64_t width = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
     np = (n + width - 1) / width;
     // (Blocks of at least 32 rows (64 for bits): one panel of 1024 rows is 32 parts, which
