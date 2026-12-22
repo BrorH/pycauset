@@ -71,18 +71,15 @@ class MatVecOperator {
 public:
     using Scalar = double;
     MatVecOperator(const MatrixBase& a, const char* op)
-        : a_(a), n_(a.rows()), x_(n_, ""), op_(op) {}
+        : a_(a), n_(a.rows()), op_(op) {}
     Eigen::Index rows() const { return static_cast<Eigen::Index>(n_); }
     Eigen::Index cols() const { return static_cast<Eigen::Index>(n_); }
     void perform_op(const double* x_in, double* y_out) const {
         core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
-        std::memcpy(x_.data(), x_in, n_ * sizeof(double));
-        auto y = pycauset::matrix_vector_multiply(a_, x_);
-        if (const double* d = cls::data<double>(*y); d && y->get_scalar() == 1.0) {
-            std::memcpy(y_out, d, n_ * sizeof(double));
-        } else {
-            for (uint64_t i = 0; i < n_; ++i) y_out[i] = y->get_element_as_double(i);
-        }
+        // The block solver's product entry, one vector wide: a stored class writes into y_out
+        // (no result vector a product: past the room each was a new file, 1,200 of them for
+        // eigvals_arnoldi at n = 3,000), a closure its bits summed on one digit a value.
+        pycauset::matrix_block_multiply(a_, x_in, 1, y_out, BlockSums::OneDigit);
         // An inf or nan in the matrix: Spectra's Schur step failed with an unrelated message, or
         // the values came back nan (as the block solver, which checks its products too).
         if (!std::all_of(y_out, y_out + n_, [](double v) { return std::isfinite(v); }))
@@ -114,7 +111,6 @@ public:
 private:
     const MatrixBase& a_;
     uint64_t n_;
-    mutable DenseVector<double> x_;
     mutable uint64_t products_ = 0;
     mutable bool first_zero_ = false;
     mutable double scale_ = 0.0;  // 0: not yet fixed
