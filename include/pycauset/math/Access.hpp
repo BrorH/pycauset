@@ -191,7 +191,8 @@ namespace {  // (compiled into units with different settings: CLAUDE.md)
 // the memory past 64 MB claimed from the budget (budget::Claim "access.bands", at most half the
 // room: the write-behind, the derived cache and the result's placement see it) and the band's
 // height from what was granted: an int8 operand read into a float64 result held 64 MB / (8 n)
-// rows, a run of 2029 bytes at n = 4133 (3 reads of each page), 83 at n = 100 000 (49 reads).
+// rows, a run of 2029 bytes at n = 4133 (3 reads of each page); at n = 100 000 the kTile floor's
+// 512 (about 9 reads).
 inline Bands bands(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
     const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
