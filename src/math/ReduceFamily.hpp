@@ -285,22 +285,28 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
     const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
     std::vector<Acc> part((total + chunk - 1) / chunk, init);
     const bool file = stored && stored->is_file_backed();
-    const uint64_t group = std::max<uint64_t>(1, (uint64_t{64} << 20) / (chunk * sizeof(C)));  // (ooc::kPanelBytes)
-    io::Pieces pieces{{0}};
-    if (made.make || io::read_by_pieces(file, flat, total * sizeof(C)))
-        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
-    pieces.starts.push_back(total);
+    const bool by_pieces = made.make || io::read_by_pieces(file, flat, total * sizeof(C));
     std::optional<core::ReadRoute> route;
-    if (pieces.starts.size() > 2 && !made.make) {  // (the route is logged: asked only for a walk by pieces)
+    if (by_pieces && !made.make) {  // (the route is logged: asked only for a walk by pieces)
         route = core::choose_read_route(*stored->shared_mapper());
         if (route->data != reinterpret_cast<const char*>(flat)) route.reset();  // (not the whole storage: mapped)
     }
+    // Pieces of about a panel (ooc::kPanelBytes); on the mapped route at least a part per thread
+    // (each faults its own part in: one thread alone read the 18.4 GB file at 1.3 GB/s, four at 1.7).
+    uint64_t group = std::max<uint64_t>(1, (uint64_t{64} << 20) / (chunk * sizeof(C)));
+    if (file && !(route && route->explicit_route())) group = std::max<uint64_t>(group, ThreadPool::get_num_threads());
+    io::Pieces pieces{{0}};
+    if (by_pieces)
+        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
+    pieces.starts.push_back(total);
     std::atomic<bool> stop{false};
     io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file), std::move(pieces), io::Passes::once, made,
                    route ? &*route : nullptr)
         .for_each([&](const io::RowPiece& q) {
             const C* x = reinterpret_cast<const C*>(q.data);
-            ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
+            const uint64_t c0 = q.r0 / chunk;
+            ParallelForFew((q.r1 + chunk - 1) / chunk - c0, [&](size_t i) {  // (a piece may hold a few parts)
+                const uint64_t c = c0 + i;
                 if (stop.load(std::memory_order_relaxed)) return;
                 const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
                 at(part[c], k0);

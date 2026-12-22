@@ -234,7 +234,9 @@ void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead
     g_reads.fetch_add(1, std::memory_order_relaxed);
     // A prefetch: the system reads the bytes into its file cache now, while the caller computes
     // (finish's pread then copies them from memory); get's own reads are synchronous.
-    if (ahead) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(op.want), POSIX_FADV_WILLNEED);
+    // The hint covers the piece after it too: finish's pread copies the piece out of the cache
+    // (a 72 MB piece: ~15 ms) while the disk reads on (one piece ahead: 2.2 of the disk's 2.8 GB/s).
+    if (ahead) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(2 * op.want), POSIX_FADV_WILLNEED);
 #endif
 }
 
