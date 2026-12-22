@@ -49,7 +49,7 @@ def writer() -> dict[str, Any]:
         "blas": str(blas.get("config") or "unknown"),
         "sampler": _SAMPLER_VERSION,
         "cores": os.cpu_count() or 0,
-        "ram": int(_native.MemoryGovernor.instance().get_total_system_ram()),
+        "ram": int(_native._memory_pressure()["total"]),  # the governor's reading, for the record only
     }
     commit = _git_commit()
     if commit:
