@@ -41,13 +41,17 @@ struct Piece {
     uint64_t r0, r1, b0 = 0, b1 = kRowEnd;
 };
 
-// Where a piece's bytes go: row r's bytes [b0, b1) at p + (r - r0) * (b1 - b0); whole rows: the
-// storage's bytes from row r0's first to row r1's (Layout::offset).
+// Where a piece's bytes go: row r's bytes [b0, b1) at p + (r - r0) * ld; whole rows: the storage's
+// bytes from row r0's first to row r1's (Layout::offset). A rectangle of a dense storage is the
+// storage's own bytes (ld its stride) wherever they are writable in place (in RAM, a mapping),
+// so a block of rows needs no copy; on the explicit route, and for a packed storage's rows, it is
+// a buffer (ld the piece's width), copied row by row on done().
 struct Span {
     char* p = nullptr;
     Piece piece{};
-    uint64_t bytes = 0;      // p's bytes
-    bool scattered = false;  // rows not contiguous in the storage: p is a buffer, copied on done()
+    uint64_t bytes = 0;      // the piece's bytes
+    uint64_t ld = 0;         // bytes from one row of the piece to the next in p
+    bool scattered = false;  // p is a buffer: its rows are copied on done()
 };
 
 template <typename T>
@@ -60,6 +64,9 @@ public:
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
     const access::Layout& layout() const { return L_; }
+    // Whether write() gives the storage's own bytes for every piece of a dense storage (not the
+    // explicit route): a piece written there can be read back (`C += A B`), until rule 3 (U3).
+    bool in_place() const { return !sink_.explicit_route(); }
 
     // Where to put a piece (any thread; pieces never overlap; its bytes are not cleared). A piece
     // outside the storage (rows past its stored rows, bytes past a row's) is a logic_error.

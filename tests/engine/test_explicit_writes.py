@@ -8,12 +8,14 @@ requires bitwise-equal results and NumPy's, and checks from the kernel log that 
 """
 from __future__ import annotations
 
+import contextlib
+
 import pycauset as pc
 
 import numpy as np
 import pytest
 
-from tests.conftest import to_np
+from tests.conftest import pinned_room, to_np
 
 native = pc._native
 
@@ -139,3 +141,43 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)
                 np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
+
+
+@pytest.mark.parametrize("tiled", [False, True])
+def test_a_matrix_product_hands_its_blocks_to_the_writer_in_any_order(tiled):
+    """The GEMM grid's blocks (ooc/TiledGemm.hpp) are pieces of the result's object, handed over
+    in the order they are computed (a tile of rows by 2,048 columns; the tiled route's strips):
+    explicit and mapped writes give the same bits, every stripe is filled by the blocks, and a
+    packed symmetric result (X @ X.T: ?syrk on the diagonal tiles) and a Hermitian one (Z @ Z.H,
+    its diagonal real) go through the writer too. `tiled`: a room that holds a few strips only
+    (the plan's ooc.tiled_gemm route)."""
+    rng = np.random.default_rng(11)
+    n, k = 2600, 300
+    a, b = rng.standard_normal((n, k)), rng.standard_normal((k, n))
+    z = rng.standard_normal((n // 2, k)) + 1j * rng.standard_normal((n // 2, k))
+    previous = native._set_gemm_panel_flops(2e8)  # (many panels and column blocks at this size)
+    try:
+        with _Explicit():
+            A, B, Z = pc.matrix(a), pc.matrix(b), pc.matrix(z)
+            room = (16 << 20) if tiled else None
+
+            def products():
+                with pinned_room(room) if room else contextlib.nullcontext():
+                    return [np.asarray(A @ B), np.asarray(A @ A.T), np.asarray(Z @ Z.H)]
+
+            unfilled = native._explicit_write_unfilled_stripes()
+            native._debug_kernel_log_start()
+            products()
+            assert any(("route ooc.tiled_gemm" in k) == tiled for k in native._debug_kernel_log_stop() if "gemm;" in k)
+            (on, log_on, bytes_on), (off, _, _) = _routes(products)
+            for x, y in zip(on, off, strict=True):
+                assert np.array_equal(x, y, equal_nan=True)
+            np.testing.assert_allclose(on[0], a @ b, rtol=1e-12, atol=1e-9)
+            np.testing.assert_allclose(on[1], a @ a.T, rtol=1e-12, atol=1e-9)
+            np.testing.assert_allclose(on[2], z @ z.conj().T, rtol=1e-12, atol=1e-9)
+            assert np.all(np.diag(on[2]).imag == 0)
+            assert "io.write.explicit" in log_on and bytes_on >= n * n * 8 // 2
+            # (Each explicit result's last stripe at most: its end past the data.)
+            assert native._explicit_write_unfilled_stripes() - unfilled <= 3
+    finally:
+        native._set_gemm_panel_flops(previous)
