@@ -92,7 +92,8 @@ TEST(StoredRows, AWindowEndsAtItsLastRowsRun) {
     const std::vector<char> buf(640);
     const access::Layout L = dense(buf, 10, 8, 8, 64, true);
     const io::StoredRows s(L, io::Pieces{{0, 4, 10}, 16, false}, io::Passes::again);
-    EXPECT_EQ(s.end_of(10), 9 * 64 + 16);
-    EXPECT_EQ(s.end_of(4), 3 * 64 + 16);
+    EXPECT_EQ(s.end_of(4, 10), 9 * 64 + 16);
+    EXPECT_EQ(s.end_of(0, 4), 3 * 64 + 16);
     EXPECT_EQ(s.begin_of(4), 4 * 64);
+    EXPECT_EQ(s.end_of(4, 4), s.begin_of(4));  // an empty piece ends where it begins
 }
