@@ -112,8 +112,9 @@ public:
     // For a routine that owns its loop (the value reader: its rows come one call at a time, from
     // any thread): reached(p) as it starts on piece p, before reading it (for_each calls it for
     // every piece). The walk's first piece is asked for unless it is in memory already, and the
-    // next piece in the walk's order is asked for. [b0, b1): the bytes of each stored row it reads,
-    // a part of them (rows a stride apart only; 0, 0: the pieces' rows, or their run).
+    // next piece in the walk's order is asked for. [b0, b1): the bytes of each stored row it reads
+    // now, a part of them (rows a stride apart only): piece p's part is asked for, as the next
+    // piece's part is not known yet (0, 0: whole pieces, or their run).
     void reached(size_t p, uint64_t b0 = 0, uint64_t b1 = 0) const;
 
     // Byte offsets of rows [r0, r1) (Layout::offset; with a run, their end is the last row's run,
@@ -164,7 +165,7 @@ public:
 
 private:
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
-    void ask_first(size_t p, uint64_t b0, uint64_t b1) const;
+    void ask_first(size_t p) const;
     void ask(size_t p, uint64_t b0, uint64_t b1) const;  // piece p's bytes asked for (a file only)
     void let_go(size_t p, uint64_t keep) const;
     access::Layout layout_;

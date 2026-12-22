@@ -60,9 +60,12 @@ bool read_by_pieces(bool file, const void* p, uint64_t bytes) {
 void StoredRows::reached(size_t p, uint64_t b0, uint64_t b1) const {
     const size_t np = pieces_.starts.size() - 1;
     if (!layout_.file || p >= np) return;
-    if (b1 > b0 && layout_.packed()) throw std::logic_error("StoredRows: a part of each row needs rows a stride apart");
-    if (p == (pieces_.backward ? np - 1 : 0)) ask_first(p, b0, b1);
-    if (pieces_.backward ? p > 0 : p + 1 < np) ask(pieces_.backward ? p - 1 : p + 1, b0, b1);
+    if (b1 > b0) {  // (a part of each row: the next piece's part is not known yet, so this piece's is asked for)
+        if (layout_.packed()) throw std::logic_error("StoredRows: a part of each row needs rows a stride apart");
+        return ask(p, b0, b1);
+    }
+    if (p == (pieces_.backward ? np - 1 : 0)) ask_first(p);
+    if (pieces_.backward ? p > 0 : p + 1 < np) ask(pieces_.backward ? p - 1 : p + 1, 0, 0);
 }
 
 void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
@@ -75,8 +78,7 @@ void StoredRows::ask(size_t p, uint64_t b0, uint64_t b1) const {
         core::read_soon(at, layout_.offset(r1) - layout_.offset(r0));
 }
 
-void StoredRows::ask_first(size_t p, uint64_t b0, uint64_t b1) const {
-    if (b1 > b0) return ask(p, b0, b1);  // (runs: their pages are never all in memory to check cheaply)
+void StoredRows::ask_first(size_t p) const {
     const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
     const uint64_t a = begin_of(r0), z = end_of(r0, r1);
     if (core::resident_bytes(layout_.base + (a - layout_.origin), z - a) + kPieceBytes < z - a) ask(p, 0, 0);
