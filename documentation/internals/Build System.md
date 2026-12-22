@@ -76,6 +76,17 @@ and header changed after the build started and builds again before copying (a fa
 touches them too, so the next one does not keep an object compiled from the old text). Run one
 build at a time: two `make`s in one build directory race on the same objects.
 
+Without pip's build environment, CMake fetches pybind11 2.12 and Spectra's headers as GitHub
+release archives (CMakeLists.txt, `FetchContent`). Where those downloads are refused (a sandbox or
+proxy that allows `git clone` but not archive URLs), point CMake at local copies instead:
+
+```
+pip install "pybind11<3"
+git clone --depth 1 -b v1.0.1 https://github.com/yixuan/spectra.git /tmp/spectra
+cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release \
+      -Dpybind11_DIR=$(python -m pybind11 --cmakedir) -DSPECTRA_INCLUDE_DIR=/tmp/spectra/include
+```
+
 ### Compile time and memory
 
 The engine is template-heavy: a kernel is one template instantiated per element type, view and

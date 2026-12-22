@@ -39,7 +39,8 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * NumPy's reductions, each with `axis` (None, 0 or 1) and `keepdims` (with an axis): `A.max()`
   and `A.min()` ([[docs/functions/pycauset.max.md|pycauset.max]]), `A.sum()`, `A.prod()`,
   `A.mean()`, `A.std(ddof=0)`, `A.var(ddof=0)`, `A.argmax()`, `A.argmin()`, `A.ptp()`, `A.any()`,
-  `A.all()`; and `A.diagonal(offset=0)`,
+  `A.all()`; the running sum and product `A.cumsum(axis)`, `A.cumprod(axis)`
+  ([[docs/functions/pycauset.cumsum.md|pycauset.cumsum]]); and `A.diagonal(offset=0)`,
   `A.astype(dtype)` (the class kept where the target dtype has it: an antisymmetric matrix to an
   unsigned dtype is a `DenseMatrix` of NumPy's values (no unsigned antisymmetric class); an
   `IdentityMatrix` gives an `IdentityMatrix`, `DiagonalMatrix` or `DenseMatrix` depending on the
