@@ -9,11 +9,11 @@ import sys
 import warnings
 import zlib
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset._internal.context import native as _native
+
+import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from tests.atlas import atlas as A  # noqa: E402
