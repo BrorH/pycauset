@@ -273,6 +273,50 @@ Acc merge_parts(const std::vector<Acc>& part) {
     return tree(tree, 0, part.size());
 }
 
+// run's flat span of `total` values: parts of `chunk` values (fixed by the size alone; merged by
+// merge_parts), walked through the stored-rows source in pieces of whole parts, about a panel
+// each: the rows made (a pending result's: `made`), or stored ones at `flat`: on the storage's
+// read route when it is read by pieces (a file that does not stay in memory), else one piece.
+// `scale`: the stored values are the values before that real factor. A part once one is done
+// (no early stop with positions): nothing more can change it, and no later piece is read.
+template <typename C, typename Acc>
+Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase* stored, const io::MadeRows& made,
+               const double* scale = nullptr) {
+    const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
+    std::vector<Acc> part((total + chunk - 1) / chunk, init);
+    const bool file = stored && stored->is_file_backed();
+    const uint64_t group = std::max<uint64_t>(1, (uint64_t{64} << 20) / (chunk * sizeof(C)));  // (ooc::kPanelBytes)
+    io::Pieces pieces{{0}};
+    if (made.make || io::read_by_pieces(file, flat, total * sizeof(C)))
+        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
+    pieces.starts.push_back(total);
+    std::optional<core::ReadRoute> route;
+    if (pieces.starts.size() > 2 && !made.make) {  // (the route is logged: asked only for a walk by pieces)
+        route = core::choose_read_route(*stored->shared_mapper());
+        if (route->data != reinterpret_cast<const char*>(flat)) route.reset();  // (not the whole storage: mapped)
+    }
+    std::atomic<bool> stop{false};
+    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file), std::move(pieces), io::Passes::once, made,
+                   route ? &*route : nullptr)
+        .for_each([&](const io::Piece& q) {
+            const C* x = reinterpret_cast<const C*>(q.data);
+            ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
+                if (stop.load(std::memory_order_relaxed)) return;
+                const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
+                at(part[c], k0);
+                if constexpr (rules::Rules<C>::scaled_reads) {
+                    if (scale) part[c].scaled(x + (k0 - q.r0), len, *scale, Mirror::None);
+                    else part[c].values(x + (k0 - q.r0), len, Mirror::None);
+                } else {
+                    part[c].values(x + (k0 - q.r0), len, Mirror::None);
+                }
+                if (!positions_v<Acc> && part[c].done()) stop.store(true, std::memory_order_relaxed);
+            });
+            return !stop.load(std::memory_order_relaxed);
+        });
+    return merge_parts(part);
+}
+
 // The general loop's parts: tiles of `tile` rows, each row in `spans` column spans of `span`
 // columns. At least kPartCost values a part (bits count a 32nd: a popcount), at most 64 of them; a
 // few long rows (a vector) cut into column spans instead. Fixed by the shape alone.
@@ -305,24 +349,8 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         a.is_conjugated() || a.get_scalar() != std::complex<double>(1.0, 0.0))
         return std::nullopt;
     const uint64_t panel = uint64_t{64} << 20;  // (ooc::kPanelBytes)
-    if (st == Structure::DENSE) {  // (run's flat span: its parts, panels of whole parts; a row an element)
-        const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
-        std::vector<Acc> part((total + chunk - 1) / chunk, init);
-        const uint64_t group = std::max<uint64_t>(1, panel / (chunk * sizeof(C)));
-        io::Pieces pieces{{0}};
-        for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
-        pieces.starts.push_back(total);
-        io::StoredRows(io::pitched_rows(nullptr, total, sizeof(C), false), std::move(pieces), io::Passes::once, made_rows(src))
-            .for_each([&](const io::Piece& q) {
-                const C* made = reinterpret_cast<const C*>(q.data);
-                ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
-                    const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-                    part[c].values(made + (k0 - q.r0), len, Mirror::None);
-                });
-            });
-        return merge_parts(part);
-    }
+    if (st == Structure::DENSE)  // (run's flat span: its parts, panels of whole parts; a row an element)
+        return flat_parts<C>(rows * n, init, static_cast<const C*>(nullptr), nullptr, made_rows(src));
     Mirror m = mirror_of<Acc>(a);
     const bool upper = m != Mirror::None;
     if (!Acc::kCounts && m == Mirror::Same) m = Mirror::None;
@@ -406,22 +434,8 @@ Acc run(const MatrixBase& a, const Acc& init) {
             flat_scaled = S.r.scaled_row(0, 0);
     }
     if (flat || flat_scaled) {
-        const uint64_t total = rows * n;
-        const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
-        std::vector<Acc> part((total + chunk - 1) / chunk, init);
-        std::atomic<bool> stop{false};  // (a part once one is done: nothing more can change it)
-        ParallelFor(0, part.size(), [&](size_t c) {
-            if (stop.load(std::memory_order_relaxed)) return;
-            const uint64_t k0 = c * chunk, len = std::min(total, k0 + chunk) - k0;
-            at(part[c], k0);
-            bool scaled = false;
-            if constexpr (rules::Rules<C>::scaled_reads) {
-                if (flat_scaled) part[c].scaled(flat_scaled + k0, len, S.r.scale(), Mirror::None), scaled = true;
-            }
-            if (!scaled) part[c].values(flat + k0, len, Mirror::None);
-            if (!positions_v<Acc> && part[c].done()) stop.store(true, std::memory_order_relaxed);
-        });
-        return merge_parts(part);
+        const double scale = S.r.scale();
+        return flat_parts<C>(rows * n, init, flat ? flat : flat_scaled, &a, io::MadeRows{}, flat ? nullptr : &scale);
     }
     // Counts of a two-valued operand over a whole bit triangle: from the order layer's count of
     // its bits (a relation held as lists answers without them), each value repeated once.

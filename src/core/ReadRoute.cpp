@@ -293,7 +293,12 @@ void StoredRows::Cursor::cancel() {
 // Piece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
 void StoredRows::Cursor::prefetch(size_t q) {
     const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
-    if (!r_.explicit_route() || len == 0 || len > kMaxRead || pos + len <= r_.resident || pos > r_.size ||
+#ifdef _WIN32
+    const bool one_read = len <= kMaxRead;  // (one ReadFile in flight: a larger piece is read when asked for)
+#else
+    const bool one_read = true;  // (the prefetch is a hint, finish's pread loop reads any length)
+#endif
+    if (!r_.explicit_route() || len == 0 || !one_read || pos + len <= r_.resident || pos > r_.size ||
         len > r_.size - pos)
         return;
     cancel();  // (a prefetch never used)

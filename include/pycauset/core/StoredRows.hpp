@@ -23,13 +23,15 @@
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// The push form (for_each, the panel routines) is on the mapped route only so far (read_soon /
-// read_done); the pull form (Cursor: the causal scans, save) on the operand's read route
-// (core/ReadRoute.hpp). The push form's explicit route, the buffers' claim, and the in-flight
-// default (two of the walk's widest pieces) come with E2.
+// The routes (core/ReadRoute.hpp): the pull form (Cursor: the causal scans, save) reads on the
+// operand's read route; the push form (for_each) too when the routine gives it one (E2: the
+// reductions' flat span so far), otherwise on the mapped route (read_soon / read_done). On the
+// explicit route a piece is read into one of the cursor's two pooled buffers while the one before
+// it is computed on (pieces of at most 64 MB: one read each).
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -113,14 +115,32 @@ public:
     // `made`: the walk's rows are made, not stored (the layout's offsets only; no base, no file):
     // each piece made into one buffer of the walk's widest piece, the next one's bytes asked for.
     // A made walk runs forward.
-    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {});
+    // `route`: the stored rows' read route for this call (choose_read_route of the storage whose
+    // bytes the layout's base is; it outlives the walk): the push form reads on it.
+    StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made = {},
+               const core::ReadRoute* route = nullptr);
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
-    // next piece is asked for while f runs; a used piece is let go past what stays resident.
+    // next piece is asked for while f runs; a used piece is let go past what stays resident. An f
+    // that returns bool ends the walk with false (an early stop: no later piece is read).
     template <class F>
     void for_each(F&& f) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
+        auto go = [&f](const Piece& q) {
+            if constexpr (std::is_same_v<decltype(f(q)), bool>) return f(q);
+            else return f(q), true;
+        };
+        if (explicit_walk()) {  // (the cursor's two buffers: the next piece read while f runs)
+            Cursor c(*this, *route_);
+            for (size_t k = 0; k < np; ++k) {
+                const size_t p = pieces_.backward ? np - 1 - k : k;
+                const Piece q = c.get(p);
+                if (k + 1 < np) c.prefetch(pieces_.backward ? p - 1 : p + 1);
+                if (!go(q)) return;
+            }
+            return;
+        }
         if (made_.make) {
             const core::PoolScratch<char> buf(widest());
             std::vector<uint64_t> keep;
@@ -129,8 +149,9 @@ public:
                 const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
                 for (const StoredRows& in : inputs_) in.reached(p);
                 made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get());
-                f(Piece{p, r0, r1, buf.get()});
+                const bool more = go(Piece{p, r0, r1, buf.get()});
                 for (size_t k = 0; k < inputs_.size(); ++k) inputs_[k].let_go(p, keep[k]);
+                if (!more) return;
             }
             return;
         }
@@ -139,8 +160,9 @@ public:
             const size_t p = pieces_.backward ? np - 1 - k : k;
             reached(p);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            f(Piece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
+            const bool more = go(Piece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
+            if (!more) return;
         }
     }
 
@@ -199,6 +221,7 @@ public:
     };
 
 private:
+    bool explicit_walk() const;    // for_each reads on the explicit route
     uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
@@ -209,6 +232,7 @@ private:
     Passes passes_;
     MadeRows made_;
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
+    const core::ReadRoute* route_ = nullptr;
 };
 
 }  // namespace pycauset::io
