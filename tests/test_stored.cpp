@@ -78,9 +78,10 @@ void write_all(M& m, bool direct) {  // (the plain copy read by the class's own 
                     if (q.b1 == io::kRowEnd) {
                         for (uint64_t b = 0; b < sp.bytes; ++b) sp.p[b] = value(L.offset(q.r0) + b);
                     } else {
-                        const uint64_t w = q.b1 - q.b0;
+                        const uint64_t w = q.b1 - q.b0;  // (row r at p + (r - r0) ld: the storage's stride in place)
+                        EXPECT_EQ(sp.ld, sp.scattered || q.r1 - q.r0 == 1 ? w : L.stride);
                         for (uint64_t r = q.r0; r < q.r1; ++r)
-                            for (uint64_t b = 0; b < w; ++b) sp.p[(r - q.r0) * w + b] = value(L.offset(r) + q.b0 + b);
+                            for (uint64_t b = 0; b < w; ++b) sp.p[(r - q.r0) * sp.ld + b] = value(L.offset(r) + q.b0 + b);
                     }
                     s.done(sp);
                 }
