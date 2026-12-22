@@ -342,14 +342,14 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     auto ra = pycauset::as_row_matrix(a);
     std::unique_ptr<MatrixBase> out;
     if (invert) {
-        out = pycauset::bitwise_not(*ra);
+        out = without_gil({ra.get()}, [&] { return pycauset::bitwise_not(*ra); });
     } else if (other.is_none()) {
         return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     } else {
         check_vector_broadcast(a, other, false);
         const auto b = pycauset_bindings::indexing::bitwise_operand(*ra, other);
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
-        out = pycauset::bitwise(*ra, *b, op);
+        out = without_gil({ra.get(), b.get()}, [&] { return pycauset::bitwise(*ra, *b, op); });
     }  // pycauset::dtype_error is a TypeError (translated globally)
     // Against a two-dimensional operand the result is a matrix, a one-row one too (NumPy's (1, n),
     // as the comparisons).

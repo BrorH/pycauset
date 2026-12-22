@@ -11,7 +11,7 @@ memory limit, the buffer pool, the memory reserve and the backing directory. Ope
 layer in between. Off by default.
 
 The engine also reports its own decisions as it makes them, for every call, operators
-included: `kernel:` the routine a call chose (for example `cpu.lu_factor`, the LU
+included: `kernel:` the routine a call chose (for example `ram.slab_lu`, the LU
 factorization, then `cpu.lu_solve`, its triangular solves; a repeat of the same routine is not printed again), and `storage:` an object
 placed in a file in the backing directory instead of RAM, with the reason (a placement request
 such as `storage="disk"`, or not fitting in the memory budget).
@@ -33,7 +33,7 @@ A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 B = pc.inv(A)
 # on stderr:
 # [pycauset] inv DenseMatrix 2x2 float64 RAM
-# [pycauset] kernel: cpu.lu_factor
+# [pycauset] kernel: ram.slab_lu
 # [pycauset] kernel: cpu.lu_solve
 # [pycauset] inv: 0.000s
 pc.debug_mode = False

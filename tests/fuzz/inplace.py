@@ -12,7 +12,7 @@ window of it), which is where a result written while its operand is still read g
 
 tests/fuzz/expr.py compares values with NumPy and draws `A op= x` as one node among many; this
 harness draws nothing else, and needs no NumPy semantics: it found the five in-place findings of
-22 December 2026 (KNOWN) that the expression fuzz had run past.
+22 December 2026 (fixed by PR 399) that the expression fuzz had run past.
 
 Outcomes: ok; wrong (values, dtype or shape differ from the plain call); changed (a refused call,
 or a call into a fresh output, changed an operand); raises (an error that is not a refusal).
@@ -55,17 +55,9 @@ INTERNAL = "a result other than the call's was written into the destination"
 
 # Findings that are filed and open, by signature (`signature`): not failures of
 # tests/fuzz/test_writes.py. A line goes when its fix merges.
-KNOWN: dict[str, str] = {
-    "raises: " + INTERNAL:
-        "logical_and / logical_or / logical_xor with out= and a non-bool operand, square(bool, out=), and a "
-        "NumPy scalar whose dtype widens the result: an internal error, and the output is changed",
-    "changed: a refused call changed a scaled operand":
-        "x = M * 2 (float16 / float32); x -= an integer matrix raises the no-casting TypeError and x reads 4 * M",
-    "wrong: a comparison written into its own bit operand":
-        "np.less(X, C, out=C), np.not_equal(..., out=C) with a bool triangular or causal C as operand and output",
-    "wrong: bool xor with a scalar written into its operand":
-        "M ^= True, np.bitwise_xor(M, True, out=M), pc.logical_xor(M, True, out=M) on a bool matrix",
-}
+# Findings fixed since are not listed: every finding is new. (The five of 22 December 2026 were
+# fixed by PR 399; a later one goes here, with its signature, until its fix lands.)
+KNOWN: dict[str, str] = {}
 FINDINGS = ("wrong", "changed", "raises")
 
 
