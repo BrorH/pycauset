@@ -97,8 +97,15 @@ def test_a_file_s_tall_bands_are_claimed_and_shorter_where_the_room_is_short(ope
     old = pc.get_memory_limit()
     try:
         _limit_for_room(100 << 20)  # (half of it under 64 MB: no taller band)
-        got, log = _logged(lambda: file.T.astype(pc.float64))
+        nat._set_derived_cache(False)
+        nat._debug_kernel_log_start()
+        try:
+            r = pc.materialize(file.T.astype(pc.float64))
+        finally:
+            log = nat._debug_kernel_log_stop()
+            nat._set_derived_cache(True)
     finally:
         pc.set_memory_limit(old)
     assert "access.bands: a file's" not in log, log
-    np.testing.assert_array_equal(got, want)
+    np.testing.assert_array_equal(np.asarray(r), want)  # (exported once the limit is gone)
+    del r
