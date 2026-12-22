@@ -14,9 +14,12 @@ namespace pycauset {
 namespace {
 
 // The leaf as seen through a grid's transposition, conjugation and factor: value = conj?(x * s)
-// for x the leaf's value (ViewValue.hpp's rule, through the clone helpers that compose it).
+// for x the leaf's value (ViewValue.hpp's rule, through the clone helpers that compose it). The
+// transposition is the leaf class's own (`transpose()`): a class whose storage ignores the
+// transposed flag says how its transpose reads (the antisymmetric family negates, the Hermitian
+// family conjugates). Flipping the flag (`transposed_clone`) left those leaves untransposed.
 std::shared_ptr<MatrixBase> leaf_view(const MatrixBase& leaf, bool transposed, bool conj, std::complex<double> s) {
-    std::unique_ptr<MatrixBase> v = transposed ? leaf.transposed_clone() : leaf.view_clone();
+    std::unique_ptr<MatrixBase> v = transposed ? leaf.transpose() : leaf.view_clone();
     if (conj) v->set_conjugated(!v->is_conjugated());
     if (s != std::complex<double>(1.0, 0.0)) {
         const std::complex<double> f = conj ? std::conj(s) : s;
@@ -258,7 +261,7 @@ std::unique_ptr<MatrixBase> BlockMatrix::transpose() const {
     std::vector<Leaf> leaves;
     for (uint64_t c = 0; c < g->block_cols(); ++c)
         for (uint64_t r = 0; r < g->block_rows(); ++r)
-            leaves.push_back(std::shared_ptr<MatrixBase>(g->leaf(r, c)->transposed_clone().release()));
+            leaves.push_back(std::shared_ptr<MatrixBase>(g->leaf(r, c)->transpose().release()));
     std::unique_ptr<BlockMatrix> out(new BlockMatrix(Parts{}, g->col_parts_, g->row_parts_, std::move(leaves), data_type_));
     return out;
 }
