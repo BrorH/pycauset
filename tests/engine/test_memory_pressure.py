@@ -332,24 +332,25 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
         m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    # Read through the mapping, with nothing trimming it between the read and the reading. On
-    # Windows, where free memory is short (budget::fits), a large read takes the explicit route
-    # (RangeReader.cpp), whose ReadFile puts the pages in the file cache and never in the working
-    # set; and while memory is short the write-behind's passes take written pages out of the
-    # working set every 200 ms (VirtualUnlock, as they should), the ones just read included. On
-    # a CI runner the reading then counted 66 MB, and with the explicit route off 87 MB, both
-    # right: the pages were gone. So the fill is written first and the passes stay off until the
-    # reading (no page is unwritten meanwhile).
+    # The reading is checked against the file's own pages in memory, read just before and just
+    # after it: not against the 128 MB the read touched. Pages leave the working set between a
+    # read and a reading by design: the write-behind's passes take written pages out every 200 ms
+    # while memory is short, and Windows' memory manager trims working sets itself while free
+    # pages run low. On CI's Windows runner the touched file read 66, 87 and 23 MB in memory,
+    # every time matching what was there (PRs 363, 366, 369). The passes are off from the read
+    # to the reading (the fill written first: nothing unwritten meanwhile), so on a machine
+    # with room every page is still in.
     native._write_behind_flush_now()
-    explicit = native._explicit_reads()
-    native._set_explicit_reads(0, explicit[1])
     native._set_io_hints(False, True, True)
     try:
         assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
-        assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+        before = m._io_resident_bytes()
+        reading = native._memory_pressure()["process_file_resident"]
+        after = m._io_resident_bytes()
     finally:
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
-        native._set_explicit_reads(*explicit)
+    assert max(before, after) > 0, (before, after)  # the file's pages were in memory
+    assert reading >= min(before, after) - 4 * MIB, (reading, before, after)
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's MemAvailable counts the file cache in")
