@@ -19,6 +19,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from tests.atlas import atlas as A  # noqa: E402
 
 DTYPES = ["bool", "int8", "uint32", "int64", "float16", "float64", "complex_float32", "complex_float64"]
+if sys.platform == "win32":
+    # A save, a load and a mapping cost tens of ms on CI's Windows runner (the sweep was 3.5 of
+    # its suite's minutes): there, one dtype per element width and kind, the bits, an integer,
+    # a float and a complex. Linux runs every dtype; the stored form has no per-dtype code.
+    DTYPES = ["bool", "int8", "float64", "complex_float64"]
 
 
 @pytest.fixture(autouse=True)
@@ -60,11 +65,11 @@ def _same(x, y, what, storage=True):
 def _round_trips(x, d):
     p = os.path.join(d, "x.pycauset")
     pc.save(x, p)
-    yield "save", pc.load(p)
+    loaded = pc.load(p)  # (one load serves the checks of a loaded object too)
+    yield "save", loaded
     for protocol in (2, 5):
         yield f"pickle{protocol}", pickle.loads(pickle.dumps(x, protocol=protocol))
     yield "deepcopy", copy.deepcopy(x)
-    loaded = pc.load(p)
     yield "pickle of a loaded object", pickle.loads(pickle.dumps(loaded, protocol=5))
     yield "deepcopy of a loaded object", copy.deepcopy(loaded)
     q = os.path.join(d, "y.pycauset")
@@ -92,8 +97,11 @@ def test_every_structure_dtype_and_view_comes_back_whole(structure, storage, tmp
                         continue
                     d = tmp_path / str(checked)
                     d.mkdir()
+                    got = []
                     for name, y in _round_trips(x, str(d)):
                         _same(x, y, f"{key}: {name}")
+                        got.append(y)
+                    for y in got:  # (after the trips: the loaded object serves several)
                         with contextlib.suppress(Exception):
                             y.close()
                     checked += 1
