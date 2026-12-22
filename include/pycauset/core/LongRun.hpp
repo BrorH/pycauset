@@ -136,7 +136,7 @@ void long_run_check_interrupt();
 // At the end of a loop that reported progress (outside an operation): closes the report.
 void long_run_finish(std::chrono::steady_clock::time_point started);
 
-// The GIL audit (tests, bug catalog 628): every engine call that does real work releases the GIL
+// The GIL audit (tests, bug catalog 632): every engine call that does real work releases the GIL
 // and runs watched (the bindings' one adapter, without_gil / watched). A
 // binding that forgot it held the GIL, and Ctrl-C and the progress line, for the whole call
 // (`A.copy()`, `A == B`, `v @ C`, `fill`, `outer`, `flip`: seconds past the memory). While the

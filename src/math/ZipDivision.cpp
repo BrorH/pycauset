@@ -49,6 +49,10 @@ struct DivFn {
             }
         } else {
             if (y == C(0)) return C(0);
+            // A signed minimum by -1 traps in the hardware's division (SIGFPE): its remainder is 0
+            // (NumPy's), its quotient -x (the value bounds chose a dtype that holds it).
+            if (rules::Rules<C>::kind == rules::Kind::Signed && y == C(-1))
+                return F == BinaryFn::FloorDivide ? static_cast<C>(C(0) - x) : C(0);
             const C q = static_cast<C>(x / y), r = static_cast<C>(x % y);
             if constexpr (F == BinaryFn::Fmod) return r;
             const bool adjust = r != C(0) && ((r < C(0)) != (y < C(0)));
