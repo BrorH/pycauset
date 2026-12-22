@@ -76,8 +76,10 @@ and header changed after the build started and builds again before copying (a fa
 touches them too, so the next one does not keep an object compiled from the old text). Run one
 build at a time: two `make`s in one build directory race on the same objects.
 
-Without pip's build environment, CMake fetches pybind11 2.12 and Spectra's headers as GitHub
-release archives (CMakeLists.txt, `FetchContent`). Where those downloads are refused (a sandbox or
+CMake fetches Eigen's and Spectra's headers as GitLab and GitHub release archives when no installed
+copy is found, under pip too, and pybind11 2.12 as well without pip's build environment
+(CMakeLists.txt, `FetchContent`). On Debian and Ubuntu, `apt install libeigen3-dev libspectra-dev`
+provides both headers. Where those downloads are refused (a sandbox or
 proxy that allows `git clone` but not archive URLs), point CMake at local copies instead:
 
 ```

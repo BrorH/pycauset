@@ -22,7 +22,7 @@ sets another count and
 
 One setting controls all computations. (Dense linear algebra stops at the number of physical
 cores even when more threads are allowed, since hyperthreads make it slower:
-[[guides/Performance Guide|Performance Guide]].)
+[[guides/Advanced Usage|Advanced Usage]], "Threads".)
 
 When set, these environment variables give the default, for example `OMP_NUM_THREADS=4` for
 each process of a batch job:

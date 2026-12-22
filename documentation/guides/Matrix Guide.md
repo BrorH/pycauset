@@ -171,9 +171,10 @@ IdentityMatrix([[3., 0.],
                 [0., 3.]], dtype=float64)
 ```
 
-Division is the exception: `A / B` is dense whatever the classes, because a structural zero
-divided by zero is `nan`. [`pc.inv`](../docs/functions/pycauset.inv.md) and the
-factorisations return dense matrices. Each class page lists its rules in full.
+Division is the exception: `A / B` is dense for most classes, because a structural zero
+divided by zero is `nan` (a symmetric or diagonal matrix divided by one of the same class comes
+back symmetric). [`pc.inv`](../docs/functions/pycauset.inv.md) and the factorisations keep the
+classes listed above. Each class page lists its rules in full.
 
 ## dtypes
 
