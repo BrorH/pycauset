@@ -22,8 +22,8 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
     if (m < 0) throw std::invalid_argument(std::string(op) + ": m must be positive, got " + std::to_string(m));
     if (!(tol > 0.0) || !(tol < 1.0))
         throw std::invalid_argument(std::string(op) + ": tol must be in (0, 1), got " + std::to_string(tol));
-    // The solver works in real arithmetic (the Jordan-Wielandt operator of a complex matrix is
-    // Hermitian, not real symmetric).
+    // The solver works in real arithmetic (A^H A of a complex matrix is Hermitian, not real
+    // symmetric).
     if (is_complex_dtype(a.get_data_type()))
         throw dtype_error(std::string(op) + " with k: real matrices (the top-k solver works in real arithmetic); "
                           "without k: every singular value of a complex matrix");

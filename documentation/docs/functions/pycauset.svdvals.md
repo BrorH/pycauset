@@ -6,14 +6,20 @@ search:
 # pycauset.svdvals
 
 ```python
-pycauset.svdvals(a)
+pycauset.svdvals(a, *, k=None, m=None, tol=None)
 ```
 
 The singular values of a matrix, descending (the S of `svd`, without U and Vh).
 
+With `k`, only the k largest of a real matrix, through block products with `a` and `a.T`
+(as `svd` with k: SciPy's `svds(a, k, return_singular_vectors=False)`), in float64.
+
 ## Parameters
 
 * **a** (*matrix or array-like*): Any shape.
+* **k** (*int, optional*): Only the k largest, 1 <= k <= min(m, n).
+* **m** (*int, optional*): With k: the solver's subspace size.
+* **tol** (*float, optional*): With k: the residual tolerance (default 1e-6).
 
 ## Returns
 
