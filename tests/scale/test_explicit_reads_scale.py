@@ -15,7 +15,6 @@ import pytest
 
 from tests.engine.test_explicit_reads import _Explicit, _routes, _same, _scans
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="explicit reads are the Windows route in R1")
 
 
 @pytest.mark.skipif(os.environ.get("PYCAUSET_LONG") is None, reason="scale: set PYCAUSET_LONG=1 (~1 min, 1 GB file)")

@@ -76,13 +76,13 @@ and recorded in the kernel log (`pc.last_io_trace`'s `kernels`): `io.explicit`, 
 | `mapped: RAM` (not logged) | RAM storage |
 | `mapped: written copy-on-write file` | a loaded file written since it was loaded: its written pages are private memory, not in the file (save or copy it to read it explicitly again) |
 | `mapped: explicit reads off` | switched off (`pc._native._set_explicit_reads(0)`, for measurements) |
-| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), on a volume with sectors above 4 KiB (`sector size`), or the handle could not be opened (`reopen failed`) |
-| `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
 | `mapped: fits in memory` | the file and the memory reserve fit in the available memory: the mapping reads it from the file cache at memory speed |
-| `mapped: not Windows` | Linux (R1): the page cache and read-ahead as before |
-| `explicit` | otherwise (out of core on Windows) |
+| `mapped: no read handle (...)` | a file below 64 MiB when it was mapped (`small when mapped`), one that fitted in memory when it was mapped (`fits when mapped`, Linux: a descriptor per object would reach the process's limit), on a volume with sectors above 4 KiB (`sector size`, Windows), or the handle could not be opened (`reopen failed`) |
+| `mapped: small` | below 64 MiB now (the minimum was raised after the file was mapped) |
+| `explicit` | otherwise (out of core, Windows and Linux) |
 
-On the explicit route the reads are direct (`FILE_FLAG_NO_BUFFERING`), on one handle per file
+The rule and the reader are the same on both systems; only the lowest call differs. On Windows the
+explicit reads are direct (`FILE_FLAG_NO_BUFFERING`), on one handle per file
 opened for overlapped I/O when the file is mapped (`ReOpenFile` on the mapping's handle: never by
 name, since a save may later rename another file over it). Direct reads cost the CPU nothing
 (0.02 CPU-seconds per GB; a cached read of pages in the file cache cost ~1.5, taken from the
@@ -94,6 +94,15 @@ mapping; element writes) the mapping's dirty pages are written to the file
 any other failure raises). The resident part is read through the mapping (memory speed after the
 first pass). At most 24 reads are in flight in the process. A read that fails or comes back short
 raises `OSError` naming the file offset, never stale bytes and never a change of route.
+
+On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
+descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
+nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
+kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
+`O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker
+computes, and the prefetch hint cannot help them). The mapping's own limit on Linux is the page
+faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
+file (cloud VM, 4 threads, `benchmarks/disk_read_probe.py`-style reads of 4 MB).
 
 Measured at n = 10^6 (the 62.5 GB causal matrix, 15.8 GB resident; 2026-12-06): a Pauli-Jordan
 product (one pass of `eigvals_arnoldi`) 27.3 s mapped -> 14.6 s explicit, row sums 26.8 -> 14.5 s;

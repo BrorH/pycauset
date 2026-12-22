@@ -20,7 +20,6 @@
 #include <windows.h>
 #else
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
@@ -80,6 +79,9 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
     } else if (m.is_private() && m.written_since_mapped()) {
         // A loaded file written since: its written pages are private memory, not in the file.
         r.reason = "mapped: written copy-on-write file";
+    } else if (mode == ExplicitReads::Auto && budget::fits(r.size)) {
+        // It stays in memory: the mapping reads it from the file cache at memory speed.
+        r.reason = "mapped: fits in memory";
     } else if (!m.read_handle()) {
         const std::string why = m.no_read_handle_reason();
         r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
@@ -88,9 +90,6 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
-    } else if (mode == ExplicitReads::Auto && budget::fits(r.size)) {
-        // It stays in memory: the mapping reads it from the file cache at memory speed.
-        r.reason = "mapped: fits in memory";
     } else {
         m.flush_for_reads();  // direct reads see the file, not the mapping's dirty pages
         r.handle = m.read_handle();
@@ -115,14 +114,6 @@ struct RangeReader::Op {
     uint64_t at = 0, want = 0, need = 0;
     bool active = false;
 };
-int open_read_fd(int fd) {
-    const char* v = std::getenv("PYCAUSET_LR");
-    if (v && std::strcmp(v, "direct") == 0) {
-        const std::string path = "/proc/self/fd/" + std::to_string(fd);
-        return open(path.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECT);
-    }
-    return fcntl(fd, F_DUPFD_CLOEXEC, 0);
-}
 #endif
 
 #ifdef _WIN32
@@ -197,8 +188,10 @@ void RangeReader::reserve(Buffer& b, uint64_t len) {
     if (!b.p) throw std::bad_alloc();
 }
 
-// One ReadFile of the data bytes [pos, pos + len) (len <= kMaxRead) into b: from the start of the
-// sector holding the first byte, in whole sectors (a direct read); the piece is at b.p + b.delta.
+// One read of the data bytes [pos, pos + len) (len <= kMaxRead) into b: from the start of the
+// sector holding the first byte, in whole sectors (a direct read on Windows; the same shape on
+// POSIX); the piece is at b.p + b.delta. Windows issues an overlapped ReadFile; POSIX records the
+// read for finish's pread, and for a prefetch (`ahead`) asks the kernel to read it into the cache now.
 void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
 #ifdef _WIN32
     (void)ahead;
@@ -233,8 +226,9 @@ void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
     op.at = at - b.delta;
     op.active = true;
     g_reads.fetch_add(1, std::memory_order_relaxed);
-    static const bool fadv = !(std::getenv("PYCAUSET_LR") && std::strcmp(std::getenv("PYCAUSET_LR"), "nofadv") == 0);
-    if (ahead && fadv) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(op.want), POSIX_FADV_WILLNEED);
+    // A prefetch: the system reads the bytes into its file cache now, while the caller computes
+    // (finish's pread then copies them from memory); get's own reads are synchronous.
+    if (ahead) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(op.want), POSIX_FADV_WILLNEED);
 #endif
 }
 

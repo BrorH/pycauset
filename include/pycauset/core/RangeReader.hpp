@@ -11,7 +11,8 @@
 //
 // The route is chosen once per operand per call, on the calling thread, from the storage alone
 // (choose_read_route), and recorded in the kernel log for file-backed storage ("io.explicit",
-// "io.mapped: <reason>"; pc.last_io_trace). Windows only in R1: elsewhere the mapped route.
+// "io.mapped: <reason>"; pc.last_io_trace). One rule on every system; the lowest read differs:
+// Windows overlapped direct ReadFile, POSIX pread through the page cache (posix_fadvise for a prefetch).
 
 #include <cstddef>
 #include <cstdint>
@@ -40,12 +41,6 @@ struct ReadRoute {
     const char* reason = "";      // "explicit", or why the mapped route
     bool explicit_route() const { return handle != nullptr; }
 };
-
-#ifndef _WIN32
-// POSIX: a descriptor for explicit reads of the file open on `fd` (MemoryMapper, at map time),
-// or -1. MemoryMapper::read_handle() holds it as fd + 1.
-int open_read_fd(int fd);
-#endif
 
 // Explicit reads issued so far in the process (diagnostics: tests check a scan really read).
 uint64_t explicit_reads_issued();
