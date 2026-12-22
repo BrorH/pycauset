@@ -71,6 +71,10 @@ struct State {
     // lock, so the budget's reading in a kernel never waits for a pass either.
     std::mutex kept_m;
     std::vector<std::pair<const char*, size_t>> kept;
+    // Every registered view [p, p + n), for registered_views_in_memory: its own lock, so the
+    // memory reading, which the passes themselves take while holding `m`, never waits for one.
+    std::mutex all_m;
+    std::vector<std::pair<const char*, size_t>> all;
     uint64_t next_range_id = 1;  // (ranges_m)
     std::condition_variable wake;
     bool started = false;
@@ -347,7 +351,7 @@ void run(State& s) {
         // three times (bug catalog 521: n = 16,000 under 12 GB, 57.9 s against 33.6 s).
         // The room is the budget's (budget::room_for_files: the one figure, the cap included).
         // One reading on every system (MemoryGovernor): Linux statm's shared pages, Windows the
-        // working set above the private one. (Windows walked every view's pages instead, each
+        // registered views' pages in the working set (catalog 630). (Windows walked every view's pages instead, each
         // reading, while its figure was the commit: counted whole, an 11.7 GB file with 24 GB
         // free was released past its resident part at every pass, eigvalsh(S, k=4) 501 s against 170.)
         const uint64_t in_memory = r.process_file_resident;
@@ -420,6 +424,10 @@ void write_behind_register(void* view, size_t bytes, bool writable) {
     std::lock_guard<std::mutex> lk(s.m);
     const size_t share = resident_share(s, bytes);
     s.views.push_back(View{view, bytes, writable, share, share});
+    {
+        std::lock_guard<std::mutex> al(s.all_m);
+        s.all.emplace_back(static_cast<const char*>(view), bytes);
+    }
     hold_resident(s);
     if (writable) {
         s.writable_views.fetch_add(1);
@@ -461,6 +469,12 @@ void write_behind_unregister(void* view) {
     }
     s.views.erase(std::remove_if(s.views.begin(), s.views.end(), [&](const View& v) { return v.p == view; }),
                   s.views.end());
+    {
+        std::lock_guard<std::mutex> al(s.all_m);
+        s.all.erase(std::remove_if(s.all.begin(), s.all.end(),
+                                   [&](const std::pair<const char*, size_t>& r) { return r.first == view; }),
+                    s.all.end());
+    }
     hold_resident(s);
     if (s.writable_views.load() == 0) budget::hold(budget::Held::dirty, 0);
 }
@@ -625,6 +639,14 @@ uint64_t resident_bytes() {
     std::lock_guard<std::mutex> lk(s.m);
     uint64_t total = 0;
     for (const View& v : s.views) total += v.keep;
+    return total;
+}
+
+uint64_t registered_views_in_memory() {
+    State& s = state();
+    std::lock_guard<std::mutex> al(s.all_m);  // (unregister waits: no view is unmapped while it is read)
+    uint64_t total = 0;
+    for (const auto& [p, n] : s.all) total += resident_bytes(p, n);
     return total;
 }
 

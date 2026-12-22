@@ -103,6 +103,10 @@ void flush_view_for_reads(const void* base);
 void set_io_hints(bool write_behind, bool read_ahead_hints, bool resident = true);
 // The bytes the registered views keep resident in total (diagnostics and tests).
 uint64_t resident_bytes();
+// The registered views' pages in this process's memory now (IOAccelerator's resident_bytes over
+// each: Windows its working set, sampled): every file view PyCauset maps. MemoryGovernor's
+// Windows reading of the process's resident file pages (bug catalog 630).
+uint64_t registered_views_in_memory();
 // The bytes of [p, p + bytes) inside the registered views' resident parts (Windows: the memory
 // the ledger already holds for them as Held::resident; 0 elsewhere, where no view keeps one).
 uint64_t resident_part(const void* p, size_t bytes);

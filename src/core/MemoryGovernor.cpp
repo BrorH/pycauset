@@ -2,6 +2,7 @@
 #include <chrono>
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/WriteBehind.hpp"
 #include <algorithm>
 #include <fstream>
 
@@ -332,25 +333,19 @@ PressureReading MemoryGovernor::read_pressure() const {
         if (PdhGetFormattedCounterValue(st.modified, PDH_FMT_LARGE, nullptr, &v) == ERROR_SUCCESS && v.largeValue > 0)
             r.system_dirty = static_cast<uint64_t>(v.largeValue);
     }
-    // The resident set as on Linux: the private working set (PROCESS_MEMORY_COUNTERS_EX2, Windows
-    // 10 20348 and later; laid out here, as older SDKs lack it), the rest of the working set the
-    // process's resident file pages. The private commit (PrivateUsage) is not resident memory: it
-    // counts committed pages never touched, and the working set above it read 0 with 128 MB of a
-    // mapped file resident. An older Windows, which fills only the EX part, keeps the commit
-    // and no file figure (the write-behind then counts its mappings whole, as before 521).
-    struct Counters2 {
-        PROCESS_MEMORY_COUNTERS_EX ex;
-        SIZE_T PrivateWorkingSetSize;
-        ULONG64 SharedCommitUsage;
-    } pmc{};
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc) ||
-        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc.ex), sizeof pmc.ex)) {
-        if (pmc.PrivateWorkingSetSize != 0) {
-            r.process_private = pmc.PrivateWorkingSetSize;
-            r.process_file_resident = pmc.ex.WorkingSetSize - std::min<uint64_t>(pmc.ex.WorkingSetSize, pmc.PrivateWorkingSetSize);
-        } else {
-            r.process_private = pmc.ex.PrivateUsage;
-        }
+    // The resident set as on Linux: the process's file pages in memory are its registered file
+    // views' pages in its working set (QueryWorkingSetEx, sampled: write-behind's
+    // registered_views_in_memory), the rest of the working set its private memory. The working
+    // set above PROCESS_MEMORY_COUNTERS_EX2's PrivateWorkingSetSize, read here before, counted
+    // only some of them: 24.7 MB with all 128 MB of a mapped file in the working set (bug
+    // catalog 630; it seems a shareable page that no other mapping shares counts as private there). The
+    // private commit (PrivateUsage) is not resident memory: it counts committed pages never
+    // touched, and the working set above it read 0 with 128 MB of a mapped file resident.
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) {
+        const uint64_t ws = pmc.WorkingSetSize;
+        r.process_file_resident = std::min<uint64_t>(ws, registered_views_in_memory());
+        r.process_private = ws - r.process_file_resident;
     }
 #elif !defined(__APPLE__)
     if (!st.psi_tried) {
