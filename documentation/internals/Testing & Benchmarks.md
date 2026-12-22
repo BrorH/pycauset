@@ -33,8 +33,10 @@ Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, whi
 reads for its own count as well), so the parallel loops are sanitized too. A test that changes
 a process-wide setting (the thread count, the memory limit, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
-The workflow does not start for a push or pull request that changes only prose
-(`documentation/`, Markdown files) or another workflow; in `ci.yml` a small `scope` job skips
+Pull requests do not run it: the batch benchmark (`batch-bench.yml`) calls it on r2 every 5
+merged PRs, next to CI, and a failure opens a `batch-ci-failure` issue listing those PRs. It
+does not start for a push to main that changes only prose (`documentation/`, Markdown files) or
+another workflow. In `ci.yml` a small `scope` job skips
 the Linux, Windows and C++ test jobs for a pull request that changes only `documentation/`,
 Markdown, `mkdocs.yml`, `requirements-docs.txt`, `overrides/` or `benchmarks/db/` (lint and the
 docs build still run). A newer push to a pull request cancels its older runs in every PR
