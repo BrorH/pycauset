@@ -1114,6 +1114,44 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 619 | accuracy | `inv` of a symmetric / Hermitian / antisymmetric class keeps one half of the LU inverse: its residual `norm(A X - I) / (norm(A) norm(X))` is kappa * eps instead of eps (the forward error is the same: an accuracy loss, not a wrong value) | slot 6 (`tests/linalg_proof`, PR 360, listed in `proof.KNOWN`): 7e5 n eps at condition 1e10, n = 33, float64, where the dense inverse, the mean of the two halves and LAPACK's `?potri` / `?sytri` give 0.005 to 0.07 | the packed result takes the upper half of a general LU inverse | open: owner slot 4 (linear algebra); fix: average the halves or use `?potri` / `?sytri` |
 | 620 | reads / scans | The scans (PR 332) pass the read gate only on new `KNOWN` budgets in `tests/atlas/reads.py`: 576 of 1,794 measured cells. Every `cumsum`, `cumprod`, `nancumsum` and `nancumprod` of the symmetric family (symmetric 16, the others 7; on axis None, 0 and 1, all views) reads 3-16 times per page; so does the C-order flattening (axis None) of a transposed dense, triangular, strict-triangular or causal operand (16) | merge gate review of PR 332 (2026-12-22) | the symmetric family's rows are read in bulk bands, and the lower part is a run of each stored row per band, so 1-byte runs share a page between bands; a flattening of a transpose has no stored-order traversal that keeps NumPy's sequential order along a float line | open: ACCESS_PLANNER.md §4. The symmetric family goes in step 2 (Rows bands, next to the reduce family's `mirrored_lines`); the flattening of a transpose in step 1 (the Layout + Any pieces and mirror tiles). Each step deletes its budget rows from `reads.py` |
 | 621 | test | `tests.atlas.large` at sizes past its default cannot judge three kinds of cell, and grows by about 10 MB a cell | sprint prover, slot 2 (r2 5336bc7 and dc4318a the same, n = 1,101, 2026-12-22): `clip_matrix` / `clip_matrix_hi` of bool operands: the check raises MemoryError (an array of shape (n^2, n^2)) although the values equal NumPy's; `prod` of an int triangle times 2.5: PyCauset 0.0 (exact: a structural zero), NumPy nan (its running product overflows to inf before the zero); one process over 9,288 cells (run through a thin wrapper that filters cells) reached 11 GB resident and was killed, while 60 repeats of the same engine calls outside the harness grow by nothing | the harness: the check's own allocation, NumPy's sequential product as the oracle, and references held across cells | open (minor, test only): run it in slices of about 1,500 cells until fixed |
+| 622 | crash | Any element-wise operation on a 0-row window of a BlockMatrix segfaults | sprint prover, slot 6 (`tests/fuzz/expr.py`, r2, 2026-12-22): `B = pc.hstack([a, a])` with a 1 x 1 `a`; `-B[1:, :]` or `B[1:, :] - B[:-1, :]` | not diagnosed | open: owner block matrices (sent to the wrap-up thread) |
+| 623 | raise | A 1 x 1 dense matrix `+=` a 1 x 1 TriangularMatrix raises the internal RuntimeError "in place: a result other than the call's was written into the destination" (the destination is unchanged); sides 2 and up are fine | slot 6 fuzz (r2, 2026-12-22); not fixed by PR 359 | not diagnosed (the in-place route) | open (small): owner slot 3 |
+
+### The scorecard at planner v1 (2026-12-22, 01:48-03:00 UTC; cloud)
+`residency.py --cases scorecard`, `--balloon 10` (5.6 GB left of 15 GB, no swap), `--guard-each 1024`,
+`--timeout 600`, caches dropped before each measurement, `vm.overcommit_memory = 1`; r2 at dc4318a
+(planner steps 1, 3 and 4 part 1: PRs 331, 336, 342, 343) against af0fdf8 (the commit before PR 331),
+same session, same files (the 17 GB n = 46,000 matrix, its 8.5 GB packed A + A.T, the 7.2 GB
+n = 30,000 matrix), the new build first. Runs 20261222T014806Z (dc4318a), 20261222T021251Z (af0fdf8,
+named by the tree that ran the script: `measured_commit` in its profile), 20261222T021242Z /
+023633Z (row 12 without the balloon). "Read" is the process's read bytes; the file is 16.1 GB.
+
+| Row | Operation | dc4318a | af0fdf8 | State |
+|---|---|---|---|---|
+| 1 | `A @ v` | 33.3 s (the run's first measurement; 16.1 GB read) | 11.2 s, the same read | green (one pass; the 33 s is not seen in `A.T @ v` or row 2 and is to be re-run) |
+| 1 | `A.T @ v`, `sum(A)`, `sum(A, axis=0)`, `sum(A.T, axis=0)` | 14.0 / 9.3 / 9.5 / 11.0 s, 16.1-16.2 GB read | 12.4 / 8.6 / 8.9 / 8.6 s, the same | green (one pass, disk speed; 5-25% slower in this run) |
+| 1 | `A + 1` | 24.5 s, 16.2 GB read, 16.1 GB written | 23.9 s, the same | green |
+| 2 | `A @ X4` / `A @ X64` | 12.3 / 13.9 s, one pass | 10.9 / 12.9 s | green |
+| 3 | `A @ A`, n = 30,000 | 478 s, 83.9 GB read, 22.0 GB written | 451 s, 83.9 GB read, 21.4 GB written | green by the rule's passes (the same on both; 318 s at bd15ccd on 2026-12-20: slower since, on both builds, to look at) |
+| 4 | `A + A.T` | 36.0 s, 16.3 GB read | 32.0 s, 16.8 GB read | green |
+| 4 | `A.T.copy()` | **40.2 s, 16.3 GB read** | 44.3 s, 19.3 GB read | green (1.01 passes, was 1.20) |
+| 4 | symmetry check (random A) | 0.13 s | 0.11 s | green |
+| 5 | `eigvalsh(S, k=4)`, packed 8.5 GB | over 600 s, 487 GB read | over 600 s, 524 GB read | open (528: the spectrum's passes) |
+| 6 | `trace(A @ A)` | 20.5 s, 16.3 GB read, nothing written | 23.6 s, the same | green (one pass) |
+| 7 | `save(A)` / `save_npy(A)` | 24.8 / 29.0 s, one pass each | 27.0 / 25.2 s | green |
+| 8 | `A += 1` | 29.3 s, 16.2 GB read, 16.1 GB written | 25.1 s, the same | green on a computed operand (the loaded-file case past the RAM is the PC's: a new copy last seen there) |
+| 9 | `(A + A) @ v` | 37.8 s, 16.2 GB read, nothing written | 43.2 s, the same | green (one pass) |
+| 9 | `sum(C, axis=1)`, n = 150,000 causal / `(C + 2C) @ v`, n = 100,000 | 0.10 / 0.09 s, nothing written | 0.15 / 0.16 s | green (`(C + 2C) @ v` checked against NumPy at n = 20,000) |
+| 11 | `det`, `solve`, `inv` of the 17 GB A; `eigvals_skew(PJ, 4)`, n = 50,000 | refused in 2-14 ms | refused in 2-18 ms | green |
+| 12 | `A @ B` in RAM, n = 8,000 (no balloon) | 4.85 s | 5.42 s | green against this old build (3.68-3.91 s in the 2026-12-20 run, another session) |
+
+What the planner changed on these rows: `A.T.copy()` (19.3 -> 16.3 GB read, 9% faster). The other rows
+read dense storage in stored order already, and are the same within this machine's run-to-run spread
+(one measurement each; the differences of 5-25% on rows 1 and 8 go both ways across the table and
+need a repeat before either build is called faster). The planner's effect is on structured and
+transposed operands, which the read gate measures: 5,119 -> 1,602 cells over 2.5 reads (36,547
+measured, rerun independently on dc4318a: the PR's number exactly). Row 10 and the Windows column
+wait for the PC.
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
