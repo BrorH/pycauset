@@ -52,7 +52,7 @@ start vectors: the top-k solver starts from blocks of 4, and when a converged va
 4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
 k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
 -266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
-values within 1e-9 of each other, all found). Each probe costs a few passes.
+values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
 rounding level of the largest one instead.
 

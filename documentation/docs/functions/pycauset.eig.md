@@ -42,7 +42,7 @@ matrix (and of iD) starts from blocks of 4, and when a converged value shows
 4 copies (or 8, ...) it adds 4 fresh random directions and goes on, so every copy among the
 k largest comes back (for iD of `synthetic.product_order([12, 12, 12])`, k = 6: 266.72,
 -266.72, 96.04, 96.04, -96.04, -96.04, as NumPy; 5 to 12 copies of one value, and ten
-values within 1e-9 of each other, all found). Each probe costs a few passes. A
+values within 1e-9 of each other, all found). Each probe costs about the passes of the first solve again. A
 general matrix takes Arnoldi, from one start vector: a repeated eigenvalue can come back
 once there, with no error; use the full decomposition (no `k`) for such a matrix.
 The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
