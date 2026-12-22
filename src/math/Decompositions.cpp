@@ -191,26 +191,18 @@ std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
         if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
         const uint64_t n = a.rows();
         const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
-        if (ooc::slabbed(n, n, lapack_elem(ldt))) {
-            // Past one slab (ooc/SlabLu.hpp): by slabs on every route, A read through the value
-            // reader, L^T packed in memory while it fits and a file past it.
-            const core::Plan plan(ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
-            order::build_planned(a);
-            auto lt = ObjectFactory::create_matrix(n, n, ldt, Structure::TRIANGULAR, "", MatrixOptions{true});
-            debug_trace::set_last(lt->is_file_backed() ? "ooc.slab_cholesky" : "ram.slab_cholesky");
-            visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
-                using T = typename decltype(tag)::type;
-                auto& o = cls::expect<TriangularMatrix<T>>(*lt);
-                const access::Layout L = access::layout_of(o);
-                ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, lt->is_file_backed(), n);
-            });
-            return lt->transpose();
-        }
-        DataType dt;
-        core::Plan plan;
-        auto h = lapack_input(a, dt, cpu::LapackWork::Cholesky, plan);
-        auto lt = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::TRIANGULAR, "", MatrixOptions{true});
-        cpu::cholesky(h ? *h : a, *lt);  // L^T
+        // By slabs (ooc/SlabLu.hpp; one slab, ?potrf on the whole matrix, below 1 GiB): A read
+        // through the value reader, L^T packed in memory while it fits and a file past it.
+        const core::Plan plan(ooc::slab_cholesky_cost(n, lapack_elem(ldt)));
+        order::build_planned(a);
+        auto lt = ObjectFactory::create_matrix(n, n, ldt, Structure::TRIANGULAR, "", MatrixOptions{true});
+        debug_trace::set_last(lt->is_file_backed() ? "ooc.slab_cholesky" : "ram.slab_cholesky");
+        visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            auto& o = cls::expect<TriangularMatrix<T>>(*lt);
+            const access::Layout L = access::layout_of(o);
+            ooc::slab_cholesky<T>(a, const_cast<char*>(L.base) - L.origin, L.offsets, L.bytes, lt->is_file_backed(), n);
+        });
         return lt->transpose();
     };
     return cached_matrix(a, "cholesky", compute);
@@ -225,28 +217,19 @@ std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(co
     auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
         const uint64_t m = a.rows(), n = a.cols();
         const DataType ldt = lapack_dtype(a.get_data_type(), a.get_data_type());
-        // A factor of more than one slab (ooc/SlabLu.hpp, a function of the shape): factored by
-        // slabs on every route, read from A through the value reader (no converted copy), F in
-        // memory while it fits and a file past it.
-        if (ooc::slabbed(m, n, lapack_elem(ldt))) {
-            const core::Plan plan(ooc::slab_lu_cost(m, n, lapack_elem(ldt)));
-            order::build_planned(a);
-            auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
-            auto piv = ObjectFactory::create_vector(std::min(m, n), DataType::INT32, Structure::VECTOR, "");
-            int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data();
-            debug_trace::set_last(f->is_file_backed() ? "ooc.slab_lu" : "ram.slab_lu");
-            visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
-                using T = typename decltype(tag)::type;
-                ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f->is_file_backed(), m, n, pv);
-            });
-            return std::make_tuple(f->transpose(), std::move(piv));
-        }
-        DataType dt;
-        core::Plan plan;
-        auto h = lapack_input(a, dt, cpu::LapackWork::LuFactor, plan);
-        auto f = ObjectFactory::create_matrix(n, m, dt, Structure::DENSE, "");
+        // By slabs (ooc/SlabLu.hpp, a function of the shape; one slab, the whole kernel, below
+        // 1 GiB): read from A through the value reader (no converted copy), F in memory while it
+        // fits and a file past it.
+        const core::Plan plan(ooc::slab_lu_cost(m, n, lapack_elem(ldt)));
+        order::build_planned(a);
+        auto f = ObjectFactory::create_matrix(n, m, ldt, Structure::DENSE, "");
         auto piv = ObjectFactory::create_vector(std::min(m, n), DataType::INT32, Structure::VECTOR, "");
-        cpu::lu_factor(h ? *h : a, *f, *piv);
+        int32_t* pv = cls::expect<DenseVector<int32_t>>(*piv).data();
+        debug_trace::set_last(f->is_file_backed() ? "ooc.slab_lu" : "ram.slab_lu");
+        visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(ldt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            ooc::slab_lu_factor<T>(a, cls::expect<DenseMatrix<T>>(*f).data(), f->is_file_backed(), m, n, pv);
+        });
         return std::make_tuple(f->transpose(), std::move(piv));
     });
     return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
@@ -272,32 +255,24 @@ std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique
     }
     const uint64_t n = a.cols(), k = std::min(m, n);
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
-    if (ooc::slabbed(m, n, lapack_elem(dt))) {
-        // A slabbed factor (ooc/SlabLu.hpp): L and U written from its slabs, placed by the room.
-        const uint64_t e = lapack_elem(dt);
-        // (The factor and its interchanges, and L and U dense before they are packed: temporaries.)
-        core::Cost cost = ooc::slab_lu_cost(m, n, e, m * n * e + k * 4 + (m * k + k * n) * e);
-        cost.op = "lu";
-        cost.result_bytes = (m * k + k * n) * e + m * 8;
-        const core::Plan plan(cost);
-        auto [f, piv] = lu_factor(a);
-        const auto ft = f->transpose();
-        auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
-        auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-        int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data();
-        visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
-            using T = typename decltype(tag)::type;
-            ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(), ft->is_file_backed(), m, n,
-                                   cls::expect<DenseVector<int32_t>>(*piv).data(), pv, cls::expect<DenseMatrix<T>>(*l).data(),
-                                   l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(), u->is_file_backed());
-        });
-        return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
-    }
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lu, m, n, 0, dt));  // (the factor's plan nests in it)
+    // L and U written from the factor's slabs (ooc/SlabLu.hpp), placed by the room.
+    const uint64_t e = lapack_elem(dt);
+    // (The factor and its interchanges, and L and U dense before they are packed: temporaries.)
+    core::Cost cost = ooc::slab_lu_cost(m, n, e, m * n * e + k * 4 + (m * k + k * n) * e);
+    cost.op = "lu";
+    cost.result_bytes = (m * k + k * n) * e + m * 8;
+    const core::Plan plan(cost);
     auto [f, piv] = lu_factor(a);
+    const auto ft = f->transpose();
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    cpu::lu_unpack(*f->transpose(), *piv, *p, *l, *u);
+    int64_t* pv = cls::expect<DenseVector<int64_t>>(*p).data();
+    visit_dtype_in<float, double, std::complex<float>, std::complex<double>>(dt, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        ooc::slab_lu_unpack<T>(cls::expect<DenseMatrix<T>>(*ft).data(), ft->is_file_backed(), m, n,
+                               cls::expect<DenseVector<int32_t>>(*piv).data(), pv, cls::expect<DenseMatrix<T>>(*l).data(),
+                               l->is_file_backed(), cls::expect<DenseMatrix<T>>(*u).data(), u->is_file_backed());
+    });
     return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
 }

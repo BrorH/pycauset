@@ -37,6 +37,8 @@ uint64_t set_slab_bytes(uint64_t bytes) {
 
 // The value reader's block of rows (read_columns): a panel, or a slab when that is smaller.
 static uint64_t reader_bytes() { return std::min(kPanelBytes, slab_bytes()); }
+// The reader's block of an m x n operand: at most the operand.
+static uint64_t reader_bytes(uint64_t m, uint64_t n, uint64_t elem) { return std::min(reader_bytes(), m * n * elem); }
 
 uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem) {
     const uint64_t col = std::max<uint64_t>(m, 1) * elem;
@@ -47,9 +49,12 @@ uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem) {
 
 uint64_t chunk_columns(uint64_t w) { return std::min(w, std::max<uint64_t>(64, w / 4 / 64 * 64)); }
 
+// The columns of the two chunk buffers of the earlier slabs (in use, next): none with one slab.
+static uint64_t chunk_buffer_columns(uint64_t w, uint64_t n) { return w < n ? 2 * chunk_columns(w) : 0; }
+
 uint64_t slab_lu_work(uint64_t m, uint64_t n, uint64_t elem) {
     const uint64_t w = slab_columns(m, n, elem);
-    return (w + 2 * chunk_columns(w)) * m * elem + reader_bytes();
+    return (w + chunk_buffer_columns(w, n)) * m * elem + reader_bytes(m, n, elem);
 }
 
 core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
@@ -58,12 +63,13 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     c.op = "lu_factor";
     c.result_bytes = m * n * elem + std::min(m, n) * 4;  // F and the interchanges
     // In memory: the factor is the result (in place), the reader's block of A beside it.
-    c.routes[0] = core::Route{"ram.slab_lu", reader_bytes(), reader_bytes(), temps, 1.0, false};
+    const uint64_t reader = reader_bytes(m, n, elem);
+    c.routes[0] = core::Route{"ram.slab_lu", reader, reader, temps, 1.0, false};
     // Past it: each slab reads the earlier ones once (about P / 2 passes over F), the fix-up one more.
     c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem), temps,
                               1.0 + 0.5 * static_cast<double>(slabs) + 1.0, false};
     c.n_routes = 2;
-    c.why = "the slab LU holds a column slab of the factor and two chunks of the earlier ones in memory";
+    c.why = "the slab LU holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     c.hint = "";
     return c;
 }
@@ -74,11 +80,11 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     c.op = "cholesky";
     c.result_bytes = n * (n + 1) / 2 * elem + n * 8;  // (rows aligned to 8 bytes)
     // (The same buffers on both routes: L^T is packed, so no slab is its storage.)
-    const uint64_t work = (w + 2 * chunk_columns(w)) * n * elem + reader_bytes();
+    const uint64_t work = (w + chunk_buffer_columns(w, n)) * n * elem + reader_bytes(n, n, elem);
     c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0, false};
     c.routes[1] = core::Route{"ooc.slab_cholesky", work, work, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
     c.n_routes = 2;
-    c.why = "the slab Cholesky holds a column slab of the factor and two chunks of the earlier ones in memory";
+    c.why = "the slab Cholesky holds a column slab of the factor in memory, and past one slab two chunks of the earlier ones";
     return c;
 }
 
@@ -89,7 +95,7 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
     c.op = op;
     c.result_bytes = n * nrhs * elem;
     // A block of X's columns (column-major) and two slabs of the factor (the one in use, the next).
-    const uint64_t work = (cb + 2 * chunk_columns(w)) * n * elem + reader_bytes();
+    const uint64_t work = (cb + 2 * chunk_columns(w)) * n * elem + reader_bytes(n, nrhs, elem);
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 1.0, false};
     c.routes[1] = core::Route{"ooc.slab_solve", work, work, temps, 1.0 + static_cast<double>(blocks), false};
     c.n_routes = 2;
@@ -126,8 +132,10 @@ struct Copy {
 // go first (core::read_done) past the part of the file that can stay in memory between passes.
 class Loader {
 public:
-    Loader(const void* base, uint64_t bytes) : base_(static_cast<const char*>(base)) {
-        keep_ = core::budget::keep_resident(base, bytes, 2 * kPanelBytes);
+    // (In memory nothing is read or let go: no residency question, which reads the process's
+    // figures, 3 ms of a 1000 x 1000 lu.)
+    Loader(const void* base, uint64_t bytes, bool file) : base_(static_cast<const char*>(base)) {
+        if (file) keep_ = core::budget::keep_resident(base, bytes, 2 * kPanelBytes);
     }
     ~Loader() {
         if (job_.valid()) job_.wait();
@@ -210,27 +218,23 @@ std::vector<Chunk> chunks_of(uint64_t end, uint64_t w, uint64_t u) {
 
 // Rows [r0, r1), columns [j0, j1) of the logical matrix `a` in T, into the column-major `s`
 // (leading dimension r1 - r0), in blocks of rows through the value reader.
+// A's rows [r0, r1) of its columns [j0, j1) into s, column-major (leading dimension r1 - r0):
+// rows [j0, j1) x columns [r0, r1) of the transposed view, read row-major by the value reader (a
+// transposed dense matrix in the access planner's pieces). Whole columns go straight into s; a
+// part of them (another class's rows are read whole) in bands of about a reader's bytes.
 template <typename T>
 void read_columns(const MatrixBase& a, uint64_t r0, uint64_t r1, uint64_t j0, uint64_t j1, T* s) {
-    const uint64_t w = j1 - j0, ld = r1 - r0;
-    if (w == 0 || ld == 0) return;
-    // A dense class reads the window; other classes whole rows (read_block's scratch).
-    const bool window = a.get_structure() == Structure::DENSE;
-    const uint64_t row_bytes = (window ? w : a.cols()) * sizeof(T);
-    const uint64_t rows = std::clamp<uint64_t>(reader_bytes() / std::max<uint64_t>(row_bytes, 1), 1, ld);
-    const core::PoolScratch<T> block(rows * w), scratch(window ? 1 : rows * a.cols());
-    for (uint64_t i0 = r0; i0 < r1; i0 += rows) {
-        const uint64_t i1 = std::min(r1, i0 + rows);
-        read_block(a, i0, i1, j0, j1, block.get(), scratch.get());
-        const T* src = block.get();
-        // Transposed into the slab: column c gets this block's rows of column j0 + c.
-        constexpr uint64_t B = 64;
-        ParallelFor(0, static_cast<size_t>((w + B - 1) / B), [&](size_t cb) {
-            const uint64_t c0 = cb * B, c1 = std::min(w, c0 + B);
-            for (uint64_t i = i0; i < i1; ++i)
-                for (uint64_t c = c0; c < c1; ++c) s[c * ld + (i - r0)] = src[(i - i0) * w + c];
-        });
+    const uint64_t ld = r1 - r0;
+    if (j1 == j0 || ld == 0) return;
+    const auto t = a.transpose();
+    if (ld == a.rows() || a.get_structure() == Structure::DENSE) {
+        read_block(*t, j0, j1, r0, r1, s, s);
+        return;
     }
+    const uint64_t band = std::clamp<uint64_t>(reader_bytes() / (a.rows() * sizeof(T)), 1, j1 - j0);
+    const core::PoolScratch<T> rows(band * a.rows());
+    for (uint64_t i0 = j0; i0 < j1; i0 += band)
+        read_block(*t, i0, std::min(j1, i0 + band), r0, r1, s + (i0 - j0) * ld, rows.get());
 }
 
 }  // namespace
@@ -242,13 +246,12 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
     const uint64_t w = slab_columns(m, n, sizeof(T));
     const uint64_t slabs = (n + w - 1) / w;
     std::vector<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
-    // Past the memory: the slab and two earlier ones (in use, next) in buffers; in memory the
-    // slabs are F's own columns. The same calls either way.
     // Past the memory: the slab and two chunks of the earlier ones (in use, next) in buffers; in
     // memory the slabs are F's own columns. The same calls either way.
     const uint64_t u = chunk_columns(w);
-    const core::PoolScratch<T> sbuf(f_file ? w * m : 1), b0(f_file ? u * m : 1), b1(f_file ? u * m : 1);
-    Loader loader(f, m * n * sizeof(T));
+    const uint64_t ub = f_file && slabs > 1 ? u * m : 1;
+    const core::PoolScratch<T> sbuf(f_file ? w * m : 1), b0(ub), b1(ub);
+    Loader loader(f, m * n * sizeof(T), f_file);
     T* bufs[2] = {b0.get(), b1.get()};
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
@@ -332,7 +335,7 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
     const uint64_t u = chunk_columns(w);
     const core::PoolScratch<T> xbuf(cb * n), b0(f_file ? u * n : 1), b1(f_file ? u * n : 1);
     T* bufs[2] = {b0.get(), b1.get()};
-    Loader loader(f, n * n * sizeof(T));
+    Loader loader(f, n * n * sizeof(T), f_file);
     const blas_int N = static_cast<blas_int>(n);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
@@ -450,9 +453,10 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     // Slab J holds L's rows [j0, n) of its columns (column-major, leading dimension n - j0), and so
     // does each earlier slab's copy: its L rows [j0, n), read from the packed rows of L^T.
     const uint64_t u = chunk_columns(w);  // earlier columns read a chunk at a time
-    const core::PoolScratch<T> sbuf(w * n), b0(u * n), b1(u * n);
+    const uint64_t ub = w < n ? u * n : 1;  // (one slab: no earlier columns)
+    const core::PoolScratch<T> sbuf(w * n), b0(ub), b1(ub);
     T* bufs[2] = {b0.get(), b1.get()};
-    Loader loader(base, bytes);
+    Loader loader(base, bytes, file);
     auto off = [&](uint64_t c) { return c < n ? offsets[c] : bytes; };
     auto row = [&](uint64_t c) { return reinterpret_cast<T*>(base + off(c)); };  // L[c:n, c]
     const uint64_t slabs = (n + w - 1) / w;
@@ -487,7 +491,13 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             tick();
         }
         core::long_run_check_interrupt();
-        const lapack_int info = blas::potrf(LAPACK_COL_MAJOR, 'L', static_cast<lapack_int>(wj), s, static_cast<lapack_int>(ld));
+        // NumPy's route: ?potrf('L') on the column-major slab (the 'U' form on A^T has other nan /
+        // inf parts: catalog 191).
+        const double cube = static_cast<double>(wj) * static_cast<double>(wj) * static_cast<double>(wj) *
+                            (rules::Rules<T>::is_complex ? 4.0 : 1.0);  // (WorkEstimate.hpp's count)
+        const lapack_int info = cpu::blocking(cpu::Work::Cholesky, cube, [&] {
+            return blas::potrf(LAPACK_COL_MAJOR, 'L', static_cast<lapack_int>(wj), s, static_cast<lapack_int>(ld));
+        });
         if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
         if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
         if (ld > wj)
@@ -503,12 +513,35 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     if (reported) core::long_run_finish(started);
 }
 
+// Rows [0, rows) x columns [j0, c1) of U (upper) or unit lower L into out (row-major, leading
+// dimension ld) from the factor's columns from j0 (column-major s, leading dimension m), in 64 x 64
+// tiles: each tile's columns read down, its rows written across.
+template <typename T, bool upper>
+void unpack_tiles(const T* s, uint64_t m, uint64_t j0, uint64_t c1, T* out, uint64_t rows, uint64_t ld) {
+    if (c1 <= j0) return;
+    constexpr uint64_t B = 64;
+    ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [=](size_t rb) {
+        const uint64_t i0 = rb * B, i1 = std::min(rows, i0 + B);
+        for (uint64_t c0 = j0; c0 < c1; c0 += B) {
+            const uint64_t e1 = std::min(c1, c0 + B);
+            for (uint64_t j = c0; j < e1; ++j) {
+                const T* col = s + (j - j0) * m;
+                T* o = out + j;
+                for (uint64_t i = i0; i < i1; ++i) {
+                    const T v = col[i];
+                    o[i * ld] = upper ? (j >= i ? v : T(0)) : (j < i ? v : j == i ? T(1) : T(0));
+                }
+            }
+        }
+    });
+}
+
 template <typename T>
 void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32_t* piv, int64_t* p, T* l, bool l_file,
                     T* u, bool u_file) {
     const uint64_t k = std::min(m, n), w = slab_columns(m, n, sizeof(T));
     const core::PoolScratch<T> buf(f_file ? w * m : 1);
-    Loader loader(f, m * n * sizeof(T));
+    Loader loader(f, m * n * sizeof(T), f_file);
     for (uint64_t j0 = 0; j0 < n; j0 += w) {
         const uint64_t j1 = std::min(n, j0 + w);
         const T* s = f + j0 * m;
@@ -518,19 +551,9 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
             s = buf.get();
         }
         core::long_run_check_interrupt();
-        // U's rows [0, k) and L's rows [0, m), columns [j0, j1), in 64 x 64 tiles.
-        constexpr uint64_t B = 64;
-        auto tiles = [&](T* out, uint64_t rows, uint64_t ld, uint64_t c1, auto&& value) {
-            if (c1 <= j0) return;
-            ParallelFor(0, static_cast<size_t>((rows + B - 1) / B), [&](size_t rb) {
-                const uint64_t i0 = rb * B, i1 = std::min(rows, i0 + B);
-                for (uint64_t c0 = j0; c0 < c1; c0 += B)
-                    for (uint64_t i = i0; i < i1; ++i)
-                        for (uint64_t j = c0; j < std::min(c1, c0 + B); ++j) out[i * ld + j] = value(i, j, s[(j - j0) * m + i]);
-            });
-        };
-        tiles(u, k, n, j1, [](uint64_t i, uint64_t j, T v) { return j >= i ? v : T(0); });
-        tiles(l, m, k, std::min(j1, k), [](uint64_t i, uint64_t j, T v) { return j < i ? v : j == i ? T(1) : T(0); });
+        // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
+        unpack_tiles<T, true>(s, m, j0, j1, u, k, n);
+        unpack_tiles<T, false>(s, m, j0, std::min(j1, k), l, m, k);
         if (f_file) loader.used(f + j0 * m, (j1 - j0) * m * sizeof(T));
     }
     if (u_file) core::write_behind_account(u, k * n * sizeof(T));
