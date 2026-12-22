@@ -247,3 +247,27 @@ def test_an_empty_window_of_a_grid_takes_every_operation():
         for r1 in range(r0, 7):
             np.testing.assert_array_equal(np.asarray(v[r0:r1, :] * 2 - v[r0:r1, :]), x[r0:r1])
             np.testing.assert_array_equal(np.asarray(v[:, r0 % 5:r1 % 5] + 1), x[:, r0 % 5:r1 % 5] + 1)
+
+
+@pytest.mark.parametrize("make", [lambda B: B + B.T, lambda B: B * B.T, lambda B: B & B.T,
+                                  lambda B: pc.maximum(B, B.T)])
+def test_a_write_into_a_grid_changes_one_element_whatever_its_leaf_class(make):
+    """A leaf's class is the grid's storage: B + B.T has symmetric diagonal leaves, and a write
+    into one makes it dense first rather than writing its mirror too (bug hunt 13)."""
+    a = np.arange(1, 37, dtype=np.int64).reshape(6, 6)
+    B = BlockMatrix([[pc.matrix(a[:3, :3]), pc.matrix(a[:3, 3:])], [pc.matrix(a[3:, :3]), pc.matrix(a[3:, 3:])]])
+    S = make(B)
+    ref = np.asarray(S).copy()
+    S[2, 0] = -4
+    ref[2, 0] = -4
+    np.testing.assert_array_equal(np.asarray(S), ref)
+
+
+def test_a_write_below_a_causal_leaf_or_into_an_identity_leaf():
+    C = pc.causal_matrix(np.triu(np.ones((4, 4), dtype=bool), 1))
+    G = BlockMatrix([[C, pc.identity(4, dtype="bool")]])
+    ref = np.asarray(G).copy()
+    G[1, 0] = True
+    G[0, 5] = True
+    ref[1, 0] = ref[0, 5] = True
+    np.testing.assert_array_equal(np.asarray(G), ref)

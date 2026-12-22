@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -236,12 +237,29 @@ std::complex<double> BlockMatrix::element_as_complex(uint64_t i, uint64_t j) con
     return element(i, j)->get_element_as_complex(0, 0);
 }
 
+namespace {
+// Whether m stores (i, j) as its own element: dense storage, or a triangle's stored part.
+bool takes_element(const MatrixBase& m, uint64_t i, uint64_t j) {
+    if (m.as_bit_view() != nullptr) return false;
+    const Structure st = m.get_structure();
+    if (st == Structure::DENSE) return true;
+    if (st != Structure::TRIANGULAR || m.is_subview()) return false;
+    if (m.is_transposed()) std::swap(i, j);
+    return cls::stored_diagonal(m) ? j >= i : j > i;
+}
+}  // namespace
+
 MatrixBase& BlockMatrix::writable_leaf(uint64_t i, uint64_t j, uint64_t& li, uint64_t& lj) {
     if (!plain()) throw std::invalid_argument("assignment to a view of a block matrix (a transpose, window or factor)");
     leaf_at(i, j, li, lj);
     ensure_unique();  // the write gate: this grid's derived values go
     // This grid's own clone of the leaf (a write copies its storage first: no other holder sees it).
-    return *leaves_[block_row_of(i) * block_cols() + block_col_of(j)];
+    Leaf& leaf = leaves_[block_row_of(i) * block_cols() + block_col_of(j)];
+    // A leaf's class is the grid's storage detail, not the grid's: a write it cannot hold as one
+    // element (a mirrored kind's mirror, a triangle's or diagonal's structural zero, an identity
+    // or a zero block, a view of bits) makes the leaf dense first, so only (i, j) changes.
+    if (!takes_element(*leaf, li, lj)) leaf = std::shared_ptr<MatrixBase>(convert(*leaf, leaf->get_data_type()).release());
+    return *leaf;
 }
 
 void BlockMatrix::set_element_double(uint64_t i, uint64_t j, double value) {
