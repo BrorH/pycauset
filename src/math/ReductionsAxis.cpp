@@ -30,6 +30,13 @@ namespace pycauset {
 //            symmetric matrix's columns are its rows
 namespace {
 
+// Whether the lines of `axis` are read as the stored rows: a transpose's columns, and a symmetric
+// matrix's columns (they are its rows).
+bool lines_are_rows(const MatrixBase& m, int axis) {
+    return (m.is_transposed() ? axis == 0 : axis == 1) ||
+           (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+}
+
 template <typename Acc>
 std::unique_ptr<VectorBase> line_results(const std::vector<Acc>& acc, DataType dt, const char* name, int axis) {
     std::vector<typename Acc::Line> v;
@@ -77,8 +84,7 @@ bool distributed_sums(const MatrixBase& m, int axis, std::complex<double> k, std
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
     if (!reduce::reads_lines<C>(a)) return false;
-    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
-                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = lines_are_rows(m, axis);
     const auto acc = lines_of<C, SumOf<C>>(a, by_rows);
     using Line = typename SumOf<C>::Line;
     const Line f = [&] {
@@ -151,8 +157,7 @@ std::vector<double> vector_norms(const MatrixBase& m, double p, int axis) {
     }
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
-    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
-                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = lines_are_rows(m, axis);
     with_reduce_compute(m, value_kind(m), [&](auto c) { norms_in<decltype(c)>(a, p, axis, by_rows, out); });
     debug_trace::set_last(axis == -1 ? "reduce.vector_norm" : by_rows ? "reduce.norm_rows" : "reduce.norm_columns");
     return out;
@@ -192,9 +197,7 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
     // file past the memory was read once per readahead window: bug catalog 527, 300 s for 1 s).
     std::unique_ptr<MatrixBase> keep;
     const MatrixBase& a = as_stored(m, keep);
-    // A symmetric matrix's columns are its rows.
-    const bool by_rows = (m.is_transposed() ? axis == 0 : axis == 1) ||
-                         (m.get_structure() == Structure::SYMMETRIC && !m.is_subview() && m.rows() == m.cols());
+    const bool by_rows = lines_are_rows(m, axis);
     std::unique_ptr<VectorBase> out;
     with_reduce_compute(m, value_kind(m), [&](auto c) {
         using C = decltype(c);

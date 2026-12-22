@@ -44,7 +44,7 @@ namespace {
 // The result dtype (see the header).
 DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
     const DataType da = a.get_data_type(), db = b.get_data_type();
-    if (!is_integer_or_bit(da) || !is_integer_or_bit(db) || (da == DataType::BIT && db == DataType::BIT))
+    if (!is_integer_or_bit(da) || !is_integer_or_bit(db) || (!is_int_dtype(da) && !is_int_dtype(db)))  // (bool with bool)
         return promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     const auto ra = int_range(a), rb = int_range(b);
     const char* past = "kron: a product does not fit int64 / uint64 (PyCauset does not wrap)";
@@ -54,7 +54,7 @@ DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
         const DataType dt = uint64_with_signed_dtype(*ra, *rb, r);
         // (The rule's uint64 holds a non-negative bound only up to 2^64 - 1: a product past it
         // would wrap.)
-        if (dt == DataType::UNKNOWN || (dt == DataType::UINT64 && r.hi > dtype_range(DataType::UINT64).hi))
+        if (!is_int_dtype(dt) || r.hi > dtype_range(DataType::UINT64).hi)
             throw std::overflow_error(past);
         return dt;
     }
@@ -152,8 +152,9 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
     const DataType r = kron_dtype(a, b);
     // bool: 0 / 1 bytes, multiplied (and), packed. Half precision: in single (a product of two
     // halves is exact there), rounded once.
-    const DataType c = r == DataType::BIT ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
-    const Store store = r == DataType::BIT ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
+    const bool bits = is_integer_or_bit(r) && !is_int_dtype(r);
+    const DataType c = bits ? DataType::UINT8 : promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
+    const Store store = bits ? Store::Bits : rules::float_part_bits(r) == 16 ? Store::Half : Store::Direct;
     std::unique_ptr<MatrixBase> out;
     {
         UninitializedStorage u;  // every element (bool: every word of a row) is written below
@@ -166,7 +167,7 @@ std::unique_ptr<MatrixBase> kron(const MatrixBase& a, const MatrixBase& b) {
         using T = typename decltype(tag)::type;
         base = static_cast<DenseMatrix<T>&>(*out).data();
     });
-    const uint64_t words = r == DataType::BIT ? static_cast<DenseMatrix<bool>&>(*out).stride_bytes() / 8 : 0;
+    const uint64_t words = bits ? static_cast<DenseMatrix<bool>&>(*out).stride_bytes() / 8 : 0;
     visit_dtype(c, [&](auto tag) {
         using C = typename decltype(tag)::type;
         if constexpr (values::is_compute_v<C>) {
