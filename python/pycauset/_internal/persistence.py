@@ -300,8 +300,14 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             else:
                 payload_obj = points_obj  # built bits too are left out: they take n / (8 d) times the points' bytes
 
-    # Closure views read another object's storage; save their packed result.
-    if isinstance(payload_obj, _native.MatrixBase):
+    # A lazy view over a causal matrix's bits (C +- C^T, the Pauli-Jordan operator, k * C) saves
+    # its bits and its cells, as it pickles: written out, iΔ at n = 4000 was a 128 MB file over
+    # 1 MB of bits (3.2 GB at n = 20,000). It loads back as the same lazy view.
+    bit_view = _bit_view_record(payload_obj) if causet_obj is None else None
+    if bit_view is not None:
+        payload_obj = bit_view.pop("bits")
+    # Other closure views read another object's storage; save their packed result.
+    elif isinstance(payload_obj, _native.MatrixBase):
         payload_obj = _native._materialize_for_save(payload_obj)
     if not isinstance(payload_obj, (_native.MatrixBase, _native.VectorBase)):
         raise TypeError(f"save: not a PyCauset matrix or vector: {type(payload_obj).__name__}")
@@ -390,6 +396,8 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         meta["structure"] = structure
         meta["dtype"] = str(payload_obj.dtype)
         meta["payload_layout"]["kind"] = _PAYLOAD_LAYOUT[structure]
+        if bit_view is not None:
+            meta["bit_view"] = bit_view
         if structure == "triangular":
             # The packed layout depends on it: a diagonal-including triangle loaded as strict
             # read shifted values.
@@ -463,6 +471,63 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
             _native._take_saved(payload_obj, str(path), payload_offset)
     finally:
         _abandon(fd, part)
+
+
+def _complex_record(z: Any) -> dict[str, float]:
+    z = complex(z)
+    return {"real": z.real, "imag": z.imag}
+
+
+def _complex_from(rec: Any, what: str) -> complex:
+    if not (isinstance(rec, dict) and all(type(rec.get(k)) in (int, float) for k in ("real", "imag"))):
+        raise ValueError(f"invalid file: the bit view's {what} must be a complex number (got {rec!r})")
+    return complex(float(rec["real"]), float(rec["imag"]))
+
+
+def _bit_view_record(obj: Any) -> dict[str, Any] | None:
+    """A lazy view over a causal matrix's bits as a file records it: its bits (under "bits",
+    the payload: a causal matrix sharing the view's storage), the closure's sign (0 for a cast
+    view k * C), its cells and its own view (factor, transpose, conjugation); None for anything
+    else, a written view included (`_bit_view_parts`)."""
+    if not isinstance(obj, _native.MatrixBase):
+        return None
+    parts = _native._bit_view_parts(obj)
+    if parts is None:
+        return None
+    bits, sign, one, zero, diag = parts
+    rec = {
+        "bits": bits,
+        "structure": _native._structure_of(obj),
+        "dtype": str(obj.dtype),
+        "sign": int(sign),
+        "one": _complex_record(one),
+        "zero": _complex_record(zero),
+        "scalar": _complex_record(obj.scalar),
+        "is_transposed": bool(obj.is_transposed()),
+        "is_conjugated": bool(obj.is_conjugated()),
+    }
+    if diag is not None:  # (a cast view's own diagonal; the metadata has no null)
+        rec["diag"] = _complex_record(diag)
+    return rec
+
+
+def _bit_view_from(bits: Any, rec: Any) -> Any:
+    """The inverse of `_bit_view_record`: the lazy view over the loaded bits."""
+    if not isinstance(rec, dict):
+        raise ValueError(f"invalid file: the bit view must be a map (got {rec!r})")
+    sign, dtype = rec.get("sign"), rec.get("dtype")
+    flags = (rec.get("is_transposed"), rec.get("is_conjugated"))
+    if type(sign) is not int or sign not in (-1, 0, 1) or not isinstance(dtype, str) or \
+            any(type(f) is not bool for f in flags):
+        raise ValueError(f"invalid file: the bit view's sign, dtype or flags ({sign!r}, {dtype!r}, {flags!r})")
+    if not (isinstance(bits, _native.MatrixBase) and _native._structure_of(bits) == "triangular"
+            and str(bits.dtype) == "bool"):
+        raise ValueError("invalid file: a bit view's payload must be a causal matrix's bits")
+    diag = rec.get("diag")
+    return _native._bit_view_from(bits, sign, _complex_from(rec.get("one"), "one"),
+                                  _complex_from(rec.get("zero"), "zero"),
+                                  None if diag is None else _complex_from(diag, "diagonal"), dtype,
+                                  _complex_from(rec.get("scalar"), "factor"), *flags)
 
 
 def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, payload_length: int, end: int) -> None:
@@ -610,12 +675,15 @@ def info(path: str | Path) -> dict[str, Any]:
     else:
         structure = meta.get("structure")
         kind = "vector" if structure in ("vector", "unit_vector") else "matrix"
+    bit_view = meta.get("bit_view") if isinstance(meta.get("bit_view"), dict) else None
+    if bit_view is not None:  # a lazy view over a causal matrix's bits: the view's class and dtype
+        structure = bit_view.get("structure")
     rows, cols = meta.get("rows"), meta.get("cols")
     out: dict[str, Any] = {
         "kind": kind,
         "shape": (meta.get("n"), meta.get("n")) if kind == "causal set"
         else (rows,) if kind == "vector" else (rows, cols),
-        "dtype": "bool" if kind == "causal set" else meta.get("dtype"),
+        "dtype": "bool" if kind == "causal set" else bit_view.get("dtype") if bit_view else meta.get("dtype"),
         "structure": structure,
         "format": int(slot["format"]),
         "bytes": path.stat().st_size,
@@ -843,6 +911,8 @@ def _load_once(path: Path, *, verify: bool) -> Any:
                           "will be recomputed",
                           PyCausetStorageWarning)
 
+    if causet is None and "bit_view" in metadata:  # its bits are the payload: the view over them
+        return _bit_view_from(obj, metadata["bit_view"])
     return causet if causet is not None else obj
 
 
