@@ -1372,7 +1372,7 @@ def cases(work: Path, big_n: int = 46000) -> dict:
     # cache first) and past it (O_DIRECT / FILE_FLAG_NO_BUFFERING: the device alone), and 8 GiB
     # written to a new file the same two ways (the buffered one timed to the end of its fsync).
     # EXTRA is the speed in MB/s (2^20 bytes).
-    raw = RAW_IO + f"NAME = '{an}'\n"
+    raw = RAW_IO + f"NAME = '{_big_names(big_n)[0]}'\n"
     out["disk_raw"] = ({
         "raw:read(cache)": (raw, "EXTRA = _raw_read(NAME, False)", None),
         "raw:read(direct)": (raw, "EXTRA = _raw_read(NAME, True)", None),
