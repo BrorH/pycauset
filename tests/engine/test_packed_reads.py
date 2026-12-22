@@ -132,19 +132,21 @@ def test_runs_of_rows_of_the_symmetric_family_are_gathered_by_mirror_tiles(kind,
     # Catalog 601: a gather (flip, a reversed or stepped-by-one slice, a window that is not
     # principal) of the symmetric family read each selected row whole, its lower part a value of
     # every stored row (flip(S) of a 4.2 GB file past the memory read 481 GB and had not finished
-    # in 600 s; a reversed row is a run of one). Runs of rows and columns, either way, are read by
-    # square tiles: tiles above, across and below the diagonal (n = 1,300), each view, a transposed
-    # dense matrix too.
+    # in 600 s; a reversed row is a run of one). Runs of rows and columns, either way, are read in
+    # the access planner's pieces: above, across and below the diagonal (n = 1,300), each view, a
+    # transposed dense matrix and a triangle's transpose too.
     n = 1300
     M, ref = _packed(kind, n, dtype, file)
     d = np.random.default_rng(3).integers(-9, 9, (n, 700)).astype(dtype)
     views = [(M, ref), (M.T, ref.T), (M * 2, ref * 2), (pc.matrix(d).T, d.T)]
     if np.iscomplexobj(ref):
         views += [(M.conj(), ref.conj())]
-    for V, r in views:
+    for k, (V, r) in enumerate(views):
         F = pc.flip(V)
-        assert native._debug_last_kernel_trace() == ("gather_rows" if kind == "triangular" and V is not views[-1][0]
-                                                     else "gather_rows.tiles")
+        # (A triangle's own rows are its stored rows; its transpose and a transposed dense matrix
+        # are read in the planner's pieces.)
+        assert native._debug_last_kernel_trace() == ("gather_rows" if kind == "triangular" and k in (0, 2)
+                                                     else "gather_rows.pieces")
         np.testing.assert_array_equal(np.asarray(F), np.flip(r))
         np.testing.assert_array_equal(np.asarray(pc.flipud(V)), np.flipud(r))
         np.testing.assert_array_equal(np.asarray(pc.fliplr(V)), np.fliplr(r))
@@ -157,8 +159,9 @@ def test_runs_of_rows_of_the_symmetric_family_are_gathered_by_mirror_tiles(kind,
 def test_rows_and_columns_of_the_symmetric_family_in_any_order_are_gathered_by_mirror_tiles(kind, dtype, file):
     # Catalog 602: rows in any other order (a permutation, random rows, repeats) were read alone,
     # each a value of every stored row (S[p] of a 4.2 GB file past the memory: a freeze). They are
-    # taken sorted, in chunks of a tile at most (a gap wider than a page of values in a file, a
-    # cache line in memory, ends a row chunk); columns in any order too, and S[:, p] reads whole rows.
+    # taken sorted, in bands of rows read in the planner's pieces (a gap wider than a page of values
+    # in a file, a cache line in memory, ends a band); columns in any order too, and S[:, p] reads
+    # whole rows.
     n = 1300
     M, ref = _packed(kind, n, dtype, file)
     rng = np.random.default_rng(4)
@@ -167,7 +170,7 @@ def test_rows_and_columns_of_the_symmetric_family_in_any_order_are_gathered_by_m
     for V, r in [(M, ref), (M.T, ref.T), (M * 2, ref * 2)]:
         for p in sels:
             np.testing.assert_array_equal(np.asarray(V[p]), r[p])
-            assert native._debug_last_kernel_trace() == "gather_rows.tiles"
+            assert native._debug_last_kernel_trace() == "gather_rows.pieces"
             np.testing.assert_array_equal(np.asarray(V[:, p]), r[:, p])
             np.testing.assert_array_equal(np.asarray(V[p][:, p[:50]]), r[p][:, p[:50]])
 
@@ -214,3 +217,26 @@ def test_runs_of_rows_of_a_bool_symmetric_matrix_are_gathered_by_tiles(file):
         np.testing.assert_array_equal(np.asarray(got), want)
     pc.flip(B)
     assert native._debug_last_kernel_trace() == "bit_words.symmetric_tiles"
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["ram", "file"])
+@pytest.mark.parametrize("strict", [False, True], ids=["diag", "strict"])
+def test_bit_triangles_and_their_transposes_read_zeros_not_mirrors(strict, file):
+    # A bit triangle's unstored half is structural zeros (its layout is `zeros`, never the symmetric
+    # family's folded one: tests/test_access_layout.cpp), its transpose a lower triangle.
+    n = 203
+    t = np.triu(np.random.default_rng(3).random((n, n)) < 0.4, 1 if strict else 0)
+    previous = native._set_thread_placement(1 if file else 0)
+    try:
+        C = native._pack_as(pc.matrix(t, dtype="bool"), "triangular", not strict)
+    finally:
+        native._set_thread_placement(previous)
+    x = np.arange(n) % 7 - 3
+    for M, m in ((C, t), (C.T, t.T)):
+        np.testing.assert_array_equal(np.asarray(M), m)
+        for sl in (slice(0, n // 2), slice(n // 3, n), slice(5, n - 7)):
+            np.testing.assert_array_equal(np.asarray(M[sl, 2:n - 1]), m[sl, 2:n - 1])
+        np.testing.assert_array_equal(np.asarray(M.sum(axis=0)), m.sum(axis=0))
+        np.testing.assert_array_equal(np.asarray(M.sum(axis=1)), m.sum(axis=1))
+        np.testing.assert_array_equal(np.asarray(M @ pc.vector(x)), m.astype(np.int64) @ x)
+        np.testing.assert_array_equal(np.asarray(M + pc.matrix(m.T.astype(np.int32))), m + m.T.astype(np.int32))

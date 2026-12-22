@@ -321,8 +321,10 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         native._set_io_hints(True, True, True)
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux statm (Windows and macOS: no reading, 0)")
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
 def test_the_reading_counts_the_mapped_file_pages_in_memory():
+    # One reading on both systems (bug catalog 615): Linux statm's shared pages, Windows the
+    # working set above the private one (it read 0 there, against the commit).
     # The write-behind counts only the part of its mappings not yet in memory against the
     # available memory, which already excludes the resident part (bug catalog 521: counted
     # whole, a product whose files fit ran 126 passes and wrote its result three times).
@@ -330,5 +332,34 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
         m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
-    assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+    # Read through the mapping: on Windows, where free memory is short (budget::fits), a large
+    # read takes the explicit route (RangeReader.cpp), whose ReadFile puts the pages in the file
+    # cache and never in the working set, and the reading then counted only the fill's pages the
+    # write-behind had not trimmed yet (66 MB on a CI runner).
+    explicit = native._explicit_reads()
+    native._set_explicit_reads(0, explicit[1])
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+    finally:
+        native._set_explicit_reads(*explicit)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's MemAvailable counts the file cache in")
+def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
+    # One meaning on every system (bug catalog 615): PyCauset's resident file pages are outside
+    # the available figure, as Windows' available list never holds a working set. Linux's
+    # MemAvailable counts them in; the write-behind and keep_resident, written for "outside",
+    # then counted them twice (the room for a file's pages larger by the file's own size).
+    with _NoRam():
+        m = pc.zeros((8192, 4096), dtype=pc.float64)  # 256 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
+    r = native._memory_pressure()
+    with open("/proc/meminfo") as f:
+        mem_available = next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
+    assert r["process_file_resident"] >= 200 * MIB
+    # (Two readings a few ms apart: 64 MB of slack for the rest of the machine.)
+    assert r["available"] + r["process_file_resident"] <= mem_available + 64 * MIB
+    assert r["commit_room"] == r["available"]  # (the commit room differs on Windows only)

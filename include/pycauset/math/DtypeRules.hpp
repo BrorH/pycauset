@@ -16,10 +16,12 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 
 #include "pycauset/core/Float16.hpp"
+#include "pycauset/core/Int128.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Types.hpp"
 
@@ -135,6 +137,25 @@ struct Rules {
     static PYCAUSET_SCALAR_INLINE T add(T x, T y) { return static_cast<T>(scalar::WrapPlus{}(x, y)); }
     static PYCAUSET_SCALAR_INLINE T sub(T x, T y) { return static_cast<T>(scalar::WrapMinus{}(x, y)); }
     static PYCAUSET_SCALAR_INLINE T mul(T x, T y) { return static_cast<T>(scalar::WrapMultiplies{}(x, y)); }
+    // x + y and x * y into `out`, exact: false where an integer result does not fit T (NumPy
+    // would wrap; PyCauset raises). Floats and complex always fit (inf is a value): add / mul.
+    static PYCAUSET_SCALAR_INLINE bool add_checked(T x, T y, T& out) {
+        out = add(x, y);
+        if constexpr (kind == Kind::Signed) return ((x ^ out) & (y ^ out)) >= 0;
+        else if constexpr (kind == Kind::Unsigned) return out >= x;
+        else return true;
+    }
+    static PYCAUSET_SCALAR_INLINE bool mul_checked(T x, T y, T& out) {
+        if constexpr (is_int) {
+            int128 p;
+            if (mul_overflow(static_cast<int128>(x), static_cast<int128>(y), &p)) return false;
+            out = static_cast<T>(p);
+            return p >= static_cast<int128>(std::numeric_limits<T>::min()) && p <= static_cast<int128>(std::numeric_limits<T>::max());
+        } else {
+            out = mul(x, y);
+            return true;
+        }
+    }
     // x / y (floats only: an integer quotient is an operation's own declaration).
     static PYCAUSET_SCALAR_INLINE T div(T x, T y) {
         if constexpr (is_float) return scalar::true_divide(x, y);
