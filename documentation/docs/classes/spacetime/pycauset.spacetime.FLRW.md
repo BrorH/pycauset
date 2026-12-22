@@ -25,7 +25,7 @@ is uniform in the FLRW volume $a(\eta)^d \, d\eta \, d^{d-1}x$.
 
 ## Methods
 
-*   As for [[docs/classes/spacetime/pycauset.spacetime.DeSitter.md|DeSitter]]: **volume()**,
+*   As for [[docs/classes/spacetime/pycauset.spacetime.DeSitter.md|DeSitter]]: **volume()**, **log_volume()**,
     **conformal_factor(eta)** ($a(\eta)$), **is_causal**, **sprinkle**, **boundary()**,
     **display_axes()**.
 

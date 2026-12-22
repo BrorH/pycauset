@@ -410,7 +410,7 @@ void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uin
 }
 template <typename C>
 uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes) {
-    return access::band_rows(values::Reader<C>(a).layout(), out_bytes);
+    return access::bands(values::Reader<C>(a).layout(), out_bytes).rows;  // (a gather holds no band: no claim)
 }
 template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }
