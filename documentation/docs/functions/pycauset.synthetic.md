@@ -10,7 +10,7 @@ c = synthetic.chain(5)                       # the total order
 print(repr(c), c.relation_fraction())        # <CausalSet n=5> 1.0
 print(synthetic.antichain(5).relation_fraction())   # 0.0: the empty order
 t = synthetic.transitive_percolation(0.3, 200, seed=1)
-print(repr(t), len(t.longest_chain()))       # <CausalSet n=200 seed=1> 81
+print(repr(t), len(t.longest_chain()))       # <CausalSet n=200 seed=1> 82
 g = synthetic.product_order((2, 3))          # a 2 x 3 grid poset
 print(g.C)
 # [ [0 1 1 1 1 1]

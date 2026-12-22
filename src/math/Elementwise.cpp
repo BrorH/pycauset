@@ -435,8 +435,8 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
     {
         const bool ra = view_rounds_values(a) && type_a != res_dtype, rb = view_rounds_values(b) && type_b != res_dtype;
         if (ra || rb) {
-            const std::unique_ptr<MatrixBase> wa = ra ? convert(a, type_a, Keep::Structure) : nullptr;
-            const std::unique_ptr<MatrixBase> wb = rb ? convert(b, type_b, Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wa = ra ? convert_operand(a, type_a, Keep::Structure) : nullptr;
+            const std::unique_ptr<MatrixBase> wb = rb ? convert_operand(b, type_b, Keep::Structure) : nullptr;
             return elementwise_entry(op, wa ? *wa : a, wb ? *wb : b, bounded);
         }
     }

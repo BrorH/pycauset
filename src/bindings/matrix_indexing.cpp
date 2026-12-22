@@ -323,7 +323,7 @@ inline std::pair<uint64_t, uint64_t> slice_shape(const SliceInfo& r, const Slice
 // the storage pins): nothing in it reads an engine object another thread could change.
 inline void release_gil_if_large(uint64_t work, void (*loop)(const void*), const void* ctx) {
     if (work >= (uint64_t{1} << 18)) {
-        released_and_watched(static_cast<double>(work), [&] { loop(ctx); });
+        without_gil(static_cast<double>(work), [&] { loop(ctx); });
     } else {
         loop(ctx);
     }
@@ -1006,7 +1006,7 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
 // large mask (Ctrl-C through the tool's parallel loops).
 pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form) {
     if (m.matrix) return without_gil({m.matrix.get()}, [&] { return pycauset::index_positions(*m.matrix, form); });
-    return released_and_watched(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
+    return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
                                 [&] { return pycauset::index_positions(m.bytes, form); });
 }
 
