@@ -33,7 +33,7 @@ void expect_walk(const access::Layout& L, const std::vector<uint64_t>& starts, u
     }
     for (const io::Passes passes : {io::Passes::once, io::Passes::again}) {
         Seen got;
-        io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::Piece& q) {
+        io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::RowPiece& q) {
             got.emplace_back(q.index, q.r0, q.r1, q.data);
         });
         EXPECT_EQ(got, want);
@@ -87,7 +87,7 @@ TEST(StoredRows, AnEmptyWalkCallsNothing) {
     const access::Layout L = dense(buf, 8, 1, 8, 8, true);
     for (const std::vector<uint64_t>& starts : {std::vector<uint64_t>{0}, std::vector<uint64_t>{8}}) {
         int calls = 0;
-        io::StoredRows(L, io::Pieces{starts}, io::Passes::again).for_each([&](const io::Piece&) { ++calls; });
+        io::StoredRows(L, io::Pieces{starts}, io::Passes::again).for_each([&](const io::RowPiece&) { ++calls; });
         EXPECT_EQ(calls, 0);
     }
     // (No start at all, or starts that fall or pass the stored rows, are the caller's bug.)
@@ -158,7 +158,7 @@ std::string pull(const io::StoredRows& s, const core::ReadRoute& route, uint64_t
     std::string got;
     io::StoredRows::Cursor c(s, route);
     for (size_t p = 0; p < s.pieces(); ++p) {
-        const io::Piece q = c.get(p);
+        const io::RowPiece q = c.get(p);
         if (p + 1 < s.pieces()) c.prefetch(p + 1);
         const uint64_t b0 = s.begin_of(q.r0), b1 = s.end_of(q.r0, q.r1);
         got.append(q.data, b1 - b0);
@@ -246,7 +246,7 @@ TEST(StoredRows, ACursorReadsExplicitlyTheSameBytes) {
     const io::StoredRows w(R, io::pieces_by_bytes(R, 3, R.rows, 2, 50000, 600), io::Passes::once);
     io::StoredRows::Cursor c(w, route);
     for (size_t p = 0; p < w.pieces(); ++p) {
-        const io::Piece q = c.get(p);
+        const io::RowPiece q = c.get(p);
         for (uint64_t r = q.r0; r < q.r1; ++r)
             EXPECT_EQ(std::string(q.data + (r - q.r0) * 1000, 600), data.substr(r * 1000, 600)) << r;
     }

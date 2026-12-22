@@ -291,7 +291,7 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
             const char* base = file ? static_cast<const char*>(st->require_mapper()->get_data()) : nullptr;
             const uint64_t row_bytes = file ? st->require_mapper()->get_data_size() / cols : 0;
             io::StoredRows(io::pitched_rows(base, cols, row_bytes, file), {std::move(starts)}, io::Passes::again)
-                .for_each([&](const io::Piece& q) {
+                .for_each([&](const io::RowPiece& q) {
                 const uint64_t p0 = q.r0, p1 = q.r1;
                 reader.read(p0, p1, buf.get());
                 blas::gemv(CblasRowMajor, CblasTrans, static_cast<int>(p1 - p0), static_cast<int>(rows), W(1), buf.get(),

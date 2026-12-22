@@ -327,7 +327,7 @@ void bind_persistence(py::module_& m) {
             pycauset::io::StoredRows::Cursor reader(bytes, route);
             std::future<void> writing;  // the previous piece's write (joined before its buffer is reused)
             for (size_t p = 0; p < bytes.pieces(); ++p) {
-                const pycauset::io::Piece q = reader.get(p);
+                const pycauset::io::RowPiece q = reader.get(p);
                 pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, size, started, reported);  // Ctrl-C, progress
                 hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);  // its pages read in
                 if (writing.valid()) writing.get();
@@ -365,7 +365,7 @@ void bind_persistence(py::module_& m) {
             const pycauset::io::StoredRows bytes = payload_bytes(route);
             pycauset::io::StoredRows::Cursor reader(bytes, route);
             for (size_t p = 0; p < bytes.pieces(); ++p) {
-                const pycauset::io::Piece q = reader.get(p);
+                const pycauset::io::RowPiece q = reader.get(p);
                 pycauset::core::long_run_tick(std::chrono::steady_clock::now(), q.r0, n, started, reported);
                 if (p + 1 < bytes.pieces()) reader.prefetch(p + 1);
                 hash.update(reinterpret_cast<const unsigned char*>(q.data), q.r1 - q.r0);
