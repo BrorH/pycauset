@@ -84,12 +84,13 @@ def test_a_product_has_the_same_bits_in_ram_and_in_a_file(operands, name, view, 
 
     y_ram = np.asarray(product(ram))
     assert np.array_equal(y_ram, np.asarray(product(file)))  # the file stays in memory: one panel
-    old = pc.get_memory_limit()
-    pc.set_memory_limit(1)  # no room: the file is read by panels, each let go after use
+    # No room on the machine (the available figure's override: a memory limit does not cap the
+    # file's clean pages): the file is read by panels, each let go after use.
+    native._set_available_override(1)
     try:
         y_panels = product(file)
     finally:
-        pc.set_memory_limit(old)
+        native._set_available_override(0)
     assert np.array_equal(y_ram, np.asarray(y_panels))
 
 
