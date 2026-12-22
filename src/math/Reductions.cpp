@@ -169,22 +169,46 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     const bool mirror = rows == k && l.shared_mapper() && l.shared_mapper() == rt.shared_mapper() && !l.is_subview() &&
                         !rt.is_subview() && !l.is_transposed() && rt.is_transposed() &&
                         l.is_conjugated() == rt.is_conjugated() && cls::bit_view(l) == nullptr;
-    // The blocks: bands of `band` rows by spans of `width` columns; mirrored, square tiles (I, J >= I).
-    uint64_t band = ooc::panel_rows(k * e), width = k;
+    // The blocks: bands of `band` rows by spans of `width` columns. Mirrored: square tiles (I, J >= I)
+    // of `side` a side, each cut into blocks of its rows by kTile columns: a block's mirror reads
+    // a run of `side` values of each of its kTile stored rows, 32 KB (access::kRunBytes). Tiles of
+    // 1,024 read 8 KB runs, and the direct block's columns 1-8 KB of each row: a 16 GB file past the
+    // memory read in 5 KB disk requests, 28% of the drive.
+    uint64_t band = ooc::panel_rows(k * e), width = k, side = 0, stored = e;
+    visit_dtype(l.get_data_type(), [&](auto tag) { stored = sizeof(typename decltype(tag)::type); });
     if (mirror) {
-        // 8 MB tiles (1,024 doubles a side): many blocks to balance, each row's piece two pages. 2,560 a
-        // side (a panel) took 0.43 s in RAM at n = 12,000 against 0.09, and read 6% more past it.
-        const uint64_t side = static_cast<uint64_t>(std::sqrt(static_cast<double>(ooc::kPanelBytes / 8 / e)));
-        band = width = std::max<uint64_t>(access::kTile, side / access::kTile * access::kTile);
+        side = std::max(access::kTile, access::kRunBytes / stored);
+        band = side, width = access::kTile;
     } else if (band < access::kTile) {
         band = access::kTile;
         width = std::max<uint64_t>(access::kTile, ooc::kPanelBytes / (band * e) / access::kTile * access::kTile);
     }
-    const uint64_t bands = (rows + band - 1) / band, spans = (k + width - 1) / width;
-    struct Block { uint64_t r0, c0; bool twice; };
+    struct Block {
+        uint64_t r0, r1, c0, c1;
+        bool twice;
+        access::Region tile;  // mirrored: the block's tile (its direct reads asked for by its first block)
+        bool first;
+    };
     std::vector<Block> blocks;
-    for (uint64_t b = 0; b < bands; ++b)
-        for (uint64_t c = mirror ? b : 0; c < spans; ++c) blocks.push_back({b * band, c * width, mirror && c != b});
+    if (mirror) {
+        for (uint64_t r0 = 0; r0 < rows; r0 += side)
+            for (uint64_t t0 = r0; t0 < k; t0 += side) {
+                const access::Region tile{r0, std::min(rows, r0 + side), t0, std::min(k, t0 + side)};
+                for (uint64_t c0 = t0; c0 < tile.j1; c0 += width)
+                    blocks.push_back({tile.i0, tile.i1, c0, std::min(tile.j1, c0 + width), t0 != r0, tile, c0 == t0});
+            }
+    } else {
+        for (uint64_t r0 = 0; r0 < rows; r0 += band)
+            for (uint64_t c0 = 0; c0 < k; c0 += width)
+                blocks.push_back({r0, std::min(rows, r0 + band), c0, std::min(k, c0 + width), false, {}, false});
+    }
+    // A file's tile: its rows' runs over the tile asked for at once (access::ask_band: none in RAM).
+    std::optional<access::Layout> tiles;
+    if (mirror)
+        visit_dtype(dt, [&](auto tag) {  // (the layout is the storage's, whatever type it is read into)
+            using T = typename decltype(tag)::type;
+            if constexpr (values::is_compute_v<T>) tiles = values::Reader<T>(l).layout();
+        });
 
     // Scratch for the whole blocks' products: one a thread, made here under a plan that claims them
     // (RAM), each a destination while a block's product is written into it.
@@ -208,8 +232,8 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     std::vector<ReductionValue> part(blocks.size());
     ParallelFor(0, part.size(), [&](size_t q) {
         const Block& b = blocks[q];
-        const uint64_t r1 = std::min(rows, b.r0 + band), c1 = std::min(k, b.c0 + width);
-        const auto x = block::cut(l, b.r0, r1, b.c0, c1), y = block::cut(rt, b.r0, r1, b.c0, c1);
+        const access::BandAsk ask = tiles ? access::ask_band(*tiles, b.tile, b.first) : access::BandAsk{};
+        const auto x = block::cut(l, b.r0, b.r1, b.c0, b.c1), y = block::cut(rt, b.r0, b.r1, b.c0, b.c1);
         MatrixBase* into = nullptr;
         {
             std::lock_guard<std::mutex> lock(free_mutex);

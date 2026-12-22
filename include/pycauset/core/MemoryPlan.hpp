@@ -65,6 +65,13 @@ public:
     // Whether an allocation of `bytes` that is not PyCauset's own fits (an export into NumPy): the
     // trivial plan of a result in RAM that may use half the reserve (budget::Margin::half).
     static bool export_fits(uint64_t bytes);
+    // The bytes of a file's range [p, p + bytes) that stay in memory between its uses
+    // (budget::keep_resident), asked once per call: under the governing plan the first answer for
+    // a range is the call's (E4: the plan decides, a call never re-decides halfway), so a routine
+    // that asks per panel or per operand pays one page scan of the range, not one each time (the
+    // page scan of a 16 GB file is 60 ms: (A + A) @ v spent 30 s of 44 asking it per 64 MB panel).
+    // With no plan, the budget's answer now.
+    static uint64_t keep(const void* p, uint64_t bytes, uint64_t in_flight);
     // Marks the calling thread as one that runs no operation (the write-behind's, the closer's):
     // asking it for a placement is a bug (asserted in debug builds), not the trivial plan.
     static void serve_only();

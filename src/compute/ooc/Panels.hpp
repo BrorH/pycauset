@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon, read_done
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -53,11 +53,11 @@ std::vector<uint64_t> panel_starts(uint64_t rows, uint64_t unit, Offset&& offset
 
 // Whether a routine whose values do not depend on the panels (the packed kernel's chunks; not
 // ?gemv, whose last bits depend on its row count) reads [p, p + bytes) by panels: a file that
-// does not stay in memory whole (budget::keep_resident). In RAM, or a file that stays, one
+// does not stay in memory whole (core::Plan::keep). In RAM, or a file that stays, one
 // panel: each panel waits for its slowest thread (the packed product of a 1.02 GB file in the
 // page cache: 25.8 ms by panels, 18.0 in one).
 inline bool read_by_panels(bool file_backed, const void* p, uint64_t bytes) {
-    return file_backed && core::budget::keep_resident(p, bytes, 2 * kPanelBytes) < bytes;
+    return file_backed && core::Plan::keep(p, bytes, 2 * kPanelBytes) < bytes;
 }
 
 // Whether [p, p + bytes) is in memory but for a panel's worth: then a read-ahead request for it
@@ -68,7 +68,7 @@ inline bool in_memory(const char* p, uint64_t bytes) { return core::resident_byt
 // Calls f(p, i0, i1) for each panel [i0, i1) of `starts` in order, the next panel's bytes
 // [offset(i1), offset(i2)) asked for first when the storage is a file. f runs on the calling
 // thread (its own ParallelFor inside). A file that does not stay in memory whole keeps its
-// first budget::keep_resident bytes there: the panels past them are let go first once used
+// first core::Plan::keep bytes there: the panels past them are let go first once used
 // (core::read_done), so the next pass finds that part in memory and reads only the rest.
 // `run`: the bytes read of each row, when that is less than the row (a window of a matrix,
 // rows offset(i + 1) - offset(i) apart): only those runs' pages are asked for (catalog 551).
@@ -87,7 +87,7 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
     uint64_t keep = UINT64_MAX;  // the byte offset past which a used panel is let go
     if (file_backed && starts.size() > 2) {
         const uint64_t b0 = offset(starts.front()), b1 = end_of(starts.back());
-        const uint64_t k = core::budget::keep_resident(base + b0, b1 - b0, 2 * kPanelBytes);
+        const uint64_t k = core::Plan::keep(base + b0, b1 - b0, 2 * kPanelBytes);
         if (k < b1 - b0) keep = b0 + k;
     }
     const size_t np = starts.size() - 1;

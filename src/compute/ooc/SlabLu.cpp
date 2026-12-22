@@ -15,7 +15,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/IOAccelerator.hpp"
 #include "pycauset/core/LongRun.hpp"
-#include "pycauset/core/MemoryBudget.hpp"
+#include "pycauset/core/MemoryPlan.hpp"  // Plan::keep
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/WriteBehind.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -135,7 +135,7 @@ public:
     // (In memory nothing is read or let go: no residency question, which reads the process's
     // figures, 3 ms of a 1000 x 1000 lu.)
     Loader(const void* base, uint64_t bytes, bool file) : base_(static_cast<const char*>(base)) {
-        if (file) keep_ = core::budget::keep_resident(base, bytes, 2 * kPanelBytes);
+        if (file) keep_ = core::Plan::keep(base, bytes, 2 * kPanelBytes);
     }
     ~Loader() {
         if (job_.valid()) job_.wait();
