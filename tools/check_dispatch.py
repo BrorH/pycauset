@@ -13,11 +13,16 @@ The counts are compared with tools/dispatch_baseline.json. Above it: fail. Below
 until the baseline is lowered in the same PR (`--update`), so it only ever goes down.
 
 It counts a third thing the same way: code outside the access planner that asks a packed class for
-its stored row offsets (`get_row_offset`, `row_offsets_data`). Where a packed storage's values lie is
+its stored row offsets (`get_row_offset`, `row_offsets_data`) or computes them by hand (triangle-number
+arithmetic: `n * (n + 1) / 2`, `(i - 1) * i / 2`, `2 * n - i + 1`). Where a packed storage's values lie is
 the planner's to say (include/pycauset/math/Access.hpp: `access::Layout`, its `stored_row`,
 `offset` and `at`; documentation/dev/design/ACCESS_PLANNER.md §4 step 5): a kernel that computes
 offsets of its own re-derives the stored order, the class of bug catalog 470-602. The classes that
-own the table (PACKED_OWNERS) are not counted.
+own the table (PACKED_OWNERS) are not counted, nor a line marked `// packed-ok` (a pair count that
+touches no storage). A fourth count, `dense_origin`, is the same bypass for a dense view: its origin
+built by hand from `row_offset() * <stride>` instead of asked of the planner (access::Layout's
+`at` / `stored_row`; Access.hpp's layout_of is the one owner). Offsets within a row (`j - i`,
+`+ col`) and bit-word counts are not counted.
 
 A ratchet per file counts the questions the rule "no per-op structure rules outside the shared
 layer" is about, which the counts above do not see (the engine-structure review, finding 3):
@@ -87,7 +92,19 @@ SHARED_LAYER = {
 
 
 # A packed class's row-offset table asked for directly (not through access::Layout).
-PACKED_OFFSETS = re.compile(r"\bget_row_offset\s*\(|\brow_offsets_data\s*\(")
+PACKED_OFFSETS = re.compile(
+    r"\bget_row_offset\s*\(|\brow_offsets_data\s*\("
+    r"|\w+\s*\*\s*\(\s*\w+\s*[+-]\s*1\s*\)\s*/\s*2|\(\s*\w+\s*[+-]\s*1\s*\)\s*\*\s*\w+\s*/\s*2|\b2\s*\*\s*\w+\s*-\s*\w+\s*[+-]\s*1"
+)
+# A dense view's origin computed by hand (row_offset() times a stride, under a cast or not).
+DENSE_ORIGIN = re.compile(r"row_offset\(\)\)?\s*\*")
+DENSE_OWNERS = {"include/pycauset/math/Access.hpp"}
+
+
+def code_lines(text: str, mark: str) -> str:
+    """The code of `text` without its comments and without the lines marked `// <mark>`."""
+    kept = [line for line in text.split("\n") if f"// {mark}" not in line]
+    return _COMMENT.sub("", "\n".join(kept))
 # The access planner and the classes whose table it is (TriangularMatrix.hpp's TriangularLayout).
 PACKED_OWNERS = {
     "include/pycauset/math/Access.hpp",
@@ -137,7 +154,7 @@ def families_ok() -> bool:
 
 
 def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
-    switches = casts = branches = offsets = 0
+    switches = casts = branches = offsets = origins = 0
     per_file: dict[str, dict[str, int]] = {key: {} for key in RATCHETED}
     for top in SOURCES:
         for path in sorted((ROOT / top).rglob("*")):
@@ -146,7 +163,9 @@ def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
             rel = path.relative_to(ROOT).as_posix()
             text = path.read_text(encoding="utf-8-sig", errors="replace")
             if rel not in PACKED_OWNERS:
-                offsets += len(PACKED_OFFSETS.findall(text))
+                offsets += len(PACKED_OFFSETS.findall(code_lines(text, "packed-ok")))
+            if rel not in DENSE_OWNERS:
+                origins += len(DENSE_ORIGIN.findall(code_lines(text, "packed-ok")))
             if rel in SHARED_LAYER:
                 continue
             switches += len(SWITCH.findall(text))
@@ -158,6 +177,7 @@ def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
                     per_file[key][rel] = n
     totals = {"dtype_switches": switches, "class_questions": casts, "type_branches": branches}
     totals["packed_offsets"] = offsets
+    totals["dense_origin"] = origins
     return totals, per_file
 
 
@@ -192,11 +212,11 @@ def main() -> int:
     bad = not ratchet_ok(per_file) or bad
     for key, n in now.items():
         if n > base.get(key, n):
-            if key == "packed_offsets":
+            if key in ("packed_offsets", "dense_origin"):
                 print(
                     f"{key}: {n}, baseline {base[key]}: a packed storage's rows are read through the access "
                     "planner (include/pycauset/math/Access.hpp: access::Layout's stored_row / offset / at), "
-                    "not its row-offset table"
+                    "not its row-offset table or offsets computed by hand"
                 )
             else:
                 print(
