@@ -41,8 +41,12 @@ again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, 
 included, and lets used pieces go past what `budget::keep_resident` keeps. Every panel routine
 walks through it (the panel products and the selection's, the tiled GEMM's strips, the half and
 the transposed solver matvec, the packed product and substitution); a stored operand that is no
-class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. It is the
-mapped route only so far; the explicit route comes next.
+class's storage (a BLAS operand's strips, a selection's rows) gives `io::pitched_rows`. A routine
+that gives the walk its operand's read route (`core::choose_read_route`) is walked on it: on the
+explicit route each piece is read into one of two pooled buffers while the one before it is
+computed on. The reductions' flat span does (`sum`, `max`, `norm` ... of a dense file past the
+memory: the 18.4 GB file's `sum` 10.8 s mapped, 7.2 s explicit, at the disk's speed, the same
+bits); the panel routines are still on the mapped route.
 
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
@@ -159,8 +163,10 @@ raises `OSError` naming the file offset, never stale bytes and never a change of
 
 On Linux the reads are plain `pread` calls through the page cache, on a duplicate of the mapping's
 descriptor kept from map time (never reopened by name). They are coherent with a shared mapping, so
-nothing is flushed first. The reader's prefetch of the next piece is `posix_fadvise(WILLNEED)`: the
-kernel reads it into the cache while the worker computes, and the worker's `pread` then copies it.
+nothing is flushed first. The reader's prefetch of the next piece is its `pread` on a thread of its
+own, straight into the other buffer, while the worker computes (a `posix_fadvise(WILLNEED)` hint
+and a `pread` when the piece was asked for left the disk idle while each piece was copied out of
+the cache: the 18.4 GB file's checksum 11.1 s, with the read on its own thread 6.9 s).
 `O_DIRECT` was measured and lost (P16: synchronous direct reads leave the disk idle while each worker
 computes, and the prefetch hint cannot help them). The mapping's own limit on Linux is the page
 faults: a pass through it stays near 1.8-2.2 GB/s where `pread` reaches 3.1-3.6 GB/s on the same
