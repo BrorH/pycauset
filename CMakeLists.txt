@@ -207,6 +207,7 @@ set(PYCAUSET_SOURCES
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/StoredRows.cpp
     src/core/RangeWriter.cpp
     src/core/Stored.cpp
     src/core/ReadGate.cpp
@@ -481,6 +482,11 @@ if(BUILD_TESTS)
     target_include_directories(test_access_layout PRIVATE include)
     target_link_libraries(test_access_layout PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME AccessLayoutTests COMMAND test_access_layout)
+
+    add_executable(test_stored_rows tests/test_stored_rows.cpp)
+    target_include_directories(test_stored_rows PRIVATE include)
+    target_link_libraries(test_stored_rows PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME StoredRowsTests COMMAND test_stored_rows)
 
     # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
     add_executable(test_dtype_rules tests/test_dtype_rules.cpp)
