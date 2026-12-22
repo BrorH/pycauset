@@ -11,6 +11,7 @@ broken and why the code is built the way it is.
 | [R2.md](R2.md) | **the plan for Release 2**: its scope in order (§0, it governs), the decisions behind it, estimates, open questions |
 | [FINISH_R2_WEEK.md](FINISH_R2_WEEK.md) | **the plan of record until 2026-12-24 22:00 Paris**: memory and disk as one system, the scorecard, the lanes' queues (live state: issue #216) |
 | [DOGFOOD_LOG.md](DOGFOOD_LOG.md) | the docs-dogfooding rounds (one per release: a fresh agent builds one new thing from the documents alone and logs every guess; protocol: Docs Dogfooding): what was built, how many gaps, and the kind due next |
+| [PATTERN_REVIEW_R2_WEEK.md](PATTERN_REVIEW_R2_WEEK.md) | the memory week's findings (catalog 468-617) grouped by root cause: the rule that removes each group, what removed it, what is still open |
 | [BUG_CATALOG.md](BUG_CATALOG.md) | the bug catalog: every finding by number ("catalog 424"), fixed (with its regression test), open, or accepted (with the date) |
 | [R1.md](R1.md) | the record of Release 1 (0.8.0, 2026-12-15): what it promised, its definition of done, and its decisions (§8), which stand until R2.md changes them |
 | [Dtype Exceptions.md](Dtype%20Exceptions.md) | every compile-time type branch outside the dtype rulebook that `tools/check_dispatch.py` counts: where it is, what it tests, why it stays |
