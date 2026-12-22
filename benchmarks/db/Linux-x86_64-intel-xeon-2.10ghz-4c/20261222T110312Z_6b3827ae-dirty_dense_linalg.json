@@ -1,0 +1,329 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6b3827aee44e7518b42a61fe701a1ceba3a33afa",
+  "time": "2026-12-22T11:00:19+00:00",
+  "author_time": "2026-12-22T11:00:19+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "slot4-stack3",
+  "subject": "Top-k eigh: a +- tie at the cut is judged by the values' error bounds"
+ },
+ "benchmarks": [
+  {
+   "group": "expm_causal",
+   "name": "expm_causal[n=1000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal[n=1000]",
+   "params": {
+    "n": 1000
+   },
+   "param": "1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.6642182862569733
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14503507400013405,
+    "max": 0.1750316450002174,
+    "mean": 0.16435611233343175,
+    "stddev": 0.01676326770391232,
+    "rounds": 3,
+    "median": 0.17300161799994385,
+    "iqr": 0.014998285500041675,
+    "q1": 0.15901834600003895,
+    "q3": 0.17401663150008062,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.14503507400013405,
+    "hd15iqr": 0.1750316450002174,
+    "ops": 6.08434931809098,
+    "total": 0.4930683370002953,
+    "iterations": 1,
+    "data": [
+     0.1750316450002174,
+     0.17300161799994385,
+     0.14503507400013405
+    ]
+   }
+  },
+  {
+   "group": "expm_causal",
+   "name": "expm_causal numpy[n=1000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal numpy[n=1000]",
+   "params": {
+    "n": 1000
+   },
+   "param": "1000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24118444700025066,
+    "max": 0.3628807710001638,
+    "mean": 0.28817473300008106,
+    "stddev": 0.06541116877474042,
+    "rounds": 3,
+    "median": 0.2604589809998288,
+    "iqr": 0.060848161999956574,
+    "q1": 0.2508217140000397,
+    "q3": 0.3116698759999963,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.24118444700025066,
+    "hd15iqr": 0.3628807710001638,
+    "ops": 3.4701168613548043,
+    "total": 0.8645241990002432,
+    "iterations": 1,
+    "data": [
+     0.2604589809998288,
+     0.3628807710001638,
+     0.24118444700025066
+    ]
+   }
+  },
+  {
+   "group": "expm_causal",
+   "name": "expm_causal[n=2000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal[n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.6124886294125522
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8469701139997596,
+    "max": 0.924103477999779,
+    "mean": 0.8892340829999436,
+    "stddev": 0.03909474074571724,
+    "rounds": 3,
+    "median": 0.8966286570002922,
+    "iqr": 0.03856668200000968,
+    "q1": 0.8717993855000259,
+    "q3": 0.9103660675000356,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.8469701139997596,
+    "hd15iqr": 0.924103477999779,
+    "ops": 1.1245632832992338,
+    "total": 2.6677022489998308,
+    "iterations": 1,
+    "data": [
+     0.8966286570002922,
+     0.8469701139997596,
+     0.924103477999779
+    ]
+   }
+  },
+  {
+   "group": "expm_causal",
+   "name": "expm_causal numpy[n=2000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal numpy[n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.449444269000196,
+    "max": 1.5109509509998134,
+    "mean": 1.4747686393332817,
+    "stddev": 0.03215881139207301,
+    "rounds": 3,
+    "median": 1.463910697999836,
+    "iqr": 0.030753340999808643,
+    "q1": 1.456677483500016,
+    "q3": 1.4874308244998247,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 1.449444269000196,
+    "hd15iqr": 1.5109509509998134,
+    "ops": 0.6780724605400364,
+    "total": 4.424305917999845,
+    "iterations": 1,
+    "data": [
+     1.463910697999836,
+     1.5109509509998134,
+     1.449444269000196
+    ]
+   }
+  },
+  {
+   "group": "expm_causal",
+   "name": "expm_causal[n=4000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal[n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.6056989952466136
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.775512705999972,
+    "max": 7.094730449000053,
+    "mean": 6.966298413333334,
+    "stddev": 0.1684962229228003,
+    "rounds": 3,
+    "median": 7.028652084999976,
+    "iqr": 0.15960887150004055,
+    "q1": 6.902082395499974,
+    "q3": 7.061691267000015,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 6.775512705999972,
+    "hd15iqr": 7.094730449000053,
+    "ops": 0.14354825772120575,
+    "total": 20.89889524,
+    "iterations": 1,
+    "data": [
+     7.094730449000053,
+     6.775512705999972,
+     7.028652084999976
+    ]
+   }
+  },
+  {
+   "group": "expm_causal",
+   "name": "expm_causal numpy[n=4000]",
+   "fullname": "dense_linalg::expm_causal::expm_causal numpy[n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 11.50808657799962,
+    "max": 11.79195258999971,
+    "mean": 11.634746281666443,
+    "stddev": 0.14437728174714615,
+    "rounds": 3,
+    "median": 11.604199676999997,
+    "iqr": 0.14193300600004477,
+    "q1": 11.556143127499809,
+    "q3": 11.698076133499853,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 11.50808657799962,
+    "hd15iqr": 11.79195258999971,
+    "ops": 0.08594944623551946,
+    "total": 34.90423884499933,
+    "iterations": 1,
+    "data": [
+     11.604199676999997,
+     11.50808657799962,
+     11.79195258999971
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T11:03:12.026226+00:00",
+ "version": "5.1.0",
+ "suite": "dense_linalg",
+ "argv": [
+  "--ops",
+  "expm_causal",
+  "--n",
+  "1000",
+  "2000",
+  "4000",
+  "--repeat",
+  "3",
+  "--profile",
+  "slot4-expm-new"
+ ],
+ "profile": {
+  "name": "slot4-expm-new",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "9762"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "6b3827aee44e-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 65.088
+}

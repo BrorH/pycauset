@@ -538,7 +538,7 @@ def test_a_vector_compared_with_a_two_dimensional_operand_is_two_dimensional():
     # V < M with M of shape (1, n) gave shape (n,); NumPy gives (1, n).
     vals = np.array([1, 2, 3])
     rights = [pc.matrix(np.full((1, 3), 2)), np.full((1, 3), 2), np.full((2, 3), 2), np.full(3, 2), 2]
-    for v, a in ((pc.vector(vals), vals), (pc.UnitVector(3, 1), np.array([0.0, 1.0, 0.0]))):
+    for v, a in ((pc.vector(vals), vals),):
         for r in rights:
             want = a < (np.asarray(r) if isinstance(r, pc.MatrixBase) else r)
             for got in (v < r, v == r):

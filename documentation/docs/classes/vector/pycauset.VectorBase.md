@@ -6,13 +6,13 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 
 ## Shape and transposes
 
-- `v.dtype`: the element type, as for matrices (see MatrixBase); `v.shape`: `(n,)`.
-- A non-transposed vector behaves like a 1D array with shape `(n,)`.
-- `v.T` (also `v.transpose()`) returns a transposed view, a row: shape `(1, n)`, indexed as NumPy
-  indexes a `(1, n)` array (`v.T[0, 2]` is an element, `v.T[0]` the whole row, `v.T[:, 1:3]` a
-  `(1, 2)` row). A view shares the storage (copy-on-write: writing into either one does not
-  change the other; see the [[guides/Matrix Guide|Matrix Guide]]).
-- `v.H` returns the conjugate-transpose view (for a real vector, the transpose).
+- `v.dtype`: the element type, as for matrices (see MatrixBase); `v.shape`: `(n,)`, `v.ndim`: 1.
+- A vector behaves like a 1D array with shape `(n,)` and has no orientation: `v.T` (also
+  `v.transpose()`) is a view of `v` itself, as NumPy's, and `v.H` is `v.conj()`. A view shares
+  the storage (copy-on-write: writing into either one does not change the other; see the
+  [[guides/Matrix Guide|Matrix Guide]]). A row is the `(1, n)` matrix `v.reshape(1, -1)`.
+- Until 2026-12-22, `v.T` was a `(1, n)` row vector. A vector saved or pickled transposed before
+  then is refused when it is read.
 
 ## NumPy methods
 
@@ -30,14 +30,14 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 
 ## Storage and views
 
-* `v.is_transposed()`, `v.is_conjugated()`: the view's flags; `v.scalar`: the view's factor (a
+* `v.is_conjugated()`: the view's flag (a vector has no orientation, so no `is_transposed`); `v.scalar`: the view's factor (a
   complex number; `(2 * v).scalar == 2` for a float vector).
 * `v.conj()` (also `v.conjugate()`): the conjugate, an O(1) view.
 * `v.backing_file`: `":memory:"` or the file's path;
   `v.is_temporary`: the storage goes with the object (RAM, or an automatically named file).
 * `v.seed`: 0 (the storage's random seed; matrices drawn at random record theirs).
 * `v.close()`: drop this object's hold on the storage now (other views keep it). Its
-  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  elements are not read afterwards (`ValueError`); an identity matrix, which
   stores nothing, still takes part in operations.
 * `v.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `v.ndim`: 1 (NumPy's attribute).
@@ -70,10 +70,8 @@ Notes:
 
 Vector `@` uses NumPy-like semantics:
 
-- `v @ w` (vector @ vector) returns a scalar dot product.
-- `v @ w.T` (column @ row) returns an outer-product matrix.
-- `M @ v` is the matrix-vector product; `M @ v.T` multiplies by the row `(1, n)`: a `(k, 1)`
-  matrix gives the `(k, n)` matrix, any other inner size raises `ValueError` (NumPy's matmul).
+- `v @ w` (vector @ vector) returns a scalar dot product; the outer product is `pc.outer(v, w)`.
+- `M @ v` is the matrix-vector product, `v @ M` the vector-matrix product.
 
 ### Arithmetic
 

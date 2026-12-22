@@ -47,13 +47,11 @@ DenseVector([4., 6.], dtype=float64)
 2.0
 ```
 
-Unlike a NumPy 1-D array, a vector has a transpose: `v.T` is a row, so `v.dot(v.T)` is the
-outer product.
+As a NumPy 1-D array, a vector has no orientation (`v.T` is `v`): the outer product is
+[`pc.outer`](../docs/functions/pycauset.outer.md).
 
 ```pycon
->>> v.T
-DenseVector([[1., 1.]], dtype=float64)
->>> v.dot(v.T)
+>>> pc.outer(v, v)
 DenseMatrix([[1., 1.],
              [1., 1.]], dtype=float64)
 ```
@@ -531,7 +529,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 | identity `s I` | `f(s) I` |
 | real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
 | triangular | triangular |
-| strictly triangular, such as a causal matrix | `expm`: `I + C + C^2 / 2! + ...`, a unit triangle; `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
 | anything else | dense |
 
 ```pycon

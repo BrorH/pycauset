@@ -8,7 +8,8 @@ Each benchmark records PyCauset's time (`<op>`) and NumPy's (`<op> numpy`) at th
 ratio is in `extra_info.ratio` (PyCauset over NumPy: below 1 is faster). svd is of a 1.5n x n
 matrix, reduced (full_matrices=False); eigh of a random symmetric one; cholesky of a random
 positive definite one; inv_sym the inverse of a random symmetric matrix held as the symmetric class
-(the class kept: ?sytri). lu_factor and lu are compared with SciPy's.
+(the class kept: ?sytri). lu_factor and lu are compared with SciPy's. expm_causal the matrix
+exponential of a 2D sprinkle's causal matrix (a strict triangle), against scipy.linalg.expm of it dense.
 """
 from __future__ import annotations
 
@@ -41,6 +42,10 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.eigh(m)), (lambda: np.linalg.eigh(a))
     if op == "svd":
         return (lambda m: pc.svd(m, full_matrices=False)), (lambda: np.linalg.svd(a, full_matrices=False))
+    if op == "expm_causal":
+        import scipy.linalg
+
+        return (lambda m: pc.expm(m)), (lambda: scipy.linalg.expm(a))
     if op == "inv":
         return (lambda m: pc.inv(m)), (lambda: np.linalg.inv(a))
     if op == "inv_sym":  # the symmetric class (?sytri), against NumPy's general inverse
@@ -72,9 +77,13 @@ def main():
                 a = a + a.T
             if op == "cholesky":
                 a = a @ a.T + n * np.eye(n)
+            if op == "expm_causal":
+                causal = [pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=s).C for s in range(r)]
+                a = np.asarray(causal[0]).astype(np.float64)
             rhs = rng.standard_normal((n, 1))
             fp, fn = _calls(op, a, rhs)
-            mats = [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)]
+            mats = (causal if op == "expm_causal"
+                    else [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)])
             tp, tn = [], []
             for m in mats:
                 t0 = time.perf_counter()
