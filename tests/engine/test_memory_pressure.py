@@ -332,8 +332,17 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
         m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
-    assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+    # Read through the mapping: on Windows, where free memory is short (budget::fits), a large
+    # read takes the explicit route (RangeReader.cpp), whose ReadFile puts the pages in the file
+    # cache and never in the working set, and the reading then counted only the fill's pages the
+    # write-behind had not trimmed yet (66 MB on a CI runner).
+    explicit = native._explicit_reads()
+    native._set_explicit_reads(0, explicit[1])
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+    finally:
+        native._set_explicit_reads(*explicit)
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's MemAvailable counts the file cache in")
