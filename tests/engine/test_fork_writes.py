@@ -5,10 +5,9 @@ mapping is shared across a fork, so without the write gate's copy the parent's v
 import os
 import sys
 
-import numpy as np
-import pytest
-
 import pycauset as pc
+
+import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32" or not hasattr(os, "fork"), reason="no fork")
 
