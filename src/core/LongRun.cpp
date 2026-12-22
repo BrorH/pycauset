@@ -1,5 +1,6 @@
 // Long calls: Ctrl-C and the progress bar; see include/pycauset/core/LongRun.hpp.
 #include "pycauset/core/LongRun.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 
 #include <cstring>
 
@@ -312,15 +313,17 @@ void run_step_watched(const std::function<void()>& step) {
     bool finished = false;
     std::exception_ptr error;
     // The calling thread's per-thread settings and records the step must see: its kernel / IO
-    // traces (written for the caller to read) and its placement request (MemoryBudget.hpp).
+    // traces (written for the caller to read), its placement request (MemoryBudget.hpp) and its plan.
     void* trace_state = debug_trace::current_state();
     const int64_t request = core::budget::thread_request();
     const char* name = t_name;
+    core::Plan::State* const plan = core::Plan::governing_state();
     std::thread worker([&] {
         t_op = op;
         t_name = name;
         debug_trace::use_state(trace_state);
         core::budget::set_thread_request(request);
+        const core::Plan::OnWorker carried(plan);
         try {
             step();
         } catch (...) {
