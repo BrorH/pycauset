@@ -169,3 +169,44 @@ def test_matvec_of_a_file_takes_row_panels(dtype, view, no_ram, rng):
     got = to_np(M @ pc.vector(x))
     tol = 1e-12 if dtype == "float64" else 1e-5
     assert np.max(np.abs(got - want)) <= tol * np.max(np.abs(want))
+
+
+@pytest.mark.parametrize("n", [64, 1030])
+def test_an_opened_file_written_past_the_memory_keeps_the_saved_file(n, tmp_path, rng):
+    # A loaded file is mapped copy-on-write: its writes go to private pages, never to the saved
+    # file, also past the memory and across the write-behind's passes. (Mapped shared there, the
+    # writes reached the saved file and no other test saw it: mutation M11, slot 7's campaign.)
+    from tests.atlas import atlas as A
+
+    a = rng.random((n, n))
+    path = tmp_path / "m.pycauset"
+    pc.save(pc.matrix(a), path)
+    want = a.copy()
+    with A.past_memory():
+        m = pc.load(path)
+        for k in range(3):
+            m[k * 7: k * 7 + n // 4, :] = 5.0 + k
+            want[k * 7: k * 7 + n // 4, :] = 5.0 + k
+            native._write_behind_flush_now()
+        m += 1.0
+        want += 1.0
+        native._write_behind_flush_now()
+        np.testing.assert_array_equal(to_np(m), want)
+    np.testing.assert_array_equal(to_np(pc.load(path)), a)
+
+
+@pytest.mark.parametrize("structure", ["dense", "triangular", "symmetric", "diagonal", "identity", "causal"])
+def test_in_place_operations_past_the_memory(structure, monkeypatch):
+    # The in-place tests (tests/engine/test_inplace.py) with every object in a file past the
+    # memory, at the column's 64 x 64 (whole 4 KiB units: the explicit writes run), on the
+    # column's subset of dtypes and three views (the whole of them: 92 s on Linux).
+    from tests.atlas import atlas as A
+    from tests.atlas import past_memory as P
+    from tests.engine import test_inplace as T
+    monkeypatch.setattr(A, "DTYPES", list(P.SUBSET_DTYPES))
+    monkeypatch.setattr(T, "VIEWS", ["plain", "T", "window0"])
+    with P.sized(64), A.past_memory():
+        T.test_inplace_is_the_operator_written_into_the_matrix(structure)
+        if structure in ("dense", "triangular", "symmetric", "diagonal"):
+            for d in ["float64", "int16", "complex_float64"]:
+                T.test_inplace_writes_into_the_matrix_storage(d, structure)

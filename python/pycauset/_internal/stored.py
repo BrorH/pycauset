@@ -106,11 +106,11 @@ def stored_form(obj: Any) -> tuple[Stored, Any]:
     return Stored(
         structure=structure,
         dtype=str(obj.dtype),
-        rows=int(obj.size if is_vector else obj.rows()),  # (a transposed vector's len is 1)
+        rows=int(obj.size if is_vector else obj.rows()),
         cols=1 if is_vector else int(obj.cols()),
         seed=int(getattr(obj, "seed", 0)),
         scalar=scalar,
-        is_transposed=bool(obj.is_transposed()),
+        is_transposed=not is_vector and bool(obj.is_transposed()),  # a vector has no orientation
         is_conjugated=bool(obj.is_conjugated()),
         has_diagonal=bool(obj.has_diagonal) if structure == "triangular" else False,
         bit_view=bit_view,

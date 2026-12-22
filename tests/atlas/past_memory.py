@@ -71,8 +71,13 @@ def check(cell: Cell) -> str | None:
     A disk cell that is not correct is run again in RAM at the same size: the column judges the
     disk routes, so a cell the RAM routes get wrong (or refuse) at this size too is reported as
     such, apart (`same in RAM`), not as a disk failure."""
+    unfilled = A.pc._native._explicit_write_unfilled_stripes()
     with sized():
         run_cell(cell)
+        # An explicit write that left part of a stripe unwritten (bytes never put: the file
+        # keeps whatever it held there) is a disk failure even when the values happen to agree.
+        if A.pc._native._explicit_write_unfilled_stripes() != unfilled:
+            return f"{cell.key()}: an explicit write left a stripe unfilled ({cell.outcome})"
         if cell.outcome in ("ok", "unavailable") and not (cell.outcome == "ok" and cell.path == "numpy"):
             return None
         if cell.outcome == "raises":  # NumPy raises too

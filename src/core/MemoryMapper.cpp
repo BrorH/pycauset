@@ -630,6 +630,7 @@ struct Closer {
     const decltype(mapper_process_id()) pid = mapper_process_id();
     Closer() {
         std::thread([this] {
+            pycauset::core::Plan::serve_only();
             for (;;) {
                 PendingClose c;
                 {

@@ -104,12 +104,12 @@ std::unique_ptr<MatrixBase> result_grid(std::vector<uint64_t> rp, std::vector<ui
 // the matrix product.
 std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& b, bool float_result) {
     if (float_result && b.cols() == 1 && b.rows() > 1 && !grid_of(b)) {
-        auto out = as_row_matrix(*matrix_vector_multiply(a, *as_vector(b.view_clone(), false)));
+        auto out = as_row_matrix(*matrix_vector_multiply(a, *as_vector(b.view_clone())));
         out->set_transposed(true);  // the n x 1 column
         return out;
     }
     if (float_result && a.rows() == 1 && a.cols() > 1 && !grid_of(a))
-        return as_row_matrix(*vector_matrix_multiply(*as_vector(a.view_clone(), false), b));
+        return as_row_matrix(*vector_matrix_multiply(*as_vector(a.view_clone()), b));
     return dispatch_matmul(a, b);
 }
 

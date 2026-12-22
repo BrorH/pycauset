@@ -1135,7 +1135,7 @@ def test_save_keeps_a_plain_view_and_saves_a_closure_view_or_slice_as_its_values
     # The save / load pages said the view is saved; a slice of a transposed view is saved as
     # its values (class kept, factor 1, not transposed). The pages say so now; a plain view
     # (factor, transpose) is kept, and so is a closure view over a causal matrix's bits
-    # ((C - C.T).T: its bits and the view, catalog 631; under PYCAUSET_LAZY=0 a plain view).
+    # ((C - C.T).T: its bits and the view, catalog 641; under PYCAUSET_LAZY=0 a plain view).
     C = pc.causal_matrix(6, seed=1)
     A = pc.matrix(np.arange(16.0).reshape(4, 4))
     p = tmp_path / "x.pycauset"
@@ -1370,8 +1370,7 @@ def test_a_sprinkle_past_what_a_process_can_address_raises_the_documented_memory
 def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vector(tmp_path):
     """Load compared the payload with the storage size in 64-bit arithmetic, so a
     1 x 6 float64 file with cols = 2**61 + 6 (metadata CRC recomputed) loaded and read past its
-    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError. catalog 402:
-    ndarray @ v.T dropped the transpose (the inner product, or a matrix-vector product)."""
+    payload (a segfault); 2**32-scale and negative shapes raised RuntimeError."""
     import struct
     import zlib
 
@@ -1389,13 +1388,6 @@ def test_a_crafted_huge_shape_is_refused_at_load_and_ndarray_at_transposed_vecto
         bad.write_bytes(bytes(b))
         with pytest.raises(ValueError, match="invalid file"):
             pc.load(str(bad))
-    v = pc.vector([1.0, 2.0, 3.0, 4.0])
-    w = np.array([1.0, 0, 0, 0])
-    assert np.asarray(w @ v.T).tolist() == np.asarray(pc.vector(w) @ v.T).tolist()
-    assert np.asarray(w @ v.T).shape == (4, 4)
-    with pytest.raises(ValueError):
-        np.arange(16.0).reshape(4, 4) @ v.T
-    assert np.asarray(np.ones((4, 1)) @ v.T).tolist() == [[1.0, 2.0, 3.0, 4.0]] * 4
 
 
 def test_a_copied_or_pickled_causal_set_keeps_its_seed_and_coordinates():

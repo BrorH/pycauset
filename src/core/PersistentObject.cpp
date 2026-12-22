@@ -83,11 +83,18 @@ void PersistentObject::ensure_unique(const std::vector<WriteRun>& runs) {
     mapper_->bump_version();
 }
 
-// Placement of a new storage: RAM while the budget has room for it (MemoryBudget.hpp), otherwise
-// an auto-named temporary file. One rule for new objects and copies (a copy of a loaded snapshot
-// went to a file that was never deleted, however small).
-static bool place_in_ram(uint64_t bytes, bool claimed = false) {
-    if (pycauset::core::budget::place_in_ram(bytes, claimed)) return true;
+// Placement of a new storage: the plan's (MemoryPlan.hpp: RAM when the call's claim covers it or
+// the budget has room for it), otherwise an auto-named temporary file. One rule for new objects
+// and copies (a copy of a loaded snapshot went to a file that was never deleted, however small).
+// `charged`: the storage is the call's (charged to its plan); a copy made for a write is the
+// user's object's, placed by the trivial plan (Plan::Outside), as before the plan existed.
+static bool place_in_ram(uint64_t bytes, bool charged) {
+    const bool ram = [&] {
+        if (charged) return pycauset::core::Plan::place(bytes);
+        const pycauset::core::Plan::Outside users;
+        return pycauset::core::Plan::place(bytes);
+    }();
+    if (ram) return true;
     if (pycauset::debug_trace::events_on()) {
         const int64_t request = pycauset::core::budget::thread_request();
         pycauset::debug_trace::event(
@@ -108,7 +115,7 @@ void PersistentObject::adopt_storage(std::shared_ptr<MemoryMapper> mapper) {
 
 void PersistentObject::copy_storage_now() {
     const size_t size = mapper_->get_data_size();
-    const bool use_ram = place_in_ram(size);
+    const bool use_ram = place_in_ram(size, /*charged=*/false);
     auto copy = std::make_shared<MemoryMapper>(use_ram ? std::string(":memory:") : pycauset::make_unique_storage_file("cow_copy"),
                                                size, 0, true);
     if (!use_ram) copy->set_temporary(true);
@@ -156,9 +163,7 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     }
     
     // A storage the call's plan bounds refuses here, before anything is allocated or written; one
-    // its claim covers is placed in RAM (MemoryPlan.hpp).
-    const bool claimed = create_new && pycauset::core::Plan::charge(final_size);
-
+    // its claim covers is placed in RAM (MemoryPlan.hpp). A named file is charged, not placed.
     std::string path;
     bool use_ram = false;
     // An opened storage of no bytes (an identity, a unit vector: their values are their shape
@@ -170,9 +175,10 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     if (opens_nothing) {
         path = ":memory:";  // no bytes: nothing to place, never a file
     } else if (backing_file.empty() || backing_file == ":memory:") {
-        use_ram = place_in_ram(final_size, claimed);
+        use_ram = place_in_ram(final_size, create_new);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
+        if (create_new) pycauset::core::Plan::place(final_size);
         path = resolve_backing_file(backing_file, fallback_prefix);
     }
 
