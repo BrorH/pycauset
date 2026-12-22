@@ -77,6 +77,9 @@ Built on the `r2` branch (Release 2).
 ### Fixed
 - A matrix or vector of no stored bytes (an identity, a unit vector) loaded from a file could not be
   pickled or deep-copied ("storage holds 676 bytes, 0 expected").
+- The signed minimum divided by -1: `remainder`, `fmod`, `%` and `divmod` of int32 / int64 killed
+  the process (SIGFPE, the hardware division traps); they give NumPy's 0 (floor division: `-x`, or
+  OverflowError past int64).
 - In place and `out=` where the destination is also an operand: bool `&=`, `|=`, `^=`, `*=` with a
   transposed or structured (causal) operand wrote a packed word before reading all of it (all False,
   or the destination unchanged); such a bool result now goes to new storage, which the destination
