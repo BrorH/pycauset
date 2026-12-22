@@ -47,7 +47,7 @@ def main():
         U = pc.block([[D1, Z12], [Z21, D2]])
         x = pc.vector(np.ones(n + n2, complex))
         params = {"n": n, "limit": a.limit}
-        tm = rec.time(lambda: U @ x, 3, "union matvec", group="joined", params=params)
+        tm = rec.time(lambda U=U, x=x: U @ x, 3, "union matvec", group="joined", params=params)
         t0 = time.perf_counter()
         wu = np.asarray(pc.to_numpy(pc.eigvalsh(U, k=a.k)))
         tu = time.perf_counter() - t0
