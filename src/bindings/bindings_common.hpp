@@ -247,7 +247,7 @@ struct GilKept {
     GilKept& operator=(const GilKept&) = delete;
 };
 
-// One adapter for a binding whose body is engine work on its arguments (bug catalog 617):
+// One adapter for a binding whose body is engine work on its arguments (bug catalog 628):
 // `m.def("outer", watched([](const VectorBase& a, const VectorBase& b) { ... }))`. Its engine-object
 // arguments (PersistentObject's family, by reference or shared_ptr) are pinned and sized, and the
 // body runs as without_gil's: the GIL released and the call watched (Ctrl-C, the progress line)

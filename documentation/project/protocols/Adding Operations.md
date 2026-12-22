@@ -288,9 +288,16 @@ nobody unless the PR's author runs it and quotes the result in the PR descriptio
 
 The atlas is the correctness gate, but its cells are narrower than "every combination". Cover the
 rest with engine tests, or say in the PR why it does not apply:
-- **Files**: the `file` cells run the plain view only, on operands of a few KB. They never pass
-  the memory (no out-of-core route, no panels) and never take the explicit read or write route
-  (Windows, 64 MiB and up). Past the memory: [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] in `tests/engine/test_out_of_core.py`.
+- **Files**: the `file` cells run the plain view only, on operands of a few KB, and never pass
+  the memory. The **past-memory column** (`disk` cells, `tests/atlas/past_memory.py`, gate
+  `tests/atlas/test_past_memory.py`) runs every cell again at 64 x 64, every view, with every
+  object in a file, the budget's room 0 ([[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] below what the process holds) and
+  the explicit reads and writes forced on for files of any size. CI runs a subset (4 views, 4
+  dtypes); the whole column is `python -m tests.atlas.past_memory` (about 620,000 cells). It
+  still does not reach what needs real sizes: a second panel (64 MB, `ooc/Panels.hpp`), a
+  second explicit-write stripe (8 MiB), a working memory past the 1 MiB floor (a plan's disk
+  route). Those are `python -m tests.atlas.large --storage disk` and `tests/engine/test_out_of_core.py`.
+  Explicit reads exist on Windows only: run the column there too.
 - **Values**: random finite values. NaN, infinities, signed zeros and the extremes of a dtype
   are engine tests (`tools/extreme_sweep.py`, `tools/int_sweep.py` sweep them by hand).
 - **Mixed operands**: mixed dtypes and mixed structures run only for the names listed in

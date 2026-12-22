@@ -78,7 +78,7 @@ void format_seconds(double s, char* out, size_t n) {
 // decided: it takes the GIL to write. sys.stderr.write is Python code (pytest's capture, a
 // notebook's stream), so a Ctrl-C still pending when it runs is raised inside it; and
 // PySys_WriteStderr, used here before, drops whatever the write raised: the KeyboardInterrupt
-// was lost and the call ran on to its end, as if Ctrl-C had never been pressed (bug catalog 618:
+// was lost and the call ran on to its end, as if Ctrl-C had never been pressed (bug catalog 629:
 // "DID NOT RAISE" in the Ctrl-C tests, under load). A KeyboardInterrupt from the write is sent
 // again (PyErr_SetInterrupt), for the call's next check; an exception already set stays set.
 void write_stderr(const char* text) {

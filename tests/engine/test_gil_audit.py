@@ -1,4 +1,4 @@
-"""Every engine call that does real work releases the GIL and runs watched (bug catalog 617).
+"""Every engine call that does real work releases the GIL and runs watched (bug catalog 628).
 
 A binding that forgot to (each decided for itself) held the GIL, and with it Ctrl-C and the
 progress line, for the whole call: `A.copy()`, `A == B`, `v @ C`, `outer`, `flip`, `tril`, `norm`

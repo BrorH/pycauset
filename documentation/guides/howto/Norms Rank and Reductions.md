@@ -23,7 +23,7 @@ Its `ord` argument chooses which norm, with the same meanings as in `np.linalg.n
 >>> pc.norm(A)
 5.477225575051661
 >>> pc.norm(A, 2)
-5.464985704219042
+5.464985704219043
 >>> pc.norm(A, np.inf)
 7.0
 >>> v = pc.vector([3.0, 4.0])

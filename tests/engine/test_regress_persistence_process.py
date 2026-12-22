@@ -1522,7 +1522,7 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
 
 
 def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(monkeypatch):
-    """catalog 618: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
+    """catalog 629: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
     progress line was written was raised inside the write, and PySys_WriteStderr dropped it: the
     call ran on to its end ("DID NOT RAISE" in the two tests above, under load). Here the write
     itself presses Ctrl-C, which lands inside it every time."""
