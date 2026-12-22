@@ -51,11 +51,12 @@ struct GemmOut {
     MatrixBase* result = nullptr;  // C is this result's whole storage
     bool whole = false;            // the call made the result and writes every value once
     io::Stored* stored = nullptr;  // (gemm_watched) the result's object: blocks are its pieces
+    bool packed_ = false;
 
     GemmOut(T* c_, blas_int ldc_) : c(c_), ldc(ldc_) {}
     GemmOut(T* c_, blas_int ldc_, MatrixBase& r, bool whole_) : c(c_), ldc(ldc_), result(&r), whole(whole_) {}
-    GemmOut(MatrixBase& r, bool whole_) : result(&r), whole(whole_) {}
-    bool packed() const { return result && result->get_structure() != Structure::DENSE; }
+    GemmOut(MatrixBase& r, bool whole_) : result(&r), whole(whole_), packed_(true) {}  // (a packed result: no c)
+    bool packed() const { return packed_; }
 
     // Block rows [p0, p1), columns [j0, j1) of a dense C: where to write it (q's leading dimension
     // `ld`), handed back with done().
