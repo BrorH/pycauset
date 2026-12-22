@@ -74,6 +74,36 @@ void format_seconds(double s, char* out, size_t n) {
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
 // In log style (stderr is a file: a batch job's log), the same text as a plain line once a
 // minute, nothing erased: `\r` frames twice a second filled a 10-hour job's log with ~70,000.
+// Every line PyCauset writes (the progress line, notices, debug events), from whichever thread
+// decided: it takes the GIL to write. sys.stderr.write is Python code (pytest's capture, a
+// notebook's stream), so a Ctrl-C still pending when it runs is raised inside it; and
+// PySys_WriteStderr, used here before, drops whatever the write raised: the KeyboardInterrupt
+// was lost and the call ran on to its end, as if Ctrl-C had never been pressed (bug catalog 618:
+// "DID NOT RAISE" in the Ctrl-C tests, under load). A KeyboardInterrupt from the write is sent
+// again (PyErr_SetInterrupt), for the call's next check; an exception already set stays set.
+void write_stderr(const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    {
+        py::error_scope keep;  // an exception already set (a Ctrl-C the call is unwinding with) stays
+        bool interrupted = false;
+        PyObject* err = PySys_GetObject("stderr");  // borrowed
+        if (err == nullptr || err == Py_None) {
+            std::fputs(text, stderr);
+        } else if (PyObject* r = PyObject_CallMethod(err, "write", "s", text)) {
+            Py_DECREF(r);
+        } else {
+            interrupted = PyErr_ExceptionMatches(PyExc_KeyboardInterrupt);
+            PyErr_Clear();
+            if (!interrupted) std::fputs(text, stderr);  // as PySys_WriteStderr: a broken sys.stderr
+        }
+        if (interrupted) PyErr_SetInterrupt();
+    }
+    if (!held) PyGILState_Release(st);
+}
+
 constexpr int kBarWidth = 20;
 constexpr int kLineWidth = 120;
 constexpr int64_t kBarInterval = 400'000'000, kLogInterval = 60'000'000'000;
@@ -118,32 +148,21 @@ void python_progress(const char* name, double fraction, double elapsed, double r
         if (log) std::snprintf(line, sizeof line, "pycauset %s [%s] %s  %s spent%s\n", name, bar, pct, spent, left);
         else std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("%s", line);
-    if (!held) PyGILState_Release(st);
+    write_stderr(line);
 }
 
 // pycauset.debug_mode's engine events (DebugTrace.hpp): one "[pycauset] kind: text" line each on
 // stderr, from whichever thread decided (it takes the GIL to write, as the progress line).
 void python_event(const char* kind, const char* text) {
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("[pycauset] %.40s: %.900s\n", kind, text);
-    if (!held) PyGILState_Release(st);
+    char line[1000];
+    std::snprintf(line, sizeof line, "[pycauset] %.40s: %.900s\n", kind, text);
+    write_stderr(line);
 }
 
 void python_notice(const char* text) {
-    const bool held = PyGILState_Check();
-    if (!held && must_not_retake_gil()) return;
-    PyGILState_STATE st{};
-    if (!held) st = PyGILState_Ensure();
-    PySys_WriteStderr("\n%s\n", text);
-    if (!held) PyGILState_Release(st);
+    char line[1000];
+    std::snprintf(line, sizeof line, "\n%.990s\n", text);
+    write_stderr(line);
 }
 }  // namespace
 
