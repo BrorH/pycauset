@@ -177,7 +177,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         bool none = anti;
         if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) none = !typed.has_diagonal();
         if (n == 0) return;
-        const char* base = reinterpret_cast<const char*>(typed.data());
+        const access::Layout L = access::layout_of(typed);  // stored (r, c) at L.at(r, c)
         if (r0 != c0) {
             // Off the main diagonal: each element from its packed row, as get() reads it (get()
             // bounds-checked and located each one: diagonal(S, 1) of a 1024 symmetric matrix
@@ -196,14 +196,10 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             if (!stored) {
                 for (uint64_t i = 0; i < n; ++i) emit(i, static_cast<In>(0));
             } else {
-                // Row r's packed data starts at its first stored column (r, or r + 1 for a strict triangle).
-                uint64_t first = rs;
-                if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) first += typed.has_diagonal() ? 0 : 1;
-                const uint64_t at = (cs - first) * sizeof(In);
                 // (The stored value passed by reference: a complex64 copied to a local first went
                 // through the stack, two 4-byte stores read back as one 8-byte load, ~7 ns an element.)
                 auto at_row = [&](uint64_t i) -> const In& {
-                    return *reinterpret_cast<const In*>(base + typed.get_row_offset(rs + i) + at);
+                    return *reinterpret_cast<const In*>(L.at(rs + i, cs + i));
                 };
                 // Each value is on a page of its own (a fault reads around it): the runs' pages first (566).
                 core::runs_ahead_at(a.is_file_backed(), [&](uint64_t i) { return &at_row(i); }, sizeof(In), 0, n,
@@ -221,7 +217,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
-            auto at_row = [&](uint64_t i) { return reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)); };
+            auto at_row = [&](uint64_t i) { return reinterpret_cast<const In*>(L.at(r0 + i, r0 + i)); };
             core::runs_ahead_at(a.is_file_backed(), at_row, sizeof(In), 0, n, [&](size_t k0, size_t k1) {
                 for (uint64_t i = k0; i < k1; ++i) emit(i, *at_row(i));
             });
@@ -246,7 +242,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             return;
         }
         const TriangularMatrix<bool>& b = typed.bits();
-        const char* base = reinterpret_cast<const char*>(b.data());
+        const access::Layout L = access::layout_of(b);
         const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
         const W vz = W(0), v1 = logical_of<W>(typed.one(), s, conj),
                 v0 = logical_of<W>(typed.zero(), s, conj);
@@ -264,10 +260,10 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         } else if (rs == cs && dg) {
             for (uint64_t i = 0; i < n; ++i) dst[i] = vd;
         } else {
-            const uint64_t bit = cs - b.first_col(rs);
+            const uint64_t bit = cs - L.first(rs);
             const W pick[2] = {v0, v1};
             for (uint64_t i = 0; i < n; ++i) {
-                const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(rs + i))[bit >> 6];
+                const uint64_t w = reinterpret_cast<const uint64_t*>(L.stored_row(rs + i).ptr)[bit >> 6];
                 dst[i] = pick[(w >> (bit & 63)) & 1u];
             }
         }
@@ -296,8 +292,9 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 for (uint64_t i = 0; i < n; ++i) dst[i] = zero;
             } else {
                 const uint64_t bit = cs - f;
+                const access::Layout L = access::layout_of(typed);
                 for (uint64_t i = 0; i < n; ++i) {
-                    const uint64_t w = reinterpret_cast<const uint64_t*>(base + typed.get_row_offset(rs + i))[bit >> 6];
+                    const uint64_t w = reinterpret_cast<const uint64_t*>(L.stored_row(rs + i).ptr)[bit >> 6];
                     dst[i] = pick[(w >> (bit & 63)) & 1u];
                 }
             }
@@ -311,7 +308,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) dst[i] = logical<W>(typed, r0 + i, c0 + i, s, conj, anti);
             return;
         }
-        const char* base = reinterpret_cast<const char*>(b.data());
+        const access::Layout L = access::layout_of(b);
         const bool neg = typed.sign() < 0;
         if (r0 == c0) {
             const W vd = anti ? W(0) : logical_of<W>(neg ? In(0) : typed.zero(), s, conj);
@@ -326,7 +323,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const W v0 = logical_of<W>(lower ? typed.mirrored(typed.zero()) : typed.zero(), s, conj);
         const W pick[2] = {v0, v1};  // by the bit (a select per element mispredicts on random bits)
         for (uint64_t i = 0; i < n; ++i) {
-            const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];
+            const uint64_t w = reinterpret_cast<const uint64_t*>(L.stored_row(r + i).ptr)[bit >> 6];
             dst[i] = pick[(w >> (bit & 63)) & 1u];
         }
     } else if constexpr (cls::kind_v<Src> == cls::Kind::Identity) {
@@ -403,8 +400,17 @@ bool reads_by_tiles(const MatrixBase& a) {
     return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
 }
 template <typename C>
-void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) {
-    values::Reader<C>(a).block(i0, i1, j0, j1, out);
+void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, PieceRows<C> f) {
+    const values::Reader<C> r(a);
+    const access::Region g{i0, i1, j0, j1};
+    const auto pieces = access::plan(r.layout(), g);
+    ParallelFor(0, pieces.size(), [&](size_t t) {
+        r.piece(g, pieces[t], [&](uint64_t i, uint64_t x0, uint64_t x1, const C* x) { f.fn(f.ctx, i, x0, x1, x); });
+    });
+}
+template <typename C>
+uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes) {
+    return access::band_rows(values::Reader<C>(a).layout(), out_bytes);
 }
 template <typename C>
 void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }

@@ -14,9 +14,12 @@ namespace pycauset {
 namespace {
 
 // The leaf as seen through a grid's transposition, conjugation and factor: value = conj?(x * s)
-// for x the leaf's value (ViewValue.hpp's rule, through the clone helpers that compose it).
+// for x the leaf's value (ViewValue.hpp's rule, through the clone helpers that compose it). The
+// transposition is the leaf class's own (`transpose()`): a class whose storage ignores the
+// transposed flag says how its transpose reads (the antisymmetric family negates, the Hermitian
+// family conjugates). Flipping the flag (`transposed_clone`) left those leaves untransposed.
 std::shared_ptr<MatrixBase> leaf_view(const MatrixBase& leaf, bool transposed, bool conj, std::complex<double> s) {
-    std::unique_ptr<MatrixBase> v = transposed ? leaf.transposed_clone() : leaf.view_clone();
+    std::unique_ptr<MatrixBase> v = transposed ? leaf.transpose() : leaf.view_clone();
     if (conj) v->set_conjugated(!v->is_conjugated());
     if (s != std::complex<double>(1.0, 0.0)) {
         const std::complex<double> f = conj ? std::conj(s) : s;
@@ -32,8 +35,11 @@ std::vector<uint64_t> partitions_of(const std::vector<uint64_t>& sizes) {
 }
 
 uint64_t part_of(const std::vector<uint64_t>& p, uint64_t i) {
-    // The last boundary <= i: past empty blocks to the one holding i.
-    return static_cast<uint64_t>(std::upper_bound(p.begin(), p.end(), i) - p.begin()) - 1;
+    // The last boundary <= i: past empty blocks to the one holding i. At the end of the axis (an
+    // empty window's position: i == p.back()), the last block: the boundary after it was one past
+    // the grid's blocks, and an empty window of an empty grid read that leaf (a segfault).
+    const uint64_t b = static_cast<uint64_t>(std::upper_bound(p.begin(), p.end(), i) - p.begin()) - 1;
+    return std::min<uint64_t>(b, p.size() - 2);
 }
 
 }  // namespace
@@ -258,7 +264,7 @@ std::unique_ptr<MatrixBase> BlockMatrix::transpose() const {
     std::vector<Leaf> leaves;
     for (uint64_t c = 0; c < g->block_cols(); ++c)
         for (uint64_t r = 0; r < g->block_rows(); ++r)
-            leaves.push_back(std::shared_ptr<MatrixBase>(g->leaf(r, c)->transposed_clone().release()));
+            leaves.push_back(std::shared_ptr<MatrixBase>(g->leaf(r, c)->transpose().release()));
     std::unique_ptr<BlockMatrix> out(new BlockMatrix(Parts{}, g->col_parts_, g->row_parts_, std::move(leaves), data_type_));
     return out;
 }

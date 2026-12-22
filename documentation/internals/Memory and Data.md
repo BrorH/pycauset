@@ -93,15 +93,23 @@ See [[guides/Storage and Memory]] for the user-facing policy.
 
 `MemoryGovernor` is the singleton that decides what fits in RAM.
 
-- **Budget.** It polls the OS for actually-available RAM (`GlobalMemoryStatusEx`'s available
-  physical memory on Windows, or its commit room if that is smaller: private memory past the
-  commit limit makes Windows grow the page file and page the machine; a loaded file charges no
-  commit until it is written, `MemAvailable` on Linux, `free + inactive` pages on macOS) and keeps a safety margin, the **memory
+- **Budget.** It polls the OS for two figures, each with one meaning on every system. The
+  **available** memory is the physical memory free for more pages, PyCauset's own resident file
+  pages outside it (`GlobalMemoryStatusEx`'s available physical memory on Windows, whose
+  available list never holds a working set; `MemAvailable` on Linux less the process's resident
+  file pages, statm's shared pages, which it counts as reclaimable; `free + inactive` pages on
+  macOS). The **commit room** is the memory free for more private allocations: on Windows also
+  the commit limit less the commit charge (private memory past it makes Windows grow the page
+  file and page the machine), the available figure elsewhere. PyCauset's objects and working
+  memory are placed by the commit room (`budget::room`, `fits`, `Claim`); file pages charge no
+  commit (a loaded file's only once written), so the pressure level, the write-behind and the
+  resident parts (`room_for_files`, `room_for_held`, `keep_resident`) go by the available figure.
+  It keeps a safety margin, the **memory
   reserve** (10% of RAM or 2 GB, whichever is smaller; `pycauset.set_memory_reserve`). On
   Linux the cgroup limit of the process counts as well (`read_cgroup_memory`: the tightest
   limit over the process's cgroup and the ones above it, v2 or v1; the room is the limit
-  minus the working set), so a container or batch job is budgeted by its own limit, not the
-  host's RAM.
+  minus the working set, the process's own file pages in the inactive cache taken off too), so a
+  container or batch job is budgeted by its own limit, not the host's RAM.
 - **Pressure.** `read_pressure()` (at most every 50 ms) gives the OS's own measure, none /
   rising / high, with PyCauset's private memory and the machine's unwritten data (Out of Core.md,
   "Keeping the machine responsive"); the write-behind and placement use it.

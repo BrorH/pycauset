@@ -864,8 +864,8 @@ def test_a_scalar_overflow_raises_before_any_copy():
 def test_a_large_mask_on_a_structured_matrix_reads_it_once():
     """A 2-D bool mask selecting much of a symmetric or triangular matrix gathered
     element by element: 10-14x NumPy (3000 x 3000, every position: 204 ms, NumPy 17). A mask
-    selecting at least an eighth of the matrix now reads each selected row whole (the row reader,
-    at most 64 values read per selected element) and gathers from it."""
+    selecting at least a 64th of the matrix is read in the access planner's pieces, a band of rows
+    at a time, and its points picked from them (points_pieces, Gather.cpp)."""
     rng = np.random.default_rng(1)
     a = rng.standard_normal((3000, 3000))
     s = a + a.T
@@ -882,7 +882,7 @@ def test_a_large_mask_on_a_structured_matrix_reads_it_once():
         return b
 
     np.testing.assert_array_equal(np.asarray(S[mask]), s[mask])
-    assert pc._debug_last_kernel_trace() == "gather_rows_points"
+    assert pc._debug_last_kernel_trace() == "gather_points.pieces"
     assert best(lambda: S[mask]) < 7 * best(lambda: s[mask]) + 0.01
 
 

@@ -12,7 +12,9 @@ import numpy as _np
 
 from .. import ops as _ops
 from ..context import native as _native
+from ..dtypes import normalize_dtype as _normalize_dtype
 from ..warnings import warn as _warn
+from . import inplace as _inplace
 from .construct import vector
 
 # NumPy's keyword signatures (np.sum(x), np.max(x) call the methods with them): a keyword with a
@@ -244,7 +246,7 @@ def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> An
     # Frobenius
     print(pc.norm(A))  # 5.477225575051661
     # the largest singular value
-    print(pc.norm(A, 2))  # 5.464985704219042
+    print(pc.norm(A, 2))  # 5.464985704219043
     # the 1-norm of each column
     print(pc.norm(A, 1, axis=0))  # [4. 6.]
 
@@ -302,12 +304,6 @@ def _axis_of(a: Any, axis: Any, name: str) -> int:
     if not -ndim <= axis < ndim:
         raise _np.exceptions.AxisError(axis, ndim)
     return axis % ndim
-
-
-# NumPy's dtype of a sum along an axis: integers and bool accumulate in the 64-bit integer of
-# their signedness, floats and complex in their own type.
-_SUM_DTYPE = {"bool": "int64", "int8": "int64", "int16": "int64", "int32": "int64", "int64": "int64",
-              "uint8": "uint64", "uint16": "uint64", "uint32": "uint64", "uint64": "uint64"}
 
 
 def sum(x: Any, axis: int | None = None, keepdims: bool = False) -> Any:
@@ -377,7 +373,7 @@ def _sum_post(out: Any, a: Any, axis: int) -> Any:
         return out
     # Ones in the sum's dtype: the product's promotion gives NumPy's (bool or int32 with int64 is
     # int64, uint8 with uint64 uint64, float32 with float32 float32).
-    dt = _SUM_DTYPE.get(str(a.dtype), str(a.dtype))
+    dt = _native._accumulate_dtype(str(a.dtype))  # (NumPy's: int64 / uint64 for integers and bool)
     rows, cols = a.shape
     if axis == 1:
         out = a @ vector(_np.ones(cols), dtype=dt)
@@ -1001,6 +997,135 @@ def nanmean(a: Any, axis: int | None = None, keepdims: bool = False) -> Any:
         return _as_dtype(s / c, str(m.dtype))
 
     return _along(x, axis, keepdims, "nanmean", whole, "nansum", post)
+
+
+# The running sums and products (the scan family: documentation/dev/design/SCAN_FAMILY.md).
+def _np_name(dt: str) -> str:
+    """A PyCauset dtype's NumPy name (complex32, which NumPy lacks, as complex64)."""
+    return {"complex_float16": "complex64", "complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
+
+
+def _scan_dtype(name: str, src: str, dtype: Any) -> str | None:
+    """`dtype=` of the scan `name` checked: a dtype the operand casts to safely (NumPy's
+    can_cast(..., "safe")), not bool; None for NumPy's own."""
+    if dtype is None:
+        return None
+    dt = _normalize_dtype(dtype, np_module=_np)
+    if dt is None or dt == "bool":
+        raise TypeError(f"{name}: dtype={dtype!r} is not supported")
+    half = dt == "complex_float16"
+    safe = dt == src or (src in ("bool", "int8", "uint8", "float16", "complex_float16") if half else
+                         _np.can_cast(_np_name(src), _np_name(dt), "safe"))
+    if not safe:
+        raise TypeError(f"{name}: dtype={dtype!r} is not a safe cast of {src} (only a dtype it casts to safely)")
+    return dt
+
+
+def _scan(name: str, a: Any, axis: Any, dtype: Any, out: Any) -> Any:
+    x = _ops._import_operand(a)
+    dt = _scan_dtype(name, str(x.dtype), dtype)
+    if axis is not None:
+        axis = _axis_of(x, axis, name)
+    if isinstance(x, _native.VectorBase):
+        if x.is_transposed() and axis == 0:  # (a 1 x n row: each column of one element)
+            return _inplace.maybe_into(out, lambda: _native._scan(_native._row_matrix(x), name, 0, dt), name)
+        return _inplace.maybe_into(out, lambda: _native._scan(x, name, 0, dt), name)
+    return _inplace.maybe_into(out, lambda: _native._scan(x, name, -1 if axis is None else axis, dt), name)
+
+
+_SCAN_DOC = """{summary} (NumPy's `{name}`).{method}
+
+    {what} Every structure and view is read in place, in stored order (a causal matrix's
+    bits, a triangle's structural zeros, a transpose as stored). Integers are exact and never wrap:
+    past the result dtype (int64 for signed and bool input, uint64 for unsigned) it raises
+    `OverflowError` where NumPy wraps. Floats run in NumPy's order, every prefix rounded to the
+    result dtype (a float16 scan is rounded at each element, as NumPy's). Along the rows of an upper
+    triangle or a diagonal the result is upper triangular (along the columns of a lower one, lower).
+
+    Parameters
+    ----------
+    a : vector, matrix or array-like
+        The operand.
+    axis : int or None
+        `None`: the elements in C order (a vector of `rows * cols` values); `0` down each column,
+        `1` (or `-1`) along each row.
+    dtype : dtype, optional
+        The result dtype: one the operand casts to safely (NumPy's `can_cast(..., "safe")`); the
+        default is NumPy's.
+    out : matrix or vector, optional
+        Written with the result (its class, dtype and shape exactly).
+
+    Returns
+    -------
+    DenseMatrix, TriangularMatrix or DenseVector
+        The running values, the operand's shape (a vector for `axis=None`).
+
+    Raises
+    ------
+    OverflowError
+        An integer running value past the result dtype.
+    TypeError
+        A `dtype` the operand does not cast to safely, or bool.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    A = pc.matrix([ [1, 2], [3, 4] ])
+    print(pc.{name}(A, axis=1))  # {ex1}
+    print(pc.{name}(A))          # {ex2}
+
+    See Also
+    --------
+    {see}
+    """
+
+
+def cumsum(a: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    return _scan("cumsum", a, axis, dtype, out)
+
+
+def cumprod(a: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    return _scan("cumprod", a, axis, dtype, out)
+
+
+def nancumsum(a: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    return _scan("nancumsum", a, axis, dtype, out)
+
+
+def nancumprod(a: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    return _scan("nancumprod", a, axis, dtype, out)
+
+
+cumsum.__doc__ = _SCAN_DOC.format(
+    summary="The running sum along an axis, or of every element in C order", name="cumsum",
+    method=" Also the method `x.cumsum(axis)`.", what="Element k of a line is the sum of its elements 0 .. k.",
+    ex1="[ [1 3] [3 7] ]", ex2="[ 1  3  6 10]", see="sum : the sum of all elements, or along an axis\n    "
+    "nancumsum : the same with nan as 0")
+cumprod.__doc__ = _SCAN_DOC.format(
+    summary="The running product along an axis, or of every element in C order", name="cumprod",
+    method=" Also the method `x.cumprod(axis)`.", what="Element k of a line is the product of its elements 0 .. k.",
+    ex1="[ [ 1  2] [ 3 12] ]", ex2="[ 1  2  6 24]", see="prod : the product of all elements, or along an axis\n    "
+    "nancumprod : the same with nan as 1")
+nancumsum.__doc__ = _SCAN_DOC.format(
+    summary="The running sum with nan taken as 0", name="nancumsum", method="",
+    what="Element k of a line is the sum of its elements 0 .. k that are not nan (0 while all are).",
+    ex1="[ [1 3] [3 7] ]", ex2="[ 1  3  6 10]", see="cumsum : the running sum, nan included\n    "
+    "nansum : the sum with nan as 0")
+nancumprod.__doc__ = _SCAN_DOC.format(
+    summary="The running product with nan taken as 1", name="nancumprod", method="",
+    what="Element k of a line is the product of its elements 0 .. k that are not nan (1 while all are).",
+    ex1="[ [ 1  2] [ 3 12] ]", ex2="[ 1  2  6 24]", see="cumprod : the running product, nan included")
+
+
+def _method_cumsum(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    """The running sum along an axis: `pycauset.cumsum(self, axis, dtype, out)` (NumPy's ndarray.cumsum)."""
+    return cumsum(self, axis=axis, dtype=dtype, out=out)
+
+
+def _method_cumprod(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None) -> Any:
+    """The running product along an axis: `pycauset.cumprod(self, axis, dtype, out)` (NumPy's ndarray.cumprod)."""
+    return cumprod(self, axis=axis, dtype=dtype, out=out)
 
 
 def _method_sum(self: Any, axis: int | None = None, dtype: Any = None, out: Any = None, keepdims: Any = _NO_VALUE,

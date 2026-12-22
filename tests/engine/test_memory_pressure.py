@@ -4,6 +4,7 @@ the release of written pages, the pause and its Ctrl-C, placement under pressure
 from __future__ import annotations
 
 import _thread
+import os
 import sys
 import threading
 import time
@@ -321,8 +322,27 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         native._set_io_hints(True, True, True)
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux statm (Windows and macOS: no reading, 0)")
+def _file_pages_in_memory(m):
+    """The pages of m's file in this process's memory, as the reading counts them: Linux the
+    resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
+    count the page cache's, mapped or not), Windows its pages in the working set."""
+    if not sys.platform.startswith("linux"):
+        return m._io_resident_bytes()
+    path, total, inside = os.path.realpath(m.backing_file), 0, False
+    with open("/proc/self/smaps") as f:
+        for line in f:
+            head = line.split()
+            if head and "-" in head[0] and len(head) >= 5:  # a mapping's first line
+                inside = len(head) >= 6 and os.path.realpath(" ".join(head[5:]).removesuffix(" (deleted)")) == path
+            elif inside and head[0] == "Rss:":
+                total += int(head[1]) * 1024
+    return total
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
 def test_the_reading_counts_the_mapped_file_pages_in_memory():
+    # One reading on both systems (bug catalog 615): Linux statm's shared pages, Windows the
+    # working set above the private one (it read 0 there, against the commit).
     # The write-behind counts only the part of its mappings not yet in memory against the
     # available memory, which already excludes the resident part (bug catalog 521: counted
     # whole, a product whose files fit ran 126 passes and wrote its result three times).
@@ -330,5 +350,61 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
         m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
-    assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
+    # The reading is checked against the file's own pages in memory, read just before and just
+    # after it: not against the 128 MB the read touched. Pages leave the working set between a
+    # read and a reading by design: the write-behind's passes take written pages out every 200 ms
+    # while memory is short, and Windows' memory manager trims working sets itself while free
+    # pages run low. On CI's Windows runner the touched file read 66, 87 and 23 MB in memory,
+    # every time matching what was there (PRs 363, 366, 369). The passes are off from the read
+    # to the reading (the fill written first: nothing unwritten meanwhile), so on a machine
+    # with room every page is still in.
+    native._write_behind_flush_now()
+    native._set_io_hints(False, True, True)
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        # A reading is kept for 50 ms (MemoryGovernor::read_pressure) and the export takes one
+        # partway through its read: the next reading within 50 ms was that figure (PR 374).
+        time.sleep(0.1)
+        before = _file_pages_in_memory(m)
+        reading = native._memory_pressure()["process_file_resident"]
+        after = _file_pages_in_memory(m)
+    finally:
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
+    assert max(before, after) > 0, (before, after)  # the file's pages were in memory
+    assert reading >= min(before, after) - 4 * MIB, (reading, before, after)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's MemAvailable counts the file cache in")
+def test_the_available_figure_leaves_out_pycausets_own_resident_file_pages():
+    # One meaning on every system (bug catalog 615): PyCauset's resident file pages are outside
+    # the available figure, as Windows' available list never holds a working set. Linux's
+    # MemAvailable counts them in; the write-behind and keep_resident, written for "outside",
+    # then counted them twice (the room for a file's pages larger by the file's own size).
+    with _NoRam():
+        m = pc.zeros((8192, 4096), dtype=pc.float64)  # 256 MB, a file
+        m.fill(1.5)
+    assert _in_file(m)
+    # The write-behind's passes stay off from the read to the reading (the fill written first:
+    # nothing unwritten meanwhile): while memory is short they release written pages every
+    # 200 ms (MADV_DONTNEED), the ones just read included. The reserve is 0 meanwhile: past the
+    # room above it the read lets the panels beyond budget::keep_resident go (Panels.hpp).
+    # The reading is fresh: a reading is kept for 50 ms (MemoryGovernor::read_pressure) and the
+    # export takes one while it reads, so the next one within 50 ms was the figure from part of
+    # the way through (21 of 277 MB locally in a third of the runs, 126 MB on CI).
+    native._write_behind_flush_now()
+    native._set_io_hints(False, True, True)
+    margin = native._get_ram_safety_margin()
+    native._set_ram_safety_margin(0)
+    try:
+        assert float(to_np(m).sum()) == 1.5 * 8192 * 4096  # every page mapped in
+        time.sleep(0.1)  # past the kept reading's 50 ms
+        r = native._memory_pressure()
+    finally:
+        native._set_ram_safety_margin(margin)
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
+    with open("/proc/meminfo") as f:
+        mem_available = next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
+    assert r["process_file_resident"] >= 200 * MIB
+    # (Two readings a few ms apart: 64 MB of slack for the rest of the machine.)
+    assert r["available"] + r["process_file_resident"] <= mem_available + 64 * MIB
+    assert r["commit_room"] == r["available"]  # (the commit room differs on Windows only)

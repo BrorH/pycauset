@@ -256,6 +256,10 @@ def _cast(x, dtype: str) -> np.ndarray:
     x = np.asarray(x)
     if dtype == "bool":
         return x.astype(bool)
+    if dtype == "complex_float16":  # held as complex64 in NumPy: round each part to float16, as stored
+        with np.errstate(over="ignore"):
+            return (x.real.astype(np.float16).astype(np.complex64)
+                    + 1j * x.imag.astype(np.float16).astype(np.complex64)).astype(np.complex64)
     if not is_int(dtype):
         return x.astype(np_dtype(dtype))
     info = np.iinfo(np_dtype(dtype))
@@ -730,8 +734,10 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
                 if op.condition2:
                     wide_int[1] = own2
                 exact = np.asarray(op.ref(*wide_int), dtype=object)
-                # the bounds are the operands' ranges: every pair of their values counts
-                needed = np.asarray(op.ref(wide_int[0].reshape(-1, 1), wide_int[1].reshape(1, -1)))
+                # the bounds are the operands' ranges: every pair of their values counts (their
+                # distinct values: every pair of elements is n^2 x n^2, 8 TiB at n = 1030)
+                needed = np.asarray(op.ref(np.unique(wide_int[0]).reshape(-1, 1),
+                                           np.unique(wide_int[1]).reshape(1, -1)))
             elif op.group == "binary":  # a Python int operand: division by zero is 0 here
                 exact = np.asarray(op.ref(own.astype(np.int64), None), dtype=object)
                 needed = exact
@@ -926,6 +932,75 @@ def _axis_ops() -> list[Op]:
             for name, f, g, compare in _AXIS_REDUCTIONS for ax in (0, 1)]
 
 
+# The scan family (SCAN_FAMILY.md): running sums and products along each axis and in C order.
+_SCANS = [("cumsum", pc.cumsum, np.cumsum), ("cumprod", pc.cumprod, np.cumprod),
+          ("nancumsum", pc.nancumsum, np.nancumsum), ("nancumprod", pc.nancumprod, np.nancumprod)]
+
+
+def _scan_ops() -> list[Op]:
+    return [Op(f"{name}_axis{ax}" if ax is not None else name, "scan", lambda x, y, f=f, ax=ax: f(x, axis=ax),
+               lambda a, b, g=g, ax=ax: g(a, axis=ax), vector=ax is None)
+            for name, f, g in _SCANS for ax in (0, 1, None)]
+
+
+def _scan_defined(name: str, a, got, ref, result: str):
+    """got and ref where a scan's answer is defined: a line's positions from the one where its running
+    value (in complex128) leaves the result dtype's range, with room for one more step's partial
+    products, are set to 0 in both (inf or nan there depends on intermediate rounding, as the
+    float16 overflow threshold in _close)."""
+    if result not in DTYPES or is_int(result):
+        return got, ref
+    base, _, ax = name.partition("_axis")
+    axis = int(ax) if ax else None
+    x = np.asarray(a).astype(np.complex128)
+    if base.startswith("nan"):
+        x = np.where(np.isnan(x), 0 if base == "nancumsum" else 1, x)
+    with np.errstate(all="ignore"):
+        wide = (np.cumsum if base.endswith("sum") else np.cumprod)(x, axis=axis)
+        part = {"float16": np.float16, "complex_float16": np.float16, "float32": np.float32,
+                "complex_float32": np.float32}.get(result, np.float64)
+        top = float(np.finfo(part).max) / (2 * max(1.0, float(np.nanmax(np.abs(x))) if x.size else 1.0))
+        out = ~np.isfinite(wide) | (np.abs(wide.real) > top) | (np.abs(wide.imag) > top)
+    out = np.logical_or.accumulate(out.reshape(-1) if axis is None else out, axis=0 if axis is None else axis)
+    got, ref = np.asarray(got), np.asarray(ref)
+    if out.size != ref.size or not out.any():
+        return got, ref
+    out = out.reshape(ref.shape)
+    return np.where(out, 0, got.reshape(ref.shape)), np.where(out, 0, ref)
+
+
+def _scan_reference(name: str, a, result: str):
+    """NumPy's scan `name` (cumsum_axis0, nancumprod, ...) of a, every prefix rounded to the result
+    dtype as it is stored (NumPy's float16 does so; complex32, which NumPy lacks, the same way): a
+    product chain that passes the half range and comes back is inf there, not the wide answer."""
+    base, _, ax = name.partition("_axis")
+    axis = int(ax) if ax else None
+    x = np.asarray(a)
+    if base.startswith("nan"):
+        x = np.where(np.isnan(x), 0 if base == "nancumsum" else 1, x)
+    if axis is None:
+        x = x.reshape(1, -1)
+    elif axis == 0:
+        x = x.T
+    step = np.add if base.endswith("sum") else np.multiply
+
+    def held(v):
+        if result == "complex_float16":
+            return v.real.astype(np.float16).astype(np.float32) + 1j * v.imag.astype(np.float16).astype(np.float32)
+        return v.astype(np_dtype(result))
+
+    out = np.empty(x.shape, dtype=np.result_type(x.dtype, np.complex64 if result.startswith("complex") else x.dtype))
+    with np.errstate(all="ignore"):
+        r = held(x[:, 0])
+        out[:, 0] = r
+        for k in range(1, x.shape[1]):
+            r = held(step(r, x[:, k]))
+            out[:, k] = r
+    if axis is None:
+        return out.reshape(-1)
+    return out.T if axis == 0 else out
+
+
 OPS: list[Op] = [
     # element-wise, matrix (+) matrix (same dtype, structure, view; a second seed)
     Op("add", "elementwise", lambda x, y: x + y, lambda a, b: a + b, 2, vector=True, exact_dtype=True, resolver="add"),
@@ -999,6 +1074,7 @@ OPS: list[Op] = [
     Op("nanmin", "reduction", lambda x, y: pc.nanmin(x), lambda a, b: np.nanmin(a), vector=True, compare="own"),
     Op("nanmean", "reduction", lambda x, y: pc.nanmean(x), lambda a, b: np.nanmean(a), vector=True),
     *_axis_ops(),
+    *_scan_ops(),
     # The T view: a row times a column, v.T . w (a row times a row raises, as NumPy's).
     Op("dot", "reduction", lambda x, y: pc.dot(x, y.T if isinstance(y, pc.VectorBase) and y.is_transposed() else y),
        lambda a, b: np.dot(a, b), 2, matrix=False, vector=True),
@@ -1325,25 +1401,63 @@ def _match_spectra(got, ref, dtype: str) -> bool:
     return True
 
 
+# The memory limit of the past-memory cells (storage "disk"): far below what the process holds
+# (Python, NumPy and the engine's pools, ~100 MB), so the budget's room is 0 and every route that
+# asks it (placement, keep_resident, read_by_panels, the explicit writes' "past the memory") takes
+# its disk branch. The engine's 1 MiB floor (MemoryBudget.hpp kSmallBytes) still lets the atlas's
+# small working memories through: the cells test the routes, not refusals.
+PAST_MEMORY_LIMIT = 8 << 20
+
+
+@contextlib.contextmanager
+def past_memory():
+    """Storage "disk": the cell runs past the memory, with every disk route forced on.
+
+    Every object goes to a file (the thread's placement request 0), the budget has no room (a
+    memory limit below what the process holds), and the explicit routes run for every file of
+    any size: reads through the read handle (_set_explicit_reads(2, 0)), fresh results written
+    by explicit writes (_set_explicit_writes(2)). Restored on exit, whatever happens inside."""
+    native = pc._native
+    threshold = native._set_thread_placement(0)
+    limit = native._memory_limit()
+    reads = native._explicit_reads()
+    native._set_memory_limit(PAST_MEMORY_LIMIT)
+    native._set_explicit_reads(2, 0)
+    native._set_explicit_writes(2)
+    try:
+        yield
+    finally:
+        native._set_explicit_writes(1)
+        native._set_explicit_reads(*reads)
+        native._set_memory_limit(limit)
+        native._set_thread_placement(threshold)
+
+
+@contextlib.contextmanager
+def _storage(storage: str):
+    if storage == "disk":
+        with past_memory():
+            yield
+        return
+    threshold = pc._native._set_thread_placement(1024 if storage == "file" else -1)
+    try:
+        yield
+    finally:
+        pc._native._set_thread_placement(threshold)
+
+
 def run_cell(cell: Cell) -> Cell:
     op = OP_BY_NAME[cell.op]
     # Stable across processes (str hash() is randomised per process: runs were not reproducible).
     seed = zlib.crc32("/".join((cell.op, cell.dtype, cell.structure, cell.view)).encode()) % 1000
     view_fn = VIEWS[cell.view][0]
-    threshold = pc._native._set_thread_placement(-1)
-    try:
-        if cell.storage == "file":
-            pc._native._set_thread_placement(1024)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            try:
-                return _run_cell(cell, op, seed, view_fn)
-            except Exception as e:  # a bug in the atlas itself: visible, never silent
-                cell.outcome, cell.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
-                return cell
-    finally:
-        if cell.storage == "file":
-            pc._native._set_thread_placement(threshold)
+    with _storage(cell.storage), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return _run_cell(cell, op, seed, view_fn)
+        except Exception as e:  # a bug in the atlas itself: visible, never silent
+            cell.outcome, cell.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
+            return cell
 
 
 def _operand(structure, dtype, view, seed, linalg):
@@ -1557,10 +1671,15 @@ def _check(op: Op, cell: Cell, got, a, b, arith: str, xdt: str, ydt: str) -> boo
     if op.name in ("matvec", "vecmat"):
         inputs = [inputs[0]]
     with np.errstate(all="ignore"):
-        ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
+        if op.group == "scan" and cell.result_dtype in ("float16", "complex_float16"):
+            ref = _scan_reference(op.name, inputs[0], cell.result_dtype)
+        else:
+            ref = op.ref(*(inputs + [None] * (2 - len(inputs))))
     if isinstance(ref, tuple):
         ref = ref[0]
     ref = _materialize(ref, op) if isinstance(ref, list) else np.asarray(ref)
+    if op.group == "scan":
+        got, ref = _scan_defined(op.name, inputs[0], got, ref, cell.result_dtype)
     if op.compare == "sorted":
         return _match_spectra(got, ref, xdt if xdt in DTYPES else arith)
     if op.compare == "wide" and arith in DTYPES and not is_int(arith):
@@ -1639,7 +1758,7 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                 for view in VIEWS:
                     if applicable(op, dtype, structure, view):
                         for st in storages:
-                            if st == "file" and view != "plain":
+                            if st == "file" and view != "plain":  # (the disk cells take every view)
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
     # Every two-operand matrix operation (arity 2, PAIRED_GROUPS) on every dtype pair (dense, plain)

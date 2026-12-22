@@ -27,6 +27,7 @@
 #include <type_traits>
 
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
@@ -422,8 +423,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             // k * C: (i, j) in the stored region is one / zero by C's bit, 0 elsewhere (as get()).
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
-            const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
-            auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
+            const access::Layout L = access::layout_of(c);
+            auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); };
             const T one = m.one(), zero = m.zero();
             const auto shift = m.diag();
             if (m.is_transposed()) std::fill(dst, dst + nr * cols, T(0));
@@ -460,8 +461,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             // C - C^T; the diagonal is zero (symmetric) or 0 (antisymmetric).
             const auto& c = m.bits();
             if (!bit_view_rows_readable(m)) return false;
-            const auto* bytes = static_cast<const uint8_t*>(c.require_mapper()->get_data());
-            auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + c.get_row_offset(r)); };
+            const access::Layout L = access::layout_of(c);
+            auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); };
             const bool anti = m.sign() < 0;
             const T one = m.one(), zero = m.zero();
             const T lower_one = anti ? static_cast<T>(-one) : one;
@@ -495,7 +496,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
                     }
                 }
             } else {
-                auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(bytes + m.get_row_offset(r)); };
+                const access::Layout L = access::layout_of(m);
+                auto srow = [&](uint64_t r) { return reinterpret_cast<const uint64_t*>(L.stored_row(r).ptr); };
                 std::fill(dst, dst + nr * cols, false);
                 if (!m.is_transposed()) {  // row i stores columns [first_col(i), n)
                     for (uint64_t i = i0; i < i1; ++i)
@@ -535,8 +537,8 @@ bool raw_rows(const Src& m, uint64_t i0, uint64_t i1, T* __restrict dst) {
             return true;
         } else {
             if (m.is_subview()) return false;
-            const auto* bytes = static_cast<const uint8_t*>(m.require_mapper()->get_data());
-            auto stored_row = [&](uint64_t i) { return reinterpret_cast<const T*>(bytes + m.get_row_offset(i)); };
+            const access::Layout L = access::layout_of(m);
+            auto stored_row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr); };
             if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
                 const bool diag = m.has_diagonal();
                 std::fill(dst, dst + nr * cols, T(0));

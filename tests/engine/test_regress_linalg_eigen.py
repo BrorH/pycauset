@@ -2064,3 +2064,44 @@ def test_topk_tol_below_the_rounding_floor_warns():
         warnings.simplefilter("error")
         pc.eigvalsh(S, k=3, tol=1e-10)
         pc.eigvalsh(S, k=3)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "complex128", "float32", "complex64"])
+def test_eigh_and_svd_vectors_are_numpys(dtype):
+    # eigh and svd call LAPACK on NumPy's layout (a column-major copy, ?syevd / ?heevd with
+    # UPLO='L', ?gesdd on the m x n matrix). In double precision the vectors are NumPy's, signs
+    # included (the transposed route flipped about half of them); bit for bit needs the same
+    # LAPACK build. In single precision NumPy's bundled OpenBLAS and the engine's differ in the
+    # last digits, and a vector's sign can follow them (about 1 in 5 random cases): the check
+    # there is each vector up to its sign (a unit phase for complex ones).
+    rng = np.random.default_rng(11)
+    cplx = dtype.startswith("complex")
+    single = dtype in ("float32", "complex64")
+    tol = 1e-3 if single else 1e-10
+
+    def draw(*shape):
+        x = rng.standard_normal(shape)
+        return (x + 1j * rng.standard_normal(shape) if cplx else x).astype(dtype)
+
+    def same_columns(got, want, atol):
+        if single:  # each column up to a unit factor: the phase of its inner product with NumPy's
+            p = np.sum(got.conj() * want, axis=0)
+            got = got * (p / np.where(np.abs(p) > 0, np.abs(p), 1))
+        np.testing.assert_allclose(got, want, atol=atol)
+
+    for n in (3, 7, 40):
+        a = draw(n, n)
+        a = (a + a.conj().T) / 2
+        w, v = pc.eigh(pc.matrix(a))
+        W, V = np.linalg.eigh(a)
+        np.testing.assert_allclose(to_np(w), W, atol=tol * n)
+        same_columns(to_np(v), V, tol * n)
+    for m, n in ((6, 6), (9, 4), (4, 9)):
+        b = draw(m, n)
+        for full in (True, False):
+            U, S, Vh = pc.svd(pc.matrix(b), full_matrices=full)
+            u, s, vh = np.linalg.svd(b, full_matrices=full)
+            k = min(m, n)  # the columns past k of a full U / rows of Vh are any orthonormal completion
+            np.testing.assert_allclose(to_np(S), s, atol=tol * n)
+            same_columns(to_np(U)[:, :k], u[:, :k], tol * n)
+            same_columns(to_np(Vh)[:k].conj().T, vh[:k].conj().T, tol * n)
