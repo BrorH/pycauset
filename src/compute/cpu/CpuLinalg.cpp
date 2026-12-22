@@ -179,11 +179,13 @@ namespace {
 // not transpose operands in and out (that cost about half of each factorization).
 
 // --- Hermitian / symmetric eigen decomposition (?syevd / ?heevd) reading A's lower triangle
-// (NumPy's UPLO='L'), which is the upper triangle of the column-major A^T. A^T is A (real
-// symmetric) or conj(A) (Hermitian): the same eigenvalues, and eigenvectors conj(v).
+// (NumPy's UPLO='L'), on NumPy's layout: A copied column-major and the 'L' routine, so the
+// eigenvectors are NumPy's bit for bit with the same LAPACK (the 'U' routine on the row-major
+// buffer, A^T, gave the same values but vectors that differed at rounding level and could differ
+// in sign).
 template <typename T>
 lapack_int heevd(char jobz, lapack_int n, T* a, real_of_t<T>* w) {
-    return blas::heevd(LAPACK_COL_MAJOR, jobz, 'U', n, a, std::max<lapack_int>(1, n), w);
+    return blas::heevd(LAPACK_COL_MAJOR, jobz, 'L', n, a, std::max<lapack_int>(1, n), w);
 }
 
 // n^3, 4x for complex values: a factorization's work for its estimate (WorkEstimate.hpp).
@@ -197,7 +199,7 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     std::vector<T> a;
     // ?heevd with vectors: lwork n^2 complex and lrwork 2n^2 real besides the copy (measured peak
     // of eigvalsh about 2.1-2.3x the n^2 complex matrix, its input included).
-    copy_input<T>(in, a);
+    copy_input<T>(in, a, /*column_major=*/true);
     const lapack_int n = static_cast<lapack_int>(in.rows());
     auto& wv = out_vector<real_of_t<T>>(w);
     debug_trace::set_last(v ? "cpu.eigh.heevd" : "cpu.eigvalsh.heevd");
@@ -211,7 +213,8 @@ void eigh_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if (info < 0) throw std::runtime_error("eigh: illegal argument to ?heevd");
     if (v) {
         auto& vm = out_matrix<T>(*v);
-        transpose_into<true, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), vm.data());
+        // The eigenvectors are the columns of the column-major result.
+        transpose_into<false, T>(a.data(), static_cast<size_t>(n), static_cast<size_t>(n), vm.data());
     }
 }
 
@@ -438,26 +441,14 @@ void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
 
 namespace {
 
-// SVD of dense row-major storage with LAPACK ?gesdd (divide and conquer, NumPy's routine),
-// without LAPACKE's row-major transposes: a row-major m x n buffer is the
-// column-major n x m matrix A^T. Factoring A^T = U' S V'^H gives A = conj(V') S U'^T, and the
-// column-major outputs read row-major are exactly that: VT' (= V'^H) is U_A and U' is Vh_A.
-// So the column-major call writes A's U into `u` and A's Vh into `vt`, no copies.
-template <typename T>
-lapack_int gesdd_transposed(char job, lapack_int m, lapack_int n, T* a, real_of_t<T>* s, T* u, lapack_int ldu, T* vt) {
-    // Column-major problem: n x m matrix (lda n); its U' (n x .) goes to vt (ld n), its
-    // VT' (. x m) to u (ld = A's U columns).
-    // One LAPACK call: a blocking step of the operation (svd, svdvals, pinv, matrix_rank, norm 2).
-    const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
-    return cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
-        return blas::gesdd(LAPACK_COL_MAJOR, job, n, m, a, std::max<lapack_int>(1, n), s, vt, std::max<lapack_int>(1, n), u, std::max<lapack_int>(1, ldu));
-    });
-}
-
+// SVD with LAPACK ?gesdd (divide and conquer), on NumPy's layout: A copied column-major and
+// factored as m x n, its U (m x uc) and Vh (vr x n) column-major, transposed into the row-major
+// outputs, so the factors are NumPy's bit for bit with the same LAPACK. (Factoring the row-major
+// buffer as A^T saved the copies but gave other rounding and, for some matrices, singular
+// vectors of the other sign.) One scratch buffer, the input's copy, is reused for the factors.
 template <typename T>
 bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& VT) {
     using R = real_of_t<T>;
-    auto* A = &cls::expect<DenseMatrix<T>>(in);
     auto* u = &cls::expect<DenseMatrix<T>>(U);
     auto* vt = &cls::expect<DenseMatrix<T>>(VT);
     auto* s = &cls::expect<DenseVector<R>>(S);
@@ -470,7 +461,8 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
         if (VT.rows() == n) for (uint64_t i = 0; i < n; ++i) vt->data()[i * n + i] = T(1);
         return true;
     }
-    std::vector<T> a(A->data(), A->data() + m * n);  // gesdd destroys its input
+    std::vector<T> a;
+    copy_input<T>(in, a, /*column_major=*/true);  // gesdd destroys its input
     // A non-finite element: refused with NumPy's error. gesdd
     // is undefined for it (?lascl reports an illegal value): with a NaN NumPy raises everywhere,
     // with an infinity the result depends on the LAPACK build (NumPy 2.5 raises on Windows and
@@ -480,10 +472,26 @@ bool svd_dense(const MatrixBase& in, MatrixBase& U, VectorBase& S, MatrixBase& V
     // ('S'), (m, 0) singular values only ('N').
     const char job = U.cols() == 0 ? 'N'
                    : (U.cols() == m && m != std::min(m, n)) || (VT.rows() == n && n != std::min(m, n)) ? 'A' : 'S';
-    const lapack_int info = gesdd_transposed<T>(job, (lapack_int)m, (lapack_int)n, a.data(), s->data(), u->data(),
-                                                std::max<lapack_int>(1, (lapack_int)U.cols()), vt->data());
+    const uint64_t uc = U.cols(), vr = VT.rows();
+    // gesdd writes U and Vh column-major; each output's buffer holds its own column-major form
+    // (the same element count), transposed afterwards through the scratch.
+    const double work = double(m) * n * std::min(m, n) * (rules::Rules<T>::is_complex ? 4.0 : 1.0);
+    const lapack_int info = cpu::blocking(job == 'N' ? cpu::Work::SvdValues : cpu::Work::SvdVectors, work, [&]() -> lapack_int {
+        return blas::gesdd(LAPACK_COL_MAJOR, job, (lapack_int)m, (lapack_int)n, a.data(), (lapack_int)m, s->data(),
+                           u->data(), (lapack_int)std::max<uint64_t>(1, m), vt->data(), (lapack_int)std::max<uint64_t>(1, vr));
+    });
     if (info > 0) throw pycauset::linalg_error("SVD did not converge");
     if (info < 0) throw std::runtime_error("SVD: illegal argument to gesdd");
+    if (job != 'N') {
+        auto to_row_major = [&](T* f, uint64_t rows, uint64_t cols) {
+            // f holds the column-major rows x cols factor, i.e. the row-major cols x rows one.
+            a.resize(std::max<size_t>(a.size(), rows * cols));
+            std::copy_n(f, rows * cols, a.data());
+            transpose_into<false, T>(a.data(), cols, rows, f);
+        };
+        to_row_major(u->data(), m, uc);
+        to_row_major(vt->data(), vr, n);
+    }
     return true;
 }
 }  // namespace

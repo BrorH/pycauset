@@ -692,7 +692,8 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                 if (!s.layout) return b / sizeof(T) * ex;
                 const auto& off = s.layout->row_offsets;
                 const uint64_t i = b >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), b) - off.begin();
-                return i < x.cols() ? cls::expect<TriangularMatrixBase>(x).get_row_offset(i) : x.require_mapper()->get_data_size();
+                return access::packed_layout(cls::expect<TriangularMatrixBase>(x), ex, nullptr, x.require_mapper()->get_data_size(), false)
+                    .offset(i);
             };
             // An operand's elements of bytes [from, to) in T: its storage, or made into dest or
             // scratch (pending: its own rows; stored in another dtype: read converted).
@@ -730,16 +731,16 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, 
                             }, 1 << 14);
                             return;
                         }
-                        const auto& tri = cls::expect<TriangularMatrixBase>(x);
                         const auto& off = s.layout->row_offsets;
                         const uint64_t r0 = std::lower_bound(off.begin(), off.end(), from) - off.begin();
                         const uint64_t r1 = to >= s.bytes ? off.size() : std::lower_bound(off.begin(), off.end(), to) - off.begin();
-                        const uint64_t n = x.cols();
-                        const bool diag = x.get_structure() != Structure::TRIANGULAR || tri.has_diagonal();
+                        // x's rows r0.. at src (lo: its row r0's offset)
+                        const access::Layout Lx =
+                            access::packed_layout(cls::expect<TriangularMatrixBase>(x), sizeof(X), nullptr, 0, false).rebased(src, r0);
                         ParallelFor(r0, r1, [&](size_t i) {
-                            const X* q = reinterpret_cast<const X*>(src + (tri.get_row_offset(i) - lo));
+                            const access::Layout::Row q = Lx.stored_row(i);
                             T* o = reinterpret_cast<T*>(reinterpret_cast<char*>(d) + (off[i] - from));
-                            values::logical_span<T>(q, 1, o, n - (diag ? i : i + 1), f, conj);
+                            values::logical_span<T>(reinterpret_cast<const X*>(q.ptr), 1, o, q.last - q.first, f, conj);
                         });
                     } else {
                         throw std::logic_error("make_rows: an operand dtype it does not read");

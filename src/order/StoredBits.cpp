@@ -4,6 +4,7 @@
 
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -17,7 +18,8 @@ std::optional<StoredBits> StoredBits::of(const MatrixBase& m) {
     b.cols = m.base_cols();
     if (auto* t = cls::bit_triangle(m)) {
         static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
-        b.offsets = t->base_rows() ? t->row_offsets_data() : &kNoRows;
+        const uint64_t* rows = access::packed_layout(*t, 0, nullptr, 0, false).offsets;  // (no data: pending stays pending)
+        b.offsets = t->base_rows() ? rows : &kNoRows;
         b.diag = t->has_diagonal();
     } else if (auto* d = cls::dense_bits(m)) {
         b.stride = d->stride_bytes();

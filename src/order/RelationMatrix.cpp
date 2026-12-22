@@ -39,6 +39,13 @@ private:
 };
 }  // namespace
 
+void Relation::strict_triangle(uint64_t n) {
+    static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
+    table_ = triangular_layout(n, false, 1, 64);
+    layout_.rows = layout_.cols = n;
+    layout_.offsets = n ? table_->row_offsets.data() : &kNoRows;
+}
+
 void set_build_notice(BuildNotice notice) { g_notice.store(notice, std::memory_order_release); }
 void set_route(Route r) { g_route.store(r, std::memory_order_relaxed); }
 Route route() { return g_route.load(std::memory_order_relaxed); }
@@ -74,11 +81,7 @@ std::unique_ptr<TriangularMatrix<bool>> relation_matrix(std::shared_ptr<const Re
     };
     auto out = std::make_unique<TriangularMatrix<bool>>(n, MemoryMapper::pending(std::move(produce), recipe));
     out->set_write_policy(PersistentObject::WritePolicy::ReadOnly);  // a causal set's matrix (its views and copies write to their own storage)
-    // The layouts must agree: the relation's rows are written into this storage as they are.
-    for (uint64_t i = 0; i < n; ++i)
-        if (out->get_row_offset(i) != L.offset(i))
-            throw std::logic_error("relation_matrix: the row layouts differ");
-    return out;
+    return out;  // (the relation's rows are this storage's as they are: Relation::strict_triangle)
 }
 
 std::shared_ptr<const Relation> pending_relation(const MatrixBase& m) {
@@ -198,10 +201,7 @@ std::unique_ptr<TriangularMatrix<bool>> moved_matrix(const MatrixBase& before, s
     const BitRows& L = moved->layout();
     if (!L.triangle() || L.diag || L.rows != L.cols)
         throw std::invalid_argument("moved_matrix: a strict upper triangle (natural labelling) only");
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
-    for (uint64_t k = 0; k < n; ++k)
-        if (out->get_row_offset(k) != L.offset(k) || t->get_row_offset(k) != L.offset(k))
-            throw std::logic_error("moved_matrix: the row layouts differ");
+    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");  // (rows laid out as L's and t's: one formula)
     char* base = reinterpret_cast<char*>(out->data());
     std::memcpy(base, t->data(), bits_bytes(*moved));
     const auto cur = moved->cursor();

@@ -1,0 +1,1745 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "83dbfd6780fa492343f0bd2b54227d0fd00982d3",
+  "time": "2026-12-22T01:35:25+00:00",
+  "author_time": "2026-12-22T01:35:25+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-lnsvq9",
+  "subject": "Merge branch 'r2' of https://github.com/BrorH/pycauset into claude/project-thread-lnsvq9"
+ },
+ "benchmarks": [
+  {
+   "group": "products",
+   "name": "outer[dtype=bool,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=bool,n=1024]",
+   "params": {
+    "dtype": "bool",
+    "n": 1024
+   },
+   "param": "bool,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.1905000873375684e-05,
+    "max": 6.706500062136911e-05,
+    "mean": 5.739657145958128e-05,
+    "stddev": 5.774025954155536e-06,
+    "rounds": 7,
+    "median": 5.555200004891958e-05,
+    "iqr": 6.657000085397158e-06,
+    "q1": 5.348499962565256e-05,
+    "q3": 6.014199971104972e-05,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 5.1905000873375684e-05,
+    "hd15iqr": 6.706500062136911e-05,
+    "ops": 17422.643453611177,
+    "total": 0.00040177600021706894,
+    "iterations": 1,
+    "data": [
+     6.706500062136911e-05,
+     5.555200004891958e-05,
+     5.426899951999076e-05,
+     6.375399971147999e-05,
+     5.1905000873375684e-05,
+     5.270099973131437e-05,
+     5.652999971061945e-05
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=uint8,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=uint8,n=1024]",
+   "params": {
+    "dtype": "uint8",
+    "n": 1024
+   },
+   "param": "uint8,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00030714400054421276,
+    "max": 0.0009465679995628307,
+    "mean": 0.0004339787140322317,
+    "stddev": 0.00022791832044551948,
+    "rounds": 7,
+    "median": 0.0003489600003376836,
+    "iqr": 5.1316499593667686e-05,
+    "q1": 0.00033313649964838987,
+    "q3": 0.00038445299924205756,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00030714400054421276,
+    "hd15iqr": 0.0003855259983538417,
+    "ops": 2304.260480217308,
+    "total": 0.003037850998225622,
+    "iterations": 1,
+    "data": [
+     0.0003833800001302734,
+     0.0003195099998265505,
+     0.0003489600003376836,
+     0.00034676299947022926,
+     0.00030714400054421276,
+     0.0003855259983538417,
+     0.0009465679995628307
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=int16,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=int16,n=1024]",
+   "params": {
+    "dtype": "int16",
+    "n": 1024
+   },
+   "param": "int16,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 6.872899939480703e-05,
+    "max": 0.0003641990006144624,
+    "mean": 0.00016401557123962057,
+    "stddev": 0.0001259304364261637,
+    "rounds": 7,
+    "median": 9.570600013830699e-05,
+    "iqr": 0.00014600050053559244,
+    "q1": 8.186849936464569e-05,
+    "q3": 0.00022786899990023812,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 6.872899939480703e-05,
+    "hd15iqr": 0.0003641990006144624,
+    "ops": 6096.9820879935705,
+    "total": 0.001148108998677344,
+    "iterations": 1,
+    "data": [
+     0.00012900500041723717,
+     7.372199979727156e-05,
+     0.0003641990006144624,
+     0.0003267329993832391,
+     9.570600013830699e-05,
+     9.001499893201981e-05,
+     6.872899939480703e-05
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=int64,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=int64,n=1024]",
+   "params": {
+    "dtype": "int64",
+    "n": 1024
+   },
+   "param": "int64,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002475649998814333,
+    "max": 0.0009418710014870157,
+    "mean": 0.0005207890002826129,
+    "stddev": 0.0002856226849315564,
+    "rounds": 7,
+    "median": 0.0004340209998190403,
+    "iqr": 0.00034213300023111515,
+    "q1": 0.00033445000008214265,
+    "q3": 0.0006765830003132578,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0002475649998814333,
+    "hd15iqr": 0.0009418710014870157,
+    "ops": 1920.1634432703781,
+    "total": 0.0036455230019782903,
+    "iterations": 1,
+    "data": [
+     0.0004340209998190403,
+     0.00037843300015083514,
+     0.0009091070005524671,
+     0.0009418710014870157,
+     0.0004440590000740485,
+     0.00029046700001345016,
+     0.0002475649998814333
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=float32,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=float32,n=1024]",
+   "params": {
+    "dtype": "float32",
+    "n": 1024
+   },
+   "param": "float32,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002100120000250172,
+    "max": 0.0004200059993308969,
+    "mean": 0.00030570885662330383,
+    "stddev": 8.950934379108763e-05,
+    "rounds": 7,
+    "median": 0.00025691999871924054,
+    "iqr": 0.00014821299919276498,
+    "q1": 0.00023914949997561052,
+    "q3": 0.0003873624991683755,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0002100120000250172,
+    "hd15iqr": 0.0004200059993308969,
+    "ops": 3271.086127649241,
+    "total": 0.0021399619963631267,
+    "iterations": 1,
+    "data": [
+     0.0002331039995624451,
+     0.0004200059993308969,
+     0.0002100120000250172,
+     0.0003628529993875418,
+     0.00041187199894920923,
+     0.00024519500038877595,
+     0.00025691999871924054
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=float64,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=float64,n=1024]",
+   "params": {
+    "dtype": "float64",
+    "n": 1024
+   },
+   "param": "float64,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019108299966319464,
+    "max": 0.0005632419997709803,
+    "mean": 0.0002841200002876576,
+    "stddev": 0.000128049338808884,
+    "rounds": 7,
+    "median": 0.00024465200112899765,
+    "iqr": 6.299350025074091e-05,
+    "q1": 0.0002159690002372372,
+    "q3": 0.0002789625004879781,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00019108299966319464,
+    "hd15iqr": 0.00028842400024586823,
+    "ops": 3519.639585342633,
+    "total": 0.0019888400020136032,
+    "iterations": 1,
+    "data": [
+     0.00023514900021837093,
+     0.0005632419997709803,
+     0.00028842400024586823,
+     0.00019108299966319464,
+     0.00019678900025610346,
+     0.00024465200112899765,
+     0.000269501000730088
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "outer[dtype=complex128,n=1024]",
+   "fullname": "prover_old_new_357::products::outer[dtype=complex128,n=1024]",
+   "params": {
+    "dtype": "complex128",
+    "n": 1024
+   },
+   "param": "complex128,1024",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005530620001081843,
+    "max": 0.0009727269989525666,
+    "mean": 0.0006724857139488449,
+    "stddev": 0.00014823768324226264,
+    "rounds": 7,
+    "median": 0.0005988129996694624,
+    "iqr": 0.000133700001242687,
+    "q1": 0.0005788494991065818,
+    "q3": 0.0007125495003492688,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0005530620001081843,
+    "hd15iqr": 0.0007371930005319882,
+    "ops": 1487.0204366543148,
+    "total": 0.0047073999976419145,
+    "iterations": 1,
+    "data": [
+     0.0009727269989525666,
+     0.0007371930005319882,
+     0.0006879060001665493,
+     0.0005839309997099917,
+     0.0005530620001081843,
+     0.0005988129996694624,
+     0.0005737679985031718
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[dtype=float64,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[dtype=float64,n=2048]",
+   "params": {
+    "dtype": "float64",
+    "n": 2048
+   },
+   "param": "float64,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00600699900132895,
+    "max": 0.008968616999482037,
+    "mean": 0.007421792571351814,
+    "stddev": 0.0009545669514248669,
+    "rounds": 7,
+    "median": 0.007529106000220054,
+    "iqr": 0.0009827849999055616,
+    "q1": 0.006870563999655133,
+    "q3": 0.007853348999560694,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00600699900132895,
+    "hd15iqr": 0.008968616999482037,
+    "ops": 134.73833853293192,
+    "total": 0.051952547999462695,
+    "iterations": 1,
+    "data": [
+     0.007989579000422964,
+     0.008968616999482037,
+     0.007529106000220054,
+     0.007018989999778569,
+     0.0067221379995316966,
+     0.0077171189986984245,
+     0.00600699900132895
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[dtype=float64,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[dtype=float64,n=2048]",
+   "params": {
+    "dtype": "float64",
+    "n": 2048
+   },
+   "param": "float64,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020692139987659175,
+    "max": 0.0033737750000000233,
+    "mean": 0.00249279042847255,
+    "stddev": 0.0004536320155278684,
+    "rounds": 7,
+    "median": 0.0022982490008871537,
+    "iqr": 0.00041863450042001205,
+    "q1": 0.0022177564997036825,
+    "q3": 0.0026363910001236945,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0020692139987659175,
+    "hd15iqr": 0.0027831629995489493,
+    "ops": 401.1568676524272,
+    "total": 0.01744953299930785,
+    "iterations": 1,
+    "data": [
+     0.0020692139987659175,
+     0.0024896190006984398,
+     0.002271053999720607,
+     0.002164458999686758,
+     0.0033737750000000233,
+     0.0027831629995489493,
+     0.0022982490008871537
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(fro) (matrix)[dtype=float64,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(fro) (matrix)[dtype=float64,n=2048]",
+   "params": {
+    "dtype": "float64",
+    "n": 2048
+   },
+   "param": "float64,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00039104200004658196,
+    "max": 0.0005241630005912157,
+    "mean": 0.00043847871425636446,
+    "stddev": 4.368615042545381e-05,
+    "rounds": 7,
+    "median": 0.0004325619993323926,
+    "iqr": 3.6200998692947906e-05,
+    "q1": 0.0004122955006096163,
+    "q3": 0.0004484964993025642,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.00039104200004658196,
+    "hd15iqr": 0.00045969899838382844,
+    "ops": 2280.61241626277,
+    "total": 0.003069350999794551,
+    "iterations": 1,
+    "data": [
+     0.0005241630005912157,
+     0.00041300500015495345,
+     0.0004115860010642791,
+     0.0004325619993323926,
+     0.00039104200004658196,
+     0.00045969899838382844,
+     0.00043729400022129994
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[dtype=float32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[dtype=float32,n=2048]",
+   "params": {
+    "dtype": "float32",
+    "n": 2048
+   },
+   "param": "float32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.005252512000879506,
+    "max": 0.008981736000350793,
+    "mean": 0.006511985571965592,
+    "stddev": 0.0011874966895922756,
+    "rounds": 7,
+    "median": 0.006171881999762263,
+    "iqr": 0.0006775025012757396,
+    "q1": 0.0059556910000537755,
+    "q3": 0.006633193501329515,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.005252512000879506,
+    "hd15iqr": 0.006694197001706925,
+    "ops": 153.56299379793586,
+    "total": 0.04558389900375914,
+    "iterations": 1,
+    "data": [
+     0.005997680000291439,
+     0.008981736000350793,
+     0.005913701999816112,
+     0.006171881999762263,
+     0.006572190000952105,
+     0.006694197001706925,
+     0.005252512000879506
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[dtype=float32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[dtype=float32,n=2048]",
+   "params": {
+    "dtype": "float32",
+    "n": 2048
+   },
+   "param": "float32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019975969989900477,
+    "max": 0.0037538930009759497,
+    "mean": 0.0025390199999882107,
+    "stddev": 0.0006817299757160254,
+    "rounds": 7,
+    "median": 0.002198002999648452,
+    "iqr": 0.0007551085000159219,
+    "q1": 0.0020783575000677956,
+    "q3": 0.0028334660000837175,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0019975969989900477,
+    "hd15iqr": 0.0037538930009759497,
+    "ops": 393.852746337029,
+    "total": 0.017773139999917476,
+    "iterations": 1,
+    "data": [
+     0.0037538930009759497,
+     0.002444477000608458,
+     0.003222454999558977,
+     0.002115405000949977,
+     0.0020413099991856143,
+     0.0019975969989900477,
+     0.002198002999648452
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(fro) (matrix)[dtype=float32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(fro) (matrix)[dtype=float32,n=2048]",
+   "params": {
+    "dtype": "float32",
+    "n": 2048
+   },
+   "param": "float32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.000575894000576227,
+    "max": 0.0029153969990147743,
+    "mean": 0.000984651142581632,
+    "stddev": 0.0008643213010395162,
+    "rounds": 7,
+    "median": 0.0005952489991614129,
+    "iqr": 0.00023317000068345806,
+    "q1": 0.0005849194994880236,
+    "q3": 0.0008180895001714816,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.000575894000576227,
+    "hd15iqr": 0.0009921660002873978,
+    "ops": 1015.5881172067958,
+    "total": 0.006892557998071425,
+    "iterations": 1,
+    "data": [
+     0.0009921660002873978,
+     0.0006440130000555655,
+     0.000575894000576227,
+     0.0005935879999015015,
+     0.0005762509990745457,
+     0.0005952489991614129,
+     0.0029153969990147743
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[dtype=int32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[dtype=int32,n=2048]",
+   "params": {
+    "dtype": "int32",
+    "n": 2048
+   },
+   "param": "int32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006013341000652872,
+    "max": 0.00853232200097409,
+    "mean": 0.007063850000122329,
+    "stddev": 0.0010395589748587002,
+    "rounds": 7,
+    "median": 0.006717491000017617,
+    "iqr": 0.0013406660000327975,
+    "q1": 0.0063756159997865325,
+    "q3": 0.00771628199981933,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.006013341000652872,
+    "hd15iqr": 0.00853232200097409,
+    "ops": 141.5658599747563,
+    "total": 0.049446950000856305,
+    "iterations": 1,
+    "data": [
+     0.006013341000652872,
+     0.006257179000385804,
+     0.00853232200097409,
+     0.006494052999187261,
+     0.006717491000017617,
+     0.006917085000168299,
+     0.00851547899947036
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[dtype=int32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[dtype=int32,n=2048]",
+   "params": {
+    "dtype": "int32",
+    "n": 2048
+   },
+   "param": "int32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0020004390007670736,
+    "max": 0.004191848000118625,
+    "mean": 0.0029598427149072188,
+    "stddev": 0.0009441803463391294,
+    "rounds": 7,
+    "median": 0.002398808001089492,
+    "iqr": 0.0015341079997597262,
+    "q1": 0.0022648970007139724,
+    "q3": 0.0037990050004736986,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0020004390007670736,
+    "hd15iqr": 0.004191848000118625,
+    "ops": 337.8557904322111,
+    "total": 0.020718899004350533,
+    "iterations": 1,
+    "data": [
+     0.002332517000468215,
+     0.004191848000118625,
+     0.0034731400010059588,
+     0.0041248699999414384,
+     0.0021972770009597298,
+     0.0020004390007670736,
+     0.002398808001089492
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(fro) (matrix)[dtype=int32,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(fro) (matrix)[dtype=int32,n=2048]",
+   "params": {
+    "dtype": "int32",
+    "n": 2048
+   },
+   "param": "int32,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00048674400022719055,
+    "max": 0.0011982550004177028,
+    "mean": 0.0007002552863143917,
+    "stddev": 0.000301264907084619,
+    "rounds": 7,
+    "median": 0.0005368660004023695,
+    "iqr": 0.000341737000780995,
+    "q1": 0.0004991120003978722,
+    "q3": 0.0008408490011788672,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00048674400022719055,
+    "hd15iqr": 0.0011982550004177028,
+    "ops": 1428.050626027024,
+    "total": 0.004901787004200742,
+    "iterations": 1,
+    "data": [
+     0.00048674400022719055,
+     0.0010686210007406771,
+     0.0005368660004023695,
+     0.0011982550004177028,
+     0.0005048490002081962,
+     0.0006130770016170572,
+     0.0004933750005875481
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[dtype=complex128,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[dtype=complex128,n=2048]",
+   "params": {
+    "dtype": "complex128",
+    "n": 2048
+   },
+   "param": "complex128,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.013842420999935712,
+    "max": 0.01575704099923314,
+    "mean": 0.014683852714110148,
+    "stddev": 0.0008421418000574499,
+    "rounds": 7,
+    "median": 0.014181901000483776,
+    "iqr": 0.001433833000191953,
+    "q1": 0.014034484999683627,
+    "q3": 0.01546831799987558,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.013842420999935712,
+    "hd15iqr": 0.01575704099923314,
+    "ops": 68.10201787430559,
+    "total": 0.10278696899877104,
+    "iterations": 1,
+    "data": [
+     0.015314778998799738,
+     0.013842420999935712,
+     0.0139290240003902,
+     0.01575704099923314,
+     0.014181901000483776,
+     0.014139945998977055,
+     0.015621857000951422
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[dtype=complex128,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[dtype=complex128,n=2048]",
+   "params": {
+    "dtype": "complex128",
+    "n": 2048
+   },
+   "param": "complex128,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006935203999091755,
+    "max": 0.010234786999717471,
+    "mean": 0.00851189585695725,
+    "stddev": 0.0013928176634289736,
+    "rounds": 7,
+    "median": 0.00838434899924323,
+    "iqr": 0.0023679344994889107,
+    "q1": 0.0073232655004176195,
+    "q3": 0.00969119999990653,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.006935203999091755,
+    "hd15iqr": 0.010234786999717471,
+    "ops": 117.48264038999535,
+    "total": 0.059583270998700755,
+    "iterations": 1,
+    "data": [
+     0.0069744259999424685,
+     0.0076721050008927705,
+     0.00838434899924323,
+     0.006935203999091755,
+     0.010234786999717471,
+     0.01009025399980601,
+     0.009292146000007051
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(fro) (matrix)[dtype=complex128,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(fro) (matrix)[dtype=complex128,n=2048]",
+   "params": {
+    "dtype": "complex128",
+    "n": 2048
+   },
+   "param": "complex128,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0007656940015294822,
+    "max": 0.0026273570001649205,
+    "mean": 0.0011468210000852455,
+    "stddev": 0.0006703770102243367,
+    "rounds": 7,
+    "median": 0.0008537289995729225,
+    "iqr": 0.0003065154996875208,
+    "q1": 0.000791983999988588,
+    "q3": 0.0010984994996761088,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0007656940015294822,
+    "hd15iqr": 0.001187349998872378,
+    "ops": 871.9756613505228,
+    "total": 0.008027747000596719,
+    "iterations": 1,
+    "data": [
+     0.001187349998872378,
+     0.0010096490004798397,
+     0.0026273570001649205,
+     0.0008537289995729225,
+     0.0008144240000547143,
+     0.0007656940015294822,
+     0.0007695439999224618
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[structure=symmetric,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[structure=symmetric,n=2048]",
+   "params": {
+    "structure": "symmetric",
+    "n": 2048
+   },
+   "param": "symmetric,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008428117000221391,
+    "max": 0.013021113001741469,
+    "mean": 0.01014823414334387,
+    "stddev": 0.0014804493943873563,
+    "rounds": 7,
+    "median": 0.00963556900023832,
+    "iqr": 0.0009401660008734325,
+    "q1": 0.009518126999864762,
+    "q3": 0.010458293000738195,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.008428117000221391,
+    "hd15iqr": 0.01104460900023696,
+    "ops": 98.53931096533582,
+    "total": 0.0710376390034071,
+    "iterations": 1,
+    "data": [
+     0.013021113001741469,
+     0.00949124699945969,
+     0.00963556900023832,
+     0.008428117000221391,
+     0.009545007000269834,
+     0.01104460900023696,
+     0.00987197700123943
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[structure=symmetric,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[structure=symmetric,n=2048]",
+   "params": {
+    "structure": "symmetric",
+    "n": 2048
+   },
+   "param": "symmetric,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0065046090003306745,
+    "max": 0.010759407001387444,
+    "mean": 0.008398759285617936,
+    "stddev": 0.0014114118630665525,
+    "rounds": 7,
+    "median": 0.008321389999764506,
+    "iqr": 0.001293105499826197,
+    "q1": 0.007654924499547633,
+    "q3": 0.00894802999937383,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0065046090003306745,
+    "hd15iqr": 0.010759407001387444,
+    "ops": 119.06520546581248,
+    "total": 0.05879131499932555,
+    "iterations": 1,
+    "data": [
+     0.010759407001387444,
+     0.007032270999843604,
+     0.009335766999356565,
+     0.008277577999251662,
+     0.008560292999391095,
+     0.0065046090003306745,
+     0.008321389999764506
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[structure=triangular,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[structure=triangular,n=2048]",
+   "params": {
+    "structure": "triangular",
+    "n": 2048
+   },
+   "param": "triangular,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004902116999801365,
+    "max": 0.006378426000082982,
+    "mean": 0.005851388142608422,
+    "stddev": 0.0005421732228727648,
+    "rounds": 7,
+    "median": 0.005909919998885016,
+    "iqr": 0.0007259780013555428,
+    "q1": 0.005579324499194627,
+    "q3": 0.0063053025005501695,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.004902116999801365,
+    "hd15iqr": 0.006378426000082982,
+    "ops": 170.8996182834355,
+    "total": 0.040959716998258955,
+    "iterations": 1,
+    "data": [
+     0.00568002199906914,
+     0.005478626999320113,
+     0.006327736000457662,
+     0.006378426000082982,
+     0.004902116999801365,
+     0.005909919998885016,
+     0.006282869000642677
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[structure=triangular,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[structure=triangular,n=2048]",
+   "params": {
+    "structure": "triangular",
+    "n": 2048
+   },
+   "param": "triangular,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019232790000387467,
+    "max": 0.0023572169993713032,
+    "mean": 0.002145418571672053,
+    "stddev": 0.00016180000465101447,
+    "rounds": 7,
+    "median": 0.002181117999498383,
+    "iqr": 0.000210591999348253,
+    "q1": 0.002033783001024858,
+    "q3": 0.002244375000373111,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0019232790000387467,
+    "hd15iqr": 0.0023572169993713032,
+    "ops": 466.1095103789654,
+    "total": 0.015017930001704372,
+    "iterations": 1,
+    "data": [
+     0.0023572169993713032,
+     0.001941759001056198,
+     0.002125807000993518,
+     0.0019232790000387467,
+     0.002181117999498383,
+     0.002235719000964309,
+     0.002253030999781913
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=1) (matrix)[structure=dense.T,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=1) (matrix)[structure=dense.T,n=2048]",
+   "params": {
+    "structure": "dense.T",
+    "n": 2048
+   },
+   "param": "dense.T,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011830791998363566,
+    "max": 0.01371397199909552,
+    "mean": 0.012646897428307316,
+    "stddev": 0.0007229258383718727,
+    "rounds": 7,
+    "median": 0.012472481999793672,
+    "iqr": 0.0010275809991071583,
+    "q1": 0.012113968500671035,
+    "q3": 0.013141549499778193,
+    "iqr_outliers": 0,
+    "stddev_outliers": 4,
+    "outliers": "4;0",
+    "ld15iqr": 0.011830791998363566,
+    "hd15iqr": 0.01371397199909552,
+    "ops": 79.07077650220508,
+    "total": 0.08852828199815121,
+    "iterations": 1,
+    "data": [
+     0.012472481999793672,
+     0.012866672999734874,
+     0.01189933900059259,
+     0.011830791998363566,
+     0.013416425999821513,
+     0.01371397199909552,
+     0.01232859800074948
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(ord=inf) (matrix)[structure=dense.T,n=2048]",
+   "fullname": "prover_old_new_357::products::norm(ord=inf) (matrix)[structure=dense.T,n=2048]",
+   "params": {
+    "structure": "dense.T",
+    "n": 2048
+   },
+   "param": "dense.T,2048",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006036120999851846,
+    "max": 0.010529358998610405,
+    "mean": 0.007808796857196805,
+    "stddev": 0.0013703163064282093,
+    "rounds": 7,
+    "median": 0.007761034999930416,
+    "iqr": 0.0005751264998252736,
+    "q1": 0.007296202500583604,
+    "q3": 0.007871329000408878,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.006995760000791051,
+    "hd15iqr": 0.007928876999358181,
+    "ops": 128.06070106413028,
+    "total": 0.05466157800037763,
+    "iterations": 1,
+    "data": [
+     0.007813781001459574,
+     0.006036120999851846,
+     0.006995760000791051,
+     0.007928876999358181,
+     0.007761034999930416,
+     0.010529358998610405,
+     0.0075966450003761565
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=1)[dtype=float64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=1)[dtype=float64,n=1000000]",
+   "params": {
+    "dtype": "float64",
+    "n": 1000000
+   },
+   "param": "float64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016577750011492753,
+    "max": 0.0026540630005911225,
+    "mean": 0.002160944142815424,
+    "stddev": 0.00036761645099261714,
+    "rounds": 7,
+    "median": 0.00222620999920764,
+    "iqr": 0.0005254654988675611,
+    "q1": 0.0018844075002562022,
+    "q3": 0.0024098729991237633,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0016577750011492753,
+    "hd15iqr": 0.0026540630005911225,
+    "ops": 462.7606888057423,
+    "total": 0.015126608999707969,
+    "iterations": 1,
+    "data": [
+     0.00222620999920764,
+     0.0019555079998099245,
+     0.0025177139996230835,
+     0.0026540630005911225,
+     0.0018133070007024799,
+     0.0016577750011492753,
+     0.002302031998624443
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=3)[dtype=float64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=3)[dtype=float64,n=1000000]",
+   "params": {
+    "dtype": "float64",
+    "n": 1000000
+   },
+   "param": "float64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006846263000625186,
+    "max": 0.007621069000379066,
+    "mean": 0.00721144128614729,
+    "stddev": 0.00024028127008677885,
+    "rounds": 7,
+    "median": 0.007160320001275977,
+    "iqr": 0.00018440650092088617,
+    "q1": 0.007120905999727256,
+    "q3": 0.007305312500648142,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.006846263000625186,
+    "hd15iqr": 0.007360847001109505,
+    "ops": 138.66853522345596,
+    "total": 0.050480089003031026,
+    "iterations": 1,
+    "data": [
+     0.0072497780001867795,
+     0.007160320001275977,
+     0.007621069000379066,
+     0.007155991999752587,
+     0.006846263000625186,
+     0.007360847001109505,
+     0.0070858199997019256
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=inf)[dtype=float64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=inf)[dtype=float64,n=1000000]",
+   "params": {
+    "dtype": "float64",
+    "n": 1000000
+   },
+   "param": "float64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0034507029995438643,
+    "max": 0.0036751549996552058,
+    "mean": 0.0035296907143284833,
+    "stddev": 7.276166575277602e-05,
+    "rounds": 7,
+    "median": 0.003515610998874763,
+    "iqr": 5.5884998801047914e-05,
+    "q1": 0.0034886490011558635,
+    "q3": 0.0035445339999569114,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0034507029995438643,
+    "hd15iqr": 0.003556850000677514,
+    "ops": 283.31094164726215,
+    "total": 0.024707835000299383,
+    "iterations": 1,
+    "data": [
+     0.003556850000677514,
+     0.0036751549996552058,
+     0.003515610998874763,
+     0.0034507029995438643,
+     0.003483379001409048,
+     0.003532217999236309,
+     0.003493919000902679
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=0.5)[dtype=float64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=0.5)[dtype=float64,n=1000000]",
+   "params": {
+    "dtype": "float64",
+    "n": 1000000
+   },
+   "param": "float64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0018932559996756027,
+    "max": 0.002781115999823669,
+    "mean": 0.002131684143023449,
+    "stddev": 0.00030830306906659414,
+    "rounds": 7,
+    "median": 0.001982068999495823,
+    "iqr": 0.00022715799968864303,
+    "q1": 0.0019527580006979406,
+    "q3": 0.0021799160003865836,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0018932559996756027,
+    "hd15iqr": 0.002189535000070464,
+    "ops": 469.11265126814794,
+    "total": 0.014921789001164143,
+    "iterations": 1,
+    "data": [
+     0.001982068999495823,
+     0.0019378670003789011,
+     0.002189535000070464,
+     0.0018932559996756027,
+     0.002781115999823669,
+     0.0021702970007027034,
+     0.00196764900101698
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=1)[dtype=float32,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=1)[dtype=float32,n=1000000]",
+   "params": {
+    "dtype": "float32",
+    "n": 1000000
+   },
+   "param": "float32,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0016037739987950772,
+    "max": 0.0021811360002175206,
+    "mean": 0.0018928691432457917,
+    "stddev": 0.00023954524123503943,
+    "rounds": 7,
+    "median": 0.0018665530005819164,
+    "iqr": 0.0004150165004830342,
+    "q1": 0.0016921470005399897,
+    "q3": 0.002107163501023024,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.0016037739987950772,
+    "hd15iqr": 0.0021811360002175206,
+    "ops": 528.2985374706109,
+    "total": 0.013250084002720541,
+    "iterations": 1,
+    "data": [
+     0.0018665530005819164,
+     0.002141955001206952,
+     0.0020723720008390956,
+     0.0017244070004380774,
+     0.0021811360002175206,
+     0.001659887000641902,
+     0.0016037739987950772
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=3)[dtype=float32,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=3)[dtype=float32,n=1000000]",
+   "params": {
+    "dtype": "float32",
+    "n": 1000000
+   },
+   "param": "float32,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006988783999986481,
+    "max": 0.009869728000921896,
+    "mean": 0.007636498428837513,
+    "stddev": 0.000993311689724906,
+    "rounds": 7,
+    "median": 0.007330836000619456,
+    "iqr": 9.232449974660994e-05,
+    "q1": 0.007270373000210384,
+    "q3": 0.007362697499956994,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.007243306999953347,
+    "hd15iqr": 0.007373563999863109,
+    "ops": 130.95006950092804,
+    "total": 0.05345548900186259,
+    "iterations": 1,
+    "data": [
+     0.007351831000050879,
+     0.007373563999863109,
+     0.007243306999953347,
+     0.006988783999986481,
+     0.0072974390004674206,
+     0.009869728000921896,
+     0.007330836000619456
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=inf)[dtype=float32,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=inf)[dtype=float32,n=1000000]",
+   "params": {
+    "dtype": "float32",
+    "n": 1000000
+   },
+   "param": "float32,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00353125000037835,
+    "max": 0.0038668170000164537,
+    "mean": 0.003681803428792461,
+    "stddev": 0.0001206612099989348,
+    "rounds": 7,
+    "median": 0.0036553179998009,
+    "iqr": 0.00016659250013617566,
+    "q1": 0.0035965135002697934,
+    "q3": 0.003763106000405969,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00353125000037835,
+    "hd15iqr": 0.0038668170000164537,
+    "ops": 271.6060265954977,
+    "total": 0.02577262400154723,
+    "iterations": 1,
+    "data": [
+     0.003751326999918092,
+     0.0036553179998009,
+     0.0036257579995435663,
+     0.003774885000893846,
+     0.00353125000037835,
+     0.0038668170000164537,
+     0.0035672690009960206
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=0.5)[dtype=float32,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=0.5)[dtype=float32,n=1000000]",
+   "params": {
+    "dtype": "float32",
+    "n": 1000000
+   },
+   "param": "float32,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019541140009096125,
+    "max": 0.0036465160010266118,
+    "mean": 0.002454367000089925,
+    "stddev": 0.0005681741242337587,
+    "rounds": 7,
+    "median": 0.0023389649995806394,
+    "iqr": 0.000408428999435273,
+    "q1": 0.0021060290000605164,
+    "q3": 0.0025144579994957894,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0019541140009096125,
+    "hd15iqr": 0.002546163999795681,
+    "ops": 407.4370295735566,
+    "total": 0.017180569000629475,
+    "iterations": 1,
+    "data": [
+     0.0036465160010266118,
+     0.002546163999795681,
+     0.00211675200080208,
+     0.002482751999195898,
+     0.0023389649995806394,
+     0.0020953059993189527,
+     0.0019541140009096125
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=1)[dtype=int64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=1)[dtype=int64,n=1000000]",
+   "params": {
+    "dtype": "int64",
+    "n": 1000000
+   },
+   "param": "int64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.001703904999885708,
+    "max": 0.002773942000203533,
+    "mean": 0.0021464392858823495,
+    "stddev": 0.0004649315987298625,
+    "rounds": 7,
+    "median": 0.002138165000360459,
+    "iqr": 0.0007061235010041855,
+    "q1": 0.0017492039996795938,
+    "q3": 0.0024553275006837794,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.001703904999885708,
+    "hd15iqr": 0.002773942000203533,
+    "ops": 465.8878574284593,
+    "total": 0.015025075001176447,
+    "iterations": 1,
+    "data": [
+     0.002773942000203533,
+     0.002138165000360459,
+     0.0027718630008166656,
+     0.0017649929995968705,
+     0.0017334149997623172,
+     0.001703904999885708,
+     0.002138792000550893
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=3)[dtype=int64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=3)[dtype=int64,n=1000000]",
+   "params": {
+    "dtype": "int64",
+    "n": 1000000
+   },
+   "param": "int64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006717570000546402,
+    "max": 0.00929669700053637,
+    "mean": 0.007363923571444632,
+    "stddev": 0.0008728366880967471,
+    "rounds": 7,
+    "median": 0.0070420689989987295,
+    "iqr": 0.00018277449999004602,
+    "q1": 0.007031395000012708,
+    "q3": 0.007214169500002754,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.007021737999821198,
+    "hd15iqr": 0.007368922999376082,
+    "ops": 135.7971725667738,
+    "total": 0.051547465000112425,
+    "iterations": 1,
+    "data": [
+     0.007041052000204218,
+     0.00929669700053637,
+     0.006717570000546402,
+     0.007368922999376082,
+     0.007021737999821198,
+     0.007059416000629426,
+     0.0070420689989987295
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=inf)[dtype=int64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=inf)[dtype=int64,n=1000000]",
+   "params": {
+    "dtype": "int64",
+    "n": 1000000
+   },
+   "param": "int64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003586632001315593,
+    "max": 0.003814092000538949,
+    "mean": 0.003679636714878143,
+    "stddev": 9.870152483302773e-05,
+    "rounds": 7,
+    "median": 0.003616088000853779,
+    "iqr": 0.00016558149945922196,
+    "q1": 0.003602370500630059,
+    "q3": 0.0037679520000892808,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.003586632001315593,
+    "hd15iqr": 0.003814092000538949,
+    "ops": 271.76595883953087,
+    "total": 0.025757457004147,
+    "iterations": 1,
+    "data": [
+     0.003616088000853779,
+     0.0037697120005759643,
+     0.003766191999602597,
+     0.003814092000538949,
+     0.00359400700108381,
+     0.0036107340001763077,
+     0.003586632001315593
+    ]
+   }
+  },
+  {
+   "group": "products",
+   "name": "norm(vector, ord=0.5)[dtype=int64,n=1000000]",
+   "fullname": "prover_old_new_357::products::norm(vector, ord=0.5)[dtype=int64,n=1000000]",
+   "params": {
+    "dtype": "int64",
+    "n": 1000000
+   },
+   "param": "int64,1000000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0019479299990052823,
+    "max": 0.002690138000616571,
+    "mean": 0.0022110502860804055,
+    "stddev": 0.0002707180222679943,
+    "rounds": 7,
+    "median": 0.002283198000441189,
+    "iqr": 0.00033799600169004407,
+    "q1": 0.001970023499779927,
+    "q3": 0.002308019501469971,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0019479299990052823,
+    "hd15iqr": 0.002690138000616571,
+    "ops": 452.27374804429695,
+    "total": 0.015477352002562839,
+    "iterations": 1,
+    "data": [
+     0.002313309001692687,
+     0.002690138000616571,
+     0.002283198000441189,
+     0.002302730001247255,
+     0.0019479299990052823,
+     0.0019889579998562112,
+     0.001951088999703643
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T02:36:48.867494+00:00",
+ "version": "5.1.0",
+ "suite": "prover_old_new_357",
+ "argv": [
+  "--db",
+  "/tmp/oldnew_db",
+  "--profile",
+  "cloud-4c-old-r2"
+ ],
+ "profile": {
+  "name": "cloud-4c-old-r2",
+  "timer": "time.perf_counter",
+  "repeat": 7,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "9912"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "83dbfd6780fa"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 2.165
+}

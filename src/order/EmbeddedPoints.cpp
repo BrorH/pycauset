@@ -23,16 +23,7 @@ EmbeddedPoints::EmbeddedPoints(std::shared_ptr<const CausalSpacetime> space, std
         if (!(coords_[k] >= coords_[k - 1]))
             throw std::invalid_argument("embedded points: not in natural labelling (time decreases from point " +
                                         std::to_string(k - 1) + " to " + std::to_string(k) + ")");
-    // The strict upper triangle in TriangularMatrix's layout: row i holds n - 1 - i bits, whole words.
-    offsets_.resize(n);
-    uint64_t at = 0;
-    for (uint64_t i = 0; i < n; ++i) {
-        offsets_[i] = at;
-        at += (n - 1 - i + 63) / 64 * 8;
-    }
-    static const uint64_t kNoRows = 0;  // an empty triangle is still a triangle (offsets set)
-    layout_.rows = layout_.cols = n;
-    layout_.offsets = n ? offsets_.data() : &kNoRows;
+    strict_triangle(n);
     auto chart = std::make_unique<DominanceChart>();
     chart->a.resize(n);
     chart->b.resize(n);
