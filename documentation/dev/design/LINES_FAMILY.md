@@ -45,13 +45,16 @@ window's pages are the first's, already in memory). It is a Python composition o
 ## The functor contract
 
 ```cpp
-struct Sort {
-    template <typename C> static constexpr bool accepts = true;           // compute types with a loop
+struct SortLine {
+    static constexpr bool kPositions = false;                             // out: positions (int64) or values (C)
     static uint64_t out_len(uint64_t n);                                  // the output line's length
+    static uint64_t scratch_words(uint64_t n);                            // per-task scratch, 64-bit words
     template <typename C, typename O>
-    void operator()(C* line, uint64_t n, O* out, Scratch& s) const;       // line may be reordered in place
+    void operator()(C* line, uint64_t n, O* out, uint64_t* scratch) const;  // line may be reordered
 };
 ```
+
+(As built, `src/math/LinesFamily.hpp` and `src/math/Sort.cpp`, on a local branch until approval.)
 
 - `line` is the logical line in the compute type `C`, contiguous, view applied (factor,
   conjugation, a transpose, a window: the value reader's `read_rows`, as every family). The
@@ -60,9 +63,14 @@ struct Sort {
   narrows half precision and packs bool the way the map family does, once a line.
 - `Scratch` is per-thread pooled memory (`core::PoolScratch`), sized by a call the functor
   declares (argsort: n positions), so no allocation per line.
-- Everything that differs by dtype is asked of the rulebook: NumPy's order is
-  `rules::Rules<C>::less` (nan last, complex lexicographic, as ArgOf already uses), equality for
-  stability `less` both ways. No `if constexpr` on the type in a functor.
+- Everything that differs by dtype is asked of the rulebook: NumPy's sort order is
+  `rules::Rules<C>::sort_less` (nan last, complex lexicographic with nan parts last, npysort's
+  `*_LT`), and its radix key `Rules<C>::sort_key` / `from_sort_key` (integers and real floats).
+  No `if constexpr` on the type in a functor.
+- Routes, one order: integers and real floats of a line of 64 or more take an LSD radix sort of
+  8-bit digits (nan set apart to the end first; a digit every key shares skipped; stable, so
+  argsort's ties keep their order), complex values and short lines `std::sort` /
+  `std::stable_sort` with `sort_less`. argsort is always the stable order, whatever `kind`.
 - Order is deterministic: the same output for any thread count (lines are independent; a
   stable sort's ties by position).
 
@@ -70,7 +78,11 @@ struct Sort {
 
 - **Rows (axis 1, and axis None):** tiles of whole rows read through `read_rows` in parallel,
   one line per task, written back in the result's row order. Front to back in storage.
-- **Columns (axis 0):** a column block of width `w` is read as row windows `[j0, j0 + w)` of every
+- **Columns (axis 0), as built:** the rows of the operand's transposed view, read by
+  `read_rows` (which reads a transpose by tiles in stored order), written as the rows of a
+  result returned transposed. In memory this is 3-13x NumPy's speed (benchmarks/kernels.py
+  `lines`). The disk-aware blocked route below is the plan for operands past the memory:
+- **Columns (axis 0), planned past the memory:** a column block of width `w` is read as row windows `[j0, j0 + w)` of every
   row (each stored row read once per block), transposed in cache into `w` contiguous lines, and
   the `w` output lines transposed back into the result's rows. `w` is chosen so that a block's
   windows cover whole pages of every row (`w * sizeof(C) >= 4096` where the operand is past the
@@ -95,8 +107,8 @@ struct Sort {
 
 ## Out-of-scope for the first PR
 
-`kind=` other than the default and `'stable'` (NumPy's `'quicksort'` / `'heapsort'` are accepted
-and run the same introsort, as NumPy's own `'quicksort'` is), `order=` (structured dtypes: none
+`kind=` choices (every NumPy kind is accepted; all give the same values, argsort the stable
+order), the blocked past-memory column route above, `M.sort()` in place, `order=` (structured dtypes: none
 here), `np.lexsort`. `partition`, `median` and `percentile` follow in their own PRs on the same
 family.
 

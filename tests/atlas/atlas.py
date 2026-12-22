@@ -1008,6 +1008,13 @@ OPS: list[Op] = [
     Op("vecmat", "product", lambda x, y: VEC[x.dtype] @ x, lambda a, b: VEC_REF[DT[0]] @ a, 1),
     Op("outer", "product", lambda x, y: pc.outer(x, y), lambda a, b: np.outer(a, b), 2, matrix=False, vector=True),
     # An n^4 result: kron of two matrices, of two vectors (a vector), as NumPy's.
+    # The lines family: each line in, one line out (sort keeps the dtype, argsort's stable int64).
+    Op("sort", "reduction", lambda x, y: pc.sort(x), lambda a, b: np.sort(a), vector=True, compare="own"),
+    Op("sort_columns", "reduction", lambda x, y: pc.sort(x, axis=0), lambda a, b: np.sort(a, axis=0), compare="own"),
+    Op("argsort", "reduction", lambda x, y: pc.argsort(x), lambda a, b: np.argsort(a, kind="stable"), vector=True,
+       compare="own"),
+    Op("argsort_columns", "reduction", lambda x, y: pc.argsort(x, axis=0),
+       lambda a, b: np.argsort(a, axis=0, kind="stable"), compare="own"),
     Op("kron", "product", lambda x, y: pc.kron(x, y), lambda a, b: np.kron(a, b), 2, vector=True, o_n2=False),
     Op("inner", "product", lambda x, y: pc.inner(x, y), lambda a, b: np.inner(a, b), 2, vector=True, o_n2=False),
     # One summed axis through the transposed views (a.T @ b), both summed (sum(a * b.T)).

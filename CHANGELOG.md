@@ -16,6 +16,10 @@ Built on the `r2` branch (Release 2).
   each row or column in one reduce-family pass (`AbsPower` accumulator), a pair of axes the matrix
   norm. The vector p-norms and the matrix 1 / inf norms now run on the same accumulator (their
   hand-written loops and the float64 copy of the operand they took are gone).
+- `pc.sort` and `pc.argsort` (NumPy's, `axis=-1 / 0 / None`, NumPy's nan and complex order;
+  argsort stable, int64) on the new lines family (`LinesFamily.hpp`, design
+  `documentation/dev/design/LINES_FAMILY.md`): one loop for every line-in, line-out operation,
+  every dtype, structure and view.
 - Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
   `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
   `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,

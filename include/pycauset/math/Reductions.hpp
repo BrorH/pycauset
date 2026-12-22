@@ -55,6 +55,11 @@ std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& 
 // nan; 0 for an empty line, std::invalid_argument for -inf of one), any other p the sum of |x|^p
 // to the power 1 / p as NumPy's power takes it. A half / single view's rounded values.
 std::vector<double> vector_norms(const MatrixBase& m, double p, int axis);
+// NumPy's sort / argsort of each line (axis 1 or -1: each row, 0: each column; Sort.cpp, on the
+// lines family): NumPy's order (nan last, complex lexicographic); sort keeps the dtype, argsort
+// gives int64 positions, stable. Dense results.
+std::unique_ptr<MatrixBase> sort_lines(const MatrixBase& a, int axis);
+std::unique_ptr<MatrixBase> argsort_lines(const MatrixBase& a, int axis);
 // The product of every element (NumPy's prod): integers exact (std::overflow_error past int64
 // for signed and bool, uint64 for unsigned: PyCauset does not wrap), floats in double, complex in
 // complex128; 1 when empty.

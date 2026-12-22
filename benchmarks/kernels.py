@@ -11,6 +11,8 @@ Groups (``--only``):
   matrix (n = 40,000).
 * ``products``: kron and outer of every kind of dtype, and the vector norms (``norm(axis=)``, the
   matrix 1-norm, a vector 3-norm), each beside NumPy's.
+* ``lines``: sort and argsort along each axis (n = 2048, every kind of dtype), each beside NumPy's
+  (argsort beside NumPy's stable one, the order PyCauset gives).
 * ``sweep``: the dominance sweeps of 2D points (n = 10^5, 10^6): a 4-wide block-product pass,
   ``C @ x`` and the top-10 Pauli-Jordan eigenvalues.
 
@@ -104,7 +106,22 @@ def products_rows() -> None:
     row("products", "norm(vector, ord=3)", lambda: np.linalg.norm(v, 3), n=10**6, impl="numpy")
 
 
-GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "products": products_rows}
+def lines_rows() -> None:
+    rng = np.random.default_rng(5)
+    for dt in ("bool", "int16", "int64", "float32", "float64", "complex128"):
+        a = (rng.random((2048, 2048)) * 1000).astype(dt)
+        pa = pc.matrix(a)
+        for axis in (1, 0):
+            row("lines", f"sort(axis={axis})", lambda pa=pa, ax=axis: pc.sort(pa, axis=ax), dtype=dt, n=2048,
+                impl="pycauset")
+            row("lines", f"sort(axis={axis})", lambda a=a, ax=axis: np.sort(a, axis=ax), dtype=dt, n=2048, impl="numpy")
+            row("lines", f"argsort(axis={axis})", lambda pa=pa, ax=axis: pc.argsort(pa, axis=ax), dtype=dt, n=2048,
+                impl="pycauset")
+            row("lines", f"argsort(axis={axis})", lambda a=a, ax=axis: np.argsort(a, axis=ax, kind="stable"), dtype=dt,
+                n=2048, impl="numpy")
+
+
+GROUPS = {"popcount": popcount_rows, "sweep": sweep_rows, "products": products_rows, "lines": lines_rows}
 
 
 def main() -> None:

@@ -130,6 +130,12 @@ void bind_core(py::module_& m) {
         return std::shared_ptr<pycauset::VectorBase>(out);
     }, py::arg("x").none(false), py::arg("p"), py::arg("axis"),
           "Internal: NumPy's vector p-norm of each row (axis 1) or column (axis 0), float64 (pc.norm(x, ord, axis)).");
+    m.def("_sort", [](const pycauset::MatrixBase& mat, int axis) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return std::shared_ptr<pycauset::MatrixBase>(pycauset::sort_lines(mat, axis)); });
+    }, py::arg("x").none(false), py::arg("axis"), "Internal: each row (axis 1) or column (axis 0) sorted in NumPy's order (pc.sort).");
+    m.def("_argsort", [](const pycauset::MatrixBase& mat, int axis) {
+        return ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return std::shared_ptr<pycauset::MatrixBase>(pycauset::argsort_lines(mat, axis)); });
+    }, py::arg("x").none(false), py::arg("axis"), "Internal: the stable int64 sorting positions of each row (axis 1) or column (axis 0) (pc.argsort).");
     // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
     // without the GIL, to_py converts with it.
     const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {

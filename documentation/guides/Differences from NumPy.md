@@ -18,7 +18,7 @@ the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M.cumsum()`, `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `M.cumsum()`, `M.sort()` (in place) | `AttributeError` | NumPy on `np.asarray(M)`; [`pc.sort(M)`](../docs/functions/pycauset.sort.md) for a sorted copy |
 | `np.ptp(M)` (NumPy 2 reduces with `np.maximum`) | `TypeError` | [`pc.ptp(M)`](../docs/functions/pycauset.ptp.md) or `M.ptp()` |
 | a reduction of the whole matrix with `keepdims=True` | `TypeError` | the scalar; `keepdims` works with an `axis` |
 | `out=`, `dtype=`, `where=`, `initial=` of a reduction | `TypeError` | the result, then `astype` |
@@ -246,6 +246,8 @@ and [`pc.empty`](../docs/functions/pycauset.empty.md) take `dtype` only as a key
 
 These matter only when the last digit, the sign of a zero or an `inf` does.
 
+* **`pc.argsort` is always stable**: equal values keep their order (NumPy's `kind="stable"`),
+  whatever `kind` asks for. NumPy's default quicksort may order ties differently.
 * **Signs of zero** can differ from NumPy's. A structural zero (an element the class does not
   store: a triangle's empty part, a diagonal matrix's off-diagonal) is `+0.0` under every view
   and through every route (export, `M[i, j]`, copies, save / load): `(-T)[1, 0]` is `+0.0` where

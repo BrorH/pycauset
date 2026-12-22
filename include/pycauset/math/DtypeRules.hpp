@@ -17,6 +17,7 @@
 #include <complex>
 #include <cstdint>
 #include <stdexcept>
+#include <cstring>
 #include <type_traits>
 
 #include "pycauset/core/Float16.hpp"
@@ -121,6 +122,53 @@ struct Rules {
             return (ordered & (x.real() < y.real())) | ((x.real() == y.real()) & (x.imag() < y.imag()));  // (no branches)
         } else {
             return x < y;
+        }
+    }
+    // NumPy's sort order (npysort's *_LT): nan after every number; complex lexicographic with
+    // R + Rj < R + nanj < nan + Rj < nan + nanj. A strict weak order (nans equal among themselves).
+    static constexpr PYCAUSET_SCALAR_INLINE bool sort_less(const T& a, const T& b) {
+        if constexpr (is_complex) {
+            const auto ar = a.real(), ai = a.imag(), br = b.real(), bi = b.imag();
+            if (ar < br) return ai == ai || bi != bi;
+            if (ar > br) return bi != bi && ai == ai;
+            if (ar == br || (ar != ar && br != br)) return ai < bi || (bi != bi && ai == ai);
+            return br != br;
+        } else {
+            return a < b || (b != b && a == a);
+        }
+    }
+    // An unsigned key in sort_less's order, for a radix sort (integers and real floats, not nan):
+    // -0.0 before 0.0, which NumPy holds equal, so `same_zeros` gives them one key (a stable
+    // argsort keeps equal values in order). from_sort_key inverts sort_key<false>.
+    using SortKey = std::conditional_t<sizeof(T) == 1, uint8_t,
+                    std::conditional_t<sizeof(T) == 2, uint16_t, std::conditional_t<sizeof(T) == 4, uint32_t, uint64_t>>>;
+    static constexpr SortKey kSortTop = SortKey(SortKey(1) << (8 * sizeof(SortKey) - 1));
+    template <bool same_zeros>
+    static PYCAUSET_SCALAR_INLINE SortKey sort_key(T x) {
+        static_assert(!is_complex, "complex values sort by comparison");
+        if constexpr (is_real) {
+            if constexpr (same_zeros) {
+                if (x == T(0)) x = T(0);
+            }
+            SortKey b;
+            std::memcpy(&b, &x, sizeof b);
+            return (b & kSortTop) ? SortKey(~b) : SortKey(b | kSortTop);
+        } else if constexpr (kind == Kind::Signed) {
+            return SortKey(SortKey(x) ^ kSortTop);
+        } else {
+            return SortKey(x);
+        }
+    }
+    static PYCAUSET_SCALAR_INLINE T from_sort_key(SortKey k) {
+        if constexpr (is_real) {
+            const SortKey b = (k & kSortTop) ? SortKey(k ^ kSortTop) : SortKey(~k);
+            T x;
+            std::memcpy(&x, &b, sizeof x);
+            return x;
+        } else if constexpr (kind == Kind::Signed) {
+            return T(SortKey(k ^ kSortTop));
+        } else {
+            return T(k);
         }
     }
     // The same order for values known not to be nan (an extremes scan screens nans first).

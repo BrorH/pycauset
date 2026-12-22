@@ -215,6 +215,7 @@ from ._internal.api.shapes import (
     triu,
     vstack,
 )
+from ._internal.api.sorting import argsort, sort
 from ._internal.api.ufuncs import (  # noqa: A004 (NumPy's name: abs)
     abs,
     absolute,
@@ -378,7 +379,7 @@ __all__ = [
     "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
     "eigvalsh", "get_memory_limit", "get_num_threads", "lstsq", "lu", "lu_factor", "lu_solve", "cho_factor",
     "cho_solve", "materialize", "matrix_rank", "max", "min", "norm", "outer", "kron", "inner", "tensordot",
-    "multi_dot", "diff", "pinv", "qr", "prod", "mean", "std",
+    "multi_dot", "diff", "sort", "argsort", "pinv", "qr", "prod", "mean", "std",
     "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum", "nanmax", "nanmin", "nanmean", "set_memory_limit",
     "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot", "plot_hasse", "plot_causal_matrix", "show",
     "build", "causet", "pauli_jordan", "CausalSet", "spacetime", "synthetic", "save", "load", "info", "to_numpy",
