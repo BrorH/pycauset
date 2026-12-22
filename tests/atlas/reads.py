@@ -5,6 +5,7 @@ documentation/dev/design/ACCESS_PLANNER.md §2).
     python -m tests.atlas.reads --merge      # the shards' rows into READS.md
     python -m tests.atlas.reads ... --against SNAPSHOT  # fail only on cells worse than SNAPSHOT (CI)
     python -m tests.atlas.reads ... --threads N         # the engine's threads (default 1, see below)
+    python -m tests.atlas.reads ... --plus 37 --out DIR # every side + 37 (CI: no row a whole number of pages)
 
 Every O(n^2) operation x structure x dtype x view of the atlas (the timing pass's views: plain,
 T, scaled_float, conj) runs on operands of 2-16 MB in RAM under the engine's read gate
@@ -101,7 +102,7 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
     for _ax in ("", "_axis0", "_axis1"):
         for _st in ("symmetric", "antisymmetric", "hermitian", "skew_hermitian"):
             for _v in ("plain", "T", "scaled_float", "conj"):
-                KNOWN[(_op + _ax, _st, _v)] = (16.0 if _st == "symmetric" else 7.0,
+                KNOWN[(_op + _ax, _st, _v)] = (16.0 if _st == "symmetric" else 8.0,  # (7.5 at odd sides)
                                                "scan: a packed kind's rows in bulk (ACCESS_PLANNER.md §3)")
     for _st in ("dense", "triangular", "strict_triangular", "causal"):
         KNOWN[(_op, _st, "T")] = (16.0, "scan: the flattening of a transpose is not in stored order")
@@ -115,6 +116,11 @@ RULES: list[tuple] = [
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
+    (lambda c: ELEMENT[c.dtype] == 1 and "_axis" not in c.op and (c.structure in MIRRORED or c.view == "T"), 3.5,
+     "1-byte values read across their stored order into a wider result, in RAM: bands of rows that hold at "
+     "most 64 MB of the result (math/Access.hpp band_rows; taller ones were 1.8x slower in RAM), each band's "
+     "run of a stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at "
+     "odd sides). A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
 ]
 
 
@@ -344,6 +350,10 @@ def main(argv=None) -> int:
     views = tuple(take("--views", ",".join(VIEWS)).split(","))
     shard = take("--shard", "")  # k/N: every N-th cell from the k-th (N processes side by side)
     threads = int(take("--threads", "1"))
+    global SIDE, OUT
+    plus = int(take("--plus", "0"))  # every side plus this (odd: no stored row a whole number of pages)
+    SIDE = {k: v + plus for k, v in SIDE.items()}
+    OUT = take("--out", OUT)  # the report's (and the shards') directory
     against = take("--against", None)  # a snapshot (reads.json.gz) to compare with, read before any write
     if against:
         with gzip.open(against, "rt") as f:

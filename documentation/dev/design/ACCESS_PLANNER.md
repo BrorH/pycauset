@@ -366,3 +366,29 @@ What the reductions still read past 2.5 times through the gate after the budgets
 - **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
   5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
   of tiles.
+
+### As built: a file's bands, and odd sides in the gate (2026-12-22)
+
+At sides that are not a whole number of pages a row (the prover's run at every side + 37), 44
+int8 cells read more than at the gate's sides, all the same cause: `band_rows` held a band to
+64 MB of its result, and a 1-byte operand read into an 8-byte result (`A.T.astype(float64)`, a
+float map of an antisymmetric int8 operand into a dense result) got bands of 64 MB / (8 n) rows.
+A band's run of each stored row is its rows' values, here 2,029 bytes at n = 4,133: under a page,
+so every band read every page (3 reads at n = 4,133, 7.1 at 12,000, and 49 at n = 100,000 on a
+file; 2 at the gate's side, which hid it as `twice`).
+- **A file's bands are as tall as the runs ask** (`kRunBytes` of each stored row), where
+  `budget::fits` has room for the band (halved until it has; 64 MB at least), logged as
+  `access.bands: a file's` (tests/engine/test_file_bands.py: a file logs it and a RAM operand
+  does not, the values equal NumPy's). Gate cells at n = 4,133 and 12,000 with bands that tall:
+  3.0 and 7.1 reads to 1.0.
+- **RAM keeps the 64 MB bands**: taller ones were slower there (`A.T.astype(float64)` of int8 at
+  n = 8,192: 103 ms in 64 MB bands, 189 ms in one band), and the RAM route's code is unchanged. A
+  file in the page cache, old vs new (benchmarks/packed_lines.py `I8FTf64`, recorded): 23.0 vs
+  26.7 ms at n = 4,133, 98.7 vs 110.3 at 8,192, 232.6 vs 220.0 at 12,000; the same build's
+  unchanged `DTcopy` moved by as much (28.3 / 26.7, 100.2 / 114.3), so within the machine's noise.
+- **The gate's budgets** (tests/atlas/reads.py RULES): 1-byte values read across their stored
+  order (a `T` view or the symmetric family) outside line reductions, up to 3.5 reads in RAM, the
+  bands above. The packed kinds' scans: 8 reads (7.5 at odd sides; was 7).
+- **An odd side in CI**: the read gate runs a second time on int8 at every side + 37
+  (`--plus 37 --out DIR`), held to the same snapshot, so a cell that passes at the gate's sides
+  and reads again at an odd one fails.

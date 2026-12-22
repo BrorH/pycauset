@@ -26,6 +26,8 @@
 #include <vector>
 
 #include "pycauset/core/IOAccelerator.hpp"  // read_soon_runs
+#include "pycauset/core/DebugTrace.hpp"  // log_only: a file's bands
+#include "pycauset/core/MemoryBudget.hpp"  // fits: a file's bands
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/matrix/SymmetricMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -171,12 +173,28 @@ struct Piece {
 namespace {  // (compiled into units with different settings: CLAUDE.md)
 
 // The rows of a band whose mirror runs are kRunBytes long, at least kTile, such that a band of a
-// result `cols` wide of `out_bytes` values stays under 64 MB (the write sink holds a band's rows
-// until they are complete).
+// result `cols` wide of `out_bytes` values stays under what a band may hold (the write sink holds
+// a band's rows until they are complete; a reduction copies them into scratch).
+//
+// A band's run of each stored row is its rows' values: under a page, every band reads every page
+// of the storage. In RAM a band holds at most 64 MB: a larger one is slower (A.T.astype(float64) of
+// int8 at n = 8192: 103 ms in 64 MB bands, 189 ms in one band; the read gate's 2-3 reads there are
+// its budget, tests/atlas/reads.py). A file can page, so its bands are as tall as the runs ask
+// where the memory budget has room for them (halved until it has; 64 MB at least): an int8 operand
+// read into a float64 result held 64 MB / (8 n) rows, a run of 2029 bytes at n = 4133 (3 reads of
+// each page), 83 at n = 100 000 (49 reads).
 inline uint64_t band_rows(const Layout& L, uint64_t out_bytes) {
     const uint64_t run = std::max(kTile, kRunBytes / std::max<uint64_t>(L.elem, 1));
-    const uint64_t held = (uint64_t{64} << 20) / std::max<uint64_t>(L.cols * out_bytes, 1);
-    return std::max<uint64_t>(1, std::min({run, std::max(kTile, held), L.rows}));
+    const uint64_t row = std::max<uint64_t>(L.cols * out_bytes, 1);
+    uint64_t held = uint64_t{64} << 20;
+    if (L.file)
+        for (uint64_t want = std::min(run, L.rows) * row; want > held; want /= 2)
+            if (core::budget::fits(want)) {
+                held = want;
+                debug_trace::log_only("access.bands: a file's");
+                break;
+            }
+    return std::max<uint64_t>(1, std::min({run, std::max(kTile, held / row), L.rows}));
 }
 
 // (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
