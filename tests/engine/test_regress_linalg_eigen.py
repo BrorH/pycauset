@@ -845,6 +845,23 @@ def test_det_beyond_double_range_is_not_nan():
     assert np.isnan(pc.det(pc.matrix(np.array([[np.nan, 1.0], [2.0, 3.0]]))))
 
 
+@pytest.mark.parametrize("route", ["dense", "diagonal", "triangular", "complex"])
+def test_det_through_subnormal_partial_products_keeps_its_digits(route):
+    # The running product passed through 1e-320 (a subnormal, 5 digits) and ended finite, so it
+    # was kept: det(diag(1e-200, 1e-120, 1e200, 1e120)) gave 0.99998887. Now a scaled product.
+    d = np.array([1e-200, 1e-120, 1e200, 1e120])
+    if route == "dense":
+        m = pc.matrix(np.diag(d) + np.diag([1e-300, 1e-300, 1e-300], 1))
+    elif route == "diagonal":
+        m = pc.diag(d)
+    elif route == "triangular":
+        m = pc.TriangularMatrix(4, dtype="float64", has_diagonal=True)
+        pc._native._debug_fill(m, np.diag(d))
+    else:
+        m = pc.matrix(np.diag(d.astype(complex) * np.array([1j, 1, 1, -1j])))
+    assert complex(pc.det(m)) == pytest.approx(1.0, rel=1e-14)
+
+
 @pytest.mark.parametrize("dtype", ["float32", "complex64"])
 @pytest.mark.parametrize("n", [31, 32, 64, 1000, 20000])
 def test_single_precision_norm_is_computed_in_double(dtype, n):
