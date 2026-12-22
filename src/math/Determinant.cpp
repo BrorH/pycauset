@@ -62,8 +62,9 @@ static LuPivots pivots_of(const MatrixBase& a) {
 
 static std::complex<double> determinant_compute(const MatrixBase& matrix) {
     const LuPivots lu = pivots_of(matrix);
-    // NumPy's rules at the edges: a nan pivot gives nan, an exact zero pivot 0 (even beside an
-    // inf), an inf pivot the plain product (+-inf, or nan for inf * 0 parts).
+    // At the edges: an exact zero pivot gives 0 (even beside an inf, as NumPy), a nan pivot nan
+    // (also beside a zero, where NumPy's sign * exp(log 0 + nan) gives 0: a nan input stays nan
+    // here), an inf pivot the plain product (+-inf, or nan for inf * 0 parts).
     bool has_nan = false, has_zero = false, has_inf = false;
     for (const auto& p : lu.pivots) {
         has_nan = has_nan || std::isnan(p.real()) || std::isnan(p.imag());
