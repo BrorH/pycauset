@@ -526,9 +526,10 @@ static std::complex<double> complex_span_sum(const R* f, uint64_t len) {
 
 template <typename C, bool kNan = false>
 struct ComplexSum {
-    static constexpr bool kCounts = true, kNegates = false, kConjugates = true;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     // A span's sum v and its mirror's, added as the mirror's values would be (inf / nan parts kept).
     static std::complex<double> mirrored(std::complex<double> v, Mirror m) {
+        if (m == Mirror::Negated) return v - v;
         if (m == Mirror::Conjugated) return v + std::conj(v);
         if (m == Mirror::NegConjugated) return v - std::conj(v);
         return m == Mirror::None ? v : 2.0 * v;
@@ -939,7 +940,7 @@ struct IntProd {
 // so 2.5 * C's product is 0, where its parts' powers alone overflow to inf, and 0 * inf is nan).
 template <typename C>
 struct FloatProd {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     using R = rules::Rules<C>;
     using Line = typename R::Wide;  // double or complex<double>
     Line p = Line(1.0);
@@ -954,14 +955,21 @@ struct FloatProd {
         if (R::is_complex) return float_sums_vector(v, is_complex_dtype(dt) ? dt : DataType::COMPLEX_FLOAT64);
         return float_sums_vector(v, is_real_float_dtype(dt) ? dt : DataType::FLOAT64);
     }
-    // A part's product t of the elements e(0..len) (scanned for one that is not finite only when
-    // t is not finite).
+    // A part's product t of `count` elements e(0..len) (scanned for one that is not finite only
+    // when t is not finite), times its mirror's: t again, its conjugate, and (-1)^count where the
+    // mirror negates.
     template <typename E>
-    void take(Line t, Mirror m, uint64_t len, const E& e) {
+    void take(Line t, Mirror m, uint64_t count, uint64_t len, const E& e) {
         if (t == Line(0.0)) zero = true;
         if (!finite(t))
             for (uint64_t q = 0; q < len && !special; ++q) special = !finite(e(q));
-        p = times(p, m == Mirror::None ? t : times(t, t));
+        if (m == Mirror::None) { p = times(p, t); return; }
+        Line u = t;
+        if constexpr (R::is_complex) {
+            if (m == Mirror::Conjugated || m == Mirror::NegConjugated) u = std::conj(t);
+        }
+        if ((m == Mirror::Negated || m == Mirror::NegConjugated) && (count & 1)) u = -u;
+        p = times(p, times(t, u));
     }
     void values(const C* x, uint64_t len, Mirror m) {
         Line a0(1.0), a1(1.0), a2(1.0), a3(1.0);
@@ -971,17 +979,17 @@ struct FloatProd {
             a2 = times(a2, R::widen(x[q + 2])), a3 = times(a3, R::widen(x[q + 3]));
         }
         for (; q < len; ++q) a0 = times(a0, R::widen(x[q]));
-        take(times(times(a0, a1), times(a2, a3)), m, len, [x](uint64_t i) { return R::widen(x[i]); });
+        take(times(times(a0, a1), times(a2, a3)), m, len, len, [x](uint64_t i) { return R::widen(x[i]); });
     }
     void scaled(const C* x, uint64_t len, double k, Mirror m) {
         const auto e = [x, k](uint64_t i) { return R::widen(R::scaled(x[i], k)); };
         Line a(1.0);
         for (uint64_t q = 0; q < len; ++q) a = times(a, e(q));
-        take(a, m, len, e);
+        take(a, m, len, len, e);
     }
     void repeat(C v, uint64_t count, Mirror m) {
         const Line w = R::widen(v);
-        take(power(w, count), m, count ? 1 : 0, [w](uint64_t) { return w; });
+        take(power(w, count), m, count, count ? 1 : 0, [w](uint64_t) { return w; });
     }
     bool covers(C) const { return false; }
     void merge(const FloatProd& o) {
@@ -1042,7 +1050,7 @@ struct Count {
 // 597). A complex value's parts each have a mean; s sums both parts' deviations.
 template <typename C>
 struct SqDev {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = true, kConjugates = true;
     using R = rules::Rules<C>;
     using Real = typename R::Real;
     static constexpr uint64_t P = R::parts;
@@ -1065,9 +1073,14 @@ struct SqDev {
         }
         s += sb, n = t;
     }
+    // The span and its mirror (the same squared deviations about the mirror's means).
     void join(double count, const double* mb, double sb, Mirror m) {
         join(count, mb, sb);
-        if (m != Mirror::None) join(count, mb, sb);
+        if (m == Mirror::None) return;
+        const bool re = m == Mirror::Negated || m == Mirror::NegConjugated, im = m == Mirror::Negated || m == Mirror::Conjugated;
+        double mm[2] = {re ? -mb[0] : mb[0], 0.0};
+        if constexpr (P == 2) mm[1] = im ? -mb[1] : mb[1];
+        join(count, mm, sb);
     }
     // e parts of len values (P a value, interleaved), read through `at` twice.
     template <typename At>
@@ -1127,9 +1140,9 @@ struct ArgOf {
     static constexpr bool kCounts = false, kNegates = false, kPositions = true;
     using R = rules::Rules<C>;
     C best{};
-    uint64_t pos = 0, k = 0;
+    uint64_t pos = 0, k = 0, step = 1;
     bool any = false, nan = false;
-    void at(uint64_t p) { k = p; }
+    void at(uint64_t p, uint64_t d = 1) { k = p, step = d; }
     static bool better(C v, C b) { return kMax ? R::less_no_nan(b, v) : R::less_no_nan(v, b); }
     void take(C v, uint64_t p) {
         if (R::isnan(v)) {
@@ -1142,23 +1155,27 @@ struct ArgOf {
     void values(const C* x, uint64_t len, Mirror) {
         if (!len) return;
         if constexpr (R::is_complex) {
-            for (uint64_t q = 0; q < len && !nan; ++q) take(x[q], k + q);
+            for (uint64_t q = 0; q < len; ++q) {  // (after a nan only a nan, its first in the span)
+                if (nan && !R::isnan(x[q])) continue;
+                take(x[q], k + q * step);
+                if (R::isnan(x[q])) break;
+            }
         } else {
             C l = x[0], h = x[0];
             bool seen = false;
             pick_minmax_span<C>()(x, len, l, h, seen);
             if (seen || R::isnan(l)) {
                 for (uint64_t q = 0; q < len; ++q)
-                    if (R::isnan(x[q])) { take(x[q], k + q); return; }
+                    if (R::isnan(x[q])) { take(x[q], k + q * step); return; }
             }
             const C t = kMax ? h : l;
             if (any && !nan && better(best, t)) return;
             for (uint64_t q = 0; q < len; ++q)
-                if (x[q] == t) { take(x[q], k + q); return; }
+                if (x[q] == t) { take(x[q], k + q * step); return; }
         }
     }
     void scaled(const C* x, uint64_t len, double f, Mirror) {
-        for (uint64_t q = 0; q < len; ++q) take(R::scaled(x[q], f), k + q);
+        for (uint64_t q = 0; q < len; ++q) take(R::scaled(x[q], f), k + q * step);
     }
     void repeat(C v, uint64_t, Mirror) { take(v, k); }
     // (Positions only grow within a part: a value no better than one seen changes nothing.)

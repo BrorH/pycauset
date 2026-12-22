@@ -66,3 +66,88 @@ def test_row_reductions_of_mirrored_storage_read_each_page_about_twice(kind):
     finally:
         g = nat._debug_read_gate_stop()
     assert g["faults"] <= 2.5 * g["stored_pages"]
+
+
+def _skew(a):
+    n = a.shape[0]
+    m = pc.SkewHermitianMatrix(n, dtype="complex128")
+    for i in range(n):
+        for j in range(i, n):
+            m[i, j] = complex(a[i, j])
+    return m
+
+
+def _mirrored_complex(kind, n=200, seed=7):
+    rng = np.random.default_rng(seed)
+    a = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+    if kind == "hermitian":
+        return pc.hermitian(a + a.conj().T), a + a.conj().T
+    if kind == "skew_hermitian":
+        return _skew(a - a.conj().T), a - a.conj().T
+    return pc.antisymmetric(a - a.T), a - a.T
+
+
+# Whole-matrix reductions over the stored half: positions of the mirror (a stored row's column
+# below the diagonal), the product, the variance and complex sums with the class's mirror.
+@pytest.mark.parametrize("op", ["argmax", "argmin", "prod", "var", "std"])
+def test_antisymmetric_whole_reductions_from_the_stored_half(op):
+    m, ref = _mirrored("antisymmetric", n=301)
+    got, want = getattr(pc, op)(m), getattr(np, op)(ref)
+    if op.startswith("arg"):
+        assert int(got) == int(want)
+    else:
+        np.testing.assert_allclose(float(got), want, rtol=1e-9)
+
+
+@pytest.mark.parametrize("kind", ["hermitian", "skew_hermitian"])
+def test_unit_modulus_products_take_the_mirror_and_its_sign(kind):
+    # Off the diagonal |x| = 1: x conj(x) = 1, x (-conj(x)) = -1 per pair, so the product is the
+    # diagonal's times (-1)^pairs for the skew kind (n = 7: 21 pairs).
+    n = 7
+    rng = np.random.default_rng(11)
+    up = np.triu(np.exp(1j * rng.uniform(0, 2 * np.pi, (n, n))), 1)
+    a = up + (up.conj().T if kind == "hermitian" else -up.conj().T)
+    a += np.eye(n) * (1.0 if kind == "hermitian" else 1j)
+    m = pc.hermitian(a) if kind == "hermitian" else _skew(a)
+    np.testing.assert_allclose(complex(pc.prod(m)), np.prod(a), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("kind", ["antisymmetric", "hermitian", "skew_hermitian"])
+@pytest.mark.parametrize("op", ["argmax", "argmin", "sum", "mean", "var"])
+def test_complex_mirrored_whole_reductions(kind, op):
+    m, ref = _mirrored_complex(kind)
+    got, want = getattr(pc, op)(m), getattr(np, op)(ref)
+    if op.startswith("arg"):
+        assert int(got) == int(want)
+    else:
+        np.testing.assert_allclose(complex(got), want, rtol=1e-9, atol=1e-9)
+
+
+def test_argmax_of_the_mirror_keeps_the_first_in_c_order():
+    # The largest value only in the lower half (the mirror of the stored least), twice, and a tie
+    # with an upper element that comes later in C order.
+    n = 50
+    up = np.zeros((n, n))
+    up[3, 40], up[7, 9] = -5.0, -5.0  # mirrors (40, 3) and (9, 7): 5.0, (9, 7) first in C order
+    up[20, 30] = 4.0
+    a = up - up.T
+    m = pc.antisymmetric(a)
+    assert int(pc.argmax(m)) == int(np.argmax(a)) == 9 * n + 7
+    assert int(pc.argmin(m)) == int(np.argmin(a))
+    a[11, 12], a[12, 11] = np.nan, np.nan
+    m = pc.antisymmetric(a)
+    assert int(pc.argmax(m)) == int(np.argmax(a)) == 11 * n + 12
+
+
+@pytest.mark.skipif(not nat._debug_read_gate_supported(), reason="Linux and Windows only")
+@pytest.mark.parametrize("op", ["argmax", "prod", "var"])
+def test_antisymmetric_whole_reductions_read_the_stored_half_once(op):
+    m, _ = _mirrored("antisymmetric", n=1448, seed=9)
+    nat._set_derived_cache(False)  # (a result kept from another test reads nothing)
+    nat._debug_read_gate_start([m], 1 / 8, 16)
+    try:
+        getattr(pc, op)(m)
+    finally:
+        g = nat._debug_read_gate_stop()
+        nat._set_derived_cache(True)
+    assert g["faults"] <= 1.1 * g["stored_pages"]

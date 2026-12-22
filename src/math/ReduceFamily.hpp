@@ -32,8 +32,9 @@
 //
 // An accumulator that needs positions (argmax) also has
 //     static constexpr bool kPositions = true;
-//     void at(uint64_t k);   // where the next values / scaled / repeat call starts: a span's
-//                            // element q is at k + q, a repeat's first copy at k (later ones after)
+//     void at(uint64_t k, uint64_t step = 1);  // where the next values / scaled / repeat call
+//                            // starts: a span's element q is at k + q * step (step n: a column,
+//                            // reduce::run's mirror of a stored row), a repeat's first copy at k
 // k is the flat index in C order (reduce::run) or the index along the line (each_row: the column,
 // each_column: the row). Such an accumulator is read with no mirror and no early stop across parts
 // (a later part's answer must not hide an earlier one); within a part positions only grow, so
@@ -151,8 +152,8 @@ inline constexpr bool conjugates_v = requires { requires Acc::kConjugates; };
 
 // Tells a positional accumulator where its next call starts (nothing for the others).
 template <typename Acc>
-PYCAUSET_SCALAR_INLINE void at(Acc& acc, uint64_t k) {
-    if constexpr (positions_v<Acc>) acc.at(k);
+PYCAUSET_SCALAR_INLINE void at(Acc& acc, uint64_t k, uint64_t step = 1) {
+    if constexpr (positions_v<Acc>) acc.at(k, step);
 }
 
 // The first set (one) or clear (!one) bit among len bits of w from bit b: its offset, or len.
@@ -167,18 +168,29 @@ inline uint64_t first_bit(const uint64_t* w, uint64_t b, uint64_t len, bool one)
     return len;
 }
 
+// x's mirror element under m.
+template <typename C>
+PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
+    if constexpr (rules::Rules<C>::is_complex) {
+        if (m == Mirror::Conjugated) return std::conj(x);
+        if (m == Mirror::NegConjugated) return -std::conj(x);
+    }
+    if (m == Mirror::Negated) return negated(x);
+    return x;
+}
+
 // Whether `a` may be read over its upper triangle: the symmetric class (a closure C + C^T
 // included), or an antisymmetric one when the accumulator negates exactly.
 template <typename Acc>
 inline Mirror mirror_of(const MatrixBase& a) {
     if (a.is_subview() || a.is_transposed() || a.rows() != a.cols() || a.rows() < 2) return Mirror::None;
     // (Positions too: an upper element comes before its mirror in C order, so the first of equal
-    // values is in the upper triangle.)
+    // values is in the upper triangle. The other mirrors' positions are a stored row's column
+    // below the diagonal: run reads them with the row.)
     if (a.get_structure() == Structure::SYMMETRIC) return Mirror::Same;
-    if (positions_v<Acc>) return Mirror::None;
-    if (a.get_structure() == Structure::ANTISYMMETRIC && Acc::kNegates) return Mirror::Negated;
+    if (a.get_structure() == Structure::ANTISYMMETRIC && (Acc::kNegates || positions_v<Acc>)) return Mirror::Negated;
     // (A complex factor breaks the mirror: k conj(x) is not conj(k x).)
-    if (conjugates_v<Acc> && a.get_scalar().imag() == 0.0) {
+    if ((conjugates_v<Acc> || positions_v<Acc>) && a.get_scalar().imag() == 0.0) {
         if (a.get_structure() == Structure::HERMITIAN) return Mirror::Conjugated;
         if (a.get_structure() == Structure::SKEW_HERMITIAN) return Mirror::NegConjugated;
     }
@@ -415,9 +427,11 @@ Acc run(const MatrixBase& a, const Acc& init) {
     std::vector<Acc> part(parts, init);
     // Only which values occur, of a two-valued operand: done once each value it can take is in.
     C vals[6];
-    const int nv = Acc::kCounts ? 0 : S.r.value_set(vals);
+    const int nv = Acc::kCounts || (positions_v<Acc> && m != Mirror::None) ? 0 : S.r.value_set(vals);
+    // (Positions of a mirror come out of C order: a part's first nan is not the first.)
+    const bool in_order = !(positions_v<Acc> && m != Mirror::None);
     const auto finished = [&](const Acc& acc) {
-        if (acc.done()) return true;
+        if (acc.done()) return in_order;
         if (nv == 0) return false;
         for (int q = 0; q < nv; ++q)
             if (!acc.covers(vals[q])) return false;
@@ -429,7 +443,7 @@ Acc run(const MatrixBase& a, const Acc& init) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
         zip::Scratch<C> sc(je - jb, S.r.segments_cheap() ? je - jb : n, 1);
-        const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0);
+        const core::PoolScratch<C> blk(bulk ? (i1 - i0) * n : 0), mir(positions_v<Acc> && m != Mirror::None ? je - jb : 0);
         if (bulk) S.r.rows(i0, i1, blk.get());
         Acc acc = init;
         for (uint64_t i = i0; i < i1 && !finished(acc) && !stop.load(std::memory_order_relaxed); ++i) {
@@ -445,7 +459,25 @@ Acc run(const MatrixBase& a, const Acc& init) {
             }
             if (i >= jb && i < je) reduce_row(S, i, i, i + 1, acc, sc, row, Mirror::None, i * n);
             const uint64_t j0 = std::max(jb, i + 1);
-            if (j0 < je) reduce_row(S, i, j0, je, acc, sc, row, m, i * n);
+            if (j0 >= je) continue;
+            if constexpr (positions_v<Acc>) {
+                // The row's values, then their mirror at its own positions: column i below the
+                // diagonal, (j, i) at j * n + i (positions out of C order: the accumulator keeps
+                // the first of equal values).
+                reduce_row(S, i, j0, je, acc, sc, row, Mirror::None, i * n);
+                C* y = mir.get();
+                for (uint64_t j = j0; j < je;) {
+                    const zip::Piece<C> p = zip::piece_of(S, i, j, je, sc.a);
+                    const uint64_t e = std::min(p.end, je);
+                    const C* x = zip::values_of(S, p, i, j, e, sc.a, sc.sa, static_cast<const C*>(nullptr));
+                    for (uint64_t q = j; q < e; ++q) y[q - j0] = mirrored_value(x[q - j], m);
+                    j = e;
+                }
+                at(acc, j0 * n + i, n);
+                acc.values(y, je - j0, Mirror::None);
+                continue;
+            }
+            reduce_row(S, i, j0, je, acc, sc, row, m, i * n);
         }
         if (!positions_v<Acc> && finished(acc)) stop.store(true, std::memory_order_relaxed);
         part[t] = acc;
@@ -558,17 +590,6 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
 
 // The order from which each_row reads a packed kind's rows by mirrored_lines for every accumulator.
 inline constexpr uint64_t kMirroredRows = 6144;
-
-// x's mirror element under m.
-template <typename C>
-PYCAUSET_SCALAR_INLINE C mirrored_value(C x, Mirror m) {
-    if constexpr (rules::Rules<C>::is_complex) {
-        if (m == Mirror::Conjugated) return std::conj(x);
-        if (m == Mirror::NegConjugated) return -std::conj(x);
-    }
-    if (m == Mirror::Negated) return negated(x);
-    return x;
-}
 
 // acc over each line of a mirrored kind (line_mirror): one pass over the stored rows, in blocks of
 // rows of about equal stored area. A block's stored rows give each of its rows its row part (the

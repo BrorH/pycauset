@@ -243,3 +243,25 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
   in RAM, and RAM speed decides there (the open item: a faster `mirrored_lines` below 6,144).
 - Gather.cpp reads packed storage through `Layout` only (bit triangles' rows, the bool
   symmetric words, the packed principal window): `packed_offsets` 61 -> 52.
+
+### As built: whole reductions of the mirrored kinds (2026-12-22)
+
+`reduce::run` reads an antisymmetric, Hermitian or skew-Hermitian operand over its stored half for
+every accumulator, each off-diagonal value standing for its mirror by the class's rule
+(`mirror_of`, `mirrored_value`); before, only accumulators that took a negated or conjugated span
+did, and the others read whole logical rows (the lower half a value of every stored row's page:
+16 reads through the gate).
+- **Positions** (`argmax`, `argmin`; `ArgOf`): `at(k, step)` places a span's element q at
+  k + q * step, so a stored row's mirror is handed over as one span at its own positions, column i
+  below the diagonal ((j, i) at j * n + i, step n). Those positions are out of C order; the
+  accumulator keeps the first of equal values (and the first nan) in any order, and `run` stops
+  early on them only while positions stay in order.
+- **Products, variance, complex sums** (`FloatProd`, `SqDev`, `ComplexSum`): their mirrored span
+  is exact from the span's own result: a product t times t, conj(t) and (-1)^count where the
+  mirror negates; the variance's sums about the mirror's means (the same squared deviations);
+  a complex sum's negated mirror v - v (0, or nan from an inf).
+- RAM (min ms, old / new, 4 threads): argmax(A) of an antisymmetric float64 n = 2,048 2.78 / 0.74,
+  n = 4,000 13.0 / 4.3; prod(H) of a Hermitian complex128 n = 4,000 40.0 / 9.8; var(H) 35.1 /
+  9.3; sum of an antisymmetric complex128 22.6 / 5.4 (1.4-7.7x faster at n = 1-4k). Read gate,
+  the reductions of every dtype: 1,167 -> 1,022 cells over 2.5, none worse (argmax, argmin, prod,
+  var, std, mean, sum, nansum of the three kinds, every view: 16 -> 1.0).
