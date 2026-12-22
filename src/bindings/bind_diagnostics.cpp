@@ -74,9 +74,9 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_available_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_available_override(bytes); },
           py::arg("bytes"), "Internal (tests): every reading's available memory and commit room are `bytes`; 0: the system's.");
     m.def("_set_held_resident", [](uint64_t bytes) {
-              namespace b = pycauset::core::budget;
-              const uint64_t previous = b::held(b::Held::resident);
-              b::hold(b::Held::resident, bytes);
+              using pycauset::core::budget::Held;
+              const uint64_t previous = pycauset::core::budget::held(Held::resident);
+              pycauset::core::budget::hold(Held::resident, bytes);
               return previous;
           },
           py::arg("bytes"), "Internal (tests): sets the ledger's held resident bytes (the write-behind's, Windows); returns the previous.");
