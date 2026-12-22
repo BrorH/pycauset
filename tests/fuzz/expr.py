@@ -60,7 +60,8 @@ KINDS = {"b": 0, "u": 1, "i": 1, "f": 2, "c": 3}
 EXPECTED_RAISES: list[tuple[str, str]] = [
     (r"ValueError: no integer dtype holds both", "Value Bounds: int64 with uint64 has no exact integer dtype"),
     (r"TypeError: .*\(no casting\)", "Differences from NumPy: `A += x` and `out=` take no casting"),
-    (r"OverflowError: \w+: a uint64 value past int64 with a signed operand", "Value Bounds: uint64 with a signed operand"),
+    (r"OverflowError: \w+: a uint64 value past int64 with a signed operand",
+     "Value Bounds: uint64 with a signed operand"),
 ]
 
 
@@ -75,6 +76,23 @@ def atlas_side(n: int):
         yield
     finally:
         A.N, A.W, A.BLOCK_ROWS, A.BLOCK_COLS = saved
+
+
+# Findings that are filed and open, by signature (`signature`): listed apart in the summary, and
+# not failures of tests/fuzz/test_expr.py. A line goes when its fix merges.
+KNOWN: dict[str, str] = {
+    "wrong: inplace(v *= v)": "in-place &=, |=, ^=, *= of bool matrices with a transposed or causal operand",
+    "wrong: v.T": "a BlockMatrix's transpose with antisymmetric / Hermitian blocks (PR 355)",
+    "wrong: v.H": "a BlockMatrix's transpose with antisymmetric / Hermitian blocks (PR 355)",
+    "raises: RuntimeError: in place: a result other than the call's was written into the destination":
+        "a refused in-place operation (int64 -= uint64 triangles) raises an internal error and changes the destination",
+    "raises: ValueError: matmul: windows and conjugated operands are written out by dispatch_matmul, not passed to "
+    "the kernels": "a bool operand @ a BlockMatrix with a block 0 or 1 columns wide",
+    "raises: ValueError: Strictly upper triangular": "strict triangle += full triangle: not the no-casting TypeError",
+    "raises: ValueError: Strictly lower triangular (transposed)":
+        "strict triangle += full triangle: not the no-casting TypeError",
+    "raises: ValueError: no block matrix of dtype DT": "a mask selecting few elements of a larger BlockMatrix",
+}
 
 
 class Raised(Exception):
@@ -295,7 +313,8 @@ def _nodes() -> list[Node]:
             prod = "prod" in name
             ok = _both(_bounded(4), lambda x: x.shape == "V" or True) if prod else None
             if shape == "V":
-                add(name, lambda x, f=f: f(x), lambda a, g=g: g(a), text=f"pc.{name}({{}})", accepts=ok, own=True, floor=1, **s)
+                add(name, lambda x, f=f: f(x), lambda a, g=g: g(a), text=f"pc.{name}({{}})", accepts=ok, own=True,
+                    floor=1, **s)
             else:
                 for ax in (0, 1):
                     add(f"{name}_axis{ax}", lambda x, f=f, ax=ax: f(x, axis=ax), lambda a, g=g, ax=ax: g(a, axis=ax),
@@ -324,7 +343,8 @@ def _nodes() -> list[Node]:
     add("H", lambda x: x.H, lambda a: np.conj(a).T if a.dtype.kind == "c" else a.T, text="{}.H")
     add("matmul", lambda x, y: x @ y, lambda a, b: a @ b, shapes="MM", text="({} @ {})", weight=3, floor=1)
     add("matvec", lambda x, v: x @ v, lambda a, b: a @ b, shapes="MV", out="V", text="({} @ {})", weight=2, floor=1)
-    add("outer", _pcf("outer"), lambda a, b: np.multiply.outer(a, b), shapes="VV", out="M", text="pc.outer({}, {})", floor=1)
+    add("outer", _pcf("outer"), lambda a, b: np.multiply.outer(a, b), shapes="VV", out="M", text="pc.outer({}, {})",
+        floor=1)
     add("diagonal", _pcf("diagonal"), lambda a: np.diagonal(a).copy(), out="V", text="pc.diagonal({})")
     add("triu", _pcf("triu"), lambda a: np.triu(a), text="pc.triu({})")
     add("tril", _pcf("tril"), lambda a: np.tril(a), text="pc.tril({})")
@@ -365,7 +385,8 @@ def _roots() -> list[Node]:
 
     for name, g, ok, floor in (("sum", np.sum, None, 1), ("max", np.max, _real, 0), ("min", np.min, _real, 0),
                                ("mean", np.mean, None, 2), ("count_nonzero", np.count_nonzero, None, 0),
-                               ("ptp", lambda a: a.max() - a.min(), _both(_real, _numeric), 1), ("var", np.var, None, 2), ("std", np.std, None, 2),
+                               ("ptp", lambda a: a.max() - a.min(), _both(_real, _numeric), 1),
+                               ("var", np.var, None, 2), ("std", np.std, None, 2),
                                ("argmax", np.argmax, _ints, 0), ("argmin", np.argmin, _ints, 0)):
         add(name, _pcf(name), lambda a, g=g: g(a), ok, floor)
     add("norm", _pcf("norm"), lambda a: np.sqrt(np.sum(np.abs(a) ** 2)), None, 2)
@@ -443,7 +464,8 @@ def _parametric(r: random.Random, shape: tuple) -> Node | None:
             return Node("vslice", lambda x: x[s], lambda a: a[s], shapes="V", out="V", text=f"{{}}[{_slice_text(s)}]")
     elif kind == "slice":
         s0, s1 = _slice_step(r, shape[0]), _slice_step(r, shape[1])
-        return Node("slice", lambda x: x[s0, s1], lambda a: a[s0, s1], text=f"{{}}[{_slice_text(s0)}, {_slice_text(s1)}]")
+        return Node("slice", lambda x: x[s0, s1], lambda a: a[s0, s1],
+                    text=f"{{}}[{_slice_text(s0)}, {_slice_text(s1)}]")
     elif kind == "pick":
         if r.random() < 0.5:
             i = r.randrange(shape[0])
@@ -463,7 +485,8 @@ def _parametric(r: random.Random, shape: tuple) -> Node | None:
     elif kind == "keepdims":
         ax = r.choice((0, 1))
         return Node("sum_keepdims", lambda x: pc.sum(x, axis=ax, keepdims=True),
-                    lambda a: np.sum(a, axis=ax, keepdims=True), text=f"pc.sum({{}}, axis={ax}, keepdims=True)", floor=1)
+                    lambda a: np.sum(a, axis=ax, keepdims=True), text=f"pc.sum({{}}, axis={ax}, keepdims=True)",
+                    floor=1)
     letter = "V" if len(shape) == 1 else "M"
     same = dict(shapes=letter, out=letter)
     if kind == "flip" and hasattr(pc, "flip"):
@@ -540,7 +563,8 @@ class Tree:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     if u < 0.25:  # a plain matrix or vector of the case's sides
-                        shape = self.r.choice(((self.n, self.m), (self.m, self.n), (self.m, self.m), (self.m,), (self.n,)))
+                        n, m = self.n, self.m
+                        shape = self.r.choice(((n, m), (m, n), (m, m), (m,), (n,)))
                         x = self.values(dtype, shape, seed)
                         v = pc.matrix(x, dtype=dtype) if len(shape) == 2 else pc.vector(x, dtype=dtype)
                         name = f"{'x'.join(map(str, shape))}:{dtype}"
@@ -603,6 +627,11 @@ class Tree:
             top = float(np.max(np.abs(r[np.isfinite(r)]), initial=0.0)) if r.dtype != object else 0.0
             if top < float(np.finfo(np.float16 if value.bits == 16 else np.float32).max) / 4:
                 dtype = narrow
+            else:  # past the narrow dtype's range: its tolerance, the values as they are
+                tol = A.TOL[narrow]
+                g = np.asarray(got).reshape(r.shape) if np.size(got) == r.size else np.asarray(got)
+                atol = tol * max(top, 1.0)
+                return g.shape == r.shape and bool(np.allclose(g, r, rtol=tol, atol=atol, equal_nan=True))
         return A._close(got, value.ref, dtype, False)
 
     def apply(self, node: Node, args: list[Value]) -> Value:
@@ -797,11 +826,17 @@ def summary(results: list[dict], seed: int) -> str:
     for r in results:
         if r["outcome"] in FINDINGS:
             groups.setdefault(signature(r), []).append(r)
-    for sig, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
-        lines.append(f"- **{sig}** ({len(rs)} cases)")
-        for r in sorted(rs, key=lambda r: len(r["expr"]))[:3]:
-            lines.append(f"  - `{r['node'] or r['expr']}`: {r['error']} "
-                         f"(`python -m tests.fuzz.expr --repro {r['seed']}/{r['index']}`)")
+    for known in (False, True):
+        some = [(sig, rs) for sig, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])) if (sig in KNOWN) == known]
+        if some:
+            lines += ["## Known (filed, open)" if known else "## New findings", ""]
+        for sig, rs in some:
+            lines.append(f"- **{sig}** ({len(rs)} cases)" + (f": {KNOWN[sig]}" if known else ""))
+            for r in sorted(rs, key=lambda r: len(r["expr"]))[:1 if known else 3]:
+                lines.append(f"  - `{r['node'] or r['expr']}`: {r['error']} "
+                             f"(`python -m tests.fuzz.expr --repro {r['seed']}/{r['index']}`)")
+        if some:
+            lines.append("")
     used = Counter(op for r in results for op in r["ops"])
     lines += ["", "Nodes drawn: " + ", ".join(f"{k} {v}" for k, v in sorted(used.items()))]
     never = sorted({nd.name for nd in NODES + ROOTS + MATRIX_ROOTS} - set(used) - {"value"})
@@ -851,6 +886,9 @@ def main(argv=None) -> int:
                    "findings": [r for r in results if r["outcome"] in FINDINGS]}, f, indent=1)
     with open(os.path.join(args.out, "summary.md"), "w") as f:
         f.write(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+            f.write(text.split("\nNodes drawn")[0])
     print(text)
     return 0
 

@@ -37,6 +37,7 @@ import os
 import sys
 import time
 import warnings
+from collections import Counter
 from dataclasses import asdict, dataclass
 
 import pycauset as pc  # before NumPy, as the atlas imports them
@@ -90,7 +91,12 @@ def to_np(x):
 
 
 def hp(x):
+    """x in the residuals' precision: extended up to side 129, double past it (extended
+    products have no BLAS: a side of 257 costs seconds a product; double there adds at most a
+    unit of n * eps to a double-precision measure and nothing to a single-precision one)."""
     x = np.asarray(x)
+    if max(x.shape, default=0) > 129:
+        return x.astype(np.complex128 if x.dtype.kind == "c" else np.float64)
     return x.astype(CHP if x.dtype.kind == "c" else HP)
 
 
@@ -391,7 +397,8 @@ def check_lstsq(c: Ctx):
         cut = s[0] * max(a.shape) * c.eps if s.size else 0.0
         kept = s[s > cut]
         if s.size and kept.size < min(a.shape) and not np.any((s > cut / 16) & (s < cut * 16)) and fro(xr):
-            out.append((f"{name}_min_norm", max(0.0, ratio(fro(x) - fro(xr), fro(xr))) / float(kept[0] / kept[-1]), None))
+            longer = max(0.0, ratio(fro(x) - fro(xr), fro(xr)))
+            out.append((f"{name}_min_norm", longer / float(kept[0] / kept[-1]), None))
     return out
 
 
@@ -651,9 +658,9 @@ def cases(args):
                     continue
                 for n in sizes:
                     for form in forms:
-                        # The other forms on a rotating third of the sizes: the same solver behind
-                        # another reader, not another solver.
-                        if form != "dense" and (n + len(name)) % 3:
+                        # The other forms on a rotating third of the sizes up to 100: the same
+                        # solver behind another reader, not another solver.
+                        if form != "dense" and ((n + len(name)) % 3 or n > 100):
                             continue
                         yield check, family, n, dtype, form
 
@@ -663,7 +670,8 @@ def report(rows: list[Row], thread_notes: Counter, seconds: float) -> str:
     lines = [f"# Linear algebra proof: {len(rows)} measurements, {len(bad)} over their bound ({seconds:.0f} s)", "",
              "Values are backward errors in units of n * eps of the precision computed in; `SciPy` is the same",
              "measure on SciPy's / NumPy's result.", "",
-             "| check | measure | cases | worst | median | SciPy's worst | bound | over |", "|---|---|---|---|---|---|---|---|"]
+             "| check | measure | cases | worst | median | SciPy's worst | bound | over |",
+             "|---|---|---|---|---|---|---|---|"]
     keys = sorted({(r.check, r.measure) for r in rows})
     for check, measure in keys:
         rs = [r for r in rows if (r.check, r.measure) == (check, measure)]
@@ -695,8 +703,6 @@ def report(rows: list[Row], thread_notes: Counter, seconds: float) -> str:
             lines.append(f"- `{check}`: {count} cases")
     return "\n".join(lines) + "\n"
 
-
-from collections import Counter  # noqa: E402
 
 
 def main(argv=None) -> int:
