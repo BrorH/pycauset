@@ -6,7 +6,8 @@ repeats, each call on a fresh matrix so the derived-value cache answers nothing)
 
 Each benchmark records PyCauset's time (`<op>`) and NumPy's (`<op> numpy`) at the same n; the
 ratio is in `extra_info.ratio` (PyCauset over NumPy: below 1 is faster). svd is of a 1.5n x n
-matrix, reduced (full_matrices=False); eigh of a random symmetric one.
+matrix, reduced (full_matrices=False); eigh of a random symmetric one; expm_causal the matrix
+exponential of a 2D sprinkle's causal matrix (a strict triangle), against scipy.linalg.expm of it dense.
 """
 from __future__ import annotations
 
@@ -29,6 +30,10 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.eigh(m)), (lambda: np.linalg.eigh(a))
     if op == "svd":
         return (lambda m: pc.svd(m, full_matrices=False)), (lambda: np.linalg.svd(a, full_matrices=False))
+    if op == "expm_causal":
+        import scipy.linalg
+
+        return (lambda m: pc.expm(m)), (lambda: scipy.linalg.expm(a))
     raise SystemExit(f"unknown op {op}")
 
 
@@ -49,9 +54,12 @@ def main():
             a = rng.standard_normal((n + n // 2, n) if op == "svd" else (n, n))
             if op == "eigh":
                 a = a + a.T
+            if op == "expm_causal":
+                causal = [pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=s).C for s in range(r)]
+                a = np.asarray(causal[0]).astype(np.float64)
             rhs = rng.standard_normal((n, 1))
             fp, fn = _calls(op, a, rhs)
-            mats = [pc.matrix(a) for _ in range(r)]
+            mats = causal if op == "expm_causal" else [pc.matrix(a) for _ in range(r)]
             tp, tn = [], []
             for m in mats:
                 t0 = time.perf_counter()
