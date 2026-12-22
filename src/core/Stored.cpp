@@ -12,17 +12,15 @@ namespace pycauset::io {
 namespace {
 
 // Any matrix's stored rows: its class's access::layout_of (the readers' one definition), by its
-// structure and dtype. A class without stored rows of its own (an identity, a block matrix, a bit
-// view of a closure) has none.
+// structure and dtype. A class without stored rows of its own (an identity, a block matrix) has
+// none; a triangle is a TriangularMatrix (never a closure's bit view: the object opens storage).
 access::Layout stored_rows_of(const MatrixBase& m) {
     return visit_dtype(m.get_data_type(), [&](auto tag) -> access::Layout {
         using T = typename decltype(tag)::type;
         switch (m.get_structure()) {
             case Structure::DENSE: return access::layout_of(static_cast<const DenseMatrix<T>&>(m));
             case Structure::DIAGONAL: return access::layout_of(static_cast<const DiagonalMatrix<T>&>(m));
-            case Structure::TRIANGULAR:
-                if (!static_cast<const TriangularMatrixBase&>(m).row_offsets_data()) break;
-                return access::layout_of(static_cast<const TriangularMatrix<T>&>(m));
+            case Structure::TRIANGULAR: return access::layout_of(static_cast<const TriangularMatrix<T>&>(m));
             case Structure::SYMMETRIC:
             case Structure::ANTISYMMETRIC:
             case Structure::HERMITIAN:
