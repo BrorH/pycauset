@@ -52,12 +52,13 @@ Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
 ## Dense factorizations: the slab LU and Cholesky
 
-`lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv`) and `cholesky` of a
-matrix whose factor is larger than one **slab** (`src/compute/ooc/SlabLu.cpp`, about 1 GiB of the
-factor: `ooc::slab_columns`) run left-looking by column slabs of the factor. The factor is
+`lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv` of a dense result)
+and `cholesky` have one code path at every size (`src/compute/ooc/SlabLu.cpp`; the LAPACK-copy
+routines they replaced are deleted): left-looking by column **slabs** of the factor, about 1 GiB
+each (`ooc::slab_columns`). A factor of at most one slab is one slab: the kernel's whole call. The factor is
 lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
-file. Slab J is read from A through the value reader (any class, dtype and view; no converted
-copy), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+file. Slab J is read from A through the value reader (any class, dtype and view, no converted
+copy: rows of A's transposed view, so a dense A is read in the access planner's pieces), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
 solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
 factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
 row order it was factored in, so the earlier slabs' updates read it as they need it; the
@@ -72,7 +73,7 @@ factored by slabs on every route: in memory the slabs are F's own columns (no co
 is copied in and the next earlier slab is read on a thread of its own while one is used (the OS
 asked for its pages first, used slabs let go past the part that stays). Both make the same BLAS
 calls on the same shapes, so the values do not depend on where F lives. A matrix of one slab is
-the LU kernel's whole call, as before. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
+the LU kernel's whole call, with no chunk buffers. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
 `ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
 they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
 the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
@@ -80,7 +81,21 @@ Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab;
 byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
 drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
-20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z).
+20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
+(one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
+`ab-new-slab-dedupe` of `dense_linalg.py`, 20261222T1132-1134Z): `cholesky` 10 to 30 % faster from
+n = 2000, `lu_factor` and `lu` the same within noise from n = 2000; at n = 1000 `lu` about 2 ms
+slower (9 against 7 ms in a loop).
+
+The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
+the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /
+`RangeWriter`, for reasons that are the shared source's to remove (the explicit I/O plan): F is
+written and read back within one call (each slab reads every earlier one), while a read route is
+chosen and the mapping flushed once per call, so an explicit read would miss the slabs written
+after; `RangeWriter` writes each piece once, and the last pass rewrites L's rows (the later
+interchanges); and the reads are parts of columns (rows from the chunk's first column down), not
+one contiguous range per piece. They move onto the shared source when it reads back what its own
+sink wrote in the call.
 QR, lstsq, the SVD and the whole-spectrum eigenproblems still need the matrix in memory and refuse
 past it.
 
