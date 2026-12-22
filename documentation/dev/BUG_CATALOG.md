@@ -1120,11 +1120,17 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 625 | crash | Any element-wise operation on a 0-row window of a BlockMatrix segfaults | sprint prover, slot 6 (`tests/fuzz/expr.py`, r2, 2026-12-22): `B = pc.hstack([a, a])` with a 1 x 1 `a`; `-B[1:, :]` or `B[1:, :] - B[:-1, :]` | not diagnosed | open: owner block matrices (sent to the wrap-up thread) |
 | 626 | raise | A 1 x 1 dense matrix `+=` a 1 x 1 TriangularMatrix raises the internal RuntimeError "in place: a result other than the call's was written into the destination" (the destination is unchanged); sides 2 and up are fine | slot 6 fuzz (r2, 2026-12-22); not fixed by PR 359 | not diagnosed (the in-place route) | open (small): owner slot 3 |
 | 627 | reads | With rows that are not a whole number of pages, 31 one-byte cells that the read gate lists as `twice` read past its fail line | sprint prover, slot 2 (r2 59464ce, 2026-12-22): the full gate with every side 37 larger (4,133 for int8; `handoff/prover-2/gate_offsize.py`), one engine thread: `astype` to float64 / int64 / uint64 / complex of a transposed dense int8 2.0 -> 3.0 reads; the map family's dense result of an antisymmetric int8 (`pow`, `clip_float`, `float_power`, `arctan2_scalar`, `maximum_scalar`, `heaviside_scalar`, `rdiv_scalar`, `astype_uint64`; plain and T) 1.75 -> 2.74; float `matvec` of a scaled dense operand. The whole table holds otherwise: 1,528 cells over 2.5 reads against 1,602 at the gate's own sides, and 96 cells (axis-0 reductions mostly) pass there that fail at the gate's sides. On 4 engine threads (bool, int8, float64; 12,939 measured cells, the gate's sides): 479 over against 600 on one thread, 125 bit and triangle cells pass that fail on one, and 4 cross the line (`nanmean` along the stored order of a dense float64 2.35 -> 2.92; `A.T[mask]` of an int8 triangle 2.0 -> 2.57) | a band's first and last stored pages are shared with the next band when a row does not end on a page (not diagnosed further) | open (small): the planner's bands, ACCESS_PLANNER.md §4 step 2; owner slot 1 |
+| 628 | value / route | `prod` along a line that holds a zero and whose other factors overflow is 0 on one route and nan on another | sprint prover, slot 2, proving PR 348 (r2 6329d6b and the PR's build, the same counts; `handoff/prover-2/prodchk.py`): `pc.prod(M * 2.5, axis=...)` of an int8 matrix with values in [-100, 100], every element finite, every line with a zero at n = 3,001. Dense axis 0: 0 on all 3,001 lines; dense axis 1: nan on 2,748 and 0 on 253; symmetric (either axis): nan on 2,756, at n = 6,150 (the stored-rows route) nan on 189 of 6,150. NumPy gives nan on about half (its own order). `FloatProd`'s comment says the answer is 0 (a zero factor and no element that is not finite) | `FloatProd::take` sets `zero` only when a part's product is exactly 0: a part whose running product overflows to inf before it meets its zero is nan, so the flag is not set and the nan stands (how a line is cut into parts differs by route, so the answer does) | open |
 | 629 | wrong | `det` lost about 5 digits when the running product of the pivots passed through a subnormal and ended finite: `det(diag(1e-200, 1e-120, 1e200, 1e120))` gave 0.99998887 on every route (LU, diagonal, triangular, complex); slogdet was right | numerics analysis (r2 4f6df32, 2026-12-22; `analysis/numerics.md`) | the product as m 2^e (frexp / ldexp), one rounding at the end; the exp(sum of logs) fallback deleted | fixed (slot 4 det PR) |
+| 630 | crash | Integer `remainder` / `fmod` / `%` / `divmod` of the signed minimum by -1 (int32, int64) killed Python with SIGFPE | the thread "Question the maths and algorithms" (slot 3, 2026-12-22): NumPy gives 0 | the hardware division traps on the signed minimum over -1 | fixed in PR 387 (`ZipDivision.cpp`: a rule for a -1 divisor) |
+| 631 | wrong answer / export | Next to 473: `np.array_equal(A, A)` and `np.array_equiv(A, A)` return False for identical matrices whenever the NumPy export is refused (past the free RAM, or `set_export_max_bytes`) | the thread "Question the Python interface", finding 1 (slot 3, 2026-12-22) | NumPy wraps `asarray` in `except Exception: return False`, so the export's refusal reads as "not equal" | open (slot 3: a native answer for those two functions only, through `__array_function__`; every other NumPy function unchanged) |
 | 632 | interrupt / threads | About a dozen bindings held the GIL, and Ctrl-C and the progress line, for their whole engine call | round 14 hunter 3 (`gil.py`); round 16 audit: `A.copy()`, `A == B`, `A < x`, `v @ C`, `links`, `tril` (materialize), `flip`, `outer`, `norm`, `causal_matrix` (`_causal_input_check`, `_pack_as`), shapes (`_ravel`, `_reshape`, `_band`), `_cast` ran their parallel loops with the GIL held (in RAM 0.04-0.2 s each with every other Python thread stopped; past the memory seconds, `norm` 5.1 s) | each binding decided for itself whether to call `without_gil`, and nothing checked it | fixed (round 16): one adapter `watched(...)` for bindings whose body is engine work (pins and sizes the engine-object arguments, refuses Python parameters at compile time), `without_gil` around the engine part of the others; a write keeps the GIL by rule (Bindings & Dispatch.md), now marked `GilKept` (`fill`), which the audit leaves out; the GIL audit (LongRun.hpp `set_gil_audit`: parallel loops, copies past 4 MB and blocking steps record their Python caller when their thread holds the GIL) and `tests/engine/test_gil_audit.py` over 19 operations; the whole engine suite run under the audit. `trace`, `dot` and `diagonal` then fixed too, and the bindings brought to one adapter (`without_gil`, with `watched` its form for a whole binding: `released_and_watched`, `maybe_without_gil` and `without_gil_sized` deleted). Then (that run's open lines, traced to their bindings): `~` on matrices and vectors (behind `validate_causal_matrix` and causet construction) and the copies of packed storage's windows and gathers (`C[a:b, a:b]`, `C[a:b, c:d]`, `C[idx]`, `C[:, idx]`; behind `save_npy`'s write of a bool matrix, by panels of rows) let the GIL go too, eight more audit cases; element-wise arithmetic (`- * / **`, unary functions, integer `// %`, in place) found clean. Open: `compute_k` (bind_math.cpp) |
 | 633 | wrong | An integer product near 2^53 was off by 1 (the panel bound A·B formed in double), and `bool @ int64` past 256 columns took a row's bits from another row: `DenseMatrix<bool>::get` / `set` ignored the view offsets, so any `windowed_clone` of bits read the base's first columns | sprint prover, slot 6 (r2, 2026-12-22; `handoff/prover-6/p382.py`, `bw.py`) | the bound in int128 (`int_product_panels`); bit get/set add the offsets, and the panels read whole rows of bits (`ooc::reads_window`) | fixed (PR 382) |
 | 634 | interrupt | A Ctrl-C pressed while a progress line or notice was being written was lost: the call ran on to its end | the gate (r2 merge of PR 351): `test_a_long_eigensolver_call_reports_ctrl_c_at_once` and `test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c` "DID NOT RAISE KeyboardInterrupt" under four-shard load, the second once in five on r2 too | `sys.stderr.write` is Python code (pytest's capture, a notebook's stream), so a pending Ctrl-C is raised inside it, and `PySys_WriteStderr` drops whatever the write raised; more watched calls (PR 351) drew more lines, so more Ctrl-Cs landed in one | fixed: one writer for every line (`write_stderr`, bindings.cpp) calls `sys.stderr.write` itself and sends a KeyboardInterrupt raised inside it again (`PyErr_SetInterrupt`) for the call's next check; `test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call` (the write presses Ctrl-C itself: failed every time before) |
-| 635 | refused | On Windows every call past the memory after a large file was written was refused: cholesky, solve and slogdet at n = 60,000 ("needs about 1.6 GB / 493 MB / 67 MB ... about 848 MB are free") with 13 GB free and a 14 GB limit | the PC prover (slot 8, PR 390 build; `handoff/slot8/pc_budget_probe.py`: room 13.97 GB before writing the 28.8 GB operand, 0.79 GB after, held resident 10.48 GB, file pages in memory 10.52 GB) | `budget::room()` took the write-behind's held resident parts off the available figure, which those pages, once in memory, are already outside: counted twice (keep_resident had the rule, room() did not) | fixed: room() and the export check take off only the part of the held resident pages not yet in memory (`kept_back`, MemoryBudget.cpp); the limit still counts them in full; `test_held_pages_already_in_memory_are_not_taken_off_the_room_again` (failed before) |
+| 635 | wrong value | A rectangular identity times a complex scalar that is not finite gives the wrong diagonal | slot 3 (2026-12-22): `pc.identity((2, 3)) * complex(np.inf, 1)` has nan+nanj on the diagonal; NumPy (`np.eye(2, 3) * (inf+1j)`) gives inf+nanj, and so do `pc.identity(2)` and a diagonal matrix | `ScalarOps.cpp`'s rectangular-identity branch multiplies v * k as a complex product | open (small, an edge case) |
+| 636 | wrong value (silent) | `eigvalsh` / `eigh` with `k` on float32 input misses a copy of a repeated eigenvalue | slot 6 (2026-12-22, on r2 while proving PR 411; reported to slot 4): spectrum (10, 10, -10, 7, -6), n = 400, k = 3 returns [10, -10, 7] instead of [10, 10, -10]; 28 of 54 float32 cases, 0 of 54 in float64. Repro: `/mnt/project-files/handoff/prover-6/p411c.py` | not traced | open |
+| 637 | difference from NumPy | `sqrt(S * S)` of a skew-Hermitian S is the conjugate of NumPy's at a negative real diagonal element | slot 13 (2026-12-22) | a Hermitian result stores a +0 imaginary diagonal, where NumPy's product carries the sign of its zero | documented (Differences from NumPy, on the `ldexp` branch); no fix planned |
+| 638 | refused | On Windows every call past the memory after a large file was written was refused: cholesky, solve and slogdet at n = 60,000 ("needs about 1.6 GB / 493 MB / 67 MB ... about 848 MB are free") with 13 GB free and a 14 GB limit | the PC prover (slot 8, PR 390 build; `handoff/slot8/pc_budget_probe.py`: room 13.97 GB before writing the 28.8 GB operand, 0.79 GB after, held resident 10.48 GB, file pages in memory 10.52 GB) | `budget::room()` took the write-behind's held resident parts off the available figure, which those pages, once in memory, are already outside: counted twice (keep_resident had the rule, room() did not) | fixed: room() and the export check take off only the part of the held resident pages not yet in memory (`kept_back`, MemoryBudget.cpp); the limit still counts them in full; `test_held_pages_already_in_memory_are_not_taken_off_the_room_again` (failed before) |
 
 ### The scorecard at planner v1 (2026-12-22, 01:48-03:00 UTC; cloud)
 `residency.py --cases scorecard`, `--balloon 10` (5.6 GB left of 15 GB, no swap), `--guard-each 1024`,
@@ -1455,3 +1461,151 @@ Windows is unchanged: its copy-on-write view is charged to the commit limit whol
 write and counted as private memory from then on, so that write still needs room for the whole
 file (else the copy, as before). The Windows half needs a view per written range.
 
+
+### A file's bands past the memory: PR 377 before it merges (2026-12-22, 10:10-11:05 UTC; cloud)
+
+`python benchmarks/residency.py --cases file_bands --balloon 10 --guard-each 1024 --timeout 900`
+(a new case: a dense int8 file, n = 80,000, 6.4 GB, read transposed, with the scorecard's row 4 on
+the 17 GB float64 file), old = r2 6329d6b (before PR 348), new = PR 377's head ce7c718 (PRs 348
+and 377), in turns on one machine (Xeon 2.80 GHz, 4 cores, 15 GB; slower disk than the scorecard's
+machine above, so its times do not compare with that table). Runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T10*_residency.json`: 101826Z, 102611Z,
+104220Z old; 101007Z, 103627Z, 105310Z new.
+
+| Row | old (three runs) | new (three runs) | read, old / new |
+|---|---|---|---|
+| `A.T.copy()` of the int8 file | 50.4, 43.4, 44.9 s | 114.7, 25.7, 27.8 s | 6.4 / 6.4 GB |
+| `A.T.astype(int16)` of it | 65.3, 56.0, 68.4 s | refused (disk), 44.8, 45.4 s | 6.4 / 6.4 GB |
+| `max(A.T, axis=1)` of it | 24.6, 21.2, 23.3 s | 10.7, 8.9, 8.3 s | 6.1 / 6.1 GB |
+| `A.T.copy()` (float64, 17 GB) | refused (disk), 236.9, 249.8 s | refused (disk), 87.6, 85.3 s | 16.3 / 18.1 GB |
+| `A + A.T` (float64, 17 GB) | 251.9, 233.1, 238.1 s | 356.2, 161.3, 160.4 s | 16.3 / 16.6 GB |
+
+The first new run came right after the int8 file was made, with the disk nearly full (two rows
+refused for space: the result and the 10 GiB kept free did not fit); its two slow rows did not
+repeat. In the two clean pairs the new build is faster on every row: the float64 `A.T.copy()`
+2.8x, `A + A.T` 1.5x, the int8 rows 1.3-2.6x (`max(A.T, axis=1)` may be PR 348's column lanes, not
+the bands). Every row is one pass over its file on both builds: the extra page reads the read
+gate counts for short runs (catalog 627) are served by the kernel's read-around here, with 5 GB
+of page cache for a 6.4 GB file. The time goes to the number of bands (each one a walk over every
+stored row), not to pages read twice.
+
+### The scorecard on Windows, and which rows use the mapping (2026-12-22, 13:12-14:20 UTC; the PC)
+
+The "before" measurement for explicit reads and writes everywhere (R2.md, the decisions of 22
+December). The maintainer's PC (i9-10850K, 20 threads, 34 GB, one NVMe drive, Windows, MSVC), no
+balloon: new = r2 5ee3a67, old = 8fc80e6 (about 200 commits older; the build of af0fdf8 that was
+planned as the old side was not made, by a quoting error of the run's script, so this is not a
+before / after of one PR). The run is partial: the script's watchdog cut the n = 54,000 group
+short on both builds (new: 23 of 25 rows; old: up to `save_npy`), and the old side at 80,000 has
+the `pc_queue` rows only. A queued job repeats the old side on af0fdf8. Runs
+`benchmarks/db/Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c/20261222T*_75a31af2_residency.json`:
+131236Z (new, 54,000), 133050Z (old, 54,000), 134853Z (new, `pc_queue`, 80,000), 135554Z (old,
+the same), 141127Z (new, scorecard rows at 80,000).
+
+At n = 54,000 the file is 22.2 GiB with 27 GB of memory free: it fits the page cache, so these
+rows show the disk and the route, not memory pressure. At n = 80,000 (48.8 GiB) the file is 1.8x
+the free memory.
+
+| Row | n | old | new | device read, old / new (file = 1) | route, new |
+|---|---|---|---|---|---|
+| `A @ v` | 54,000 | 9.4 s | 9.7 s | 1.0 / 1.0 | mapping |
+| `A.T @ v` | 54,000 | 9.4 s | 9.5 s | 1.0 / 1.0 | mapping |
+| `sum(A)` | 54,000 | 14.2 s | 14.3 s | 1.0 / 1.0 | mapping |
+| `sum(A, axis=0)` | 54,000 | 15.2 s | 15.2 s | 1.0 / 1.0 | mapping |
+| `sum(A.T, axis=0)` | 54,000 | 15.7 s | 12.0 s | 1.0 / 1.0 | mapping |
+| `A + 1` | 54,000 | 61.3 s | 33.7 s | 1.6 / 1.0 | mapped read, explicit write |
+| `A @ X` (4 and 64 columns) | 54,000 | 9.6, 11.2 s | 9.4, 10.7 s | 1.0 / 1.0 | mapping |
+| `A @ A` (30,000) | 30,000 | 164.0 s | 150.6 s | 1.0 / 1.0 | mapping |
+| `A + A.T` | 54,000 | 124.2 s | 20.7 s | 5.3 / 1.0 | mapped read, explicit write |
+| `A.T.copy()` | 54,000 | 92.8 s | 34.1 s | 1.0 / 1.0 | mapped read, explicit write |
+| `eigvalsh(S, k=4)` | 54,000 | 87.1 s | 84.1 s | 1.0 / 1.0 | mapping |
+| `trace(A @ A)` | 54,000 | 21.9 s | 12.9 s | 1.0 / 1.0 | mapping |
+| `save(A)` | 54,000 | 30.8 s | 28.9 s | 1.0 / 1.0 | explicit read and write |
+| `save_npy(A)` | 54,000 | 36.3 s | 35.7 s | 1.0 / 1.0 | explicit read and write |
+| `A += 1` | 54,000 | not run | 30.8 s | - / 1.0 | mapped read, explicit write |
+| `max(A, axis=0)` | 80,000 | 218.0 s | 44.6 s | 4.2 / 1.0 | mapping |
+| `argmax(A, axis=0)` | 80,000 | 181.6 s | 74.4 s | 4.5 / 1.0 | mapping |
+| `sum(A, axis=0)` | 80,000 | 33.0 s | 32.7 s | 1.0 / 1.0 | mapping |
+| `max(A.T, axis=1)` | 80,000 | 183.7 s | 65.2 s | 4.3 / 1.1 | mapping |
+| `A += 1` on the loaded file | 80,000 | 179.5 s | 83.9 s | 1.7 / 1.0 | mapped read, explicit write |
+| `A @ v`, `A.T @ v` | 80,000 | not run | 21.8, 21.5 s | - / 1.0 | mapping |
+| `sum(A)`, `sum(A, axis=0)` | 80,000 | not run | 30.2, 33.1 s | - / 1.0 | mapping |
+| `A + 1` | 80,000 | not run | 63.1 s | - / 1.0 | mapped read, explicit write |
+| `A + A.T` | 80,000 | not run | 53.6 s | - / 1.0 | mapped read, explicit write |
+| `A.T.copy()` | 80,000 | not run | 74.5 s | - / 1.0 | mapped read, explicit write |
+
+The route column is the kernel log's `io.*` entries of the call (`io_routes` in the run file) and
+the process's own read counter: a row with no `io.explicit` entry and 0 bytes read by the process
+read its file through the mapping (the device read one file). Today only `save` and `save_npy`
+read explicitly; every full-size result is written explicitly (`io.write.explicit`, the written
+bytes the result's size); every other read is the mapping. The old build wrote its results through
+the mapping too (0 bytes written by the process, 1.3-1.8x the result written by the device).
+
+What it says:
+- Reductions down the stored columns read the file once now (`max(A, axis=0)` 4.9x faster, 4.2
+  file reads before; `argmax` 2.4x; `max(A.T, axis=1)` 2.8x). `argmax` and `max(A.T, axis=1)` are
+  still 1.7x and 1.5x `max(A, axis=0)`'s time for the same bytes.
+- Results written explicitly: `A + A.T` 6.0x, `A.T.copy()` 2.7x, `A + 1` 1.8x, `A += 1` 2.1x.
+- Reads through the mapping run at 2.2-2.4 GiB/s where one thread's work is light (`A @ v`: 22.2
+  GiB in 9.5 s, 48.8 GiB in 21.8 s), the same on both builds; `sum` is at 1.5-1.6 GiB/s. Whether
+  that is the drive's speed is not measured here (the `disk_raw` case, queued).
+- `A += 1` on a loaded file still writes a second file: 48.8 GiB written to a new temporary
+  (`temp_files_peak` 1) and the loaded file's modification time unchanged. Faster than before
+  (83.9 s against 179.5 s) but the copy catalog 559 names is still made at this size.
+
+### The scorecard on Windows again: af0fdf8 against r2 9203afb (2026-12-22, 15:25-17:39 UTC; the PC)
+
+The run above repeated with the planned old side, by two jobs of the PC's queue, no step cut:
+old = af0fdf8 (r2 before PR 331, the sprint's start), new = r2 9203afb (with PRs 348 and 377).
+Same machine, files and settings. Runs `20261222T152951Z` (old, 54,000), `154855Z` (old,
+`pc_queue`, 80,000), `160227Z` (old, scorecard rows at 80,000), `161359Z` / `163333Z`
+(`scorecard_pc`: `A @ A` at 54,000 on r2 5ee3a67 / on old), `170214Z` (new, 54,000), `172048Z`
+(new, `pc_queue`), `172719Z` (new, rows at 80,000). `170044Z` and `173821Z` are the `disk_raw` case
+failing in its own setup (a wrong variable in the benchmark script, fixed since): no speed in them.
+
+| Row | n | af0fdf8 | r2 9203afb | device read, old / new (file = 1) |
+|---|---|---|---|---|
+| `A @ v`, `A.T @ v` | 54,000 | 9.6, 9.7 s | 9.5, 9.6 s | 1.0 / 1.0 |
+| `sum(A)`, `sum(A, axis=0)` | 54,000 | 14.3, 15.3 s | 14.4, 15.3 s | 1.0 / 1.0 |
+| `sum(A.T, axis=0)` | 54,000 | 15.8 s | 11.8 s | 1.0 / 1.0 |
+| `A + 1` | 54,000 | 32.1 s | 27.9 s | 1.0 / 1.0 |
+| `A @ X` (4 and 64 columns) | 54,000 | 9.9, 11.4 s | 9.7, 11.4 s | 1.0 / 1.0 |
+| `A @ A` (30,000) | 30,000 | 169.3 s | 169.2 s | 1.0 / 1.0 |
+| `A + A.T` | 54,000 | 20.7 s | 20.6 s | 1.0 / 1.0 |
+| `A.T.copy()` | 54,000 | 34.6 s | 32.0 s | 1.0 / 1.0 |
+| `eigvalsh(S, k=4)` | 54,000 | 90.0 s | 84.7 s | 1.0 / 1.0 |
+| `trace(A @ A)` | 54,000 | 13.8 s | 14.0 s | 1.0 / 1.0 |
+| `save(A)`, `save_npy(A)` | 54,000 | 29.2, 33.1 s | 29.5, 30.8 s | 1.0 / 1.0 |
+| `A += 1` | 54,000 | 37.7 s | 33.2 s | 1.0 / 1.0 |
+| `(A + A) @ v` | 54,000 | 19.3 s | 19.5 s | 1.0 / 1.0 |
+| `A @ B` in RAM (8,000) | 8,000 | 2.99 s | 3.00 s | - |
+| `max(A, axis=0)` | 80,000 | 172.6 s | 43.7 s | 4.2 / 1.0 |
+| `argmax(A, axis=0)` | 80,000 | 185.8 s | 75.8 s | 4.5 / 1.0 |
+| `sum(A, axis=0)` | 80,000 | 33.0 s | 33.7 s | 1.0 / 1.0 |
+| `max(A.T, axis=1)` | 80,000 | 179.1 s | 45.7 s | 4.4 / 1.0 |
+| `A += 1` on the loaded file (`pc_queue`) | 80,000 | 100.1 s | 66.9 s | 1.0 / 1.0 |
+| `A @ v`, `A.T @ v` | 80,000 | 21.6, 21.9 s | 21.4, 21.7 s | 1.0 / 1.0 |
+| `sum(A)`, `sum(A, axis=0)` | 80,000 | 30.2, 33.0 s | 30.7, 33.5 s | 1.0 / 1.0 |
+| `A + 1` | 80,000 | 85.5 s | 65.4 s | 1.0 / 1.0 |
+| `A + A.T` | 80,000 | 66.9 s | 55.3 s | 1.0 / 1.0 |
+| `A.T.copy()` | 80,000 | 94.0 s | stopped by the guard | 1.0 / - |
+| `A += 1` | 80,000 | 131.6 s | 66.6 s | 1.0 / 1.0 |
+| `A @ A` (`scorecard_pc`) | 54,000 | 1,135.6 s | 1,135.2 s (r2 5ee3a67) | 6.6 / 7.2 |
+
+What it says:
+- The sprint's gain on this machine is in the reductions down the stored columns (3.9x, 2.5x and
+  3.9x: one read of the file where there were 4.2-4.5) and in the writes past the memory at
+  80,000 (`A += 1` 2.0x and 1.5x, `A + 1` 1.3x, `A + A.T` 1.2x). Where the file fits the page cache
+  (54,000) the two builds are within 15% on every row but `sum(A.T, axis=0)` (1.3x).
+- The 6x and 2.7x of the first table (`A + A.T`, `A.T.copy()` at 54,000) were made before
+  af0fdf8: that build already writes its results explicitly (the routes of its rows are the new
+  build's).
+- `A @ A` at 54,000 is unchanged at 19 minutes: 7 reads of its 22 GiB operand and 4 result sizes
+  written by the device.
+- `A.T.copy()` at 80,000 on r2 9203afb was stopped by the run's guard after a 120 s pause (the
+  machine's commit room 1.91 GiB, under the 2 GiB floor); it ran in 74.5 s on r2 5ee3a67 and
+  94.0 s on af0fdf8 under the same guard. One run, not repeated yet: either PR 377's bands (the
+  only change to that route between the two r2 commits) commit more on Windows, or another
+  process held the room.
+- Reads through the mapping are 2.2-2.4 GiB/s on every build (`A @ v`). The drive's own speed is
+  still not measured (the failed `disk_raw` rows).
