@@ -1,6 +1,6 @@
-// The stored-rows source (core/StoredRows.hpp) against ooc::for_each_panel, the loop it replaces
-// (E1b): the same pieces, in the same order, at the same addresses, for dense and packed layouts,
-// windows (a run), backward walks and empty ones, in RAM and flagged as a file.
+// The stored-rows source (core/StoredRows.hpp): the routine's pieces, in its order, at their
+// stored rows' addresses, for dense and packed layouts, windows (a run), backward walks and empty
+// ones, in RAM and flagged as a file, whatever it says of its passes.
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -17,12 +17,15 @@ namespace {
 
 using Seen = std::vector<std::tuple<size_t, uint64_t, uint64_t, const char*>>;
 
-void expect_same_walk(const access::Layout& L, const std::vector<uint64_t>& starts, uint64_t run, bool backward) {
+void expect_walk(const access::Layout& L, const std::vector<uint64_t>& starts, uint64_t run, bool backward) {
+    Seen want;
+    const size_t np = starts.size() - 1;
+    for (size_t k = 0; k < np; ++k) {
+        const size_t p = backward ? np - 1 - k : k;
+        want.emplace_back(p, starts[p], starts[p + 1], L.base + L.offset(starts[p]));
+    }
     for (const io::Passes passes : {io::Passes::once, io::Passes::again}) {
-        Seen want, got;
-        ooc::for_each_panel(starts, L.base, L.file, [&](uint64_t r) { return L.offset(r); },
-                            [&](size_t p, uint64_t r0, uint64_t r1) { want.emplace_back(p, r0, r1, L.base + L.offset(r0)); },
-                            run, backward);
+        Seen got;
         io::StoredRows(L, io::Pieces{starts, run, backward}, passes).for_each([&](const io::Piece& q) {
             got.emplace_back(q.index, q.r0, q.r1, q.data);
         });
@@ -39,21 +42,21 @@ access::Layout dense(const std::vector<char>& buf, uint64_t rows, uint64_t cols,
 
 }  // namespace
 
-TEST(StoredRows, DenseWalksMatchForEachPanel) {
+TEST(StoredRows, DenseWalks) {
     const uint64_t rows = 1000, cols = 37, elem = 8, stride = cols * elem;
     const std::vector<char> buf(rows * stride);
     for (const bool file : {false, true}) {
         const access::Layout L = dense(buf, rows, cols, elem, stride, file);
         for (const bool backward : {false, true}) {
-            expect_same_walk(L, {0, 100, 250, 999, 1000}, 0, backward);  // several pieces
-            expect_same_walk(L, {0, 1000}, 0, backward);                 // one piece
-            expect_same_walk(L, {300, 700}, 0, backward);                // rows from a start on
-            expect_same_walk(L, {0, 10, 20}, 5 * elem, backward);        // a window's runs
+            expect_walk(L, {0, 100, 250, 999, 1000}, 0, backward);  // several pieces
+            expect_walk(L, {0, 1000}, 0, backward);                 // one piece
+            expect_walk(L, {300, 700}, 0, backward);                // rows from a start on
+            expect_walk(L, {0, 10, 20}, 5 * elem, backward);        // a window's runs
         }
     }
 }
 
-TEST(StoredRows, PackedWalksMatchForEachPanel) {
+TEST(StoredRows, PackedWalks) {
     // A packed upper triangle of order n: stored row r holds columns [r, n).
     const uint64_t n = 300, elem = 4;
     std::vector<uint64_t> offsets(n);
@@ -66,8 +69,8 @@ TEST(StoredRows, PackedWalksMatchForEachPanel) {
         L.zeros = true, L.file = file;
         const std::vector<uint64_t> starts = ooc::panel_starts(n, 4, [&](uint64_t r) { return L.offset(r); });
         for (const bool backward : {false, true}) {
-            expect_same_walk(L, starts, 0, backward);
-            expect_same_walk(L, {0, 4, 64, 200, 300}, 0, backward);
+            expect_walk(L, starts, 0, backward);
+            expect_walk(L, {0, 4, 64, 200, 300}, 0, backward);
         }
     }
 }
@@ -95,4 +98,15 @@ TEST(StoredRows, AWindowEndsAtItsLastRowsRun) {
     EXPECT_EQ(s.end_of(10), 9 * 64 + 16);
     EXPECT_EQ(s.end_of(4), 3 * 64 + 16);
     EXPECT_EQ(s.begin_of(4), 4 * 64);
+}
+
+TEST(StoredRows, PitchedRowsAreADenseLayout) {
+    // A BLAS operand's rows (no class's storage): rows `pitch` bytes apart, the end at rows * pitch.
+    const std::vector<char> buf(7 * 24);
+    const access::Layout L = io::pitched_rows(buf.data(), 7, 24, false);
+    EXPECT_EQ(L.stored_rows(), 7u);
+    EXPECT_EQ(L.offset(3), 72u);
+    EXPECT_EQ(L.offset(7), 7u * 24);
+    expect_walk(L, {0, 2, 7}, 0, false);
+    expect_walk(L, {0, 2, 7}, 8, true);
 }

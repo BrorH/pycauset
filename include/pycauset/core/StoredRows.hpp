@@ -23,8 +23,7 @@
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
-// E1a has the mapped route only (today's hints: core::read_soon / read_done, bit for bit what
-// ooc::for_each_panel does). The explicit route, its claimed buffers, its coherence with
+// The mapped route only so far (core::read_soon / read_done; the panel loop it replaced, E1b). The explicit route, its claimed buffers, its coherence with
 // unwritten mapped changes, its errors (storage_error naming the file and offset; reads in
 // flight cancelled by the destructor) and its read handles come with E2, as do the pull form
 // (a cursor per worker, E1c) and the in-flight default (two of the walk's widest pieces).
@@ -58,6 +57,15 @@ struct Piece {
     uint64_t r0, r1;
     const char* data;
 };
+
+// Stored rows `pitch` bytes apart from `base`, of no class's storage (a BLAS operand's strips, a
+// selection's rows): their layout for the source (offsets only, a row's values are the routine's).
+inline access::Layout pitched_rows(const void* base, uint64_t rows, uint64_t pitch, bool file) {
+    access::Layout L;
+    L.base = static_cast<const char*>(base), L.elem = 1, L.rows = rows, L.cols = pitch, L.stride = pitch;
+    L.bytes = rows * pitch, L.file = file;
+    return L;
+}
 
 class StoredRows {
 public:

@@ -10,6 +10,7 @@
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/core/StoredRows.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
@@ -529,7 +530,8 @@ bool packed_t(const MatrixBase& m, const W* xin, uint64_t w, W* y, const PackedW
             for (auto& i : starts) i += lo;
         }
         auto panels = [&](auto&& body) {
-            if (!src) return ooc::for_each_panel(starts, L.base, L.file, offset, body);
+            if (!src)
+                return io::StoredRows(L, {starts}, io::Passes::again).for_each([&](const io::Piece& q) { body(q.index, q.r0, q.r1); });
             uint64_t most = 0;
             for (size_t p = 0; p + 1 < starts.size(); ++p) most = std::max(most, offset(starts[p + 1]) - offset(starts[p]));
             const core::PoolScratch<char> made(most);
@@ -855,18 +857,17 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
     const bool lower = L.transposed;
     auto row = [&](uint64_t i) { return reinterpret_cast<const T*>(L.stored_row(i).ptr) - i; };  // [j] = A_ij (stored)
     auto offset = [&](uint64_t i) { return L.offset(i); };
-    const char* const base = L.base;
-    const bool file = L.file;
     auto pivot = [](T d) {
         if (d == T(0)) throw pycauset::linalg_error("Singular matrix");
         return d;
     };
     std::copy(b, b + n * k, x);  // (updated in place, then divided)
-    const std::vector<uint64_t> starts = ooc::read_by_panels(file, base + offset(0), offset(n) - offset(0))
+    const std::vector<uint64_t> starts = ooc::read_by_panels(L.file, L.base + offset(0), offset(n) - offset(0))
                                              ? ooc::panel_starts(n, kSolveBlock, offset)
                                              : std::vector<uint64_t>{0, n};
     const uint64_t threads = std::max<uint64_t>(1, ThreadPool::get_num_threads());
-    ooc::for_each_panel(starts, base, file, offset, [&](size_t, uint64_t p0, uint64_t p1) {
+    io::StoredRows(L, {starts, 0, !lower}, io::Passes::again).for_each([&](const io::Piece& q) {
+        const uint64_t p0 = q.r0, p1 = q.r1;
         const uint64_t nb = (p1 - p0 + kSolveBlock - 1) / kSolveBlock;
         for (uint64_t q = 0; q < nb; ++q) {
             const uint64_t r0 = p0 + (lower ? q : nb - 1 - q) * kSolveBlock, r1 = std::min(p1, r0 + kSolveBlock);
@@ -916,7 +917,7 @@ void packed_solve_t(const access::Layout& L, const T* b, uint64_t k, T* x) {
                 }
             });
         }
-    }, 0, !lower);
+    });
 }
 }  // namespace
 

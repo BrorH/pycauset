@@ -141,7 +141,7 @@ On it: the packed product (`CpuMatvecPacked.cpp` `packed_t`: every packed class,
 precision and bool bytes converted as their rows are read), the packed substitution
 (`packed_solve_t`, now given a `Layout`) and the bool symmetric product's rows
 (`MatVec.cpp` `bool_symmetric_counts`). Their own offset lambdas over `get_row_offset` are gone.
-Panels stay `ooc/Panels.hpp`'s (`panel_starts` / `for_each_panel` over `Layout::offset`).
+Panels stay `ooc/Panels.hpp`'s (`panel_starts` over `Layout::offset`), walked by `io::StoredRows`.
 
 Transposed operands are read in stored panels in one round of the pool: each worker takes its
 share of the output blocks through every panel in order, so the workers go down the stored rows
@@ -175,7 +175,7 @@ those files onto `Layout`.
 
 For whoever adds a product or a solve: read a packed operand through `access::Layout`
 (`stored_row`, `offset`, `at`), never the class's offset table; take its rows by
-`ooc::for_each_panel` over `Layout::offset`; read a transposed operand's stored rows a panel at a
+`io::StoredRows` over the `Layout`; read a transposed operand's stored rows a panel at a
 time, the workers each with their output blocks through every panel in order (one round of the
 pool, not one per panel); measure what the product
 needs (magnitudes, integer range) on the product's own read; and run
