@@ -9,7 +9,9 @@ Each benchmark records PyCauset's time (`<op>`) and NumPy's (`<op> numpy`) at th
 ratio is in `extra_info.ratio` (PyCauset over NumPy: below 1 is faster). svd is of a 1.5n x n
 matrix, reduced (full_matrices=False); eigh of a random symmetric one; eigvals_skew and eig_skew
 (the whole spectrum) of a random antisymmetric one, against NumPy's eigvalsh / eigh of -iA; inv_sym
-the inverse of a random symmetric matrix held as the symmetric class (the class kept: ?sytri).
+the inverse of a random symmetric matrix held as the symmetric class (the class kept: ?sytri);
+expm_causal the matrix exponential of a 2D sprinkle's causal matrix (a strict triangle), against
+scipy.linalg.expm of it dense.
 """
 from __future__ import annotations
 
@@ -40,6 +42,10 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.eigvals_skew(m, len(a))), (lambda: np.linalg.eigvalsh(-1j * a))
     if op == "eig_skew":
         return (lambda m: pc.eig_skew(m, len(a))), (lambda: np.linalg.eigh(-1j * a))
+    if op == "expm_causal":
+        import scipy.linalg
+
+        return (lambda m: pc.expm(m)), (lambda: scipy.linalg.expm(a))
     raise SystemExit(f"unknown op {op}")
 
 
@@ -62,9 +68,15 @@ def main():
                 a = a + a.T
             elif op.endswith("_skew"):
                 a = np.triu(a, 1) - np.triu(a, 1).T
+            if op == "expm_causal":
+                causal = [pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=s).C for s in range(r)]
+                a = np.asarray(causal[0]).astype(np.float64)
             rhs = rng.standard_normal((n, 1))
             fp, fn = _calls(op, a, rhs)
-            mats = [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)]
+            if op == "expm_causal":
+                mats = causal
+            else:
+                mats = [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)]
             tp, tn = [], []
             for m in mats:
                 t0 = time.perf_counter()
