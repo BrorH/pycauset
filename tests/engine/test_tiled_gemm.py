@@ -38,9 +38,11 @@ def _in_file(make):
 def _limit_for_room(room):
     """A memory limit that leaves about `room` bytes beside the process's private memory."""
     time.sleep(0.06)  # a fresh reading of the memory (the governor keeps one for 50 ms)
-    probe = 2 << 30
-    pc.set_memory_limit(probe)
-    private = probe - native._memory_budget()[0]
+    # The limit's room is the limit less the private memory and the claimed bytes (budget's
+    # free_less), both read here. Read back from room() under a 2 GiB probe instead, it was
+    # wrong whenever the free memory less the reserve was the smaller figure (CI's sanitizer
+    # runner): the limit came out too large and the tiled case took the RAM route.
+    private = native._memory_pressure()["process_private"] + native._memory_budget()[1]
     pc.set_memory_limit(private + room)
 
 
