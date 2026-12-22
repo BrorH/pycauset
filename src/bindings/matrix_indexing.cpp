@@ -1156,7 +1156,7 @@ inline py::object gather(const MatrixBase& mat, const Selection& sel) {
                          mat.cols() <= 16 * sel.cols.size();
     std::shared_ptr<MatrixBase> out_m;
     std::shared_ptr<VectorBase> out_v;
-    without_gil({&mat}, [&] {
+    without_gil(static_cast<double>(n), {&mat}, [&] {  // (sized by the selection, not the matrix)
         if (by_rows) {
             if (sel.one_d) out_v = pycauset::gather_rows_flat(mat, sel.rows, sel.cols);
             else out_m = pycauset::gather_rows(mat, sel.rows, sel.cols);
@@ -1230,7 +1230,8 @@ inline std::optional<py::object> principal_window(const MatrixBase& mat, const P
         for (uint64_t i = 0; i < r.length; ++i) rows[i] = static_cast<uint64_t>(r.start) + i;
         // A small window of a pending integer product from its operands' rows and columns (the
         // product stays pending: (C @ C)[10:13, 10:13] at n = 6000 computed all of it, 775 ms).
-        auto window = without_gil({&mat}, [&]() -> std::unique_ptr<MatrixBase> {
+        auto window = without_gil(static_cast<double>(r.length) * static_cast<double>(c.length), {&mat},
+                                  [&]() -> std::unique_ptr<MatrixBase> {
             if (auto w = pending_product_window(mat, rows, static_cast<uint64_t>(c.start), c.length))
                 return pycauset::pack_as(*w, st, has_diagonal);
             // Packed storage: its stored rows' first values, in its class (571).
@@ -1324,7 +1325,8 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
         const auto pr = pos.row_positions();
         for (uint64_t k = 0; k < pos.count; ++k) touched += k == 0 || pr[k] != pr[k - 1];
         if (pos.count * 64 >= touched * mat.cols()) {
-            auto v = ::without_gil({&mat}, [&] { return pycauset::gather_rows_points(mat, pr, pos.col_positions()); });
+            auto v = ::without_gil(static_cast<double>(touched) * static_cast<double>(mat.cols()), {&mat},
+                                   [&] { return pycauset::gather_rows_points(mat, pr, pos.col_positions()); });
             return py::cast(std::shared_ptr<VectorBase>(v.release()));
         }
         return gather(mat, select(mask_parsed(pos)));
@@ -1369,7 +1371,8 @@ py::object matrixbase_getitem_dispatch(const MatrixBase& mat, const py::object& 
             for (size_t k = 1; consecutive && k < sel.cols.size(); ++k) consecutive = sel.cols[k] == sel.cols[0] + k;
             if (consecutive && !sel.rows.empty()) {
                 const bool pending_ok = !parsed.rows.is_scalar;
-                auto window = without_gil({&mat}, [&]() -> std::unique_ptr<MatrixBase> {
+                auto window = without_gil(static_cast<double>(sel.rows.size()) * static_cast<double>(sel.cols.size()), {&mat},
+                                          [&]() -> std::unique_ptr<MatrixBase> {
                     if (pending_ok)
                         if (auto w = pending_product_window(mat, sel.rows, sel.cols[0], sel.cols.size())) return w;
                     return pycauset::window_copy(mat, sel.rows, sel.cols[0], sel.cols.size());
