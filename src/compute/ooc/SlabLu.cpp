@@ -257,7 +257,10 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
     bool reported = false;
     const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2 + slabs);
     size_t done = 0;
-    auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
+    // (One slab is the whole kernel, its own blocking step: no tick or check of ours, as before.)
+    auto tick = [&] {
+        if (slabs > 1) core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
+    };
 
     for (uint64_t j0 = 0; j0 < n; j0 += w) {
         const uint64_t j1 = std::min(n, j0 + w), wj = j1 - j0;
@@ -291,7 +294,7 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
             if (q + 1 == cs.size() || cs[q + 1].first) tick();
         }
         if (j0 < k) {
-            core::long_run_check_interrupt();
+            if (j0) core::long_run_check_interrupt();
             (void)lu_factor<T>(static_cast<int64_t>(m - j0), static_cast<int64_t>(wj), s + j0, static_cast<int64_t>(m),
                                ipiv.data() + j0);  // a zero pivot: singular, still factored
             for (uint64_t i = j0; i < std::min(j1, k); ++i) ipiv[i] += static_cast<lapack_int>(j0);
@@ -464,7 +467,9 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     bool reported = false;
     const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2 * ((w + u - 1) / u));
     size_t done = 0;
-    auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
+    auto tick = [&] {
+        if (slabs > 1) core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported);
+    };
     for (uint64_t j0 = 0; j0 < n; j0 += w) {
         const uint64_t j1 = std::min(n, j0 + w), wj = j1 - j0, ld = n - j0;
         T* s = sbuf.get();
@@ -490,7 +495,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
             if (file) loader.used(base + off(k0), off(k1) - off(k0));
             tick();
         }
-        core::long_run_check_interrupt();
+        if (j0) core::long_run_check_interrupt();
         // NumPy's route: ?potrf('L') on the column-major slab (the 'U' form on A^T has other nan /
         // inf parts: catalog 191).
         const double cube = static_cast<double>(wj) * static_cast<double>(wj) * static_cast<double>(wj) *
@@ -550,7 +555,7 @@ void slab_lu_unpack(const T* f, bool f_file, uint64_t m, uint64_t n, const int32
             loader.wait();
             s = buf.get();
         }
-        core::long_run_check_interrupt();
+        if (j0) core::long_run_check_interrupt();
         // U's rows [0, k) and L's rows [0, m), columns [j0, j1).
         unpack_tiles<T, true>(s, m, j0, j1, u, k, n);
         unpack_tiles<T, false>(s, m, j0, std::min(j1, k), l, m, k);
