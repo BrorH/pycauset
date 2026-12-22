@@ -1,9 +1,9 @@
 """A file read across its stored order in bands (math/Access.hpp bands): a band's run of each
 stored row is its rows' values, so in a band that holds at most 64 MB of a wide result every band
 read every page of the storage (an int8 operand into a float64 result at n = 4133: 3 reads of each
-page, 49 at n = 100 000). A file can page: its bands are as tall as the runs ask where the memory
-budget has room. RAM keeps the 64 MB bands (taller ones are slower there; the read gate's budget,
-tests/atlas/reads.py)."""
+page; about 9 at n = 100 000, where the bands keep their floor of 512 rows). A file can page:
+its bands are as tall as the runs ask where the memory budget has room. RAM keeps the 64 MB bands
+(taller ones are slower there; the read gate's budget, tests/atlas/reads.py)."""
 
 import pycauset as pc
 

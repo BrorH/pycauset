@@ -405,8 +405,8 @@ int8 cells read more than at the gate's sides, all the same cause: `band_rows` (
 64 MB of its result, and a 1-byte operand read into an 8-byte result (`A.T.astype(float64)`, a
 float map of an antisymmetric int8 operand into a dense result) got bands of 64 MB / (8 n) rows.
 A band's run of each stored row is its rows' values, here 2,029 bytes at n = 4,133: under a page,
-so every band read every page (3 reads at n = 4,133, 7.1 at 12,000, and 49 at n = 100,000 on a
-file; 2 at the gate's side, which hid it as `twice`).
+so every band read every page (3 reads at n = 4,133, 7.1 at 12,000, and about 9 at n = 100,000 on a
+file, where a band keeps its floor of 512 rows; 2 at the gate's side, which hid it as `twice`).
 - **A file's bands are as tall as the runs ask** (`kRunBytes` of each stored row): `access::bands`
   claims the band's memory past 64 MB from the budget (`budget::Claim` "access.bands", at most half
   the room; the caller holds the claim for its band loop, so the write-behind, the derived cache
