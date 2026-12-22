@@ -81,9 +81,10 @@ _ONE_BY_ONE = {
     "diagonal": lambda: pc.DiagonalMatrix(1, dtype="bool"),
     "causal": lambda: pc.causal_matrix(1, seed=1),
 }
-_CASES = ([(op, k, dt) for op in ("__ior__", "__iand__", "__ixor__") for k in _ONE_BY_ONE for dt in ("bool", "int8")] +
-          [(op, k, dt) for op in ("__iadd__", "__isub__", "__imul__") for k in _ONE_BY_ONE for dt in ("int8", "float64")] +
-          [(op, "triangle", "float64") for op in ("__iadd__", "__isub__", "__imul__")])
+_BITWISE, _ARITH = ("__ior__", "__iand__", "__ixor__"), ("__iadd__", "__isub__", "__imul__")
+_CASES = ([(op, k, dt) for op in _BITWISE for k in _ONE_BY_ONE for dt in ("bool", "int8")] +
+          [(op, k, dt) for op in _ARITH for k in _ONE_BY_ONE for dt in ("int8", "float64")] +
+          [(op, "triangle", "float64") for op in _ARITH])
 
 
 @pytest.mark.parametrize("op, kind, dt", _CASES)
