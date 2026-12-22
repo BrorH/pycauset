@@ -21,6 +21,7 @@ from . import binary as _binary
 from . import elementwise as _elementwise
 from . import indexing as _indexing
 from . import inplace as _inplace
+from . import npfunctions as _npfunctions
 from . import ufuncs as _ufuncs
 from .arithmetic import dot, materialize
 from .construct import diagonal
@@ -73,6 +74,9 @@ def _install_array_export_hook(native_type: Any) -> None:
     # ufuncs as the operators (ndarray + M is M.__radd__), every other one is refused with NumPy's
     # TypeError: nothing is exported behind the caller's back (ufuncs.py).
     native_type.__array_ufunc__ = _ufuncs.array_ufunc
+    # NumPy's functions: array_equal / array_equiv natively (their NumPy versions turned a refused
+    # export into False), every other one as before (npfunctions.py; decision 3 is open).
+    native_type.__array_function__ = _npfunctions.array_function
     native_type.__abs__ = _ufuncs.abs_method
     native_type.__array_priority__ = 1e6
     setattr(native_type, "__pycauset_array_wrapped__", True)
