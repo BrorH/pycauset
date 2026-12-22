@@ -21,8 +21,8 @@ Two kinds of count:
    (`--update`), so the counts only go down. Comments are not counted.
    - `fit_questions`: a `budget::` call (fits, room, place_in_ram, keep_resident, derived_share,
      Claim, ...) outside core: a decision about memory that belongs to the plan. The budget's
-     setters bound for Python (`set_limit`, `limit`, `set_thread_request`) are settings, not
-     questions, and are not counted.
+     setters bound for Python (`set_limit`, `limit`, `set_thread_request`, and the ledger's `hold` /
+     `held` the tests set) are settings, not questions, and are not counted.
    - `placement_questions`: `is_file_backed()` outside core: a kernel choosing its own route by where
      an operand lives (the plan's `of()` answers that, E4).
    - `read_loops`: the I/O hints of a private read loop (`read_soon`, `read_soon_runs`, `read_done`,
@@ -87,7 +87,7 @@ def _strip_cpp(text: str) -> str:
 _PY_COMMENT = re.compile(r"#[^\n]*")
 RATCHETED_CPP = {
     "fit_questions": re.compile(
-        r"\bbudget::(?!(?:set_limit|limit|set_thread_request|Margin|kInRam|kSmallBytes)\b)\w+|"
+        r"\bbudget::(?!(?:set_limit|limit|set_thread_request|hold|held|Held|Margin|kInRam|kSmallBytes)\b)\w+|"
         r"\bnamespace\s+\w+\s*=\s*[\w:]*\bbudget\b|\busing\s+namespace\s+[\w:]*\bbudget\b"
     ),
     "placement_questions": re.compile(r"\bis_file_backed\s*\("),
