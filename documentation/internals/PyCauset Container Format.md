@@ -226,7 +226,7 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 
 `load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`this file has format revision N; this PyCauset reads revision 3 only`); the message is the diagnosis.
+`<path>: this file has format revision N, written by an older PyCauset; ...`, with what to do); the message is the diagnosis.
 
 Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
 introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);

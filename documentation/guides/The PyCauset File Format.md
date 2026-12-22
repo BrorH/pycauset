@@ -147,8 +147,9 @@ from the file's header, without loading the values:
 
 PyCauset is in an early stage, and a file written by one version may not load in another
 (`pc.info` shows the format revision). A PyCauset reads its own revision only (this one: 3) and
-refuses any other with a message saying so: open such a file with the PyCauset that wrote it and
-save it again, or save it as `.npy`. For
+refuses any other with a message saying so. Saving again in the PyCauset that wrote it writes the
+same revision, so the way across is the values: `pc.save_npy` there and `pc.load_npy` here (a
+file of a newer revision needs a newer PyCauset). For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

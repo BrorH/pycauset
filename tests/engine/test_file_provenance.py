@@ -68,7 +68,9 @@ def test_a_file_of_another_revision_says_so(tmp_path):
     """One revision is read (no user data to carry over): any other is refused with what to do."""
     p = tmp_path / "m.pycauset"
     pc.save(pc.matrix(np.eye(2)), p)
-    for revision in (1, 2, 99):
+    older = "written by an older PyCauset; this PyCauset reads revision 3 only: export it with pc.save_npy"
+    newer = "written by a newer PyCauset; this PyCauset reads revision 3 only: upgrade PyCauset"
+    for revision, says in ((1, older), (2, older), (4, newer), (99, newer)):
         _set_revision(p, revision)
-        with pytest.raises(ValueError, match=f"revision {revision}; this PyCauset reads revision 3 only"):
+        with pytest.raises(ValueError, match=f"m.pycauset: this file has format revision {revision}, {says}"):
             pc.load(p)

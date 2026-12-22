@@ -273,8 +273,11 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         if magic != _MAGIC:
             raise ValueError("invalid file: magic mismatch")
         if version != _FORMAT_VERSION:
-            raise ValueError(f"this file has format revision {version}; this PyCauset reads revision {_FORMAT_VERSION} "
-                             "only: open it with the PyCauset that wrote it and save it again (or save_npy it)")
+            age = "an older" if version < _FORMAT_VERSION else "a newer"
+            way = ("export it with pc.save_npy in the PyCauset that wrote it and pc.load_npy it here"
+                   if version < _FORMAT_VERSION else "upgrade PyCauset to read it")
+            raise ValueError(f"{path}: this file has format revision {version}, written by {age} PyCauset; this "
+                             f"PyCauset reads revision {_FORMAT_VERSION} only: {way}")
         if endian != _ENDIAN_LITTLE:
             raise ValueError("unsupported endian marker")
         if header_bytes != _HEADER_BYTES:

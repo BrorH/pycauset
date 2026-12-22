@@ -164,7 +164,9 @@ void PersistentObject::initialize_storage(uint64_t size_in_bytes,
     // and deepcopy were refused ("storage holds 676 bytes, 0 expected"), and on Windows its
     // mapping kept the file from being replaced by the next save.
     const bool opens_nothing = !create_new && final_size == 0;
-    if (opens_nothing || backing_file.empty() || backing_file == ":memory:") {
+    if (opens_nothing) {
+        path = ":memory:";  // no bytes: nothing to place, never a file
+    } else if (backing_file.empty() || backing_file == ":memory:") {
         use_ram = place_in_ram(final_size, claimed);
         path = use_ram ? std::string(":memory:") : resolve_backing_file("", fallback_prefix);
     } else {
