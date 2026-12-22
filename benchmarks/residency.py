@@ -218,10 +218,62 @@ def evict(setup: str, workdir: Path) -> None:
         EVICTED.append(f.name)
 
 
+# Plain sequential I/O for the `disk_raw` case (a measurement's setup): 8 MiB pieces from a
+# page-aligned buffer; `direct` opens past the page cache.
+RAW_IO = r'''
+import mmap, ctypes
+_PIECE = 8 << 20
+def _raw_open(name, write, direct):
+    if os.name == "nt":
+        import msvcrt
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = ctypes.c_void_p
+        k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                  ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        flags = 0x08000000 | (0x20000000 if direct else 0)  # SEQUENTIAL_SCAN | NO_BUFFERING
+        h = k.CreateFileW(name, 0x40000000 if write else 0x80000000, 1, None, 2 if write else 3, flags, None)
+        if h in (None, ctypes.c_void_p(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return msvcrt.open_osfhandle(h, os.O_BINARY)
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_TRUNC) if write else os.O_RDONLY
+    return os.open(name, flags | (os.O_DIRECT if direct else 0), 0o644)
+def _raw_read(name, direct):
+    buf = mmap.mmap(-1, _PIECE)
+    fd = _raw_open(name, False, direct)
+    n = 0; t = time.perf_counter()
+    while True:
+        got = os.readv(fd, [buf]) if hasattr(os, "readv") else _win_read(fd, buf)
+        if got <= 0:
+            break
+        n += got
+    t = time.perf_counter() - t
+    os.close(fd)
+    return "%.0f MB/s (%d bytes)" % (n / t / 2**20, n)
+def _win_read(fd, buf):
+    import msvcrt
+    got = ctypes.c_uint32(0)
+    ok = ctypes.windll.kernel32.ReadFile(ctypes.c_void_p(msvcrt.get_osfhandle(fd)),
+                                         (ctypes.c_char * _PIECE).from_buffer(buf), _PIECE, ctypes.byref(got), None)
+    return got.value if ok else 0
+def _raw_write(name, size, direct):
+    buf = mmap.mmap(-1, _PIECE)
+    buf[:] = np.random.default_rng(1).bytes(_PIECE)
+    fd = _raw_open(name, True, direct)
+    n = 0; t = time.perf_counter()
+    while n < size:
+        n += os.write(fd, buf)
+    if not direct:
+        os.fsync(fd)
+    t = time.perf_counter() - t
+    os.close(fd)
+    return "%.0f MB/s (%d bytes)" % (n / t / 2**20, n)
+'''
+
+
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
              "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
-             "file_bands", "pc_queue")
+             "file_bands", "pc_queue", "disk_raw")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -1314,6 +1366,19 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "max(A.T,axis=1)": (big, "s = pc.max(A.T, axis=1)", None),
         "A+=1[loaded]": (big, "A += 1.0; A[0, 0]", None),
     }, 1)
+    # The disk's own speed (sprint, 2026-12-22: Linux against Windows): every other row's bytes per
+    # second are read as a share of these. Plain Python, no engine: the big file read from its start
+    # in 8 MiB pieces, through the page cache (as the engine's reads go; the harness empties the
+    # cache first) and past it (O_DIRECT / FILE_FLAG_NO_BUFFERING: the device alone), and 8 GiB
+    # written to a new file the same two ways (the buffered one timed to the end of its fsync).
+    # EXTRA is the speed in MB/s (2^20 bytes).
+    raw = RAW_IO + f"NAME = '{an}'\n"
+    out["disk_raw"] = ({
+        "raw:read(cache)": (raw, "EXTRA = _raw_read(NAME, False)", None),
+        "raw:read(direct)": (raw, "EXTRA = _raw_read(NAME, True)", None),
+        "raw:write(cache+fsync)": (raw, "EXTRA = _raw_write('tmp_out.npy', 8 << 30, False)", None),
+        "raw:write(direct)": (raw, "EXTRA = _raw_write('tmp_out.npy', 8 << 30, True)", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1385,7 +1450,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("file_bands", "pc_queue",
+    optional = ("file_bands", "pc_queue", "disk_raw",
                 "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
