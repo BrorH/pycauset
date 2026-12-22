@@ -19,7 +19,9 @@
 
 #include "numpy_import.hpp"
 #include "scalar_args.hpp"
+#include "bindings_common.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
+#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
@@ -29,12 +31,19 @@ struct Operand {
     enum class Kind { None, Scalar, Matrix, Vector };
     Kind kind = Kind::None;
     pycauset::ScalarArg scalar;                    // Kind::Scalar
+    bool beyond_float = false;                     // Kind::Scalar: a Python int past float64's range
     py::object value;                              // Kind::Scalar: the value as Python holds it
     std::shared_ptr<pycauset::MatrixBase> matrix;  // Kind::Matrix: a matrix, a 2-d array or nested list
     std::shared_ptr<pycauset::VectorBase> vector;  // Kind::Vector: a vector, a 1-d array or flat list
 
     explicit operator bool() const { return kind != Kind::None; }
     bool is_scalar() const { return kind == Kind::Scalar; }
+    // The scalar as arithmetic computes with it. A Python int past float64's range has no value
+    // there (NumPy 2's OverflowError); a comparison answers it (huge_int_compare).
+    const pycauset::ScalarArg& number() const {
+        if (beyond_float) throw std::overflow_error("int too large to convert to float");
+        return scalar;
+    }
     // NumPy's shape of the operand: (n,) for a vector, (1, n) for a transposed one.
     std::vector<uint64_t> shape() const {
         if (kind == Kind::Matrix) return {matrix->rows(), matrix->cols()};
@@ -83,6 +92,20 @@ inline Operand operand_of(const py::handle& other_in) {
                                       " dimensions: PyCauset's objects have one or two");
         }
     }
+    if (PyLong_Check(other.ptr()) && !PyBool_Check(other.ptr())) {
+        // Past float64's range (PyLong_AsDouble would raise): its sign is all a comparison needs.
+        const double d = PyLong_AsDouble(other.ptr());
+        if (d == -1.0 && PyErr_Occurred()) {
+            if (!PyErr_ExceptionMatches(PyExc_OverflowError)) throw py::error_already_set();
+            PyErr_Clear();
+            o.kind = Operand::Kind::Scalar;
+            o.value = other;
+            o.beyond_float = true;
+            o.scalar = pycauset::ScalarArg::from_double(other > py::int_(0) ? HUGE_VAL : -HUGE_VAL);
+            o.scalar.beyond_64_bits = true;
+            return o;
+        }
+    }
     if (to_scalar_arg(other, o.scalar)) {
         o.kind = Operand::Kind::Scalar;
         o.value = other;
@@ -115,7 +138,10 @@ inline std::shared_ptr<pycauset::MatrixBase> compare_operand(const pycauset::Mat
 inline std::unique_ptr<pycauset::MatrixBase> huge_int_compare(const pycauset::MatrixBase& a, const Operand& o, pycauset::CompareOp op) {
     if (!o.is_scalar() || !o.scalar.beyond_64_bits) return nullptr;
     const pycauset::DataType dt = a.get_data_type();
-    if (pycauset::is_complex_dtype(dt) || pycauset::is_real_float_dtype(dt)) return pycauset::compare(a, *compare_scalar(dt, o.scalar), op);
+    if (pycauset::is_complex_dtype(dt) || pycauset::is_real_float_dtype(dt)) {
+        const auto b = compare_scalar(dt, o.number());  // (float(k): NumPy's OverflowError past float64)
+        return without_gil({&a}, [&] { return pycauset::compare(a, *b, op); });
+    }
     using C = pycauset::CompareOp;
     const bool above = o.scalar.f > 0;  // k above every element
     const bool truth = above ? (op == C::Ne || op == C::Lt || op == C::Le) : (op == C::Ne || op == C::Gt || op == C::Ge);
@@ -131,7 +157,7 @@ inline std::unique_ptr<pycauset::MatrixBase> huge_int_compare(const pycauset::Ma
 // themselves. Null: not an operand.
 inline std::shared_ptr<pycauset::MatrixBase> bitwise_operand(const pycauset::MatrixBase& a, const Operand& o) {
     if (!o.is_scalar()) return o.as_matrix();
-    pycauset::ScalarArg s = o.scalar;
+    pycauset::ScalarArg s = o.scalar;  // (a Python int past 64 bits: out of bounds, as 2**70's)
     const pycauset::DataType adt = a.get_data_type();
     if (s.kind == pycauset::ScalarArg::Kind::Int && !s.strong && !pycauset::is_real_float_dtype(adt) && !pycauset::is_complex_dtype(adt)) {
         const pycauset::DataType dt = adt == pycauset::DataType::BIT ? pycauset::DataType::INT64 : adt;

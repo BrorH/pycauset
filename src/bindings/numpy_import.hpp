@@ -8,7 +8,6 @@
 #include "element_conversion.hpp"
 #include "numpy_dtypes.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
-#include "pycauset/math/Compare.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/Float16.hpp"

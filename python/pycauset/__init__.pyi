@@ -257,19 +257,6 @@ class MatrixBase:
     def __lt__(self, other: typing.Any) -> typing.Any:
         ...
 
-    @typing.overload
-    def __matmul__(self, other: MatrixBase) -> MatrixBase:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: VectorBase) -> typing.Any:
-        ...
-
-    @typing.overload
-    def __matmul__(self, other: numpy.ndarray) -> typing.Any:
-        ...
-
-    @typing.overload
     def __matmul__(self, other: typing.Any) -> typing.Any:
         ...
 
@@ -318,7 +305,7 @@ class MatrixBase:
     def __rlshift__(self, other: typing.Any) -> typing.Any:
         ...
 
-    def __rmatmul__(self, other: numpy.ndarray) -> typing.Any:
+    def __rmatmul__(self, other: typing.Any) -> typing.Any:
         ...
 
     def __rmod__(self, other: typing.Any) -> typing.Any:

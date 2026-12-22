@@ -1405,3 +1405,19 @@ def test_a_bool_symmetric_matrix_with_a_constant_is_mirrored_without_its_bits_wr
         assert "bit_words.symmetric" not in log
         for got, ref in ((C, ~a), (B ^ True, ~a), (B | False, a), (B & True, a), (True ^ B, ~a)):
             np.testing.assert_array_equal(pc.to_numpy(got), ref)
+
+
+def test_an_int_past_float64_still_compares_with_integers_as_numpy():
+    # NumPy 2 answers int8 [1] == 10**400 (False); float(10**400) raised OverflowError on every
+    # operator once every operand went through one scalar reading (catalog 630). Arithmetic and a
+    # float operand still raise, as NumPy's.
+    a = np.array([[1, -2]], dtype=np.int8)
+    M, v = pc.matrix(a), pc.vector(a[0])
+    for k in (10**400, -(10**400)):
+        for op in (operator.eq, operator.ne, operator.lt, operator.le, operator.gt, operator.ge):
+            np.testing.assert_array_equal(to_np(op(M, k)), op(a, k))
+            np.testing.assert_array_equal(to_np(op(v, k)), op(a[0], k))
+    F = pc.matrix(a.astype(np.float64))
+    for f in (lambda: F == 10**400, lambda: M + 10**400, lambda: v * 10**400, lambda: M ** 10**400, lambda: M & 10**400):
+        with pytest.raises(OverflowError):
+            f()

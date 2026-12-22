@@ -1407,5 +1407,4 @@ void matrixbase_setitem_dispatch(MatrixBase& mat, const py::object& key, const p
     });
 }
 
-
 }  // namespace pycauset_bindings::indexing

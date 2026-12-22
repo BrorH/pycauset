@@ -384,7 +384,7 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other, Ari
         if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
         return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
-    const ScalarArg& s = o.scalar;
+    const ScalarArg& s = o.number();
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
     auto out = without_gil({&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); }, Release::Early);
     if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == ScalarArg::Kind::Int, out->get_data_type());
@@ -398,7 +398,7 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other, bool 
     pycauset::core::OperationName name("power");
     const Operand o = operand_of(other);
     if (!o.is_scalar()) return not_implemented();
-    const ScalarArg& s = o.scalar;
+    const ScalarArg& s = o.number();
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
     auto out = without_gil({&a}, [&] {
@@ -415,7 +415,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     const Operand o = operand_of(other);
     pycauset_bindings::check_vector_broadcast(v, o, false);
     // A unit vector against a scalar: a fill plus the active bit (no n-element write-out). Python
-    // ints past int64 keep huge_int_compare's route.
+    // ints past 64 bits keep huge_int_compare's route.
     if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
         if (o.kind == Operand::Kind::Vector)  // two unit vectors: proxies again
             if (auto u = pycauset::unit_vector_compare(v, *o.vector, op)) return py::cast(std::shared_ptr<VectorBase>(u.release()));

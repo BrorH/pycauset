@@ -276,10 +276,11 @@ inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase&
 // operand (operand.hpp). Scalars go to scalar_op (NumPy result dtypes, exact integers, O(1) float
 // views); matrices, arrays and lists to the element-wise ops, a 1-d one as a row (NumPy's
 // broadcasting). Anything else returns NotImplemented (e.g. BlockMatrix handles it).
-inline py::object matrix_arith(const MatrixBase& a, const Operand& o, Arith op, bool reflected) {
+inline py::object matrix_arith(const MatrixBase& a, const py::object& other, Arith op, bool reflected) {
     pycauset::core::OperationName name("element-wise arithmetic");
+    const Operand o = operand_of(other);
     if (o.is_scalar()) {
-        const pycauset::ScalarArg& s = o.scalar;
+        const pycauset::ScalarArg& s = o.number();
         // A NumPy scalar of another float width (float64 M * np.float32(0.5) is float32): the same
         // notice as for two matrices (DType System §9). It fired only for a scalar wider than the
         // matrix.
@@ -321,7 +322,7 @@ inline py::object matrix_pow(const MatrixBase& a, const py::object& other, bool 
     pycauset::core::OperationName name("power");
     const Operand o = operand_of(other);
     if (!o.is_scalar()) return not_implemented();
-    const pycauset::ScalarArg& s = o.scalar;
+    const pycauset::ScalarArg& s = o.number();
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
     auto out = without_gil({&a}, [&] { return pycauset::scalar_power(a, s, reflected, operator_form); }, Release::Early);
@@ -530,20 +531,20 @@ void bind_matrix_classes(py::module_& m) {
                 return not_implemented();
             },
             py::arg("other"), py::is_operator())
-        .def("__add__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Add, false); }, py::arg("other"), py::is_operator())
-        .def("__radd__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Add, true); }, py::arg("other"), py::is_operator())
-        .def("__sub__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Sub, false); }, py::arg("other"), py::is_operator())
-        .def("__rsub__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Sub, true); }, py::arg("other"), py::is_operator())
-        .def("__mul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Mul, false); }, py::arg("other"), py::is_operator())
-        .def("__rmul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Mul, true); }, py::arg("other"), py::is_operator())
-        .def("__truediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Div, false); }, py::arg("other"), py::is_operator())
+        .def("__add__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Add, false); }, py::arg("other"), py::is_operator())
+        .def("__radd__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Add, true); }, py::arg("other"), py::is_operator())
+        .def("__sub__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Sub, false); }, py::arg("other"), py::is_operator())
+        .def("__rsub__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Sub, true); }, py::arg("other"), py::is_operator())
+        .def("__mul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, false); }, py::arg("other"), py::is_operator())
+        .def("__rmul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, true); }, py::arg("other"), py::is_operator())
+        .def("__truediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
         .def("__pow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, false); }, py::arg("other"), py::is_operator(),
              "M ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
         .def("__rpow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, true); }, py::arg("other"), py::is_operator(),
              "s ** M: s to the power of every element (np.power).")
         .def("_power", [](const MatrixBase& a, const py::object& b, bool reflected) { return matrix_pow(a, b, reflected, false); },
              py::arg("other"), py::arg("reflected"), "The ufunc np.power(M, s) / np.power(s, M): `**` without its sqrt loop for 0.5.")
-        .def("__rtruediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, operand_of(b), Arith::Div, true); }, py::arg("other"), py::is_operator())
+        .def("__rtruediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def(
             "__neg__",
             [](const MatrixBase& a) {
