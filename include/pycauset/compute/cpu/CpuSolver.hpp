@@ -117,6 +117,11 @@ bool solve_triangular_packed(const MatrixBase& A, const MatrixBase& B, MatrixBas
 void lstsq(const MatrixBase& A, const MatrixBase& B, MatrixBase& X);
 // The upper triangle of a dense plain square matrix replaced by its inverse (?trtri).
 void triangular_inverse(MatrixBase& A);
+// In place, a dense square matrix of the symmetric family to its inverse in the same class, by the
+// Bunch-Kaufman factorization: `kind` 0 symmetric (?sytrf / ?sytri, complex symmetric too),
+// 1 Hermitian (?hetrf / ?hetri), 2 skew-Hermitian (iA is Hermitian: A^-1 = i (iA)^-1).
+// A zero pivot raises LinAlgError("Singular matrix"). False (A unchanged): an inf or nan element.
+bool symmetric_inverse(MatrixBase& A, int kind);
 
 // Matrix functions (CpuMatrixFunctions.cpp; the entries are math/MatrixFunctions.cpp).
 // e^A by Pade approximation with scaling and squaring (Al-Mohy & Higham 2009, as scipy.linalg's
