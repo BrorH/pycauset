@@ -46,3 +46,13 @@ def test_other_numpy_functions_unchanged(no_export):
     pc.set_export_max_bytes(None)
     assert np.trace(A) == 7.0
     assert isinstance(np.copy(A), np.ndarray)
+
+
+def test_array_equiv_with_a_scalar():
+    # Slot 13 on the first version: a scalar or 0-d array operand compared unequal.
+    M = pc.matrix(np.full((3, 3), 2.0))
+    for s in (2, np.float64(2), np.array(2.0)):
+        assert np.array_equiv(M, s) and np.array_equiv(s, M)
+        assert not np.array_equal(M, s)
+        assert not np.array_equiv(M, s + 1)
+    assert np.array_equiv(pc.vector(np.ones(4)), 1)

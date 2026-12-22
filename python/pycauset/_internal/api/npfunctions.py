@@ -24,6 +24,9 @@ def _operand(x: Any) -> Any:
     if isinstance(x, _NATIVE):
         return x
     try:
+        if np.ndim(x) == 0:  # a number or a 0-d array: compared as a scalar operand
+            v = np.asarray(x)
+            return v[()] if v.dtype.kind in "biufc" else None
         return _ops._import_operand(x)
     except Exception:  # (NumPy's rule: an operand it cannot read compares unequal)
         return None
