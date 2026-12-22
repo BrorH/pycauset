@@ -50,10 +50,13 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   committed run; `--no-record` only for a run whose numbers go nowhere. The database is
   append-only. Test-suite runs are not benchmarks and are not kept. `tools/check_pr_rules.py`
   enforces it (BENCHMARKS.md, "The database").
-- Growth is explained and documentation travels with the code. A PR may grow src/ + include/ by
-  at most 150 net lines without the `net-positive-ok` label and a reason in its description (which
-  shared piece was missing, what the PR deleted); look for the shared piece first and move the old
-  sites onto it in the same PR. A PR that adds an engine file or grows the engine past 60 lines
+- No second copies, and documentation travels with the code. Growth is fine; repetition and
+  one-case solutions are not. Before writing, find the shared piece that already does it and
+  extend it in its most general form, moving the old sites onto it in the same PR. A PR that grows
+  src/ + include/ by more than 150 net lines says in its description which shared piece it
+  extends (or why none fits) and carries the `net-positive-ok` label. Memory and disk decisions
+  (budget questions, read hints, raw writes) outside core/ are ratcheted per file by
+  `tools/check_dispatch.py`: route new ones through the plan, the stored-rows source or the sink. A PR that adds an engine file or grows the engine past 60 lines
   changes its page under documentation/ (Architecture.md, its design note) or carries
   `docs-unchanged`. `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
   documentation/dev/WHAT_CHANGED.md.

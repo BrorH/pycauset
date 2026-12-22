@@ -35,6 +35,15 @@ the same PR (`--update`). Most of them are fast-path picks where the general pat
 right; the ratchet does not ask for zero, only that none is added: a new rule goes to the shared
 layer (the rulebook, StructureResolver, the class questions) and its callers ask it.
 
+A second per-file ratchet counts the memory-and-disk decisions taken outside their one owner, the
+"second way" that explicit I/O everywhere deletes (documentation/dev/design/MEMORY_PLAN.md;
+explicit-io-everywhere, steps 4 and 5): `budget_questions` (a kernel asking the budget whether
+something fits or stays resident, or choosing a read / write route itself, instead of asking the
+plan), `let_go` (read-ahead and drop hints, `read_soon` / `read_done`, outside the stored-rows source)
+and `raw_writes` (`pwrite` / `WriteFile` outside the sink). core/ owns them and is not counted. Same
+rule: a file above its count fails, below it fails until lowered, so a new site goes through the
+plan, the source or the sink, and the counts only fall, towards zero.
+
 It also fails when the kernel families change: a new src/math/*Family.hpp needs a design note the
 maintainer approved, then its name added to FAMILIES here (Adding Operations.md, "No family
 fits"). One operation never justifies a family."""
@@ -123,6 +132,20 @@ DTYPE_TESTS = re.compile(r"[!=]=\s*(?:\w+::)+(?:" + _DTYPE_NAMES + r")\b|\b(?:\w
 CLASS_NAMED = re.compile(r"\bcls::(?!expect\b|as\b|detail\b|Kind\b)\w+")
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 RATCHETED = {"structure_tests": STRUCTURE_TESTS, "dtype_tests": DTYPE_TESTS, "class_named": CLASS_NAMED}
+# The memory-and-disk second ways (module docstring): counted everywhere but in their owner, core/.
+IO_OWNERS = ("src/core/", "include/pycauset/core/")
+IO_RATCHETED = {
+    "budget_questions": re.compile(
+        r"\bbudget::(?:fits|place_in_ram|keep_resident|room|in_memory|admit_private_write|derived_share)\b|"
+        r"\bchoose_(?:read|write)_route\b"),
+    "let_go": re.compile(r"\bread_(?:soon|done)\s*\("),
+    "raw_writes": re.compile(r"\bpwrite\s*\(|\bWriteFile\s*\("),
+}
+IO_WHY = {
+    "budget_questions": "ask the call's plan (resident or streamed), not the budget, and let it pick the route",
+    "let_go": "read through the stored-rows source, which owns read-ahead and letting go",
+    "raw_writes": "write a result past the memory through the sink (RangeWriter)",
+}
 
 
 def type_branches(text: str) -> int:
@@ -155,7 +178,7 @@ def families_ok() -> bool:
 
 def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
     switches = casts = branches = offsets = origins = 0
-    per_file: dict[str, dict[str, int]] = {key: {} for key in RATCHETED}
+    per_file: dict[str, dict[str, int]] = {key: {} for key in (*RATCHETED, *IO_RATCHETED)}
     for top in SOURCES:
         for path in sorted((ROOT / top).rglob("*")):
             if path.suffix not in (".cpp", ".hpp", ".h"):
@@ -166,6 +189,11 @@ def counts() -> tuple[dict[str, int], dict[str, dict[str, int]]]:
                 offsets += len(PACKED_OFFSETS.findall(code_lines(text, "packed-ok")))
             if rel not in DENSE_OWNERS:
                 origins += len(DENSE_ORIGIN.findall(code_lines(text, "packed-ok")))
+            if not rel.startswith(IO_OWNERS):
+                io_code = _COMMENT.sub("", text)
+                for key, pattern in IO_RATCHETED.items():
+                    if n := len(pattern.findall(io_code)):
+                        per_file[key][rel] = n
             if rel in SHARED_LAYER:
                 continue
             switches += len(SWITCH.findall(text))
@@ -189,10 +217,9 @@ def ratchet_ok(now: dict[str, dict[str, int]]) -> bool:
         up = {f: (n, was.get(f, 0)) for f, n in files.items() if n > was.get(f, 0)}
         down = {f: (files.get(f, 0), n) for f, n in was.items() if files.get(f, 0) < n}
         for f, (n, b) in sorted(up.items()):
-            print(
-                f"{key}: {f}: {n}, ratchet {b}: a structure or dtype rule belongs to the shared layer (the "
-                "rulebook, StructureResolver, the class questions), asked from here, not a new comparison"
-            )
+            why = IO_WHY.get(key, "a structure or dtype rule belongs to the shared layer (the rulebook, "
+                                  "StructureResolver, the class questions), asked from here, not a new comparison")
+            print(f"{key}: {f}: {n}, ratchet {b}: {why}")
         for f, (n, b) in sorted(down.items()):
             print(f"{key}: {f}: {n}, ratchet {b}: lower the ratchet in this PR (tools/check_dispatch.py --update)")
         ok = ok and not up and not down
