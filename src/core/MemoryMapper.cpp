@@ -610,6 +610,7 @@ struct Closer {
     const decltype(mapper_process_id()) pid = mapper_process_id();
     Closer() {
         std::thread([this] {
+            pycauset::core::Plan::serve_only();
             for (;;) {
                 PendingClose c;
                 {
@@ -1184,6 +1185,21 @@ void MemoryMapper::open_file(bool create_new) {
         write_fd_ = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         fresh_.store(write_fd_ >= 0, std::memory_order_release);
     }
+    // The explicit-read descriptor (core/RangeReader.hpp), kept from now while the name is this
+    // file's (a save may rename another file over it), for a file that does not fit in memory:
+    // the mapping reads one that fits from the file cache at memory speed, and a descriptor per
+    // object hit the 1,024 limit. Plain reads through the file cache, coherent with MAP_SHARED
+    // (no flush), not O_DIRECT (measured: P16 in the week plan's perf.md).
+    if (base_ptr_ != MAP_FAILED && !anonymous && data_size_ >= pycauset::core::explicit_read_min_bytes()) {
+        if (pycauset::core::explicit_reads_mode() == pycauset::core::ExplicitReads::Always ||
+            !pycauset::core::budget::fits(map_size)) {
+            const int r = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+            hRead_ = r >= 0 ? reinterpret_cast<void*>(static_cast<intptr_t>(r) + 1) : nullptr;
+            read_why_ = hRead_ ? "" : "reopen failed";
+        } else {
+            read_why_ = "fits when mapped";
+        }
+    }
     close(fd);
     if (base_ptr_ == MAP_FAILED) {
         base_ptr_ = nullptr;
@@ -1209,6 +1225,10 @@ void MemoryMapper::close_file() {
     if (write_fd_ >= 0) {
         close(write_fd_);
         write_fd_ = -1;
+    }
+    if (hRead_) {
+        close(static_cast<int>(reinterpret_cast<intptr_t>(hRead_)) - 1);
+        hRead_ = nullptr;
     }
     if (base_ptr_) {
         const size_t granularity = get_granularity();

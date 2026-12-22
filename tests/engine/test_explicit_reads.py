@@ -2,14 +2,13 @@
 
 Kernels that scan large file-backed storage front to back (the bit row pass: C @ v, v @ C, row and
 column sums, the Pauli-Jordan products; the relation count) read it through a RangeReader. Out of
-core on Windows it reads the file with explicit reads instead of the mapping. The values never
+core (Windows and Linux) it reads the file with explicit reads instead of the mapping. The values never
 depend on the route: every test here runs the same calls with explicit reads forced on (for files
 of any size) and switched off, and requires bitwise-equal results, and checks from the kernel log
 that each route really ran.
 """
 from __future__ import annotations
 
-import sys
 import warnings
 
 import pycauset as pc
@@ -21,7 +20,6 @@ from tests.conftest import requires_lazy
 
 native = pc._native
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="explicit reads are the Windows route in R1")
 
 
 class _Explicit:

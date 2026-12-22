@@ -325,8 +325,9 @@ struct Side {
     const MatrixBase& m;
     values::Reader<C> r;
     bool row_bc, col_bc, bits;
-    Side(const MatrixBase& a, uint64_t rows, uint64_t cols)
-        : m(a), r(a), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols) : Side(a, rows, cols, values::Reader<C>(a)) {}
+    Side(const MatrixBase& a, uint64_t rows, uint64_t cols, values::Reader<C> reader)
+        : m(a), r(std::move(reader)), row_bc(a.rows() == 1 && rows != 1), col_bc(a.cols() == 1 && cols != 1),
           bits(r.two_valued() && !row_bc && !col_bc) {
         if (row_bc && col_bc) {  // a 1 x 1 operand: its value, read once
             C buf[1];

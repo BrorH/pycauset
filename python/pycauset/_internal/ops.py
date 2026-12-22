@@ -16,14 +16,6 @@ def _as_pycauset_array(obj: Any) -> Any:
     return _ctx.native._asarray(obj)
 
 
-def _row_as_matrix(x: Any) -> Any:
-    """A transposed vector as the (1, n) matrix it is (solve and lstsq must not read it as a
-    column: `solve(A, v.T)` raises as NumPy and `A @ v.T` do)."""
-    if isinstance(x, _ctx.native.VectorBase) and x.is_transposed():
-        return _as_pycauset_array(np.asarray(x))
-    return x
-
-
 def _traced(op: str, n_operands: int = 1):
     """Write an IO trace around the call: the first `n_operands` positional
     arguments are the operands; the engine's kernel log says what ran."""
@@ -105,22 +97,25 @@ def _is_causet(x: Any) -> bool:
 
 
 def _is_scalar(x: Any) -> bool:
-    return isinstance(x, (bool, int, float, complex, np.generic))
+    """The one scalar rule of the public functions: a Python or NumPy number, or a 0-d array
+    (NumPy's scalar; `_scalar` unwraps it). Anything else is an operand for `_import_operand`."""
+    return isinstance(x, (numbers.Number, np.generic)) or (isinstance(x, np.ndarray) and x.ndim == 0)
+
+
+def _scalar(x: Any) -> Any:
+    """A scalar of `_is_scalar` as the engine takes it (a 0-d array as its NumPy scalar)."""
+    return x[()] if isinstance(x, np.ndarray) else x
 
 
 def elementwise(op: Any, a: Any, b: Any, name: str) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
     `pc.divide(ndarray, ndarray)` is computed in the engine, not in NumPy."""
-    # A 0-d array is its NumPy scalar, as for the operators (not imported as a matrix, which
-    # raises "expects 2-D input, got 0-D").
-    np_ = np
-    a = a[()] if isinstance(a, np_.ndarray) and a.ndim == 0 else a
-    b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
+    # (A 0-d array is its NumPy scalar, as for the operators.)
     if _is_scalar(a) and _is_scalar(b):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
-    a = a if _is_scalar(a) else _import_operand(a)
-    b = b if _is_scalar(b) else _import_operand(b)
+    a = _scalar(a) if _is_scalar(a) else _import_operand(a)
+    b = _scalar(b) if _is_scalar(b) else _import_operand(b)
     return op(a, b)
 
 
@@ -185,7 +180,6 @@ def lstsq(a: Any, b: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))
-    a, b = _row_as_matrix(a), _row_as_matrix(b)
     _refuse_one_dimensional(a, "lstsq")
     b_rows = b.size if isinstance(b, _ctx.native.VectorBase) else b.rows()
     if a.rows() != b_rows:  # NumPy's LinAlgError (a ValueError)
@@ -245,8 +239,6 @@ def _engine_matrix(a: Any) -> Any:
 def _linalg_matrix(a: Any) -> Any:
     """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
     LinAlgError, not "matrix() expects 2-D input, got 1-D"."""
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        return _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -438,11 +430,9 @@ def pinv(a: Any) -> Any:
 def trace(a: Any) -> Any:
     """Sum of the diagonal: exact int for integer matrices, float, or complex. A vector (or a
     1-D array) raises NumPy's ValueError, not matrix()'s "expects 2-D input ... use
-    vector()", a hint about another function. A transposed vector is NumPy's 1 x n matrix."""
+    vector()", a hint about another function."""
     if isinstance(a, _ctx.native.MatrixBase):  # the usual call, first
         return a.trace()
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        return _ctx.native._row_matrix(a).trace()
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -484,13 +474,9 @@ def norm(x: Any, ord: Any = None) -> float:
             and not _is_causet(x) and np.ndim(x) == 1:
         x = _import_operand(x)  # a 1-D array-like is a vector
     if isinstance(x, _ctx.native.VectorBase):
-        if getattr(x, "ndim", 1) != 2:
-            if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
-                raise ValueError(f"Invalid norm order '{ord}' for vectors")
-            return float(_ctx.native.norm(x) if ord is None else _ctx.native._vector_norm(x, float(ord)))
-        # v.T, shape (1, n): NumPy's 1 x n matrix, whose 1-norm is its largest column (|x_j|), not
-        # the vector's sum (norm(v.T, 1) of [3, 4, 0] is 4, not 7).
-        x = _ctx.native._row_matrix(x)
+        if isinstance(ord, str):  # NumPy's message ('fro' / 'nuc' are matrix norms)
+            raise ValueError(f"Invalid norm order '{ord}' for vectors")
+        return float(_ctx.native.norm(x) if ord is None else _ctx.native._vector_norm(x, float(ord)))
     x = _engine_matrix(x)
     if ord is None or ord in ("fro", "f"):
         return float(_ctx.native.norm(x))
@@ -527,8 +513,6 @@ def matrix_rank(a: Any, tol: Any = None) -> int:
 def matrix_power(a: Any, n: int) -> Any:
     """Integer power of a square matrix (A^n) via binary exponentiation; n < 0 inverts first."""
     # A matrix: a vector (or a 1-D list) was squared through matmul into its dot product.
-    if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
-        a = _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
         not isinstance(a, _ctx.native.MatrixBase) and not _is_causet(a)
         and np.ndim(a) < 2
@@ -614,18 +598,13 @@ def outer(a: Any, b: Any) -> Any:
 @_traced("cross", 2)
 def cross(a: Any, b: Any) -> Any:
     """Cross product of two 3-element vectors, as NumPy's cross (multiply dtype; bool raises)."""
-    r = _ctx.native.cross(_engine_vector(a), _engine_vector(b))
-    # A transposed vector is a (1, 3) row: NumPy's result is (1, 3).
-    rows = any(isinstance(x, _ctx.native.VectorBase) and x.is_transposed() for x in (a, b))
-    return r.T if rows else r
+    return _ctx.native.cross(_engine_vector(a), _engine_vector(b))
 
 
 @_traced("vecdot", 2)
 def vecdot(a: Any, b: Any) -> Any:
     """Conjugate dot product sum(conj(a) * b), as NumPy's vdot; for real input this is dot."""
-    # NumPy's vectors have no orientation: a transposed (row) vector is the same vector.
-    a, b = (v.T if v.is_transposed() else v for v in (_engine_vector(x) for x in (a, b)))
-    return a.conj().dot(b)
+    return _engine_vector(a).conj().dot(_engine_vector(b))
 
 
 @_traced("cholesky")
@@ -679,7 +658,7 @@ def lu_factor(a: Any) -> Any:
 
 def _solve_operand(x: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
-    return _row_as_matrix(x if isinstance(x, native) else _as_pycauset_array(np.asarray(x)))
+    return x if isinstance(x, native) else _as_pycauset_array(np.asarray(x))
 
 
 def _factor_pair(name: str, pair: Any, second: str) -> tuple[Any, Any]:
@@ -733,7 +712,6 @@ def solve(a: Any, b: Any) -> Any:
     native = (_ctx.native.MatrixBase, _ctx.native.VectorBase)
     a = a if isinstance(a, native) else _as_pycauset_array(np.asarray(a))
     b = b if isinstance(b, native) else _as_pycauset_array(np.asarray(b))
-    a, b = _row_as_matrix(a), _row_as_matrix(b)
     _refuse_one_dimensional(a, "solve")
     x = _ctx.native.solve(a, b)
     return x

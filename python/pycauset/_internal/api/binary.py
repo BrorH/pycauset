@@ -9,7 +9,6 @@ NumPy's broadcasting, NumPy's result dtype with a scalar weak or strong as NumPy
 
 from __future__ import annotations
 
-import numbers
 from typing import Any
 
 import numpy as np
@@ -48,32 +47,26 @@ FUNCTIONS: dict[str, str] = {
 ALIASES = {"mod": "remainder"}
 
 
-def _is_scalar(x: Any) -> bool:
-    return isinstance(x, (numbers.Number, np.generic)) or (isinstance(x, np.ndarray) and x.ndim == 0)
-
-
-def _scalar(x: Any) -> Any:
-    return x[()] if isinstance(x, np.ndarray) else x
+_is_scalar, _scalar = _ops._is_scalar, _ops._scalar
 
 
 def apply(name: str, x: Any, y: Any) -> Any:
     """f(x, y) for the function `name` of FUNCTIONS (NumPy's broadcasting)."""
     native = _ctx_native
-    rows, vector, row_vector = [], True, False
+    rows, vector = [], True
     for v in (x, y):
         if _is_scalar(v):
             rows.append(_scalar(v))
             continue
         v = _ops._import_operand(v)
         if isinstance(v, native.VectorBase):
-            row_vector = row_vector or bool(v.is_transposed())
             rows.append(native._row_matrix(v))
         else:
             vector = False
             rows.append(v)
     out = native._binary_function(ALIASES.get(name, name), rows[0], rows[1])
     if vector and out.rows() == 1:
-        return native._vector_of_row(out, row_vector)
+        return native._vector_of_row(out)
     return out
 
 

@@ -122,11 +122,15 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
     if (s == S::VECTOR) {
         return pycauset::visit_dtype(dt, [&](auto tag) -> py::object {
             using V = typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type;
-            return py::cast(std::shared_ptr<VectorBase>(std::make_shared<V>(rows, path, offset, seed, scalar, is_transposed)));
+            auto v = std::make_shared<V>(rows, path, offset, seed, scalar);
+            v->set_transposed(is_transposed);  // refuses a transposed vector (VectorBase.hpp)
+            return py::cast(std::shared_ptr<VectorBase>(std::move(v)));
         });
     }
     if (s == S::UNIT_VECTOR) {
-        return py::cast(std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, is_transposed, dt)));
+        auto u = std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, dt);
+        u->set_transposed(is_transposed);
+        return py::cast(std::shared_ptr<VectorBase>(std::move(u)));
     }
     pycauset::MatrixOptions opts;
     opts.has_diagonal = has_diagonal;
@@ -294,7 +298,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         const auto& v = other.cast<const VectorBase&>();
         if (const uint64_t n = v.size(), c = a.cols(); n != c && n != 1 && c != 1) {
             // NumPy's message with the vector's own shape, (n,), not the 1 x n row.
-            const std::string vs = v.is_transposed() ? "(1," + std::to_string(n) + ")" : "(" + std::to_string(n) + ",)";
+            const std::string vs = "(" + std::to_string(n) + ",)";
             const std::string ms = "(" + std::to_string(a.rows()) + "," + std::to_string(c) + ")";
             throw py::value_error("operands could not be broadcast together with shapes " + (reflected ? vs + " " + ms : ms + " " + vs));
         }
@@ -524,13 +528,7 @@ void bind_matrix_classes(py::module_& m) {
             py::arg("other").none(false), py::is_operator())
         .def(
             "__matmul__",
-            [](const MatrixBase& a, const std::shared_ptr<VectorBase>& v) -> py::object {
-                // A transposed vector is a row, shape (1, n) (VectorBase): the product with a (k, 1)
-                // matrix is the (k, n) outer product and any other inner size raises, as NumPy's
-                // matmul. Its orientation was ignored (M @ v.T was M @ v).
-                if (v->is_transposed()) return py::cast(matmul_mm(a, *pycauset::as_row_matrix(*v)));
-                return py::cast(matvec(a, *v));
-            },
+            [](const MatrixBase& a, const std::shared_ptr<VectorBase>& v) { return matvec(a, *v); },
             py::arg("other").none(false), py::is_operator())
         .def(
             "__matmul__",
@@ -671,7 +669,7 @@ void bind_matrix_classes(py::module_& m) {
         .def("__le__", [](const MatrixBase& a, const py::object& o) { return matrix_compare(a, o, pycauset::CompareOp::Le); }, py::arg("other"), py::is_operator())
         .def("__gt__", [](const MatrixBase& a, const py::object& o) { return matrix_compare(a, o, pycauset::CompareOp::Gt); }, py::arg("other"), py::is_operator())
         .def("__ge__", [](const MatrixBase& a, const py::object& o) { return matrix_compare(a, o, pycauset::CompareOp::Ge); }, py::arg("other"), py::is_operator())
-        .def("__invert__", [](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(pycauset::bitwise_not(a).release()); },
+        .def("__invert__", watched([](const MatrixBase& a) { return std::shared_ptr<MatrixBase>(pycauset::bitwise_not(a).release()); }),
              py::is_operator())
         // & | ^ are commutative, so the reflected forms are the same call.
         .def("__and__", [](const MatrixBase& a, const py::object& o) { return matrix_bitwise(a, o, pycauset::BitwiseOp::And); }, py::arg("other"), py::is_operator())

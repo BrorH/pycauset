@@ -2,7 +2,6 @@
 bitwise operations, invert, outer, cross, vecdot, compute_k, and materialize."""
 from __future__ import annotations
 
-import numbers as _numbers
 from typing import Any
 
 from .. import ops as _ops
@@ -18,11 +17,9 @@ def matmul(a: Any, b: Any) -> Any:
     """The matrix product `a @ b` (NumPy's `matmul`), the engine choosing the kernel by structure and dtype.
 
     Shapes as NumPy: `(m, k) @ (k, n)` is `(m, n)`, a matrix times a vector `(m, k) @ (k,)` is
-    `(m,)`, `(k,) @ (k, n)` is `(n,)` (a transposed `(1, k)` vector gives the `(1, n)` row), two
-    vectors their dot product. A transposed vector is PyCauset's own (not NumPy's): `v @ w.T`
-    is the outer product and `v.T @ w` the scalar inner product, and a 1-D NumPy array beside
-    one is a vector too (`ndarray(k,) @ v.T` is the `(k, n)` outer product, NumPy's `(1,) @ (1, n)`
-    rule does not apply). A `BlockMatrix` operand gives a block matrix, block by block.
+    `(m,)`, `(k,) @ (k, n)` is `(n,)`, two vectors their dot product. A vector has no
+    orientation (`v.T` is `v`, as NumPy's): the outer product is `pc.outer(v, w)`, a row
+    `v.reshape(1, -1)`. A `BlockMatrix` operand gives a block matrix, block by block.
 
     Parameters
     ----------
@@ -120,9 +117,8 @@ def dot(a: Any, b: Any) -> Any:
         computed in the type the value bounds give (int64, or uint64 when no product can be
         negative; [[guides/Value Bounds|Value Bounds]]): a result outside it raises
         `OverflowError`, so `[3037000500, -1]` with itself (9223372037000250001, past int64)
-        raises though it fits uint64; `float` or `complex` otherwise. A transposed vector is
-        the `(1, n)` row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product. A scalar
-        operand: `a * b`, as NumPy. Otherwise `matmul`'s result.
+        raises though it fits uint64; `float` or `complex` otherwise. A scalar operand:
+        `a * b`, as NumPy. Otherwise `matmul`'s result.
 
     Raises
     ------
@@ -152,11 +148,8 @@ def dot(a: Any, b: Any) -> Any:
     b_is_vector = native_vector_base is not None and isinstance(b, native_vector_base)
 
     # A scalar operand scales the other, as NumPy's dot of a 0-d array.
-    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
-        return a * b
-    # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product.
-    if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
-        return _ops.matmul(a, b)
+    if _ops._is_scalar(a) or _ops._is_scalar(b):
+        return _ops._scalar(a) * _ops._scalar(b)
     if a_is_vector and b_is_vector:
         fn = getattr(a, "dot", None)
         if fn is None:
