@@ -332,16 +332,23 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
         m = pc.zeros((4096, 4096), dtype=pc.float64)  # 128 MB, a file
         m.fill(1.5)
     assert _in_file(m)
-    # Read through the mapping: on Windows, where free memory is short (budget::fits), a large
-    # read takes the explicit route (RangeReader.cpp), whose ReadFile puts the pages in the file
-    # cache and never in the working set, and the reading then counted only the fill's pages the
-    # write-behind had not trimmed yet (66 MB on a CI runner).
+    # Read through the mapping, with nothing trimming it between the read and the reading. On
+    # Windows, where free memory is short (budget::fits), a large read takes the explicit route
+    # (RangeReader.cpp), whose ReadFile puts the pages in the file cache and never in the working
+    # set; and while memory is short the write-behind's passes take written pages out of the
+    # working set every 200 ms (VirtualUnlock, as they should), the ones just read included. On
+    # a CI runner the reading then counted 66 MB, and with the explicit route off 87 MB, both
+    # right: the pages were gone. So the fill is written first and the passes stay off until the
+    # reading (no page is unwritten meanwhile).
+    native._write_behind_flush_now()
     explicit = native._explicit_reads()
     native._set_explicit_reads(0, explicit[1])
+    native._set_io_hints(False, True, True)
     try:
         assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
         assert native._memory_pressure()["process_file_resident"] >= 100 * MIB
     finally:
+        native._set_io_hints(True, True, True)  # (the defaults; no getter)
         native._set_explicit_reads(*explicit)
 
 
