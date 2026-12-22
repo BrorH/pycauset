@@ -7,6 +7,7 @@ tests.
 from __future__ import annotations
 
 import contextlib
+import gc
 import os
 import signal
 import threading
@@ -104,7 +105,12 @@ def pinned_room(room):
     native = pc._native
     limit = pc.get_memory_limit()
     pc.set_memory_limit(None)
-    native._set_available_override(max(1, native._get_ram_safety_margin() + room))  # (0 is no override)
+    gc.collect()  # (closing temporaries)
+    # The room is the available figure less the reserve and what the budget holds already: file
+    # pages kept resident or dirty (the write-behind; on Windows those of earlier tests' files
+    # stay held), so the room is `room` on top of them.
+    held = native._memory_budget()[1]
+    native._set_available_override(max(1, native._get_ram_safety_margin() + held + room))  # (0: no override)
     native._set_pressure_override(0)
     try:
         yield
