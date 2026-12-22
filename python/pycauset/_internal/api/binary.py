@@ -9,7 +9,6 @@ NumPy's broadcasting, NumPy's result dtype with a scalar weak or strong as NumPy
 
 from __future__ import annotations
 
-import numbers
 from typing import Any
 
 import numpy as np
@@ -48,12 +47,7 @@ FUNCTIONS: dict[str, str] = {
 ALIASES = {"mod": "remainder"}
 
 
-def _is_scalar(x: Any) -> bool:
-    return isinstance(x, (numbers.Number, np.generic)) or (isinstance(x, np.ndarray) and x.ndim == 0)
-
-
-def _scalar(x: Any) -> Any:
-    return x[()] if isinstance(x, np.ndarray) else x
+_is_scalar, _scalar = _ops._is_scalar, _ops._scalar
 
 
 def apply(name: str, x: Any, y: Any) -> Any:

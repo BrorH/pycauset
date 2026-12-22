@@ -245,7 +245,11 @@ These matter only when the last digit, the sign of a zero or an `inf` does.
   store: a triangle's empty part, a diagonal matrix's off-diagonal) is `+0.0` under every view
   and through every route (export, `M[i, j]`, copies, save / load): `(-T)[1, 0]` is `+0.0` where
   NumPy's `-t` gives `-0.0`, so `1 / (-T)` is `+inf` there. An antisymmetric matrix reads `-0.0`
-  below a stored `0.0`. The values compare equal; only `np.signbit` and `1 / x` tell.
+  below a stored `0.0`. A Hermitian matrix stores a real diagonal, so its imaginary part there is
+  `+0.0` where NumPy's arithmetic gives `-0.0` (`S * S` of a skew-Hermitian `S` is Hermitian). On a
+  negative real diagonal value, a function with a branch cut there (`sqrt`, `log`, `**`) then gives
+  the conjugate of NumPy's value: `sqrt(S * S)[0, 0]` is `2j` where NumPy's is `-2j`.
+  The values compare equal; only `np.signbit` and `1 / x` tell, and the branch-cut functions above.
 * **Float sums** ([`pc.sum`](../docs/functions/pycauset.sum.md), `mean`, `trace`) add in another
   order than NumPy's, so they can differ in the last digits, as NumPy's own pairwise sum differs
   from the exact one.

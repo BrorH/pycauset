@@ -50,6 +50,8 @@ DataType values_dtype(BinaryFn f, std::span<const DataType> dtypes);
 // The scalar s as the 1 x 1 operand it is against a matrix of dtype a: NumPy's dtype for it (a NumPy scalar its own,
 // a Python one weak: the matrix's kind, a bool matrix's Python int as int8), an integer wider where
 // its value needs it (value bounds: int8 M // 300 holds 300 in int16).
-std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s);
+// `f`: the function it is an operand of, where its loop fixes the scalar's kind (ldexp's exponent:
+// a Python int is an integer there, as NumPy's loop (f, i), not the other operand's float).
+std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s, std::optional<BinaryFn> f = std::nullopt);
 
 }  // namespace pycauset
