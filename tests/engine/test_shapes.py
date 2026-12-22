@@ -139,7 +139,7 @@ def test_triu_rectangular_and_vectors():
     assert type(pc.triu(A)).__name__ == "DenseMatrix"
     with pytest.raises(ValueError, match="2-D"):
         pc.triu(pc.vector([1, 2]))
-    np.testing.assert_array_equal(_np(pc.triu(pc.vector([1, 2]).T, 1)), [[0, 2]])
+    np.testing.assert_array_equal(_np(pc.triu(pc.vector([1, 2]).reshape(1, -1), 1)), [[0, 2]])
 
 
 @pytest.mark.parametrize("n, m, k", [(3, None, 0), (3, None, -1), (3, 5, 1), (4, 2, -2), (3, None, 2)])
@@ -226,7 +226,8 @@ def test_flips_values_and_views():
     v = pc.vector([1, 2, 3])
     np.testing.assert_array_equal(_np(pc.flip(v)), [3, 2, 1])
     np.testing.assert_array_equal(_np(pc.flipud(v)), [3, 2, 1])
-    assert pc.flip(v.T).shape == (1, 3)
+    assert pc.flip(v.T).shape == (3,)  # v.T is v, as NumPy's
+    assert pc.flip(v.reshape(1, -1)).shape == (1, 3)
     C = pc.causal_matrix(np.triu(np.ones((4, 4), bool), 1))
     np.testing.assert_array_equal(_np(pc.flip(C)), np.flip(np.triu(np.ones((4, 4), bool), 1)))
 

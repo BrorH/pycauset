@@ -40,8 +40,7 @@ def _keep(name: str, keepdims: Any) -> bool:
 def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | None, post: Any = None) -> Any:
     """NumPy's reduction `name` of x: whole(a) with axis None, else the engine's `op` of each line
     (post(result, matrix, axis) applied; op None: post(None, ...) is the result), a 1 x n / n x 1
-    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one);
-    a transposed vector is its 1 x n row."""
+    matrix with keepdims. A vector's only axis is the whole reduction (keepdims: a vector of one)."""
     a = _ops._import_operand(x)
     keep = _keep(name, keepdims)
     if axis is None:
@@ -51,12 +50,9 @@ def _along(x: Any, axis: Any, keepdims: Any, name: str, whole: Any, op: str | No
     axis = _axis_of(a, axis, name)
     m = a
     if isinstance(a, _native.VectorBase):
-        if not a.is_transposed():
-            if not keep:
-                return whole(a)
-            m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
-        else:
-            m = _native._row_matrix(a)
+        if not keep:
+            return whole(a)
+        m, axis, keep = _native._row_matrix(a), 1, False  # (NumPy's shape (1,))
     r = _native._reduce_axis(m, op, axis) if op else None
     if post is not None:
         r = post(r, m, axis)
@@ -254,10 +250,10 @@ def norm(x: Any, ord: Any = None) -> float:
 
 def _axis_of(a: Any, axis: Any, name: str) -> int:
     """`axis` of the reduction `name` on `a`, checked and made non-negative: an integer (TypeError
-    otherwise) within a's dimensions (AxisError otherwise). A transposed vector has two, (1, n)."""
+    otherwise) within a's dimensions (AxisError otherwise)."""
     if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
         raise TypeError(f"{name}: axis must be an integer or None, not {type(axis).__name__}")
-    ndim = 1 if isinstance(a, _native.VectorBase) and not a.is_transposed() else 2
+    ndim = 1 if isinstance(a, _native.VectorBase) else 2
     axis = int(axis)
     if not -ndim <= axis < ndim:
         raise _np.exceptions.AxisError(axis, ndim)
@@ -985,8 +981,6 @@ def _scan(name: str, a: Any, axis: Any, dtype: Any, out: Any) -> Any:
     if axis is not None:
         axis = _axis_of(x, axis, name)
     if isinstance(x, _native.VectorBase):
-        if x.is_transposed() and axis == 0:  # (a 1 x n row: each column of one element)
-            return _inplace.maybe_into(out, lambda: _native._scan(_native._row_matrix(x), name, 0, dt), name)
         return _inplace.maybe_into(out, lambda: _native._scan(x, name, 0, dt), name)
     return _inplace.maybe_into(out, lambda: _native._scan(x, name, -1 if axis is None else axis, dt), name)
 

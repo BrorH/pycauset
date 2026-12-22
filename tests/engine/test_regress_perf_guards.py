@@ -239,7 +239,7 @@ def test_a_vector_fill_is_one_bulk_write():
     assert to_np(w).tolist() == [2.5] * 4
     u = pc.vector(np.zeros(3, np.int16)).T
     u.fill(7)
-    assert to_np(u).tolist() == [[7, 7, 7]]
+    assert to_np(u).tolist() == [7, 7, 7]
 
 
 @pytest.mark.timed
