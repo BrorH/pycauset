@@ -178,3 +178,38 @@ def test_large_mirrored_line_reductions_read_the_stored_rows_once(large_mirrored
         g = nat._debug_read_gate_stop()
         nat._set_derived_cache(True)
     assert g["faults"] <= 1.5 * g["stored_pages"]
+
+
+# A file (placed there by its size or the memory limit) takes the stored rows at every size: the
+# read gate's budget (whole rows below 6,144) is for storage in RAM only. The gate cannot take a
+# mapped file's pages away, so the route is checked here, and its reads by the test above.
+@pytest.mark.parametrize("kind", ["symmetric", "antisymmetric"])
+@pytest.mark.parametrize("op", ["max", "argmax", "var", "count_nonzero"])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("view", ["plain", "T"])
+def test_a_file_reads_the_stored_rows_at_every_size(kind, op, axis, view):
+    n = 1448
+    b = np.random.default_rng(17).standard_normal((n, n))
+    ref = b + b.T if kind == "symmetric" else b - b.T
+    margin, placement = nat._get_ram_safety_margin(), nat._set_thread_placement(0)
+    nat._set_ram_safety_margin(1 << 62)  # (every new object in a file: test_memory_pressure.py's _NoRam)
+    try:
+        m = pc.symmetric(ref) if kind == "symmetric" else pc.antisymmetric(ref)
+    finally:
+        nat._set_ram_safety_margin(margin)
+        nat._set_thread_placement(placement)
+    assert m.backing_file not in ("", ":memory:")
+    x, r = (m.T, ref.T) if view == "T" else (m, ref)
+    nat._set_derived_cache(False)
+    nat._debug_kernel_log_start()
+    try:
+        got = np.asarray(getattr(pc, op)(x, axis=axis))
+    finally:
+        log = nat._debug_kernel_log_stop()
+        nat._set_derived_cache(True)
+    assert "reduce.mirrored_lines" in log, log
+    want = getattr(np, op)(r, axis=axis)
+    if op == "var":
+        np.testing.assert_allclose(got, want, rtol=1e-12)
+    else:
+        np.testing.assert_array_equal(got, want)

@@ -297,7 +297,10 @@ did, and the others read whole logical rows (the lower half a value of every sto
   READS.md; a budgeted cell that the snapshot had `ok` still fails CI): the symmetric family's line
   reductions below their order (`kMirroredRows` = 6,144, counts 3,000) read whole logical rows,
   a value of every stored row's page for each line: 16 through the gate. That storage is at most
-  302 MB (complex128 at n = 6,143), so it does not page, and there the whole rows are 1.2-2.7x
+  302 MB (complex128 at n = 6,143) and in RAM: a file-backed operand (placed in a file by its
+  size or the memory limit) takes the stored rows at every size (`each_row`: `a.is_file_backed()`;
+  `test_a_file_reads_the_stored_rows_at_every_size`), so the budget never covers a read past the
+  memory, and there the whole rows are 1.2-2.7x
   faster in RAM than the stored rows' pass (extremes' lanes, transposed tiles; fewer, taller
   blocks were 3x slower). From the order the stored rows are read once:
   `tests/engine/test_reduce_mirrored_reads.py` gates that route at n = 6,144 (1.0 reads for max,

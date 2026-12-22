@@ -72,6 +72,7 @@
 #include "ZipFamily.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/RangeReader.hpp"
 #include "pycauset/order/Families.hpp"
@@ -610,6 +611,7 @@ Mirror line_mirror(const MatrixBase& a, const zip::Side<C>& S) {
 // (axis 0). Positions are along the line. Block accumulators within 64 MB (at least 32 blocks).
 template <typename C, typename Acc, typename Init>
 std::vector<Acc> mirrored_lines(const zip::Side<C>& S, uint64_t n, const Init& init, Mirror m, bool by_rows) {
+    debug_trace::set_last("reduce.mirrored_lines");
     // (Row part, column part: one of them mirrored, so one buffer serves; Same needs none.)
     if (mirror_blind_v<Acc>) m = Mirror::Same;
     const Mirror mr = by_rows || m == Mirror::Same ? Mirror::None : m, mc = by_rows && m != Mirror::Same ? m : Mirror::None;
@@ -740,8 +742,10 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // height, 16-32 rows at n = 1-2k: argmax 1.6x, max 1.4x slower at n = 1,024, argmax 1.1x at
     // 5,500; 1.1-1.2x faster from 6,000; with the extremes' lanes max 1.2-2.7x slower at n = 1-3k;
     // fewer, taller blocks 3x slower), and the stored triangle is at most 302 MB: in RAM (the read
-    // gate's 16 reads there are pages a file that small keeps; its budget, tests/atlas/reads.py).
-    if (const Mirror m = line_mirror(a, S); m != Mirror::None && n >= mirrored_from<Acc>())
+    // gate's 16 reads there are its budget, tests/atlas/reads.py).
+    // A file (placed there by its size or the memory limit: it can page) takes the stored rows at
+    // every size.
+    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
     // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
