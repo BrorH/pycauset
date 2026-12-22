@@ -1,7 +1,6 @@
-"""Regression tests of identity, diagonal and unit-vector operands."""
+"""Regression tests of identity and diagonal operands."""
 from __future__ import annotations
 
-import operator
 import warnings
 
 import pycauset as pc

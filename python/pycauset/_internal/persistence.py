@@ -231,7 +231,7 @@ def _describe_section(o: Any) -> dict[str, Any]:
         "rows": int(rows),
         "cols": int(cols),
         "seed": int(getattr(o, "seed", 0)),
-        "is_transposed": bool(o.is_transposed()),
+        "is_transposed": False if is_vector else bool(o.is_transposed()),
         "is_conjugated": bool(o.is_conjugated()),
         "scalar": {"real": float(complex(scalar).real), "imag": float(complex(scalar).imag)},
     }

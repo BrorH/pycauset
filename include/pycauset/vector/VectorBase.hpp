@@ -34,7 +34,6 @@ public:
                size_t offset,
                uint64_t seed,
                std::complex<double> scalar,
-               bool is_transposed,
                pycauset::Structure structure, 
                pycauset::DataType data_type);
 

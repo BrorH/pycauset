@@ -87,7 +87,7 @@ def test_orientation_and_factor_carry_over():
     np.testing.assert_array_equal(to_np(w + 1), np.arange(5) * 3 + 1)
     np.testing.assert_array_equal(to_np(v * w), np.arange(5) ** 2 * 3)
     t = v.T + 1
-    assert not t.is_transposed() and to_np(t).tolist() == [1, 2, 3, 4, 5]
+    assert not hasattr(t, "is_transposed") and to_np(t).tolist() == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.parametrize("n", [1, 63, 64, 65, 200])

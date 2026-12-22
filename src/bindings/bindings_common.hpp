@@ -86,7 +86,6 @@ inline const void* structure_class_of(const pycauset::MatrixBase* src, const std
 }
 
 inline const void* structure_class_of(const pycauset::VectorBase* src, const std::type_info*& type) {
-    using S = pycauset::Structure;
     if (src == nullptr) {
         type = nullptr;
         return nullptr;

@@ -71,8 +71,7 @@ std::unique_ptr<VectorBase> ObjectFactory::clone_vector(
     DataType dtype,
     Structure mtype,
     uint64_t seed,
-    std::complex<double> scalar,
-    bool is_transposed
+    std::complex<double> scalar
 ) {
     (void)mtype;  // the one vector structure
     std::unique_ptr<VectorBase> vec = visit_dtype(dtype, [&](auto tag) -> std::unique_ptr<VectorBase> {
@@ -82,7 +81,6 @@ std::unique_ptr<VectorBase> ObjectFactory::clone_vector(
     if (vec) {
         vec->set_seed(seed);
         vec->set_scalar(scalar);
-        vec->set_transposed(is_transposed);
     }
     return vec;
 }

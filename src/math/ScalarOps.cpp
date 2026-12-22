@@ -346,7 +346,7 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     if (a.get_data_type() == DataType::BIT && op == ScalarOpKind::Mul)
         if (const auto row = diagonal_row(a)) {
             auto r = scalar_op(*row, op, s);
-            if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r), false));
+            if (r && r->rows() == 1 && r->cols() == a.cols()) return diagonal_from_vector(*as_vector(std::move(r)));
         }
     // A real rectangular identity with a non-finite factor: its values first (convert writes the
     // factor on the diagonal and 0 elsewhere), then the op. Through the factor its empty part would read

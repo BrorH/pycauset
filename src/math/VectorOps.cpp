@@ -50,7 +50,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
     });
 }
 
-std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transposed) {
+std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m) {
     const uint64_t n = m->rows() * m->cols();
     if (m->rows() != 1 && m->cols() != 1) throw std::logic_error("as_vector: result is not 1 x n");
     // Row storage maps onto a vector. A view (factor, conjugation: -v, 2 * v, 2.5 * v, v.conj())
@@ -74,24 +74,20 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
     });
     out->set_scalar(m->get_scalar());
     out->set_conjugated(m->is_conjugated());
-    out->set_transposed(transposed);
     return out;
 }
 
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s) {
     auto row = as_row_matrix(v);
-    return as_vector(scalar_op(*row, op, s), v.is_transposed());
+    return as_vector(scalar_op(*row, op, s));
 }
 
 std::unique_ptr<VectorBase> negate(const VectorBase& v) {
     auto row = as_row_matrix(v);
-    return as_vector(negate(*row), v.is_transposed());
+    return as_vector(negate(*row));
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
-    // A transposed vector is NumPy's (1, n), and (n,) with (1, n) broadcasts to (1, n): the result
-    // is a row when either operand is (`v + w.T` and `ndarray + v.T` are (1, n)).
-    const bool row = a.is_transposed() || b.is_transposed();
     // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised)
     // ; other differing lengths raise there.
     auto ra = as_row_matrix(a);
@@ -103,7 +99,7 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
         case VectorBinaryOp::Mul: r = elementwise_multiply(*ra, *rb); break;
         case VectorBinaryOp::Div: r = elementwise_divide(*ra, *rb); break;
     }
-    return as_vector(std::move(r), row);
+    return as_vector(std::move(r));
 }
 
 // Entry: diagonal_of (protocol: Adding Operations).
@@ -146,7 +142,7 @@ std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bo
                    std::complex<float>, std::complex<double>>(dc, [&](auto tag) {
         out = linear_of<typename decltype(tag)::type>(*row, n, difference);
     });
-    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt), false);  // rounded once
+    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt));  // rounded once
     return out;
 }
 
@@ -196,7 +192,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
             for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)
         }
     });
-    return as_vector(std::move(row), false);
+    return as_vector(std::move(row));
 }
 
 }  // namespace pycauset

@@ -30,7 +30,7 @@ Vectors are persistent objects (RAM-backed for small sizes; disk-backed for larg
 
 ## Storage and views
 
-* `v.is_transposed()`, `v.is_conjugated()`: the view's flags; `v.scalar`: the view's factor (a
+* `v.is_conjugated()`: the view's flag (a vector has no orientation, so no `is_transposed`); `v.scalar`: the view's factor (a
   complex number; `(2 * v).scalar == 2` for a float vector).
 * `v.conj()` (also `v.conjugate()`): the conjugate, an O(1) view.
 * `v.backing_file`: `":memory:"` or the file's path;

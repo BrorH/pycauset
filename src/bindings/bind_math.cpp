@@ -73,7 +73,7 @@ void bind_math_ops(py::module_& m) {
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
         pycauset::core::OperationName op(pycauset::math_fn_name(*f));
         auto r = released_and_watched(static_cast<double>(v->size()), [&] {
-            return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f), v->is_transposed());
+            return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f));
         });
         return std::shared_ptr<pycauset::VectorBase>(r.release());
     }, py::arg("v").none(false), py::arg("name"), "Internal: an element-wise math function of a vector (NumPy's name).");
@@ -178,7 +178,7 @@ void bind_math_ops(py::module_& m) {
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x0"), py::arg("x1"), py::arg("x2"), "Internal: where(c, x, y) or clip(a, lo, hi) with matrix operands.");
     m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m) {
-        return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone(), false).release());
+        return std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(m->view_clone()).release());
     }, py::arg("m"), "Internal: a 1 x n (n x 1) matrix as the vector of its values.");
 
     // Bind generic math functions exposed as module-level functions
@@ -281,7 +281,7 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::solve(a, *col); }), /*transposed=*/false).release());
+            pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::solve(a, *col); })).release());
     }, py::arg("a"), py::arg("b"), "Solve linear system Ax=b for a vector b");
     m.def("lu_factor", [](const pycauset::MatrixBase& a) {
         auto [f, piv] = without_gil({&a}, [&] { return pycauset::lu_factor(a); });
@@ -298,8 +298,7 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, *col, trans); }),
-                                /*transposed=*/false).release());
+            pycauset::as_vector(without_gil({&lu, &b}, [&] { return pycauset::lu_solve(lu, piv, *col, trans); })).release());
     }, py::arg("lu"), py::arg("piv"), py::arg("b"), py::arg("trans") = 0, "SciPy's lu_solve for a vector b");
     m.def("cho_solve", [](const pycauset::MatrixBase& c, bool lower, const pycauset::MatrixBase& b) {
         auto out = without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, b); });
@@ -309,8 +308,7 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, *col); }),
-                                /*transposed=*/false).release());
+            pycauset::as_vector(without_gil({&c, &b}, [&] { return pycauset::cho_solve(c, lower, *col); })).release());
     }, py::arg("c"), py::arg("lower"), py::arg("b"), "SciPy's cho_solve for a vector b");
     m.def("lstsq", [](const pycauset::MatrixBase& a, const pycauset::MatrixBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, b); }).release());
@@ -319,7 +317,7 @@ void bind_math_ops(py::module_& m) {
         auto col = pycauset::as_row_matrix(b);
         col->set_transposed(true);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, *col); }), /*transposed=*/false).release());
+            pycauset::as_vector(without_gil({&a, &b}, [&] { return pycauset::lstsq(a, *col); })).release());
     }, py::arg("a"), py::arg("b"), "Least-squares solution of a x = b for a vector b");
 
     // Eigen decompositions, the top-k and skew solvers, inv and compute_k.

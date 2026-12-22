@@ -36,8 +36,7 @@ public:
                 const std::string& backing_file,
                 size_t offset,
                 uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed)
+                std::complex<double> scalar)
         : DenseVectorBase(n) {
         
         uint64_t size_in_bytes = n * sizeof(T);
@@ -52,7 +51,6 @@ public:
         
         set_seed(seed);
         set_scalar(scalar);
-        set_transposed(is_transposed);
     }
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)
@@ -97,8 +95,7 @@ public:
                 const std::string& backing_file,
                 size_t offset,
                 uint64_t seed,
-                std::complex<double> scalar,
-                bool is_transposed);
+                std::complex<double> scalar);
 
     DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper);
 
