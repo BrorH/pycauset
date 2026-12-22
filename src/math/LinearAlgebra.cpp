@@ -1195,7 +1195,11 @@ static std::unique_ptr<MatrixBase> product_now(const MatrixBase& a, const Matrix
     if (bit_ready(a) && sa == Structure::DENSE && mm_dense_ready(b, r) &&
         (r == DataType::FLOAT64 || r == DataType::FLOAT32 || r == DataType::INT32 || r == DataType::INT16)) {
         auto res = ObjectFactory::create_matrix(m, n, r, Structure::DENSE);
-        cpu::matmul(a, b, *res);
+        // mm_dense_ready lets a window through for the BLAS kernel, which reads it with its base's
+        // stride; the bit kernel reads whole storage, so a window is written out first (a 4 x 2
+        // window of float32 raised the kernel's contract error).
+        const auto hb = b.is_subview() ? convert(b, r) : nullptr;
+        cpu::matmul(a, hb ? *hb : b, *res);
         return res;
     }
 
