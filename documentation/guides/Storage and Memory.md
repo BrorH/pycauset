@@ -182,7 +182,10 @@ do: each process's writes are its own, whether the matrix is in RAM or in a file
 worker changes the worker's matrix only, and the parent's writes after the fork do not reach the
 workers, which keep the values they had at the fork. A file-backed matrix is copied at the first
 write into it after a fork, in the worker or in the parent (placed as a new matrix is: in RAM if
-it fits), so that write costs one pass over the matrix, once per fork; reads copy nothing.
+it fits), so that write costs one pass over the matrix, once per fork; reads copy nothing. The
+parent pays it even when no worker maps the file any more (after a `fork` pool is closed): for a
+matrix of many GB, write in place before forking, or start workers with `spawn`. A
+`subprocess.run` forks nothing that counts (it starts the program without fork handlers).
 
 ## Seeing what a call did
 

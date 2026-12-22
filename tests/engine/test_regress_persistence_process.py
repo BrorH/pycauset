@@ -1135,7 +1135,7 @@ def test_save_keeps_a_plain_view_and_saves_a_closure_view_or_slice_as_its_values
     # The save / load pages said the view is saved; a slice of a transposed view is saved as
     # its values (class kept, factor 1, not transposed). The pages say so now; a plain view
     # (factor, transpose) is kept, and so is a closure view over a causal matrix's bits
-    # ((C - C.T).T: its bits and the view, catalog 641; under PYCAUSET_LAZY=0 a plain view).
+    # ((C - C.T).T: its bits and the view, catalog 651; under PYCAUSET_LAZY=0 a plain view).
     C = pc.causal_matrix(6, seed=1)
     A = pc.matrix(np.arange(16.0).reshape(4, 4))
     p = tmp_path / "x.pycauset"
