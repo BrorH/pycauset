@@ -30,9 +30,9 @@ struct Piece {
     uint64_t pos, len;
 };
 
-// Writes `size` bytes in `pieces` (each once) from 4 threads through a fresh file's sink under a
-// bound of `bound` bytes; checks the file and the sink's held peak.
-void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound) {
+// Writes `size` bytes in `pieces` (each once) from `workers` threads through a fresh file's sink
+// under a bound of `bound` bytes; checks the file and the sink's held peak.
+void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t bound, int workers = 4) {
     set_explicit_reads(ExplicitReads::Always, kMiB);
     set_explicit_writes(ExplicitWrites::Always);
     set_explicit_write_bound(bound);
@@ -45,7 +45,7 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
         ASSERT_TRUE(w.explicit_route()) << w.route().reason;
         std::atomic<size_t> next{0};
         std::vector<std::thread> threads;
-        for (int t = 0; t < 4; ++t)
+        for (int t = 0; t < workers; ++t)
             threads.emplace_back([&] {
                 for (size_t i; (i = next.fetch_add(1)) < pieces.size();) {
                     const Piece& q = pieces[i];
@@ -56,8 +56,8 @@ void write_and_check(uint64_t size, const std::vector<Piece>& pieces, uint64_t b
             });
         for (auto& t : threads) t.join();
         w.finish();
-        // At most the bound, and the stripes the four workers are writing into past it.
-        EXPECT_LE(explicit_write_held_peak(), bound + 8 * RangeWriter::kStripe);
+        // At most the bound, and a stripe or two per worker writing into it past the bound.
+        EXPECT_LE(explicit_write_held_peak(), bound + 2 * workers * RangeWriter::kStripe);
         EXPECT_GT(explicit_write_spilled_stripes(), spilled);  // (the order needed the bound)
         std::ifstream in(file, std::ios::binary);
         in.seekg(static_cast<std::streamoff>(m.get_offset()));
@@ -96,7 +96,19 @@ TEST(RangeWriterBound, ShuffledPiecesSucceedWithinTheBound) {
     write_and_check(size, pieces, 4 * RangeWriter::kStripe);
 }
 
-// Review stress (not for the PR): a 1-stripe bound, 4 KiB pieces shuffled, 16 threads, many rounds:
+// Whole rows of 1 MiB shuffled, from 8 workers (the review's probe, 2026-12-22: with the room made
+// by one worker while the others skipped it and opened stripes, 1 GiB under a 64 MiB bound held
+// 664-912 MiB).
+TEST(RangeWriterBound, ShuffledRowsFromManyWorkersKeepTheBound) {
+    const uint64_t rows = 256, row = kMiB, size = rows * row;
+    std::vector<Piece> pieces;
+    for (uint64_t r = 0; r < rows; ++r) pieces.push_back({r * row, row});
+    std::mt19937_64 rng(1);
+    std::shuffle(pieces.begin(), pieces.end(), rng);
+    write_and_check(size, pieces, 4 * RangeWriter::kStripe, 8);
+}
+
+// Review stress: a 1-stripe bound, 4 KiB pieces shuffled, 16 threads, many rounds:
 // spills race pins of other pieces of the same stripe.
 TEST(RangeWriterBound, ReviewStressSpillsRacePins) {
     const uint64_t size = 64 * kMiB + 12345, len = 4096 + 17;
