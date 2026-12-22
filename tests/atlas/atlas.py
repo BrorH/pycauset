@@ -734,8 +734,10 @@ def _ulp_check(op: Op, cell: Cell, got, xdt: str) -> bool:
                 if op.condition2:
                     wide_int[1] = own2
                 exact = np.asarray(op.ref(*wide_int), dtype=object)
-                # the bounds are the operands' ranges: every pair of their values counts
-                needed = np.asarray(op.ref(wide_int[0].reshape(-1, 1), wide_int[1].reshape(1, -1)))
+                # the bounds are the operands' ranges: every pair of their values counts (their
+                # distinct values: every pair of elements is n^2 x n^2, 8 TiB at n = 1030)
+                needed = np.asarray(op.ref(np.unique(wide_int[0]).reshape(-1, 1),
+                                           np.unique(wide_int[1]).reshape(1, -1)))
             elif op.group == "binary":  # a Python int operand: division by zero is 0 here
                 exact = np.asarray(op.ref(own.astype(np.int64), None), dtype=object)
                 needed = exact
