@@ -74,6 +74,8 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- `pc.ldexp(x, 3)` and `np.ldexp(M, 3)` with a Python int exponent were refused (the int read as the matrix's
+  float); it is an integer there, as NumPy's loop.
 - out= and in place gave wrong values or changed an operand: `M ^= True` on a bool matrix, `logical_and/or/xor` with out=,
   `np.not_equal(X, C, out=C)` with a float triangle X, a refused `x -= D` that still wrote into the scaled view x,
   and an operand's cast taking the out= (`subtract(S, np.uint64(3), out=)`). An operand's preparation (its cast,

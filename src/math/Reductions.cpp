@@ -428,7 +428,7 @@ std::optional<Extremes> relation_extremes(const MatrixBase& m) {
     int128 lo = 0, hi = 0;  // (the diagonal's 0)
     auto occurs = [&](int128 v) { lo = std::min(lo, v), hi = std::max(hi, v); };
     if (set > 0) occurs(one);
-    if (n > 1 && set < n * (n - 1) / 2) occurs(zero);
+    if (n > 1 && set < n * (n - 1) / 2) occurs(zero);  // packed-ok (a count of pairs)
     ReductionValue l, h;
     l.kind = h.kind = ReductionValue::Kind::Int;
     l.i = lo, h.i = hi;
