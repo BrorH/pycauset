@@ -30,6 +30,15 @@ def _lazy():
     _native._set_lazy(before)
 
 
+@pytest.fixture(autouse=True)
+def _no_sync(monkeypatch):
+    """The sweep saves ~4,000 files to check what comes back, not that it reached the disk: a
+    save's sync (FlushFileBuffers on Windows, tens of ms on CI's runner: 5 of the Windows suite's
+    minutes) is skipped here. The crash safety of a save is checked by test_save_write.py and
+    the interrupted-save tests, with every sync."""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+
+
 def _storage_bytes(x):
     try:
         return int(_native._storage_buffer(x).size)
