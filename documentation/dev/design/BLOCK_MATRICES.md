@@ -148,7 +148,7 @@ make that layer unnecessary:
   other operator: a complex grid reaches the top-k solvers' real arithmetic leaf by leaf (each in
   its class, a Pauli-Jordan leaf still a closure over its bits, an all-zero leaf the zero matrix
   with no storage), and the exact symmetry question answers a tile its class decides without
-  reading it (Decompositions.cpp `complex_as_real`, StructureChecks.cpp `mirrored`).
+  reading it (Decompositions.cpp `complex_as_real`, StructureChecks.cpp `mirrored`, ClassQuestions.hpp `holds_structure`).
 - **Laziness, persistence and the cache are the engine's:** a grid result is an engine lazy
   result (LAZY.md), saved by the container format (one payload section per leaf, not a sidecar
   directory), cached in the derived-value cache.

@@ -32,6 +32,7 @@
     "src/math/MatVec.cpp": 27,
     "src/math/Pattern.hpp": 1,
     "src/math/Reductions.cpp": 2,
+    "src/math/StructureChecks.cpp": 2,
     "src/math/ValueBounds.cpp": 3,
     "src/math/VectorProducts.cpp": 8,
     "src/math/ViewReadKernels.hpp": 19,

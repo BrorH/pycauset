@@ -13,6 +13,7 @@
 #include "ScalarOpsDetail.hpp"
 #include "Values.hpp"
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
@@ -190,22 +191,20 @@ bool mirrored_pair(const MatrixBase& x, const MatrixBase& y, Structure s, const 
 // Whether a (square) has structure s, read as W: a grid tile pair by tile pair (a diagonal tile
 // as a matrix of its own, an off-diagonal pair against each other: BlockOps' mirrored_tiles), any
 // other matrix by mirrored_pair.
-// Exactly (t.exact), a tile answered by its class reads nothing: a diagonal tile whose class holds
-// s (a joined set's antisymmetric blocks), and an off-diagonal pair of identity tiles (scaled
-// identities: zero blocks, held so by the top-k solvers), mirrored when their one value is.
+// Exactly (t.exact), a diagonal tile is asked as a matrix (has_exact_structure: its class first, so
+// a joined set's antisymmetric blocks are not read), and an off-diagonal pair of identity tiles
+// (scaled identities: zero blocks, held so by the top-k solvers) is mirrored when their one value is.
 template <typename W>
 bool mirrored(const MatrixBase& a, Structure s, const Tol& t) {
     bool all = true;
     auto identity_pair = [&](const MatrixBase& x, const MatrixBase& y) {
-        if (x.get_structure() != Structure::IDENTITY || y.get_structure() != Structure::IDENTITY ||
-            is_complex_dtype(x.get_data_type()) || is_complex_dtype(y.get_data_type()))
-            return false;
+        if (!cls::real_identities(x, y)) return false;
         const double sign = s == Structure::ANTISYMMETRIC ? -1.0 : 1.0;
         all = std::min(x.rows(), x.cols()) == 0 || x.get_element_as_double(0, 0) == sign * y.get_element_as_double(0, 0);
         return true;
     };
     if (block::mirrored_tiles(a, [&](const MatrixBase& x, const MatrixBase& y, bool diagonal) {
-            if (t.exact && diagonal && class_has_structure(x, s)) return all = true;
+            if (t.exact && diagonal) return all = has_exact_structure(x, s);
             if (t.exact && !diagonal && s != Structure::HERMITIAN && identity_pair(x, y)) return all;
             all = diagonal ? mirrored<W>(x, s, t) : mirrored_pair<W>(x, y, s, t, false);
             return all;
@@ -260,17 +259,11 @@ bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol) {
     return r;
 }
 
-bool class_has_structure(const MatrixBase& a, Structure s) {
-    if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    const Structure st = a.get_structure();
-    if (s == Structure::SYMMETRIC) return st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL;
-    return s == Structure::ANTISYMMETRIC && st == Structure::ANTISYMMETRIC && !a.is_subview();
-}
-
 bool has_exact_structure(const MatrixBase& a, Structure s) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
     if (a.rows() != a.cols()) return false;
+    if (cls::holds_structure(a, s)) return true;  // the class holds it by construction (no read)
     // A pending cast (astype, a solver's dtype=: elementwise_rows) has its operand's structure
     // exactly (each value rounded alone, the same for x and -x): asked of the operand, so the
     // check does not write the cast out (n = 6,000: 289 MB for one probe of a float64 cast).

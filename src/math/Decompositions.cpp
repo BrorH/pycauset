@@ -787,21 +787,20 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
 }
 
 // Exact symmetry test for real matrices (no tolerance: a "nearly symmetric" matrix is
-// treated as general, which is always correct, just slower): the class, else every element
-// (has_exact_structure: in tiles, a grid from its tiles).
+// treated as general, which is always correct, just slower): has_exact_structure (the class,
+// else every element in tiles, a grid from its tiles).
 static bool is_exactly_symmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    return class_has_structure(a, Structure::SYMMETRIC) || has_exact_structure(a, Structure::SYMMETRIC);
+    return has_exact_structure(a, Structure::SYMMETRIC);
 }
 
-// Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): the class
-// (AntiSymmetricMatrix, a lazy C - C^T), or every element of a dense matrix, a grid or a
-// window (has_exact_structure). No tolerance.
+// Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): has_exact_structure
+// (the class: AntiSymmetricMatrix, a lazy C - C^T; or every element of a dense matrix, a grid or
+// a window). Another class without a window is not antisymmetric. No tolerance.
 static bool is_exactly_antisymmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    if (class_has_structure(a, Structure::ANTISYMMETRIC)) return true;
     const Structure st = a.get_structure();
-    if (st != Structure::DENSE && st != Structure::BLOCK && !a.is_subview()) return false;
+    if (st != Structure::DENSE && st != Structure::BLOCK && st != Structure::ANTISYMMETRIC && !a.is_subview()) return false;
     return has_exact_structure(a, Structure::ANTISYMMETRIC);
 }
 
