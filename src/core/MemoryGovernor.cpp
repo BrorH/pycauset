@@ -81,15 +81,16 @@ std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_fi
         // files would see no room and put everything in files.
         std::ifstream stat(dir + "/memory.stat");
         std::string key;
-        uint64_t value = 0;
+        uint64_t value = 0, inactive = 0;
         while (stat >> key >> value) {
             if (key == inactive_key) {
-                usage -= std::min(usage, value);
+                inactive = std::min(usage, value);
+                usage -= inactive;
                 break;
             }
         }
         if (!best || (*limit > usage ? *limit - usage : 0) < (best->limit > best->usage ? best->limit - best->usage : 0)) {
-            best = CgroupMemory{*limit, usage};
+            best = CgroupMemory{*limit, usage, inactive};
         }
     };
     // Each level from the process's cgroup up to the root: a parent's limit binds too.
@@ -149,15 +150,21 @@ void MemoryGovernor::refresh_system_stats() const {
     statex.dwLength = sizeof(statex);
     if (GlobalMemoryStatusEx(&statex)) {
         cached_total_ram_ = statex.ullTotalPhys;
-        // The commit room counts too (ullAvailPageFile: the commit limit less the commit charge).
-        // Private memory past it makes Windows grow the page file and page the machine; with
-        // other programs' committed memory it can run out while physical memory is still free
-        // (2026-12-19: 0.94 GB of commit room with 1.5 GB available). Loaded files charge no
-        // commit until written (535), so read-only out-of-core work is not refused for them.
-        cached_available_ram_ = std::min<uint64_t>(statex.ullAvailPhys, statex.ullAvailPageFile);
+        // The available list (free, zeroed and standby pages): a working set's pages, the
+        // process's resident file pages included, are outside it already.
+        cached_available_ram_ = statex.ullAvailPhys;
+        // The commit room (ullAvailPageFile: the commit limit less the commit charge) bounds the
+        // private allocations only. Private memory past it makes Windows grow the page file and
+        // page the machine; with other programs' committed memory it can run out while physical
+        // memory is still free (2026-12-19: 0.94 GB of commit room with 1.5 GB available).
+        // File pages charge no commit (a loaded file's only once written, 535): taken into the
+        // available figure, a commit-tight machine with free memory read as "high", and the
+        // write-behind released and paused for memory its passes cannot give back.
+        cached_commit_room_ = std::min<uint64_t>(statex.ullAvailPhys, statex.ullAvailPageFile);
     } else {
         // Fallback if API fails (unlikely)
         cached_available_ram_ = 1024 * 1024 * 1024; // Assume 1GB free
+        cached_commit_room_ = cached_available_ram_.load();
     }
 #elif defined(__APPLE__)
     int mib[2];
@@ -184,6 +191,7 @@ void MemoryGovernor::refresh_system_stats() const {
     } else {
          cached_available_ram_ = 1024 * 1024 * 1024; // Assume 1GB
     }
+    cached_commit_room_ = cached_available_ram_.load();
 #else
     // Linux: sysinfo().freeram reports MemFree, which excludes reclaimable page
     // cache and reads artificially low right after a build (most RAM sits in
@@ -205,6 +213,7 @@ void MemoryGovernor::refresh_system_stats() const {
             }
         }
     }
+    const bool from_meminfo = mem_available != 0;
     if (mem_available == 0) {
         struct sysinfo info;
         if (sysinfo(&info) == 0) {
@@ -214,13 +223,26 @@ void MemoryGovernor::refresh_system_stats() const {
             mem_available = 1024 * 1024 * 1024; // Assume 1GB free
         }
     }
+    // PyCauset's own resident file pages (statm's shared pages) are outside the figure, as on
+    // Windows (get_available_system_ram): MemAvailable counts the whole file cache as available,
+    // and a cgroup's room its inactive part, so they are taken off (from the cgroup's at most
+    // its inactive part: the active part is in its usage already).
+    uint64_t own_files = 0;
+    {
+        std::ifstream statm("/proc/self/statm");
+        uint64_t size = 0, resident = 0, shared = 0;
+        if (statm >> size >> resident >> shared) own_files = std::min(resident, shared) * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+    }
+    if (from_meminfo) mem_available -= std::min(mem_available, own_files);  // (sysinfo's free RAM has no cache)
     if (const auto cg = read_cgroup_memory()) {
         // The cgroup's room (limit minus working set).
         mem_total = mem_total ? std::min(mem_total, cg->limit) : cg->limit;
-        mem_available = std::min(mem_available, cg->limit > cg->usage ? cg->limit - cg->usage : uint64_t{0});
+        const uint64_t used = cg->usage + std::min(cg->inactive, own_files);
+        mem_available = std::min(mem_available, cg->limit > used ? cg->limit - used : uint64_t{0});
     }
     if (mem_total != 0) cached_total_ram_ = mem_total;
     cached_available_ram_ = mem_available;
+    cached_commit_room_ = mem_available;
 #endif
 }
 
@@ -287,6 +309,7 @@ PressureReading MemoryGovernor::read_pressure() const {
     PressureReading r;
     r.total = get_total_system_ram();
     r.available = get_available_system_ram();
+    r.commit_room = get_commit_room();
     r.floor = safety_margin_.load();
 #ifdef _WIN32
     if (st.low == nullptr) st.low = CreateMemoryResourceNotification(LowMemoryResourceNotification);
@@ -309,12 +332,26 @@ PressureReading MemoryGovernor::read_pressure() const {
         if (PdhGetFormattedCounterValue(st.modified, PDH_FMT_LARGE, nullptr, &v) == ERROR_SUCCESS && v.largeValue > 0)
             r.system_dirty = static_cast<uint64_t>(v.largeValue);
     }
-    PROCESS_MEMORY_COUNTERS_EX pmc;
-    // (process_file_resident stays 0 here: the working set above the private commit read 0 with
-    // 128 MB of a mapped file resident, the commit counting reserved, unresident pages. So the
-    // write-behind still counts its mappings whole on Windows, as before entry 521's fix.)
-    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc))
-        r.process_private = pmc.PrivateUsage;
+    // The resident set as on Linux: the private working set (PROCESS_MEMORY_COUNTERS_EX2, Windows
+    // 10 20348 and later; laid out here, as older SDKs lack it), the rest of the working set the
+    // process's resident file pages. The private commit (PrivateUsage) is not resident memory: it
+    // counts committed pages never touched, and the working set above it read 0 with 128 MB of a
+    // mapped file resident. An older Windows, which fills only the EX part, keeps the commit
+    // and no file figure (the write-behind then counts its mappings whole, as before 521).
+    struct Counters2 {
+        PROCESS_MEMORY_COUNTERS_EX ex;
+        SIZE_T PrivateWorkingSetSize;
+        ULONG64 SharedCommitUsage;
+    } pmc{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc) ||
+        GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc.ex), sizeof pmc.ex)) {
+        if (pmc.PrivateWorkingSetSize != 0) {
+            r.process_private = pmc.PrivateWorkingSetSize;
+            r.process_file_resident = pmc.ex.WorkingSetSize - std::min<uint64_t>(pmc.ex.WorkingSetSize, pmc.PrivateWorkingSetSize);
+        } else {
+            r.process_private = pmc.ex.PrivateUsage;
+        }
+    }
 #elif !defined(__APPLE__)
     if (!st.psi_tried) {
         st.psi_tried = true;
@@ -388,6 +425,11 @@ uint64_t MemoryGovernor::get_total_system_ram() const {
 uint64_t MemoryGovernor::get_available_system_ram() const {
     refresh_system_stats();
     return cached_available_ram_;
+}
+
+uint64_t MemoryGovernor::get_commit_room() const {
+    refresh_system_stats();
+    return cached_commit_room_;
 }
 
 uint64_t MemoryGovernor::get_safety_margin() const {

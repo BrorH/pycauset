@@ -461,6 +461,13 @@ if(BUILD_TESTS)
     add_test(NAME ParallelUtilsTests COMMAND test_parallel_utils)
     set_tests_properties(ParallelUtilsTests PROPERTIES TIMEOUT 60)
 
+    # The access planner's layouts (math/Access.hpp) against the classes' get(): packed triangles
+    # (bits too) read their zeros, the symmetric family its mirror.
+    add_executable(test_access_layout tests/test_access_layout.cpp)
+    target_include_directories(test_access_layout PRIVATE include)
+    target_link_libraries(test_access_layout PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME AccessLayoutTests COMMAND test_access_layout)
+
     # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
     add_executable(test_dtype_rules tests/test_dtype_rules.cpp)
     target_include_directories(test_dtype_rules PRIVATE include)

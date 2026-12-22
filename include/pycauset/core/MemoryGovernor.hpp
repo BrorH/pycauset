@@ -25,7 +25,8 @@ namespace core {
 // parameters for tests.
 struct CgroupMemory {
     uint64_t limit;
-    uint64_t usage;
+    uint64_t usage;          // less the inactive page cache (counted as room)
+    uint64_t inactive = 0;   // that inactive page cache
 };
 std::optional<CgroupMemory> read_cgroup_memory(const std::string& self_cgroup_file = "/proc/self/cgroup",
                                                const std::string& cgroup_root = "/sys/fs/cgroup");
@@ -39,7 +40,11 @@ enum class MemoryPressure : int { none = 0, rising = 1, high = 2 };
 struct PressureReading {
     MemoryPressure level = MemoryPressure::none;
     uint64_t total = 0;          // RAM the process may use (a cgroup's limit included)
-    uint64_t available = 0;      // the OS's available figure (the cgroup's room, if tighter)
+    uint64_t available = 0;      // physical memory free for more pages: the OS's available figure
+                                 // (the cgroup's room, if tighter), PyCauset's own resident file
+                                 // pages outside it on every system (get_available_system_ram)
+    uint64_t commit_room = 0;    // memory free for more private allocations: Windows' commit room
+                                 // too (at most `available`); `available` elsewhere
     uint64_t floor = 0;          // below it the level is high: the reserve, or the OS's own low level
     uint64_t system_dirty = 0;   // unwritten file data of the machine (Linux Dirty + Writeback,
                                  // Windows the modified page list); 0 when unknown
@@ -48,10 +53,11 @@ struct PressureReading {
     double full_stall = -1;      // the same for "full" (every task waited)
     bool os_low = false;         // Windows: the OS's low-memory notification is signalled
     uint64_t process_private = 0;  // PyCauset's process: private (anonymous) resident bytes
-                                   // (Windows: its private commit)
-    uint64_t process_file_resident = 0;  // PyCauset's process: resident pages of mapped files (they
-                                         // are already outside `available`; Linux statm's shared
-                                         // pages; 0 on Windows and macOS, no reading yet)
+                                   // (Linux statm's resident less shared; Windows the private
+                                   // working set)
+    uint64_t process_file_resident = 0;  // PyCauset's process: resident pages of mapped files, the
+                                         // shared rest of its resident set (outside `available`;
+                                         // 0 on macOS, no reading)
 };
 
 // Parses one PSI file ("some avg10=.. avg60=.. avg300=.. total=N" and a "full" line): the two
@@ -75,10 +81,21 @@ public:
     uint64_t get_total_system_ram() const;
 
     /**
-     * @brief Returns the currently available physical RAM on the system.
-     * This is a dynamic value polled from the OS.
+     * @brief The physical memory free for more pages, polled from the OS (at most every 20 ms).
+     * One meaning on every system: PyCauset's own resident file pages are outside it. Windows'
+     * available list never holds a working set's pages; Linux's MemAvailable (and a cgroup's
+     * inactive page cache) counts them as reclaimable, so they are taken off there. Counted
+     * inside on Linux only, the write-behind's and keep_resident's "the resident pages are
+     * already outside" counted them twice: the room for a file's pages was its own size larger.
      */
     uint64_t get_available_system_ram() const;
+    /**
+     * @brief The memory free for more private allocations: at most the available figure, and
+     * on Windows the commit room (the commit limit less the commit charge). Placement of
+     * PyCauset's own objects and working memory asks this one; file pages charge no commit, so
+     * the pressure level, the write-behind and the resident parts go by the available figure.
+     */
+    uint64_t get_commit_room() const;
 
     /**
      * @brief Returns the configured safety margin (bytes to leave free for OS).
@@ -120,6 +137,7 @@ private:
     // Cached system stats
     mutable std::atomic<uint64_t> cached_total_ram_{0};
     mutable std::atomic<uint64_t> cached_available_ram_{0};
+    mutable std::atomic<uint64_t> cached_commit_room_{0};
 };
 
 } // namespace core
