@@ -80,9 +80,10 @@ def eigh(
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
-        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
-        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
-        this flag; a `tol` of your own, or the whole spectrum, gives none.
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
@@ -162,9 +163,10 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
-        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
-        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
-        this flag; a `tol` of your own, or the whole spectrum, gives none.
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
@@ -404,9 +406,10 @@ def eig(
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
-        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
-        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
-        this flag; a `tol` of your own, or the whole spectrum, gives none.
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
@@ -486,9 +489,10 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted
         silently). `dtype="float64"` (complex128 for complex input) solves in double precision,
         reading `a` as `a.astype(dtype)` does: one converted copy, made where the solver first
-        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k` and no `tol`, single-precision
-        input (float16, float32, complex64) gives a `PyCausetWarning` (once per call site) that names
-        this flag; a `tol` of your own, or the whole spectrum, gives none.
+        reads it (in RAM, or a file past the memory limit, by the copy's own plan). With `k`
+        and no `tol`, single-precision input (float16, float32, complex64) gives a
+        `PyCausetWarning` (once per call site) that names this flag; a `tol` of your own, or the
+        whole spectrum, gives none.
 
     Returns
     -------
