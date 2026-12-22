@@ -138,7 +138,7 @@ void bind_core(py::module_& m) {
     m.def("_scan", [scan_op, scan_dtype](const pycauset::MatrixBase& mat, const std::string& op, int axis, const py::object& dtype) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
-        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); });
+        auto out = ::without_gil({&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); }, Release::Early);
         if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out), false).release()));
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none(),
@@ -147,7 +147,7 @@ void bind_core(py::module_& m) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
         return std::shared_ptr<pycauset::VectorBase>(
-            ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::accumulate(v, o, dt); }).release());
+            ::without_gil({&v}, [&] { return pycauset::accumulate(v, o, dt); }, Release::Early).release());
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none());
     // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
     // without the GIL, to_py converts with it.
