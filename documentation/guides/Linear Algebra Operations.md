@@ -440,6 +440,16 @@ DenseMatrix([[-0.70710678,  0.70710678],
              [ 0.70710678,  0.70710678]], dtype=float64)
 ```
 
+Given a second, positive definite matrix `B`, `pc.eigh(A, B)` solves the generalized problem
+`A v = w B v` as SciPy's `scipy.linalg.eigh(A, B)` does (`type=2` and `type=3` for `A B v = w v`
+and `B A v = w v`): ascending values and B-orthonormal vectors, `V^H B V = I`.
+
+```pycon
+>>> w, V = pc.eigh(pc.matrix([ [2.0, 1.0], [1.0, 3.0] ]), pc.diag([1.0, 2.0]))
+>>> w
+DenseVector([1. , 2.5], dtype=float64)
+```
+
 A real matrix can have complex eigenvalues, so `eig` and `eigvals` always return a complex
 dtype, also when every eigenvalue happens to be real; the dtype then does not depend on the
 values. The eigenvalues of a triangular, diagonal or identity matrix are its diagonal.

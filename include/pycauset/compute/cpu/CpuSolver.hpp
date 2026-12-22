@@ -81,7 +81,8 @@ std::unique_ptr<TriangularMatrix<double>> compute_k_matrix(
     const std::string& output_path);
 
 // The dense LAPACK routines (each works in RAM: its operand copied whole, plus its workspace).
-enum class LapackWork { LuFactor, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm };
+enum class LapackWork { LuFactor, Eigvalsh, Eigh, Eigvals, Eig, Cholesky, Qr, Lu, Svdvals, Svd, Solve, Lstsq, Expm, Sqrtm, Logm,
+                        EighGeneral };
 // The cost of routine `w` on an m x n operand (with nrhs right-hand sides for Solve / Lstsq;
 // Solve also plans lu_solve / cho_solve with a factor: the factor in RAM and the solution) in
 // LAPACK dtype `dt`, for the entry's plan (core/MemoryPlan.hpp): the RAM it holds, claimed for
@@ -141,6 +142,9 @@ SchurFunction schur_function(const MatrixBase& a, bool log, bool upper);
 // Hermitian/Symmetric (Real eigenvalues)
 void eigh(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvectors);  // reads the lower triangle
 void eigvalsh(const MatrixBase& in, VectorBase& eigenvalues);  // reads the lower triangle
+// SciPy's eigh(a, b, type=itype): a, b plain dense n x n of one LAPACK dtype (lower triangles
+// read); `eigenvectors` null for the values only.
+void eigh_general(const MatrixBase& a, const MatrixBase& b, int itype, VectorBase& eigenvalues, MatrixBase* eigenvectors);
 
 // General (Complex eigenvalues)
 void eig(const MatrixBase& in, VectorBase& eigenvalues, MatrixBase& eigenvector_right);

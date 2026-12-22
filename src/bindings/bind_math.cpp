@@ -363,6 +363,18 @@ void bind_math_ops(py::module_& m) {
         },
         py::arg("a").none(false));
 
+    // eigh / eigvalsh with b (the Python layer): (values, vectors or None).
+    m.def(
+        "_eigh_general",
+        [](std::shared_ptr<MatrixBase> a, std::shared_ptr<MatrixBase> b, int type, bool vectors) {
+            auto wv = without_gil({a.get(), b.get()}, [&] { return pycauset::eigh(*a, *b, type, vectors); });
+            py::object v = py::none();
+            if (wv.second) v = py::cast(std::shared_ptr<MatrixBase>(wv.second.release()));
+            return py::make_tuple(std::shared_ptr<VectorBase>(wv.first.release()), v);
+        },
+        py::arg("a").none(false), py::arg("b").none(false), py::arg("type"), py::arg("vectors"),
+        "Internal: the generalized Hermitian problem (eigh / eigvalsh with b).");
+
     m.def(
         "eigvalsh",
         [](std::shared_ptr<MatrixBase> a) {

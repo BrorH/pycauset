@@ -2105,3 +2105,115 @@ def test_eigh_and_svd_vectors_are_numpys(dtype):
             np.testing.assert_allclose(to_np(S), s, atol=tol * n)
             same_columns(to_np(U)[:, :k], u[:, :k], tol * n)
             same_columns(to_np(Vh)[:k].conj().T, vh[:k].conj().T, tol * n)
+
+
+@pytest.mark.parametrize(
+    "kind", ["symmetric", "complex_symmetric", "hermitian", "skew_hermitian", "antisymmetric", "hilbert"]
+)
+def test_inverse_of_a_symmetric_class_is_backward_stable_in_its_class(kind):
+    # inv of the symmetric family keeps the class. It kept one half of an LU inverse, whose residual
+    # is small on one side only: at condition 1e10 the residual was 1e7 times the dense inverse's,
+    # and the halves' mean still lost 1e4 on the Hilbert matrix (condition 1e19). Symmetric,
+    # Hermitian and skew-Hermitian now use LAPACK's ?sytri / ?hetri (SciPy's inv: 9.7 n eps on
+    # Hilbert 33, ?sytri 0.006); antisymmetric keeps the mean of the LU halves.
+    rng = np.random.default_rng(31)
+    n = 34
+    eps = np.finfo(np.float64).eps
+    if kind == "antisymmetric":
+        s = rng.standard_normal((n, n))
+        a = s - s.T
+        m = pc.antisymmetric(a)
+    elif kind == "hilbert":
+        n = 33
+        i = np.arange(1, n + 1)
+        a = 1.0 / (i[:, None] + i[None, :] - 1)
+        m = pc.symmetric(a)
+    else:
+        cplx = kind != "symmetric"
+        z = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if cplx else 0)
+        q, _ = np.linalg.qr(z)
+        if kind == "complex_symmetric":
+            a = (q * np.logspace(0, -10, n)) @ q.T
+            a = (a + a.T) / 2
+        else:
+            a = (q * np.logspace(0, -10, n)) @ q.conj().T
+            a = (a + a.conj().T) / 2
+        m = pc.hermitian(a) if kind in ("hermitian", "skew_hermitian") else pc.symmetric(a)
+        if kind == "skew_hermitian":
+            a, m = 1j * a, 1j * m
+
+    def residual(x):
+        e = np.eye(n)
+        side = min(np.linalg.norm(a @ x - e), np.linalg.norm(x @ a - e))
+        return side / (np.linalg.norm(a) * np.linalg.norm(x) * n * eps)
+
+    xi = pc.inv(m)
+    assert type(xi).__name__ == type(pc.materialize(m)).__name__
+    x = to_np(xi)
+    assert residual(x) <= 10
+    if kind != "hilbert":  # (condition 1e19: no forward accuracy to compare)
+        np.testing.assert_allclose(x, np.linalg.inv(a), rtol=0, atol=1e-4 * np.abs(x).max())
+
+
+def test_inverse_of_a_symmetric_class_with_a_nan_is_numpys_and_zeros_are_positive():
+    # An inf or nan element takes the LU solve (NumPy's values: nans, no "Singular" raise), and
+    # ?sytri's negated zeros come out +0.0 as in NumPy's inverse.
+    x = to_np(pc.inv(pc.symmetric(np.array([[np.nan, 1.0], [1.0, 2.0]]))))
+    assert np.isnan(x[0, 0])
+    z = to_np(pc.inv(pc.symmetric(np.array([[2.0, 0.0], [0.0, 4.0]]))))
+    np.testing.assert_array_equal(z, [[0.5, 0.0], [0.0, 0.25]])
+    assert not np.signbit(z).any()
+
+
+@pytest.mark.parametrize("n", [1, 3, 33])
+def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
+    # det A = det A^T = (-1)^n det A: an odd antisymmetric matrix is singular by its class, whatever
+    # its rounding (the LU inverse of a float one is a number of size 1e16, not an inverse).
+    a = np.triu(np.random.default_rng(n).standard_normal((n, n)), 1)
+    with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+        pc.inv(pc.antisymmetric(a - a.T))
+
+
+
+@pytest.mark.parametrize("dtype", ["float64", "complex128", "float32", "complex64"])
+@pytest.mark.parametrize("kind", [1, 2, 3])
+def test_generalized_eigh_matches_scipy(dtype, kind):
+    # pc.eigh(a, b, type=...) is SciPy's eigh(a, b, type=..., driver='gvd') (?sygvd / ?hegvd on
+    # the lower triangles): ascending values, b-orthonormal vectors, signs included.
+    sl = pytest.importorskip("scipy.linalg")
+    rng = np.random.default_rng(kind)
+    cplx = dtype.startswith("complex")
+    tol = 1e-2 if dtype in ("float32", "complex64") else 1e-8
+    for n in (1, 4, 30):
+        x, y = rng.standard_normal((2, n, n))
+        if cplx:
+            x, y = x + 1j * rng.standard_normal((n, n)), y + 1j * rng.standard_normal((n, n))
+        a = (x + x.conj().T).astype(dtype)
+        b = (y @ y.conj().T + n * np.eye(n)).astype(dtype)
+        w, v = pc.eigh(pc.matrix(a), pc.matrix(b), type=kind)
+        W, V = sl.eigh(a, b, type=kind, driver="gvd")
+        assert to_np(w).dtype == W.dtype and to_np(v).dtype == V.dtype
+        np.testing.assert_allclose(to_np(w), W, atol=tol)
+        np.testing.assert_allclose(to_np(v), V, atol=tol)
+        np.testing.assert_allclose(to_np(pc.eigvalsh(pc.matrix(a), pc.matrix(b), type=kind)), W, atol=tol)
+
+
+def test_generalized_eigh_any_structure_and_its_errors():
+    sl = pytest.importorskip("scipy.linalg")
+    a = np.array([[2.0, 1.0], [1.0, 3.0]])
+    w, v = pc.eigh(pc.symmetric(a), pc.diag(np.array([1, 2], dtype=np.int64)))  # mixed: float64
+    W, V = sl.eigh(a, np.diag([1.0, 2.0]))
+    np.testing.assert_allclose(to_np(w), W, rtol=1e-14)
+    np.testing.assert_allclose(to_np(v), V, rtol=1e-14)
+    with pytest.raises(np.linalg.LinAlgError, match="leading minor of order 1 of B is not positive definite"):
+        pc.eigh(np.eye(3), -np.eye(3))
+    with pytest.raises(ValueError, match="wrong b dimensions"):
+        pc.eigh(np.eye(3), np.eye(2))
+    with pytest.raises(ValueError, match="type must be 1, 2 or 3"):
+        pc.eigh(np.eye(2), np.eye(2), type=4)
+    with pytest.raises(TypeError, match="no UPLO argument"):
+        pc.eigh(np.eye(2), "U")
+    with pytest.raises(TypeError, match="standard problem only"):
+        pc.eigh(np.eye(2), np.eye(2), k=1)
+    with pytest.raises(TypeError, match="generalized problem only"):
+        pc.eigvalsh(np.eye(2), type=2)

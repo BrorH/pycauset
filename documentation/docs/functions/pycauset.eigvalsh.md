@@ -6,7 +6,7 @@ search:
 # pycauset.eigvalsh
 
 ```python
-pycauset.eigvalsh(a, *, k=None, m=None, tol=None)
+pycauset.eigvalsh(a, b=None, *, type=1, k=None, m=None, tol=None)
 ```
 
 The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
@@ -22,6 +22,8 @@ vectors.
 ## Parameters
 
 * **a** (*matrix or array-like*): Square.
+* **b** (*matrix or array-like or None*): None (the default): the standard problem. A Hermitian positive definite n x n matrix: the generalized problem of SciPy's `linalg.eigh(a, b)` (see `eigh`).
+* **type** (*int*): With `b`: 1 (the default) `a v = w b v`, 2 `a b v = w v`, 3 `b a v = w v` (SciPy's).
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see `eigh`).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
 * **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).

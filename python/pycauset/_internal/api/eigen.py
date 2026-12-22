@@ -6,7 +6,8 @@ from typing import Any
 from .. import ops as _ops
 
 
-def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> tuple[Any, Any]:
+def eigh(a: Any, b: Any = None, *, type: int = 1, k: int | None = None, m: int | None = None,
+         tol: float | None = None) -> tuple[Any, Any]:
     """The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
@@ -59,10 +60,24 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     The residual bound holds relative to `|w|`; for an eigenvalue near 0 the residual is at
     rounding level of the largest one instead.
 
+    **Generalized problem (`b`).** `pc.eigh(a, b)` solves `a v = w b v` (SciPy's
+    `linalg.eigh(a, b)` with its default driver `gvd`: LAPACK `?sygvd` / `?hegvd`), reading the
+    lower triangles of `a` and `b`; `type=2` solves `a b v = w v` and `type=3` `b a v = w v`. `b`
+    must be Hermitian positive definite (else LinAlgError, with SciPy's message). The values are
+    ascending; the vectors are b-orthonormal, `v^H b v = I` (type 3: `v^H b^-1 v = I`), not
+    orthonormal. Every dtype, structure and view of either, in the LAPACK dtype of the pair (as
+    `solve`). In RAM, as the standard solve, with both copies (about 4 times the n x n matrix);
+    not kept as a derived value, and `k` does not apply.
+
     Parameters
     ----------
     a : matrix or array-like
         Square.
+    b : matrix or array-like or None
+        None (the default): the standard problem. A Hermitian positive definite n x n matrix:
+        the generalized problem of SciPy's `linalg.eigh(a, b)` (see "Generalized problem").
+    type : int
+        With `b`: 1 (the default) `a v = w b v`, 2 `a b v = w v`, 3 `b a v = w v` (SciPy's).
     k : int or None
         None (the default): every eigenvalue, by the dense solver above. An integer: only the
         `k` of largest magnitude, by the top-k solver (see "Top-k" above).
@@ -119,10 +134,11 @@ def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | Non
     pauli_jordan : the Pauli-Jordan matrix of a causal set
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigh(a, k, m, tol)
+    return _ops.eigh(a, k, m, tol, b, type)
 
 
-def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None) -> Any:
+def eigvalsh(a: Any, b: Any = None, *, type: int = 1, k: int | None = None, m: int | None = None,
+             tol: float | None = None) -> Any:
     """The eigenvalues of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigvalsh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
@@ -137,6 +153,11 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     ----------
     a : matrix or array-like
         Square.
+    b : matrix or array-like or None
+        None (the default): the standard problem. A Hermitian positive definite n x n matrix:
+        the generalized problem of SciPy's `linalg.eigh(a, b)` (see `eigh`).
+    type : int
+        With `b`: 1 (the default) `a v = w b v`, 2 `a b v = w v`, 3 `b a v = w v` (SciPy's).
     k : int or None
         None (the default): every eigenvalue, by the dense solver above. An integer: only the
         `k` of largest magnitude, by the top-k solver (see `eigh`).
@@ -187,7 +208,7 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
     svdvals : the singular values only
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.eigvalsh(a, k, m, tol)
+    return _ops.eigvalsh(a, k, m, tol, b, type)
 
 
 def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float = 1e-6) -> Any:

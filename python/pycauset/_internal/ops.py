@@ -303,10 +303,26 @@ def _no_top_k_options(name: str, m: Any, tol: Any) -> None:
         raise TypeError(f"{name}: m and tol apply to the top-k solver only (pass k)")
 
 
+def _eigh_general(name: str, a: Any, b: Any, type: Any, k: Any, m: Any, tol: Any, vectors: bool) -> tuple[Any, Any]:
+    """SciPy's eigh(a, b, type=...) / eigvalsh(a, b): the generalized Hermitian problem."""
+    if isinstance(b, str):
+        raise TypeError(f"{name}: b must be a matrix (PyCauset reads the lower triangle, NumPy's UPLO='L'; "
+                        "there is no UPLO argument)")
+    if k is not None or m is not None or tol is not None:
+        raise TypeError(f"{name}: k, m and tol apply to the standard problem only (no b)")
+    if isinstance(type, bool) or not isinstance(type, (int, np.integer)) or type not in (1, 2, 3):
+        raise ValueError(f"{name}: type must be 1, 2 or 3, got {type!r}")
+    return tuple(_ctx.native._eigh_general(_linalg_matrix(a), _linalg_matrix(b), int(type), vectors))
+
+
 @_traced("eigh")
-def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, Any]:
+def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None, b: Any = None, type: Any = 1) -> tuple[Any, Any]:
     """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix; with k
-    the k of largest magnitude."""
+    the k of largest magnitude; with b the generalized problem."""
+    if b is not None:
+        return _eigh_general("eigh", a, b, type, k, m, tol, True)
+    if type != 1:
+        raise TypeError("eigh: type applies to the generalized problem only (pass b)")
     if k is not None:
         return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=True, name="eigh")
     _no_top_k_options("eigh", m, tol)
@@ -314,9 +330,13 @@ def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, An
 
 
 @_traced("eigvalsh")
-def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None, b: Any = None, type: Any = 1) -> Any:
     """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix; with k the k of largest
-    magnitude."""
+    magnitude; with b the generalized problem."""
+    if b is not None:
+        return _eigh_general("eigvalsh", a, b, type, k, m, tol, False)[0]
+    if type != 1:
+        raise TypeError("eigvalsh: type applies to the generalized problem only (pass b)")
     if k is not None:
         return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=True, name="eigvalsh")
     _no_top_k_options("eigvalsh", m, tol)
