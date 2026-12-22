@@ -263,7 +263,7 @@ def norm(x: Any, ord: Any = None, axis: Any = None, keepdims: Any = False) -> An
             axis = axis[0]
         elif len(axis) == 2:
             a = _ops._import_operand(x)
-            ndim = 1 if isinstance(a, _native.VectorBase) and not a.is_transposed() else 2
+            ndim = 1 if isinstance(a, _native.VectorBase) else 2
             if ndim == 1:
                 raise ValueError("Improper number of dimensions to norm.")  # NumPy's
             r, c = (_axis_of(a, ax, "norm") for ax in axis)

@@ -890,11 +890,9 @@ def outer(a: Any, b: Any) -> Any:
 
 def _operand_2d(x: Any) -> tuple[Any, int]:
     """An operand of kron / inner / tensordot / multi_dot and its NumPy ndim: a vector (1), a
-    transposed vector as its (1, n) row (2), a matrix (2), an array-like imported first."""
+    matrix (2), an array-like imported first."""
     x = _ops._import_operand(x)
-    if isinstance(x, _native.VectorBase):
-        return (_native._row_matrix(x), 2) if x.is_transposed() else (x, 1)
-    return x, 2
+    return (x, 1) if isinstance(x, _native.VectorBase) else (x, 2)
 
 
 def kron(a: Any, b: Any) -> Any:
@@ -991,11 +989,8 @@ def inner(a: Any, b: Any) -> Any:
     if _ops._is_scalar(a) or _ops._is_scalar(b):
         return _ops._scalar(a) * _ops._scalar(b)
     a, b = _ops._import_operand(a), _ops._import_operand(b)
-    if isinstance(a, _native.VectorBase) and isinstance(b, _native.VectorBase):
-        # Two vectors, either transposed: NumPy's 1-D inner product, a scalar (NumPy's v.T is v).
-        a, b = (a.T if a.is_transposed() else a), (b.T if b.is_transposed() else b)
-        if len(a) == len(b):
-            return a.dot(b)
+    if isinstance(a, _native.VectorBase) and isinstance(b, _native.VectorBase) and len(a) == len(b):
+        return a.dot(b)  # NumPy's 1-D inner product, a scalar
     (x, nx), (y, ny) = _operand_2d(a), _operand_2d(b)
     if _last_len(x, nx) != _last_len(y, ny):
         raise ValueError(f"inner: shapes {_shape(x, nx)} and {_shape(y, ny)} not aligned: "
