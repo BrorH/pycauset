@@ -134,6 +134,11 @@ static std::unique_ptr<MatrixBase> lazy_cast(const MatrixBase& a, DataType dt) {
     return out;
 }
 
+std::unique_ptr<MatrixBase> convert_operand(const MatrixBase& a, DataType dt, Keep keep) {
+    const core::Destination::Aside not_the_result;
+    return convert(a, dt, keep);
+}
+
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep) {
     if (keep == Keep::Structure)  // a grid keeps its grid, each leaf its class (BlockOps.hpp)
         if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return convert(x, dt, keep); })) return g;

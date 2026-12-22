@@ -35,8 +35,8 @@ DenseVector([1., 1., 1.], dtype=float64)
 DenseVector([1.5, 2.5], dtype=float32)
 ```
 
-A vector larger than the memory limit (1 GiB unless you change it) lives in a file instead of
-RAM, with no change to your code ([[guides/Storage and Memory|Storage and Memory]]).
+A vector that does not fit in the free RAM (less a reserve, or past a memory limit if you set one)
+lives in a file instead of RAM, with no change to your code ([[guides/Storage and Memory|Storage and Memory]]).
 
 ### Unit vectors
 

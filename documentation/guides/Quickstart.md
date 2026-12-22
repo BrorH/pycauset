@@ -92,7 +92,7 @@ you, and the names become the set's labels:
 ```
 
 To see the rules for formatting these strings, visit
-[Writing the relations as text](Causal%20Sets.md#writing-the-relations-as-text).
+[the rules](Causal%20Sets%20from%20a%20Poset.md#the-rules).
 
 ### Drawing one
 

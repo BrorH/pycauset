@@ -88,8 +88,8 @@ between machines.
 
 The function is applied to every element. A triangle or a diagonal keeps its class when the
 function keeps 0 at 0 (`sqrt`, `sin`, `abs`, `tanh`, ...). Otherwise the result is dense
-(`exp`, `cos`, `log`): `np.exp` of a causal matrix of a million elements is a dense matrix of
-8 TB.
+(`exp`, `cos`, `log`): `np.exp` of the causal matrix of a million events is a dense `float16` matrix
+(NumPy's type for a bool input) of 2 TB.
 
 ```pycon
 >>> C = pc.spacetime.MinkowskiDiamond(2).sprinkle(4, seed=3).C

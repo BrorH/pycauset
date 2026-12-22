@@ -81,7 +81,7 @@ What computes a pending product, and what does not:
 |---|---|
 | reading an element, `P[i, j]` | `P.dot(x)` with a vector `x` |
 | [`pc.save`](../docs/functions/pycauset.save.md), `np.asarray(P)` | [`pc.sum(P)`](../docs/functions/pycauset.sum.md), [`pc.trace(P)`](../docs/functions/pycauset.trace.md) |
-| element-wise operations (`P + P`, `P > 0`) | `2 * P`, `-P`, `P.T` |
+| element-wise comparisons and quotients (`P > 0`, `P / P`) | `2 * P`, `-P`, `P.T`, `P + P`, `P * P` (they wait too) |
 | [`pc.solve`](../docs/functions/pycauset.solve.md), [`pc.det`](../docs/functions/pycauset.det.md), [`pc.eigh`](../docs/functions/pycauset.eigh.md) and the other solvers | `P.shape`, `P.dtype`, `P.is_lazy` |
 
 ## Views
@@ -113,8 +113,8 @@ follows later writes to `a` ([[guides/Differences from NumPy|Differences from Nu
 | waits until read | computed at once |
 |---|---|
 | a large product of float or complex matrices, `A.dot(B)` | a small product (under 65,536 elements), products of integer or structured matrices |
-| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | element-wise products, quotients and comparisons between matrices, and sums of other classes |
-| a large sum or difference `A + B`, `A - B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
+| `s * A`, `-A`, `A.T`, `A.H`, `A.conj()` (the views above) | quotients and comparisons between matrices, and sums of other classes |
+| a large sum, difference or element-wise product `A + B`, `A - B`, `A * B` of dense matrices or of triangles (a causal `C + 2 * C`): its product with a vector is `A @ v + B @ v` | sums inside `A += B` (written into `A`) |
 | `C - C.T`, `C + C.T` and their multiples, for a causal matrix `C` | solves, inverses, determinants, factorisations, eigenvalues |
 | `C.dot(C)` of a large causal matrix | `A.copy()`, `A.astype(...)` |
 
@@ -154,9 +154,9 @@ False
 True
 ```
 
-You rarely need it, because every operation reads views and pending results directly. It pays
-when you will read single elements of a view very many times: each read of a view applies the
-factor again, and a stored matrix does not.
+You rarely need it, because every operation and every element read uses views and pending
+results directly, at the same speed. Use it to choose the line where the work is done (to time
+it, or before a save), or to hand a stored matrix to code that needs one.
 
 ### Timing an operation fairly
 

@@ -8,6 +8,7 @@
 //               the result's kind (0 // 0 is 0 for integers, nan for floats)
 //   kernels:    the zip family (ZipDivision.cpp, ZipShiftPower.cpp, ZipExtremum.cpp,
 //               ZipFloatFunctions.cpp); the logical functions as & | ^ of x != 0 (Bitwise.hpp)
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/math/BinaryFunctions.hpp"
 
 #include <algorithm>
@@ -194,7 +195,11 @@ std::unique_ptr<MatrixBase> as_bits(const MatrixBase& a, const MatrixBase& b, Bi
         return compare(m, *ObjectFactory::create_matrix(1, 1, m.get_data_type(), Structure::DENSE, std::string()),
                        CompareOp::Ne);
     };
-    const auto ta = truth(a), tb = truth(b);
+    std::unique_ptr<MatrixBase> ta, tb;
+    {
+        const core::Destination::Aside not_the_destination;  // (operands' truth values: not the result)
+        ta = truth(a), tb = truth(b);
+    }
     return bitwise(ta ? *ta : a, tb ? *tb : b, op);
 }
 
