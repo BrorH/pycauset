@@ -12,20 +12,13 @@ from ...causet import CausalSet
 from .. import coercion as _coercion
 from .. import dtypes as _dtypes
 from .. import matrix_api as _matrix_api
+from .. import ops as _ops
 from ..context import native as _native
 from ..warnings import PyCausetDTypeWarning, PyCausetWarning
 from ..warnings import warn as _warn
 
 TriangularMatrix = _native.TriangularMatrix
 IdentityMatrix = _native.IdentityMatrix
-
-
-def _is_scalar_0d(value: Any) -> bool:
-    # Scalar/0D inputs are explicitly unsupported for matrix/vector factories.
-    # (Use zeros/ones/empty for allocation.)
-    if isinstance(value, (bool, int, float, complex)):
-        return True
-    return isinstance(value, _np.generic) or (isinstance(value, _np.ndarray) and value.ndim == 0)
 
 
 def _is_sequence_like(value: Any) -> bool:
@@ -112,7 +105,7 @@ def vector(
     if source is None:  # the wording of matrix(None), not "'NoneType' object is not iterable"
         raise TypeError("vector() expects 1-D input, got None")
     source = _typed_buffer(source)
-    if _is_scalar_0d(source):
+    if _ops._is_scalar(source):
         raise TypeError(
             "vector(...) constructs from data; shape allocation uses zeros/ones/empty. "
             "Scalars/0D are not supported."
@@ -282,7 +275,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     kwargs = _placement(storage, max_in_ram_bytes)
     # NumPy arrays first: the common case (2.9 us per call when checked last).
     if not isinstance(source, _np.ndarray):
-        if _is_scalar_0d(source):
+        if _ops._is_scalar(source):
             raise TypeError(_SCALAR_INPUT)
         _refuse_sparse(source)
         source = _typed_buffer(source)
