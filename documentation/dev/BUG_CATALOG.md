@@ -1706,3 +1706,18 @@ time ran out: see `det` below). One run of each; the drive's writes differ by 2x
 - `det`, `solve` and `inv` of a matrix past the memory now compute where they refused (the
   slab linear algebra): about 19-20 reads of the file for `det` and `solve` in 11 minutes each.
   They are why this run of the scorecard took 72 minutes.
+
+The same on Linux (the cloud container, the 16.1 GiB file at n = 46,000, 10 GiB balloon), r2
+9203afb against PR 391's head dbbc1ba, in turns; runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T203410Z` (new), `204002Z` (old),
+`204136Z` (new), `204513Z` (old):
+
+| Row | r2 9203afb (two runs) | with PR 391 (two runs) | read, before / now (file = 1) |
+|---|---|---|---|
+| `argmax(A, axis=0)` | 45.5, 46.8 s | 163.8, 168.4 s | 1.0 / 3.0 |
+| `max(A, axis=0)` | 41.8, 45.1 s | 173.1, 42.3 s | 1.0 / 1.0 |
+
+`argmax` is 3.6x slower and reads the file three times on Linux too: the regression is the
+route's, not the system's. (`max`'s first new run, 173 s with one read, was the first measurement
+after the container had been busy; it did not repeat.) To reproduce:
+`python benchmarks/residency.py --cases pc_queue --only "argmax(A,axis=0)" --n 46000 --balloon 10 --dir DIR`.
