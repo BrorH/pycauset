@@ -67,7 +67,7 @@ def test_trace_kernels_are_the_engines_log():
     # The trace's own log nests inside the outer one and leaves it intact (DebugTrace.cpp).
     # (The plan's entry is the record's `plan`, not a kernel.)
     assert pc.last_io_trace("determinant")["kernels"] == [k for k in outer if not k.startswith("plan: ")]
-    assert pc.last_io_trace("determinant")["plan"]["route"] == "ram.lapack"
+    assert pc.last_io_trace("determinant")["plan"]["route"] == "ram.slab_lu"  # lu_factor's
 
 
 def test_traces_are_kept_per_op():

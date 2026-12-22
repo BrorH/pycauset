@@ -1,6 +1,7 @@
 // Bindings for tests and measurements: the memory governor's margin and pressure, the
 // write-behind, explicit reads and IO hints, and the kernel / IO traces and the access counter.
 #include "../compute/ooc/TiledGemm.hpp"
+#include "../compute/ooc/SlabLu.hpp"
 #include "bindings_common.hpp"
 #include "pycauset/core/AccessCounter.hpp"
 #include "pycauset/core/DebugTrace.hpp"
@@ -29,6 +30,9 @@ void bind_diagnostics(py::module_& m) {
     m.def("_set_gemm_panel_flops", [](double flops) { return pycauset::ooc::set_gemm_panel_flops(flops); },
           py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
                             "0 restores it). Returns the previous setting.");
+    m.def("_set_slab_bytes", [](uint64_t bytes) { return pycauset::ooc::set_slab_bytes(bytes); }, py::arg("bytes"),
+          "Tests only: the bytes of one column slab of the slab LU (SlabLu.hpp; default 1 GiB, 0 restores it). "
+          "Returns the previous setting.");
     m.def("_write_behind_flush_now", []() {
         GilRelease nogil;
         pycauset::core::write_behind_flush_now();
