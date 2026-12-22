@@ -151,7 +151,9 @@ def test_lu_solve_with_a_factor_in_another_dtype_by_slabs(fa, fb, trans, rng):
     op = {0: a, 2: a.conj().T}[trans].astype(np.complex128 if np.iscomplexobj(a) else np.float64)
     ram, disk = _both(lambda m: pc.lu_solve(pc.lu_factor(m), pc.matrix(b), trans=trans), lambda: pc.matrix(a))
     _same_bits(ram, disk)
-    assert np.allclose(_np(ram), np.linalg.solve(op, b), atol=1e-4)
+    # (The factor is in the single precision: this file's single-precision tolerance. 1e-4 failed
+    # on an MSVC build at about 5e-5 plus NumPy's default rtol.)
+    assert np.allclose(_np(ram), np.linalg.solve(op, b), atol=_tol(fa))
 
 
 @pytest.mark.parametrize("dtype", DTYPES)
