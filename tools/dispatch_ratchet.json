@@ -80,7 +80,6 @@
     "src/math/MatVec.cpp": 102,
     "src/math/MatrixFunctions.cpp": 2,
     "src/math/ReduceAccumulators.hpp": 4,
-    "src/math/ReduceFamily.hpp": 2,
     "src/math/Reductions.cpp": 16,
     "src/math/ReductionsAxis.cpp": 2,
     "src/math/ScalarOps.cpp": 21,
