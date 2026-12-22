@@ -189,3 +189,14 @@ def test_a_block_matrix_saves_its_bit_view_leaves_as_bits(tmp_path):
     for r in (pickle.loads(pickle.dumps(y)), copy.deepcopy(y)):
         assert _native._bit_view_parts(r.get_block(0, 0)) is not None
         assert pc.to_numpy(r).tobytes() == pc.to_numpy(grid).tobytes()
+
+
+def test_a_pickle_of_the_older_layout_is_refused_with_what_to_do():
+    """Pickles from before the stored form called `_unpickle` with ten arguments (and
+    `_unpickle_bit_view`): refused with a message, never another object."""
+    from pycauset._internal.api import methods
+
+    for call in (lambda: methods._unpickle("dense", "float64", 2, 2, b"\0" * 32, 0, 1.0, False, False, False),
+                 lambda: methods._unpickle_bit_view(None, 1, 1, 0, None, "int8", 1.0, False, False)):
+        with pytest.raises(ValueError, match="older PyCauset.*pc.save"):
+            call()

@@ -63,11 +63,20 @@ Built on the `r2` branch (Release 2).
 - `pc.causet("a < b, b < c, a < d")`: a causal set from a poset string, relations written by hand (the rules are in `pc.causet`'s Notes and the Causal Sets guide): `<`, `>` and `=`; `<=` and `>=` are read as strict, with a warning. The relations that follow are added, a cycle raises, and the names are kept as `c.labels` (string labels, also `pc.causet(C, labels=[...])`; saved and loaded).
 
 ### Changed
+- Pickles (multiprocessing, joblib, `copy.deepcopy`) and files share one stored form
+  (`_internal/stored.py`). **Pickles written by an earlier version no longer load**: they raise a
+  `ValueError` that says to unpickle them with that version and `pc.save` them (files of both
+  versions load). A lazy view over a causal matrix's bits (the Pauli-Jordan operator, `C + C.T`,
+  `2.5 * C`) now saves as its bits and loads back as the same view (iΔ of 4,000 elements: 1 MB, not
+  128 MB); such files are format revision 3, which an earlier PyCauset refuses with "written by a
+  newer PyCauset".
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- A matrix or vector of no stored bytes (an identity, a unit vector) loaded from a file could not be
+  pickled or deep-copied ("storage holds 676 bytes, 0 expected").
 - In place and `out=` where the destination is also an operand: bool `&=`, `|=`, `^=`, `*=` with a
   transposed or structured (causal) operand wrote a packed word before reading all of it (all False,
   or the destination unchanged); such a bool result now goes to new storage, which the destination

@@ -79,10 +79,22 @@ def _install_array_export_hook(native_type: Any) -> None:
     setattr(native_type, "__pycauset_array_wrapped__", True)
 
 
-def _unpickle(desc: dict, data: Any) -> Any:
+_OLD_PICKLE = ("this pickle was written by an older PyCauset, whose pickles this version does not read: unpickle "
+               "it with that version and pc.save it (files of both versions load), or pickle it again")
+
+
+def _unpickle(*args: Any) -> Any:
     """Rebuild a pickled matrix or vector: its stored form (stored.py, as a file's section
-    describes it), new storage holding the pickled bytes."""
-    return _stored.from_bytes(_stored.parse(desc), data)
+    describes it), new storage holding the pickled bytes. A pickle of the older layout (ten
+    arguments) is refused with what to do, never read as another object."""
+    if len(args) != 2 or not isinstance(args[0], dict):
+        raise ValueError(_OLD_PICKLE)
+    return _stored.from_bytes(_stored.parse(args[0]), args[1])
+
+
+def _unpickle_bit_view(*_: Any) -> Any:
+    """The older pickles' lazy view over a causal matrix's bits: refused (`_unpickle`)."""
+    raise ValueError(_OLD_PICKLE)
 
 
 def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
