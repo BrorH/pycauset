@@ -31,6 +31,9 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev"
 # a float64 result is 8 units with a partial first and last one (the header's offset), a window
 # starts mid-unit, and the block grid's blocks are files of their own: the routes' unit loops run.
 N = 64
+# kron's result is n^4: at 64 it is 16.7 million elements, a file each cell (over 10 minutes for the
+# CI subset). At 8 it is 4,096, the 64 x 64 of the other operations.
+SIDE = {"kron": 8}
 
 # The CI subset: every operation and structure, the views that read storage differently (stored
 # order, a transposed one, a window with a stride and an offset, a vector window) on a dtype of each
@@ -71,7 +74,7 @@ def check(cell: Cell) -> str | None:
     A disk cell that is not correct is run again in RAM at the same size: the column judges the
     disk routes, so a cell the RAM routes get wrong (or refuse) at this size too is reported as
     such, apart (`same in RAM`), not as a disk failure."""
-    with sized():
+    with sized(SIDE.get(cell.op, N)):
         run_cell(cell)
         if cell.outcome in ("ok", "unavailable") and not (cell.outcome == "ok" and cell.path == "numpy"):
             return None
@@ -80,7 +83,7 @@ def check(cell: Cell) -> str | None:
         ram = run_cell(dataclasses.replace(cell, storage="ram", outcome="", error="", path=""))
     key = cell.key()
     if ram.outcome == cell.outcome:  # the RAM routes too: the RAM atlas's business, kept as a note
-        NOTES.append(f"{key}: {cell.outcome} in RAM too at n = {N}: {cell.error}")
+        NOTES.append(f"{key}: {cell.outcome} in RAM too at n = {SIDE.get(cell.op, N)}: {cell.error}")
         return None
     if cell.outcome == "harness":
         return f"{key}: atlas harness error {cell.error}"
