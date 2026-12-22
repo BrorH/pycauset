@@ -271,3 +271,19 @@ def test_a_write_below_a_causal_leaf_or_into_an_identity_leaf():
     G[0, 5] = True
     ref[1, 0] = ref[0, 5] = True
     np.testing.assert_array_equal(np.asarray(G), ref)
+
+
+def test_a_write_into_a_grid_takes_the_grids_dtype_not_its_leafs():
+    """The int8 leaf of a float64 grid holds 0.5 and 300 once written (NumPy's cast is the grid's)."""
+    G = BlockMatrix([[pc.matrix(np.arange(4, dtype=np.int8).reshape(2, 2)), pc.matrix(np.ones((2, 2)))]])
+    ref = np.asarray(G).copy()
+    for v in (0.5, 2.5, 300):
+        G[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(G), ref)
+    H = BlockMatrix([[pc.matrix(np.eye(2, dtype=bool)), pc.matrix(np.ones((2, 2), dtype=complex))]])
+    ref = np.asarray(H).copy()
+    for v in (1j, 7):
+        H[0, 1] = v
+        ref[0, 1] = v
+        np.testing.assert_array_equal(np.asarray(H), ref)

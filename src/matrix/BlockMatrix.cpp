@@ -255,10 +255,14 @@ MatrixBase& BlockMatrix::writable_leaf(uint64_t i, uint64_t j, uint64_t& li, uin
     ensure_unique();  // the write gate: this grid's derived values go
     // This grid's own clone of the leaf (a write copies its storage first: no other holder sees it).
     Leaf& leaf = leaves_[block_row_of(i) * block_cols() + block_col_of(j)];
-    // A leaf's class is the grid's storage detail, not the grid's: a write it cannot hold as one
-    // element (a mirrored kind's mirror, a triangle's or diagonal's structural zero, an identity
-    // or a zero block, a view of bits) makes the leaf dense first, so only (i, j) changes.
-    if (!takes_element(*leaf, li, lj)) leaf = std::shared_ptr<MatrixBase>(convert(*leaf, leaf->get_data_type()).release());
+    // A leaf's class and dtype are the grid's storage detail, not the grid's: the value is the
+    // grid's dtype's (NumPy's cast), so a leaf of another dtype is converted to it first (0.5 into
+    // an int8 leaf of a float64 grid stays 0.5), and a write its class cannot hold as one element
+    // (a mirrored kind's mirror, a triangle's or diagonal's structural zero, an identity, a view
+    // of bits) makes it dense first, so only (i, j) changes.
+    if (leaf->get_data_type() != data_type_)
+        leaf = std::shared_ptr<MatrixBase>(convert(*leaf, data_type_, Keep::Structure).release());
+    if (!takes_element(*leaf, li, lj)) leaf = std::shared_ptr<MatrixBase>(convert(*leaf, data_type_).release());
     return *leaf;
 }
 
