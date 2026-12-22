@@ -66,10 +66,10 @@ If nothing notices it, your PR description must say how you checked it.
 | Views | read through the value reader; never re-derive the view rule | `include/pycauset/math/ViewValue.hpp` | atlas (views `T`, scaled, conj, windows) |
 | Threads, Ctrl-C, progress | loops through `ParallelFor` (the families do); a long BLAS call in panels; one LAPACK call through `cpu::blocking` (`include/pycauset/compute/cpu/WorkEstimate.hpp`) | [[internals/Out of Core]], "Ctrl-C and progress" | nothing in CI: try Ctrl-C on a 10 s call |
 | Bit matrices | the reader hands out bits and counts (`repeat`): never unpack a causal matrix to bytes or to dense | ReduceFamily.hpp's header; [[internals/Order Layer]] for questions about the order | atlas `path` column (`written-out`, `generic`); speed gate's bit cases |
-| **Grids** (`BlockMatrix`) | the entry's first line: `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return op(x, ...); })) return g;` | [[internals/Block Matrices]], "Operations that return grids" | atlas structure `block` |
-| **Memory plan** | an entry that allocates more than its result (temporaries, a copy, LAPACK workspace, a basis) declares a `Cost` and makes a `core::Plan` before its first allocation. Working memory is claimed (`budget::Claim`), and fit is asked of the budget (`budget::fits`); no code reads the machine's free memory | [[internals/Memory and Data]], "The plan at the entry"; `documentation/dev/design/MEMORY_PLAN.md` §3.1-3.2 | `tools/check_memory.py` (CI) for reading memory figures; `tests/scale/test_no_quadratic_ram.py` (CI, Linux) only for the operations it lists: add yours |
+| **Grids** (`BlockMatrix`) | the entry's first line: `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return op(x, ...); })) return g;`. Not where an element of the result depends on elements of other leaves (a scan, a sort): the value reader reads a grid as one operand | [[internals/Block Matrices]], "Operations that return grids" | atlas structure `block` |
+| **Memory plan** | an entry that allocates more than its result (temporaries, a copy, LAPACK workspace, a basis; not a tile's or a band's scratch of a few MB, a `core::PoolScratch`, nor O(n) per line) declares a `Cost` and makes a `core::Plan` before its first allocation. Working memory is claimed (`budget::Claim`), and fit is asked of the budget (`budget::fits`); no code reads the machine's free memory | [[internals/Memory and Data]], "The plan at the entry"; `documentation/dev/design/MEMORY_PLAN.md` §3.1-3.2 | `tools/check_memory.py` (CI) for reading memory figures; `tests/scale/test_no_quadratic_ram.py` (CI, Linux) only for the operations it lists: add yours |
 | **Reads in stored order** | an operand is read front to back in its storage order: a transposed or mirrored half by tiles, never one element per stored row. A measurement the operation needs (an integer range, NaN or inf, a checksum) is taken on that same read, never by a pass before it. Stored offsets are computed only where the access planner computes them (`ACCESS_PLANNER.md` §3, being built) | `documentation/dev/design/ACCESS_PLANNER.md`; catalog 470, 501, 533, 557 | the read gate `python -m tests.atlas.reads` (≤ 1.5 reads per stored page): CI (Linux) on bool, int8 and float64 against the committed snapshot; every dtype locally |
-| **Disk routes** | the values never depend on where an operand lives, on the route the plan chose or on the thread count: panels, tiles and split points are a function of the shape only. A kernel that scans large storage front to back reads it through `core::RangeReader` (explicit reads, Windows, 64 MiB and up); a result loop written by hand writes through the families' sink (`core/RangeWriter.hpp`, `choose_write_route`) | [[internals/Out of Core]], "Execution", "Explicit reads", "Explicit writes" | nothing at test sizes: the atlas's files are small, so they never leave RAM and never take the explicit route. Test past the memory with [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] (`tests/engine/test_out_of_core.py`) |
+| **Disk routes** | the values never depend on where an operand lives, on the route the plan chose or on the thread count: panels, tiles and split points are a function of the shape only. A kernel that scans large storage front to back reads it through `core::RangeReader` (explicit reads, Windows, 64 MiB and up); a result loop written by hand writes through the families' sink: `map::OutRows` (MapFamily.hpp: a packed row's padding, the structural diagonal), over `core/RangeWriter.hpp` (`choose_write_route`). The explicit sink writes a stripe once every byte of it is put, so a loop writes the result's rows in order, a band at a time: column spans that each run down every row before the next starts hold the whole result in memory (catalog 595) | [[internals/Out of Core]], "Execution", "Explicit reads", "Explicit writes" | nothing at test sizes: the atlas's files are small, so they never leave RAM and never take the explicit route. Test past the memory with [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] (`tests/engine/test_out_of_core.py`) |
 | `out=` and in place | the families write into a `core::Destination` when one is open; an entry that makes its result itself gets `out=` only as a copy | `include/pycauset/core/Destination.hpp`; MEMORY_PLAN.md §3.6 | engine tests of `out=` |
 | Lazy results | an operand may be pending (a lazy product or sum, LAZY.md L3, L5): reading its storage realizes it, so nothing is needed unless the operation can use the recipe instead. Realizing the user's lazy object is outside the call's plan (`Plan::Outside`) | `documentation/dev/design/LAZY.md` §2, L3 | CI's `PYCAUSET_LAZY=0` run (lazy against eager) |
 | Writes | an operation that writes into an existing object calls `ensure_unique(runs)` with the byte runs it writes, which copies a shared storage, charges a loaded file's written pages and bumps the version (dropping its derived values); it honours the object's write policy (`PersistentObject::WritePolicy`; a causal set's matrix goes through `order::edit_violation`) | [[internals/Memory and Data]], "Snapshot immutability" | `tests/engine/test_derived_cache.py`, the in-place and aliasing regressions |
@@ -115,6 +115,7 @@ Pick by the *shape of the computation*, not by the subject:
 | one value in, one value out, per element (any parameters fixed for the call) | **map** (`MapFamily.hpp`) | a functor `f(x)` + its algebra | `exp`, `sqrt`, `abs`, `A + s`, `astype`, `A ** k`, a Taylor polynomial of order n |
 | two operands, per element (NumPy broadcasting) | **zip** (`ZipFamily.hpp`) | a functor `f(x, y)` | `+ - * /`, `== < ...`, `& \| ^`, `maximum`, `hypot`, `arctan2` |
 | many values to one (or one per row / column) | **reduce** (`ReduceFamily.hpp`) | an accumulator | `sum`, `min` / `max`, norms, `any` / `all`, `count_nonzero`, `mean` |
+| a running value along each line, every prefix kept | **scan** (`ScanFamily.hpp`; `documentation/dev/design/SCAN_FAMILY.md`) | a step `f(r, x)` + `first(x)` | `cumsum`, `cumprod`, `nancumsum`, `nancumprod` |
 | matrix products, solves, factorisations, eigenproblems | linear-algebra routes (BLAS / LAPACK, the bit products) | a route in `LinearAlgebra.cpp`, `Decompositions.cpp` | `@`, `solve`, `eigvalsh`, `det` |
 | a question about the causal order (relations, intervals, chains, links) | the order layer's families | a question on a family ([[internals/Order Layer|Order Layer]], "Extending it") | `C @ C` counts, interval sizes |
 
@@ -129,7 +130,7 @@ are not:
 
 ### No family fits
 
-Some shapes have no family yet: running scans (`cumsum`), sorts, index results (`argmax`
+Some shapes have no family yet: sorts, index results (`argmax`
 with positions, `where`), gathers by data. For those:
 
 1. **Stop.** Do not write a private loop or a new family for one operation.
@@ -200,9 +201,11 @@ first line, `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return t
 
 **6. The binding:** one `m.def` through `without_gil(..., Release::Early)` (bindings_common.hpp), in the file
 of its area ([[internals/Bindings & Dispatch|Bindings & Dispatch]]: element-wise math and linear
-algebra in `bind_math.cpp`, reductions in `bind_core.cpp`), and the Python function with its
+algebra in `bind_math.cpp`, reductions and scans in `bind_core.cpp`), and the Python function with its
 docstring in `_internal/api/<area>.py`, exported from `__init__.py` (import and `__all__`), its
 signature written in `__init__.pyi` (by hand: `gen_stub.py` writes only the classes).
+`__init__.py` is a facade with a line limit (`test_regress_persistence_process.py`): only imports
+and `__all__` there.
 
 **7. The atlas:** one `Op(...)` line in `tests/atlas/atlas.py` with the NumPy reference
 (here a NumPy loop over the same polynomial). It runs every dtype × structure × view cell, in RAM
@@ -235,18 +238,22 @@ binding, `out=` and NumPy ufunc hook are shared.
   `SumOf` / `ExtremesOf` (`src/math/ReduceAccumulators.hpp`, entries in `Reductions.cpp`,
   along an axis `ReductionsAxis.cpp`) are the pattern. Exact integer sums; float sums in
   fixed parts merged in order, so results do not depend on the thread count.
+- **Scan:** a step (ScanFamily.hpp's header: `first(x)`, `f(r, x)` returning false on an integer
+  overflow) over the running type. `Plus` / `Times` (`src/math/Scans.cpp`) are the pattern; the
+  result class (a triangle kept along its rows) is the family's, from the step's values on zeros.
 
 ## 4. Dtypes
 
 The result dtype comes from `promotion::resolve*` (core/PromotionResolver): NumPy's rule, with
 PyCauset's documented differences ([[internals/DType System|DType System]]: bit counting,
 integer results widened by value bounds instead of wrapping). A new rule goes there, not in
-the operation.
+the operation (a running sum's or product's dtype: `resolve_accumulate`).
 
 The compute dtype comes from `promotion::compute_dtype_for`: float16 computes in float32, as
 NumPy does, and an integer result that fits uint8/16/32 computes in it. A functor is written once
 over its compute type C. Anything that differs by type (is it complex? its real part type? NaN?
-an order for complex numbers? a wider accumulator?) is asked of `rules::Rules<C>`.
+an order for complex numbers? a wider accumulator? an integer sum or product that must not wrap:
+`add_checked` / `mul_checked`) is asked of `rules::Rules<C>`.
 
 ## 5. Structure rules
 
@@ -292,6 +299,14 @@ rest with engine tests, or say in the PR why it does not apply:
   (`tests/engine/test_warnings.py`).
 - **The `written-out` path** (a whole-operand copy before the kernel) is reported in ATLAS.md, not
   failed: read your op's row.
+- **Rounding per step**: the reference runs in the arithmetic dtype. A result whose every step is
+  rounded to a narrow dtype (a float16 or complex32 scan; NumPy lacks complex32) needs its own
+  reference in `_check` (atlas.py's `_scan_reference`, `_scan_defined`).
+- **Speed of a new operation**: r2 has no base for it, so its speed gate is the NumPy ratio
+  (`python -m tests.atlas.timing op ...`). That pass times only cells a *full*
+  `python -m tests.atlas.report` run marked fast: run the full report first. Its report covers
+  every op in the scratch `timing.json`; on a fresh clone that is only the ops just timed, so
+  keep the committed TIMING.md (a full run's) and quote the recorded run in the PR.
 
 ## 7. Forbidden
 
@@ -329,7 +344,8 @@ rest with engine tests, or say in the PR why it does not apply:
 | A vector as a 1 × n matrix | `as_row_matrix(v)` | `math/VectorOps.hpp` |
 | Gathers, scatters, masks, index results (nonzero, argwhere, A[mask]) | `gather_rows`, `gather_dense`, `scatter_dense`, `index_positions` | `math/Gather.hpp` |
 | Bit helpers (64 bits at an offset, bytes from bits, 64 × 64 transposes) | `bits64_at`, `unpack_bits`, `transpose_bits64`, ... | `math/RawRows.hpp` |
-| Scheduling a copy loop | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
+| Scheduling a loop by its work (any loop of few heavy items: `ParallelFor` runs fewer than 32 items on the calling thread) | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
+| Writing a result's stored values (dense, packed, a vector) through the sink | `map::OutRows<Out>` | `src/math/MapFamily.hpp` |
 
 ## 9. Performance notes
 

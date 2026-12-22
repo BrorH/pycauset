@@ -1,0 +1,206 @@
+"""The scan family (documentation/dev/design/SCAN_FAMILY.md): cumsum, cumprod, nancumsum and
+nancumprod against NumPy, on what the atlas does not see (Adding Operations §6): NaN, infinities,
+signed zeros and integer extremes, every dtype's result dtype, the result class, `dtype=` and
+`out=`, long lines, and the out-of-core and explicit write routes."""
+from __future__ import annotations
+
+import pycauset as pc
+
+import numpy as np
+import pytest
+
+from tests.engine.test_explicit_writes import _Explicit, _routes
+from tests.engine.test_out_of_core import _file_backed, _NoRam
+
+native = pc._native
+def _np_name(dt: str) -> str:
+    return {"complex_float32": "complex64", "complex_float64": "complex128"}.get(dt, dt)
+
+
+SCANS = [(pc.cumsum, np.cumsum), (pc.cumprod, np.cumprod), (pc.nancumsum, np.nancumsum), (pc.nancumprod, np.nancumprod)]
+DTYPES = ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float16", "float32",
+          "float64", "complex64", "complex128"]
+
+
+def _values(rng, shape, dtype):
+    if dtype == "bool":
+        return rng.integers(0, 2, size=shape).astype(bool)
+    a = rng.integers(0, 3, size=shape)
+    if dtype.startswith("complex"):
+        return (a + 1j * rng.integers(-1, 2, size=shape)).astype(dtype)
+    return a.astype(dtype)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("axis", [0, 1, None])
+@pytest.mark.parametrize("pair", SCANS, ids=lambda p: p[0].__name__ if callable(p[0]) else "")
+def test_every_dtype_gives_numpys_values_and_dtype(pair, axis, dtype):
+    f, g = pair
+    a = _values(np.random.default_rng(1), (13, 9), dtype)
+    if f in (pc.cumprod, pc.nancumprod):
+        a = np.where(a == 0, 1, a).astype(dtype)  # (an int product of 13 ones and twos: within int64)
+    r = f(pc.matrix(a), axis=axis)
+    e = g(a, axis=axis)
+    assert _np_name(str(r.dtype)) == str(e.dtype)
+    np.testing.assert_array_equal(np.asarray(r), e)
+
+
+@pytest.mark.parametrize("axis", [0, 1, None])
+def test_float_scans_round_every_prefix_as_numpy(axis):
+    """NumPy stores each prefix in the result dtype: a float16 / float32 running sum is rounded at
+    each element, so its values are NumPy's bit for bit (a wider running sum would differ)."""
+    rng = np.random.default_rng(2)
+    for dt in ("float16", "float32"):
+        a = rng.standard_normal((40, 300)).astype(dt)
+        for f, g in SCANS[:2]:
+            np.testing.assert_array_equal(np.asarray(f(pc.matrix(a), axis=axis)), g(a, axis=axis))
+
+
+def test_nan_inf_and_signed_zeros():
+    a = np.array([[-0.0, -0.0, 1.0, np.nan, 2.0], [np.inf, -np.inf, 1.0, 0.0, -0.0],
+                  [np.nan, np.nan, 3.0, -1.0, np.inf]])
+    for f, g in SCANS:
+        for axis in (0, 1, None):
+            r = np.asarray(f(pc.matrix(a), axis=axis))
+            e = g(a, axis=axis)
+            np.testing.assert_array_equal(r, e)
+            num = ~np.isnan(e)  # (a nan's sign bit is the hardware's)
+            assert np.array_equal(np.signbit(r)[num], np.signbit(e)[num])  # (a line's first -0.0 stays -0.0)
+
+
+def test_integers_raise_where_numpy_wraps():
+    big = np.array([[np.iinfo(np.int64).max, 1]], dtype=np.int64)
+    with pytest.raises(OverflowError):
+        pc.cumsum(pc.matrix(big), axis=1)
+    with pytest.raises(OverflowError):
+        pc.cumprod(pc.matrix(np.full((1, 70), 2, dtype=np.int64)), axis=1)
+    with pytest.raises(OverflowError):
+        pc.cumsum(pc.matrix(np.array([[np.iinfo(np.uint64).max], [1]], dtype=np.uint64)), axis=0)
+    # (Up to the extremes exactly: no false alarm.)
+    edge = np.array([[np.iinfo(np.int64).max - 1, 1, -5]], dtype=np.int64)
+    np.testing.assert_array_equal(np.asarray(pc.cumsum(pc.matrix(edge), axis=1)), np.cumsum(edge, axis=1))
+    neg = np.array([[np.iinfo(np.int64).min, 0, 1]], dtype=np.int64)
+    np.testing.assert_array_equal(np.asarray(pc.cumsum(pc.matrix(neg), axis=1)), np.cumsum(neg, axis=1))
+
+
+@pytest.mark.parametrize("structure", ["triu", "triu_strict", "diagonal", "identity", "symmetric", "causal", "dense_T",
+                                       "triu_T", "antisymmetric", "scaled", "window"])
+@pytest.mark.parametrize("axis", [0, 1, None])
+def test_structures_and_views(structure, axis):
+    rng = np.random.default_rng(3)
+    n = 37
+    a = rng.integers(-3, 4, size=(n, n)).astype(np.float64)
+    if structure == "triu":
+        M, m = pc.triu(pc.matrix(a)), np.triu(a)
+    elif structure == "triu_strict":
+        M, m = pc.triu(pc.matrix(a), 1), np.triu(a, 1)
+    elif structure == "diagonal":
+        M, m = pc.diag(pc.vector(a[0])), np.diag(a[0])
+    elif structure == "identity":
+        M, m = pc.identity(n), np.eye(n)
+    elif structure == "symmetric":
+        M, m = pc.symmetric(pc.matrix(a + a.T)), a + a.T
+    elif structure == "causal":
+        c = np.triu(rng.integers(0, 2, size=(n, n)), 1).astype(bool)
+        M, m = pc.causal_matrix(c), c
+    elif structure == "dense_T":
+        M, m = pc.matrix(a).T, a.T
+    elif structure == "triu_T":
+        M, m = pc.triu(pc.matrix(a)).T, np.triu(a).T
+    elif structure == "antisymmetric":
+        M, m = pc.antisymmetric(pc.matrix(a - a.T)), a - a.T
+    elif structure == "scaled":
+        M, m = pc.matrix(a) * 2.5, a * 2.5
+    else:
+        M, m = pc.matrix(a)[3:30, 5:20], a[3:30, 5:20]
+    for f, g in SCANS:
+        np.testing.assert_array_equal(np.asarray(f(M, axis=axis)), g(m, axis=axis))
+
+
+def test_the_result_class_keeps_a_triangle_along_its_rows():
+    a = np.arange(1.0, 26.0).reshape(5, 5)
+    T = pc.triu(pc.matrix(a))
+    assert isinstance(pc.cumsum(T, axis=1), pc.TriangularMatrix)
+    assert isinstance(pc.cumprod(T, axis=1), pc.TriangularMatrix)
+    assert isinstance(pc.cumsum(T, axis=0), pc.DenseMatrix)
+    L = pc.cumsum(T.T, axis=0)  # (a lower triangle: its rows as stored, transposed)
+    assert isinstance(L, pc.TriangularMatrix) and L.is_transposed()
+    np.testing.assert_array_equal(np.asarray(L), np.cumsum(np.triu(a).T, axis=0))
+    D = pc.cumsum(pc.diag(pc.vector([1.0, 2.0, 3.0])), axis=1)
+    assert isinstance(D, pc.TriangularMatrix)
+    np.testing.assert_array_equal(np.asarray(D), np.cumsum(np.diag([1.0, 2.0, 3.0]), axis=1))
+
+
+def test_vectors_and_long_rows():
+    rng = np.random.default_rng(4)
+    v = rng.standard_normal(200_001)
+    for f, g in SCANS[:2]:
+        r = f(pc.vector(v))
+        assert isinstance(r, pc.VectorBase)
+        np.testing.assert_array_equal(np.asarray(r), g(v))
+    a = rng.standard_normal((3, 150_000))  # (long rows stay one line each: NumPy's order)
+    np.testing.assert_array_equal(np.asarray(pc.cumsum(pc.matrix(a), axis=1)), np.cumsum(a, axis=1))
+    np.testing.assert_array_equal(np.asarray(pc.cumsum(pc.matrix(a))), np.cumsum(a))
+
+
+def test_dtype_and_out():
+    a = np.arange(12, dtype=np.int16).reshape(3, 4)
+    r = pc.cumsum(pc.matrix(a), axis=0, dtype="float64")
+    assert str(r.dtype) == "float64"
+    np.testing.assert_array_equal(np.asarray(r), np.cumsum(a, axis=0, dtype=np.float64))
+    r = pc.cumsum(pc.matrix(a), axis=1, dtype=np.int32)
+    assert str(r.dtype) == "int32"
+    with pytest.raises(TypeError):
+        pc.cumsum(pc.matrix(a), dtype="int8")  # (not a safe cast of int16)
+    out = pc.matrix(np.zeros((3, 4), dtype=np.int64))
+    assert pc.cumsum(pc.matrix(a), axis=1, out=out) is out
+    np.testing.assert_array_equal(np.asarray(out), np.cumsum(a, axis=1))
+    # In place: each element is read before it is written, at the same position.
+    b = pc.matrix(np.arange(1.0, 13.0).reshape(3, 4))
+    pc.cumsum(b, axis=0, out=b)
+    np.testing.assert_array_equal(np.asarray(b), np.cumsum(np.arange(1.0, 13.0).reshape(3, 4), axis=0))
+    # NumPy's own calls reach the method.
+    assert isinstance(np.cumsum(pc.matrix(a), axis=1), pc.MatrixBase)
+
+
+@pytest.mark.parametrize("axis", [0, 1, None])
+def test_past_the_memory(axis):
+    rng = np.random.default_rng(6)
+    a = rng.standard_normal((300, 257))
+    t = np.triu(rng.standard_normal((300, 300)))
+    x, T = pc.matrix(a), pc.triu(pc.matrix(t))
+    with _NoRam():
+        r, rt = pc.cumsum(x, axis=axis), pc.cumprod(T, axis=axis)
+    assert _file_backed(r)
+    np.testing.assert_array_equal(np.asarray(r), np.cumsum(a, axis=axis))
+    np.testing.assert_array_equal(np.asarray(rt), np.cumprod(t, axis=axis))
+
+
+@pytest.mark.parametrize("axis", [0, 1, None])
+def test_explicit_and_mapped_writes_give_the_same_values(axis):
+    rng = np.random.default_rng(7)
+    a = rng.standard_normal((1100, 1100))
+    with _Explicit():
+        A = pc.matrix(a)
+        T = pc.triu(A)
+        (on, log_on, bytes_on), (off, _, _) = _routes(lambda: [np.asarray(pc.cumsum(A, axis=axis)),
+                                                                np.asarray(pc.cumsum(T, axis=axis))])
+        for x, y in zip(on, off, strict=True):
+            assert np.array_equal(x, y)
+        np.testing.assert_array_equal(on[0], np.cumsum(a, axis=axis))
+        np.testing.assert_array_equal(on[1], np.cumsum(np.triu(a), axis=axis))
+        assert "io.write.explicit" in log_on and bytes_on > 0
+
+
+def test_the_values_do_not_depend_on_the_thread_count():
+    a = np.random.default_rng(8).standard_normal((257, 513)).astype(np.float32)
+    threads = pc.get_num_threads()
+    try:
+        out = []
+        for k in (1, threads):
+            pc.set_num_threads(k)
+            out.append([np.asarray(pc.cumsum(pc.matrix(a), axis=ax)) for ax in (0, 1, None)])
+    finally:
+        pc.set_num_threads(threads)
+    for x, y in zip(*out, strict=True):
+        assert np.array_equal(x, y)
