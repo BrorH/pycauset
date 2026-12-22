@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "MapFamily.hpp"
+#include "pycauset/core/StoredRows.hpp"  // ask_band
 #include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
@@ -788,8 +789,8 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
             // The blocks' operands of a file read a piece's columns of each band row: the band's
             // stored rows asked for by its first task, every task's asks inside them left out.
             const bool first = t == 0 || tasks[t - 1].band != k.band;
-            const access::BandAsk ask_a = read_a ? access::ask_band(A.r.layout(), k.g, first) : access::BandAsk{};
-            const access::BandAsk ask_b = read_b ? access::ask_band(B.r.layout(), k.g, first) : access::BandAsk{};
+            const pycauset::io::BandAsk ask_a = read_a ? pycauset::io::ask_band(A.r.layout(), k.g, first) : pycauset::io::BandAsk{};
+            const pycauset::io::BandAsk ask_b = read_b ? pycauset::io::ask_band(B.r.layout(), k.g, first) : pycauset::io::BandAsk{};
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0;
             Scratch<C> sc(w, A.r.segments_cheap() ? w : a.cols(), B.r.segments_cheap() ? w : b.cols());
@@ -1143,9 +1144,9 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
             // The blocks' operands of a file read a piece's columns of each band row: the band's
             // stored rows asked for by its first task, every task's asks inside them left out.
             const bool first = t == 0 || tasks[t - 1].band != k.band;
-            std::array<access::BandAsk, N> asks;
+            std::array<pycauset::io::BandAsk, N> asks;
             for (size_t q = 0; q < N; ++q)
-                if (read[q]) asks[q] = access::ask_band(S[q].r.layout(), k.g, first);
+                if (read[q]) asks[q] = pycauset::io::ask_band(S[q].r.layout(), k.g, first);
             const access::Region x = piece_box(L, k);
             const uint64_t w = x.j1 - x.j0, h = x.i1 - x.i0;
             ScratchN<C, N> sc;

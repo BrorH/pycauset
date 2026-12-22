@@ -33,6 +33,7 @@
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "Values.hpp"
+#include "pycauset/core/StoredRows.hpp"  // ask_band
 #include "pycauset/matrix/BitClosureMatrix.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
@@ -172,7 +173,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     // The blocks: bands of `band` rows by spans of `width` columns. Mirrored: square blocks (I, J >= I)
     // of `side` a side (8 MB: 1,024 doubles; 2,560 took 0.43 s in RAM at n = 12,000 against 0.09),
     // taken by tiles of `ask` a side (64 KB of each stored row): a file's tile and its mirror are
-    // asked for at once by the tile's first block (access::ask_band), so the disk reads 64 KB runs.
+    // asked for at once by the tile's first block (io::ask_band), so the disk reads 64 KB runs.
     // The blocks alone read 1-8 KB of each row: a 16 GB float64 file past the memory in 5 KB disk
     // requests, 25.0 s; tiles of 64 KB runs 13.8 s, of 32 KB 18.3 s and 16 KB 21.4 s (they read
     // the file 1.4-1.6 times: a run's partial pages at the tiles' edges).
@@ -211,7 +212,7 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
             for (uint64_t c0 = 0; c0 < k; c0 += width)
                 blocks.push_back({r0, std::min(rows, r0 + band), c0, std::min(k, c0 + width), false, {}, {}, false});
     }
-    // A file's tile: its rows' runs over the tile asked for at once (access::ask_band: none in RAM).
+    // A file's tile: its rows' runs over the tile asked for at once (io::ask_band: none in RAM).
     std::optional<access::Layout> tiles;
     if (mirror)
         visit_dtype(dt, [&](auto tag) {  // (the layout is the storage's, whatever type it is read into)
@@ -241,8 +242,8 @@ static ReductionValue sum_of_product_blocks(const MatrixBase& l, const MatrixBas
     std::vector<ReductionValue> part(blocks.size());
     ParallelFor(0, part.size(), [&](size_t q) {
         const Block& b = blocks[q];
-        const access::BandAsk asked = tiles ? access::ask_band(*tiles, b.tile, b.first) : access::BandAsk{};
-        const access::BandAsk image = tiles && b.mirror.i0 != b.tile.i0 ? access::ask_band(*tiles, b.mirror, b.first) : access::BandAsk{};
+        const io::BandAsk asked = tiles ? io::ask_band(*tiles, b.tile, b.first) : io::BandAsk{};
+        const io::BandAsk image = tiles && b.mirror.i0 != b.tile.i0 ? io::ask_band(*tiles, b.mirror, b.first) : io::BandAsk{};
         const auto x = block::cut(l, b.r0, b.r1, b.c0, b.c1), y = block::cut(rt, b.r0, b.r1, b.c0, b.c1);
         MatrixBase* into = nullptr;
         {

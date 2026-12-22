@@ -211,30 +211,6 @@ inline Bands bands(const Layout& L, uint64_t out_bytes) {
     return out;
 }
 
-// A band of a routine read in narrow pieces (the square route's direct operand, a piece's columns
-// of each of its rows at a time): its stored pages asked for at once, the stored rows' runs of the
-// band's columns (whole rows: one range), and the scope in which the pieces' own asks of runs
-// inside it are left out (core::AskedScope; a piece's run of each row was 1-5 KB: 9 million calls
-// and 4-7 KB disk requests for A + A.T of a 16 GB file). A file's rows stored as the region's rows
-// (not transposed) only; none otherwise.
-struct BandAsk {
-    std::unique_ptr<core::AskedScope> scope;
-};
-inline BandAsk ask_band(const Layout& L, const Region& g, bool ask) {
-    BandAsk out;
-    if (!L.file || (L.transposed && !L.packed()) || g.i0 >= g.i1 || g.j0 >= g.j1) return out;
-    const uint64_t r1 = std::min(g.i1, L.stored_rows());
-    if (g.i0 >= r1) return out;
-    const char* lo = L.base + (L.offset(g.i0) - L.origin);
-    const char* hi = L.base + (L.offset(r1) - L.origin);
-    if (ask) {
-        if (L.packed() || (g.j0 == 0 && g.j1 == L.cols)) core::read_soon(lo, static_cast<size_t>(hi - lo));
-        else core::read_soon_runs(L.at(g.i0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, r1 - g.i0);
-    }
-    out.scope = std::make_unique<core::AskedScope>(lo, static_cast<size_t>(hi - lo));
-    return out;
-}
-
 // (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
 // stored_row(), its structural zeros the caller's.)
 // The pieces of region g in stored order (stored rows ascending; a row's direct run before the

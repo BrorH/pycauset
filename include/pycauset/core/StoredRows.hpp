@@ -18,7 +18,7 @@
 // 3. The first piece walked is asked for too (unless it is in memory already), as every later
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
-//    per walk (budget::keep_resident for Passes::again).
+//    per walk (core::Plan::keep for Passes::again: once a call).
 // 5. The piece contract: Piece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
@@ -31,9 +31,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
+#include "pycauset/core/IOAccelerator.hpp"  // AskedScope
 #include "pycauset/math/Access.hpp"
 
 namespace pycauset::io {
@@ -59,6 +61,18 @@ struct Piece {
     uint64_t r0, r1;
     const char* data;
 };
+
+// A band of a routine read in narrow pieces (the zip square route's direct operand, a piece's
+// columns of each band row at a time; trace's blocks): its stored pages asked for at once when
+// `ask`, the stored rows' runs of the band's columns (whole rows: one range), and the scope in
+// which the pieces' own asks of runs inside it are left out on this thread (core::AskedScope; a
+// piece's run of each row was 1-5 KB: 9 million calls and 4-7 KB disk requests for A + A.T of a
+// 16 GB file). A file's rows stored as the region's rows (not a transposed dense layout); none
+// otherwise.
+struct BandAsk {
+    std::unique_ptr<core::AskedScope> scope;
+};
+BandAsk ask_band(const access::Layout& L, const access::Region& g, bool ask);
 
 class StoredRows {
 public:
