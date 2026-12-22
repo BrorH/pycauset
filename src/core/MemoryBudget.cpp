@@ -130,7 +130,11 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     const uint64_t others = less(r.process_file_resident, mine);
     const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
     const uint64_t room_for_pages = free_less(MemoryGovernor::instance().get_safety_margin() + claimed(), For::clean_pages);
-    return less(std::min(cap, room_for_pages + held_for_it + mine), in_flight);
+    // A range that fits whole stays whole: the pages in flight are its own. Only a range kept in
+    // part needs room for the panels read past the kept part (a 144 MB file fully resident in a
+    // 367 MB container was kept at 9 MB, its 128 MB in flight taken from its own pages).
+    const uint64_t fits = std::min(cap, room_for_pages + held_for_it + mine);
+    return fits >= bytes ? bytes : less(fits, in_flight);
 }
 
 Claim::Claim(uint64_t min, uint64_t want, const char* what, Pages pages) : pages_(pages) {
