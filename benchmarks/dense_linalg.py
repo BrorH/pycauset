@@ -1,5 +1,5 @@
-"""The dense LAPACK entries against NumPy: det, solve, lu_factor, lu, cholesky, eigh, svd at chosen sizes (best or median of
-repeats, each call on a fresh matrix so the derived-value cache answers nothing).
+"""The dense LAPACK entries against NumPy: det, solve, lu_factor, lu, cholesky, eigh, svd at chosen
+sizes (best or median of repeats, each call on a fresh matrix so the derived-value cache answers nothing).
 
     python benchmarks/dense_linalg.py --ops det solve --n 1024 1500 3000 4096
     python benchmarks/dense_linalg.py --ops eigh svd --n 256 1024 2000

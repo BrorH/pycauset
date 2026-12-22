@@ -166,8 +166,8 @@ def main() -> int:
         run("inv", lambda: pc.inv(A), check_inv)
     if "lu" in a.ops:
         def check_lu(r):
-            p, l, u = r
-            lu_v = np.asarray(l @ (u @ v))
+            p, lo, up = r
+            lu_v = np.asarray(lo @ (up @ v))
             av = np.asarray(A @ v)
             return f"|(L U v)[p] - A v| / |A v| = {norm(lu_v[np.asarray(p)] - av) / norm(av):.2e}"
         run("lu", lambda: pc.lu(A), check_lu)

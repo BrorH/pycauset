@@ -5,11 +5,11 @@ The slab size is set small (pc._native._set_slab_bytes) so that matrices of a fe
 have several slabs; the out-of-core route is forced as tests/engine/test_out_of_core.py does (a
 huge memory reserve: nothing fits in RAM, every result is a file)."""
 
-import numpy as np
-import pytest
-
 import pycauset as pc
 from pycauset import _native as native
+
+import numpy as np
+import pytest
 
 SLAB = 96 * 1024  # bytes: at n = 300 float64, 64 columns a slab (5 slabs)
 
