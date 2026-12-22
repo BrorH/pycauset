@@ -13,7 +13,7 @@ import pycauset as pc
 import numpy as np
 import pytest
 
-from tests.conftest import LAZY, requires_lazy, to_np
+from tests.conftest import requires_lazy, to_np
 
 
 def _top_k(vals, k):
