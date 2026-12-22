@@ -168,8 +168,8 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-A matrix larger than a memory limit (1 GiB unless you change it) is kept in a temporary file
-on disk instead of in RAM, and works the same way, limited by the disk's speed. You do not have
+A matrix that does not fit in the free RAM (less a reserve left for the rest of the machine, or
+past a memory limit if you set one) is kept in a temporary file on disk instead of in RAM, and works the same way, limited by the disk's speed. You do not have
 to ask for this, and the file is deleted when the matrix is gone.
 
 Operations that read a matrix in passes, such as products with vectors, sums and the largest

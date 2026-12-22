@@ -124,7 +124,8 @@ in a crash, the space is released too.
 
 A new file reserves its disk space when it is made. When the disk has too little room, the call
 raises `MemoryError` at once, naming the bytes it needs and the bytes free, and leaves no file
-behind.
+behind. PyCauset keeps 5% of the disk (at most 10 GiB) free for the rest of the machine, so a file
+is refused once it would eat into that.
 
 ## Keeping the machine usable
 
