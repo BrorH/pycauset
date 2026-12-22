@@ -15,6 +15,7 @@ from typing import Any
 from .. import dtypes as _dtypes
 from .. import export_guard as _export_guard
 from .. import matrix_api as _matrix_api
+from .. import stored as _stored
 from ..context import MATRIX_CLASSES, VECTOR_CLASSES
 from ..context import native as _native
 from . import binary as _binary
@@ -78,48 +79,25 @@ def _install_array_export_hook(native_type: Any) -> None:
     setattr(native_type, "__pycauset_array_wrapped__", True)
 
 
-def _unpickle(structure: str, dtype: str, rows: int, cols: int, data: Any, seed: int, scalar: complex,
-              transposed: bool, conjugated: bool, has_diagonal: bool) -> Any:
-    """Rebuild a pickled matrix or vector: new storage holding the pickled storage bytes, with
-    its view (factor, transpose, conjugation) as it was."""
-    return _native._storage_from(structure, dtype, rows, cols, data, seed, scalar, transposed, conjugated,
-                                 has_diagonal)
-
-
-def _unpickle_bit_view(bits: Any, sign: int, one: complex, zero: complex, diag: Any, dtype: str,
-                       scalar: complex, transposed: bool, conjugated: bool) -> Any:
-    """Rebuild a pickled view over a causal matrix's bits (C +- C.T, k * C) over its bits."""
-    return _native._bit_view_from(bits, sign, one, zero, diag, dtype, scalar, transposed, conjugated)
+def _unpickle(desc: dict, data: Any) -> Any:
+    """Rebuild a pickled matrix or vector: its stored form (stored.py, as a file's section
+    describes it), new storage holding the pickled bytes."""
+    return _stored.from_bytes(_stored.parse(desc), data)
 
 
 def _reduce_ex(self: Any, protocol: typing.SupportsIndex) -> Any:
-    """Pickling (multiprocessing, joblib, copy.deepcopy): the storage as stored, never the
-    logical values (a diagonal pickles its diagonal, a causal matrix its bits): the class, the
-    dtype, the view and the storage bytes (out of band with protocol 5). A lazy view over a
-    causal matrix's bits (the Pauli-Jordan operator) pickles its bits and cells; a window its
-    own elements (as `save`); a block matrix its grid of blocks."""
+    """Pickling (multiprocessing, joblib, copy.deepcopy): the stored form, as `save` writes it
+    (stored.py), never the logical values: a diagonal pickles its diagonal, a causal matrix its
+    bits, a lazy view over the bits (the Pauli-Jordan operator) its bits and the view, a window
+    its own elements; the storage bytes go out of band with protocol 5. A block matrix pickles
+    its grid of blocks."""
     if isinstance(self, _native.BlockMatrix):
         return (_native.BlockMatrix, ([[self.get_block(r, c) for c in range(self.block_cols)]
                                        for r in range(self.block_rows)], str(self.dtype)))
-    is_vector = isinstance(self, _native.VectorBase)
-    if not is_vector:
-        parts = _native._bit_view_parts(self)
-        if parts is not None:
-            return (_unpickle_bit_view, (*parts, str(self.dtype), complex(self.scalar), self.is_transposed(),
-                                         self.is_conjugated()))
-        self = _native._materialize_for_save(self)
-    transposed = bool(self.is_transposed())
-    if is_vector:
-        rows, cols = self.size, 1
-    else:
-        rows, cols = (self.cols(), self.rows()) if transposed else (self.rows(), self.cols())
-    structure = _native._structure_of(self)
-    hd = getattr(self, "has_diagonal", False)
-    has_diagonal = bool(hd() if callable(hd) else hd)
-    buf = _native._storage_buffer(self)
+    rec, stored = _stored.stored_form(self)
+    buf = _native._storage_buffer(stored)
     data = _pickle.PickleBuffer(buf) if int(protocol) >= 5 else buf.tobytes()
-    return (_unpickle, (structure, str(self.dtype), int(rows), int(cols), data, int(getattr(self, "seed", 0)),
-                        complex(getattr(self, "scalar", 1.0)), transposed, bool(self.is_conjugated()), has_diagonal))
+    return (_unpickle, (_stored.describe(rec), data))
 
 
 def _method_iter(self: Any) -> Any:
