@@ -1484,3 +1484,67 @@ the bands). Every row is one pass over its file on both builds: the extra page r
 gate counts for short runs (catalog 627) are served by the kernel's read-around here, with 5 GB
 of page cache for a 6.4 GB file. The time goes to the number of bands (each one a walk over every
 stored row), not to pages read twice.
+
+### The scorecard on Windows, and which rows use the mapping (2026-12-22, 13:12-14:20 UTC; the PC)
+
+The "before" measurement for explicit reads and writes everywhere (R2.md, the decisions of 22
+December). The maintainer's PC (i9-10850K, 20 threads, 34 GB, one NVMe drive, Windows, MSVC), no
+balloon: new = r2 5ee3a67, old = 8fc80e6 (about 200 commits older; the build of af0fdf8 that was
+planned as the old side was not made, by a quoting error of the run's script, so this is not a
+before / after of one PR). The run is partial: the script's watchdog cut the n = 54,000 group
+short on both builds (new: 23 of 25 rows; old: up to `save_npy`), and the old side at 80,000 has
+the `pc_queue` rows only. A queued job repeats the old side on af0fdf8. Runs
+`benchmarks/db/Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c/20261222T*_75a31af2_residency.json`:
+131236Z (new, 54,000), 133050Z (old, 54,000), 134853Z (new, `pc_queue`, 80,000), 135554Z (old,
+the same), 141127Z (new, scorecard rows at 80,000).
+
+At n = 54,000 the file is 22.2 GiB with 27 GB of memory free: it fits the page cache, so these
+rows show the disk and the route, not memory pressure. At n = 80,000 (48.8 GiB) the file is 1.8x
+the free memory.
+
+| Row | n | old | new | device read, old / new (file = 1) | route, new |
+|---|---|---|---|---|---|
+| `A @ v` | 54,000 | 9.4 s | 9.7 s | 1.0 / 1.0 | mapping |
+| `A.T @ v` | 54,000 | 9.4 s | 9.5 s | 1.0 / 1.0 | mapping |
+| `sum(A)` | 54,000 | 14.2 s | 14.3 s | 1.0 / 1.0 | mapping |
+| `sum(A, axis=0)` | 54,000 | 15.2 s | 15.2 s | 1.0 / 1.0 | mapping |
+| `sum(A.T, axis=0)` | 54,000 | 15.7 s | 12.0 s | 1.0 / 1.0 | mapping |
+| `A + 1` | 54,000 | 61.3 s | 33.7 s | 1.6 / 1.0 | mapped read, explicit write |
+| `A @ X` (4 and 64 columns) | 54,000 | 9.6, 11.2 s | 9.4, 10.7 s | 1.0 / 1.0 | mapping |
+| `A @ A` (30,000) | 30,000 | 164.0 s | 150.6 s | 1.0 / 1.0 | mapping |
+| `A + A.T` | 54,000 | 124.2 s | 20.7 s | 5.3 / 1.0 | mapped read, explicit write |
+| `A.T.copy()` | 54,000 | 92.8 s | 34.1 s | 1.0 / 1.0 | mapped read, explicit write |
+| `eigvalsh(S, k=4)` | 54,000 | 87.1 s | 84.1 s | 1.0 / 1.0 | mapping |
+| `trace(A @ A)` | 54,000 | 21.9 s | 12.9 s | 1.0 / 1.0 | mapping |
+| `save(A)` | 54,000 | 30.8 s | 28.9 s | 1.0 / 1.0 | explicit read and write |
+| `save_npy(A)` | 54,000 | 36.3 s | 35.7 s | 1.0 / 1.0 | explicit read and write |
+| `A += 1` | 54,000 | not run | 30.8 s | - / 1.0 | mapped read, explicit write |
+| `max(A, axis=0)` | 80,000 | 218.0 s | 44.6 s | 4.2 / 1.0 | mapping |
+| `argmax(A, axis=0)` | 80,000 | 181.6 s | 74.4 s | 4.5 / 1.0 | mapping |
+| `sum(A, axis=0)` | 80,000 | 33.0 s | 32.7 s | 1.0 / 1.0 | mapping |
+| `max(A.T, axis=1)` | 80,000 | 183.7 s | 65.2 s | 4.3 / 1.1 | mapping |
+| `A += 1` on the loaded file | 80,000 | 179.5 s | 83.9 s | 1.7 / 1.0 | mapped read, explicit write |
+| `A @ v`, `A.T @ v` | 80,000 | not run | 21.8, 21.5 s | - / 1.0 | mapping |
+| `sum(A)`, `sum(A, axis=0)` | 80,000 | not run | 30.2, 33.1 s | - / 1.0 | mapping |
+| `A + 1` | 80,000 | not run | 63.1 s | - / 1.0 | mapped read, explicit write |
+| `A + A.T` | 80,000 | not run | 53.6 s | - / 1.0 | mapped read, explicit write |
+| `A.T.copy()` | 80,000 | not run | 74.5 s | - / 1.0 | mapped read, explicit write |
+
+The route column is the kernel log's `io.*` entries of the call (`io_routes` in the run file) and
+the process's own read counter: a row with no `io.explicit` entry and 0 bytes read by the process
+read its file through the mapping (the device read one file). Today only `save` and `save_npy`
+read explicitly; every full-size result is written explicitly (`io.write.explicit`, the written
+bytes the result's size); every other read is the mapping. The old build wrote its results through
+the mapping too (0 bytes written by the process, 1.3-1.8x the result written by the device).
+
+What it says:
+- Reductions down the stored columns read the file once now (`max(A, axis=0)` 4.9x faster, 4.2
+  file reads before; `argmax` 2.4x; `max(A.T, axis=1)` 2.8x). `argmax` and `max(A.T, axis=1)` are
+  still 1.7x and 1.5x `max(A, axis=0)`'s time for the same bytes.
+- Results written explicitly: `A + A.T` 6.0x, `A.T.copy()` 2.7x, `A + 1` 1.8x, `A += 1` 2.1x.
+- Reads through the mapping run at 2.2-2.4 GiB/s where one thread's work is light (`A @ v`: 22.2
+  GiB in 9.5 s, 48.8 GiB in 21.8 s), the same on both builds; `sum` is at 1.5-1.6 GiB/s. Whether
+  that is the drive's speed is not measured here (the `disk_raw` case, queued).
+- `A += 1` on a loaded file still writes a second file: 48.8 GiB written to a new temporary
+  (`temp_files_peak` 1) and the loaded file's modification time unchanged. Faster than before
+  (83.9 s against 179.5 s) but the copy catalog 559 names is still made at this size.
