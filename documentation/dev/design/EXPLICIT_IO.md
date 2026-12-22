@@ -139,15 +139,16 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
 - **G1. Read back and rewrite within one call.** The source assumes the bytes do not change during a walk; the sink
   writes each byte once. A slab factorisation, a solve that updates X slab by slab, a Krylov basis restarted in place
   and a product that adds into its result need both on one storage. Today each has loops of its own (`SlabLu.cpp`
-  merged on 22 December with a private reader and writer; the plan had no place for it). **Design item, new step E6**:
+  merged on 22 December with a private reader and writer; the plan had no place for it). **Consolidation move 22**:
   one update object in core, made of the source's route and the sink's route on the same file handle, that hands a
   piece out as a buffer and takes it back; it owns coherence (a piece read after it was written is the written one,
   on every route) and its buffers are in the plan's claim. Pieces stay the routine's (shape and dtype only). Until it
   exists, these sites sit in the ratchet and no new one is added.
 - **G2. Held memory is reclaimable memory.** Whatever the engine keeps by choice between calls (the write-behind's
   resident part, pooled buffers, a cached derived value's storage) is entered in the budget as *held*, and the room a
-  plan is offered includes it; making the plan takes it back (the holder lets go). One rule in `MemoryBudget`, no
-  per-holder arithmetic. The Windows MemoryError of 22 December (`cholesky` and `slogdet` at n = 60,000 refused with
+  plan is offered includes it; making the plan takes it back (the holder lets go), never in the middle of a call. One
+  rule in `MemoryBudget`, no per-holder arithmetic. The resident part's pages are clean file pages (the system's
+  cache): they stop being counted against a plan's room, with no new mechanism, since step 5 deletes the resident part. The Windows MemoryError of 22 December (`cholesky` and `slogdet` at n = 60,000 refused with
   25 GB free) is the suspected instance: confirm with the PC probe, then fix it there, not in the slab code.
 - **G3. The planner's reads go through the source.** `access::read` and Gather's run requests become requests to
   `StoredRows` (a piece of several runs; the source chooses between one gathered read and the mapping with run
@@ -156,7 +157,8 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
   machine's free memory or `set_memory_limit`) and both figures. The Python export guard asks the plan (PR 430) and
   keeps no rule of its own; an entry that allocates working memory without a `Cost` is a bug
   (`tests/scale/test_no_quadratic_ram.py` should take its operation list from the atlas, not a hand-written list).
-- **G5. E3 needs owners.** Only `save` has one. Products, gathers, the order layer's writers and the solver outputs
+- **G5. E3 needs owners.** (Designed since as moves W1-W10: the typed front `OutRows` becomes shared, the sink gets
+  a bound from the plan, and a result is produced in bands of its stored rows.) Only `save` has one. Products, gathers, the order layer's writers and the solver outputs
   are assigned in the plan of record before anything else new starts in those files.
 
 ## The guard
@@ -173,10 +175,11 @@ removes them.
 | Before (each is no-behaviour-change, or small and shared) | After |
 |---|---|
 | The guard (PR 431) | E1d, E1e, E1f, E1g (the remaining readers) |
+| The shared writer's front and bound, the integer product in result bands, the order layer's writers (W1, W2, W4, W5) | The products' tiles and the gathers through the sink (W7, W8) |
 | E1a + E1b (PRs 420, 426): every panel loop on the source | Step 2's switches to explicit reads, family by family, measured on both systems |
 | E1c: `RangeReader`'s users on the source | Step 3 beyond `save`: products, gathers, order writers, solver outputs |
 | E4 step 1 (PR 430): one placement call, the plan on pool workers, the export check through the plan | E4 steps 3 and 4 (operands through the source; the remaining sites) |
-| G2's fix for the resident part, once the PC probe confirms it | E6 (G1): design, review, then `SlabLu.cpp`, the Krylov basis and the integer product onto it |
+| G2's fix for the resident part, once the PC probe confirms it | Move 22 (G1): the update object, then `SlabLu.cpp`, the dense Gram mirror and the Krylov basis onto it |
 | `save` through the sink (move 8), if PR 384 lands by Wednesday | Step 5, and the budget as a ledger |
 | At risk: E4 step 2 (one write-route decision, the sink's bound); needs a measurement past RAM on both systems | G4's single refusal text |
 
