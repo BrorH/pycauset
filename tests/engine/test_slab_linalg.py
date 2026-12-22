@@ -27,9 +27,15 @@ class _NoRam:
         return False
 
 
-@pytest.fixture(autouse=True)
-def small_slabs():
-    previous = native._set_slab_bytes(SLAB)
+# 96 KB: at n = 300 float64 slabs of 64 columns, read whole; 300 KB: slabs of 128 columns (float64),
+# the earlier ones read and applied in chunks of 64 columns.
+@pytest.fixture(autouse=True, params=[SLAB, 300 * 1024], ids=["slabs", "chunks"])
+def small_slabs(request):
+    # (complex128 at 300 KB: its working set is above the 1 MiB that fits whatever the room, and
+    # its slabs are one chunk anyway.)
+    if request.param != SLAB and "complex128" in request.node.name and "lu_factor" not in request.node.name:
+        pytest.skip("one chunk a slab, and a working set the no-RAM setting refuses")
+    previous = native._set_slab_bytes(request.param)
     yield
     native._set_slab_bytes(previous)
 
@@ -176,9 +182,9 @@ def test_one_slab_is_the_kernels_call(rng):
     """A matrix of one slab (80 KB here) is the LU kernel's whole call: the bits of the default slab size."""
     a = rng.standard_normal((100, 100))
     small = pc.lu_factor(pc.matrix(a))
-    native._set_slab_bytes(0)
+    previous = native._set_slab_bytes(0)
     try:
         default = pc.lu_factor(pc.matrix(a))
     finally:
-        native._set_slab_bytes(SLAB)
+        native._set_slab_bytes(previous)
     _same_bits(small[0], default[0])

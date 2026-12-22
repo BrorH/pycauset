@@ -41,13 +41,16 @@ uint64_t set_slab_bytes(uint64_t bytes);
 uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem);
 inline bool slabbed(uint64_t m, uint64_t n, uint64_t elem) { return slab_columns(m, n, elem) < n; }
 
-// The working memory of the slab routes past the memory: the slab being factored, two earlier
-// ones (the one in use and the next, read meanwhile) and the reader's block of A.
+// The columns of a chunk of a slab of w columns: a quarter, a multiple of 64 (at least 64). The
+// earlier slabs are read and applied a chunk at a time (shape-only too: the same calls on every route).
+uint64_t chunk_columns(uint64_t w);
+// The working memory of the slab routes past the memory: the slab being factored, two chunks of
+// the earlier ones (the one in use and the next, read meanwhile) and the reader's block of A.
 uint64_t slab_lu_work(uint64_t m, uint64_t n, uint64_t elem);
 
 // lu_factor's plan for a slabbed m x n matrix in the LAPACK dtype of `elem` bytes (`complex`):
-// "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, three
-// slabs in memory) past it; refused when not even the slabs fit.
+// "ram.slab_lu" (F in memory, factored in place) while F fits, "ooc.slab_lu" (F a file, a slab and
+// two chunks in memory) past it; refused when not even the slabs fit.
 core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps = 0);
 // The solve's plan with such a factor: X (n x nrhs) and one block of its columns in memory.
 // `temps`: what the call writes out beside X (the factor, a converted copy of A).

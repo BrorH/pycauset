@@ -45,8 +45,11 @@ uint64_t slab_columns(uint64_t m, uint64_t n, uint64_t elem) {
     return std::min<uint64_t>(std::max<uint64_t>(w, 64), std::max<uint64_t>(n, 1));
 }
 
+uint64_t chunk_columns(uint64_t w) { return std::min(w, std::max<uint64_t>(64, w / 4 / 64 * 64)); }
+
 uint64_t slab_lu_work(uint64_t m, uint64_t n, uint64_t elem) {
-    return 3 * slab_columns(m, n, elem) * m * elem + reader_bytes();
+    const uint64_t w = slab_columns(m, n, elem);
+    return (w + 2 * chunk_columns(w)) * m * elem + reader_bytes();
 }
 
 core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
@@ -60,7 +63,7 @@ core::Cost slab_lu_cost(uint64_t m, uint64_t n, uint64_t elem, uint64_t temps) {
     c.routes[1] = core::Route{"ooc.slab_lu", slab_lu_work(m, n, elem), slab_lu_work(m, n, elem), temps,
                               1.0 + 0.5 * static_cast<double>(slabs) + 1.0, false};
     c.n_routes = 2;
-    c.why = "the slab LU holds three column slabs of the factor in memory";
+    c.why = "the slab LU holds a column slab of the factor and two chunks of the earlier ones in memory";
     c.hint = "";
     return c;
 }
@@ -71,11 +74,11 @@ core::Cost slab_cholesky_cost(uint64_t n, uint64_t elem) {
     c.op = "cholesky";
     c.result_bytes = n * (n + 1) / 2 * elem + n * 8;  // (rows aligned to 8 bytes)
     // (The same buffers on both routes: L^T is packed, so no slab is its storage.)
-    const uint64_t work = 3 * w * n * elem + reader_bytes();
+    const uint64_t work = (w + 2 * chunk_columns(w)) * n * elem + reader_bytes();
     c.routes[0] = core::Route{"ram.slab_cholesky", work, work, 0, 1.0, false};
     c.routes[1] = core::Route{"ooc.slab_cholesky", work, work, 0, 1.0 + static_cast<double>(slabs) / 3.0, false};
     c.n_routes = 2;
-    c.why = "the slab Cholesky holds three column slabs of the factor in memory";
+    c.why = "the slab Cholesky holds a column slab of the factor and two chunks of the earlier ones in memory";
     return c;
 }
 
@@ -86,7 +89,7 @@ core::Cost slab_solve_cost(uint64_t n, uint64_t nrhs, uint64_t elem, const char*
     c.op = op;
     c.result_bytes = n * nrhs * elem;
     // A block of X's columns (column-major) and two slabs of the factor (the one in use, the next).
-    const uint64_t work = (cb * n + 2 * w * n) * elem + reader_bytes();
+    const uint64_t work = (cb + 2 * chunk_columns(w)) * n * elem + reader_bytes();
     c.routes[0] = core::Route{"ram.slab_solve", work, work, temps, 1.0, false};
     c.routes[1] = core::Route{"ooc.slab_solve", work, work, temps, 1.0 + static_cast<double>(blocks), false};
     c.n_routes = 2;
@@ -192,6 +195,19 @@ void write_rows(const T* buf, T* f, uint64_t ld, uint64_t c0, uint64_t cols, uin
     }
 }
 
+// The chunks [c0, c1) of the slabs [0, end) (slabs of w columns, chunks of u within each), the
+// unit an earlier slab is read and applied in; `first`: the chunk starts its slab.
+struct Chunk {
+    uint64_t c0, c1;
+    bool first;
+};
+std::vector<Chunk> chunks_of(uint64_t end, uint64_t w, uint64_t u) {
+    std::vector<Chunk> out;
+    for (uint64_t k0 = 0; k0 < end; k0 += w)
+        for (uint64_t c0 = k0; c0 < std::min(end, k0 + w); c0 += u) out.push_back({c0, std::min({end, k0 + w, c0 + u}), c0 == k0});
+    return out;
+}
+
 // Rows [r0, r1), columns [j0, j1) of the logical matrix `a` in T, into the column-major `s`
 // (leading dimension r1 - r0), in blocks of rows through the value reader.
 template <typename T>
@@ -228,7 +244,10 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
     std::vector<lapack_int> ipiv(std::max<uint64_t>(k, 1));  // 1-based, absolute
     // Past the memory: the slab and two earlier ones (in use, next) in buffers; in memory the
     // slabs are F's own columns. The same calls either way.
-    const core::PoolScratch<T> sbuf(f_file ? w * m : 1), b0(f_file ? w * m : 1), b1(f_file ? w * m : 1);
+    // Past the memory: the slab and two chunks of the earlier ones (in use, next) in buffers; in
+    // memory the slabs are F's own columns. The same calls either way.
+    const uint64_t u = chunk_columns(w);
+    const core::PoolScratch<T> sbuf(f_file ? w * m : 1), b0(f_file ? u * m : 1), b1(f_file ? u * m : 1);
     Loader loader(f, m * n * sizeof(T));
     T* bufs[2] = {b0.get(), b1.get()};
     const auto started = std::chrono::steady_clock::now();
@@ -240,29 +259,33 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
     for (uint64_t j0 = 0; j0 < n; j0 += w) {
         const uint64_t j1 = std::min(n, j0 + w), wj = j1 - j0;
         T* s = f_file ? sbuf.get() : f + j0 * m;
-        // The earlier slabs that hold L columns: those starting before k.
-        const uint64_t earlier = std::min(j0, k);
-        auto l_cols = [&](uint64_t k0) { return std::min(k0 + w, k) - k0; };
-        if (f_file && earlier > 0) loader.start(l_cols(0), column_runs(f, bufs[0], m, 0, 0, m));
+        // The chunks of the earlier slabs that hold L columns (columns before k). Each slab's row
+        // interchanges first, then its chunks' unit lower solves and products (blocked forward
+        // elimination with the slab's L, kept in the row order of its own interchanges).
+        const std::vector<Chunk> cs = chunks_of(std::min(j0, k), w, u);
+        // chunk q's L, rows from its first column down, at its own positions of the buffer: the
+        // column c0 + c at buf + c m.
+        auto load = [&](size_t q) { loader.start(cs[q].c1 - cs[q].c0, column_runs(f, bufs[q & 1], m, cs[q].c0, cs[q].c0, m)); };
+        if (f_file && !cs.empty()) load(0);
         read_columns<T>(a, 0, m, j0, j1, s);
-        size_t use = 0;
-        for (uint64_t k0 = 0; k0 < earlier; k0 += w, use ^= 1) {
-            const uint64_t kc = l_cols(k0), k1 = k0 + kc;
-            const T* l = f + k0 * m;
+        for (size_t q = 0; q < cs.size(); ++q) {
+            const uint64_t c0 = cs[q].c0, c1 = cs[q].c1, kc = c1 - c0;
+            const T* l = f + c0 * m;
             if (f_file) {
                 loader.wait();
-                l = bufs[use];
-                if (k1 < earlier) loader.start(l_cols(k1), column_runs(f, bufs[use ^ 1], m, k1, k1, m));
+                l = bufs[q & 1];
+                if (q + 1 < cs.size()) load(q + 1);
             }
             core::long_run_check_interrupt();
-            swap_rows(s, static_cast<int64_t>(m), static_cast<int64_t>(wj), ipiv.data(), static_cast<int64_t>(k0),
-                      static_cast<int64_t>(k1));
-            solve_unit_lower<T>(static_cast<blas_int>(kc), static_cast<blas_int>(wj), l + k0, static_cast<blas_int>(m), s + k0);
-            if (m > k1)
-                subtract_product<T>(static_cast<blas_int>(m - k1), static_cast<blas_int>(wj), static_cast<blas_int>(kc), l + k1,
-                                    s + k0, s + k1, static_cast<blas_int>(m));
-            if (f_file) loader.used(f + k0 * m, kc * m * sizeof(T));
-            tick();
+            if (cs[q].first)
+                swap_rows(s, static_cast<int64_t>(m), static_cast<int64_t>(wj), ipiv.data(), static_cast<int64_t>(c0),
+                          static_cast<int64_t>(std::min(c0 + w, std::min(j0, k))));
+            solve_unit_lower<T>(static_cast<blas_int>(kc), static_cast<blas_int>(wj), l + c0, static_cast<blas_int>(m), s + c0);
+            if (m > c1)
+                subtract_product<T>(static_cast<blas_int>(m - c1), static_cast<blas_int>(wj), static_cast<blas_int>(kc), l + c1,
+                                    s + c0, s + c1, static_cast<blas_int>(m));
+            if (f_file) loader.used(f + c0 * m, kc * m * sizeof(T));
+            if (q + 1 == cs.size() || cs[q + 1].first) tick();
         }
         if (j0 < k) {
             core::long_run_check_interrupt();
@@ -273,17 +296,21 @@ void slab_lu_factor(const MatrixBase& a, T* f, bool f_file, uint64_t m, uint64_t
         if (f_file) write_rows(s, f, m, j0, wj, 0, m);
         tick();
     }
-    // The later slabs' interchanges on each slab's L columns (rows from the slab's end down).
+    // The later slabs' interchanges on each slab's L columns (rows from the slab's end down), a
+    // chunk at a time.
     for (uint64_t k0 = 0; k0 + w < k; k0 += w) {
         const uint64_t k1 = k0 + w;
-        T* l = f_file ? sbuf.get() : f + k0 * m;
-        if (f_file) {
-            loader.start(w, column_runs(f, sbuf.get(), m, k0, k1, m));
-            loader.wait();
+        for (uint64_t c0 = k0; c0 < k1; c0 += u) {
+            const uint64_t kc = std::min(k1, c0 + u) - c0;
+            T* l = f_file ? sbuf.get() : f + c0 * m;
+            if (f_file) {
+                loader.start(kc, column_runs(f, sbuf.get(), m, c0, k1, m));
+                loader.wait();
+            }
+            swap_rows(l, static_cast<int64_t>(m), static_cast<int64_t>(kc), ipiv.data(), static_cast<int64_t>(k1),
+                      static_cast<int64_t>(k));
+            if (f_file) write_rows(l, f, m, c0, kc, k1, m);
         }
-        swap_rows(l, static_cast<int64_t>(m), static_cast<int64_t>(w), ipiv.data(), static_cast<int64_t>(k1),
-                  static_cast<int64_t>(k));
-        if (f_file) write_rows(l, f, m, k0, w, k1, m);
         tick();
     }
     if (reported) core::long_run_finish(started);
@@ -301,23 +328,25 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
     const uint64_t w = slab_columns(n, n, sizeof(T)), cb = slab_columns(n, nrhs, sizeof(T));
     std::vector<lapack_int> ipiv(n);
     for (uint64_t i = 0; i < n; ++i) ipiv[i] = static_cast<lapack_int>(piv[i] + 1);
-    const core::PoolScratch<T> xbuf(cb * n), b0(f_file ? w * n : 1), b1(f_file ? w * n : 1);
+    // The factor read a chunk of a slab's columns at a time (two in memory: in use, next).
+    const uint64_t u = chunk_columns(w);
+    const core::PoolScratch<T> xbuf(cb * n), b0(f_file ? u * n : 1), b1(f_file ? u * n : 1);
     T* bufs[2] = {b0.get(), b1.get()};
     Loader loader(f, n * n * sizeof(T));
     const blas_int N = static_cast<blas_int>(n);
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
-    const uint64_t slabs = (n + w - 1) / w;
-    const size_t total = static_cast<size_t>(((nrhs + cb - 1) / cb) * 2 * slabs);
+    const uint64_t units = (n + u - 1) / u;
+    const size_t total = static_cast<size_t>(((nrhs + cb - 1) / cb) * 2 * units);
     size_t done = 0;
     auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
 
-    // One pass over the slabs, forwards or backwards, each slab's rows [r0(k0), r1(k0)) in memory.
+    // One pass over the factor's chunks, forwards or backwards, each chunk's rows [r0(k0), r1(k0)) in memory.
     auto pass = [&](bool backward, auto&& r0, auto&& r1, auto&& step) {
         std::vector<uint64_t> order;
-        for (uint64_t k0 = 0; k0 < n; k0 += w) order.push_back(k0);
+        for (uint64_t k0 = 0; k0 < n; k0 += u) order.push_back(k0);
         if (backward) std::reverse(order.begin(), order.end());
-        auto cols = [&](uint64_t k0) { return std::min(n, k0 + w) - k0; };
+        auto cols = [&](uint64_t k0) { return std::min(n, k0 + u) - k0; };
         if (f_file) loader.start(cols(order[0]), column_runs(f, bufs[0], n, order[0], r0(order[0]), r1(order[0])));
         for (size_t q = 0; q < order.size(); ++q) {
             const uint64_t k0 = order[q], kc = cols(k0);
@@ -338,7 +367,7 @@ void slab_lu_solve(const T* f, bool f_file, uint64_t n, const int64_t* piv, cons
     auto from_slab = [](uint64_t k0) { return k0; };
     auto to_end = [&](uint64_t) { return n; };
     auto from_top = [](uint64_t) { return uint64_t{0}; };
-    auto to_slab_end = [&](uint64_t k0) { return std::min(n, k0 + w); };
+    auto to_slab_end = [&](uint64_t k0) { return std::min(n, k0 + u); };
 
     for (uint64_t c0 = 0; c0 < nrhs; c0 += cb) {
         const uint64_t c1 = std::min(nrhs, c0 + cb), wc = c1 - c0;
@@ -420,7 +449,8 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     const uint64_t w = slab_columns(n, n, sizeof(T));
     // Slab J holds L's rows [j0, n) of its columns (column-major, leading dimension n - j0), and so
     // does each earlier slab's copy: its L rows [j0, n), read from the packed rows of L^T.
-    const core::PoolScratch<T> sbuf(w * n), b0(w * n), b1(w * n);
+    const uint64_t u = chunk_columns(w);  // earlier columns read a chunk at a time
+    const core::PoolScratch<T> sbuf(w * n), b0(u * n), b1(u * n);
     T* bufs[2] = {b0.get(), b1.get()};
     Loader loader(base, bytes);
     auto off = [&](uint64_t c) { return c < n ? offsets[c] : bytes; };
@@ -428,7 +458,7 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
     const uint64_t slabs = (n + w - 1) / w;
     const auto started = std::chrono::steady_clock::now();
     bool reported = false;
-    const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2);
+    const size_t total = static_cast<size_t>(slabs * (slabs + 1) / 2 * ((w + u - 1) / u));
     size_t done = 0;
     auto tick = [&] { core::long_run_tick(std::chrono::steady_clock::now(), ++done, total, started, reported); };
     for (uint64_t j0 = 0; j0 < n; j0 += w) {
@@ -440,14 +470,14 @@ void slab_cholesky(const MatrixBase& a, char* base, const uint64_t* offsets, uin
                             static_cast<size_t>(ld * sizeof(T))};
             };
         };
-        if (j0 > 0) loader.start(std::min(w, j0), runs(bufs[0], 0));
+        if (j0 > 0) loader.start(std::min(u, j0), runs(bufs[0], 0));
         read_columns<T>(a, j0, n, j0, j1, s);
         size_t use = 0;
-        for (uint64_t k0 = 0; k0 < j0; k0 += w, use ^= 1) {
-            const uint64_t k1 = std::min(j0, k0 + w), wk = k1 - k0;
+        for (uint64_t k0 = 0; k0 < j0; k0 += u, use ^= 1) {
+            const uint64_t k1 = std::min(j0, k0 + u), wk = k1 - k0;
             loader.wait();
             const T* l = bufs[use];
-            if (k1 < j0) loader.start(std::min(w, j0 - k1), runs(bufs[use ^ 1], k1));
+            if (k1 < j0) loader.start(std::min(u, j0 - k1), runs(bufs[use ^ 1], k1));
             core::long_run_check_interrupt();
             // S -= L[j0:n, K] L[J, K]^H (the lower part is what is used).
             blas::gemm(CblasColMajor, CblasNoTrans, CblasConjTrans, static_cast<blas_int>(ld), static_cast<blas_int>(wj),

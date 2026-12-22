@@ -74,7 +74,8 @@ asked for its pages first, used slabs let go past the part that stays). Both mak
 calls on the same shapes, so the values do not depend on where F lives. A matrix of one slab is
 the LU kernel's whole call, as before. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
 `ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
-they need three slabs and the reader's block (about 3.1 GB for 1 GiB slabs) and refuse below that.
+they need a slab, two quarter-slab chunks of the earlier ones (read and applied a chunk at a time) and
+the reader's block (about 1.6 GB for 1 GiB slabs) and refuse below that.
 Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab; the flops per
 byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
 drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
