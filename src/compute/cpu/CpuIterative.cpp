@@ -30,6 +30,7 @@
 #include "pycauset/math/ViewValue.hpp"
 #include <Eigen/Dense>
 #include <stdexcept>
+#include "SkewEigen.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -512,28 +513,57 @@ void cpu::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, do
 
 namespace {
 
-// A real skew-symmetric A: M = -iA is Hermitian, and LAPACK's Hermitian solver gives its real
-// eigenvalues mu with orthonormal eigenvectors u, A u = i mu u: exact +- pairs in real-arithmetic
-// accuracy (?geev's eigenvectors are not orthogonal within a repeated eigenvalue, so a
-// Sorkin-Johnston W built from them would be wrong). The row-major buffer of iA,
-// read column-major, is (iA)^T = -iA. `vectors`: also compute u (columns of `h`, column-major).
+// A real skew-symmetric A in real arithmetic (SkewEigen.hpp: a skew Householder tridiagonal, the
+// bidiagonal SVD, Q back), in the form of the Hermitian -iA's eigenproblem the callers read: its
+// real eigenvalues mu ascending, with orthonormal eigenvectors u (A u = i mu u) as the columns of
+// `h` (column-major, n x n) when `vectors`. A pair +-i sigma's u = re + i im and its conjugate:
+// exact +- pairs, exactly conjugate vectors; a null vector is real. (It replaced a complex copy
+// of iA and ?heevd: four times the memory traffic and about four times the work.)
 std::vector<double> skew_hermitian_solve(const MatrixBase& a, std::vector<std::complex<double>>& h, bool vectors,
                                          const char* op) {
     const uint64_t n = a.rows();
     auto data = to_memory_flat_real_square(a);  // folds in the matrix scalar
-    // ?heevd returns nan for an infinite element with info 0 (an exactly skew-symmetric matrix has
-    // no nan: nan != -nan fails the check). NumPy's eigvalsh / eigh raise here.
+    // An inf or nan element: NumPy's eigvalsh / eigh of iA raise here (an exactly skew-symmetric
+    // matrix has no nan: nan != -nan fails the check).
     if (!std::all_of(data.begin(), data.end(), [](double x) { return std::isfinite(x); }))
         throw linalg_error("Eigenvalues did not converge");
-    h.assign(n * n, {});
-    for (uint64_t idx = 0; idx < n * n; ++idx) h[idx] = std::complex<double>(0.0, data[idx]);
-    data.clear();
-    data.shrink_to_fit();
-    std::vector<double> mu(n);
-    lapack_int info = LAPACKE_zheevd(LAPACK_COL_MAJOR, vectors ? 'V' : 'N', 'U', static_cast<lapack_int>(n),
-        reinterpret_cast<lapack_complex_double*>(h.data()), static_cast<lapack_int>(n), mu.data());
-    if (info > 0) throw std::runtime_error(std::string(op) + " failed to converge");
-    if (info < 0) throw std::runtime_error(std::string(op) + ": illegal argument");
+    // The row-major buffer read column-major is A^T = -A, so it is negated back to A, in place
+    // (the one n x n real copy is the solver's working matrix).
+    Eigen::Map<Eigen::MatrixXd> A(data.data(), static_cast<Eigen::Index>(n), static_cast<Eigen::Index>(n));
+    A = -A;
+    const double top = n ? A.cwiseAbs().colwise().sum().maxCoeff() : 0.0;
+    skew_eigen::Result r;
+    try {
+        r = skew_eigen::solve(A, vectors, 64.0 * std::numeric_limits<double>::epsilon() * static_cast<double>(n) * top);
+    } catch (const std::runtime_error&) {
+        throw std::runtime_error(std::string(op) + " failed to converge");
+    }
+    // (mu, column of r, +1 the plane re + i im / -1 its conjugate / 0 a real null vector)
+    struct Item { double mu; Eigen::Index c; int part; };
+    std::vector<Item> items;
+    for (Eigen::Index c = 0; c < r.sigma.size(); ++c) {
+        if (r.pair(c)) {
+            items.push_back({r.sigma(c), c, 1});
+            items.push_back({-r.sigma(c), c, -1});
+        } else {
+            items.push_back({0.0, c, 0});
+        }
+    }
+    std::stable_sort(items.begin(), items.end(), [](const Item& x, const Item& y) { return x.mu < y.mu; });
+    std::vector<double> mu(items.size());
+    for (size_t j = 0; j < items.size(); ++j) mu[j] = items[j].mu;
+    if (vectors) {
+        h.assign(n * n, {});
+        ParallelFor(0, items.size(), [&](size_t j) {
+            const Item& it = items[j];
+            std::complex<double>* col = h.data() + j * n;
+            for (uint64_t i = 0; i < n; ++i) {
+                const auto ii = static_cast<Eigen::Index>(i);
+                if (it.part == 0) col[i] = std::complex<double>(r.re(ii, it.c), 0.0);
+                else col[i] = std::complex<double>(r.re(ii, it.c), it.part * r.im(ii, it.c));  // unit: |re|^2 + |im|^2 = 1
+            }
+        });
+    }
     return mu;
 }
 

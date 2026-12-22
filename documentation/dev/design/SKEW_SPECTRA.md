@@ -35,8 +35,14 @@ eigenvalues produce all four features. None of them needs its own kernel.
 
 ## 2. The real skew solver (group F)
 
-**Today:** `eigvalsh(iD)`, `eigh(iD)`, `eigvals_skew` and `eig_skew` all build an n × n complex
-copy (16 n² bytes, on top of the 8 n² byte real copy) and call `zheevd`
+**Built (L7, 2026-12-22):** `eigvals_skew`, `eig_skew` and the dense route of the top-k
+`eigvalsh(iD, k)` / `eigh(iD, k)` run the real solver below (`SkewEigen.hpp`, also the Krylov
+solver's projected problem). Measured on 4 cores against the complex route it replaced (runs
+20261222T032519Z old, 033533Z new): values n = 1,000 / 2,000 / 4,000 0.15 / 0.83 / 5.93 s ->
+0.12 / 0.61 / 4.04 s (1.5x); with vectors 0.48 / 3.25 / 32.95 s -> 0.22 / 1.19 / 7.01 s (4.7x at
+4,000, 0.19x NumPy's `eigh(-1j * A)`). The values are bound by the reduction's `dgemv` half (as
+`dsytrd`'s). Plain `eigvalsh(iD)` / `eigh(iD)` keep `zheevd` (NumPy's results and layout).
+Before: an n × n complex copy (16 n² bytes, on top of the 8 n² byte real copy) into `zheevd`
 (`skew_hermitian_solve`, CpuIterative.cpp). R1.md §7 estimated "~2x" for a real route. ELPA's
 skew route measured up to 3.67x over ScaLAPACK's complex route (Penke, Marek, Vömel and Benner,
 arXiv:1912.04062).

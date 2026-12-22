@@ -94,9 +94,14 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   for a stored matrix and k >= n^2 / 12,500 for a causal closure (an iterative solve pays per
   expansion for its projected problem and residuals). There `eigvalsh(a, k)` and `eigh(a, k)` agree
   to rounding (LAPACK's values-only mode), on the iterative routes bit for bit.
-- **Skew matrices:** `eigvals_skew` / `eig_skew` are dense: one Hermitian solve of -iA in
-  complex128 (`skew_hermitian_solve`, O(n^3) time and 16 n^2 bytes, whatever k), giving exact
-  +- pairs of purely imaginary values.
+- **Skew matrices:** `eigvals_skew` / `eig_skew` are dense and real (`skew_hermitian_solve`,
+  `SkewEigen.hpp`, whatever k): a blocked skew Householder tridiagonalisation (panels as
+  `?sytrd`/`?latrd`: B + V W^T - W V^T, the trailing update as two `dgemm`), the bidiagonal SVD
+  of its off-diagonal (`dbdsdc`), the vectors back by `dormtr`. O(n^3) time and 8 n^2 bytes for
+  the values; exact +- pairs of purely imaginary values with exactly conjugate vectors. It
+  replaced a complex copy of -iA into `zheevd` (4.7x faster with vectors at n = 4,000, 1.5x for
+  the values; run 20261222T033533Z against 032519Z). The top-k dense route of `eigvalsh(iD, k)` /
+  `eigh(iD, k)` uses it too; plain `eigh(iD)` keeps `zheevd`, as NumPy, for its vectors' layout.
 - **Triangular, diagonal, identity:** `eigvals` returns the diagonal entries (exact, in their
   order; an inf or nan element still raises, as NumPy).
 

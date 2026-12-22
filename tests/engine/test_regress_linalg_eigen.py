@@ -2237,3 +2237,34 @@ def test_lu_past_one_getrf_call_recurses_and_keeps_getrfs_result():
     a[:, 4500] = 0
     with pytest.raises(np.linalg.LinAlgError):
         pc.solve(pc.matrix(a), pc.matrix(b))
+
+
+@pytest.mark.parametrize("n", [1, 2, 7, 64, 301])
+def test_the_real_skew_solver_gives_exact_pairs_and_conjugate_vectors(n):
+    # eigvals_skew / eig_skew solve in real arithmetic (SkewEigen.hpp): a pair is +i s and -i s
+    # bit for bit, its vectors exactly conjugate, a null vector real; values match NumPy's
+    # Hermitian solve of -iA, vectors are orthonormal eigenvectors. Also at a tiny scale (the
+    # reduction is scaled by a power of two).
+    rng = np.random.default_rng(n)
+    x = np.triu(rng.standard_normal((n, n)), 1)
+    for scale in (1.0, 1e-200):
+        a = (x - x.T) * scale
+        w, v = pc.eig_skew(pc.matrix(a), n)
+        w, v = np.asarray(w), np.asarray(v)
+        assert np.all(w.real == 0)
+        ref = np.sort(np.linalg.eigvalsh(-1j * (x - x.T))) * scale
+        top = max(np.abs(ref).max(), 1e-300 * scale) if n > 1 else scale
+        np.testing.assert_allclose(np.sort(w.imag), ref, atol=1e-12 * top)
+        np.testing.assert_allclose(a @ v, v * w, atol=1e-12 * max(top, 1e-300))
+        np.testing.assert_allclose(v.conj().T @ v, np.eye(n), atol=1e-12)
+        # values alone (dbdsdc without vectors): the same to rounding, the same order
+        np.testing.assert_allclose(np.asarray(pc.eigvals_skew(pc.matrix(a), n)), w, rtol=0, atol=1e-12 * top)
+        i = 0
+        while i < n:  # +i s first, then its exact partner
+            if w[i].imag == 0:
+                assert np.all(v[:, i].imag == 0)
+                i += 1
+                continue
+            assert w[i + 1] == np.conj(w[i]) and w[i].imag > 0
+            np.testing.assert_array_equal(v[:, i + 1], np.conj(v[:, i]))
+            i += 2

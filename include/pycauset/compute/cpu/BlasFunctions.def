@@ -44,6 +44,10 @@ PYCAUSET_BLAS_FN(lapack_int, LAPACKE_ctrtri, (int l, char uplo, char diag, lapac
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_ztrtri, (int l, char uplo, char diag, lapack_int n, lapack_complex_double* a, lapack_int lda), (l, uplo, diag, n, a, lda))
 // The singular values and vectors of a real upper bidiagonal matrix (the real skew eigensolver, SkewEigen.hpp).
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dbdsqr, (int l, char uplo, lapack_int n, lapack_int ncvt, lapack_int nru, lapack_int ncc, double* d, double* e, double* vt, lapack_int ldvt, double* u, lapack_int ldu, double* c, lapack_int ldc), (l, uplo, n, ncvt, nru, ncc, d, e, vt, ldvt, u, ldu, c, ldc))
+// Divide and conquer for the bidiagonal SVD, and Q of ?sytrd's lower reflectors applied to a matrix
+// (the real skew eigensolver: SkewEigen.hpp).
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dbdsdc, (int l, char uplo, char compq, lapack_int n, double* d, double* e, double* u, lapack_int ldu, double* vt, lapack_int ldvt, double* q, lapack_int* iq), (l, uplo, compq, n, d, e, u, ldu, vt, ldvt, q, iq))
+PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dormtr, (int l, char side, char uplo, char trans, lapack_int m, lapack_int n, const double* a, lapack_int lda, const double* tau, double* c, lapack_int ldc), (l, side, uplo, trans, m, n, a, lda, tau, c, ldc))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_sgeev, (int l, char jvl, char jvr, lapack_int n, float* a, lapack_int lda, float* wr, float* wi, float* vl, lapack_int ldvl, float* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, wr, wi, vl, ldvl, vr, ldvr))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_dgeev, (int l, char jvl, char jvr, lapack_int n, double* a, lapack_int lda, double* wr, double* wi, double* vl, lapack_int ldvl, double* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, wr, wi, vl, ldvl, vr, ldvr))
 PYCAUSET_BLAS_FN(lapack_int, LAPACKE_cgeev, (int l, char jvl, char jvr, lapack_int n, lapack_complex_float* a, lapack_int lda, lapack_complex_float* w, lapack_complex_float* vl, lapack_int ldvl, lapack_complex_float* vr, lapack_int ldvr), (l, jvl, jvr, n, a, lda, w, vl, ldvl, vr, ldvr))

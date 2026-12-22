@@ -510,17 +510,18 @@ def eigvals_skew(a: Any, k: int) -> Any:
     """The `k` eigenvalues of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    (and one zero for odd n). They come from a real skew solver (a skew Householder tridiagonal
+    form, its bidiagonal SVD by LAPACK's `dbdsdc`, then back through the reflectors by `dormtr`), so
+    they are purely imaginary (real parts exactly 0) and the two members of a pair are exactly
+    opposite, `+i lambda` and `-i lambda` bit for bit, with exactly conjugate eigenvectors. Order:
+    descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the largest) +i first: a
+    simple pair is `+i lambda, -i lambda`, a twice repeated one `+i lambda, +i lambda, -i lambda, -i
+    lambda`. The solve is dense whatever `k` is: O(n^3) time and an n x n real copy in memory (n =
+    4,000 on 4 cores: about 4 s for the values, 7 s with the vectors), also for a lazy `0.5 * (C -
+    C.T)`; for a few of the largest eigenvalues of a large matrix, `eigvals_arnoldi` iterates with
+    matrix-vector products instead. For the Pauli-Jordan iD (i times a real antisymmetric matrix, as
+    `pauli_jordan` gives) the values are i times those of the real matrix (imaginary parts 0), each
+    pair `-lambda` first.
 
     Parameters
     ----------
@@ -568,19 +569,19 @@ def eig_skew(a: Any, k: int) -> tuple[Any, Any]:
     """The `k` eigenpairs of largest magnitude of a real skew-symmetric matrix.
 
     A real skew-symmetric matrix (A = -A.T) has purely imaginary eigenvalues in +-i lambda pairs
-    (and one zero for odd n). They come from LAPACK's Hermitian solver (`zheevd`) on the Hermitian
-    `iA`, so they are purely imaginary (real parts exactly 0), and the two members of a pair are
-    two eigenvalues of that solve: they agree to rounding (about 1e-14 of the largest), not bit
-    for bit. Order: descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the
-    largest) +i first: a simple pair is `+i lambda, -i lambda`, a twice repeated one
-    `+i lambda, +i lambda, -i lambda, -i lambda`. The solve is dense
-    whatever `k` is: O(n^3) time and the n x n complex `iA` in memory (n = 12,000: about 3 minutes
-    and 3.3 GB), also for a lazy `0.5 * (C - C.T)`; for a few of the largest eigenvalues of a large
-    matrix, `eigvals_arnoldi` iterates with matrix-vector products instead. The eigenvectors are
-    orthonormal. This is the diagonalisation that builds the
-    Sorkin-Johnston vacuum W from the Pauli-Jordan matrix.
-    For the Pauli-Jordan iD (i times a real antisymmetric matrix, as `pauli_jordan` gives) the
-    values are i times those of the real matrix (imaginary parts 0), each pair `-lambda` first.
+    (and one zero for odd n). They come from a real skew solver (a skew Householder tridiagonal
+    form, its bidiagonal SVD by LAPACK's `dbdsdc`, then back through the reflectors by `dormtr`), so
+    they are purely imaginary (real parts exactly 0) and the two members of a pair are exactly
+    opposite, `+i lambda` and `-i lambda` bit for bit, with exactly conjugate eigenvectors. Order:
+    descending magnitude, and eigenvalues of equal magnitude (to 1e-12 of the largest) +i first: a
+    simple pair is `+i lambda, -i lambda`, a twice repeated one `+i lambda, +i lambda, -i lambda, -i
+    lambda`. The solve is dense whatever `k` is: O(n^3) time and an n x n real copy in memory (n =
+    4,000 on 4 cores: about 4 s for the values, 7 s with the vectors), also for a lazy `0.5 * (C -
+    C.T)`; for a few of the largest eigenvalues of a large matrix, `eigvals_arnoldi` iterates with
+    matrix-vector products instead. The eigenvectors are orthonormal. This is the diagonalisation
+    that builds the Sorkin-Johnston vacuum W from the Pauli-Jordan matrix. For the Pauli-Jordan iD
+    (i times a real antisymmetric matrix, as `pauli_jordan` gives) the values are i times those of
+    the real matrix (imaginary parts 0), each pair `-lambda` first.
 
     Parameters
     ----------

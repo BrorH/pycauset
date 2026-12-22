@@ -941,9 +941,10 @@ std::unique_ptr<VectorBase> eigvals_skew(
         return times_i(*eigvals_skew(*b, k));
     require_real(a, "eigvals_skew");
     const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
+    // The real skew solve (skew_hermitian_solve: an n x n real copy, the bidiagonal SVD's
+    // vectors and, with vectors, the n x n complex eigenvectors), planned as every LAPACK entry
+    // at the complex Hermitian solve's cost (an upper bound): past RAM it is refused before
+    // anything is allocated or read, the skew check's pass over the matrix too (539).
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigvalsh, n, n, 0, DataType::COMPLEX_FLOAT64));
     require_skew(a, "eigvals_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
@@ -968,9 +969,10 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     }
     require_real(a, "eig_skew");
     const uint64_t n = a.rows();
-    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
-    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
-    // allocated or read, the skew check's pass over the matrix too (539).
+    // The real skew solve (skew_hermitian_solve: an n x n real copy, the bidiagonal SVD's
+    // vectors and, with vectors, the n x n complex eigenvectors), planned as every LAPACK entry
+    // at the complex Hermitian solve's cost (an upper bound): past RAM it is refused before
+    // anything is allocated or read, the skew check's pass over the matrix too (539).
     const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigh, n, n, 0, DataType::COMPLEX_FLOAT64));
     require_skew(a, "eig_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
