@@ -24,12 +24,20 @@ def _file_backed(m) -> bool:
     return m.backing_file not in ("", ":memory:")
 
 
-def _in_file(make):
-    previous = native._set_thread_placement(1)  # every new matrix is file-backed
+def _placed(make, request):
+    previous = native._set_thread_placement(request)
     try:
         return make()
     finally:
         native._set_thread_placement(previous)
+
+
+def _in_ram(make):
+    return _placed(make, -2)  # in RAM whatever the room (other processes' memory moves the room)
+
+
+def _in_file(make):
+    return _placed(make, 1)  # every new matrix is file-backed
 
 
 def _kernels(op="matmul"):
@@ -47,7 +55,7 @@ def operands():
         "dense": lambda: pc.matrix(a),
         "symmetric": lambda: pc.symmetric(s),
     }
-    return {k: (make(), _in_file(make)) for k, make in makers.items()}, a, s
+    return {k: (_in_ram(make), _in_file(make)) for k, make in makers.items()}, a, s
 
 
 @pytest.mark.parametrize(
