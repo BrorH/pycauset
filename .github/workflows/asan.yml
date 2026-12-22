@@ -23,7 +23,22 @@ on:
       - ".github/workflows/wheels.yml"
       - ".github/workflows/publish.yml"
       - ".github/workflows/docs.yml"
+  # A pull request that changes none of what this job builds or runs (the same list) skips it.
   pull_request:
+    paths-ignore:
+      - "documentation/**"
+      - "**.md"
+      - "mkdocs.yml"
+      - "requirements-docs.txt"
+      - "overrides/**"
+      - "benchmarks/**"
+      - "demos/**"
+      - "experimental/**"
+      # The other workflows: they change nothing this job builds or runs.
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/wheels.yml"
+      - ".github/workflows/publish.yml"
+      - ".github/workflows/docs.yml"
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
 # four-hour sanitizer runs were queued at once).
