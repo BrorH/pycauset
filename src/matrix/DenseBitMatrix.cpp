@@ -114,6 +114,8 @@ void DenseMatrix<bool>::set(uint64_t i, uint64_t j, bool value) {
     if (is_transposed()) {
         std::swap(i, j);
     }
+    i += row_offset();  // a window (windowed_clone): the offsets are stored indices
+    j += col_offset();
 
     uint64_t word_index = j / 64;
     uint64_t bit_index = j % 64;
@@ -136,6 +138,8 @@ bool DenseMatrix<bool>::get(uint64_t i, uint64_t j) const {
     if (is_transposed()) {
         std::swap(i, j);
     }
+    i += row_offset();  // a window (windowed_clone): the offsets are stored indices
+    j += col_offset();
 
     uint64_t word_index = j / 64;
     uint64_t bit_index = j % 64;
