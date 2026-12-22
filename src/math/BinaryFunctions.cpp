@@ -262,8 +262,11 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     });
 }
 
-std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s) {
-    const DataType ad = a.get_data_type();
+std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s, std::optional<BinaryFn> f) {
+    // (A Python int of ldexp's: an integer whatever the other operand, NumPy's loop for it.)
+    const bool integer = f && info(*f).rule == Rule::Ldexp && (s.kind == ScalarArg::Kind::Int || s.beyond_64_bits) &&
+                         !is_complex_dtype(a.get_data_type());  // (complex: NumPy's TypeError, no loop, first)
+    const DataType ad = integer ? DataType::INT64 : a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
     DataType d = promotion::scalar_dtype(ad, s);
