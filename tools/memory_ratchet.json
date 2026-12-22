@@ -34,16 +34,15 @@
   "read_loops": {
     "include/pycauset/math/Access.hpp": 4,
     "src/bindings/bind_matrix.cpp": 1,
-    "src/bindings/bind_persistence.cpp": 3,
+    "src/bindings/bind_persistence.cpp": 2,
     "src/compute/ooc/PanelProduct.cpp": 1,
     "src/compute/ooc/Panels.hpp": 4,
     "src/compute/ooc/SlabLu.cpp": 2,
     "src/compute/ooc/TiledGemm.hpp": 1,
     "src/math/Elementwise.cpp": 2,
     "src/math/Gather.cpp": 2,
-    "src/math/ReduceFamily.hpp": 1,
     "src/math/Values.hpp": 2,
-    "src/order/StoredBits.cpp": 2
+    "src/order/StoredBits.cpp": 1
   },
   "write_loops": {
     "src/compute/cpu/CpuMatmul.cpp": 1,

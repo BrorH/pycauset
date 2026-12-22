@@ -31,10 +31,15 @@ Two kinds of count:
    - `write_loops`: a private writer of mapped storage reporting to the write-behind
      (`write_behind_account`, `write_behind_tracks`) outside core: a result past the memory is
      written through the sink.
-   - `raw_io`: system calls that move file data or steer the page cache (`pread`, `pwrite`, `ReadFile`,
-     `WriteFile`, `madvise`, `posix_fadvise`, `sync_file_range`, `msync`, `fsync`,
-     `PrefetchVirtualMemory`, `VirtualUnlock`, `FlushViewOfFile`) outside core: only the source's
-     and the sink's routes talk to the file.
+   - `raw_io`: calls that move file data, map a file or steer the page cache (`pread`, `pwrite`,
+     `::read`, `::write`, `::open`, `fread`, `fwrite`, `fopen`, `std::fstream`, `mmap`, `ReadFile`,
+     `WriteFile`, `CreateFile`, `MapViewOfFile`, `madvise`, `posix_fadvise`, `sync_file_range`,
+     `msync`, `fsync`, `PrefetchVirtualMemory`, `VirtualUnlock`, `FlushViewOfFile`, ...) outside
+     core: only the source's and the sink's routes talk to the file.
+   A `budget::` question asked through a namespace alias or a using-directive counts (the alias or
+   the directive itself), and string literals are left out before comments are, so neither a
+   string holding "//" nor a call's name in a string changes a count. Python's `_memory_fits` /
+   `_memory_budget` count by any route (an attribute, an import, getattr).
    - `python_fit`: the Python side asking the budget itself (`_memory_fits`, `_memory_budget`)
      instead of the engine's plan.
 
@@ -64,10 +69,24 @@ NOT_STORED_DATA = {
     "src/bindings/bind_diagnostics.cpp": {"read_loops", "write_loops"},
 }
 
-_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+# String and character literals first, so a "//" inside one ("http://...") does not hide the rest of
+# its line; a literal is kept as "" (a call's name is never inside one).
+# (A character literal is one character or one escape, so a digit separator, 1'000'000, is not one.)
+_COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\[^\'\n]{1,9}|[^\'\\\n])\'|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def _strip_cpp(text: str) -> str:
+    return _COMMENT.sub(lambda m: '""' if m.group(0)[0] in "\"'" else "", text)
+
+
+# A namespace alias (namespace b = core::budget; b::fits) or a using-directive of the budget outside
+# core counts as a fit question of its own: it exists to ask one without saying budget::.
 _PY_COMMENT = re.compile(r"#[^\n]*")
 RATCHETED_CPP = {
-    "fit_questions": re.compile(r"\bbudget::(?!(?:set_limit|limit|set_thread_request|Margin|kInRam|kSmallBytes)\b)\w+"),
+    "fit_questions": re.compile(
+        r"\bbudget::(?!(?:set_limit|limit|set_thread_request|Margin|kInRam|kSmallBytes)\b)\w+|"
+        r"\bnamespace\s+\w+\s*=\s*[\w:]*\bbudget\b|\busing\s+namespace\s+[\w:]*\bbudget\b"
+    ),
     "placement_questions": re.compile(r"\bis_file_backed\s*\("),
     "read_loops": re.compile(
         r"\b(?:read_soon|read_soon_runs|read_done|read_ahead|resident_bytes)\s*\(|\bRangeReader\b"
@@ -75,10 +94,18 @@ RATCHETED_CPP = {
     "write_loops": re.compile(r"\b(?:write_behind_account|write_behind_tracks)\s*\("),
     "raw_io": re.compile(
         r"(?<![\w.>])(?:::)?(?:pread|pwrite|pread64|pwrite64|ReadFile|WriteFile|madvise|posix_madvise|posix_fadvise|"
-        r"sync_file_range|msync|fsync|fdatasync|PrefetchVirtualMemory|VirtualUnlock|FlushViewOfFile)\s*\("
+        r"sync_file_range|msync|fsync|fdatasync|PrefetchVirtualMemory|VirtualUnlock|FlushViewOfFile|"
+        r"readv|writev|preadv|pwritev|fread|fwrite|fopen|_wfopen|mmap|mmap64|munmap|"
+        r"CreateFileW?|CreateFileMappingW?|MapViewOfFile|MapViewOfFileEx|UnmapViewOfFile|SetFileValidData)\s*\(|"
+        # POSIX read / write / open, written as the global function (the plain names are everyone's methods)
+        r"(?<![\w:])::(?:read|write|open)\s*\(|"
+        r"\bstd::(?:i|o)?fstream\b|\bstd::filebuf\b"
     ),
 }
-RATCHETED_PY = {"python_fit": re.compile(r"\._memory_(?:fits|budget)\s*\(")}
+RATCHETED_PY = {
+    # The binding by any route: an attribute, an import, getattr's string.
+    "python_fit": re.compile(r"\b_memory_(?:fits|budget)\b"),
+}
 KEYS = (*RATCHETED_CPP, *RATCHETED_PY)
 
 
@@ -107,7 +134,7 @@ def counts() -> dict[str, dict[str, int]]:
         if rel.startswith(SHARED):
             continue
         python = rel.endswith(".py")
-        code = (_PY_COMMENT if python else _COMMENT).sub("", text)
+        code = _PY_COMMENT.sub("", text) if python else _strip_cpp(text)
         for key, pattern in (RATCHETED_PY if python else RATCHETED_CPP).items():
             if key in NOT_STORED_DATA.get(rel, ()):
                 continue
