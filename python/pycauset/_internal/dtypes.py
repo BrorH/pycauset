@@ -24,6 +24,8 @@ NUMPY_EXPORT = {
 ALL_DTYPES = frozenset(NUMPY_EXPORT)
 FLOAT_DTYPES = frozenset(n for n in NUMPY_EXPORT if n.startswith(("float", "complex")))
 INTEGER_DTYPES = frozenset(n for n in NUMPY_EXPORT if n == "bool" or n.startswith(("int", "uint")))
+# The floating dtypes held in single (or half) precision: about 7 digits (3 for float16).
+SINGLE_DTYPES = frozenset(n for n in FLOAT_DTYPES if NUMPY_EXPORT[n] in ("float16", "float32", "complex64"))
 
 
 def itemsize(name: str | None) -> int | None:

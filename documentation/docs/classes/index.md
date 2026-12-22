@@ -16,7 +16,6 @@ flowchart TD
     MB --> G["DiagonalMatrix"]
     MB --> I["IdentityMatrix"]
     VB["VectorBase"] --> DV["DenseVector"]
-    VB --> U["UnitVector"]
     CS["CausalSet"] -->|".C, .L"| T
     CS -->|".spacetime"| MD["spacetime.MinkowskiDiamond"]
 ```
@@ -24,7 +23,7 @@ flowchart TD
 | group | classes |
 | :-- | :-- |
 | [[docs/classes/matrix/index.md|Matrices]] | `MatrixBase` and its eight structure classes, plus `BlockMatrix` (a grid of matrices) |
-| [[docs/classes/vector/index.md|Vectors]] | `VectorBase`, `DenseVector`, `UnitVector` |
+| [[docs/classes/vector/index.md|Vectors]] | `VectorBase`, `DenseVector` |
 | [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] | A causal set: its causal matrix, spacetime and seed |
 | [[docs/classes/spacetime/pycauset.spacetime.md|Spacetime]] | `MinkowskiDiamond`, the region causal sets are sprinkled into |
 | [[docs/classes/core/index.md|Core]] | Storage behaviour shared by all objects |

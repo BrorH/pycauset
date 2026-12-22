@@ -53,6 +53,35 @@ Smaller groups:
 4. **Artificial memory caps made up problems and hid others** (FINISH §2). Every fix since 19 December was measured old
    against new at real scale, and that is why the speedups quoted in #216 hold.
 
+## Causes or symptoms? The same findings by the three basics (added 2026-12-22)
+
+The maintainer's question: are these being fixed where everything shares the fix, or one operation at a time? The 143
+memory and disk rows (468-502, 520-627; the counts by failed assumption are the memory-and-disk review's, section 11)
+and 22 December's findings, by which basic they belong to and what removes the cause.
+
+| Basic | Findings | Fixed so far as | What removes the cause | Would the finished plan have prevented them |
+|---|---|---|---|---|
+| **Which blocks, in what order** (logical rows taken for stored rows; a pass of its own for a measurement) | 37 (29 + 8) | per reader about 12 times, then structurally | the access planner and "measured on the read"; the read gate counts every cell | yes, and it is built: the gate is why this class stopped being a hunt. Not part of E1-E5 |
+| **A consumer writes its operand out first** | 31 | mostly structurally (row producers, destinations, the sink) | the sink and the lazy consumers | mostly; the lazy remainders are deferred on purpose |
+| **How the bytes arrive and leave** (the pager as the algorithm, read-around, mapped writes, per-system mapping semantics, the let-go rule) | 28, of which the keep-resident rule alone took five rounds (521, 528, 544, 615, 630) | **symptoms**: a hint, a threshold or a per-system branch each time, in whichever of nine loops showed it | E1 (one source), E2 and E3 (explicit routes), E5 (no kernel on a mapped pointer past RAM) | yes for all 28, but only once E5 is reached: E1 alone moves the nine copies into one place and changes no behaviour |
+| **Does it fit** (placement per object, two figures for one question, a limit applied to the wrong memory) | 10 + the budget rows of pattern 5; 22 December: a placement changing a value's last bits (F1), PR 401's slowdown under a limit, the Windows MemoryError with 25 GB free, the write handle kept on one system only, refusals that do not name the limit, a 1.3 MB export refused | the budget and the plan are structural; every 22 December row is a **second decider disagreeing with the first** | E4 (the plan decides once; nothing below asks), plus G2 and G4 of EXPLICIT_IO.md | E4 as written prevents the disagreements inside one call. It did **not** cover memory held between calls (G2) or the refusal's text and rule (G4): added |
+| Lazy and order-layer consumers, harness, interrupts | 37 | outside this review | | |
+
+**The plain answer.** For *which blocks* the cause is fixed and guarded. For *how bytes move* and *does it fit*, the
+week fixed symptoms until 22 December: each finding got a correct local repair, and the next one appeared in another
+copy. The plan (EXPLICIT_IO.md, E1-E5) is aimed at the causes, and its end state is the right one. It needed three
+additions, all now in that page: reading back and rewriting within a call (G1: `SlabLu.cpp` merged on 22 December with
+a private reader and writer because the plan had no shared piece for it), held memory as reclaimable (G2), and one
+refusal (G4). No more fundamental redesign is needed than the plan already is: the base it replaces ("map every file
+and let kernels hold pointers") is the fundamental change, and it is decided.
+
+**Why the earlier analysis did not stop it.** The memory-and-disk review of 22 December did find both (F3: the bottom
+layer built about nine times; F4: 14 independent budget decisions) and they became E1 and E4. What was missing was
+not the finding: (1) nothing enforced it, so a PR written the same day could add a tenth loop and pass every check;
+(2) the review counted what existed, and the slab code did not exist yet; (3) the plan listed readers and
+write-once results, and had no line for a call that rereads its own output. `tools/check_memory.py`'s ratchet closes
+(1); (3) is G1.
+
 ## Catalog rows whose status is older than #216 (for slot 2, the catalog's owner)
 
 498 and 500 (fixed: the later tables in the catalog say so), 530 (PR 224), 559 (A13, the Linux half), 563 (A16, PR 271),

@@ -85,7 +85,7 @@ def test_every_structure_dtype_and_view_comes_back_whole(structure, storage, tmp
         warnings.simplefilter("ignore")
         for dtype in DTYPES:
             for view, (view_fn, _, vec_ok) in A.VIEWS.items():
-                is_vec = structure in ("vector", "unit_vector")
+                is_vec = structure == "vector"
                 if (vec_ok is False and is_vec) or (vec_ok is None and not is_vec):
                     continue
                 key = f"{storage}/{structure}/{dtype}/{view}"
@@ -109,10 +109,10 @@ def test_every_structure_dtype_and_view_comes_back_whole(structure, storage, tmp
 
 
 @pytest.mark.parametrize("make", [lambda: pc.identity(5, dtype="int8") * 3, lambda: pc.identity(4).T,
-                                  lambda: pc.UnitVector(6, 2, dtype="complex_float32")])
-def test_a_loaded_identity_or_unit_vector_pickles(make, tmp_path):
-    """They store nothing; loaded, they mapped the file's metadata block as their storage and
-    their pickle was refused ("storage holds 676 bytes, 0 expected")."""
+                                  lambda: pc.identity(3, dtype="complex_float32")])
+def test_a_loaded_identity_pickles(make, tmp_path):
+    """It stores nothing; loaded, it mapped the file's metadata block as their storage and
+    its pickle was refused ("storage holds 676 bytes, 0 expected")."""
     x = make()
     p = tmp_path / "x.pycauset"
     pc.save(x, p)
