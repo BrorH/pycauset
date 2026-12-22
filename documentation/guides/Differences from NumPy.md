@@ -18,7 +18,7 @@ the right column is the way round it:
 
 | NumPy | PyCauset | instead |
 |---|---|---|
-| `M.cumsum()`, `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
+| `sort` | `AttributeError` | NumPy on `np.asarray(M)` |
 | `np.ptp(M)` (NumPy 2 reduces with `np.maximum`) | `TypeError` | [`pc.ptp(M)`](../docs/functions/pycauset.ptp.md) or `M.ptp()` |
 | a reduction of the whole matrix with `keepdims=True` | `TypeError` | the scalar; `keepdims` works with an `axis` |
 | `out=`, `dtype=`, `where=`, `initial=` of a reduction | `TypeError` | the result, then `astype` |
@@ -61,6 +61,10 @@ are exact (an `int` for the whole matrix; along an axis `int64`, or `uint64` for
 results past `int64`), and a product past 64 bits raises `OverflowError` where NumPy's wraps;
 `ptp` along an axis raises where the range does not fit the dtype. The dtype of a result can therefore depend on the
 values, not only on the operand types; past 64 bits PyCauset raises `OverflowError`.
+The running sums and products (`cumsum`, `cumprod` and their nan forms) keep NumPy's dtype
+(`int64`, `uint64` for unsigned input): they write each prefix as it is made, so a running value
+past it raises `OverflowError` where NumPy's wraps. Their `dtype=` takes a dtype the operand casts
+to safely only.
 [[guides/Value Bounds|Value Bounds]] has the rules.
 
 ### Small dtypes stay small

@@ -143,6 +143,9 @@ CASES = {
     "pinv(A)": (lambda o: pc.pinv(o["A"]), REFUSE, 0),
     "lstsq(A, v)": (lambda o: pc.lstsq(o["A"], o["v"]), REFUSE, 0),
     "sum(C, axis=1)": (lambda o: pc.sum(o["C"], axis=1), STREAM, VEC),
+    "cumsum(A, axis=0)": (lambda o: pc.cumsum(o["A"], axis=0), STREAM, D),
+    "cumsum(A, axis=1)": (lambda o: pc.cumsum(o["A"], axis=1), STREAM, D),
+    "cumsum(C, axis=1)": (lambda o: pc.cumsum(o["C"], axis=1), STREAM, D),
     # products
     "A @ v": (lambda o: o["A"] @ o["v"], STREAM, VEC),
     "A @ A": (lambda o: o["A"] @ o["A"], STREAM, D),
