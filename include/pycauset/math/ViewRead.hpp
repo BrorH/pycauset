@@ -28,13 +28,31 @@ namespace pycauset {
 template <typename C>
 void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
 // A class whose whole rows read its storage's columns (the symmetric family's lower half, a
-// transposed dense matrix: values::Reader::tiles) is read by square tiles where its rows would be
-// read down those columns past the memory (math/Access.hpp). read_tile: logical rows [i0, i1) x
-// columns [j0, j1) of such a matrix into out (row-major, j1 - j0 wide), only where reads_by_tiles.
+// transposed dense matrix: values::Reader::tiles) is read in the access planner's pieces where its
+// rows would be read down those columns past the memory (math/Access.hpp). read_pieces: logical
+// rows [i0, i1) x columns [j0, j1) of such a matrix, only where reads_by_tiles, its pieces in
+// stored order and in parallel: f(i, j0', j1', x) for each logical row of each piece, x[j - j0'] the
+// view's value of (i, j), from any thread, each element of the region once. piece_band_rows: the
+// rows of a band whose stored pages are read about once (access::band_rows: mirror runs of 32 KB,
+// a band's result of `out_bytes` values under 64 MB).
+template <typename C>
+struct PieceRows {
+    const void* ctx;
+    void (*fn)(const void* ctx, uint64_t i, uint64_t j0, uint64_t j1, const C* x);
+};
 template <typename C>
 bool reads_by_tiles(const MatrixBase& a);
 template <typename C>
-void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
+void read_pieces(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, PieceRows<C> f);
+template <typename C>
+uint64_t piece_band_rows(const MatrixBase& a, uint64_t out_bytes);
+// read_pieces with a callable.
+template <typename C, typename F>
+void for_each_piece_row(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, const F& f) {
+    read_pieces<C>(a, i0, i1, j0, j1, PieceRows<C>{&f, [](const void* c, uint64_t i, uint64_t x0, uint64_t x1, const C* x) {
+                                                     (*static_cast<const F*>(c))(i, x0, x1, x);
+                                                 }});
+}
 // The diagonal at `offset` (NumPy's: (i, i + offset) above the main one, (i - offset, i) below),
 // diagonal_length entries.
 inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
@@ -51,7 +69,8 @@ void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
 #define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
     EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, C*); \
     EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
-    EXTERN template void read_tile<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
+    EXTERN template void read_pieces<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, PieceRows<C>); \
+    EXTERN template uint64_t piece_band_rows<C>(const MatrixBase&, uint64_t); \
     EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
 PYCAUSET_VIEW_READ(int8_t, extern)
 PYCAUSET_VIEW_READ(int16_t, extern)
