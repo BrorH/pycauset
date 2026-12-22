@@ -1309,13 +1309,13 @@ def test_a_scaled_rectangular_integer_identity_in_a_matrix_product_does_not_wrap
     np.testing.assert_array_equal(to_np(r), np.full((2, 2), 10000))
 
 
-def test_compute_k_and_list_operand_errors_name_what_is_wrong():
-    # compute_k of a dense bool matrix said "expects ... dtype bool, got bool"; C & a
-    # list was called a "comparison".
+def test_compute_k_errors_name_what_is_wrong():
+    # compute_k of a dense bool matrix said "expects ... dtype bool, got bool". (C & a list was
+    # a TypeError called a "comparison"; a list is now an operand: catalog 630.)
     with pytest.raises(TypeError, match="another class"):
         pc.compute_k(pc.matrix(np.zeros((3, 3), bool)), 2.0)
-    with pytest.raises(TypeError, match="bitwise operators"):
-        pc.causal_matrix(3) & [[True] * 3] * 3
+    C = pc.causal_matrix(3)
+    assert np.array_equal(np.asarray(C & [[True] * 3] * 3), np.asarray(C) & [[True] * 3] * 3)
 
 
 def test_comparisons_with_a_numpy_float64_or_complex128_scalar_do_not_round_it():

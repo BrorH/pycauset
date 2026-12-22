@@ -91,11 +91,12 @@ inline Operand operand_of(const py::handle& other_in) {
 }
 
 // A comparison's scalar as the 1 x 1 matrix it compares with (scalar_operand, NEP 50): a weak
-// float or complex is rounded to the other operand's precision first (float32 [0.1] == 0.1 is
-// True, as NumPy 2's); a Python int is compared by its value, held in int64 or uint64 (NumPy 2
-// compares int8 [1] == 300 as False instead of raising). Python ints past 64 bits: huge_int_compare.
+// scalar is rounded to a float operand's precision first (float32 [0.1] == 0.1 and float32
+// [16777216] == 16777217 are True, as NumPy 2's); against an integer or bool operand a Python int
+// is compared by its value, held in int64 or uint64 (NumPy 2 compares int8 [1] == 300 as False
+// instead of raising). Python ints past 64 bits: huge_int_compare.
 inline std::unique_ptr<pycauset::MatrixBase> compare_scalar(pycauset::DataType a, pycauset::ScalarArg s) {
-    if (s.kind == pycauset::ScalarArg::Kind::Int && !s.strong) {
+    if (s.kind == pycauset::ScalarArg::Kind::Int && !s.strong && pycauset::is_integer_or_bit(a)) {
         s.strong = true;
         s.strong_dtype = s.negative || s.u <= static_cast<uint64_t>(INT64_MAX) ? pycauset::DataType::INT64 : pycauset::DataType::UINT64;
     }
