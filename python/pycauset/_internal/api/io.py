@@ -209,11 +209,14 @@ def info(path: str | Path) -> dict:
     dict
         `kind` (`"matrix"`, `"vector"`, `"block matrix"` or `"causal set"`), `shape`, `dtype`,
         `structure`, `format` (the file format's revision), `bytes` (the file's size), `created`
-        (UTC, ISO 8601), `writer` (the PyCauset version, git commit in a source checkout,
-        platform, machine, Python, NumPy, BLAS and sampler revision that wrote it) and `attrs`
-        (the `attrs=` given to `save`; `{}` without). A causal set adds `spacetime` and
-        `representation` (`"points"`, `"points+bits"` or `"bits"`). Files written before format
-        revision 2 have `created` and `writer` None.
+        (local time with its offset from UTC, ISO 8601: `2026-12-22T18:35:05+01:00`), `writer`
+        (the PyCauset version, git commit in a source checkout, platform, machine, Python,
+        NumPy, BLAS and sampler revision that wrote it, the machine's `cores` and `ram` in
+        bytes, and the settings at the save: `memory_limit` in bytes, 0 for none, `lazy` and
+        `threads`), `attrs` (the `attrs=` given to `save`; `{}` without) and `drawn` (where a
+        causal set was drawn, `CausalSet.drawn`; None for anything else). A causal set adds
+        `spacetime` and `representation` (`"points"`, `"points+bits"` or `"bits"`). Nothing in
+        a file names you or your machine: no user or host name, no paths, no place.
 
     Raises
     ------

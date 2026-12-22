@@ -26,7 +26,7 @@ session.
 
 ## Returns
 
-* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the page, or the points' names, come back as `c.labels`. None when cancelled.
+* **CausalSet or None**: The set sent from the page: drawn relations give a set built from its causal matrix (natural labelling: the page numbers the elements upwards), light cones a set of stored points in `MinkowskiDiamond(2)`, the order computed by the engine. Labels kept on the page, or the points' names, come back as `c.labels`. `c.drawn` is "Drawn with pc.build()" (saved with the set; `c.drawn = None` removes it), unless the set sent back is the one given, unchanged: it then keeps that set's note. None when cancelled.
 
 ## Notes
 

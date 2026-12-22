@@ -88,7 +88,9 @@ RAM goes to a file. These work on matrices larger than RAM, at the speed of the 
 - the top `k` eigenvalues and eigenvectors, for example
   [`pc.eigvalsh(A, k=10)`](../docs/functions/pycauset.eigvalsh.md), which only need products with
   vectors;
-- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md).
+- [`pc.save`](../docs/functions/pycauset.save.md) and [`pc.load`](../docs/functions/pycauset.load.md)
+  (with `attrs=`, your own notes in the file; [`pc.info`](../docs/functions/pycauset.info.md) reads them and the
+  settings a file was saved under).
 
 These need a copy of the whole matrix in RAM: [`pc.solve`](../docs/functions/pycauset.solve.md),
 [`pc.inv`](../docs/functions/pycauset.inv.md), [`pc.det`](../docs/functions/pycauset.det.md),

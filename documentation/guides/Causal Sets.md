@@ -253,6 +253,9 @@ os.chdir(tempfile.mkdtemp())
 ```
 
 Loading is quick even for a huge set, because the matrix is read from the file as it is used.
+`c.save(path, attrs={"note": "..."})` adds your own notes to the file, which
+[`pc.info(path)`](../docs/functions/pycauset.info.md) reads back without loading; a set drawn in
+the causal set builder also carries where it was drawn (`c.drawn`; `c.drawn = None` removes it).
 [[guides/Saving and Loading Data|Saving and Loading Data]] covers the other formats.
 
 ## Large causal sets
