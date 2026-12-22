@@ -270,8 +270,9 @@ void cpu::matrix_vector_multiply(const MatrixBase& m, const VectorBase& v, Vecto
         if (!out) return false;
         const uint64_t cols = m.cols();
         std::vector<W> x(cols);
-        read_rows(*as_row_matrix(v), 0, 1, x.data());
         W* y = out->data();
+        if (cols) read_rows(*as_row_matrix(v), 0, 1, x.data());
+        else std::fill_n(y, rows, W(0));  // (no columns: an empty sum; and x.data() is null)
         if (m.get_structure() == Structure::DENSE && m.is_transposed() && rows > 0) {
             // m = S^T of dense storage S: S's rows a panel at a time in W, y += panel^T x (one
             // pass over the storage). Row blocks of S^T are a few stored columns each, a walk over
