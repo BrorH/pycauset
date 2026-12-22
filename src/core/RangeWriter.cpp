@@ -230,8 +230,10 @@ bool RangeWriter::spill(uint64_t k) {
 
 void RangeWriter::make_room(uint64_t bytes) {
     if (held_.load() + bytes <= bound_.load()) return;
-    std::unique_lock<std::mutex> lk(relieve_, std::try_to_lock);
-    if (!lk.owns_lock()) return;  // another worker is making room
+    // Every worker over the bound waits its turn (one that skipped while another made room opened
+    // its stripe anyway: 1 GiB under a 64 MiB bound held up to 912 MiB from 16 workers), and finds
+    // the room the one before it made.
+    std::lock_guard<std::mutex> lk(relieve_);
     if (held_.load() + bytes <= bound_.load()) return;
     if (!fixed_bound_) {
         auto c = std::make_unique<budget::Claim>(0, kGrow, "explicit writes: held stripes");
