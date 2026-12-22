@@ -256,6 +256,10 @@ def _cast(x, dtype: str) -> np.ndarray:
     x = np.asarray(x)
     if dtype == "bool":
         return x.astype(bool)
+    if dtype == "complex_float16":  # held as complex64 in NumPy: round each part to float16, as stored
+        with np.errstate(over="ignore"):
+            return (x.real.astype(np.float16).astype(np.complex64)
+                    + 1j * x.imag.astype(np.float16).astype(np.complex64)).astype(np.complex64)
     if not is_int(dtype):
         return x.astype(np_dtype(dtype))
     info = np.iinfo(np_dtype(dtype))
