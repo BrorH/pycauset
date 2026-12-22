@@ -34,8 +34,9 @@ CASES = {
 
 
 def make(case: str, path: Path) -> None:
-    import numpy as np
     import pycauset as pc
+
+    import numpy as np
 
     rng = np.random.default_rng(11)
     if case == "sel":
@@ -50,8 +51,9 @@ def make(case: str, path: Path) -> None:
 def child(case: str, path: Path, repeat: int) -> None:
     import hashlib
 
-    import numpy as np
     import pycauset as pc
+
+    import numpy as np
 
     pc._native._set_derived_cache(False)
     A = pc.load(path)
