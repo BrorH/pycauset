@@ -3,6 +3,7 @@
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
+#include "pycauset/vector/VectorBase.hpp"
 
 #include <algorithm>
 #include <stdexcept>
