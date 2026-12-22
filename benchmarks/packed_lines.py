@@ -2,7 +2,7 @@
 into a dense result (the access planner: math/Access.hpp), in memory, this build against others.
 
     python benchmarks/packed_lines.py --n 1024 2048 4000 6000 [--against LABEL=PYTHON_DIR ...]
-                                      [--ops maxS0 argA1 ...] [--rounds 4] [--repeat 25]
+                                      [--ops maxS0 argA1 ...] [--rounds 4] [--repeat 25] [--threads N]
 
 Each build (this tree's python/ as `this`, and every --against directory holding a built
 `pycauset` package, e.g. an r2 worktree's python/) runs in its own process, the builds taking
@@ -12,7 +12,7 @@ Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for 
 (seed 0), B = matrix(b < 0.5) (bool, bit storage), I8 = matrix(int8 of b), I8F the same in a file
 (I8FTf64: its transpose into float64, a file's tall bands: math/Access.hpp bands), F and I32 the
 float32 and int32 dense matrices of b (`argF0`: each_column's panels and blocks), DF = D in a file
-(`argDF0`: a file's parts of 32 KB runs). Names: op,
+(`argDF0`: a file's parts of 32 KB runs), C = causal_matrix(triu(b < 0.5, 1)). Names: op,
 operand, axis (`argA1`: argmax(A, axis=1); no axis: the whole matrix, `argA` argmax(A)); `addA` A + 1,
 `DTcopy` D.T.copy() (results materialized: pc.materialize).
 """
@@ -45,7 +45,9 @@ OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.
        "I8FTf64": "pc.materialize(I8F.T.astype(pc.float64))", "argF0": "pc.argmax(F, axis=0)",
        "varF0": "pc.var(F, axis=0)", "prodF0": "pc.prod(F, axis=0)", "argI0": "pc.argmax(I32, axis=0)",
        "stdI0": "pc.std(I32, axis=0)", "argFT1": "pc.argmax(F.T, axis=1)", "varD0": "pc.var(D, axis=0)", "varS1": "pc.var(S, axis=1)",
-       "argDF0": "pc.argmax(DF, axis=0)", "varDF0": "pc.var(DF, axis=0)", "maxDF0": "pc.max(DF, axis=0)"}
+       "argDF0": "pc.argmax(DF, axis=0)", "varDF0": "pc.var(DF, axis=0)", "maxDF0": "pc.max(DF, axis=0)",
+       "argB0": "pc.argmax(B, axis=0)", "varB0": "pc.var(B, axis=0)", "prodC0": "pc.prod(C, axis=0)",
+       "argC0": "pc.argmax(C, axis=0)", "stdCT1": "pc.std(C.T, axis=1)"}
 CHILD = r'''
 import json, sys, time
 import numpy as np, pycauset as pc
@@ -54,6 +56,7 @@ b = np.random.default_rng(0).random((n, n))
 S, A = pc.symmetric(b + b.T), pc.antisymmetric(b - b.T)
 D = pc.matrix(b)
 B = pc.matrix(b < 0.5)
+C = pc.causal_matrix(np.triu(b < 0.5, 1))
 i8 = (b * 200 - 100).astype(np.int8)
 I8 = pc.matrix(i8)
 F = pc.matrix(b.astype(np.float32))
@@ -84,6 +87,7 @@ def main() -> None:
     ap.add_argument("--ops", nargs="*", default=list(OPS))
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--repeat", type=int, default=25)
+    ap.add_argument("--threads", type=int, default=0, help="the engine's threads (OMP_NUM_THREADS; 0: all)")
     benchdb.add_arguments(ap)
     a = ap.parse_args()
     builds = [("this", str(ROOT / "python"))] + [tuple(s.split("=", 1)) for s in a.against]
@@ -94,6 +98,8 @@ def main() -> None:
         for _ in range(a.rounds):
             for label, path in builds:
                 env = dict(os.environ, PYTHONPATH=path)
+                if a.threads:
+                    env["OMP_NUM_THREADS"] = str(a.threads)
                 r = subprocess.run([sys.executable, "-c", CHILD, str(n), str(a.repeat), json.dumps(ops)],
                                    env=env, capture_output=True, text=True, check=True)
                 for k, ts in json.loads(r.stdout).items():
@@ -102,7 +108,7 @@ def main() -> None:
             row = []
             for k in ops:
                 ts = samples[(label, k)]
-                run.add(k, ts, group=f"n={n}", params={"build": label, "n": n})
+                run.add(k, ts, group=f"n={n}", params={"build": label, "n": n, "threads": a.threads or "all"})
                 row.append(f"{k} {min(ts) * 1e3:.3f}")
             print(f"{label:>8} n={n:<5} " + " ".join(row), flush=True)
         run.save()

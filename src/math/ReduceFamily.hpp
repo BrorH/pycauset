@@ -878,18 +878,20 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // last bits of 3,263 of its columns between RAM and a file, MEMORY_PLAN.md §3.4). Panels of
     // whole 64-column blocks first (a column's per-part costs, its merge and its counts' flush, are
     // paid once a part), then blocks of rows, about 64 parts in all; readers of whole rows (bulk,
-    // segments that are not cheap) and lanes (a row's values read as stored: panels of a long row
-    // cost twice the time at n = 4096) one panel. Their accumulators within 64 MB.
-    const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
+    // segments that are not cheap), lanes (a row's values read as stored: panels of a long row
+    // cost twice the time at n = 4096) and bits one panel. Their accumulators within 64 MB. (Bits
+    // in 64-column panels, 8 bytes of a row, read every page of a block once a panel: a bool
+    // triangle's argmax(A, axis=0) 7 reads of its pages through the read gate, a dense bool 16.)
+    const bool panels = !lanes_v<Acc> && !bulk && !S.bits && (flat || S.r.segments_cheap());
     uint64_t np = panels ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
     const uint64_t pw = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;  // a panel's width
     np = (n + pw - 1) / pw;
     // (Blocks of at least 32 rows (64 for bits): one panel of 1024 rows is 32 parts, which
     // ParallelFor spreads over the threads; 16 ran on the calling thread.)
-    uint64_t nb = std::clamp<uint64_t>((64 + np - 1) / np, 1, std::max<uint64_t>(1, rows / (S.bits ? 64 : 32)));
+    uint64_t nb = std::clamp<uint64_t>((64 + np - 1) / np, 1, std::max<uint64_t>(1, rows / (S.bits ? 512 : 32)));
     nb = std::min<uint64_t>(nb, std::max<uint64_t>(1, rows * pw >> (lanes_v<Acc> ? 15 : 12)));  // (lanes: 32K values a block)
     nb = std::clamp<uint64_t>(nb, 1, std::max<uint64_t>(1, (uint64_t{64} << 20) / (n * sizeof(Acc))));
-    const uint64_t per = (rows + nb - 1) / nb;
+    const uint64_t per = S.bits ? ((rows + nb - 1) / nb + 63) / 64 * 64 : (rows + nb - 1) / nb;  // (bits: whole 64-row blocks)
     nb = (rows + per - 1) / per;
     // A file reads the same split by parts of whole panels 8-32 KB of a row wide (as many as make
     // 32 parts; a part's range of each row, neighbouring parts sharing a page at most at their
@@ -983,21 +985,27 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 }
             }
         };
-        // Bits: each column's ones and zeros (of the values v0 / v1) until the values change.
-        const core::PoolScratch<uint64_t> counts(S.bits && !positions_v<Acc> ? 2 * w : 0);
+        // Bits: each column's ones and zeros (of the values v0 / v1) until the values change, held
+        // by 64-column block (a triangle's blocks change values at its diagonal: one flush of the
+        // whole width each time cost twice the counting).
+        const bool counted = S.bits && !positions_v<Acc>;
+        const uint64_t nk = counted ? (w + 63) / 64 : 0;
+        const core::PoolScratch<uint64_t> counts(2 * nk * 64);
         uint64_t* ones = counts.get();
-        uint64_t* zeros = ones + w;
-        std::fill(ones, ones + (S.bits && !positions_v<Acc> ? 2 * w : 0), uint64_t{0});
-        C cv0{}, cv1{};
-        bool counting = false;
-        const auto flush = [&] {
-            if (!counting) return;
-            for (uint64_t c = 0; c < w; ++c) {
+        uint64_t* zeros = ones + nk * 64;
+        std::fill(ones, ones + 2 * nk * 64, uint64_t{0});
+        const core::PoolScratch<C> cvs(2 * nk);  // a block's v0, v1
+        const core::PoolScratch<unsigned char> counting(nk);
+        std::fill(counting.get(), counting.get() + nk, static_cast<unsigned char>(0));
+        const auto flush = [&](uint64_t kb) {  // block kb's counts into its columns
+            if (!counting.get()[kb]) return;
+            const C cv0 = cvs.get()[2 * kb], cv1 = cvs.get()[2 * kb + 1];
+            for (uint64_t c = kb * 64; c < std::min(w, kb * 64 + 64); ++c) {
                 if (ones[c]) acc[j0 + c].repeat(cv1, Acc::kCounts ? ones[c] : 1, Mirror::None);
                 if (zeros[c]) acc[j0 + c].repeat(cv0, Acc::kCounts ? zeros[c] : 1, Mirror::None);
                 ones[c] = zeros[c] = 0;
             }
-            counting = false;
+            counting.get()[kb] = 0;
         };
         PieceCache<C> cache;
         for (uint64_t r0 = i0; r0 < i1; r0 += th) {
@@ -1028,8 +1036,10 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                             if (z0 && !q.covers(v0)) q.at(b0 + std::countr_zero(z0)), q.repeat(v0, 1, Mirror::None);
                         }
                     } else {
-                        if (counting && !(v0 == cv0 && v1 == cv1)) flush();
-                        cv0 = v0, cv1 = v1, counting = true;
+                        const uint64_t kb = (c0 - j0) / 64;
+                        C* cv = cvs.get() + 2 * kb;
+                        if (counting.get()[kb] && !(v0 == cv[0] && v1 == cv[1])) flush(kb);
+                        cv[0] = v0, cv[1] = v1, counting.get()[kb] = 1;
                         for (uint64_t c = 0; c < wc; ++c) {
                             const uint64_t k = cpu_detail::popcount_word(bits[c] & all);
                             ones[c0 - j0 + c] += k, zeros[c0 - j0 + c] += h - k;
@@ -1038,7 +1048,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 }
             }
         }
-        flush();
+        for (uint64_t kb = 0; kb < nk; ++kb) flush(kb);
     });
     if constexpr (lanes_v<Acc>) {
         if (!accs) {  // the blocks' lanes added in block order (one vector pass each), then absorbed
