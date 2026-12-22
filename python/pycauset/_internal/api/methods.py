@@ -30,6 +30,8 @@ from .reductions import (
     _method_any,
     _method_argmax,
     _method_argmin,
+    _method_cumprod,
+    _method_cumsum,
     _method_max,
     _method_mean,
     _method_min,
@@ -261,6 +263,8 @@ def install() -> None:
         cls.value_bounds = property(_value_bounds)
         cls.sum = _method_sum
         cls.prod = _method_prod
+        cls.cumsum = _method_cumsum
+        cls.cumprod = _method_cumprod
         cls.mean = _method_mean
         cls.std = _method_std
         cls.var = _method_var

@@ -80,6 +80,19 @@ ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "floa
 # (op, structure, view) -> (allowed reads, reason). Each entry is a documented exception; the
 # planner's work (ACCESS_PLANNER.md §4) removes them, it never adds one.
 KNOWN: dict[tuple[str, str, str], tuple[float, str]] = {}
+# The scans (SCAN_FAMILY.md) read a symmetric-family operand's rows in bulk, its lower part a run of
+# each stored row a band (2.3-6.8 here: 1-byte runs share a page between 8 bands), and the C-order
+# flattening of a transposed operand by mirror tiles of its logical rows (2-16: no stored-order
+# traversal keeps NumPy's sequential order of a float line). The access planner's tiles on page
+# boundaries are the fix of both classes (ACCESS_PLANNER.md §3); until then these budgets.
+for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
+    for _ax in ("", "_axis0", "_axis1"):
+        for _st in ("symmetric", "antisymmetric", "hermitian", "skew_hermitian"):
+            for _v in ("plain", "T", "scaled_float", "conj"):
+                KNOWN[(_op + _ax, _st, _v)] = (16.0 if _st == "symmetric" else 7.0,
+                                               "scan: a packed kind's rows in bulk (ACCESS_PLANNER.md §3)")
+    for _st in ("dense", "triangular", "strict_triangular", "causal"):
+        KNOWN[(_op, _st, "T")] = (16.0, "scan: the flattening of a transpose is not in stored order")
 
 
 def side(dtype: str) -> int:

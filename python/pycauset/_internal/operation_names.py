@@ -116,8 +116,8 @@ def install(namespace: dict, names: list[str], native: Any, causal_set: Any, met
             continue
         setattr(causal_set, name, named(fn, label(name), native))
     for cls in method_classes:
-        for name in ("sum", "prod", "mean", "std", "var", "argmax", "argmin", "ptp", "max", "min", "any", "all",
-                     "astype", "copy", "dot", "tolist", "nonzero"):
+        for name in ("sum", "prod", "cumsum", "cumprod", "mean", "std", "var", "argmax", "argmin", "ptp", "max", "min",
+                     "any", "all", "astype", "copy", "dot", "tolist", "nonzero"):
             fn = cls.__dict__.get(name)
             if inspect.isfunction(fn):
                 setattr(cls, name, named(fn, label(name), native))

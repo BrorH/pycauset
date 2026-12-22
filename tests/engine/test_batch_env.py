@@ -70,8 +70,9 @@ def test_progress_in_a_log_file_is_plain_lines(tmp_path):
     assert "\r" not in err
     lines = [ln for ln in err.splitlines() if ln.startswith("pycauset ")]
     # One when a call starts, then at most one a minute (the bar drew twice a second): each call
-    # here takes about a second, so at most one line each.
-    calls = int(r.stdout.split()[-1])
+    # here takes about a second, so at most one line each. The import of the matrix is a call too,
+    # and draws its own line where it is slow enough to be watched (the sanitizer build).
+    calls = int(r.stdout.split()[-1]) + 1
     assert 1 <= len(lines) <= calls, (calls, lines)
     assert all("spent" in ln for ln in lines)
 

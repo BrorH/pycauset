@@ -8,6 +8,15 @@ All notable changes to PyCauset are documented in this file. The project follows
 Built on the `r2` branch (Release 2).
 
 ### Added
+- Running sums and products: `pc.cumsum`, `pc.cumprod`, `pc.nancumsum`, `pc.nancumprod` and the
+  methods `A.cumsum(axis)` / `A.cumprod(axis)` (so `np.cumsum(A)` stays in PyCauset), with `axis`
+  (0, 1 or None: a vector in C order), `dtype=` (a safe cast) and `out=`. The first operation of the
+  scan family (`src/math/ScanFamily.hpp`, design note `documentation/dev/design/SCAN_FAMILY.md`):
+  one loop per axis for every step, every class and view read in stored order through the value
+  reader, the result written through the families' sink (in RAM, on disk, explicit writes). NumPy's
+  dtypes (int64 / uint64 for integers); integers exact (`OverflowError` where NumPy wraps); floats
+  in NumPy's order, every prefix rounded to the result dtype; an upper triangle along its rows stays
+  triangular.
 - Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
   `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
   `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,
@@ -59,6 +68,13 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- In place and `out=` where the destination is also an operand: bool `&=`, `|=`, `^=`, `*=` with a
+  transposed or structured (causal) operand wrote a packed word before reading all of it (all False,
+  or the destination unchanged); such a bool result now goes to new storage, which the destination
+  takes (word-for-word routes such as `C |= D` still write in place). `A -= B` with `B` uint64 and `A`
+  an int64 triangle wrote B's widened copy into A and raised an internal error: operand copies
+  (`widen`) never take a destination. A strict triangle `S += T` (a result with a diagonal) raises the
+  no-casting `TypeError`, not a `ValueError` from the diagonal write.
 - A scalar product of a scaled complex view folds the new factor into the view's only where that
   is exact (#100): `(M * 2) * 0.5` of a complex `M` holding `-inf + 0j` is `nan + nan j` as in
   NumPy (it read `-inf + 0j`), and `(M * 1j) * inf` of finite values is no longer `nan + nan j`
