@@ -128,7 +128,6 @@ struct RangeWriter::Stripe {
     uint64_t s = 0;             // the stripe's index in the file
     uint64_t need = 0;          // its data bytes
     std::atomic<uint64_t> filled{0};
-    std::atomic<int> users{0};  // pieces being written into it (pin(): it is not spilled while any is)
 };
 
 
@@ -141,6 +140,7 @@ RangeWriter::RangeWriter(MemoryMapper& m, bool whole) : r_(choose_write_route(m,
     ready_.assign(count, nullptr);
     early_.assign(count, 0);
     spilled_ = std::vector<std::atomic<uint8_t>>(count);
+    pins_ = std::vector<std::atomic<int>>(count);
     fixed_bound_ = g_bound.load() != 0;
     bound_.store(fixed_bound_ ? g_bound.load() : kHeldFloor);
     claim_ = std::make_unique<budget::Claim>(0, (kQueue + kWriters) * kStripe, "explicit writes");
@@ -168,15 +168,14 @@ uint64_t RangeWriter::stripe_begin(uint64_t k) const {
 
 RangeWriter::Stripe* RangeWriter::pin(uint64_t k) {
     for (;;) {
-        Stripe* st = stripes_[k].load(std::memory_order_acquire);
+        // The slot's pin is taken before the slot is read, and spill() reads the pins after taking the
+        // slot: one of the two sees the other, and no stripe is touched before it is pinned.
+        pins_[k].fetch_add(1);
+        Stripe* st = stripes_[k].load();
+        if (st && st != busy()) return st;
+        pins_[k].fetch_sub(1);
         if (st == busy()) {
             std::this_thread::yield();
-            continue;
-        }
-        if (st) {  // held from spilling once pinned and still the slot's (spill() checks users after taking it)
-            st->users.fetch_add(1);
-            if (stripes_[k].load() == st) return st;
-            st->users.fetch_sub(1);
             continue;
         }
         if (spilled_[k].load(std::memory_order_acquire)) return nullptr;
@@ -195,7 +194,7 @@ RangeWriter::Stripe* RangeWriter::pin(uint64_t k) {
         made->need = stripe_begin(k + 1) - stripe_begin(k);
         made->bytes = bytes;
         made->p = aligned_buffer(bytes);
-        made->users.store(1);
+        pins_[k].fetch_add(1);
         const uint64_t held = held_.fetch_add(bytes) + bytes;
         for (uint64_t peak = g_held_peak.load(); held > peak && !g_held_peak.compare_exchange_weak(peak, held);) {
         }
@@ -213,7 +212,7 @@ bool RangeWriter::spill(uint64_t k) {
     std::lock_guard<std::mutex> lk(opening_[k % kOpening]);
     Stripe* st = stripes_[k].load(std::memory_order_acquire);
     if (!st || st == busy() || !stripes_[k].compare_exchange_strong(st, busy())) return false;
-    if (st->users.load() != 0) {  // a piece is being written into it
+    if (pins_[k].load() != 0) {  // a piece is being written into it
         stripes_[k].store(st, std::memory_order_release);
         return false;
     }
@@ -328,12 +327,13 @@ void RangeWriter::put(char* p, uint64_t pos, uint64_t len) {
 
 void RangeWriter::fill(Stripe* st, uint64_t k, uint64_t bytes) {
     if (st->filled.fetch_add(bytes, std::memory_order_acq_rel) + bytes != st->need) {
-        st->users.fetch_sub(1);
+        pins_[k].fetch_sub(1);
         return;
     }
     written_[k].store(1);
     // Off its slot (a spill that took it meanwhile sees this pin and gives it back).
     for (Stripe* e = st; !stripes_[k].compare_exchange_weak(e, nullptr); e = st) std::this_thread::yield();
+    pins_[k].fetch_sub(1);
     std::unique_lock<std::mutex> lk(m_);
     if (failed_) {
         held_.fetch_sub(st->bytes);

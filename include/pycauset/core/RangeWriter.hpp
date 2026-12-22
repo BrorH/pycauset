@@ -153,6 +153,7 @@ private:
     void queue_ready();           // (m_ held) ready stripes from next_ on, in order
     // The bound (rule 1): bytes held in stripes (open, and waiting in ready_), against bound_.
     std::vector<std::atomic<uint8_t>> spilled_;  // per stripe: its pieces go through the mapping
+    std::vector<std::atomic<int>> pins_;         // per stripe: pieces being written into it (spill() leaves it)
     std::atomic<uint64_t> held_{0};
     std::atomic<uint64_t> bound_{0};
     bool fixed_bound_ = false;

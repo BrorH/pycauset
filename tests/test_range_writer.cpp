@@ -95,3 +95,16 @@ TEST(RangeWriterBound, ShuffledPiecesSucceedWithinTheBound) {
     std::shuffle(pieces.begin(), pieces.end(), rng);
     write_and_check(size, pieces, 4 * RangeWriter::kStripe);
 }
+
+// Review stress (not for the PR): a 1-stripe bound, 4 KiB pieces shuffled, 16 threads, many rounds:
+// spills race pins of other pieces of the same stripe.
+TEST(RangeWriterBound, ReviewStressSpillsRacePins) {
+    const uint64_t size = 64 * kMiB + 12345, len = 4096 + 17;
+    for (int round = 0; round < 40; ++round) {
+        std::vector<Piece> pieces;
+        for (uint64_t pos = 0; pos < size; pos += len) pieces.push_back({pos, std::min(len, size - pos)});
+        std::mt19937_64 rng(round);
+        std::shuffle(pieces.begin(), pieces.end(), rng);
+        write_and_check(size, pieces, RangeWriter::kStripe);
+    }
+}
