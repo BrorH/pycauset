@@ -1,5 +1,5 @@
 """Products and element-wise operations: matmul, dot, add, subtract, multiply, divide, the
-bitwise operations, invert, outer, kron, inner, tensordot, multi_dot, cross, vecdot, compute_k,
+bitwise operations, invert, outer, kron, inner, tensordot, multi_dot, diff, cross, vecdot, compute_k,
 and materialize."""
 from __future__ import annotations
 
@@ -1007,7 +1007,7 @@ def inner(a: Any, b: Any) -> Any:
 
 
 def _shape(x: Any, ndim: int) -> tuple[int, ...]:
-    return (x.size(),) if ndim == 1 else (x.rows(), x.cols())
+    return (len(x),) if ndim == 1 else (x.rows(), x.cols())
 
 
 def _last_len(x: Any, ndim: int) -> int:
@@ -1170,9 +1170,9 @@ def multi_dot(arrays: Any) -> Any:
     dims = [1 if ops[0][1] == 1 else ops[0][0].rows()]
     for i, (x, nd) in enumerate(ops):
         if nd == 1:
-            dims.append(x.size() if i == 0 else 1)
-            if i == n - 1 and dims[-2] != x.size():
-                raise ValueError(f"multi_dot: shapes not aligned: {dims[-2]} != {x.size()}")
+            dims.append(len(x) if i == 0 else 1)
+            if i == n - 1 and dims[-2] != len(x):
+                raise ValueError(f"multi_dot: shapes not aligned: {dims[-2]} != {len(x)}")
         else:
             if x.rows() != dims[-1]:
                 raise ValueError(f"multi_dot: shapes not aligned: {dims[-1]} != {x.rows()}")
@@ -1206,6 +1206,91 @@ def multi_dot(arrays: Any) -> Any:
         return _ops.matmul(product(i, k), product(k + 1, j))
 
     return product(0, n - 1)
+
+
+def diff(a: Any, n: int = 1, axis: int = -1, prepend: Any = None, append: Any = None) -> Any:
+    """The n-th discrete difference along an axis (NumPy's `diff`): `a[..., 1:] - a[..., :-1]`.
+
+    As NumPy defines it: the engine's subtract of two windows of the operand (views, no copies;
+    one pass over each row tile, the second window's pages the first's), `n` times; bool uses
+    `!=`, as NumPy's. `prepend` / `append` are joined along the axis first (`concatenate`; a
+    scalar is repeated across the other axis). Integer results are exact, as `subtract`'s: the
+    dtype widens where a difference would leave NumPy's (uint8 `[0, 1]` reversed is int16 -1, not 255).
+
+    Parameters
+    ----------
+    a : matrix, vector or array-like
+        The operand.
+    n : int
+        How many times to difference; 0 returns `a`.
+    axis : int
+        `-1` / `1` along each row, `0` down each column (a vector's only axis is 0).
+    prepend : scalar, vector, matrix or array-like, optional
+        Values joined before `a` along the axis.
+    append : scalar, vector, matrix or array-like, optional
+        Values joined after `a` along the axis.
+
+    Returns
+    -------
+    matrix or vector
+        One element shorter along the axis per difference (empty past its length).
+
+    Raises
+    ------
+    ValueError
+        A negative `n`.
+    numpy.exceptions.AxisError
+        An axis outside the operand's dimensions.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    print(pc.diff(pc.vector([1, 4, 9, 16])))  # [3 5 7]
+    A = pc.matrix([ [1.0, 2.0, 4.0], [7.0, 11.0, 16.0] ])
+    np.testing.assert_array_equal(np.asarray(pc.diff(A, axis=0)), np.diff(np.asarray(A), axis=0))
+    np.testing.assert_array_equal(np.asarray(pc.diff(A, n=2)), np.diff(np.asarray(A), n=2))
+
+    See Also
+    --------
+    subtract : the element-wise difference
+    """
+    import numpy as _np
+
+    n = _operator.index(n)
+    if n < 0:
+        raise ValueError(f"order must be non-negative but got {n!r}")  # NumPy's
+    x, nd = _operand_2d(a)
+    if isinstance(axis, bool) or not isinstance(axis, (int, _np.integer)):
+        raise TypeError(f"diff: axis must be an integer, not {type(axis).__name__}")
+    if not -nd <= int(axis) < nd:
+        raise _np.exceptions.AxisError(int(axis), nd)
+    ax = int(axis) % nd
+    if prepend is not None or append is not None:
+        from .shapes import concatenate as _concatenate
+
+        def edge(v: Any) -> Any:
+            if isinstance(v, _numbers.Number) or _np.ndim(v) == 0:
+                import pycauset as _pc
+
+                shape = (1,) if nd == 1 else ((1, x.cols()) if ax == 0 else (x.rows(), 1))
+                return _pc.full(shape, v)
+            return v
+
+        parts = ([edge(prepend)] if prepend is not None else []) + [x] + ([edge(append)] if append is not None else [])
+        x = _concatenate(parts, axis=ax)
+        if nd == 2 and isinstance(x, _native.VectorBase):
+            x = _native._row_matrix(x)
+    for _ in range(n):
+        if nd == 1:
+            hi, lo = x[1:], x[:-1]
+        elif ax == 1:
+            hi, lo = x[:, 1:], x[:, :-1]
+        else:
+            hi, lo = x[1:, :], x[:-1, :]
+        x = hi != lo if str(x.dtype) == "bool" else hi - lo
+    return x
 
 
 def cross(a: Any, b: Any) -> Any:

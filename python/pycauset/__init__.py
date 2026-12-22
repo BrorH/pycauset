@@ -37,6 +37,7 @@ from ._internal.api.arithmetic import (
     bitwise_xor,
     compute_k,
     cross,
+    diff,
     divide,
     dot,
     inner,
@@ -47,8 +48,8 @@ from ._internal.api.arithmetic import (
     multi_dot,
     multiply,
     outer,
-    tensordot,
     subtract,
+    tensordot,
     vecdot,
 )
 from ._internal.api.binary import (
@@ -376,7 +377,8 @@ __all__ = [
     "IdentityMatrix", "MatrixBase", "SkewHermitianMatrix", "SymmetricMatrix", "TriangularMatrix", "UnitVector",
     "VectorBase", "cholesky", "cross", "eig", "eig_skew", "eigh", "eigvals", "eigvals_arnoldi", "eigvals_skew",
     "eigvalsh", "get_memory_limit", "get_num_threads", "lstsq", "lu", "lu_factor", "lu_solve", "cho_factor",
-    "cho_solve", "materialize", "matrix_rank", "max", "min", "norm", "outer", "kron", "inner", "tensordot", "multi_dot", "pinv", "qr", "prod", "mean", "std",
+    "cho_solve", "materialize", "matrix_rank", "max", "min", "norm", "outer", "kron", "inner", "tensordot",
+    "multi_dot", "diff", "pinv", "qr", "prod", "mean", "std",
     "var", "ptp", "argmax", "argmin", "count_nonzero", "nansum", "nanmax", "nanmin", "nanmean", "set_memory_limit",
     "set_num_threads", "solve", "sum", "svd", "plot_embedding", "plot", "plot_hasse", "plot_causal_matrix", "show",
     "build", "causet", "pauli_jordan", "CausalSet", "spacetime", "synthetic", "save", "load", "info", "to_numpy",

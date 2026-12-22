@@ -1,9 +1,9 @@
 """kron, inner, tensordot, multi_dot and norm(axis=) against NumPy: the cases the atlas does not
 see (extremes of integer dtypes, bool, half precision, empty operands, nan / inf, argument rules)."""
+import pycauset as pc
+
 import numpy as np
 import pytest
-
-import pycauset as pc
 
 
 def _np(x):
@@ -17,7 +17,7 @@ def test_kron_dtypes(dt):
     a = (rng.integers(-3, 4, (3, 2)) if dt != "bool" else rng.integers(0, 2, (3, 2))).astype(dt)
     b = (rng.integers(-3, 4, (2, 5)) if dt != "bool" else rng.integers(0, 2, (2, 5))).astype(dt)
     if dt.startswith("u"):
-        a, b = np.abs(a), np.abs(b)
+        a, b = (rng.integers(0, 4, (3, 2)).astype(dt), rng.integers(0, 4, (2, 5)).astype(dt))
     r = pc.kron(pc.matrix(a), pc.matrix(b))
     np.testing.assert_array_equal(_np(r), np.kron(a, b))
     assert str(np.asarray(r).dtype) == str(np.kron(a, b).dtype)
@@ -41,6 +41,13 @@ def test_kron_past_64_bits_raises():
     a = pc.matrix(np.array([[2**62, 1]], np.int64))
     with pytest.raises(OverflowError):
         pc.kron(a, pc.matrix(np.array([[4]], np.int64)))
+
+
+def test_kron_non_negative_past_int64_is_uint64():
+    a = pc.matrix(np.array([[-(2**62), -1]], np.int64))
+    r = pc.kron(a, pc.matrix(np.array([[-3, -2]], np.int64)))
+    assert r.dtype == "uint64"
+    assert pc.to_numpy(r).astype(object).tolist() == [[3 * 2**62, 2**63, 3, 2]]
 
 
 def test_kron_uint64_with_signed():
@@ -118,7 +125,7 @@ def test_tensordot_vectors_and_errors():
     m = np.arange(6.0).reshape(2, 3)
     np.testing.assert_allclose(_np(pc.tensordot(pc.vector(v), pc.matrix(m), axes=1)), np.tensordot(v, m, axes=1))
     with pytest.raises(ValueError):
-        pc.tensordot(pc.matrix(m), pc.matrix(m))  # shape mismatch
+        pc.tensordot(pc.matrix(m), pc.matrix(m), axes=1)  # shape mismatch (3 against 2)
     with pytest.raises(np.exceptions.AxisError):
         pc.tensordot(pc.matrix(m), pc.matrix(m.T), axes=([2], [0]))
 
@@ -155,7 +162,8 @@ def test_norm_axis(ord, axis):
     rng = np.random.default_rng(7)
     a = rng.standard_normal((5, 7))
     a[1, 2] = 0.0
-    np.testing.assert_allclose(_np(pc.norm(pc.matrix(a), ord, axis=axis)), np.linalg.norm(a, ord, axis=axis), rtol=1e-13)
+    ref = np.linalg.norm(a, ord, axis=axis)
+    np.testing.assert_allclose(_np(pc.norm(pc.matrix(a), ord, axis=axis)), ref, rtol=1e-13)
 
 
 @pytest.mark.parametrize("dt", ["int8", "uint16", "bool", "float16", "float32", "complex64", "complex128"])

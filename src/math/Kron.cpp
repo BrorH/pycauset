@@ -6,12 +6,14 @@
 //   result:  dense (m p) x (n q), NumPy's multiply dtype; integers by their exact value bounds:
 //            every pair of values is multiplied, so the products of the operands' extremes occur
 //            and the bounds-chosen dtype is the one the values need (wider than NumPy's instead of
-//            wrapping; OverflowError past 64 bits); uint64 with a signed integer: int64 or uint64
-//            by the values; bool with bool: bool (logical and)
+//            wrapping; a non-negative range past int64 is uint64; OverflowError past 64 bits);
+//            uint64 with a signed integer: int64 or uint64 by the values; bool with bool: bool
+//            (logical and)
 //   kernel:  one loop over the result's rows in its compute dtype (the multiply of the dtype
 //            rulebook, wrapping for integers: exact, the dtype holds every product), operands
 //            read in tiles of rows, written straight into the result's rows; half precision
-//            computed in single and narrowed once a row, bool computed as bytes and packed
+//            computed in single and narrowed once a row, bool as b's packed rows shifted into
+//            place where a's value is set
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -54,7 +56,11 @@ DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
     }
     const DataType floor = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
     if (!ra || !rb) return floor;
-    if (const auto dt = bounded_int_dtype(range_mul(*ra, *rb), floor)) return *dt;
+    const IntRange r = range_mul(*ra, *rb);
+    if (const auto dt = bounded_int_dtype(r, floor)) return *dt;
+    // Non-negative past int64: uint64, the operands read into it modulo 2^64 (a product of two
+    // negative values too: exact, since the true product fits).
+    if (r.lo >= 0 && r.hi <= dtype_range(DataType::UINT64).hi) return DataType::UINT64;
     throw std::overflow_error(past);
 }
 
@@ -71,12 +77,42 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, void* base, uint64_t wo
     constexpr uint64_t kTile = uint64_t{1} << 16;
     const uint64_t at = std::clamp<uint64_t>(kTile / n, 1, m), bt = std::clamp<uint64_t>(kTile / q, 1, p);
     core::PoolScratch<C> as(at * n), bs(bt * q);
+    // Bits: b's rows packed once a tile (qw words each), each result row the or of b's row
+    // shifted to every j where a[i, j] is set (a word a 64 values, not a byte).
+    const uint64_t qw = (q + 63) / 64;
+    std::optional<core::PoolScratch<uint64_t>> bp;
+    if constexpr (S == Store::Bits) bp.emplace(bt * qw);
     for (uint64_t i0 = 0; i0 < m; i0 += at) {
         const uint64_t i1 = std::min(m, i0 + at);
         read_rows(a, i0, i1, as.get());
         for (uint64_t k0 = 0; k0 < p; k0 += bt) {
             const uint64_t k1 = std::min(p, k0 + bt), kc = k1 - k0;
             read_rows(b, k0, k1, bs.get());
+            if constexpr (S == Store::Bits) {
+                for (uint64_t k = 0; k < kc; ++k)
+                    for (uint64_t t = 0; t < qw; ++t)
+                        bp->get()[k * qw + t] =
+                            pack_bytes(reinterpret_cast<const bool*>(bs.get() + k * q + 64 * t), std::min<uint64_t>(64, q - 64 * t));
+                ParallelBlocks((i1 - i0) * kc, width / 64 + n, [&](size_t r0, size_t r1) {
+                    for (size_t r = r0; r < r1; ++r) {
+                        const uint64_t i = i0 + r / kc, k = k0 + r % kc;
+                        const C* x = as.get() + (i - i0) * n;
+                        const uint64_t* y = bp->get() + (k - k0) * qw;
+                        uint64_t* w = static_cast<uint64_t*>(base) + (i * p + k) * words;
+                        std::fill(w, w + words, uint64_t{0});
+                        for (uint64_t j = 0; j < n; ++j) {
+                            if (x[j] == C(0)) continue;
+                            const uint64_t o = j * q, d = o / 64, sh = o % 64;
+                            for (uint64_t t = 0; t < qw; ++t) {
+                                w[d + t] |= y[t] << sh;
+                                // (b's padding bits are 0: a word past the row gets nothing)
+                                if (sh && d + t + 1 < words) w[d + t + 1] |= y[t] >> (64 - sh);
+                            }
+                        }
+                    }
+                });
+                continue;
+            }
             ParallelBlocks((i1 - i0) * kc, width, [&](size_t r0, size_t r1) {
                 std::optional<core::PoolScratch<C>> row;
                 if constexpr (S != Store::Direct) row.emplace(width);
@@ -87,19 +123,17 @@ void kron_rows(const MatrixBase& a, const MatrixBase& b, void* base, uint64_t wo
                     C* z;
                     if constexpr (S == Store::Direct) z = static_cast<C*>(base) + o * width;
                     else z = row->get();
-                    for (uint64_t j = 0; j < n; ++j) {
+                    // (n and q as locals: read through the lambda's references, the loop's trip
+                    // count could change with its stores, and it did not vectorize)
+                    const uint64_t nn = n, qq = q;
+                    for (uint64_t j = 0; j < nn; ++j) {
                         const C xj = x[j];
-                        C* __restrict zj = z + j * q;
-                        for (uint64_t l = 0; l < q; ++l) zj[l] = R::mul(xj, y[l]);
+                        C* __restrict zj = z + j * qq;
+                        for (uint64_t l = 0; l < qq; ++l) zj[l] = scalar::multiply(xj, y[l]);
                     }
-                    if constexpr (S == Store::Half) {
+                    if constexpr (S == Store::Half)
                         cpu_detail::floats_to_halves(reinterpret_cast<const float*>(z),
                                                      static_cast<uint16_t*>(base) + o * width * R::parts, width * R::parts);
-                    } else if constexpr (S == Store::Bits) {
-                        uint64_t* w = static_cast<uint64_t*>(base) + o * words;
-                        const bool* bytes = reinterpret_cast<const bool*>(z);
-                        for (uint64_t c0 = 0; c0 < width; c0 += 64) w[c0 / 64] = pack_bytes(bytes + c0, std::min<uint64_t>(64, width - c0));
-                    }
                 }
             });
         }

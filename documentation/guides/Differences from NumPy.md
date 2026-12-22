@@ -26,7 +26,7 @@ the right column is the way round it:
 | `M.reshape(2, 3, 4)`, `order="F"` | `ValueError` | NumPy on `np.asarray(M)` |
 | `np.triu(v)` of a 1-D vector (a square built from it) | `ValueError` | `pc.triu(v.T)` for its 1 x n row |
 | `np.where(c, x, y)` on PyCauset objects | NumPy's own, on the exported values | [`pc.where(c, x, y)`](../docs/functions/pycauset.where.md) |
-| `np.kron`, ... | `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
+| `np.tensordot` with a result of 3 or more dimensions, `np.einsum`, ... | `ValueError`, `TypeError` or absent | NumPy on `np.asarray(M)`, then [`pc.matrix(...)`](../docs/functions/pycauset.matrix.md) |
 
 ```pycon
 >>> import pycauset as pc

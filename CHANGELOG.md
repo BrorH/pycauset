@@ -8,6 +8,14 @@ All notable changes to PyCauset are documented in this file. The project follows
 Built on the `r2` branch (Release 2).
 
 ### Added
+- `pc.kron` (NumPy's Kronecker product: one engine kernel over every dtype, structure and view,
+  integers exact by their value bounds; `pc.outer` is now its case, a column times a row, and its
+  own kernel is gone), `pc.inner`, `pc.tensordot` (vectors and matrices; results of at most two
+  dimensions), `pc.multi_dot` (NumPy's cheapest order), `pc.diff` (window
+  subtracts, `n`, `prepend`, `append`), and `pc.norm(x, ord, axis=, keepdims=)`: the vector norm of
+  each row or column in one reduce-family pass (`AbsPower` accumulator), a pair of axes the matrix
+  norm. The vector p-norms and the matrix 1 / inf norms now run on the same accumulator (their
+  hand-written loops and the float64 copy of the operand they took are gone).
 - Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
   `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
   `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,

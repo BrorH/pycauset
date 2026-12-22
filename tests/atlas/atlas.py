@@ -1014,7 +1014,7 @@ OPS: list[Op] = [
     Op("tensordot_00", "product", lambda x, y: pc.tensordot(x, y, axes=([0], [0])),
        lambda a, b: np.tensordot(a, b, axes=([0], [0])), 2, o_n2=False),
     Op("tensordot_crossed", "reduction", lambda x, y: pc.tensordot(x, y, axes=([0, 1], [1, 0])),
-       lambda a, b: np.tensordot(a, b, axes=([0, 1], [1, 0])), 2, compare="wide"),
+       lambda a, b: np.tensordot(a, b, axes=([0, 1], [1, 0])), 2),
     Op("multi_dot", "product", lambda x, y: pc.multi_dot([x, y, x]), lambda a, b: np.linalg.multi_dot([a, b, a]), 2,
        o_n2=False),
     # linear algebra
