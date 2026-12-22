@@ -18,6 +18,12 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace pycauset::core {
@@ -42,6 +48,10 @@ int g_slots = kMaxInFlight;
 constexpr uint64_t kAhead = uint64_t{64} << 20;     // mapped route: bytes requested ahead
 constexpr uint64_t kMaxRead = uint64_t{64} << 20;   // one ReadFile (its length is a DWORD)
 
+#ifndef _WIN32
+int fd_of(const ReadRoute& r) { return static_cast<int>(reinterpret_cast<intptr_t>(r.handle)) - 1; }
+#endif
+
 }  // namespace
 
 void set_explicit_reads(ExplicitReads mode, uint64_t min_bytes) {
@@ -64,7 +74,6 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         return r;  // not logged: RAM storage has no I/O
     }
     r.file_backed = true;
-#ifdef _WIN32
     const ExplicitReads mode = explicit_reads_mode();
     if (mode == ExplicitReads::Off) {
         r.reason = "mapped: explicit reads off";
@@ -75,6 +84,7 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         const std::string why = m.no_read_handle_reason();
         r.reason = why == "sector size" ? "mapped: no read handle (sector size)"
                  : why == "reopen failed" ? "mapped: no read handle (reopen failed)"
+                 : why == "fits when mapped" ? "mapped: no read handle (fits when mapped)"
                                           : "mapped: no read handle (small when mapped)";
     } else if (mode == ExplicitReads::Auto && r.size < explicit_read_min_bytes()) {
         r.reason = "mapped: small";
@@ -88,9 +98,6 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
         r.resident = m.resident_data_bytes();
         r.reason = "explicit";
     }
-#else
-    r.reason = "mapped: not Windows";
-#endif
     debug_trace::log_only((std::string("io.") + r.reason).c_str());  // (not the call's kernel: get_last unchanged)
     return r;
 }
@@ -104,7 +111,18 @@ struct RangeReader::Op {
     bool active = false;
 };
 #else
-struct RangeReader::Op {};
+struct RangeReader::Op {
+    uint64_t at = 0, want = 0, need = 0;
+    bool active = false;
+};
+int open_read_fd(int fd) {
+    const char* v = std::getenv("PYCAUSET_LR");
+    if (v && std::strcmp(v, "direct") == 0) {
+        const std::string path = "/proc/self/fd/" + std::to_string(fd);
+        return open(path.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECT);
+    }
+    return fcntl(fd, F_DUPFD_CLOEXEC, 0);
+}
 #endif
 
 #ifdef _WIN32
@@ -125,7 +143,9 @@ void release_slot() {
 #endif
 
 RangeReader::RangeReader(const ReadRoute& route) : r_(route) {
-#ifdef _WIN32
+#ifndef _WIN32
+    if (r_.explicit_route()) ops_ = new Op();
+#else
     if (r_.explicit_route()) {
         ops_ = new Op();
         for (Buffer& b : buf_) {
@@ -179,7 +199,10 @@ void RangeReader::reserve(Buffer& b, uint64_t len) {
 
 // One ReadFile of the data bytes [pos, pos + len) (len <= kMaxRead) into b: from the start of the
 // sector holding the first byte, in whole sectors (a direct read); the piece is at b.p + b.delta.
-void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len) {
+void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
+#ifdef _WIN32
+    (void)ahead;
+#endif
 #ifdef _WIN32
     Op& op = *ops_;
     const uint64_t at = r_.file_offset + pos;
@@ -202,9 +225,16 @@ void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len) {
                                       std::to_string(err) + ")");
     }
 #else
-    (void)b;
-    (void)pos;
-    (void)len;
+    Op& op = *ops_;
+    const uint64_t at = r_.file_offset + pos;
+    b.delta = at % kSector;
+    op.need = b.delta + len;
+    op.want = (op.need + kSector - 1) / kSector * kSector;
+    op.at = at - b.delta;
+    op.active = true;
+    g_reads.fetch_add(1, std::memory_order_relaxed);
+    static const bool fadv = !(std::getenv("PYCAUSET_LR") && std::strcmp(std::getenv("PYCAUSET_LR"), "nofadv") == 0);
+    if (ahead && fadv) posix_fadvise(fd_of(r_), static_cast<off_t>(op.at), static_cast<off_t>(op.want), POSIX_FADV_WILLNEED);
 #endif
 }
 
@@ -225,7 +255,22 @@ void RangeReader::finish(Buffer& b) {
         throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(op.need) +
                                       " bytes at file offset " + std::to_string(op.at) + " (file changed or damaged?)");
 #else
-    (void)b;
+    Op& op = *ops_;
+    if (!op.active) return;
+    op.active = false;
+    uint64_t got = 0;
+    while (got < op.want) {
+        const ssize_t k = pread(fd_of(r_), b.p + got, static_cast<size_t>(op.want - got), static_cast<off_t>(op.at + got));
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0)
+            throw pycauset::io_error("explicit read: pread failed at file offset " + std::to_string(op.at + got) + " (" +
+                                     std::strerror(errno) + ")");
+        if (k == 0) break;  // the file's end (the request's tail is padding)
+        got += static_cast<uint64_t>(k);
+    }
+    if (got < op.need)
+        throw pycauset::io_error("explicit read: " + std::to_string(got) + " of " + std::to_string(op.need) +
+                                 " bytes at file offset " + std::to_string(op.at) + " (file changed or damaged?)");
 #endif
 }
 
@@ -239,6 +284,9 @@ void RangeReader::cancel() {
     GetOverlappedResult(r_.handle, &op.ov, &got, TRUE);  // completed or cancelled: the buffer is free again
     op.active = false;
     release_slot();
+#else
+    pending_ = false;
+    if (ops_) ops_->active = false;
 #endif
 }
 
@@ -249,7 +297,7 @@ void RangeReader::prefetch(uint64_t pos, uint64_t len) {
     cancel();  // (a prefetch never used)
     Buffer& b = buf_[1 - cur_];
     reserve(b, len);
-    start(b, pos, len);
+    start(b, pos, len, true);
     pending_ = true;
     pending_pos_ = pos;
     pending_len_ = len;
@@ -276,7 +324,7 @@ const char* RangeReader::get(uint64_t pos, uint64_t len) {
     Buffer& b = buf_[cur_];
     if (len <= kMaxRead) {
         reserve(b, len);
-        start(b, pos, len);
+        start(b, pos, len, false);
         finish(b);
         return b.p + b.delta;
     }
@@ -288,7 +336,7 @@ const char* RangeReader::get(uint64_t pos, uint64_t len) {
         const uint64_t want = std::min(kMaxRead, len - done);
         const uint64_t lead = (r_.file_offset + pos + done) % kSector;
         Buffer step{b.p + delta0 + done - lead, b.cap, b.event};
-        start(step, pos + done, want);
+        start(step, pos + done, want, false);
         finish(step);
         done += want;
     }

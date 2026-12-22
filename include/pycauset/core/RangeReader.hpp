@@ -41,6 +41,12 @@ struct ReadRoute {
     bool explicit_route() const { return handle != nullptr; }
 };
 
+#ifndef _WIN32
+// POSIX: a descriptor for explicit reads of the file open on `fd` (MemoryMapper, at map time),
+// or -1. MemoryMapper::read_handle() holds it as fd + 1.
+int open_read_fd(int fd);
+#endif
+
 // Explicit reads issued so far in the process (diagnostics: tests check a scan really read).
 uint64_t explicit_reads_issued();
 
@@ -73,7 +79,7 @@ private:
     };
     void ahead(uint64_t pos);  // read-ahead of the mapped bytes from pos (64 MB, renewed at half)
     void reserve(Buffer& b, uint64_t len);
-    void start(Buffer& b, uint64_t pos, uint64_t len);  // issue the read(s) of [pos, pos + len)
+    void start(Buffer& b, uint64_t pos, uint64_t len, bool ahead);  // issue the read(s) of [pos, pos + len)
     void finish(Buffer& b);  // wait for them; throw on failure or a short read
     void cancel();           // a pending read: cancel it and wait (before its buffer is freed)
     const ReadRoute& r_;
