@@ -29,8 +29,8 @@ DiagonalMatrix([[1.  , 0.  , 0.  ],
   [`pc.solve_triangular`](../docs/functions/pycauset.solve_triangular.md): one triangular
   solve, no LU.
 * A matrix of 0 and 1 above the diagonal, such as the causal matrix of a causal set, belongs in
-  [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md): one bit per pair, 8 times
-  less than a NumPy bool array and 64 times less than float64, so every pass over it reads that
+  [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md): one bit per pair above the diagonal,
+  about 16 times less than a NumPy bool array and 128 times less than float64, so every pass over it reads that
   much less. `C - C.T` and `C + C.T` of it take no memory of their own.
 
 [[guides/Matrix Guide|Matrix Guide]] lists the classes and what each stores. To see which kernel
@@ -108,7 +108,7 @@ give the default, and the use of several Python threads are in
 
 ## Memory and disk
 
-A matrix over 1 GiB lives in a file, and an operation on it runs at the speed of the disk, so
+A matrix that does not fit in the free RAM, less the memory reserve, lives in a file, and an operation on it runs at the speed of the disk, so
 the number of passes over the file is what costs. [[guides/Storage and Memory|Storage and
 Memory]] explains where an object lives and the settings. The times for a causal set of a
 million events are in BENCHMARKS.md, "Bigger than RAM".

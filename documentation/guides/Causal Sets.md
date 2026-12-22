@@ -260,8 +260,8 @@ for 1,000 events, 625 MB for 100,000 and 62.5 GB for a million.
 
 ![Memory of a causal matrix by storage](../docs/assets/figures/causal_matrix_memory.png)
 
-A causal matrix larger than a memory limit (1 GiB, about 130,000 events, unless you change it)
-is kept in a file on disk, and every method works on it as before, only slower.
+A causal matrix that does not fit in the free RAM (less a reserve left for the rest of the machine,
+or past a memory limit if you set one) is kept in a file on disk, and every method works on it as before, only slower.
 [[guides/Storage and Memory|Storage and Memory]] explains the limit and where the files go.
 
 ## See also

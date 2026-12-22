@@ -38,7 +38,15 @@ cd pycauset
 pip install .          # or `pip install -e .` for an editable install
 ```
 
-pip fetches the build tools and the OpenBLAS build itself; no system BLAS is needed.
+pip fetches the build tools and the OpenBLAS build itself; no system BLAS is needed. The build
+also downloads the Eigen and Spectra headers (from gitlab.com and github.com archives) unless
+they are installed: behind a proxy that refuses those downloads, install them first (on Debian and
+Ubuntu, `sudo apt install libeigen3-dev libspectra-dev`), or see
+[[internals/Build System|Build System]] for local copies.
+
+The engine is template-heavy: a build takes about 11 minutes with 4 parallel compiles on a fast
+machine and about an hour with 2, and each parallel compile can need up to 2.5 GB of memory. On a machine with less than 4 GB per core,
+limit the parallel compiles: `CMAKE_BUILD_PARALLEL_LEVEL=2 pip install .`.
 
 ## Rebuilding during development
 
