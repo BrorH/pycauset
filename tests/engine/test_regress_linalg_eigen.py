@@ -2105,3 +2105,60 @@ def test_eigh_and_svd_vectors_are_numpys(dtype):
             np.testing.assert_allclose(to_np(S), s, atol=tol * n)
             same_columns(to_np(U)[:, :k], u[:, :k], tol * n)
             same_columns(to_np(Vh)[:k].conj().T, vh[:k].conj().T, tol * n)
+
+
+@pytest.mark.parametrize(
+    "kind", ["symmetric", "complex_symmetric", "hermitian", "skew_hermitian", "antisymmetric", "hilbert"]
+)
+def test_inverse_of_a_symmetric_class_is_backward_stable_in_its_class(kind):
+    # inv of the symmetric family keeps the class. It kept one half of an LU inverse, whose residual
+    # is small on one side only: at condition 1e10 the residual was 1e7 times the dense inverse's,
+    # and the halves' mean still lost 1e4 on the Hilbert matrix (condition 1e19). Symmetric,
+    # Hermitian and skew-Hermitian now use LAPACK's ?sytri / ?hetri (SciPy's inv: 9.7 n eps on
+    # Hilbert 33, ?sytri 0.006); antisymmetric keeps the mean of the LU halves.
+    rng = np.random.default_rng(31)
+    n = 34
+    eps = np.finfo(np.float64).eps
+    if kind == "antisymmetric":
+        s = rng.standard_normal((n, n))
+        a = s - s.T
+        m = pc.antisymmetric(a)
+    elif kind == "hilbert":
+        n = 33
+        i = np.arange(1, n + 1)
+        a = 1.0 / (i[:, None] + i[None, :] - 1)
+        m = pc.symmetric(a)
+    else:
+        cplx = kind != "symmetric"
+        z = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if cplx else 0)
+        q, _ = np.linalg.qr(z)
+        if kind == "complex_symmetric":
+            a = (q * np.logspace(0, -10, n)) @ q.T
+            a = (a + a.T) / 2
+        else:
+            a = (q * np.logspace(0, -10, n)) @ q.conj().T
+            a = (a + a.conj().T) / 2
+        m = pc.hermitian(a) if kind in ("hermitian", "skew_hermitian") else pc.symmetric(a)
+        if kind == "skew_hermitian":
+            a, m = 1j * a, 1j * m
+
+    def residual(x):
+        e = np.eye(n)
+        side = min(np.linalg.norm(a @ x - e), np.linalg.norm(x @ a - e))
+        return side / (np.linalg.norm(a) * np.linalg.norm(x) * n * eps)
+
+    xi = pc.inv(m)
+    assert type(xi).__name__ == type(pc.materialize(m)).__name__
+    x = to_np(xi)
+    assert residual(x) <= 10
+    if kind != "hilbert":  # (condition 1e19: no forward accuracy to compare)
+        np.testing.assert_allclose(x, np.linalg.inv(a), rtol=0, atol=1e-4 * np.abs(x).max())
+
+
+@pytest.mark.parametrize("n", [1, 3, 33])
+def test_inverse_of_an_odd_antisymmetric_class_is_singular(n):
+    # det A = det A^T = (-1)^n det A: an odd antisymmetric matrix is singular by its class, whatever
+    # its rounding (the LU inverse of a float one is a number of size 1e16, not an inverse).
+    a = np.triu(np.random.default_rng(n).standard_normal((n, n)), 1)
+    with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+        pc.inv(pc.antisymmetric(a - a.T))

@@ -599,7 +599,8 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 //   upper triangular:    LAPACK ?trtri on a dense copy; the result is upper triangular and packed
 //                        as such (?trtri is about three times faster than solving against I);
 //                        a lower one through its transpose
-//   symmetric family:    solve(A, I), stored as A's class (S^-1 symmetric, H^-1 Hermitian, ...)
+//   symmetric family:    ?sytri / ?hetri, stored as A's class (S^-1 symmetric, H^-1 Hermitian, ...);
+//                        antisymmetric: solve(A, I)'s antisymmetric part
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
@@ -608,6 +609,20 @@ static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<doub
         using E = std::decay_t<decltype(typed.get(0, 0))>;
         if constexpr (rules::is_blas_v<E>) typed.set(i, j, rules::Rules<E>::from_complex(z));
         else throw std::logic_error("set_complex: the matrix is not in a LAPACK dtype");
+    });
+}
+
+// X := (X - X^T) / 2 in place: the nearest antisymmetric matrix to an antisymmetric matrix's LU
+// inverse, whose residual is small on one side only (keeping one half lost that).
+template <typename T>
+static void antisymmetric_mean(T* x, uint64_t n) {
+    ParallelFor(0, n, [&](size_t i) {
+        x[i * n + i] = T(0);
+        for (uint64_t j = i + 1; j < n; ++j) {
+            const T m = (x[i * n + j] - x[j * n + i]) * T(0.5);
+            x[i * n + j] = m;
+            x[j * n + i] = T(-m);
+        }
     });
 }
 
@@ -652,17 +667,29 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     }
     // A lower triangle: the transpose of its transpose's inverse.
     if (st == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview()) return inverse_compute(*a.transpose())->transpose();
-    // The rest: solved against I, stored as the class an odd matrix function gives a's (Pattern.hpp):
-    // the symmetric family keeps its class. The solve's rounding asymmetry is dropped as pack_as
-    // drops it (the lower half; a Hermitian diagonal's imaginary part, an antisymmetric diagonal).
-    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before the identity is written)
+    // The symmetric family keeps its class (the class an odd matrix function gives a's, Pattern.hpp).
+    // Symmetric, Hermitian and skew-Hermitian: LAPACK's Bunch-Kaufman inverse (?sytri / ?hetri) on a
+    // dense copy, symmetric by construction, half the work of an LU inverse and its residual small on
+    // both sides (keeping one half of the LU inverse, or their mean, was kappa eps at condition 1e10 to
+    // 1e19: the linear algebra proof's hilbert and structured rows). Antisymmetric (no LAPACK routine):
+    // singular at odd n by its class (det A = det A^T = -det A), else the mean of the solve's halves.
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before anything is written)
+    const Structure rs = pattern::unary_result(a, pattern::Algebra{true, 1, 1, false}, dt);
+    if (rs == Structure::SYMMETRIC || rs == Structure::HERMITIAN || rs == Structure::SKEW_HERMITIAN) {
+        auto x = convert(a, dt);
+        cpu::symmetric_inverse(*x, rs == Structure::SYMMETRIC ? 0 : rs == Structure::HERMITIAN ? 1 : 2);
+        return pack_as(*x, rs, false);
+    }
+    if (rs == Structure::ANTISYMMETRIC && n % 2 == 1) throw linalg_error("Singular matrix");
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
     auto x = solve(a, *eye);
-    const Structure rs = pattern::unary_result(a, pattern::Algebra{true, 1, 1, false}, x->get_data_type());
     if (rs == Structure::DENSE) return x;
-    if (rs == Structure::ANTISYMMETRIC)
-        for (uint64_t i = 0; i < n; ++i) set_complex(*x, i, i, 0.0);
+    visit_matrix(*x, [&](auto& typed) {
+        using E = std::decay_t<decltype(typed.get(0, 0))>;
+        if constexpr (requires { typed.data(); } && rules::is_blas_v<E>) antisymmetric_mean<E>(typed.data(), n);
+        else throw std::logic_error("inv: the solve is not a dense matrix in a LAPACK dtype");
+    });
     return pack_as(*x, rs, false);
 }
 

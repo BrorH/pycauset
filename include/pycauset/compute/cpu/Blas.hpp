@@ -102,6 +102,10 @@ inline const void* arg(const std::complex<double>& x) { return &x; }
     inline lapack_int trtri(int l, char uplo, char diag, lapack_int n, T* a, lapack_int lda) { \
         return LAPACKE_##p##trtri(l, uplo, diag, n, a, lda); } \
     inline lapack_int potrf(int l, char uplo, lapack_int n, T* a, lapack_int lda) { return LAPACKE_##p##potrf(l, uplo, n, a, lda); } \
+    inline lapack_int sytrf(int l, char uplo, lapack_int n, T* a, lapack_int lda, lapack_int* ipiv) { \
+        return LAPACKE_##p##sytrf(l, uplo, n, a, lda, ipiv); } \
+    inline lapack_int sytri(int l, char uplo, lapack_int n, T* a, lapack_int lda, const lapack_int* ipiv) { \
+        return LAPACKE_##p##sytri(l, uplo, n, a, lda, ipiv); } \
     inline lapack_int getrf(int l, lapack_int m, lapack_int n, T* a, lapack_int lda, lapack_int* ipiv) { \
         return LAPACKE_##p##getrf_work(l, m, n, a, lda, ipiv); } \
     inline lapack_int geqrf(int l, lapack_int m, lapack_int n, T* a, lapack_int lda, T* tau) { \
@@ -116,6 +120,15 @@ inline const void* arg(const std::complex<double>& x) { return &x; }
 PYCAUSET_BLAS_TYPES(PYCAUSET_BLAS_TYPED)
 #undef PYCAUSET_BLAS_TYPED
 #undef PYCAUSET_BLAS_TYPES
+// ?hetrf / ?hetri: the Hermitian Bunch-Kaufman factorization and inverse (a real matrix: ?sytrf / ?sytri).
+inline lapack_int hetrf(int l, char u, lapack_int n, float* a, lapack_int lda, lapack_int* ipiv) { return LAPACKE_ssytrf(l, u, n, a, lda, ipiv); }
+inline lapack_int hetrf(int l, char u, lapack_int n, double* a, lapack_int lda, lapack_int* ipiv) { return LAPACKE_dsytrf(l, u, n, a, lda, ipiv); }
+inline lapack_int hetrf(int l, char u, lapack_int n, std::complex<float>* a, lapack_int lda, lapack_int* ipiv) { return LAPACKE_chetrf(l, u, n, a, lda, ipiv); }
+inline lapack_int hetrf(int l, char u, lapack_int n, std::complex<double>* a, lapack_int lda, lapack_int* ipiv) { return LAPACKE_zhetrf(l, u, n, a, lda, ipiv); }
+inline lapack_int hetri(int l, char u, lapack_int n, float* a, lapack_int lda, const lapack_int* ipiv) { return LAPACKE_ssytri(l, u, n, a, lda, ipiv); }
+inline lapack_int hetri(int l, char u, lapack_int n, double* a, lapack_int lda, const lapack_int* ipiv) { return LAPACKE_dsytri(l, u, n, a, lda, ipiv); }
+inline lapack_int hetri(int l, char u, lapack_int n, std::complex<float>* a, lapack_int lda, const lapack_int* ipiv) { return LAPACKE_chetri(l, u, n, a, lda, ipiv); }
+inline lapack_int hetri(int l, char u, lapack_int n, std::complex<double>* a, lapack_int lda, const lapack_int* ipiv) { return LAPACKE_zhetri(l, u, n, a, lda, ipiv); }
 // The routines whose names differ between real and complex values. geev's real form returns the
 // eigenvalues as w (real parts) and wi (imaginary parts); the complex form fills w and ignores wi.
 inline lapack_int heevd(int l, char jobz, char uplo, lapack_int n, float* a, lapack_int lda, float* w) { return LAPACKE_ssyevd(l, jobz, uplo, n, a, lda, w); }
