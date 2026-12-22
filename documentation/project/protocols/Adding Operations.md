@@ -76,7 +76,7 @@ If nothing notices it, your PR description must say how you checked it.
 | Derived values | a result worth keeping (an eigenvalue list, a determinant) goes through the derived cache only, keyed on the storage it depends on | `documentation/dev/design/DERIVED_CACHE.md`; `math/DerivedCache.hpp` | review |
 | Kernel log | each route names itself: the family's tag argument (`"map.taylor_cos"`), or `debug_trace::set_last("...")` in a route of your own. The atlas classifies cells from it, and [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]`(op)` shows it with the plan | [[internals/Architecture]] ("DebugTrace"); `python -m tests.atlas.cell` | the atlas `path` column |
 | Warnings and errors | a C++ exception type per error class (MemoryError from `storage_error`, OverflowError, ...); Python warnings through `_internal/warnings.warn(message, category)` with a PyCauset category; the engine never prints | [[internals/Warnings & Exceptions]] | `tests/engine/test_warnings.py` (the engine never prints) |
-| GIL | the binding runs the call through `maybe_without_gil` (bindings_common.hpp), which releases the GIL and watches the call (Ctrl-C, progress) past a size. Writes into objects Python can see keep the GIL | [[internals/Bindings & Dispatch]] | nothing: review |
+| GIL | the binding runs the call through `without_gil(..., Release::Early)` (bindings_common.hpp), which releases the GIL and watches the call (Ctrl-C, progress) past a size. Writes into objects Python can see keep the GIL | [[internals/Bindings & Dispatch]] | nothing: review |
 | Python surface | the public function in `_internal/api/<area>.py`, its import and `__all__` in `__init__.py`, its signature in `__init__.pyi` (written by hand for functions; `gen_stub.py` writes only the classes), a doc page (`gen_api_docs.py` from the docstring). The progress line is named after the function automatically; add a `LABELS` entry in `_internal/operation_names.py` where the name does not read well. A NumPy ufunc reaches it through `ufuncs.py` / `binary.py`'s `FUNCTIONS` | [[internals/Python Internals]], "How to add a new top-level function" | `test_api_surface.py` (doc page, stub), `test_typing.py`, `test_api_docs.py` |
 | Vectors | a vector is a 1 x n matrix to the families (`as_row_matrix`); state what NumPy gives for 1-D operands | §8 | atlas structures `vector`, `unit_vector` |
 | Windows | the MSVC rules in `CLAUDE.md` (no `__int128`, no `small` / `near` / `far`, lambdas in generic lambdas, `PoolScratch` for tile buffers) | `CLAUDE.md`, "Windows rules" | CI's Windows build |
@@ -199,7 +199,7 @@ std::unique_ptr<MatrixBase> taylor_cos(const MatrixBase& a, int n) {
 first line, `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return taylor_cos(x, n); })) return g;`
 (BlockOps.hpp; every entry in ElementwiseMath.cpp has it).
 
-**6. The binding:** one `m.def` through `maybe_without_gil` (bindings_common.hpp), in the file
+**6. The binding:** one `m.def` through `without_gil(..., Release::Early)` (bindings_common.hpp), in the file
 of its area ([[internals/Bindings & Dispatch|Bindings & Dispatch]]: element-wise math and linear
 algebra in `bind_math.cpp`, reductions and scans in `bind_core.cpp`), and the Python function with its
 docstring in `_internal/api/<area>.py`, exported from `__init__.py` (import and `__all__`), its

@@ -1505,6 +1505,46 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
         native._set_watch_from_elements(262144.0)
 
 
+def test_a_ctrl_c_raised_inside_the_progress_lines_write_still_stops_the_call(monkeypatch):
+    """catalog 634: sys.stderr.write is Python code (pytest's capture), so a Ctrl-C pending when a
+    progress line was written was raised inside the write, and PySys_WriteStderr dropped it: the
+    call ran on to its end ("DID NOT RAISE" in the two tests above, under load). Here the write
+    itself presses Ctrl-C, which lands inside it every time."""
+    import _thread
+
+    class Stderr:
+        def __init__(self):
+            self.lines, self.pressed = [], False
+
+        def write(self, text):
+            if not self.pressed:
+                self.pressed = True
+                _thread.interrupt_main()
+                for _ in range(100):  # bytecode: the pending Ctrl-C is raised here, inside the write
+                    pass
+            self.lines.append(text)
+            return len(text)
+
+        def flush(self):
+            pass
+
+    native = pc._native
+    a = pc.matrix(np.random.default_rng(9).standard_normal((3000, 3000)))
+    err = Stderr()
+    monkeypatch.setattr(sys, "stderr", err)
+    native._set_progress_after(0.0)
+    native._set_watch_from_elements(0.0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            for _ in range(5):
+                pc.det(a)
+    finally:
+        native._set_progress_after(5.0)
+        native._set_watch_from_elements(262144.0)
+    # (The KeyboardInterrupt comes from the call's next check, or from the loop if it had ended.)
+    assert err.pressed
+
+
 @requires_lazy  # (eager, iD of 40,000 elements is a stored 12.8 GB matrix: 45 s, CI's lazy-0 step)
 def test_the_progress_line_of_a_top_k_solve_never_goes_back(capsys):
     """The block solver's passes are many loops: each drew the bar from 0 to 100% (64%, 99%, 19%,

@@ -46,7 +46,7 @@ namespace {
 // a Python scalar. It warns about dtype under-promotion as the matrix products do.
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
     maybe_warn_float_underpromotion("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
-    const auto r = pycauset::dot(a, b);
+    const auto r = without_gil({&a, &b}, [&] { return pycauset::dot(a, b); });
     return pycauset_bindings::indexing::element_get(*r, 0, 0);
 }
 
@@ -424,14 +424,14 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
         const VectorBinaryOp vop = op == Arith::Add ? VectorBinaryOp::Add
                                  : op == Arith::Sub ? VectorBinaryOp::Sub
                                  : op == Arith::Mul ? VectorBinaryOp::Mul : VectorBinaryOp::Div;
-        auto out = maybe_without_gil(std::max(x.size(), y.size()), {&x, &y}, [&] { return pycauset::binary_op(x, y, vop); });
+        auto out = without_gil({&x, &y}, [&] { return pycauset::binary_op(x, y, vop); }, Release::Early);
         if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
         return py::cast(std::shared_ptr<VectorBase>(out.release()));
     }
     ScalarArg s;
     if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     if (s.strong) maybe_warn_float_underpromotion(arith_name(op), arith_binary_op(op), a.get_data_type(), s.strong_dtype);
-    auto out = maybe_without_gil(a.size(), {&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); });
+    auto out = without_gil({&a}, [&] { return pycauset::scalar_op(a, scalar_kind(op, reflected), s); }, Release::Early);
     if (op == Arith::Div) maybe_warn_narrow_division(a.get_data_type(), s.kind == ScalarArg::Kind::Int, out->get_data_type());
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
@@ -447,9 +447,9 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bo
     if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
-    auto out = maybe_without_gil(a.size(), {&a}, [&] {
+    auto out = without_gil({&a}, [&] {
         return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form), a.is_transposed());
-    });
+    }, Release::Early);
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
 
@@ -483,7 +483,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     if (!out) {
         const auto b = compare_operand(weak_scalar(v.get_data_type(), other));
         if (!b) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
-        out = pycauset::compare(*row, *b, op);
+        out = without_gil({row.get(), b.get()}, [&] { return pycauset::compare(*row, *b, op); });
     }
     // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
     if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
@@ -618,6 +618,7 @@ void bind_vector_classes(py::module_& m) {
                     pycauset::visit_matrix(*row, [&](auto& typed) {
                         using M = std::remove_reference_t<decltype(typed)>;
                         if constexpr (requires { typed.fill(pycauset_bindings::indexing::element_from_py<M>(value)); }) {
+                            GilKept write;  // (a write keeps the GIL: Bindings & Dispatch.md)
                             typed.fill(pycauset_bindings::indexing::element_from_py<M>(value));
                             done = true;
                         }
@@ -814,11 +815,11 @@ void bind_vector_classes(py::module_& m) {
 
     // pycauset.materialize of a vector: a view (a factor, a conjugation) written out, the orientation kept; a stored vector,
     // and a unit vector (it stores nothing: its factor is its value, as an identity's), as they are.
-    m.def("materialize", [](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
+    m.def("materialize", watched([](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
         if (v->get_structure() == pycauset::Structure::UNIT_VECTOR ||
             (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()))
             return v;
         auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
         return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row), v->is_transposed()).release());
-    }, py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
+    }), py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
 }
