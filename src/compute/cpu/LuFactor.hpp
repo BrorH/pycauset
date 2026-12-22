@@ -4,13 +4,16 @@
 // units.
 //
 // The recursive algorithm of LAPACK's ?getrf2 on OpenBLAS's level-3 kernels, down to blocks of
-// kLeafWork (m n min(m, n) <= 2e9: about n = 1260, tens of milliseconds), which go to
-// OpenBLAS's ?getrf whole. The recursion is there for Ctrl-C between its calls; below it, it
-// only added calls: its 16-column panels factored element by element made det 1.4x and solve
-// 1.7x NumPy's time at n = 1024 (4-vCPU Sapphire Rapids, 2026-12-18), and ?getrf leaves are at
-// or below NumPy's time from n = 32 to 2048 there. (An earlier note, a 10-core CPU on 2026-12-08:
-// OpenBLAS's threaded ?getrf lost to its serial one at n = 384, 4.4 ms on 10 threads against
-// 1.4 on one. Re-measure there before shrinking kLeafWork.)
+// kLeafWork (m n min(m, n) <= 2e11: about n = 5,800, half a second to a second on 4 cores),
+// which go to OpenBLAS's ?getrf whole. The recursion is there for Ctrl-C between its calls; it
+// costs speed, so it only splits what would block Ctrl-C for longer than that. Measured on a
+// 4-vCPU Sapphire Rapids (2026-12-22, det, median; NumPy 2.5's own OpenBLAS for reference): with
+// leaves of 2e9 (n = 1,260) the recursion took 0.040 s at n = 1,500 (NumPy 0.033), 0.172 at
+// 3,000, 0.406 at 4,096 and 2.54 at 8,192; with 2e11, 0.027, 0.143, 0.343 and 2.31 (NumPy 0.032,
+// 0.168, 0.58, 3.3). One whole ?getrf at n = 8,192 took 2.25 s. Below n = 1,260 nothing changed:
+// 0.75-1.0x NumPy's time from n = 64. (Earlier notes: its 16-column panels factored element by
+// element made det 1.4x and solve 1.7x NumPy's time at n = 1024; on a 10-core CPU on
+// 2026-12-08, OpenBLAS's threaded ?getrf lost to its serial one at n = 384. Re-measure there.)
 // The result is ?getrf's: the same pivots (the first largest |a|, |re| + |im| for complex),
 // unit lower L and U in place, 1-based row interchanges, the 1-based index of the first zero
 // pivot or 0; the last digits may differ from another LAPACK's, as between any two.
@@ -122,8 +125,8 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
     }
 }
 
-// Blocks up to this m n min(m, n) are one ?getrf call.
-constexpr double kLeafWork = 2e9;
+// Blocks up to this m n min(m, n) are one ?getrf call (the header's note has the measurements).
+constexpr double kLeafWork = 2e11;
 
 template <typename T>
 static lapack_int factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {

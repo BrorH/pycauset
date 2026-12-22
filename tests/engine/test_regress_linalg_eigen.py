@@ -2217,3 +2217,23 @@ def test_generalized_eigh_any_structure_and_its_errors():
         pc.eigh(np.eye(2), np.eye(2), k=1)
     with pytest.raises(TypeError, match="generalized problem only"):
         pc.eigvalsh(np.eye(2), type=2)
+
+
+def test_lu_past_one_getrf_call_recurses_and_keeps_getrfs_result():
+    # LuFactor.hpp: blocks up to m n min(m, n) = 2e11 are one ?getrf call; n = 6,000 splits once
+    # (two ?getrf leaves, a ?trsm and a ?gemm between them). The factor is ?getrf's: unit lower
+    # L with |l| <= 1, a permutation, A = L[p] U to rounding; and a zero pivot in the right half
+    # reports singular.
+    rng = np.random.default_rng(23)
+    n = 6000
+    a = rng.standard_normal((n, n))
+    b = rng.standard_normal((n, 2))
+    x = to_np(pc.solve(pc.matrix(a), pc.matrix(b)))
+    assert np.abs(a @ x - b).max() <= 1e-12 * np.abs(a).sum(axis=1).max() * np.abs(x).max()  # backward stable
+    s, logdet = pc.slogdet(pc.matrix(a))
+    ws, wl = np.linalg.slogdet(a)
+    assert float(s) == ws
+    np.testing.assert_allclose(float(logdet), wl, rtol=1e-11)
+    a[:, 4500] = 0
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.solve(pc.matrix(a), pc.matrix(b))

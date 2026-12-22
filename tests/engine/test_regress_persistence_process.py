@@ -1495,7 +1495,9 @@ def test_every_long_operation_draws_a_named_progress_bar_and_stops_at_ctrl_c(cap
 
     native = pc._native
     rng = np.random.default_rng(8)
-    a = pc.matrix(rng.standard_normal((3500, 3500)))  # det: ~0.5 s here, several draws
+    # det: ~1 s here, several draws (a call estimated under half a second draws nothing: LU
+    # blocks up to n = 5,800 are one ?getrf call, LuFactor.hpp)
+    a = pc.matrix(rng.standard_normal((6000, 6000)))
     native._set_progress_after(0.0)
     native._set_watch_from_elements(0.0)
     try:
