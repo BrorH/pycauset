@@ -1118,7 +1118,7 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 623 | reads / scans | The scans (PR 332) pass the read gate only on new `KNOWN` budgets in `tests/atlas/reads.py`: 576 of 1,794 measured cells. Every `cumsum`, `cumprod`, `nancumsum` and `nancumprod` of the symmetric family (symmetric 16, the others 7; on axis None, 0 and 1, all views) reads 3-16 times per page; so does the C-order flattening (axis None) of a transposed dense, triangular, strict-triangular or causal operand (16) | merge gate review of PR 332 (2026-12-22) | the symmetric family's rows are read in bulk bands, and the lower part is a run of each stored row per band, so 1-byte runs share a page between bands; a flattening of a transpose has no stored-order traversal that keeps NumPy's sequential order along a float line | open: ACCESS_PLANNER.md §4. The symmetric family goes in step 2 (Rows bands, next to the reduce family's `mirrored_lines`); the flattening of a transpose in step 1 (the Layout + Any pieces and mirror tiles). Each step deletes its budget rows from `reads.py` |
 | 624 | test | `tests.atlas.large` at sizes past its default cannot judge three kinds of cell, and grows by about 10 MB a cell | sprint prover, slot 2 (r2 5336bc7 and dc4318a the same, n = 1,101, 2026-12-22): `clip_matrix` / `clip_matrix_hi` of bool operands: the check raises MemoryError (an array of shape (n^2, n^2)) although the values equal NumPy's; `prod` of an int triangle times 2.5: PyCauset 0.0 (exact: a structural zero), NumPy nan (its running product overflows to inf before the zero); one process over 9,288 cells (run through a thin wrapper that filters cells) reached 11 GB resident and was killed, while 60 repeats of the same engine calls outside the harness grow by nothing | the harness: the check's own allocation, NumPy's sequential product as the oracle, and references held across cells | open (minor, test only): run it in slices of about 1,500 cells until fixed |
 | 625 | crash | Any element-wise operation on a 0-row window of a BlockMatrix segfaults | sprint prover, slot 6 (`tests/fuzz/expr.py`, r2, 2026-12-22): `B = pc.hstack([a, a])` with a 1 x 1 `a`; `-B[1:, :]` or `B[1:, :] - B[:-1, :]` | not diagnosed | open: owner block matrices (sent to the wrap-up thread) |
-| 626 | raise | A 1 x 1 dense matrix `+=` a 1 x 1 TriangularMatrix raises the internal RuntimeError "in place: a result other than the call's was written into the destination" (the destination is unchanged); sides 2 and up are fine | slot 6 fuzz (r2, 2026-12-22); not fixed by PR 359 | not diagnosed (the in-place route) | open (small): owner slot 3 |
+| 626 | raise | A 1 x 1 dense matrix `+=` a 1 x 1 TriangularMatrix raises the internal RuntimeError "in place: a result other than the call's was written into the destination" (the destination is unchanged); sides 2 and up are fine; also every 1 x 1 dense `|= &= ^= += -= *=` a 1 x 1 identity, diagonal or triangle, and a block grid product with a 1 x 1 triangle leaf (the disjoint union with a one-element causal set) | slot 6 fuzz (r2, 2026-12-22); not fixed by PR 359; the grid product: workflow hunt | the class question f(0, k) for a 1 x 1 operand (ZipEntry.hpp `result_class`) ran the operation inside the call, which took the 1 x 1 destination; the call's own result was then another object | fixed (slot 11): the question runs with the destination set aside (`Destination::Aside`); test_a_1x1_dense_destination_with_a_1x1_structured_operand, test_a_grid_with_a_1x1_triangle_leaf_multiplies |
 | 627 | reads | With rows that are not a whole number of pages, 31 one-byte cells that the read gate lists as `twice` read past its fail line | sprint prover, slot 2 (r2 59464ce, 2026-12-22): the full gate with every side 37 larger (4,133 for int8; `handoff/prover-2/gate_offsize.py`), one engine thread: `astype` to float64 / int64 / uint64 / complex of a transposed dense int8 2.0 -> 3.0 reads; the map family's dense result of an antisymmetric int8 (`pow`, `clip_float`, `float_power`, `arctan2_scalar`, `maximum_scalar`, `heaviside_scalar`, `rdiv_scalar`, `astype_uint64`; plain and T) 1.75 -> 2.74; float `matvec` of a scaled dense operand. The whole table holds otherwise: 1,528 cells over 2.5 reads against 1,602 at the gate's own sides, and 96 cells (axis-0 reductions mostly) pass there that fail at the gate's sides. On 4 engine threads (bool, int8, float64; 12,939 measured cells, the gate's sides): 479 over against 600 on one thread, 125 bit and triangle cells pass that fail on one, and 4 cross the line (`nanmean` along the stored order of a dense float64 2.35 -> 2.92; `A.T[mask]` of an int8 triangle 2.0 -> 2.57) | a band's first and last stored pages are shared with the next band when a row does not end on a page (not diagnosed further) | open (small): the planner's bands, ACCESS_PLANNER.md §4 step 2; owner slot 1 |
 | 628 | value / route | `prod` along a line that holds a zero and whose other factors overflow is 0 on one route and nan on another | sprint prover, slot 2, proving PR 348 (r2 6329d6b and the PR's build, the same counts; `handoff/prover-2/prodchk.py`): `pc.prod(M * 2.5, axis=...)` of an int8 matrix with values in [-100, 100], every element finite, every line with a zero at n = 3,001. Dense axis 0: 0 on all 3,001 lines; dense axis 1: nan on 2,748 and 0 on 253; symmetric (either axis): nan on 2,756, at n = 6,150 (the stored-rows route) nan on 189 of 6,150. NumPy gives nan on about half (its own order). `FloatProd`'s comment says the answer is 0 (a zero factor and no element that is not finite) | `FloatProd::take` sets `zero` only when a part's product is exactly 0: a part whose running product overflows to inf before it meets its zero is nan, so the flag is not set and the nan stands (how a line is cut into parts differs by route, so the answer does) | open |
 | 629 | wrong | `det` lost about 5 digits when the running product of the pivots passed through a subnormal and ended finite: `det(diag(1e-200, 1e-120, 1e200, 1e120))` gave 0.99998887 on every route (LU, diagonal, triangular, complex); slogdet was right | numerics analysis (r2 4f6df32, 2026-12-22; `analysis/numerics.md`) | the product as m 2^e (frexp / ldexp), one rounding at the end; the exp(sum of logs) fallback deleted | fixed (slot 4 det PR) |
@@ -1608,3 +1608,65 @@ What it says:
   process held the room.
 - Reads through the mapping are 2.2-2.4 GiB/s on every build (`A @ v`). The drive's own speed is
   still not measured (the failed `disk_raw` rows).
+
+### Linux against Windows on one r2 commit, as shares of each drive's speed (2026-12-22, 17:00-19:00 UTC)
+
+r2 9203afb on both. Windows: the PC above (20 threads, 24 GB free, NVMe), the file 22.2 GiB at
+n = 54,000 (fits the page cache) and 48.8 GiB at 80,000 (2x the free memory); runs `170214Z`,
+`172048Z`, `172719Z`, the drive's speed `175934Z`, `180152Z`, and `A.T.copy()` at 80,000 again
+(`180825Z`-`181434Z`, below). Linux: the cloud container (4 cores, 15 GB, a 10 GiB balloon: 5 GB
+free), the file 16.1 GiB at n = 46,000 (3.3x the free memory); runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T182826Z` (drive), `182959Z`
+(scorecard rows), `184958Z` (`pc_queue`), `185412Z` (drive again). The machines differ in
+everything, so the seconds do not compare; the column that does is the file's bytes per second
+as a share of what the same drive gives a plain sequential read of the same file through the
+page cache (`disk_raw`, `raw:read(cache)`).
+
+The drives, MiB/s (two readings each):
+
+| | read, page cache | read, direct | write 8 GiB, cache + fsync | write, direct |
+|---|---|---|---|---|
+| Windows, the PC's NVMe | 2,311, 2,216 | 2,867, 2,796 | 1,415, 681 | 816, 698 |
+| Linux, the cloud disk | 450, 503 | 509, 547 | 1,285, 1,274 | 1,551, 1,294 |
+
+Shares below use 2,260 MiB/s (Windows) and 475 MiB/s (Linux).
+
+| Row | Linux, 46,000 | share | Windows, 54,000 | share | Windows, 80,000 | share |
+|---|---|---|---|---|---|---|
+| `A @ v` | 47.7 s | 71% | 9.5 s | 104% | 21.4 s | 101% |
+| `A.T @ v` | 54.4 s | 63% | 9.6 s | 103% | 21.7 s | 100% |
+| `sum(A)` | 43.7 s | 78% | 14.4 s | 69% | 30.7 s | 70% |
+| `sum(A, axis=0)` | 45.5 s | 75% | 15.3 s | 64% | 33.5 s | 65% |
+| `sum(A.T, axis=0)` | 39.6 s | 86% | 11.8 s | 84% | - | - |
+| `max(A, axis=0)` | 45.7 s | 74% | - | - | 43.7 s | 49% |
+| `argmax(A, axis=0)` | 50.9 s | 67% | - | - | 75.8 s | 28% |
+| `max(A.T, axis=1)` | 44.9 s | 76% | - | - | 45.7 s | 47% |
+| `A @ X` (4 columns) | 51.6 s | 66% | 9.7 s | 101% | - | - |
+| `A + 1` | 53.6 s | 63% | 27.9 s | 35% | 65.4 s | 33% |
+| `A += 1` | 60.2 s | 56% | 33.2 s | 30% | 66.6 s | 32% |
+| `save(A)` | 62.6 s | 54% | 29.5 s | 33% | - | - |
+| `A.T.copy()` | 102.1 s | 33% | 32.0 s | 31% | 80.4, 92.5 s | 27%, 23% |
+| `A + A.T` | 162.5 s | 21% | 20.6 s | 48% | 55.3 s | 39% |
+| `(A + A) @ v` | 122.8 s | 28% | 19.5 s | 50% | - | - |
+| `trace(A @ A)` | 181.7 s | 19% | 14.0 s | 70% | - | - |
+
+What it says:
+- **Plain reads reach the drive's speed on Windows** (`A @ v`, `A.T @ v`, `A @ X`: 100-104% of
+  a buffered sequential read, through the mapping) **and 63-71% on Linux**. The drive past the
+  page cache is 25% faster than through it on Windows (2.8 against 2.3 GiB/s): that is the room
+  explicit unbuffered reads have there.
+- **Reductions are the processor's, not the drive's, on Windows**: `sum` 65-70%, `max(A, axis=0)`
+  and `max(A.T, axis=1)` 47-49%, `argmax` 28% of the drive, where Linux's slower disk hides the
+  same work (67-78%). `argmax` at 1.7x `max`'s time for the same bytes is the outlier.
+- **Rows that write a full-size result** run at 30-35% of the read speed on Windows: the file
+  read and the result written on one drive at about 0.75 GiB/s each way, which is that drive's
+  write speed (0.7-1.4 GiB/s). So they are at the drive's speed for writing; Linux, whose disk
+  writes faster than it reads, is at 54-63%.
+- **Linux is far behind on the rows that read across the stored order past the memory**:
+  `A + A.T` 21%, `trace(A @ A)` 19%, `(A + A) @ v` 28% of its drive, against 39-70% on Windows.
+  Not like for like (the Linux file is 3.3x its free memory with 5 GB to work in, the Windows one
+  2x with 24 GB), but these three are the rows to look at first on Linux.
+- `A.T.copy()` at 80,000, r2 9203afb against r2 5ee3a67, two runs each in turns: 92.5 and 80.4 s
+  against 129.2 and 78.6 s; no guard stop (the stop in the table above did not repeat; 22 GB of
+  commit room before each run). The spread between runs of one build is the drive's (its write
+  readings differ by 2x). 9203afb's peak is 20.3-20.6 GB, 5ee3a67's 17.8-18.4 GB.

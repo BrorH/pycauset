@@ -101,6 +101,10 @@ structure::ResultStructure result_class(const structure::BinaryAlgebra& f, const
         g = {.zero = true};  // f(0, k) = 0 for every k
     } else if (zero_pattern) {
         const auto zero = ObjectFactory::create_matrix(1, 1, x.get_data_type(), Structure::DENSE, std::string());
+        // (A question, not the call's result: a 1 x 1 destination (D += T of 1 x 1 operands, a
+        // grid product's 1 x 1 sum) is not written by it. It took D and the call's own result
+        // was another object: catalog 626.)
+        const core::Destination::Aside not_the_result;
         g = {.zero = (sa ? at(a, *zero) : at(*zero, b))->get_element_as_complex(0, 0) == z0};
     }
     const Structure st = pattern::unary_result(x, g, result);

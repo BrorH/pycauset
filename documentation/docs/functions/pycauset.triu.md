@@ -13,7 +13,7 @@ NumPy's `triu`: the elements on and above the `k`-th diagonal, zero below.
 
 A square matrix with `k = 0` (or `k = 1`) gives a `TriangularMatrix` (with its diagonal, or
 strictly upper): half the storage. Other `k` and rectangular matrices give a `DenseMatrix`.
-Every class, dtype and view; a transposed vector is its 1 x n matrix.
+Every class, dtype and view.
 
 ## Parameters
 

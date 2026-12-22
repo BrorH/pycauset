@@ -50,7 +50,7 @@
     "src/bindings/bind_matrix.cpp": 7,
     "src/bindings/bind_persistence.cpp": 3,
     "src/bindings/bind_vector.cpp": 9,
-    "src/bindings/matrix_indexing.cpp": 4,
+    "src/bindings/matrix_indexing.cpp": 3,
     "src/bindings/numpy_import.hpp": 4,
     "src/bindings/scalar_args.hpp": 6,
     "src/compute/cpu/CpuBlockKrylov.cpp": 1,

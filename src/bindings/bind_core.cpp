@@ -138,7 +138,7 @@ void bind_core(py::module_& m) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
         auto out = ::without_gil({&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); }, Release::Early);
-        if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out), false).release()));
+        if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out)).release()));
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none(),
           "Internal: the running sum or product `op` of a matrix along axis 0, 1 or -1 (the flattening: a vector).");
@@ -235,12 +235,11 @@ void bind_core(py::module_& m) {
         return without_gil({&v}, [&] {
             auto row = pycauset::as_row_matrix(v);
             return std::shared_ptr<pycauset::VectorBase>(
-                pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
+                pycauset::as_vector(pycauset::convert(*row, dt)).release());
         });
     }, py::arg("a"), py::arg("dtype"));
 
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
-        // A transposed vector's shape is (1, n): the 1 x n matrix it is to NumPy (norm, svd, ...).
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::as_row_matrix(v).release());
     }, py::arg("v"), "Internal: a vector as the 1 x n matrix of its row (its values, factor and conjugation kept).");
     // Shapes (python/pycauset/_internal/api/shapes.py): copies through the row reader (Gather.hpp).
@@ -259,8 +258,8 @@ void bind_core(py::module_& m) {
     m.def("_flip", watched([](const pycauset::VectorBase& v) {
         auto row = pycauset::as_row_matrix(v);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(pycauset::gather_flipped(*row, false, true), v.is_transposed()).release());
-    }), py::arg("v"), "Internal: v reversed, its orientation kept.");
+            pycauset::as_vector(pycauset::gather_flipped(*row, false, true)).release());
+    }), py::arg("v"), "Internal: v reversed.");
     m.def("_linear_vector", [](const pycauset::VectorBase& seed, uint64_t n, bool difference) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::linear_vector(seed, n, difference).release());
     }, py::arg("seed"), py::arg("n"), py::arg("difference"),
