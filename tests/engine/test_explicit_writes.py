@@ -139,3 +139,24 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)
                 np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)
+
+
+def test_the_automatic_rule_writes_a_result_past_the_limit_explicitly_as_it_was_mapped():
+    """E4 step 2: a new file's write route is decided once, when it is mapped, by its call's plan
+    (core::Plan::writes): past the room it keeps its write handle and is written explicitly; the
+    map and the write no longer read the budget each on their own."""
+    n = 1500  # an 18 MB result
+    a = np.random.default_rng(3).standard_normal((n, n))
+    with _Explicit():
+        native._set_explicit_writes(1)
+        A = pc.matrix(a)
+        before = pc.set_memory_limit(None)
+        pc.set_memory_limit(8 << 20)  # the result does not fit: the plan writes it explicitly
+        try:
+            native._debug_kernel_log_start()
+            C = A + 1.0
+            log = {k for k in native._debug_kernel_log_stop() if k.startswith("io.write.")}
+        finally:
+            pc.set_memory_limit(before)
+        assert log == {"io.write.explicit"}
+        np.testing.assert_array_equal(np.asarray(C), a + 1.0)
