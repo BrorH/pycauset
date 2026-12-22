@@ -19,6 +19,7 @@
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/DtypeRules.hpp"
+#include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
@@ -250,6 +251,12 @@ bool has_exact_structure(const MatrixBase& a, Structure s) {
     if (s != Structure::SYMMETRIC && s != Structure::ANTISYMMETRIC && s != Structure::HERMITIAN)
         throw std::invalid_argument("has_exact_structure: symmetric, antisymmetric or hermitian");
     if (a.rows() != a.cols()) return false;
+    // A pending cast (astype, a solver's dtype=: elementwise_rows) has its operand's structure
+    // exactly (each value rounded alone, the same for x and -x): asked of the operand, so the
+    // check does not write the cast out (n = 6,000: 289 MB for one probe of a float64 cast).
+    if (const auto rows = elementwise_rows(a);
+        rows && rows->op == ElementwiseRecipe::Op::Cast && a.get_scalar().imag() == 0.0 && !a.is_conjugated())
+        return has_exact_structure(*rows->a, s);
     // A few pairs first (the first row against the first column, the first superdiagonal): most
     // matrices that are not s show it there, and a pair that differs as doubles differs exactly,
     // so this only ever answers "no", without reading the matrix (an antisymmetric C - C^T asked

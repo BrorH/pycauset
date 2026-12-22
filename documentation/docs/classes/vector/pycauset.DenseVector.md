@@ -27,5 +27,4 @@ print(A @ pc.vector([1.0, 1.0]))  # [3. 7.]
 
 * [[docs/functions/pycauset.vector.md|pycauset.vector]], [[docs/functions/pycauset.zeros.md|zeros]]: the usual ways to make one
 * [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]]: indexing, arithmetic, views
-* [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]]: a basis vector, nothing stored
 * [[guides/Vector Guide.md|Vector Guide]]
