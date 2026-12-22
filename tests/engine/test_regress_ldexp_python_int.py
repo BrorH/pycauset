@@ -29,3 +29,10 @@ def test_numpy_int_and_float_exponents_unchanged():
 def test_python_int_past_int64_raises():
     with pytest.raises(OverflowError):
         pc.ldexp(pc.vector([1.0]), 2**70)
+
+
+def test_a_complex_operand_is_refused_before_the_exponent():
+    # NumPy has no complex loop: TypeError, even for an exponent past int64.
+    for e in (3, 2**70):
+        with pytest.raises(TypeError):
+            pc.ldexp(pc.vector(np.array([1 + 1j])), e)
