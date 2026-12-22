@@ -4,8 +4,6 @@ import typing
 from pathlib import Path
 from typing import Any
 
-import numpy
-
 # Public dtype tokens (NumPy-like)
 int8: str
 int16: str
