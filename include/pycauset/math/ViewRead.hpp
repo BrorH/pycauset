@@ -33,7 +33,7 @@ void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
 // rows [i0, i1) x columns [j0, j1) of such a matrix, only where reads_by_tiles, its pieces in
 // stored order and in parallel: f(i, j0', j1', x) for each logical row of each piece, x[j - j0'] the
 // view's value of (i, j), from any thread, each element of the region once. piece_band_rows: the
-// rows of a band whose stored pages are read about once (access::band_rows: mirror runs of 32 KB,
+// rows of a band whose stored pages are read about once (access::bands: mirror runs of 32 KB,
 // a band's result of `out_bytes` values under 64 MB).
 template <typename C>
 struct PieceRows {
