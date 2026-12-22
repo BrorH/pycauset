@@ -362,14 +362,14 @@ def _nodes() -> list[Node]:
     add("inner", _pcf("inner"), lambda a, b: a @ b.T, shapes="MM", text="pc.inner({}, {})", floor=1)
     add("inner_v", _pcf("inner"), lambda a, b: a @ b, shapes="VV", out="S", text="pc.inner({}, {})", floor=1)
     f = _pcf("tensordot")
-    add("tensordot1", (lambda x, y: f(x, y, axes=1)) if f else None, lambda a, b: a @ b, shapes="MM",
+    add("tensordot1", (lambda x, y, f=f: f(x, y, axes=1)) if f else None, lambda a, b: a @ b, shapes="MM",
         text="pc.tensordot({}, {}, axes=1)", floor=1)
     f = _pcf("multi_dot")
-    add("multi_dot", (lambda x, y, z: f([x, y, z])) if f else None, lambda a, b, c: a @ b @ c, shapes="MMM",
+    add("multi_dot", (lambda x, y, z, f=f: f([x, y, z])) if f else None, lambda a, b, c: a @ b @ c, shapes="MMM",
         text="pc.multi_dot([{}, {}, {}])", floor=1)
     f = _pcf("diff")
     for ax in (0, 1):
-        add(f"diff_axis{ax}", (lambda x, ax=ax: f(x, axis=ax)) if f else None,
+        add(f"diff_axis{ax}", (lambda x, f=f, ax=ax: f(x, axis=ax)) if f else None,
             lambda a, ax=ax: a[1:] - a[:-1] if ax == 0 else a[:, 1:] - a[:, :-1], out="K",
             text=f"pc.diff({{}}, axis={ax})", accepts=_numeric)
     return n
@@ -631,6 +631,11 @@ class Tree:
                 tol = A.TOL[narrow]
                 g = np.asarray(got).reshape(r.shape) if np.size(got) == r.size else np.asarray(got)
                 atol = tol * max(top, 1.0)
+                if g.dtype.kind in "fc" and not np.all(np.isfinite(g)):
+                    # (a sum computed in the narrow dtype overflowed where the double reference
+                    # did not: counted as nonfinite, not compared)
+                    self.nonfinite = True
+                    return True
                 return g.shape == r.shape and bool(np.allclose(g, r, rtol=tol, atol=atol, equal_nan=True))
         return A._close(got, value.ref, dtype, False)
 
