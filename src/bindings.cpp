@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 #include <cstdio>
+#include <cstring>
+#include <mutex>
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -27,6 +29,37 @@ bool python_interrupt_pending() {
     if (must_not_retake_gil()) return true;  // stop: the call unwinds and its thread is parked
     py::gil_scoped_acquire gil;
     return PyErr_CheckSignals() != 0;
+}
+
+}  // namespace
+thread_local int t_gil_kept = 0;  // (bindings_common.hpp GilKept)
+namespace {
+// The GIL audit (core/LongRun.hpp set_gil_audit): a fan-out point reached while this thread
+// holds the GIL records the Python frames above the call (the innermost three), with the
+// operation's name. Read and cleared by _gil_audit.
+std::mutex g_gil_audit_m;
+std::vector<std::string> g_gil_audit;
+void gil_probe(const char* where) {
+    if (t_gil_kept > 0 || !PyGILState_Check()) return;
+    std::string entry = where;
+    if (const char* op = pycauset::core::operation_name()) entry += std::string(" [") + op + "]";
+    PyFrameObject* f = PyEval_GetFrame();  // borrowed
+    Py_XINCREF(f);
+    for (int depth = 0; f && depth < 3; ++depth) {
+        PyCodeObject* code = PyFrame_GetCode(f);
+        const char* file = PyUnicode_AsUTF8(code->co_filename);
+        const char* fn = PyUnicode_AsUTF8(code->co_name);
+        const char* slash = file ? std::strrchr(file, '/') : nullptr;
+        entry += std::string(" < ") + (slash ? slash + 1 : (file ? file : "?")) + ":" +
+                 std::to_string(PyFrame_GetLineNumber(f)) + " " + (fn ? fn : "?");
+        Py_DECREF(code);
+        PyFrameObject* back = PyFrame_GetBack(f);
+        Py_DECREF(f);
+        f = back;
+    }
+    Py_XDECREF(f);
+    std::lock_guard<std::mutex> lk(g_gil_audit_m);
+    if (g_gil_audit.size() < 10000) g_gil_audit.push_back(std::move(entry));
 }
 
 void format_seconds(double s, char* out, size_t n) {
@@ -140,6 +173,16 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    pycauset::core::set_gil_probe(&gil_probe);
+    m.def("_gil_audit", [](bool on) {
+        pycauset::core::set_gil_audit(on);
+        std::lock_guard<std::mutex> lk(g_gil_audit_m);
+        std::vector<std::string> out;
+        out.swap(g_gil_audit);
+        return out;
+    }, py::arg("on"),
+          "Internal: the GIL audit on or off (core/LongRun.hpp); returns, and clears, the engine work "
+          "recorded so far that ran while its thread held the GIL.");
     m.def("_set_debug_events", [](bool on) {
         pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
     }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
@@ -170,7 +213,7 @@ PYBIND11_MODULE(_pycauset, m) {
             // Watched: a lazy product computed on its first read is the long part of that read.
             pycauset::core::OperationName name("computing a lazy result");
             pycauset::core::OperationPhase phase("computing a lazy result");  // inside another call's name
-            released_and_watched(1e18, [&] { body(); });
+            without_gil(1e18, [&] { body(); });
         } else {
             pycauset::core::OperationPhase phase("computing a lazy result");
             body();
