@@ -10,7 +10,7 @@ turns for `--rounds` rounds; a benchmark's samples are every timed call of every
 a round, after one warm call), its `min` the figure to compare (the machine's noise is one-sided).
 Operands: S = symmetric(b + b.T), A = antisymmetric(b - b.T), D = matrix(b) for a random float64 b
 (seed 0), B = matrix(b < 0.5) (bool, bit storage), I8 = matrix(int8 of b), I8F the same in a file
-(I8FTf64: its transpose into float64, a file's tall bands: math/Access.hpp band_rows). Names: op,
+(I8FTf64: its transpose into float64, a file's tall bands: math/Access.hpp bands). Names: op,
 operand, axis (`argA1`: argmax(A, axis=1); no axis: the whole matrix, `argA` argmax(A)); `addA` A + 1,
 `DTcopy` D.T.copy() (results materialized: pc.materialize).
 """

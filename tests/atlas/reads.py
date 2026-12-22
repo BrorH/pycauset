@@ -111,26 +111,34 @@ for _op in ("cumsum", "cumprod", "nancumsum", "nancumprod"):
 # (ACCESS_PLANNER.md "Budgets").
 MIRRORED = ("symmetric", "antisymmetric", "hermitian", "skew_hermitian")
 RULES: list[tuple] = [
-    (lambda c: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
+    (lambda c, out: c.structure in MIRRORED and c.dtype != "bool" and "_axis" in c.op, CAP,
      "symmetric family, a line reduction below n = 6,144 (ReduceFamily.hpp kMirroredRows; counts "
      "from 3,000, sums at every size): whole logical rows, 1.2-2.7x faster in RAM than the stored "
      "rows' pass, and at most 302 MB stored, in RAM (a file takes the stored rows at every size). "
      "From 6,144, and for files: tests/engine/test_reduce_mirrored_reads.py"),
-    (lambda c: ELEMENT[c.dtype] == 1 and "_axis" not in c.op and (c.structure in MIRRORED or c.view == "T"), 3.5,
+    (lambda c, out: ELEMENT[c.dtype] == 1 and _wider(out, c.dtype) and "_axis" not in c.op
+     and (c.structure in MIRRORED or c.view == "T"), 3.5,
      "1-byte values read across their stored order into a wider result, in RAM: bands of rows that hold at "
-     "most 64 MB of the result (math/Access.hpp band_rows; taller ones were 1.8x slower in RAM), each band's "
-     "run of a stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at "
-     "odd sides). A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
+     "most 64 MB of the result (math/Access.hpp bands; RAM's route left as it was), each band's run of a "
+     "stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at odd sides). "
+     "A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
 ]
 
 
-def budget(c) -> tuple[float, str]:
-    """A cell's allowed reads and the reason (MAX_READS and none for most)."""
+def _wider(out: str, dtype: str) -> bool:
+    """Whether a result of dtype `out` has wider values than `dtype` (a same-width result's bands
+    hold runs of a page or more: it reads once, so no budget may hide it)."""
+    w, v = ELEMENT.get(out), ELEMENT.get(dtype)
+    return isinstance(w, int) and isinstance(v, int) and w > v
+
+
+def budget(c, out: str = "") -> tuple[float, str]:
+    """A cell's allowed reads and the reason (MAX_READS and none for most); `out`: the result's dtype."""
     for key in ((c.op, c.structure, c.view, c.dtype), (c.op, c.structure, c.view)):  # (dtype-specific first)
         if key in KNOWN:
             return KNOWN[key]
     for test, allowed, why in RULES:
-        if test(c):
+        if test(c, out):
             return allowed, why
     return MAX_READS, ""
 
@@ -205,7 +213,7 @@ def run_cell(c: A.Cell) -> dict:
         g = pc._native._debug_read_gate_stop()
     seconds = time.perf_counter() - t0
     reads = g["faults"] / max(g["stored_pages"], 1)
-    allowed, why = budget(c)
+    allowed, why = budget(c, "" if err else A._pc_dtype_of(r))
     outcome = ("raises" if err else "ok" if reads <= MAX_READS else "twice" if reads <= FAIL_READS else
                "budget" if reads <= allowed else "reads")
     return dict(row, outcome=outcome, error=err, reads=round(reads, 3), capped=g["capped"],
