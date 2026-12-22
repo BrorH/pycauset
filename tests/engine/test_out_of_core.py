@@ -210,3 +210,20 @@ def test_in_place_operations_past_the_memory(structure, monkeypatch):
         if structure in ("dense", "triangular", "symmetric", "diagonal"):
             for d in ["float64", "int16", "complex_float64"]:
                 T.test_inplace_writes_into_the_matrix_storage(d, structure)
+
+
+@pytest.mark.parametrize("n", [1, 5, 7, 8, 9, 15, 16, 65])
+@pytest.mark.parametrize("causal", [False, True])
+def test_line_extremes_of_a_short_bit_matrix_in_a_file(n, causal, rng):
+    # Catalog 646: a bit row of fewer than 8 columns was 0 bytes in each_column's file split (SIGFPE).
+    from tests.atlas.atlas import past_memory
+
+    X = rng.random((n, n)) < 0.4
+    if causal:
+        X = np.triu(X, 1)
+    with past_memory():
+        M = pc.causal_matrix(X) if causal else pc.matrix(X)
+        assert _file_backed(M)
+        for ax in (0, 1):
+            for f, g in ((pc.max, np.max), (pc.min, np.min), (pc.argmax, np.argmax), (pc.argmin, np.argmin)):
+                assert np.array_equal(np.asarray(f(M, axis=ax)).astype(np.int64), g(X, axis=ax).astype(np.int64))
