@@ -585,7 +585,14 @@ Memory]]. For linear algebra:
 | solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
-computed from the diagonal alone. Progress lines and thread counts are covered in
+computed from the diagonal alone.
+
+Where a matrix is stored does not change its results beyond rounding. Products, sums and
+comparisons with exact values (integers, bools, causal matrices) give the same bits from a file as
+from RAM. A floating-point solver that works through a matrix past the memory, a slab or a panel
+at a time, adds the same terms in a different order, so its results can differ from the in-RAM
+ones in the last digits, as NumPy's results differ between LAPACK builds. Each is backward stable
+either way. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and
 [[guides/howto/Threads and Memory.md|Threads and Memory]].
 
