@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import math
 
+import pycauset as pc
+from pycauset.spacetime import FLRW, DeSitter, KOrder, MinkowskiDiamond
+
 import numpy as np
 import pytest
-
-import pycauset as pc
-from pycauset.spacetime import DeSitter, FLRW, KOrder, MinkowskiDiamond
 
 N = pc.to_numpy
 
