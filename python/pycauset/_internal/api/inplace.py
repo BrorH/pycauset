@@ -19,6 +19,8 @@ import operator
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+
 from ..context import native as _native
 
 
@@ -67,15 +69,35 @@ def into(out: Any, compute: Callable[[], Any], name: str, window: bool = False) 
     return out
 
 
-def maybe_into(out: Any, compute: Callable[[], Any], name: str) -> Any:
-    """`compute()`, or written into `out` when one is given (the functions' `out=`)."""
+def no_mask(where: Any) -> bool:
+    """Whether NumPy's `where=` leaves every element to the result (True, a bool scalar True)."""
+    return where is True or (isinstance(where, np.bool_) and bool(where))
+
+
+def maybe_into(out: Any, compute: Callable[[], Any], name: str, where: Any = True) -> Any:
+    """`compute()`, or written into `out` when one is given (the functions' `out=`); with
+    NumPy's `where=` a mask, written only where it is true: `out` becomes `where(mask, result,
+    out)`, one pass of the zip family's select over the result, the mask and `out`'s own values
+    (the result is computed whole first: it must not take `out`'s storage before `out` is read)."""
     if out is None:
+        if not no_mask(where):
+            raise TypeError(f"{name}: where= needs out= (NumPy leaves the other elements uninitialized)")
         return compute()
     if isinstance(out, tuple):  # (NumPy's form: one output in a tuple)
         if len(out) != 1:
             raise TypeError(f"{name}: one output, not {len(out)}")
         out = out[0]
-    return into(out, compute, name)
+    if no_mask(where):
+        return into(out, compute, name)
+    r = compute()
+    if r is NotImplemented:
+        return NotImplemented
+    native = (_native.MatrixBase, _native.VectorBase)
+    if isinstance(out, native) and isinstance(r, native) and r.dtype != out.dtype:
+        raise TypeError(f"{name}: the result is a {_describe(r)}; the output is a {_describe(out)} (no casting)")
+    from .elementwise import where3  # (elementwise imports this module)
+
+    return into(out, lambda: where3(where, r, out), name)
 
 
 def _augmented(op: Callable[[Any, Any], Any], name: str) -> Callable[..., Any]:

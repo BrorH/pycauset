@@ -103,18 +103,19 @@ _OPERATORS: dict[str, tuple[Any, Any]] = {
 _UNARY_OPERATORS = {"negative": operator.neg, "positive": operator.pos, "invert": operator.invert}
 
 
-def apply(name: str, x: Any, out: Any = None) -> Any:
+def apply(name: str, x: Any, out: Any = None, where: Any = True) -> Any:
     """f(x) for the function `name` of FUNCTIONS, x a matrix, vector or array-like."""
-    return _inplace.maybe_into(out, lambda: _ctx_native._unary_math(_ops._import_operand(x), name), name)
+    return _inplace.maybe_into(out, lambda: _ctx_native._unary_math(_ops._import_operand(x), name), name, where)
 
 
 def array_ufunc(self: Any, ufunc: Any, method: str, *inputs: Any, out: Any = None, **kwargs: Any) -> Any:
     """NumPy's ufunc protocol on a PyCauset matrix or vector (methods.py installs it); `out=` a
-    PyCauset matrix of the result's class, dtype and shape (inplace.py)."""
+    PyCauset matrix of the result's class, dtype and shape (inplace.py); `where=` with it."""
+    where = kwargs.pop("where", True)
     if method != "__call__" or kwargs:
         return NotImplemented
-    if out is not None:
-        return _inplace.maybe_into(out, lambda: array_ufunc(self, ufunc, method, *inputs), ufunc.__name__)
+    if out is not None or not _inplace.no_mask(where):
+        return _inplace.maybe_into(out, lambda: array_ufunc(self, ufunc, method, *inputs), ufunc.__name__, where)
     name = ALIASES.get(ufunc.__name__, ufunc.__name__)
     native = (_ctx_native.MatrixBase, _ctx_native.VectorBase)
     if len(inputs) == 1:
@@ -159,8 +160,8 @@ def _make(name: str, what: str, keeps: bool) -> Any:
         else "A triangle, a diagonal or an identity gives a dense result (f(0) is not 0); "
     )
 
-    def fn(x: Any, out: Any = None) -> Any:
-        return apply(name, x, out)
+    def fn(x: Any, out: Any = None, *, where: Any = True) -> Any:
+        return apply(name, x, out, where)
 
     fn.__name__ = fn.__qualname__ = name
     if name in PREDICATES:
@@ -202,6 +203,9 @@ def _make(name: str, what: str, keeps: bool) -> Any:
     out : matrix or vector, optional
         Where the result is written: a PyCauset object of exactly the result's class, dtype and
         shape (TypeError / ValueError otherwise; no casting). Returned.
+    where : bool, matrix, vector or array-like, optional
+        NumPy's `where=`: the result only where it is true (it broadcasts); `out` keeps its values
+        elsewhere. Needs `out` (NumPy leaves the other elements uninitialized).
 
     Returns
     -------

@@ -104,8 +104,8 @@ def divmod_(x: Any, y: Any) -> tuple[Any, Any]:
 
 
 def _make(name: str, what: str) -> Any:
-    def fn(x: Any, y: Any, out: Any = None) -> Any:
-        return _inplace.maybe_into(out, lambda: apply(name, x, y), name)
+    def fn(x: Any, y: Any, out: Any = None, *, where: Any = True) -> Any:
+        return _inplace.maybe_into(out, lambda: apply(name, x, y), name, where)
 
     fn.__name__ = fn.__qualname__ = name
     fn.__doc__ = f"""Element-wise {what}: `np.{name}` on PyCauset objects.
@@ -127,6 +127,9 @@ def _make(name: str, what: str) -> Any:
     out : matrix or vector, optional
         Where the result is written: a PyCauset object of exactly the result's class, dtype and
         shape (TypeError / ValueError otherwise; no casting). Returned.
+    where : bool, matrix, vector or array-like, optional
+        NumPy's `where=`: the result only where it is true (it broadcasts); `out` keeps its values
+        elsewhere. Needs `out` (NumPy leaves the other elements uninitialized).
 
     Returns
     -------
