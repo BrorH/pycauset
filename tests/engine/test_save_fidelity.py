@@ -141,35 +141,18 @@ def test_a_written_bit_view_still_saves_its_values(tmp_path):
     _same(x, pc.load(tmp_path / "w.pycauset"), "written", storage=False)
 
 
-def test_a_bit_view_file_is_refused_by_a_reader_that_does_not_know_it(tmp_path, monkeypatch):
-    """Revision 3 only where it is needed: an older reader would load the bits alone as a causal
-    matrix (another matrix, without an error); it says it needs a newer PyCauset instead."""
-    from pycauset._internal import container
-
+def test_a_bit_view_saved_with_laziness_off_is_its_values(tmp_path):
+    """(PYCAUSET_LAZY=0 writes C - C.T out: the file holds its values, and loads as them.)"""
     c = _bits(64)
-    pc.save(c.pauli_jordan(), tmp_path / "v.pycauset")
-    pc.save(c.C, tmp_path / "c.pycauset")
-    assert pc.info(tmp_path / "v.pycauset")["format"] == 3
-    assert pc.info(tmp_path / "c.pycauset")["format"] == container._FORMAT_VERSION == 2
-    monkeypatch.setattr(container, "_READABLE_VERSIONS", (1, 2))
-    with pytest.raises(ValueError, match="newer PyCauset"):
-        pc.load(tmp_path / "v.pycauset")
-    pc.load(tmp_path / "c.pycauset")
-
-
-def test_a_bit_view_saved_written_out_still_loads(tmp_path):
-    """Files from before (a view saved as its values) load as they did: the written class."""
-    c = _bits(64)
-    x = c.pauli_jordan()
     _native._set_lazy(False)
     try:
-        pc.save(c.C - c.C.T, tmp_path / "old.pycauset")
+        x = c.C - c.C.T
+        pc.save(x, tmp_path / "w.pycauset")
     finally:
         _native._set_lazy(True)
-    y = pc.load(tmp_path / "old.pycauset")
-    assert _native._bit_view_parts(y) is None and pc.info(tmp_path / "old.pycauset")["format"] == 2
-    assert np.array_equal(pc.to_numpy(y), pc.to_numpy(c.C - c.C.T))
-    assert x is not None
+    y = pc.load(tmp_path / "w.pycauset")
+    assert _native._bit_view_parts(y) is None
+    _same(x, y, "written", storage=False)
 
 
 def test_a_block_matrix_saves_its_bit_view_leaves_as_bits(tmp_path):
@@ -182,7 +165,6 @@ def test_a_block_matrix_saves_its_bit_view_leaves_as_bits(tmp_path):
     pc.save(c.C, tmp_path / "c.pycauset")
     # the bits and the two thin complex blocks, not the n x n complex values (5 MB here)
     assert os.path.getsize(p) <= os.path.getsize(tmp_path / "c.pycauset") + 4 * n * 16 + 16384
-    assert pc.info(p)["format"] == 3
     y = pc.load(p)
     assert _native._bit_view_parts(y.get_block(0, 0)) is not None
     assert pc.to_numpy(y).tobytes() == pc.to_numpy(grid).tobytes()

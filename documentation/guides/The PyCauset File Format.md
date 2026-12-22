@@ -146,9 +146,9 @@ from the file's header, without loading the values:
 ## Versions and NumPy files
 
 PyCauset is in an early stage, and a file written by one version may not load in another
-(`pc.info` shows the format revision; a file from a newer revision says so when it is loaded).
-A file holding a lazy view over a causal matrix's bits is revision 3, every other file revision 2,
-so a PyCauset that reads only revision 2 refuses it instead of loading its bits alone. For
+(`pc.info` shows the format revision). A PyCauset reads its own revision only (this one: 3) and
+refuses any other with a message saying so: open such a file with the PyCauset that wrote it and
+save it again, or save it as `.npy`. For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

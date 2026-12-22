@@ -3,11 +3,8 @@ all write and read back. One record (`Stored`) says what the stored bytes are (s
 shape, seed, view, has_diagonal) and, for a lazy view over a causal matrix's bits (C +- C^T, the
 Pauli-Jordan operator, k * C), the view over them (`bit_view`). Every writer gets it from
 `stored_form`, every reader checks it with `parse` and builds the object with `rebuild`, so the
-file and the pickle cannot disagree on what an object is.
-
-Encodings: a section's description (and a pickle) is flat: `describe`. A container's own
-metadata keeps its top-level layout, the view as a map (`view`: is_transposed, is_conjugated,
-scalar): `describe(top=True)`. `parse` reads both."""
+file and the pickle cannot disagree on what an object is. One encoding (`describe`): the
+container's own metadata, a section's description and a pickle carry the same keys."""
 from __future__ import annotations
 
 import math
@@ -120,18 +117,11 @@ def stored_form(obj: Any) -> tuple[Stored, Any]:
     ), obj
 
 
-def describe(rec: Stored, *, top: bool = False) -> dict[str, Any]:
-    """The record as file metadata: flat (a section, a block's leaf, a pickle), or with the view
-    as a map (`top`: a container's own metadata)."""
-    scalar = rec.scalar
-    scalar = _complex_record(scalar) if isinstance(scalar, complex) or not top else float(scalar)
-    view = {"is_transposed": rec.is_transposed, "is_conjugated": rec.is_conjugated, "scalar": scalar}
+def describe(rec: Stored) -> dict[str, Any]:
+    """The record as file metadata (a container's, a section's, a pickle's)."""
     out: dict[str, Any] = {"structure": rec.structure, "dtype": rec.dtype, "rows": rec.rows, "cols": rec.cols,
-                           "seed": rec.seed}
-    if top:
-        out["view"] = view
-    else:
-        out.update(view)
+                           "seed": rec.seed, "is_transposed": rec.is_transposed,
+                           "is_conjugated": rec.is_conjugated, "scalar": _complex_record(rec.scalar)}
     if rec.structure == "triangular":
         # The packed layout depends on it: a diagonal-including triangle loaded as strict read
         # shifted values.
@@ -168,7 +158,7 @@ def _check_bit_view(rec: Any) -> None:
 
 
 def parse(meta: Any) -> Stored:
-    """The record a file's metadata (either encoding) or a pickle describes, checked: types,
+    """The record a file's metadata or a pickle describes, checked: types,
     the structure and dtype, the shape, and a factor the dtype can carry. Raises ValueError
     ("invalid file: ...") for anything else."""
     if not isinstance(meta, dict):
@@ -182,11 +172,8 @@ def parse(meta: Any) -> Stored:
     seed = meta.get("seed", 0)
     if type(seed) is not int or not -(2**63) <= seed < 2**64:
         raise ValueError(f"invalid file: the seed must be a 64-bit integer (got {seed!r})")
-    view = meta.get("view", meta)  # the top-level layout keeps the view in a map
-    if not isinstance(view, dict):  # (a string loaded as no view: the factor was dropped)
-        raise ValueError(f"invalid file: the view must be a map (got {view!r})")
-    scalar = _scalar_from(view.get("scalar", 1.0), "the view's scalar factor")
-    flags = (view.get("is_transposed", False), view.get("is_conjugated", False))
+    scalar = _scalar_from(meta.get("scalar", 1.0), "the view's scalar factor")
+    flags = (meta.get("is_transposed", False), meta.get("is_conjugated", False))
     if any(type(f) is not bool for f in flags):  # ("yes" and 2 loaded transposed)
         raise ValueError(f"invalid file: the view's flags must be booleans (got {flags!r})")
     structure, dtype = meta.get("structure"), meta.get("dtype")

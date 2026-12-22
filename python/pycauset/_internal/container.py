@@ -11,14 +11,11 @@ from typing import Any
 from .fs import open_for_read as _open_for_read
 
 _MAGIC = b"PYCAUSET"  # 8 bytes
-# The file format's revision. 2 (R2): block matrices as one grid of sections (#133), the writer
-# record (`writer`, `created`) and user `attrs`. Revision 1 files (0.8) load, except block
-# matrices, whose layout changed (a clear error instead of "invalid file").
-# 3: a lazy view over a causal matrix's bits saved as its bits and a `bit_view` record. Only such
-# files carry it: a reader of 1-2 would load the bits alone, as a causal matrix, without an error.
-_FORMAT_VERSION = 2
-_BIT_VIEW_VERSION = 3
-_READABLE_VERSIONS = (1, 2, 3)
+# The file format's revision, the one this PyCauset reads and writes (no other: there is no user
+# data to carry over). 3 (R2): one stored-form record (stored.py; the view's flags and factor at
+# the top level, as in sections), a lazy view over a causal matrix's bits saved as its bits,
+# block matrices as one grid of sections, the writer record and user `attrs`.
+_FORMAT_VERSION = 3
 _ENDIAN_LITTLE = 1
 _HEADER_BYTES = 4096
 _SLOT_SIZE = 128
@@ -198,23 +195,12 @@ def _decode_metadata_top_map(payload: bytes) -> dict[str, Any]:
     return value
 
 
-def _revision_for(meta: Any) -> int:
-    """The oldest revision that reads `meta` as written: the one a reader must know (a block
-    matrix's leaves are records inside its grid)."""
-    def has_bit_view(v: Any) -> bool:
-        if isinstance(v, dict):
-            return "bit_view" in v or any(has_bit_view(x) for x in v.values())
-        return isinstance(v, list) and any(has_bit_view(x) for x in v)
-
-    return _BIT_VIEW_VERSION if has_bit_view(meta) else _FORMAT_VERSION
-
-
-def _pack_preamble(version: int = _FORMAT_VERSION) -> bytes:
+def _pack_preamble() -> bytes:
     # 16 bytes total: 8 + 4 + 1 + 2 + 1
     return struct.pack(
         "<8sIBHB",
         _MAGIC,
-        version,
+        _FORMAT_VERSION,
         _ENDIAN_LITTLE,
         _HEADER_BYTES,
         0,
@@ -286,9 +272,9 @@ def _read_active_slot_and_typed_metadata(path: Path) -> tuple[dict[str, int], st
         magic, version, endian, header_bytes, reserved = struct.unpack("<8sIBHB", preamble)
         if magic != _MAGIC:
             raise ValueError("invalid file: magic mismatch")
-        if version not in _READABLE_VERSIONS:
-            raise ValueError(f"this file has format revision {version}, written by a newer PyCauset; this one reads "
-                             f"revisions {_READABLE_VERSIONS[0]}-{_READABLE_VERSIONS[-1]}: upgrade PyCauset to load it")
+        if version != _FORMAT_VERSION:
+            raise ValueError(f"this file has format revision {version}; this PyCauset reads revision {_FORMAT_VERSION} "
+                             "only: open it with the PyCauset that wrote it and save it again (or save_npy it)")
         if endian != _ENDIAN_LITTLE:
             raise ValueError("unsupported endian marker")
         if header_bytes != _HEADER_BYTES:
@@ -377,16 +363,15 @@ def _metadata_block(meta: dict[str, Any]) -> bytes:
     return block_header + meta_payload
 
 
-def _container_header(payload_offset: int, payload_length: int, meta_offset: int, meta_length: int,
-                      meta: dict[str, Any] | None = None) -> bytes:
-    """The container's first _HEADER_BYTES: the preamble (with `meta`'s revision), slot A
-    (generation 1) and slot B (generation 0, the CRC-checked backup), zeros after."""
+def _container_header(payload_offset: int, payload_length: int, meta_offset: int, meta_length: int) -> bytes:
+    """The container's first _HEADER_BYTES: the preamble, slot A (generation 1) and slot B
+    (generation 0, the CRC-checked backup), zeros after."""
     slots = [
         _pack_slot(generation=g, payload_offset=payload_offset, payload_length=payload_length,
                    metadata_offset=meta_offset, metadata_length=meta_length, hot_offset=0, hot_length=0)
         for g in (1, 0)
     ]
-    head = _pack_preamble(_revision_for(meta)) + slots[0] + slots[1]
+    head = _pack_preamble() + slots[0] + slots[1]
     if len(head) != _SLOT_B_OFFSET + _SLOT_SIZE:
         raise AssertionError("container header layout mismatch")
     return head + b"\x00" * (_HEADER_BYTES - len(head))

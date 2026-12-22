@@ -68,8 +68,9 @@ Built on the `r2` branch (Release 2).
   `ValueError` that says to unpickle them with that version and `pc.save` them (files of both
   versions load). A lazy view over a causal matrix's bits (the Pauli-Jordan operator, `C + C.T`,
   `2.5 * C`) now saves as its bits and loads back as the same view (iΔ of 4,000 elements: 1 MB, not
-  128 MB); such files are format revision 3, which an earlier PyCauset refuses with "written by a
-  newer PyCauset".
+  128 MB). The file format is revision 3 (one record for the view, at the top level as in
+  sections), and only revision 3 is read: **files of earlier versions no longer load**; they are
+  refused with a message saying to open them with that version and save them again.
 - `import pycauset` gives NumPy's OpenBLAS the same `OPENBLAS_THREAD_TIMEOUT` when NumPy was imported
   first: the import order no longer matters (it slowed PyCauset's calls 1.5-4x after a NumPy call;
   `pycauset._numpy_imported_first` is gone).

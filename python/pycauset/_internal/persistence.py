@@ -38,8 +38,8 @@ def _derived_for(meta: dict) -> str:
     1 x 9, the same bytes) served the 3 x 3 matrix's norms and rank."""
     import json
 
-    return json.dumps([meta.get("rows"), meta.get("cols"), meta.get("dtype"), meta.get("structure"),
-                       meta.get("has_diagonal"), meta.get("view")], sort_keys=True)
+    return json.dumps([meta.get(k) for k in ("rows", "cols", "dtype", "structure", "has_diagonal", "is_transposed",
+                                             "is_conjugated", "scalar", "bit_view")], sort_keys=True)
 
 
 def _engine_stamp(native: Any) -> str:
@@ -280,7 +280,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # (another thread writes), the derived values are dropped.
         version_before = _native._storage_version(payload_obj)
         meta: dict[str, Any] = _stamp({
-            **_stored.describe(rec, top=True),
+            **_stored.describe(rec),
             "payload_uuid": uuid.uuid4().hex,
             "payload_layout": {"kind": _PAYLOAD_LAYOUT[rec.structure], "params": {}},
         }, attrs)
@@ -403,7 +403,7 @@ def _commit(fd: int, part: Path, path: Path, meta: dict, payload_offset: int, pa
         os.lseek(fd, meta_offset, os.SEEK_SET)
         _write_all(fd, block)
         os.lseek(fd, 0, os.SEEK_SET)
-        _write_all(fd, _container_header(payload_offset, payload_length, meta_offset, len(block), meta))
+        _write_all(fd, _container_header(payload_offset, payload_length, meta_offset, len(block)))
         # The container's bytes reach the disk before it replaces the old file, and the
         # rename itself after (only the staging copy was synced).
         os.fsync(fd)
@@ -602,10 +602,6 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     matrix_type = metadata.get("matrix_type")
 
     if matrix_type == "BLOCK":
-        if active_slot["format"] == 1:
-            raise ValueError(f"{path} is a block matrix saved by PyCauset 0.8 (file format revision 1), whose "
-                             "block layout this version does not read: load it with 0.8 and save its blocks "
-                             "one by one, or save_npy the assembled matrix")
         return _load_grid(metadata.get("block"), path, metadata.get("dtype"))
 
     rec = _stored.parse(metadata)  # the stored form, checked (stored.py)
