@@ -13,6 +13,8 @@ import pycauset as pc
 import numpy as np
 import pytest
 
+from tests.conftest import to_np
+
 native = pc._native
 
 
@@ -136,4 +138,4 @@ def test_a_packed_result_puts_every_byte_so_its_stripes_are_written_as_they_comp
                     assert native._explicit_write_bytes() > written
                 assert native._explicit_write_unfilled_stripes() - unfilled <= 1  # (the last: its end past the rows)
                 native._set_explicit_writes(1)
-                np.testing.assert_array_equal(np.asarray(C), f(m))
+                np.testing.assert_array_equal(to_np(C), f(m))  # (past the export guard: a room of its own)

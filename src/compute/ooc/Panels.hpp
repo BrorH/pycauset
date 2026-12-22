@@ -80,9 +80,13 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
         if (run && i1 > i0) core::read_soon_runs(base + offset(i0), static_cast<int64_t>(offset(i0 + 1) - offset(i0)), run, i1 - i0);
         else core::read_soon(base + offset(i0), offset(i1) - offset(i0));
     };
+    // The end of rows [.., i1): with a run, the last row's run (offset(i1) is a row pitch past the
+    // last selected row: past the mapping's end for x @ A[::-2], where mincore then failed and the
+    // file's own resident pages counted 0).
+    auto end_of = [&](uint64_t i1) { return run && i1 > starts.front() ? offset(i1 - 1) + run : offset(i1); };
     uint64_t keep = UINT64_MAX;  // the byte offset past which a used panel is let go
     if (file_backed && starts.size() > 2) {
-        const uint64_t b0 = offset(starts.front()), b1 = offset(starts.back());
+        const uint64_t b0 = offset(starts.front()), b1 = end_of(starts.back());
         const uint64_t k = core::budget::keep_resident(base + b0, b1 - b0, 2 * kPanelBytes);
         if (k < b1 - b0) keep = b0 + k;
     }
@@ -96,7 +100,7 @@ void for_each_panel(const std::vector<uint64_t>& starts, const char* base, bool 
             ask(starts[0], starts[1]);
         }
         f(p, starts[p], starts[p + 1]);
-        const uint64_t from = std::max(offset(starts[p]), keep), to = offset(starts[p + 1]);
+        const uint64_t from = std::max(offset(starts[p]), keep), to = end_of(starts[p + 1]);
         if (to > from) core::read_done(base + from, to - from);
     }
 }

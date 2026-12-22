@@ -106,7 +106,7 @@ inline void maybe_warn_float_underpromotion(const char* op_name, promotion::Bina
 inline std::shared_ptr<VectorBase> vecmat(const VectorBase& a, const MatrixBase& m) {
     pycauset::core::OperationName name("vector-matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::VectorMatrixMultiply, a.get_data_type(), m.get_data_type());
-    return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release());
+    return without_gil({&a, &m}, [&] { return std::shared_ptr<VectorBase>(pycauset::vector_matrix_multiply(a, m).release()); });
 }
 
 // --- NumPy -> engine: one importer -------------------------------------
@@ -164,7 +164,7 @@ template <typename E>
 void copy_strided(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, E* dst) {
     if (rows == 0 || cols == 0) return;
     if (rows * cols * sizeof(E) >= (size_t{1} << 20))
-        released_and_watched(static_cast<double>(rows) * static_cast<double>(cols), [&] { copy_strided_body(src, s0, s1, rows, cols, dst); });
+        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { copy_strided_body(src, s0, s1, rows, cols, dst); });
     else
         copy_strided_body(src, s0, s1, rows, cols, dst);
 }
@@ -195,7 +195,7 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
         }
     };
     if (rows * cols >= (uint64_t{1} << 20)) {
-        released_and_watched(static_cast<double>(rows) * static_cast<double>(cols), [&] { pycauset::ParallelFor(0, rows, row); });
+        without_gil(static_cast<double>(rows) * static_cast<double>(cols), [&] { pycauset::ParallelFor(0, rows, row); });
     } else {
         for (uint64_t i = 0; i < rows; ++i) row(i);
     }

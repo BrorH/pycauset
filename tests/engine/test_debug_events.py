@@ -22,7 +22,7 @@ def test_events_name_the_routine_and_the_storage():
     err = _stderr(SETUP + "pc.debug_mode = True\nb = pc.vector(np.ones(50))\npc.solve(A, b)\npc.solve(A, b)\n"
                   "pc.zeros((300, 300), storage='disk')\n")
     kernels = [ln for ln in err.splitlines() if ln.startswith("[pycauset] kernel: ")]
-    assert "[pycauset] kernel: cpu.lu_factor" in kernels and "[pycauset] kernel: cpu.lu_solve" in kernels
+    assert "[pycauset] kernel: ram.slab_lu" in kernels and "[pycauset] kernel: cpu.lu_solve" in kernels
     # A routine is printed when it differs from the thread's previous one (no line per tile).
     assert all(a != b for a, b in zip(kernels, kernels[1:]))
     assert any(ln.startswith("[pycauset] storage: 720000 bytes in a file") for ln in err.splitlines()), err
