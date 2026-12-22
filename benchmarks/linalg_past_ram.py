@@ -46,6 +46,7 @@ def main() -> int:
     ap.add_argument("--ops", nargs="*", default=["solve", "cholesky"], help=f"of {' '.join(OPS)}")
     ap.add_argument("--nrhs", type=int, default=1, help="right-hand sides of the solve row")
     ap.add_argument("--mem-limit", help="run inside a memory cgroup (4G, 512M)")
+    ap.add_argument("--engine-limit", help="pc.set_memory_limit (Windows, no cgroup): 24G")
     ap.add_argument("--slab-bytes", type=int, help="the slab size (default the engine's, 1 GiB)")
     ap.add_argument("--dir", required=True, help="backing directory for the memory-mapped files")
     add_arguments(ap)
@@ -71,6 +72,8 @@ def main() -> int:
 
     warnings.simplefilter("ignore")
     pc._native._set_derived_cache(False)
+    if a.engine_limit:
+        pc.set_memory_limit(_parse_bytes(a.engine_limit))
     if a.slab_bytes:
         pc._native._set_slab_bytes(a.slab_bytes)
     Measure._native = pc._native
@@ -82,7 +85,7 @@ def main() -> int:
     vm = psutil.virtual_memory()
     rec = Run("linalg_past_ram", a, profile=a.profile if a.profile != "default" else "default",
               settings={"n": n, "nrhs": a.nrhs, "memory_limit_bytes": limit, "ram_bytes": vm.total,
-                        "slab_bytes": a.slab_bytes or "default",
+                        "slab_bytes": a.slab_bytes or "default", "engine_limit": a.engine_limit,
                         "backing_dir_free_bytes": shutil.disk_usage(d).free})
     print(f"n = {n:,}: {gb(8 * n * n)} GB a matrix; memory limit {gb(limit) if limit else 'none'} GB, "
           f"RAM {gb(vm.total)} GB; {d} ({gb(shutil.disk_usage(d).free)} GB free)")
