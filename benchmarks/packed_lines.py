@@ -35,7 +35,8 @@ OPS = {"sumS1": "pc.sum(S, axis=1)", "sumA0": "pc.sum(A, axis=0)", "maxS0": "pc.
        "prodA0": "pc.prod(A, axis=0)", "addA": "pc.materialize(A + 1)", "sqrtA": "pc.materialize(pc.sqrt(A))",
        "DTcopy": "pc.materialize(D.T.copy())", "DTadd": "pc.materialize(D.T + 1)", "DpDT": "pc.materialize(D + D.T)",
        "maxS1": "pc.max(S, axis=1)", "argS1": "pc.argmax(S, axis=1)", "argDT1": "pc.argmax(D.T, axis=1)",
-       "argD0": "pc.argmax(D, axis=0)", "minD0": "pc.min(D, axis=0)", "BTcopy": "pc.materialize(B.T.copy())"}
+       "argD0": "pc.argmax(D, axis=0)", "minD0": "pc.min(D, axis=0)", "maxD0": "pc.max(D, axis=0)",
+       "cntD0": "pc.count_nonzero(D, axis=0)", "cntS1": "pc.count_nonzero(S, axis=1)", "BTcopy": "pc.materialize(B.T.copy())"}
 CHILD = r'''
 import json, sys, time
 import numpy as np, pycauset as pc

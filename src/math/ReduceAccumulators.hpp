@@ -430,6 +430,7 @@ struct IntSum {
         return int_sums_vector(v, dt == DataType::BIT || !is_unsigned_int_dtype(dt), name, axis);
     }
     // Column sums: 32-bit values in int64 lanes (exact for the family's 2^16 rows a lane), else int128.
+    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
     using Lane = std::conditional_t<sizeof(C) <= 4, int64_t, int128>;
     static void lanes(Lane* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] += static_cast<Lane>(x[q]);
@@ -467,6 +468,7 @@ struct RealSum {
     }
     void add(double v, Mirror m) { s += m == Mirror::None ? v : m == Mirror::Same ? 2 * v : v - v; }
     // Column sums: each column's values added in row order (NumPy's order along axis 0).
+    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
     using Lane = double;
     static void lanes(double* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) {
@@ -554,6 +556,7 @@ struct ComplexSum {
         s += mirrored(v, m);
     }
     // Column sums: the parts of each column's values added in row order.
+    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
     using Lane = std::complex<double>;
     static void lanes(std::complex<double>* z, const C* x, uint64_t len) {
         double* __restrict zp = reinterpret_cast<double*>(z);
@@ -721,6 +724,50 @@ struct RealExt {
         nan = nan || o.nan;
         if (o.any) take(o.lo), take(o.hi);
     }
+    // Each column's lane (arithmetic C): its running extremes, a row at a time, branch-free
+    // (selects that vectorize). Lane{} has none seen: lo above every value, hi below. A nan is
+    // kept in lo (it stays there: no comparison with it holds), unless kNan skips it.
+    struct ExtLane {
+        C lo = std::numeric_limits<C>::has_infinity ? std::numeric_limits<C>::infinity() : std::numeric_limits<C>::max();
+        C hi = std::numeric_limits<C>::has_infinity ? -std::numeric_limits<C>::infinity() : std::numeric_limits<C>::lowest();
+    };
+    using Lane = std::conditional_t<(R::is_int || R::is_real) && !R::is_half, ExtLane, void>;
+    template <typename L = Lane>
+    static void lanes(L* __restrict z, const C* __restrict x, uint64_t len) {
+        if constexpr (!kNan && R::is_real) {
+            // (As minmax_body: a sum of v - v is nan iff a nan or an infinity is there; only then
+            // the per-element nan test, which does not vectorize.)
+            C bad = 0;
+#pragma omp simd reduction(+ : bad)
+            for (uint64_t q = 0; q < len; ++q) bad += x[q] - x[q];
+            if (bad != bad) {
+                for (uint64_t q = 0; q < len; ++q) {
+                    const C v = x[q];
+                    z[q].lo = (v < z[q].lo || v != v) ? v : z[q].lo;
+                    z[q].hi = z[q].hi < v ? v : z[q].hi;
+                }
+                return;
+            }
+        }
+        for (uint64_t q = 0; q < len; ++q) {
+            const C v = x[q];
+            z[q].lo = v < z[q].lo ? v : z[q].lo;
+            z[q].hi = z[q].hi < v ? v : z[q].hi;
+        }
+    }
+    template <typename L = Lane>
+    static void join(L& z, const L& y) {
+        z.lo = (y.lo < z.lo || y.lo != y.lo) ? y.lo : z.lo;
+        z.hi = z.hi < y.hi ? y.hi : z.hi;
+    }
+    template <typename L = Lane>
+    void absorb(const L& z) {
+        if (z.lo != z.lo) {
+            nan = true;
+            return;
+        }
+        if (!(z.hi < z.lo)) take(z.lo), take(z.hi);  // (none seen: lo above hi)
+    }
     bool done() const { return nan || (bounded && any && lo <= C(0) && hi >= C(1)); }
     // Into lo / hi of their kind (Int: exact; Real: nan if any element is).
     void store(ReductionValue& l, ReductionValue& h) const {
@@ -809,6 +856,7 @@ struct Seen {
     bool covers(C v) const { return hit || !wanted(v); }
     void merge(const Seen& o) { hit = hit || o.hit; }
     // Each column's lane: bit 0 a non-zero seen, bit 1 a zero (a byte a column: it vectorizes).
+    static constexpr bool kLanesFirst = true;  // (each_row: ReduceFamily.hpp)
     using Lane = uint8_t;
     static void lanes(uint8_t* __restrict z, const C* __restrict x, uint64_t len) {
         for (uint64_t q = 0; q < len; ++q) z[q] |= x[q] == C(0) ? 2 : 1;
@@ -978,6 +1026,12 @@ struct Count {
     }
     bool covers(C) const { return false; }
     void merge(const Count& o) { c += o.c; }
+    // Each column's lane: its count (absorbed every kLaneRows rows).
+    using Lane = uint64_t;
+    static void lanes(uint64_t* __restrict z, const C* __restrict x, uint64_t len) {
+        for (uint64_t q = 0; q < len; ++q) z[q] += hit(x[q]) ? 1 : 0;
+    }
+    void absorb(uint64_t z) { c += z; }
     bool done() const { return false; }
 };
 

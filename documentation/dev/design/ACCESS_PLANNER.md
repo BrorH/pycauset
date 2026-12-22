@@ -224,3 +224,22 @@ the same pages again (3-8 reads through the gate, 16 and more where whole rows w
 - **Axis-0 reductions of a file** (`max(A, axis=0)`, every accumulator without lanes;
   `each_column`): one panel of whole rows per part. Page-wide panels still shared the pages at
   their edges: `max(A, axis=0)` of a 51 GB float32 file on Windows read 124-202 GB.
+
+### As built: reductions' column lanes (2026-12-22)
+
+- **Extremes and counts take lanes** (`RealExt`, `Count`; ReduceAccumulators.hpp): a column's
+  running lo / hi (selects, branch-free; a nan kept in lo; `Lane{}` an empty lane) or its count,
+  a row at a time, so `each_column` reads every operand in stored order with no transposed tiles
+  (`max(A, axis=0)`, `count_nonzero(A, axis=0)`, `nanmax`, `ptp`, a triangle's and a causal
+  matrix's axis 0, the `T` views' axis 1). RAM (benchmarks/db, `packed_lines`, float64):
+  `count_nonzero(D, axis=0)` 1.7-2.5x faster at n = 1-6k, `max(D, axis=0)` the same; int8 and
+  float32 `max(A, axis=0)` 2-3x faster at n = 4,096. Read gate (bool, int8, float64): 600 -> 527
+  cells over 2.5, none worse.
+- **Where lanes come first** (`kLanesFirst`, the sums' and `Seen`'s): `each_row` reads a packed
+  kind by `mirrored_lines` at every size only for those; the extremes and the counts keep the
+  reader's whole rows below `kMirroredRows` (their lanes there were 1.2-2x slower at n = 1-3k in
+  RAM), and `mirrored_lines` uses lanes only for them. So the symmetric family's line
+  reductions below n = 6,144 still read 16x through the gate's window: storage that small stays
+  in RAM, and RAM speed decides there (the open item: a faster `mirrored_lines` below 6,144).
+- Gather.cpp reads packed storage through `Layout` only (bit triangles' rows, the bool
+  symmetric words, the packed principal window): `packed_offsets` 61 -> 52.
