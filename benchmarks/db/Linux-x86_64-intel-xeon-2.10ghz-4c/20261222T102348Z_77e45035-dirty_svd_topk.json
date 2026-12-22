@@ -1,0 +1,344 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "77e45035c2ac48a31a4a57dc3d95c8c2c0e2714d",
+  "time": "2026-12-22T10:19:01+00:00",
+  "author_time": "2026-12-22T10:19:01+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "slot4-stack3",
+  "subject": "fixup L11: VectorBase include"
+ },
+ "benchmarks": [
+  {
+   "group": "causal",
+   "name": "dense[n=4000]",
+   "fullname": "svd_topk::causal::dense[n=4000]",
+   "params": {
+    "n": 4000
+   },
+   "param": "4000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 7.600565088999929,
+    "max": 7.600565088999929,
+    "mean": 7.600565088999929,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 7.600565088999929,
+    "iqr": 0.0,
+    "q1": 7.600565088999929,
+    "q3": 7.600565088999929,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 7.600565088999929,
+    "hd15iqr": 7.600565088999929,
+    "ops": 0.1315691646989867,
+    "total": 7.600565088999929,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "topk[n=4000,k=5]",
+   "fullname": "svd_topk::causal::topk[n=4000,k=5]",
+   "params": {
+    "n": 4000,
+    "k": 5
+   },
+   "param": "4000,5",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24590121300002465,
+    "max": 0.24590121300002465,
+    "mean": 0.24590121300002465,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.24590121300002465,
+    "iqr": 0.0,
+    "q1": 0.24590121300002465,
+    "q3": 0.24590121300002465,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.24590121300002465,
+    "hd15iqr": 0.24590121300002465,
+    "ops": 4.06667371746515,
+    "total": 0.24590121300002465,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "svds[n=4000,k=5]",
+   "fullname": "svd_topk::causal::svds[n=4000,k=5]",
+   "params": {
+    "n": 4000,
+    "k": 5
+   },
+   "param": "4000,5",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.24281810899992706,
+    "max": 0.24281810899992706,
+    "mean": 0.24281810899992706,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.24281810899992706,
+    "iqr": 0.0,
+    "q1": 0.24281810899992706,
+    "q3": 0.24281810899992706,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.24281810899992706,
+    "hd15iqr": 0.24281810899992706,
+    "ops": 4.1183089849377765,
+    "total": 0.24281810899992706,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "topk[n=4000,k=20]",
+   "fullname": "svd_topk::causal::topk[n=4000,k=20]",
+   "params": {
+    "n": 4000,
+    "k": 20
+   },
+   "param": "4000,20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.8461168179999277,
+    "max": 0.8461168179999277,
+    "mean": 0.8461168179999277,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.8461168179999277,
+    "iqr": 0.0,
+    "q1": 0.8461168179999277,
+    "q3": 0.8461168179999277,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.8461168179999277,
+    "hd15iqr": 0.8461168179999277,
+    "ops": 1.1818699010898108,
+    "total": 0.8461168179999277,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "svds[n=4000,k=20]",
+   "fullname": "svd_topk::causal::svds[n=4000,k=20]",
+   "params": {
+    "n": 4000,
+    "k": 20
+   },
+   "param": "4000,20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.37445268200008286,
+    "max": 0.37445268200008286,
+    "mean": 0.37445268200008286,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.37445268200008286,
+    "iqr": 0.0,
+    "q1": 0.37445268200008286,
+    "q3": 0.37445268200008286,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.37445268200008286,
+    "hd15iqr": 0.37445268200008286,
+    "ops": 2.6705643945682267,
+    "total": 0.37445268200008286,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "topk[n=20000,k=5]",
+   "fullname": "svd_topk::causal::topk[n=20000,k=5]",
+   "params": {
+    "n": 20000,
+    "k": 5
+   },
+   "param": "20000,5",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.5507216949999929,
+    "max": 0.5507216949999929,
+    "mean": 0.5507216949999929,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.5507216949999929,
+    "iqr": 0.0,
+    "q1": 0.5507216949999929,
+    "q3": 0.5507216949999929,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.5507216949999929,
+    "hd15iqr": 0.5507216949999929,
+    "ops": 1.8157991760248575,
+    "total": 0.5507216949999929,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "causal",
+   "name": "topk[n=20000,k=20]",
+   "fullname": "svd_topk::causal::topk[n=20000,k=20]",
+   "params": {
+    "n": 20000,
+    "k": 20
+   },
+   "param": "20000,20",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 1.5602446689999852,
+    "max": 1.5602446689999852,
+    "mean": 1.5602446689999852,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 1.5602446689999852,
+    "iqr": 0.0,
+    "q1": 1.5602446689999852,
+    "q3": 1.5602446689999852,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 1.5602446689999852,
+    "hd15iqr": 1.5602446689999852,
+    "ops": 0.6409251189051872,
+    "total": 1.5602446689999852,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T10:23:48.149531+00:00",
+ "version": "5.1.0",
+ "suite": "svd_topk",
+ "argv": [
+  "--kind",
+  "causal",
+  "--n",
+  "4000",
+  "20000",
+  "--k",
+  "5",
+  "20",
+  "--dense-max",
+  "4000",
+  "--svds-max",
+  "4000",
+  "--profile",
+  "forced-iterative"
+ ],
+ "profile": {
+  "name": "forced-iterative",
+  "timer": "time.perf_counter",
+  "kind": "causal",
+  "vectors": false,
+  "seed": 1,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "3150"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "77e45035c2ac-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 11.987
+}

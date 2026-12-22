@@ -2278,8 +2278,8 @@ def _same_up_to_sign(x, y, atol):
 
 @pytest.mark.parametrize("shape", [(300, 200), (200, 300), (257, 257)])
 def test_top_k_svd_is_the_dense_svds_leading_triplets(shape):
-    # svd / svdvals with k (L11): block Krylov-Schur on the Jordan-Wielandt operator
-    # [[0, A], [A^T, 0]] (k = 5 of min 200: the iterative route), against NumPy's SVD.
+    # svd / svdvals with k (L11): block Krylov-Schur on A^T A (A A^T when wide; k = 5 of min 200:
+    # the iterative route), against NumPy's SVD.
     rng = np.random.default_rng(sum(shape))
     x = rng.standard_normal(shape)
     u, s, vh = np.linalg.svd(x, full_matrices=False)
