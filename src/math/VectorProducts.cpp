@@ -497,7 +497,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
             const int i1 = (k + 1) % 3, i2 = (k + 2) % 3;
             store_checked(*out, k, int_at(x, ua, i1) * int_at(y, ub, i2) - int_at(x, ua, i2) * int_at(y, ub, i1));
         }
-        return as_vector(std::move(out), false);
+        return as_vector(std::move(out));
     }
     const DataType c = promotion::compute_dtype_for(r, r, promotion::Compute::Arithmetic);
     auto ra = convert(*as_row_matrix(a), c);
@@ -529,7 +529,7 @@ std::unique_ptr<VectorBase> cross_product(const VectorBase& a, const VectorBase&
         }
     });
     std::unique_ptr<MatrixBase> res = c != r ? convert(*out, r, Keep::Structure) : std::move(out);
-    return as_vector(std::move(res), false);
+    return as_vector(std::move(res));
 }
 
 }  // namespace pycauset

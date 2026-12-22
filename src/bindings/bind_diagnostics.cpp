@@ -131,7 +131,7 @@ void bind_diagnostics(py::module_& m) {
                                           (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
             } else if (is_vector_object(o)) {
                 const auto& v = o.cast<const pycauset::VectorBase&>();
-                facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
+                facts[i] = py::make_tuple(py::make_tuple(v.size()),
                                           pycauset::dtype_name(v.get_data_type()), v.get_backing_file());
             } else {
                 facts[i] = py::none();
