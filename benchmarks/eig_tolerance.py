@@ -42,27 +42,31 @@ CLOSE = 1e-3  # values within this relative distance form one cluster for the su
 
 
 def errors(w, v, wr, vr, tol):
-    """Values: max |w - w_ref| / max |w_ref| after sorting both. Vectors: the largest sine of
-    the angle between a vector and the reference one of the same (sorted) value; the largest
+    """Values: max |w - w_ref| / max |w_ref|, each value against its nearest reference value
+    (a general matrix's k-th and (k+1)-th can be a conjugate pair of equal size, so a top-k cut
+    may keep either: the references are completed by their conjugates). Vectors: the largest
+    sine of the angle between a vector and the reference one of its matched value; the largest
     sine of the angle between a vector and the span of the reference vectors of its cluster
     (values within CLOSE of it, relatively: a rotation inside a close pair is no error there);
-    and the a-priori bound, the largest tol |w| / gap (gap to the nearest other reference value
-    among the k: sin <= residual / gap)."""
-    i, j = np.argsort(w.real + 1e-3 * w.imag), np.argsort(wr.real + 1e-3 * wr.imag)
-    ev = float(np.max(np.abs(w[i] - wr[j])) / np.max(np.abs(wr)))
+    and the a-priori bound, the largest tol |w| / gap (gap to the nearest other reference value:
+    sin <= residual / gap)."""
+    extra = [t for t in range(len(wr)) if np.min(np.abs(wr - np.conj(wr[t]))) > 1e-12 * np.max(np.abs(wr))]
+    ws = np.concatenate([wr, np.conj(wr[extra])])
+    j = np.array([int(np.argmin(np.abs(ws - z))) for z in w])
+    ev = float(np.max(np.abs(w - ws[j])) / np.max(np.abs(wr)))
     if v is None:
         return ev, None, None, None
-    a, b, ws = v[:, i], vr[:, j], wr[j]
+    vs = np.concatenate([vr, np.conj(vr[:, extra])], axis=1)
+    a, b = v, vs[:, j]
     r = a - b * np.sum(np.conj(b) * a, axis=0)  # a's part off b (unit vectors): the sine, to rounding
     vec = float(np.max(np.linalg.norm(r, axis=0)))
     sub, bound = 0.0, 0.0
-    for t in range(len(ws)):
-        d = np.abs(ws - ws[t])
-        cl = np.flatnonzero(d <= CLOSE * abs(ws[t]))
-        q = b[:, cl]
+    for t in range(len(w)):
+        d = np.abs(ws - ws[j[t]])
+        q = vs[:, np.flatnonzero(d <= CLOSE * abs(ws[j[t]]))]
         sub = max(sub, float(np.linalg.norm(a[:, t] - q @ (np.conj(q).T @ a[:, t]))))
-        d[t] = np.inf
-        bound = max(bound, tol * abs(ws[t]) / max(float(d.min()), 1e-300))
+        d[j[t]] = np.inf
+        bound = max(bound, tol * abs(ws[j[t]]) / max(float(d.min()), 1e-300))
     return ev, vec, sub, min(bound, 1.0)
 
 
