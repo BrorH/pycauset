@@ -374,7 +374,6 @@ std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, cons
     return out;
 }
 
-static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
 // ------------------------------------------------------------- the storage tier
 // Unsigned integers are storage-tier dtypes (documentation/dev/design/TIERS.md): an operation widens the
@@ -491,27 +490,7 @@ static bool factor_folds(const MatrixBase& a, std::complex<double> k) {
     return finite(f) && f != zero && std::abs(f) >= std::numeric_limits<double>::min();
 }
 
-// A structural zero times anything is 0 (maintainer decision; ViewValue.hpp's structural-zero rule):
-// A * s with s infinite or nan, A triangular / diagonal / an identity / antisymmetric and the
-// result dense, has 0 where A has a structural zero (pattern::StructuralRule, the element-wise
-// product's rule too), not NumPy's 0 * inf = nan. The kernels apply the op to the empty part's
-// zero; this rare case is patched after them, in the logical orientation. Stored zeros still give
-// nan. T * (inf + 1j) and int32 T * inf were nan there.
 static std::unique_ptr<MatrixBase> scalar_op_compute(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
-    auto out = scalar_op_compute_raw(a, op, s);
-    if (out && op == ScalarOpKind::Mul && !a.is_subview() && out->get_structure() == Structure::DENSE &&
-        out->rows() == a.rows() && out->cols() == a.cols() && !is_integer_or_bit(out->get_data_type())) {
-        const std::complex<double> c = s.as_complex();
-        const pattern::StructuralRule zeros(a);
-        if (zeros.kind != pattern::StructuralRule::None && (!std::isfinite(c.real()) || !std::isfinite(c.imag())))
-            for (uint64_t i = 0; i < out->rows(); ++i)
-                for (uint64_t j = 0; j < out->cols(); ++j)
-                    if (zeros.at(i, j)) out->set_element_as_double(i, j, 0.0);
-    }
-    return out;
-}
-
-static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s) {
     const DataType in = a.get_data_type();
     if (s.beyond_64_bits && is_integer_or_bit(in)) {
         // True division converts the integers to float64 first (NumPy: int8 / 2**64 is 1.6e-19;
@@ -520,7 +499,7 @@ static std::unique_ptr<MatrixBase> scalar_op_compute_raw(const MatrixBase& a, Sc
         if (op == ScalarOpKind::TrueDiv || op == ScalarOpKind::RTrueDiv) {
             ScalarArg f = s;
             f.beyond_64_bits = false;
-            return scalar_op_compute_raw(a, op, f);
+            return scalar_op_compute(a, op, f);
         }
         throw std::overflow_error("Python integer out of bounds for int64 and uint64 (PyCauset does not wrap)");
     }
