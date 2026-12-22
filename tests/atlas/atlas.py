@@ -22,6 +22,7 @@ Run `python -m tests.atlas.atlas` (from the repo root) to regenerate documentati
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import itertools
 import os
 import platform
@@ -1254,6 +1255,7 @@ class Cell:
     numpy_dtype: str = ""
     error: str = ""
     seconds: float = 0.0
+    digest: str = ""  # the result's bits (dtype, shape, bytes); past_memory --bits compares RAM and disk
 
     def key(self) -> str:
         parts = [self.op, self.dtype + (f"x{self.dtype2}" if self.dtype2 else ""),
@@ -1526,6 +1528,7 @@ def _run_cell(cell: Cell, op: Op, seed: int, view_fn) -> Cell:
         cell.path = "-"
         return cell
     cell.result_dtype = got_dtype
+    cell.digest = _digest(got)
     arith = _scalar_precision(r, got_dtype, xdt, ydt) if got_dtype in DTYPES else xdt
     try:
         ok = _check(op, cell, got, a, b, arith, xdt, ydt)
@@ -1577,6 +1580,16 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
             and cell.error.startswith("OverflowError")):
         return True  # an integer power or product past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
+
+
+def _digest(got) -> str:
+    """The result's exact bits: dtype, shape and bytes of every part (a tuple's in order)."""
+    h = hashlib.sha1()
+    for part in (got if isinstance(got, tuple) else (got,)):
+        a = np.asarray(part)
+        h.update(f"{a.dtype.str}{a.shape};".encode())
+        h.update(repr(a.tolist()).encode() if a.dtype == object else np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()
 
 
 def _materialize(r, op: Op):
