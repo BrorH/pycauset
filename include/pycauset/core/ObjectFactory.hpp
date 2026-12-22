@@ -52,8 +52,7 @@ public:
         DataType dtype,
         Structure mtype,
         uint64_t seed = 0,
-        std::complex<double> scalar = 1.0,
-        bool is_transposed = false
+        std::complex<double> scalar = 1.0
     );
 };
 

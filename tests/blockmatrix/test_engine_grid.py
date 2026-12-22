@@ -287,3 +287,18 @@ def test_a_write_into_a_grid_takes_the_grids_dtype_not_its_leafs():
         H[0, 1] = v
         ref[0, 1] = v
         np.testing.assert_array_equal(np.asarray(H), ref)
+
+
+@pytest.mark.parametrize("dtype", ["bool", "float64"])
+def test_a_grid_with_a_1x1_triangle_leaf_multiplies(dtype):
+    """The disjoint union of causal sets, one of a single element: G @ G raised "a result other
+    than the call's was written into the destination" (a 1 x 1 sum of leaf products, catalog 626)."""
+    C1 = pc.causal_matrix(1, seed=1) if dtype == "bool" else pc.TriangularMatrix(1, dtype=dtype, has_diagonal=True)
+    if dtype != "bool":
+        C1[0, 0] = 2.0
+    C2 = pc.causal_matrix(2, seed=3) if dtype == "bool" else pc.TriangularMatrix(2, dtype=dtype, has_diagonal=True)
+    for rows in (((C1, pc.zeros((1, 1), dtype=dtype)), (pc.zeros((1, 1), dtype=dtype), C1)),
+                 ((C2, pc.zeros((2, 1), dtype=dtype)), (pc.zeros((1, 2), dtype=dtype), C1))):
+        G = pc.block([list(r) for r in rows])
+        g = np.asarray(G)
+        np.testing.assert_array_equal(np.asarray(G @ G), g @ g)

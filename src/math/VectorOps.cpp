@@ -82,7 +82,7 @@ std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v) {
     return out;
 }
 
-std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transposed) {
+std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m) {
     const uint64_t n = m->rows() * m->cols();
     if (m->rows() != 1 && m->cols() != 1) throw std::logic_error("as_vector: result is not 1 x n");
     // Row storage maps onto a vector. A view (factor, conjugation: -v, 2 * v, 2.5 * v, v.conj())
@@ -106,7 +106,6 @@ std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m, bool transp
     });
     out->set_scalar(m->get_scalar());
     out->set_conjugated(m->is_conjugated());
-    out->set_transposed(transposed);
     return out;
 }
 
@@ -124,15 +123,12 @@ std::unique_ptr<VectorBase> unit_proxy_of(const VectorBase& u, uint64_t len, uin
 }
 uint64_t active_of(const VectorBase& u) { return static_cast<const UnitVector&>(u).get_active_index(); }
 
-// A dense vector of n elements, transposed or not: rp[fill] everywhere, rp[pi] at fi for each
-// (pi, fi). Null when rp is not a plain dense vector of a byte-addressed dtype. (rp, from the
-// proxies, is never transposed: requiring it to match sent every transposed unit vector to the
-// write-out, u.T + w.T at 2^20 0.4x NumPy.)
+// A dense vector of n elements: rp[fill] everywhere, rp[pi] at fi for each (pi, fi). Null when
+// rp is not a plain dense vector of a byte-addressed dtype.
 std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fill,
-                                   std::initializer_list<std::pair<uint64_t, uint64_t>> sets, bool transposed) {
+                                   std::initializer_list<std::pair<uint64_t, uint64_t>> sets) {
     const DataType dt = rp.get_data_type();
-    if (dt == DataType::BIT || rp.get_scalar() != std::complex<double>(1.0, 0.0) || rp.is_conjugated() ||
-        rp.is_transposed())
+    if (dt == DataType::BIT || rp.get_scalar() != std::complex<double>(1.0, 0.0) || rp.is_conjugated())
         return nullptr;
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
@@ -150,7 +146,6 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
             const auto f = p[fill];
             ParallelForRange(0, n, [&](size_t b, size_t e) { std::fill(d + b, d + e, f); });
             for (const auto& [pi, fi] : sets) d[fi] = p[pi];
-            o->set_transposed(transposed);
             out = std::move(o);
         }
     });
@@ -162,26 +157,26 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s) {
     if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
         const auto rp = scalar_op(*unit_proxy_of(v, 2, 0), op, s);
-        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}}, v.is_transposed())) return out;
+        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}})) return out;
     }
     auto row = as_row_matrix(v);
-    return as_vector(scalar_op(*row, op, s), v.is_transposed());
+    return as_vector(scalar_op(*row, op, s));
 }
 
 std::unique_ptr<VectorBase> negate(const VectorBase& v) {
     if (v.get_structure() == Structure::UNIT_VECTOR && v.size() > 2) {
         const auto rp = negate(*unit_proxy_of(v, 2, 0));
-        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}}, v.is_transposed())) return out;
+        if (auto out = spread(*rp, v.size(), 1, {{0, active_of(v)}})) return out;
     }
     auto row = as_row_matrix(v);
-    return as_vector(negate(*row), v.is_transposed());
+    return as_vector(negate(*row));
 }
 
-// A bool vector of n elements, transposed or not, from a 1 x len bool comparison result pr:
+// A bool vector of n elements from a 1 x len bool comparison result pr:
 // pr[fill] everywhere, pr[pi] at fi for each (pi, fi); a word fill (zero padding past n). Null
 // when pr is not that.
 static std::unique_ptr<VectorBase> unit_spread_bits(const MatrixBase& pr, uint64_t n, uint64_t fill,
-                                               std::initializer_list<std::pair<uint64_t, uint64_t>> sets, bool transposed) {
+                                               std::initializer_list<std::pair<uint64_t, uint64_t>> sets) {
     if (pr.rows() != 1 || pr.get_data_type() != DataType::BIT) return nullptr;
     const uint64_t words = (n + 63) / 64;
     auto out = std::make_unique<DenseVector<bool>>(n, std::string());
@@ -193,7 +188,6 @@ static std::unique_ptr<VectorBase> unit_spread_bits(const MatrixBase& pr, uint64
         if (pr.get_element_as_double(0, pi) != 0.0) w[k / 64] |= uint64_t{1} << (k % 64);
         else w[k / 64] &= ~(uint64_t{1} << (k % 64));
     }
-    out->set_transposed(transposed);
     debug_trace::set_last("vector.unit_compare");
     return out;
 }
@@ -206,38 +200,35 @@ std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const Matri
         return nullptr;
     const auto pr = compare(*as_row_matrix(*unit_proxy_of(v, 2, 0)), other, op);
     if (pr->cols() != 2) return nullptr;
-    return unit_spread_bits(*pr, v.size(), 1, {{0, active_of(v)}}, v.is_transposed());
+    return unit_spread_bits(*pr, v.size(), 1, {{0, active_of(v)}});
 }
 
 std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const VectorBase& b, CompareOp op) {
-    // Two unit vectors of one length and orientation: as against a scalar, the comparison of
+    // Two unit vectors of one length: as against a scalar, the comparison of
     // proxies of length 2 (one active index) or 3 (two) gives the bits at the active indices and
     // everywhere else (u == w at 2^20 wrote both out: 0.35x NumPy).
     if (a.get_structure() != Structure::UNIT_VECTOR || b.get_structure() != Structure::UNIT_VECTOR || a.size() != b.size() ||
-        a.size() <= 3 || a.is_transposed() != b.is_transposed())
+        a.size() <= 3)
         return nullptr;
     const uint64_t ka = active_of(a), kb = active_of(b);
     if (ka == kb) {
         const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 2, 0)), *as_row_matrix(*unit_proxy_of(b, 2, 0)), op);
-        return pr->cols() == 2 ? unit_spread_bits(*pr, a.size(), 1, {{0, ka}}, a.is_transposed()) : nullptr;
+        return pr->cols() == 2 ? unit_spread_bits(*pr, a.size(), 1, {{0, ka}}) : nullptr;
     }
     const auto pr = compare(*as_row_matrix(*unit_proxy_of(a, 3, 0)), *as_row_matrix(*unit_proxy_of(b, 3, 1)), op);
-    return pr->cols() == 3 ? unit_spread_bits(*pr, a.size(), 2, {{0, ka}, {1, kb}}, a.is_transposed()) : nullptr;
+    return pr->cols() == 3 ? unit_spread_bits(*pr, a.size(), 2, {{0, ka}, {1, kb}}) : nullptr;
 }
 
 std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, VectorBinaryOp op) {
-    // A transposed vector is NumPy's (1, n), and (n,) with (1, n) broadcasts to (1, n): the result
-    // is a row when either operand is (`v + w.T` and `ndarray + v.T` are (1, n)).
-    const bool row = a.is_transposed() || b.is_transposed();
     if (a.get_structure() == Structure::UNIT_VECTOR && b.get_structure() == Structure::UNIT_VECTOR &&
         a.size() == b.size() && a.size() > 3) {
         const uint64_t ka = active_of(a), kb = active_of(b);
         if (ka == kb) {
             const auto rp = binary_op(*unit_proxy_of(a, 2, 0), *unit_proxy_of(b, 2, 0), op);
-            if (auto out = spread(*rp, a.size(), 1, {{0, ka}}, row)) return out;
+            if (auto out = spread(*rp, a.size(), 1, {{0, ka}})) return out;
         } else {
             const auto rp = binary_op(*unit_proxy_of(a, 3, 0), *unit_proxy_of(b, 3, 1), op);
-            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}}, row)) return out;
+            if (auto out = spread(*rp, a.size(), 2, {{0, ka}, {1, kb}})) return out;
         }
     }
     // The 1 x n rows broadcast as matrices do: a length-1 vector with any (NumPy; it raised)
@@ -251,7 +242,7 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
         case VectorBinaryOp::Mul: r = elementwise_multiply(*ra, *rb); break;
         case VectorBinaryOp::Div: r = elementwise_divide(*ra, *rb); break;
     }
-    return as_vector(std::move(r), row);
+    return as_vector(std::move(r));
 }
 
 // Entry: diagonal_of (protocol: Adding Operations).
@@ -294,7 +285,7 @@ std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bo
                    std::complex<float>, std::complex<double>>(dc, [&](auto tag) {
         out = linear_of<typename decltype(tag)::type>(*row, n, difference);
     });
-    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt), false);  // rounded once
+    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt));  // rounded once
     return out;
 }
 
@@ -344,7 +335,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
             for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)
         }
     });
-    return as_vector(std::move(row), false);
+    return as_vector(std::move(row));
 }
 
 }  // namespace pycauset

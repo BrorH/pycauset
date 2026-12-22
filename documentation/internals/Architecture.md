@@ -194,8 +194,8 @@ the code it replaces runs: a `CausalSet` is a bit `TriangularMatrix` (below).
 
 ## Storage
 
-A new object lives in RAM while it fits the memory budget (`core/MemoryBudget.hpp`,
-`budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
+A new object lives in RAM while it fits the memory budget (`core::Plan::place`, the one
+placement call: the operation's plan, carried into the pool's workers, then `budget::place_in_ram`): the `MemoryGovernor`'s free-memory figure less the reserve and the
 working memory running calls have claimed, and at most the memory limit (`pc.set_memory_limit`)
 less the process's private memory. Otherwise it goes to a temporary file in the backing
 directory; objects below 1 MiB always stay in RAM. `storage="disk"` and `max_in_ram_bytes` are
