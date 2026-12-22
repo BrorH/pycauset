@@ -633,7 +633,8 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     causet = None
     if metadata.get("object_type") == "CausalSet":
         causet = _load_causet(obj, metadata, path)
-        causet._drawn = metadata.get("drawn") or None
+        drawn = metadata.get("drawn")
+        causet._drawn = drawn if isinstance(drawn, str) and drawn else None  # (as CausalSet.drawn takes it)
     # Derived values go to the object they were computed for: a causal set's causal matrix.
     target = causet.causal_matrix if causet is not None else obj
 
