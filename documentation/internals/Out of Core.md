@@ -83,7 +83,7 @@ drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 
 recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z). At n = 1000 to 4000
 (one slab) against the deleted LAPACK-copy routines, interleaved runs (profiles `ab-old` /
-`ab-new-slab-rows` of `dense_linalg.py`, three rounds in turns, 20261222T1225-1233Z): `cholesky` 20
+`ab-new-slab-rows` of `dense_linalg.py`, three rounds in turns, 20261222T121950Z-122258Z): `cholesky` 20
 to 30 % faster from n = 2000, `lu` 9 to 12 % faster at every n (the unpack writes each row across, in
 parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slower), `lu_factor` the
 same within this VM's noise.
