@@ -78,17 +78,18 @@ def main() -> int:
     ap.add_argument("--full-max", type=int, default=2000, help="largest n with NumPy's full solve as reference")
     ap.add_argument("--random-max", type=int, default=20000, help="largest n of the random dense matrix")
     ap.add_argument("--dims", type=int, nargs="*", default=[2, 4], help="the sprinkles' dimensions")
+    ap.add_argument("--tols", type=float, nargs="+", default=list(TOLS))
     ap.add_argument("--general-max", type=int, default=0, help="largest n of the random general (non-symmetric) matrix")
     add_arguments(ap)
     a = ap.parse_args()
-    rec = Run("eig_tolerance", a, settings={"tols": TOLS, "seeds": a.seeds, "full_max": a.full_max})
+    rec = Run("eig_tolerance", a, settings={"tols": a.tols, "seeds": a.seeds, "full_max": a.full_max})
     warnings.simplefilter("ignore")
     native = pc._native
     print(f"{'case':28} {'call':9} {'n':>6} {'k':>4} {'tol':>6} {'s':>8} {'val err':>9} {'vec err':>9} "
           f"{'subspace':>9} {'bound':>9} route", flush=True)
 
     def run(case, call, fn, n, k, ref, params):
-        for tol in TOLS:
+        for tol in a.tols:
             native._debug_clear_kernel_trace()
             t0 = time.perf_counter()
             out = fn(tol)
@@ -110,8 +111,8 @@ def main() -> int:
 
     def reference(full, fn, k, vectors):
         if full is not None:
-            w, v = full
-            return top(w, v if vectors else None, k)
+            w, v = full  # the whole spectrum: each value is matched to its nearest
+            return w, (v if vectors else None)
         out = fn(1e-13)
         w, v = (out if isinstance(out, tuple) else (out, None))
         return np.asarray(pc.to_numpy(w)), (None if v is None else np.asarray(pc.to_numpy(v)))
@@ -134,17 +135,19 @@ def main() -> int:
         # A random general matrix (Arnoldi): eigvals and eig with k, values not guaranteed by the
         # residual (their error is about the residual times the value's condition number).
         if n <= a.general_max:
-            rng = np.random.default_rng(n + 1)
-            x = rng.standard_normal((n, n)) / np.sqrt(n)
-            G = pc.matrix(x)
-            full = np.linalg.eig(x) if n <= a.full_max else None
-            del x
-            for k in a.k:
-                for call, vec in (("eigvals", False), ("eig", True)):
-                    def f(t, k=k, vec=vec):
-                        return (pc.eig if vec else pc.eigvals)(G, k=k, tol=t)
-                    run("random general", call, f, n, k, reference(full, f, k, vec), {"matrix": "general"})
-            del G, full
+            for seed in a.seeds:
+                rng = np.random.default_rng(n + 1 + 1000 * (seed - 1))  # seed 1: the first runs' matrix
+                x = rng.standard_normal((n, n)) / np.sqrt(n)
+                G = pc.matrix(x)
+                full = np.linalg.eig(x) if n <= a.full_max else None
+                del x
+                for k in a.k:
+                    for call, vec in (("eigvals", False), ("eig", True)):
+                        def f(t, k=k, vec=vec):
+                            return (pc.eig if vec else pc.eigvals)(G, k=k, tol=t)
+                        params = {"matrix": "general", "seed": seed}
+                        run(f"random general seed {seed}", call, f, n, k, reference(full, f, k, vec), params)
+                del G, full
         # Pauli-Jordan: iD (Hermitian, eigh / eigvalsh) and D (antisymmetric, eig / eigvals).
         for dim in a.dims:
             for seed in a.seeds:
