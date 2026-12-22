@@ -1,0 +1,184 @@
+"""The slab LU and Cholesky (src/compute/ooc/SlabLu.cpp): factorizations and solves of matrices
+of more than one column slab, the same bits in memory and past it, NumPy's values to rounding.
+
+The slab size is set small (pc._native._set_slab_bytes) so that matrices of a few hundred rows
+have several slabs; the out-of-core route is forced as tests/engine/test_out_of_core.py does (a
+huge memory reserve: nothing fits in RAM, every result is a file)."""
+
+import numpy as np
+import pytest
+
+import pycauset as pc
+from pycauset import _native as native
+
+SLAB = 96 * 1024  # bytes: at n = 300 float64, 64 columns a slab (5 slabs)
+
+
+class _NoRam:
+    def __enter__(self):
+        self.previous = native._get_ram_safety_margin()
+        native._set_ram_safety_margin(1 << 62)
+        self.threshold = pc._native._set_thread_placement(0)
+        return self
+
+    def __exit__(self, *exc):
+        native._set_ram_safety_margin(self.previous)
+        pc._native._set_thread_placement(self.threshold)
+        return False
+
+
+@pytest.fixture(autouse=True)
+def small_slabs():
+    previous = native._set_slab_bytes(SLAB)
+    yield
+    native._set_slab_bytes(previous)
+
+
+def _file_backed(m) -> bool:
+    return m.backing_file not in ("", ":memory:")
+
+
+def _rand(rng, shape, dtype):
+    a = rng.standard_normal(shape)
+    if np.dtype(dtype).kind == "c":
+        a = a + 1j * rng.standard_normal(shape)
+    if np.dtype(dtype).kind in "iu":
+        a = rng.integers(-9, 10, size=shape)
+    return a.astype(dtype)
+
+
+def _tol(dtype):
+    return 2e-3 if np.dtype(dtype) in (np.float32, np.complex64) else 1e-9
+
+
+def _both(fn, make):
+    """fn on a fresh matrix in RAM and on a fresh one past the RAM: (ram result, disk result)."""
+    ram = fn(make())
+    with _NoRam():
+        disk = fn(make())
+    return ram, disk
+
+
+def _np(x):
+    return np.asarray(x)
+
+
+def _same_bits(a, b):
+    a, b = _np(a), _np(b)
+    assert a.dtype == b.dtype and a.shape == b.shape
+    assert np.array_equal(a.view(np.uint8), b.view(np.uint8)), np.max(np.abs(a - b))
+
+
+DTYPES = ["float64", "float32", "complex128", "complex64"]
+
+
+@pytest.mark.parametrize("dtype", DTYPES + ["int32"])
+@pytest.mark.parametrize("shape", [(300, 300), (340, 230), (230, 340)])
+def test_lu_factor_by_slabs_same_bits_in_ram_and_on_disk(shape, dtype, rng):
+    a = _rand(rng, shape, dtype)
+    ram, disk = _both(lambda m: pc.lu_factor(m), lambda: pc.matrix(a))
+    _same_bits(ram[0], disk[0])
+    _same_bits(ram[1], disk[1])
+    # SciPy's lu_factor's meaning: A = P L U with the interchanges in order.
+    lu, piv = _np(ram[0]), _np(ram[1])
+    m, n = shape
+    k = min(m, n)
+    l = np.tril(lu[:, :k], -1) + np.eye(m, k)
+    u = np.triu(lu[:k, :])
+    perm = np.arange(m)
+    for i, p in enumerate(piv):
+        perm[[i, p]] = perm[[p, i]]
+    ref = a.astype(lu.dtype)[perm]
+    assert np.allclose(l @ u, ref, atol=_tol(dtype) * np.abs(a).max() * 10)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_solve_det_slogdet_inv_by_slabs(dtype, rng):
+    n = 300
+    a = _rand(rng, (n, n), dtype) + 4 * np.eye(n, dtype=dtype)
+    b = _rand(rng, (n, 3), dtype)
+    tol = _tol(dtype)
+    x_ram, x_disk = _both(lambda m: pc.solve(m, pc.matrix(b)), lambda: pc.matrix(a))
+    _same_bits(x_ram, x_disk)
+    assert np.allclose(_np(x_ram), np.linalg.solve(a, b), rtol=tol, atol=tol)
+    d_ram, d_disk = _both(pc.det, lambda: pc.matrix(a))
+    assert d_ram == d_disk
+    s_ref, l_ref = np.linalg.slogdet(a)
+    s, logabs = pc.slogdet(pc.matrix(a))
+    assert np.isclose(logabs, l_ref, rtol=tol) and np.isclose(s, s_ref, rtol=tol, atol=tol)
+    i_ram, i_disk = _both(pc.inv, lambda: pc.matrix(a))
+    _same_bits(i_ram, i_disk)
+    assert np.allclose(_np(i_ram), np.linalg.inv(a), rtol=tol * 10, atol=tol * 10)
+
+
+def test_disk_route_is_the_slab_route_and_writes_files(rng):
+    n = 300
+    a = rng.standard_normal((n, n)) + 4 * np.eye(n)
+    with _NoRam():
+        m = pc.matrix(a)
+        lu, piv = pc.lu_factor(m)
+        assert _file_backed(lu)
+        x = pc.solve(m, pc.matrix(np.ones((n, 2))))
+        assert _file_backed(x)
+    assert np.allclose(_np(x), np.linalg.solve(a, np.ones((n, 2))))
+
+
+@pytest.mark.parametrize("trans", [0, 1, 2])
+@pytest.mark.parametrize("dtype", ["float64", "complex128"])
+def test_lu_solve_trans_by_slabs(trans, dtype, rng):
+    n = 300
+    a = _rand(rng, (n, n), dtype) + 4 * np.eye(n, dtype=dtype)
+    b = _rand(rng, (n, 4), dtype)
+    op = {0: a, 1: a.T, 2: a.conj().T}[trans]
+    ram, disk = _both(lambda m: pc.lu_solve(pc.lu_factor(m), pc.matrix(b), trans=trans), lambda: pc.matrix(a))
+    _same_bits(ram, disk)
+    assert np.allclose(_np(ram), np.linalg.solve(op, b), atol=1e-9)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("shape", [(300, 300), (340, 230), (230, 340)])
+def test_lu_by_slabs(shape, dtype, rng):
+    a = _rand(rng, shape, dtype)
+    ram, disk = _both(pc.lu, lambda: pc.matrix(a))
+    for r, d in zip(ram, disk):
+        _same_bits(r, d)
+    p, l, u = (_np(x) for x in ram)
+    # SciPy's p_indices: A = L[p] @ U.
+    assert np.allclose(l[p] @ u, a, atol=_tol(dtype) * 10)
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+def test_cholesky_by_slabs(dtype, rng):
+    n = 300
+    g = _rand(rng, (n, n), dtype)
+    a = g @ g.conj().T + n * np.eye(n, dtype=dtype)
+    ram, disk = _both(pc.cholesky, lambda: pc.matrix(a))
+    _same_bits(ram, disk)
+    tol = _tol(dtype)
+    assert np.allclose(_np(ram), np.linalg.cholesky(a), rtol=tol, atol=tol * np.sqrt(n))
+
+
+def test_cholesky_by_slabs_not_positive_definite(rng):
+    a = rng.standard_normal((300, 300))
+    a = a + a.T
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.cholesky(pc.matrix(a))
+
+
+def test_singular_by_slabs_raises_as_numpy():
+    a = np.ones((300, 300))
+    with pytest.raises(np.linalg.LinAlgError):
+        pc.solve(pc.matrix(a), pc.matrix(np.ones((300, 1))))
+    assert pc.det(pc.matrix(a)) == 0.0
+
+
+def test_one_slab_is_the_kernels_call(rng):
+    """A matrix of one slab (80 KB here) is the LU kernel's whole call: the bits of the default slab size."""
+    a = rng.standard_normal((100, 100))
+    small = pc.lu_factor(pc.matrix(a))
+    native._set_slab_bytes(0)
+    try:
+        default = pc.lu_factor(pc.matrix(a))
+    finally:
+        native._set_slab_bytes(SLAB)
+    _same_bits(small[0], default[0])
