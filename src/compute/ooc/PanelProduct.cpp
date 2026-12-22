@@ -132,14 +132,22 @@ T dense_alpha(const MatrixBase& m, std::complex<double> vs) {
 }
 
 // Which route the float64 block product takes for m (block_product_ok / block_product).
-enum class BlockKind { None, Dense, Packed, DenseRows };
+enum class BlockKind { None, Dense, Packed, DenseRows, Pending };
 BlockKind block_kind(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType d = m.get_data_type();
     const std::complex<double> s = m.get_scalar();
     if (m.rows() != m.cols() || m.rows() == 0 || s.imag() != 0.0 || !std::isfinite(s.real()) || cls::bit_view(m) ||
-        cls::closure(m) || !m.shared_mapper() || m.shared_mapper()->is_pending())
+        cls::closure(m) || !m.shared_mapper())
         return BlockKind::None;
+    // A pending dense float64 element-wise result (astype's cast, a solver's dtype=): its rows
+    // made a panel at a time (make_rows), never written out.
+    if (m.shared_mapper()->is_pending()) {
+        const auto r = elementwise_rows(m);
+        return r && d == DataType::FLOAT64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
+                   ? BlockKind::Pending
+                   : BlockKind::None;
+    }
     if (st == Structure::DENSE && d == DataType::FLOAT64) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
     if (d == DataType::FLOAT64 && !m.is_subview() &&
@@ -335,9 +343,18 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
 bool cpu::block_product_ok(const MatrixBase& m) { return block_kind(m) != BlockKind::None; }
 
 bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double* y) {
-    const BlockKind kind = block_kind(m);
+    BlockKind kind = block_kind(m);
     const uint64_t n = m.rows();
     if (kind == BlockKind::None || w < 1) return false;
+    // A pending cast that fits the free memory is written out once (its first pass) and read as
+    // stored: converting every pass cost 1.5x the time (eigvalsh, n = 6,000, k = 5: 5.35 s against
+    // 3.51 s); one that does not fit is read a panel at a time (make_rows). The same values both
+    // ways (make_rows gives the eager cast's).
+    if (kind == BlockKind::Pending && core::budget::fits(n * n * sizeof(double))) {
+        (void)m.require_mapper()->get_data();  // (computes the pending storage)
+        kind = block_kind(m);
+        if (kind == BlockKind::None) return false;
+    }
     require_blas_dims({n, m.base_cols(), n * w}, "block product");
     if (kind == BlockKind::Dense) {
         dense_panels<double>(m, dense_alpha<double>(m, 1.0), x, w, y);
@@ -347,6 +364,22 @@ bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double
     if (kind == BlockKind::Packed) {
         if (!packed_product<double>(m, x, w, y)) return false;
         debug_trace::set_last("cpu.block.packed");
+        return true;
+    }
+    if (kind == BlockKind::Pending) {  // (block_kind: dense float64 rows of make_rows)
+        const ElementwiseRows r = *elementwise_rows(m);
+        const uint64_t row_bytes = n * sizeof(double);
+        const std::vector<uint64_t> starts = ooc::row_panels(n, row_bytes);
+        const core::PoolScratch<double> panel((starts.size() > 2 ? starts[1] : n) * n);
+        const double alpha = m.get_scalar().real();
+        for (size_t p = 0; p + 1 < starts.size(); ++p) {
+            const uint64_t i0 = starts[p], i1 = starts[p + 1];
+            make_rows(r, i0 * row_bytes, i1 * row_bytes, panel.get(), p + 2 < starts.size() ? starts[p + 2] * row_bytes : 0);
+            blas::gemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<blas_int>(i1 - i0), static_cast<blas_int>(w),
+                       static_cast<blas_int>(n), alpha, panel.get(), static_cast<blas_int>(n), x, static_cast<blas_int>(w), 0.0,
+                       y + i0 * w, static_cast<blas_int>(w));
+        }
+        debug_trace::set_last("cpu.block.pending_rows");
         return true;
     }
     // Dense integer storage: a panel of rows at a time in float64 (the value reader), one ?gemm.

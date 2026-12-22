@@ -6,7 +6,7 @@ search:
 # pycauset.eig
 
 ```python
-pycauset.eig(a, *, k=None, m=None, tol=None)
+pycauset.eig(a, *, k=None, m=None, tol=None, dtype=None)
 ```
 
 The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
@@ -55,7 +55,8 @@ rounding level of the largest one instead.
 * **a** (*matrix or array-like*): Square.
 * **k** (*int or None*): None (the default): every eigenvalue, by the dense solver above. An integer: only the `k` of largest magnitude, by the top-k solver (see "Top-k" above).
 * **m** (*int or None*): With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger `m` can converge in fewer passes and needs more memory.
-* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **tol** (*float or None*): With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision, 1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
+* **dtype** (*dtype or None*): The working dtype (None: `a`'s own; float32 input is solved in float32, never promoted silently). `dtype="float64"` (complex128 for complex input) solves in double precision, reading `a` as `a.astype(dtype)` does: lazily, without a stored copy where the solver reads `a` by products (the top-k solver), as a working copy where it factors `a` (the dense solve, which copies `a` in any case).
 
 ## Returns
 

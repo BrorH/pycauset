@@ -485,7 +485,7 @@ whole spectrum against the time for the top 10, as the matrix grows.
 | Option | Meaning |
 |---|---|
 | `k` | how many eigenvalues to return, ordered by descending magnitude |
-| `tol` | the accuracy asked for (default `1e-6`); a result that does not reach it raises `RuntimeError` |
+| `tol` | the accuracy asked for (default: `1e-6` for `eigvalsh` and single precision, else `1e-10`; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
 
 The same call works for a matrix stored in a file; the timings are in the
 [[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
@@ -568,9 +568,33 @@ Solving, inverting, factorising and eigenvalues compute in floating point:
 'float32'
 ```
 
-`eig` and `eigvals` of float32 input are computed in single precision; convert with
-`astype("float64")` first for more digits ([[guides/Differences from NumPy.md|Differences from
-NumPy]] has the comparison).
+PyCauset never promotes for accuracy behind your back: float32 in means float32 work, as the
+table says. Single precision holds about 7 digits. In practice the top-k eigenvalues come out
+right to about 6 digits, and the eigenvectors and the small eigenvalues to about 3 (on a
+Pauli-Jordan matrix, the smallest nonzero eigenvalue to 3 digits). When you want more, ask for it
+in one of two ways:
+
+- `A.astype("float64")`, which converts the matrix (lazily: nothing is done until it is read);
+- `dtype="float64"` on the eigenvalue functions (`eigh`, `eigvalsh`, `eig`, `eigvals`,
+  `eigvals_arnoldi`), which solves in that dtype and reads `A` as `astype` does.
+
+The iterative eigenvalue functions (with `k`) say so once per call site with a
+`PyCausetWarning` when they are given single-precision input, because double precision costs
+them little (about 1.7x the time).
+
+Their default tolerance `tol` is one rule:
+
+| call | default `tol` | why |
+|---|---|---|
+| `eigvalsh(A, k=...)` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then already good to about `tol` squared (4e-13 at n = 6,000); `1e-10` took 1.6x the time there |
+| `eigh`, `eig` and `eigvals` with `k`, and `eigvals_arnoldi` | `1e-10` | an eigenvector's error is about its residual over the gap to the next eigenvalue (off by up to 0.2% at `1e-6`), and a general matrix's eigenvalue's error is about the residual times its condition number |
+| any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-10` |
+
+The 1.6x is from random symmetric matrices, the worst case; on the Pauli-Jordan matrix of a
+sprinkle the stricter default costs almost nothing. Pass `tol=` to choose for yourself.
+
+`eig` and `eigvals` of float32 input are computed in single precision too
+([[guides/Differences from NumPy.md|Differences from NumPy]] has the comparison).
 
 ## Size: what needs RAM
 

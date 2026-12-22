@@ -242,9 +242,19 @@ def _engine_matrix(a: Any) -> Any:
     return _Matrix(np.asarray(a))
 
 
-def _linalg_matrix(a: Any) -> Any:
+def _linalg_matrix(a: Any, dtype: Any = None) -> Any:
     """`_engine_matrix` for linear algebra: a vector or a 1-D array-like raises NumPy's
-    LinAlgError, not "matrix() expects 2-D input, got 1-D"."""
+    LinAlgError, not "matrix() expects 2-D input, got 1-D". `dtype`: the solver's working dtype
+    (the `dtype=` of the solvers): the operand as `astype(dtype)` reads it (lazy: nothing is
+    converted here), so the work is in that dtype; None, the operand's own (never promoted)."""
+    if dtype is not None:
+        from .dtypes import FLOAT_DTYPES, normalize_dtype
+
+        name = normalize_dtype(dtype, np_module=np)
+        if name not in FLOAT_DTYPES:
+            raise TypeError(f"dtype={dtype!r}: a solver works in a floating dtype (float32, float64, complex64, complex128)")
+        m = _linalg_matrix(a)
+        return m if m.dtype == name else m.astype(name)
     if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
         return _ctx.native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
     if isinstance(a, _ctx.native.VectorBase) or (
@@ -261,13 +271,16 @@ def _linalg_matrix(a: Any) -> Any:
 # compute/cpu/CpuLinalg.cpp) for every dtype, structure and view, in NumPy's LAPACK dtype;
 # no NumPy fallback. eigh/eigvalsh/cholesky read the lower triangle, as NumPy does.
 
-def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, name: str) -> Any:
+def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, name: str, dtype: Any = None) -> Any:
     """The k eigenpairs of largest magnitude (eigh / eigvalsh / eig / eigvals with k): the
     iterative solvers of eigvals_arnoldi, through matrix-vector products only (native eig_topk,
-    math/Decompositions.cpp)."""
+    math/Decompositions.cpp). tol None: default_tol of the working dtype."""
     k_given = k
     k = _eigen_count(k)
-    a = _linalg_matrix(a)
+    a = _linalg_matrix(a, dtype)
+    if tol is None:
+        tol = default_tol(a, hermitian and not vectors)
+        _warn_single_precision(name, a)
     if k < 1:
         raise ValueError(f"{name}: k must be positive, got {operator.index(k_given)}")
     if k > a.rows():  # before the subspace is sized from k
@@ -283,6 +296,33 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
     _warn_tol_below_floor(name, float(tol), a.rows())
     w, v = _ctx.native._eig_topk(a, k, m, float(tol), vectors, hermitian)
     return (w, v) if vectors else w
+
+
+def default_tol(a: Any, normal_values: bool) -> float:
+    """The iterative eigensolvers' default residual tolerance, the one rule (documented in
+    "Linear Algebra Operations", "Dtypes and precision"): 1e-6 in single precision (7 digits
+    cannot reach 1e-10) and for the values alone of a symmetric / Hermitian matrix (eigvalsh:
+    their error is about residual^2 / gap, 4e-13 at n = 6,000), where 1e-10 cost 1.6x the passes;
+    1e-10 otherwise: eigenvectors (error about residual / gap: off by up to 0.2% at 1e-6) and a
+    general matrix's values (error about residual times the value's condition number)."""
+    from .dtypes import SINGLE_DTYPES
+
+    return 1e-6 if normal_values or str(a.dtype) in SINGLE_DTYPES else 1e-10
+
+
+def _warn_single_precision(name: str, a: Any) -> None:
+    """A single-precision operand of an iterative eigensolver is worked in single precision (no
+    silent promotion): its values hold about 6 digits and its eigenvectors about 3, where
+    dtype="float64" costs about 1.7x the time (n = 1,500: the memory report). Python shows it
+    once per call site (the default warnings filter)."""
+    from .dtypes import SINGLE_DTYPES
+
+    if str(a.dtype) in SINGLE_DTYPES:
+        from .warnings import PyCausetWarning, warn
+        cplx = str(a.dtype).startswith("complex")
+        warn(f"{name}: a {a.dtype} matrix is solved in single precision (about 6 digits in the eigenvalues, "
+             f"3 in the eigenvectors); dtype=\"{'complex128' if cplx else 'float64'}\" works in double "
+             f"precision (more time: about 1.7x at n = 1,500)", PyCausetWarning)
 
 
 def _warn_tol_below_floor(name: str, tol: float, n: int) -> None:
@@ -304,46 +344,46 @@ def _no_top_k_options(name: str, m: Any, tol: Any) -> None:
 
 
 @_traced("eigh")
-def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, Any]:
+def eigh(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> tuple[Any, Any]:
     """Eigenvalues (real, ascending) and eigenvectors of a symmetric / Hermitian matrix; with k
     the k of largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=True, name="eigh")
+        return _top_k(a, k, m, tol, vectors=True, hermitian=True, name="eigh", dtype=dtype)
     _no_top_k_options("eigh", m, tol)
-    return tuple(_ctx.native.eigh(_linalg_matrix(a)))
+    return tuple(_ctx.native.eigh(_linalg_matrix(a, dtype)))
 
 
 @_traced("eigvalsh")
-def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+def eigvalsh(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> Any:
     """Eigenvalues (real, ascending) of a symmetric / Hermitian matrix; with k the k of largest
     magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=True, name="eigvalsh")
+        return _top_k(a, k, m, tol, vectors=False, hermitian=True, name="eigvalsh", dtype=dtype)
     _no_top_k_options("eigvalsh", m, tol)
-    return _ctx.native.eigvalsh(_linalg_matrix(a))
+    return _ctx.native.eigvalsh(_linalg_matrix(a, dtype))
 
 
 @_traced("eig")
-def eig(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> tuple[Any, Any]:
+def eig(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> tuple[Any, Any]:
     """Complex eigenvalues and right eigenvectors of a general square matrix; with k the k of
     largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=True, hermitian=False, name="eig")
+        return _top_k(a, k, m, tol, vectors=True, hermitian=False, name="eig", dtype=dtype)
     _no_top_k_options("eig", m, tol)
-    return tuple(_ctx.native.eig(_linalg_matrix(a)))
+    return tuple(_ctx.native.eig(_linalg_matrix(a, dtype)))
 
 
 @_traced("eigvals")
-def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+def eigvals(a: Any, k: Any = None, m: Any = None, tol: Any = None, dtype: Any = None) -> Any:
     """Complex eigenvalues of a general square matrix; with k the k of largest magnitude."""
     if k is not None:
-        return _top_k(a, k, m, 1e-6 if tol is None else tol, vectors=False, hermitian=False, name="eigvals")
+        return _top_k(a, k, m, tol, vectors=False, hermitian=False, name="eigvals", dtype=dtype)
     _no_top_k_options("eigvals", m, tol)
-    return _ctx.native.eigvals(_linalg_matrix(a))
+    return _ctx.native.eigvals(_linalg_matrix(a, dtype))
 
 
 @_traced("eigvals_arnoldi")
-def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float) -> Any:
+def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float | None, dtype: Any = None) -> Any:
     """Top-k eigenvalues by magnitude: block Krylov-Schur for symmetric and antisymmetric input,
     Arnoldi (Spectra) otherwise (native; CpuIterative.cpp). Symmetric input returns real
     (float64) eigenvalues, otherwise complex128. The matrix is only touched through
@@ -354,7 +394,10 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float) -> Any:
     # Integers only (NumPy's too): int() truncated k = 2.5 to 2 and parsed "2".
     k_given = k
     k = _eigen_count(k)
-    a = _linalg_matrix(a)
+    a = _linalg_matrix(a, dtype)
+    if tol is None:
+        tol = default_tol(a, False)
+        _warn_single_precision("eigvals_arnoldi", a)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
         # (the k given: the binding's int clamps 2**31 to 2**31 - 1)
         raise ValueError(f"eigvals_arnoldi: k ({operator.index(k_given)}) exceeds the matrix size ({a.rows()})")
