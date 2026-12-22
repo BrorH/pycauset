@@ -322,7 +322,6 @@ def test_reported_bytes_of_a_freed_file_do_not_stay_counted():
         native._set_io_hints(True, True, True)
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
 def _file_pages_in_memory(m):
     """The pages of m's file in this process's memory, as the reading counts them: Linux the
     resident pages of its mappings (smaps' Rss: mapped in, as statm's shared pages; mincore would
@@ -340,6 +339,7 @@ def _file_pages_in_memory(m):
     return total
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS: no reading, 0")
 def test_the_reading_counts_the_mapped_file_pages_in_memory():
     # One reading on both systems (bug catalog 615): Linux statm's shared pages, Windows the
     # working set above the private one (it read 0 there, against the commit).
@@ -362,6 +362,9 @@ def test_the_reading_counts_the_mapped_file_pages_in_memory():
     native._set_io_hints(False, True, True)
     try:
         assert float(to_np(m).sum()) == 1.5 * 4096 * 4096  # every page mapped in
+        # A reading is kept for 50 ms (MemoryGovernor::read_pressure) and the export takes one
+        # partway through its read: the next reading within 50 ms was that figure (PR 374).
+        time.sleep(0.1)
         before = _file_pages_in_memory(m)
         reading = native._memory_pressure()["process_file_resident"]
         after = _file_pages_in_memory(m)
