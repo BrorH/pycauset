@@ -85,8 +85,8 @@ axis 0 scan is `scan(S, 1).T`.
 
 - **axis 1:** rows in tiles, in parallel; each row read through the value reader (pieces:
   values, bits, a constant), scanned left to right, written through the sink. Whole rows read in
-  bulk where the reader does (the symmetric family: its lower half by tiles, RawRows.hpp's
-  `lower_tiles`).
+  bulk where the reader does (the symmetric family: its lower half by the access planner's
+  mirror pieces, RawRows.hpp's `planned_rows`).
 - **axis 0:** bands of rows in order; in a band the columns in spans, in parallel, each column's
   running value a lane, each row of the band then written. The band is read once (into a
   buffer of a few MB), so every reader is read in stored order and the sink's stripes complete

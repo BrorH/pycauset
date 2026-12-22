@@ -320,8 +320,8 @@ public:
 
     // Whole rows [i0, i1) into buf (row-major, cols() wide) where the class is read row by row
     // anyway (bits, closures, transposed packed classes) or its rows below the diagonal are
-    // mirrored (the symmetric family: read a tile at a time, RawRows.hpp's lower_tiles; a row alone
-    // gathers its lower part down a column): one bulk read per tile instead of one per row. False
+    // mirrored (the symmetric family: read a tile at a time by the access planner's pieces,
+    // RawRows.hpp's planned_rows; a row alone gathers its lower part down a column): one bulk read per tile instead of one per row. False
     // where segments are read from storage (use segment()). `result`: the class of what the
     // kernel writes; a result that stores the symmetric family's upper half only reads its stored
     // rows as segments (zero copy).
