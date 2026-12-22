@@ -3,7 +3,7 @@
 Oracle: a vector op must give exactly what the same op gives on the 1 x n matrix holding the
 same values (dtype and values), and NumPy's values. Matrix dtype rules are tested elsewhere
 (conformance grid); here we check that vectors inherit them, plus vector-only concerns
-(orientation, bit padding, unit vectors, factors, errors).
+(no orientation, bit padding, unit vectors, factors, errors).
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def test_orientation_and_factor_carry_over():
     np.testing.assert_array_equal(to_np(w + 1), np.arange(5) * 3 + 1)
     np.testing.assert_array_equal(to_np(v * w), np.arange(5) ** 2 * 3)
     t = v.T + 1
-    assert t.is_transposed() and to_np(t).ravel().tolist() == [1, 2, 3, 4, 5]
+    assert not hasattr(t, "is_transposed") and to_np(t).tolist() == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.parametrize("n", [1, 63, 64, 65, 200])
@@ -100,14 +100,6 @@ def test_bit_vectors_of_any_length(n):
     np.testing.assert_array_equal(to_np(pc.vector(a) * 5), a.astype(np.int32) * 5)
 
 
-def test_unit_vector_and_numpy_operands():
-    e = pc.UnitVector(4, 2)
-    np.testing.assert_array_equal(to_np(e * 2.0), [0, 0, 2, 0])
-    v = pc.vector(np.ones(4))
-    np.testing.assert_array_equal(to_np(v + np.arange(4.0)), 1 + np.arange(4.0))
-    np.testing.assert_array_equal(to_np(np.arange(4.0) - v), np.arange(4.0) - 1)
-
-
 def test_errors():
     v = pc.vector(np.ones(3))
     with pytest.raises(ValueError):
@@ -116,3 +108,26 @@ def test_errors():
         v + "x"
     with pytest.raises(OverflowError):
         pc.vector(np.ones(3, dtype=np.int8)) + 2**70
+
+
+def test_a_vector_has_no_orientation_as_numpys():
+    # v.T was a (1, n) row vector: v @ w.T the outer product, v.T @ w the inner one, its own
+    # indexing, writes and reductions. Now NumPy's: v.T is v, a row is a 1 x n matrix.
+    x, y = np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])
+    v, w = pc.vector(x), pc.vector(y)
+    for t, ref in ((v.T, x.T), (v.transpose(), x.transpose()), (v.T.T, x.T.T)):
+        assert type(t) is type(v) and t.shape == ref.shape == (3,) and t.ndim == 1 and len(t) == 3
+        np.testing.assert_array_equal(to_np(t), ref)
+    z = pc.vector([1j, 2.0])
+    np.testing.assert_array_equal(to_np(z.H), np.conj([1j, 2.0]))
+    assert v @ w.T == v.T @ w == x @ y.T
+    M = pc.matrix(np.arange(9.0).reshape(3, 3))
+    np.testing.assert_array_equal(to_np(M @ v.T), np.arange(9.0).reshape(3, 3) @ x.T)
+    np.testing.assert_array_equal(to_np(pc.outer(v, w)), np.outer(x, y))
+    assert v.T[2] == 3.0 and to_np(v.T[v.T > 1]).tolist() == [2.0, 3.0]
+    assert v.reshape(1, -1).shape == (1, 3) and isinstance(v.reshape(1, -1), pc.MatrixBase)
+    assert pc.sum(v.T, axis=0) == 6.0
+    # No transposed vector can be made, also from a file or pickle saved before (refused).
+    data = np.asarray(pc._native._storage_buffer(v))
+    with pytest.raises(ValueError, match="no orientation"):
+        pc._native._storage_from("vector", "float64", 3, 1, data, 0, 1.0, True, False, False)

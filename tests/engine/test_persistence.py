@@ -110,7 +110,7 @@ def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypa
     A = pc.matrix(a)
     s, c = a[:4] + a[:4].T, np.triu(a[:4] > 0, 1)
     cases = [(A, a), (A.T, a.T), (2.5 * A, 2.5 * a), (pc.vector(a[:, 0]), a[:, 0]),
-             (pc.vector(a[:, 0]).T, a[None, :, 0]), (pc.matrix(a > 0), a > 0), (pc.symmetric(s), s),
+             (pc.vector(a[:, 0]).reshape(1, -1), a[None, :, 0]), (pc.matrix(a > 0), a > 0), (pc.symmetric(s), s),
              (pc.causal_matrix(c), c), (pc.causal_matrix(c).T, c.T)]
     for obj, ref in cases:
         npy, npz, comp = tmp_path / "x.npy", tmp_path / "x.npz", tmp_path / "c.npz"

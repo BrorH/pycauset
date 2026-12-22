@@ -117,7 +117,7 @@ def products(m, a: np.ndarray, x: np.ndarray):
 def main() -> int:
     warnings.simplefilter("ignore")
     np.seterr(all="ignore")
-    skip = ("vector", "unit_vector")
+    skip = ("vector",)
     structs = sys.argv[1].split(",") if len(sys.argv) > 1 else [s for s in A.STRUCTURES if s not in skip]
     bad = 0
     for s, d, vw in itertools.product(structs, A.DTYPES, VIEWS):

@@ -231,7 +231,7 @@ def _describe_section(o: Any) -> dict[str, Any]:
         "rows": int(rows),
         "cols": int(cols),
         "seed": int(getattr(o, "seed", 0)),
-        "is_transposed": bool(o.is_transposed()),
+        "is_transposed": False if is_vector else bool(o.is_transposed()),
         "is_conjugated": bool(o.is_conjugated()),
         "scalar": {"real": float(complex(scalar).real), "imag": float(complex(scalar).imag)},
     }
@@ -246,7 +246,7 @@ def _open_section(desc: dict[str, Any], path: Path) -> Any:
     structure, dtype = desc["structure"], desc["dtype"]
     rows, cols = int(desc["rows"]), int(desc["cols"])
     transposed = bool(desc["is_transposed"])
-    if structure in ("vector", "unit_vector"):
+    if structure == "vector":
         srows, scols = rows, 1
     else:
         srows, scols = (cols, rows) if transposed else (rows, cols)
@@ -256,7 +256,7 @@ def _open_section(desc: dict[str, Any], path: Path) -> Any:
         scalar = scalar.real
     o = _native._open_storage(structure, dtype, srows, scols, str(path), int(desc["offset"]), int(desc["seed"]),
                                   scalar, transposed, bool(desc.get("has_diagonal", False)))
-    if structure not in ("identity", "unit_vector"):  # (they store nothing: no bytes to check)
+    if structure != "identity":  # (it stores nothing: no bytes to check)
         if _native._storage_bytes(o) != int(desc["length"]):
             return None
         if format(int(_native._payload_checksum(o)), "016x") != desc["checksum"]:
@@ -325,7 +325,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         if isinstance(payload_obj, _native.MatrixBase):
             rows, cols = payload_obj.rows(), payload_obj.cols()
         else:  # a vector
-            rows, cols = payload_obj.size, 1  # the stored length (len of a transposed vector is 1)
+            rows, cols = payload_obj.size, 1  # the stored length
 
         scalar = getattr(payload_obj, "scalar", 1.0)
         view: dict[str, Any] = {
@@ -414,7 +414,7 @@ def save(obj: Any, path: str | Path, *, keep_matrix: bool = False, attrs: dict[s
         # (the old file's metadata block) in as a payload.
         # A lazy product is computed straight into its section (530): it is then the saved file's.
         computed = _save_pending(payload_obj, part, payload_offset, fd, path)
-        if structure in ("identity", "unit_vector"):
+        if structure == "identity":
             payload_length, payload_checksum = 0, format(int(_native._payload_checksum(payload_obj)), "016x")
         elif computed is not None:
             payload_length, payload_checksum = computed
@@ -530,7 +530,7 @@ def _abandon(fd: int, part: Path | None) -> None:
 def _write_section(o: Any, handle: int, end: int, path: Path) -> dict[str, Any]:
     """`o` written as a section after `end` (64-byte aligned), described for `_open_section`."""
     offset = _align_up(end, 64)
-    if _native._structure_of(o) in ("identity", "unit_vector"):  # (they store nothing)
+    if _native._structure_of(o) == "identity":  # (it stores nothing)
         length, checksum = 0, format(int(_native._payload_checksum(o)), "016x")
     else:
         length, checksum = _write_payload(o, handle, offset, path)
@@ -609,7 +609,7 @@ def info(path: str | Path) -> dict[str, Any]:
         kind, structure = "causal set", meta.get("structure")
     else:
         structure = meta.get("structure")
-        kind = "vector" if structure in ("vector", "unit_vector") else "matrix"
+        kind = "vector" if structure == "vector" else "matrix"
     rows, cols = meta.get("rows"), meta.get("cols")
     out: dict[str, Any] = {
         "kind": kind,
@@ -721,7 +721,7 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     dtype = metadata.get("dtype")
     if not isinstance(structure, str) or structure not in _PAYLOAD_LAYOUT or not isinstance(dtype, str):
         raise ValueError(f"invalid file: unknown structure/dtype {structure!r}/{dtype!r}")
-    if structure in ("vector", "unit_vector"):
+    if structure == "vector":
         storage_rows, storage_cols = rows, 1
     elif structure not in ("dense", "identity") and rows != cols:
         raise ValueError(f"{structure} matrix requires rows == cols (got rows={rows}, cols={cols})")
@@ -744,16 +744,16 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     count = {"raw_dense": rows * cols, "raw_diagonal": rows, "raw_triangular": rows * (rows - 1) // 2}[
         _PAYLOAD_LAYOUT[structure]]
     need = (count * width + 7) // 8
-    if dtype == "bool" and _PAYLOAD_LAYOUT[structure] == "raw_dense" and structure not in ("vector", "unit_vector"):
+    if dtype == "bool" and _PAYLOAD_LAYOUT[structure] == "raw_dense" and structure != "vector":
         # A dense bit matrix's stored rows are 512-bit aligned.
         need = storage_rows * ((storage_cols + 511) // 512) * 64
     # Identities and unit vectors store nothing: a payload under one is another file's header
     # edited (a dense matrix whose structure read "identity" loaded as the identity).
-    if structure in ("identity", "unit_vector") and int(active_slot["payload_length"]) != 0:
+    if structure == "identity" and int(active_slot["payload_length"]) != 0:
         raise ValueError(
             f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} stores none"
         )
-    if structure not in ("identity", "unit_vector") and need > int(active_slot["payload_length"]):
+    if structure != "identity" and need > int(active_slot["payload_length"]):
         raise ValueError(
             f"invalid file: the payload is {active_slot['payload_length']} bytes, but a {structure} "
             f"{dtype} matrix of shape {(rows, cols)} needs at least {need}"
@@ -780,7 +780,7 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     # The payload must be exactly the storage the metadata describes: a shape larger than the
     # payload read the metadata block as values.
     # (Identity matrices and unit vectors store nothing: their payload is empty.)
-    if structure not in ("identity", "unit_vector") and _native._storage_bytes(obj) != int(
+    if structure != "identity" and _native._storage_bytes(obj) != int(
         active_slot["payload_length"]
     ):
         raise ValueError(
@@ -797,7 +797,7 @@ def _load_once(path: Path, *, verify: bool) -> Any:
     # matrices and unit vectors have no payload (their metadata has its CRC).
     saved = metadata.get("payload_checksum")
     checksum = None
-    if verify and structure not in ("identity", "unit_vector"):
+    if verify and structure != "identity":
         if not isinstance(saved, str):
             raise ValueError(f"invalid file: {path} has no payload checksum (saved without one, or edited by hand); "
                              "load(path, verify=False) opens it unchecked")

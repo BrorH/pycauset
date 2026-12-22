@@ -302,7 +302,7 @@ def test_triangular_negative_diagonal_is_complex():
         _close(got, _ref(fn, a), 1e-10)
 
 
-def test_strictly_triangular_series():
+def test_strictly_triangular():
     rng = np.random.default_rng(8)
     a = np.triu(rng.standard_normal((9, 9)), 1)
     got = pc.expm(_upper(a, has_diagonal=False))
@@ -326,3 +326,17 @@ def test_causet():
     cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=3)
     e = pc.expm(cs.C)
     _close(e, _ref("expm", to_np(cs.C).astype(np.float64)), 1e-10)
+
+
+def test_expm_of_a_causal_matrix_is_planned_like_the_dense_one():
+    # The strictly triangular series (one product per chain length, about n^3.1) skipped the
+    # memory plan: under a 1 MB limit, and at n = 40,000, it ran on (docs test). It is the
+    # triangular scaling and squaring now, refused up front like the dense route.
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(1000, seed=1).C
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1 << 20)
+    try:
+        with pytest.raises(MemoryError):
+            pc.expm(C)
+    finally:
+        pc.set_memory_limit(old)

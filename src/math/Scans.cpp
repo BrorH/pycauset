@@ -80,7 +80,7 @@ std::unique_ptr<MatrixBase> accumulate(const MatrixBase& m, ScanOp op, int axis,
 
 std::unique_ptr<VectorBase> accumulate(const VectorBase& v, ScanOp op, DataType dtype) {
     const auto row = as_row_matrix(v);
-    return as_vector(accumulate(*row, op, 1, dtype), v.is_transposed());
+    return as_vector(accumulate(*row, op, 1, dtype));
 }
 
 }  // namespace pycauset
