@@ -16,6 +16,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "numpy_import.hpp"
+#include "operand.hpp"
 
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
@@ -89,11 +90,11 @@ void bind_math_ops(py::module_& m) {
         if (py::isinstance<pycauset::MatrixBase>(x)) a = x.cast<std::shared_ptr<pycauset::MatrixBase>>();
         if (py::isinstance<pycauset::MatrixBase>(y)) b = y.cast<std::shared_ptr<pycauset::MatrixBase>>();
         const auto scalar = [&](const py::object& o, const pycauset::MatrixBase& other) {
-            pycauset::ScalarArg s;
-            if (!to_scalar_arg(o, s))
+            const auto s = pycauset_bindings::operand_of(o);  // the one scalar front (operand.hpp)
+            if (!s.is_scalar())
                 throw py::type_error("unsupported operand of type " + std::string(py::str(o.get_type().attr("__name__"))) +
                                      " for " + name);
-            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other.get_data_type(), s, *f).release());
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other.get_data_type(), s.number(), *f).release());
         };
         if (!a && !b) throw py::type_error(name + ": needs a matrix or vector operand");
         if (!a) a = scalar(x, *b);
@@ -157,11 +158,11 @@ void bind_math_ops(py::module_& m) {
         if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
         for (size_t q = 0; q < 3; ++q) {
             if (m[q] || in[q].is_none()) continue;
-            pycauset::ScalarArg s;
-            if (dtypes.empty() || !to_scalar_arg(in[q], s))
+            const auto s = pycauset_bindings::operand_of(in[q]);
+            if (dtypes.empty() || !s.is_scalar())
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
             m[q] = std::shared_ptr<pycauset::MatrixBase>(
-                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s).release());
+                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s.number()).release());
         }
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;

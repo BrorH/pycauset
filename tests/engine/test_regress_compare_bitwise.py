@@ -1186,6 +1186,26 @@ def test_a_list_operand_is_an_array_for_every_operator():
         M + [1, 2, 3]  # shapes that do not broadcast, as NumPy's
 
 
+def test_a_vector_takes_a_list_for_matmul_and_dot_as_a_matrix_does():
+    # M @ [list] worked while v @ [list], [list] @ v, the tuple forms and v.dot(list) raised
+    # TypeError for every dtype: the vector's @ had its own overload ladder. One front.
+    for dt in ("int32", "int64", "float32", "float64", "complex128"):
+        v_np = np.array([1, 2, 3], dtype=dt)
+        v = pc.vector(v_np)
+        cases = [(lambda a: a @ [1, 0, 2], v), (lambda a: [1, 0, 2] @ a, v), (lambda a: a @ (1, 0, 2), v),
+                 (lambda a: (1, 0, 2) @ a, v), (lambda a: a.dot([1, 0, 2]), v),
+                 (lambda a: a @ [[1, 0], [0, 1], [2, 2]], v), (lambda a: [[1, 0, 2], [0, 1, 1]] @ a, v)]
+        for f, a in cases:
+            got, want = f(a), f(v_np)
+            got = np.asarray(got) if isinstance(got, (pc.MatrixBase, pc.VectorBase)) else np.asarray(got)
+            assert got.shape == np.shape(want), (dt, got, want)
+            np.testing.assert_array_equal(got, want)
+    with pytest.raises(TypeError):
+        pc.vector([1.0, 2.0]).dot(None)
+    with pytest.raises(TypeError):
+        pc.vector([1.0, 2.0]) @ 2.0  # a scalar is not an operand of @, as NumPy's
+
+
 def test_a_view_whose_values_overflow_does_not_derive_from_the_cached_unscaled_answer():
     # With sum(A) = 0 cached, sum(1e308 * A) (values inf, -inf) answered 0 (NumPy on
     # the values: nan); slogdet, rank, norm 2 and inv likewise, and 5e-324 * A (subnormal values).

@@ -329,6 +329,31 @@ using pycauset_bindings::operand_of;
 
 inline py::object not_implemented() { return py::reinterpret_borrow<py::object>(Py_NotImplemented); }
 
+// v @ other (other @ v when reflected) for any operand (operand.hpp). Two vectors: a column by a
+// row is the outer product, a row by a row is NumPy's (1, n) by (1, n) (defined only for a row of
+// one), otherwise the dot. A matrix: the vector-matrix product. Reflected (a list or an array on
+// the left: a PyCauset object's own @ came first), the operand imported and the product taken as
+// with a PyCauset operand on the left. A scalar or anything else: NotImplemented.
+inline py::object vector_matmul(const py::object& self, const py::object& other, bool reflected) {
+    const VectorBase& a = self.cast<const VectorBase&>();
+    const Operand o = operand_of(other);
+    if (o.kind == Operand::Kind::None || o.is_scalar()) return not_implemented();
+    if (reflected) {
+        const py::object lhs = o.kind == Operand::Kind::Vector ? py::cast(o.vector) : py::cast(o.matrix);
+        return PYCAUSET_PY_ONCE(py::module_::import("operator").attr("matmul"))(lhs, self);
+    }
+    if (o.kind == Operand::Kind::Matrix) return py::cast(vecmat(a, *o.matrix));
+    const VectorBase& b = *o.vector;
+    if (a.is_transposed() && b.is_transposed() && a.size() == 1)  // a (1, 1) row by a (1, k) row: NumPy's (1, k)
+        return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, b).release()));
+    if (a.is_transposed() && b.is_transposed() && b.size() != 1)
+        throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
+                              std::to_string(b.size()) + "): the inner product is v.T @ w");
+    if (!a.is_transposed() && b.is_transposed())
+        return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, b).release()));
+    return vector_dot(a, b);
+}
+
 // A vector's result `out` (a 1 x n row) against operand `o`: a matrix where broadcasting made more
 // than one row or the operand is two-dimensional (NumPy's (n,) with (1, n) gives (1, n)); else a
 // vector, a row when `a` or the operand is one (`v < w.T`).
@@ -613,29 +638,13 @@ void bind_vector_classes(py::module_& m) {
             })
         .def("conjugate", &vector_conj)  // NumPy has both names
         .def("conj", &vector_conj)
-        .def(
-            "dot",
-            // A transposed vector is the (1, n) row of `@`: v.dot(w.T) is v @ w.T, the outer product
-            // (not the inner product).
-            [](const py::object& self, const std::shared_ptr<VectorBase>& b) -> py::object {
-                const auto& a = self.cast<const VectorBase&>();
-                if (a.is_transposed() || b->is_transposed()) return self.attr("__matmul__")(b);
-                return vector_dot(a, *b);
-            },
-            py::arg("other").none(false))
-        // v.dot(M) is v @ M, as NumPy's ndarray.dot.
-        .def(
-            "dot",
-            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
-            py::arg("other").none(false))
-        // Anything else is v @ other (a NumPy array), or a TypeError in words (None is refused by
-        // the overloads above).
+        // v.dot(other) is v @ other, as NumPy's ndarray.dot; a TypeError in words for no operand.
         .def(
             "dot",
             [](const py::object& self, const py::object& other) -> py::object {
-                py::object r = self.attr("__matmul__")(other);
+                py::object r = vector_matmul(self, other, false);
                 if (r.is(py::reinterpret_borrow<py::object>(Py_NotImplemented)))
-                    throw py::type_error(std::string("dot: other must be a vector, a matrix or a NumPy array, not ") +
+                    throw py::type_error(std::string("dot: other must be a vector, a matrix or an array, not ") +
                                          Py_TYPE(other.ptr())->tp_name);
                 return r;
             },
@@ -673,58 +682,10 @@ void bind_vector_classes(py::module_& m) {
                     pycauset::scalar_op(a, pycauset::ScalarOpKind::Mul, pycauset::ScalarArg::from_int64(1)).release());
             },
             py::is_operator())
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const std::shared_ptr<VectorBase>& b) -> py::object {
-                // Col @ Row -> Outer product; Row @ Row is undefined (a (1, n) by a (1, n), as
-                // NumPy); otherwise dot.
-                // A (1, 1) row times a (1, k) row (k >= 1) is NumPy's (1, k) matrix: the outer product of the
-                // single element with the row.
-                if (a.is_transposed() && b->is_transposed() && a.size() == 1)
-                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b).release()));
-                if (a.is_transposed() && b->is_transposed() && b->size() != 1)
-                    throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
-                                          std::to_string(b->size()) + "): the inner product is v.T @ w");
-                if (!a.is_transposed() && b->is_transposed()) {
-                    auto out = pycauset::outer_product(a, *b);
-                    return py::cast(std::shared_ptr<MatrixBase>(out.release()));
-                }
-                return vector_dot(a, *b);
-            },
-            py::arg("other").none(false), py::is_operator())
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const std::shared_ptr<MatrixBase>& mtx) { return vecmat(a, *mtx); },
-            py::arg("other").none(false), py::is_operator())
-        // NumPy operands, as matrices take them: v @ arr and arr @ v (NumPy
-        // defers to us, __array_ufunc__ = None). 1-D: the dot; 2-D: the vector-matrix product.
-        .def(
-            "__matmul__",
-            [](const VectorBase& a, const py::array& b) -> py::object {
-                if (b.ndim() == 1) return vector_dot(a, *vector_from_numpy(b));
-                if (b.ndim() == 2) return py::cast(vecmat(a, *matrix_from_numpy(b)));
-                throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
-            },
-            py::arg("other"), py::is_operator())
-        .def(
-            "__rmatmul__",
-            [](const py::object& self, const py::array& b) -> py::object {
-                const VectorBase& a = self.cast<const VectorBase&>();
-                // A transposed vector is the (1, n) row of `@`: the array converted and the
-                // product taken as with a PyCauset operand.
-                if (a.is_transposed()) {
-                    py::object lhs = b.ndim() == 1 ? py::cast(vector_from_numpy(b)) : py::cast(matrix_from_numpy(b));
-                    return py::module_::import("operator").attr("matmul")(lhs, self);
-                }
-                if (b.ndim() == 1) return vector_dot(*vector_from_numpy(b), a);
-                if (b.ndim() == 2) {
-                    auto m = matrix_from_numpy(b);
-                    maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::MatrixVectorMultiply, m->get_data_type(), a.get_data_type());
-                    return py::cast(std::shared_ptr<VectorBase>(pycauset::matrix_vector_multiply(*m, a).release()));
-                }
-                throw py::value_error("matmul: a NumPy operand must be 1-D or 2-D");
-            },
-            py::arg("other"), py::is_operator());
+        .def("__matmul__", [](const py::object& self, const py::object& b) { return vector_matmul(self, b, false); },
+             py::arg("other"), py::is_operator())
+        .def("__rmatmul__", [](const py::object& self, const py::object& b) { return vector_matmul(self, b, true); },
+             py::arg("other"), py::is_operator());
 
     // One Python class per structure; dtype is an attribute.
     py::class_<pycauset::DenseVectorBase, VectorBase, std::shared_ptr<pycauset::DenseVectorBase>>(
