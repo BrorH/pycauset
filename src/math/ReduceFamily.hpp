@@ -74,7 +74,7 @@
 #include "pycauset/math/LinearAlgebra.hpp"  // (elementwise_rows)
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/order/Families.hpp"
 #include "pycauset/order/RelationMatrix.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"
@@ -541,7 +541,7 @@ void diagonal_line(Acc& acc, uint64_t q, C v, C zero, uint64_t len) {
     if (len > 1) acc.repeat(zero, len - 1, Mirror::None);
 }
 
-// Whether a's bits are read from a file with explicit reads (core/RangeReader.hpp): the lines below
+// Whether a's bits are read from a file with explicit reads (core/ReadRoute.hpp): the lines below
 // read them through the mapping (the same values), the bit product kernels (a sum's route) by the
 // explicit reads.
 template <typename C>

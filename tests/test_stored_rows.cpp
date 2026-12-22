@@ -5,11 +5,17 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <tuple>
 #include <vector>
 
 #include "../src/compute/ooc/Panels.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/core/StoredRows.hpp"
 
 using namespace pycauset;
@@ -121,4 +127,109 @@ TEST(StoredRows, ReadByPiecesOnlyForAFileThatDoesNotStay) {
     const bool full = io::read_by_pieces(true, buf.data(), uint64_t{1} << 30);
     g.set_available_override(0);
     EXPECT_TRUE(full);
+}
+
+namespace {
+
+// The pull form's walk of `s` over `route`: its pieces' bytes end to end.
+std::string pull(const io::StoredRows& s, const core::ReadRoute& route, uint64_t file_offset) {
+    std::string got;
+    io::StoredRows::Cursor c(s, route);
+    for (size_t p = 0; p < s.pieces(); ++p) {
+        const io::Piece q = c.get(p);
+        if (p + 1 < s.pieces()) c.prefetch(p + 1);
+        const uint64_t b0 = s.begin_of(q.r0), b1 = s.end_of(q.r0, q.r1);
+        got.append(q.data, b1 - b0);
+        if (!route.explicit_route()) continue;
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(q.data) % 4096, (file_offset + b0) % 4096);  // rule 5
+        if (p + 1 == s.pieces()) {  // 64 readable bytes after a file's last piece (touched: a fault would show)
+            volatile char sink = 0;
+            for (int k = 0; k < 64; ++k) sink = static_cast<char>(sink ^ q.data[b1 - b0 + k]);
+        }
+    }
+    return got;
+}
+
+// Bytes made by their position (a short read or a piece out of place shows).
+std::string pattern(uint64_t n) {
+    std::string s(n, '\0');
+    for (uint64_t i = 0; i < n; ++i) s[i] = static_cast<char>((i * 2654435761u) >> 13);
+    return s;
+}
+
+}  // namespace
+
+TEST(StoredRows, PiecesByBytesAreWholeRowsThatFit) {
+    // A dense bit layout (rows 64 bytes apart, 40 used: the run) and a packed one, against the
+    // rule written out row by row: at least min_rows, then row b joins while the bytes fit.
+    std::vector<uint64_t> offsets(50);
+    for (uint64_t r = 0, at = 0; r < 50; ++r) offsets[r] = at, at += (50 - r) / 8 * 8 + 8;
+    access::Layout D = io::pitched_rows(nullptr, 50, 64, false), P;
+    P.rows = P.cols = 50, P.offsets = offsets.data(), P.bytes = offsets[49] + 8;
+    for (const auto& [L, run] : {std::pair{D, uint64_t{40}}, std::pair{D, uint64_t{0}}, std::pair{P, uint64_t{0}}}) {
+        auto end = [&](uint64_t a, uint64_t b) { return run ? L.offset(b - 1) + run : L.offset(b); };
+        for (const uint64_t bytes : {1, 40, 64, 200, 1000, 100000})
+            for (const uint64_t least : {0, 1, 3}) {
+                std::vector<uint64_t> want{5};
+                for (uint64_t a = 5, b; a < 47; a = b) {
+                    for (b = a + 1; b < 47 && (b - a < least || end(a, b + 1) - L.offset(a) <= bytes);) ++b;
+                    want.push_back(b);
+                }
+                const io::Pieces got = io::pieces_by_bytes(L, 5, 47, least, bytes, run);
+                EXPECT_EQ(got.starts, want) << bytes << " " << least << " " << run;
+                EXPECT_EQ(got.run, run);
+            }
+    }
+    EXPECT_EQ(io::pieces_by_bytes(D, 7, 7, 1, 64).starts, std::vector<uint64_t>{7});  // no rows: no pieces
+}
+
+TEST(StoredRows, ACursorWalksBytesTheSameAtAnyPieceSize) {
+    // Save's payload and load's checksum walk a storage as plain bytes: whatever the piece size,
+    // the bytes end to end are the storage's (so the checksum, fed pieces of 32-byte blocks, is too).
+    const std::string data = pattern((uint64_t{3} << 20) + 17);
+    core::ReadRoute ram;
+    ram.data = data.data(), ram.size = data.size();
+    for (const uint64_t piece : {uint64_t{32}, uint64_t{4096}, (uint64_t{1} << 20) + 32, io::kStreamPieceBytes}) {
+        const access::Layout L = io::byte_rows(data.data(), data.size(), false);
+        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
+        EXPECT_EQ(pull(s, ram, 0), data) << piece;
+    }
+    const io::StoredRows none(io::byte_rows(data.data(), 0, false), io::Pieces{{0}}, io::Passes::once);
+    EXPECT_EQ(none.pieces(), 0u);
+}
+
+TEST(StoredRows, ACursorReadsExplicitlyTheSameBytes) {
+#ifdef _WIN32
+    GTEST_SKIP() << "the explicit route's Windows half is tested through Python (test_explicit_reads.py)";
+#else
+    // A file whose data starts 100 bytes in (off a sector), read by pread into the cursor's
+    // buffers: the same bytes as the mapping's, each piece's address congruent to its file offset.
+    const std::string data = pattern((uint64_t{2} << 20) + 4099), head(100, 'h');
+    char path[] = "/tmp/stored_rows_XXXXXX";
+    const int fd = mkstemp(path);
+    ASSERT_GE(fd, 0);
+    ASSERT_EQ(write(fd, head.data(), head.size()), static_cast<ssize_t>(head.size()));
+    ASSERT_EQ(write(fd, data.data(), data.size()), static_cast<ssize_t>(data.size()));
+    core::ReadRoute route;
+    route.data = data.data(), route.size = data.size(), route.file_backed = true, route.file_offset = head.size();
+    route.handle = reinterpret_cast<void*>(static_cast<intptr_t>(fd) + 1);  // (ReadRoute.cpp: the descriptor + 1)
+    const uint64_t before = core::explicit_reads_issued();
+    for (const uint64_t piece : {uint64_t{4096}, uint64_t{300000}, io::kScanPieceBytes}) {
+        const access::Layout L = io::byte_rows(data.data(), data.size(), true);
+        const io::StoredRows s(L, io::pieces_by_bytes(L, 0, data.size(), 1, piece), io::Passes::once);
+        EXPECT_EQ(pull(s, route, head.size()), data) << piece;
+    }
+    // Rows of a dense layout too: a window's runs, from row 3 on.
+    const access::Layout R = io::pitched_rows(data.data(), data.size() / 1000, 1000, true);
+    const io::StoredRows w(R, io::pieces_by_bytes(R, 3, R.rows, 2, 50000, 600), io::Passes::once);
+    io::StoredRows::Cursor c(w, route);
+    for (size_t p = 0; p < w.pieces(); ++p) {
+        const io::Piece q = c.get(p);
+        for (uint64_t r = q.r0; r < q.r1; ++r)
+            EXPECT_EQ(std::string(q.data + (r - q.r0) * 1000, 600), data.substr(r * 1000, 600)) << r;
+    }
+    EXPECT_GT(core::explicit_reads_issued(), before);
+    close(fd);
+    unlink(path);
+#endif
 }

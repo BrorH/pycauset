@@ -1,9 +1,12 @@
-#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadRoute.hpp"
+
+#include "pycauset/core/StoredRows.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 
 #include "pycauset/core/BufferPool.hpp"
@@ -46,6 +49,7 @@ int g_slots = kMaxInFlight;
 
 constexpr uint64_t kAhead = uint64_t{64} << 20;     // mapped route: bytes requested ahead
 constexpr uint64_t kMaxRead = uint64_t{64} << 20;   // one ReadFile (its length is a DWORD)
+constexpr uint64_t kTail = 64;                      // readable bytes after a piece (StoredRows rule 5)
 
 #ifndef _WIN32
 int fd_of(const ReadRoute& r) { return static_cast<int>(reinterpret_cast<intptr_t>(r.handle)) - 1; }
@@ -101,20 +105,22 @@ ReadRoute choose_read_route(const MemoryMapper& m) {
     return r;
 }
 
+}  // namespace pycauset::core
+
+// The stored-rows source's pull form (core/StoredRows.hpp): its reads, on either route.
+namespace pycauset::io {
+
+using namespace core;
+
+// The one read in flight (a piece of at most kMaxRead bytes is one read; on Windows one ReadFile,
+// with its buffer's event); `active` while it holds a slot.
+struct StoredRows::Cursor::Op {
 #ifdef _WIN32
-// The one read in flight (a piece of at most kMaxRead bytes is one ReadFile, with its buffer's
-// event); `active` while it holds a slot.
-struct RangeReader::Op {
     OVERLAPPED ov{};
-    uint64_t at = 0, want = 0, need = 0;
-    bool active = false;
-};
-#else
-struct RangeReader::Op {
-    uint64_t at = 0, want = 0, need = 0;
-    bool active = false;
-};
 #endif
+    uint64_t at = 0, want = 0, need = 0;
+    bool active = false;
+};
 
 #ifdef _WIN32
 namespace {
@@ -133,7 +139,9 @@ void release_slot() {
 }  // namespace
 #endif
 
-RangeReader::RangeReader(const ReadRoute& route) : r_(route) {
+StoredRows::Cursor::Cursor(const StoredRows& rows, const ReadRoute& route) : s_(rows), r_(route) {
+    if (rows.layout_.base && rows.layout_.base - rows.layout_.origin != r_.data)
+        throw std::logic_error("StoredRows::Cursor: the route is another storage's");
 #ifndef _WIN32
     if (r_.explicit_route()) ops_ = new Op();
 #else
@@ -161,7 +169,7 @@ char* acquire_buffer(size_t bytes) { return static_cast<char*>(pool_acquire_alig
 void release_buffer(char* p, size_t bytes) { pool_release_aligned(p, bytes); }
 }  // namespace
 
-RangeReader::~RangeReader() {
+StoredRows::Cursor::~Cursor() {
     cancel();
     for (Buffer& b : buf_) {
         if (b.p) release_buffer(b.p, b.cap);
@@ -172,15 +180,15 @@ RangeReader::~RangeReader() {
     delete ops_;
 }
 
-void RangeReader::ahead(uint64_t pos) {
+void StoredRows::Cursor::ahead(uint64_t pos) {
     if (!r_.file_backed || pos < ahead_to_ || pos >= r_.size) return;
     const uint64_t bytes = std::min(kAhead, r_.size - pos);
     read_ahead(r_.data + pos, static_cast<size_t>(bytes));
     ahead_to_ = pos + bytes / 2;  // the next request when half of these are read
 }
 
-void RangeReader::reserve(Buffer& b, uint64_t len) {
-    len = (len + 2 * kSector - 1) / kSector * kSector;  // room for the rounding to sectors at both ends
+void StoredRows::Cursor::reserve(Buffer& b, uint64_t len) {
+    len = (len + kTail + 2 * kSector - 1) / kSector * kSector;  // room for the rounding to sectors at both ends, and the tail
     if (len <= b.cap) return;
     if (b.p) release_buffer(b.p, b.cap);
     b.p = acquire_buffer(static_cast<size_t>(len));
@@ -192,11 +200,9 @@ void RangeReader::reserve(Buffer& b, uint64_t len) {
 // sector holding the first byte, in whole sectors (a direct read on Windows; the same shape on
 // POSIX); the piece is at b.p + b.delta. Windows issues an overlapped ReadFile; POSIX records the
 // read for finish's pread, and for a prefetch (`ahead`) asks the kernel to read it into the cache now.
-void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
+void StoredRows::Cursor::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
 #ifdef _WIN32
     (void)ahead;
-#endif
-#ifdef _WIN32
     Op& op = *ops_;
     const uint64_t at = r_.file_offset + pos;
     b.delta = at % kSector;
@@ -232,7 +238,7 @@ void RangeReader::start(Buffer& b, uint64_t pos, uint64_t len, bool ahead) {
 #endif
 }
 
-void RangeReader::finish(Buffer& b) {
+void StoredRows::Cursor::finish(Buffer& b) {
 #ifdef _WIN32
     (void)b;
     Op& op = *ops_;
@@ -268,7 +274,7 @@ void RangeReader::finish(Buffer& b) {
 #endif
 }
 
-void RangeReader::cancel() {
+void StoredRows::Cursor::cancel() {
 #ifdef _WIN32
     pending_ = false;
     if (!ops_ || !ops_->active) return;
@@ -284,7 +290,9 @@ void RangeReader::cancel() {
 #endif
 }
 
-void RangeReader::prefetch(uint64_t pos, uint64_t len) {
+// Piece p's bytes: [begin_of(r0), end_of(r0, r1)) of the storage.
+void StoredRows::Cursor::prefetch(size_t q) {
+    const uint64_t pos = s_.begin_of(s_.pieces_.starts[q]), len = s_.end_of(s_.pieces_.starts[q], s_.pieces_.starts[q + 1]) - pos;
     if (!r_.explicit_route() || len == 0 || len > kMaxRead || pos + len <= r_.resident || pos > r_.size ||
         len > r_.size - pos)
         return;
@@ -293,11 +301,21 @@ void RangeReader::prefetch(uint64_t pos, uint64_t len) {
     reserve(b, len);
     start(b, pos, len, true);
     pending_ = true;
-    pending_pos_ = pos;
-    pending_len_ = len;
+    pending_p_ = q;
 }
 
-const char* RangeReader::get(uint64_t pos, uint64_t len) {
+Piece StoredRows::Cursor::get(size_t p) {
+    const uint64_t r0 = s_.pieces_.starts[p], r1 = s_.pieces_.starts[p + 1], pos = s_.begin_of(r0);
+    if (pending_ && pending_p_ == p) {  // the prefetched piece
+        pending_ = false;
+        cur_ = 1 - cur_;
+        finish(buf_[cur_]);
+        return Piece{p, r0, r1, buf_[cur_].p + buf_[cur_].delta};
+    }
+    return Piece{p, r0, r1, read_bytes(pos, s_.end_of(r0, r1) - pos)};
+}
+
+const char* StoredRows::Cursor::read_bytes(uint64_t pos, uint64_t len) {
     if (len == 0) return r_.data + pos;
     if (pos > r_.size || len > r_.size - pos)
         throw pycauset::io_error("explicit read: bytes [" + std::to_string(pos) + ", " + std::to_string(pos + len) +
@@ -307,12 +325,6 @@ const char* RangeReader::get(uint64_t pos, uint64_t len) {
     if (!r_.explicit_route() || pos + len <= r_.resident) {
         ahead(pos);
         return r_.data + pos;
-    }
-    if (pending_ && pending_pos_ == pos && pending_len_ == len) {  // the prefetched piece
-        pending_ = false;
-        cur_ = 1 - cur_;
-        finish(buf_[cur_]);
-        return buf_[cur_].p + buf_[cur_].delta;
     }
     cancel();
     Buffer& b = buf_[cur_];
@@ -338,4 +350,4 @@ const char* RangeReader::get(uint64_t pos, uint64_t len) {
     return b.p + b.delta;
 }
 
-}  // namespace pycauset::core
+}  // namespace pycauset::io
