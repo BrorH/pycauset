@@ -95,6 +95,14 @@ recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
 to 30 % faster from n = 2000, `lu` 9 to 12 % faster at every n (the unpack writes each row across, in
 parallel blocks of rows; its first form, 64 x 64 tiles, made `lu` 8 to 14 % slower), `lu_factor` the
 same within this VM's noise.
+Past the memory on Windows (a 34 GB machine, an engine limit of 15 to 16 GB, the operand and the
+factor files on one NVMe drive; `linalg_past_ram.py`, profile `pc-gap-linalg`, a build of PR 447):
+`solve` at n = 80,000 (a 51 GB operand) took 2827 s, error 1.8e-15, 1493 GB read (29 passes over
+the operand's size); `cholesky` at n = 80,000 took 1284 s, 1.3e-15, 639 GB read (12.5 passes);
+`slogdet` at n = 60,000 took 861 s, 451 GB read (15.7 passes) (runs 20261222T201622Z,
+20261222T210613Z, 20261222T213020Z). That is about 0.5 GB/s of reads over the whole call, the
+factor's 1 GiB slabs read back about P / 2 times. Before PR 447 all three were refused at the start
+(bug catalog 638).
 
 The factor's own reads and writes past the memory (the copies in and out of the slab buffers) are
 the slab code's own loop over the mapping, not `ooc::for_each_panel` or `RangeReader` /

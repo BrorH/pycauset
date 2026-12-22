@@ -1,0 +1,123 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "57da6c833f1c7c3bf75ac0511a96da87353cbe86",
+  "time": "2026-12-22T19:18:48Z",
+  "author_time": "2026-12-22T19:18:48Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Merge r2 into PR 447; catalog line renumbered 638 (635 taken on r2); pinned_room never clamps the room at 0"
+ },
+ "benchmarks": [
+  {
+   "group": "dense",
+   "name": "solve (nrhs 1)[n=80000]",
+   "fullname": "linalg_past_ram::dense::solve (nrhs 1)[n=80000]",
+   "params": {
+    "n": 80000
+   },
+   "param": "80000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_private_bytes": 1685782528,
+    "files_bytes": 51200000000,
+    "read_bytes": 1493160654336,
+    "written_bytes": 78867293184,
+    "passes": 29.163,
+    "result": "error 1.83e-15, residual 6.36e-18 (checked in 22.6 s)"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2826.7582183999984,
+    "max": 2826.7582183999984,
+    "mean": 2826.7582183999984,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 2826.7582183999984,
+    "iqr": 0.0,
+    "q1": 2826.7582183999984,
+    "q3": 2826.7582183999984,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 2826.7582183999984,
+    "hd15iqr": 2826.7582183999984,
+    "ops": 0.00035376212705097215,
+    "total": 2826.7582183999984,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-22T20:16:22.832922+00:00",
+ "version": "5.1.0",
+ "suite": "linalg_past_ram",
+ "argv": [
+  "--n",
+  "80000",
+  "--ops",
+  "solve",
+  "--engine-limit",
+  "16G",
+  "--dir",
+  "C:\\scratch\\linalg2\\solve_80000",
+  "--profile",
+  "pc-gap-linalg"
+ ],
+ "profile": {
+  "name": "pc-gap-linalg",
+  "timer": "time.perf_counter",
+  "n": 80000,
+  "nrhs": 1,
+  "memory_limit_bytes": null,
+  "ram_bytes": 34202464256,
+  "slab_bytes": "default",
+  "engine_limit": "16G",
+  "backing_dir_free_bytes": 168556396544,
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "528"
+  }
+ },
+ "software": {
+  "python": "3.12.10",
+  "numpy": "2.4.0",
+  "pycauset": "unknown",
+  "pycauset_file": "python\\pycauset\\__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "threads": 10
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "machine": "AMD64",
+   "python": "3.12.10",
+   "numpy": "2.4.0",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY Haswell MAX_THREADS=24",
+   "sampler": 2,
+   "git": "review-archive-689-g57da6c833f1c"
+  },
+  "engine_threads": 20
+ },
+ "duration_s": 2988.351
+}
