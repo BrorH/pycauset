@@ -23,13 +23,17 @@ uint64_t less(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
 
 // The governor's figure less what is kept back, capped by the limit less what the process holds.
 // Private allocations (PyCauset's objects and working memory) ask the commit room, file pages the
-// available memory (MemoryGovernor::get_commit_room: the two differ on Windows only).
-enum class For { allocations, file_pages };
+// available memory (MemoryGovernor::get_commit_room: the two differ on Windows only). Clean pages
+// of a mapped file are the system's cache, reclaimed for free, not PyCauset's memory: the limit
+// does not cap them (it caps what PyCauset holds; set_memory_limit(1) made every pass of a file
+// that fits evict it and read it again). The machine's figure (a container's limit included,
+// MemoryGovernor) still does; tests imitate a full machine with _set_available_override.
+enum class For { allocations, file_pages, clean_pages };
 uint64_t free_less(uint64_t keep, For what = For::allocations) {
     const MemoryGovernor& g = MemoryGovernor::instance();
     const uint64_t avail = less(what == For::allocations ? g.get_commit_room() : g.get_available_system_ram(), keep);
     const uint64_t cap = g_limit.load(std::memory_order_relaxed);
-    if (cap == 0) return avail;
+    if (cap == 0 || what == For::clean_pages) return avail;
     return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed()));
 }
 }  // namespace
@@ -103,7 +107,7 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     const uint64_t held_for_it = std::min<uint64_t>(resident_part(p, bytes), held(Held::resident));
     const uint64_t others = less(r.process_file_resident, mine);
     const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
-    const uint64_t room_for_pages = free_less(MemoryGovernor::instance().get_safety_margin() + claimed(), For::file_pages);
+    const uint64_t room_for_pages = free_less(MemoryGovernor::instance().get_safety_margin() + claimed(), For::clean_pages);
     return less(std::min(cap, room_for_pages + held_for_it + mine), in_flight);
 }
 
