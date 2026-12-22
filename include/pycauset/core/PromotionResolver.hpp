@@ -49,6 +49,11 @@ DataType resolve_power(DataType a, const ScalarArg& s);
 // complex keep their dtype.
 DataType resolve_float(DataType d);
 
+// A running sum's or product's dtype (cumsum, cumprod, and the sums along an axis): bool and signed
+// integers accumulate in int64, unsigned ones in uint64; floats and complex keep their dtype (NumPy's
+// add.accumulate / multiply.accumulate).
+DataType resolve_accumulate(DataType d);
+
 // The dtype a loop producing `result` from an operand of dtype `operand` runs in (TIERS.md: the
 // compute types; the reader converts every operand into it):
 //   - a storage-tier integer result in its compute dtype (uint8 in int16, uint16 in int32,
