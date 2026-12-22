@@ -13,7 +13,8 @@ The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): 
 
 Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
 float16 (which NumPy's linalg refuses) / float32 in float32, complex_float16 / complex_float32
-in complex64, complex128 as is.
+in complex64, complex128 as is. LAPACK runs on NumPy's layout (a column-major copy), so U and
+Vh are NumPy's, signs included, and bit for bit with the same LAPACK build.
 
 ## Parameters
 

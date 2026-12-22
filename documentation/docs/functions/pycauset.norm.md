@@ -40,7 +40,7 @@ A = pc.matrix([ [1.0, 2.0], [3.0, 4.0] ])
 # Frobenius
 print(pc.norm(A))  # 5.477225575051661
 # the largest singular value
-print(pc.norm(A, 2))  # 5.464985704219042
+print(pc.norm(A, 2))  # 5.464985704219043
 ```
 
 ## See also
