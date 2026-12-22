@@ -85,15 +85,16 @@ public:
     bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
-    // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
-    // core::explicit_read_min_bytes() on a volume of sectors up to 4 KiB gets a second handle at
-    // map time, opened for overlapped direct (unbuffered) reads (ReOpenFile on the mapping's own
-    // handle: never by name, since a save may later rename another file over this one, and the
-    // mapping goes on reading the old file). Null where there is none (RAM storage, small
-    // files, POSIX).
+    // Explicit reads (core/RangeReader.hpp). A file of at least core::explicit_read_min_bytes()
+    // gets a second handle at map time, never opened by name (a save may later rename another
+    // file over this one, and the mapping goes on reading the old file). Windows: on a volume of
+    // sectors up to 4 KiB, ReOpenFile on the mapping's own handle for overlapped direct
+    // (unbuffered) reads. POSIX: a duplicate of the mapping's descriptor (fd + 1 here) for
+    // pread, kept only for a file that does not fit in memory when mapped (or mode Always).
+    // Null where there is none (RAM storage, small files).
     void* read_handle() const { ensure(); return hRead_; }
-    // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
-    // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
+    // Why there is no read handle: "small" (below the minimum when mapped, or RAM),
+    // "fits when mapped" (POSIX), "sector size" (a volume with sectors above 4 KiB), "reopen failed".
     const char* no_read_handle_reason() const { ensure(); return read_why_; }
     // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
     // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
@@ -258,7 +259,7 @@ private:
     void* hFile_;
     void* hMapping_;
 #endif
-    void* hRead_ = nullptr;  // explicit-read handle (Windows; read_handle())
+    void* hRead_ = nullptr;  // explicit-read handle (read_handle(); POSIX: fd + 1)
     const char* read_why_ = "small";  // no_read_handle_reason()
     mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
     std::atomic<bool> written_{false};  // written_since_mapped()
@@ -267,8 +268,8 @@ private:
     std::vector<uint64_t> written_pages_;
     std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
     int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
-    // POSIX keeps no file descriptor: the mapping keeps the file alive (one
-    // open fd per object hit the 1,024 limit).
+    // POSIX keeps no other descriptor (the mapping keeps the file alive; one open fd per object
+    // hit the 1,024 limit): only write_fd_ and the read handle, each for files past the memory.
     bool private_ = false;
     bool section_ = false;  // a section of an existing file being written (SectionStorage)
     // A private mapping's writes: open once the write gate has passed (make_writable). Windows

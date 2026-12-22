@@ -136,6 +136,7 @@ enum class BlockKind { None, Dense, Packed, DenseRows, Pending };
 BlockKind block_kind(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType d = m.get_data_type();
+    const bool f64 = d == DataType::FLOAT64;
     const std::complex<double> s = m.get_scalar();
     if (m.rows() != m.cols() || m.rows() == 0 || s.imag() != 0.0 || !std::isfinite(s.real()) || cls::bit_view(m) ||
         cls::closure(m) || !m.shared_mapper())
@@ -144,13 +145,13 @@ BlockKind block_kind(const MatrixBase& m) {
     // once, its storage's own plan placing it (block_product), then read as stored.
     if (m.shared_mapper()->is_pending()) {
         const auto r = elementwise_rows(m);
-        return r && d == DataType::FLOAT64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
+        return r && f64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
                    ? BlockKind::Pending
                    : BlockKind::None;
     }
-    if (st == Structure::DENSE && d == DataType::FLOAT64) return BlockKind::Dense;
+    if (st == Structure::DENSE && f64) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
-    if (d == DataType::FLOAT64 && !m.is_subview() &&
+    if (f64 && !m.is_subview() &&
         (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC))
         return BlockKind::Packed;
     return BlockKind::None;
@@ -215,32 +216,30 @@ void selection_panels(const DenseMatrix<T>& src, StepAxis sr, StepAxis sc, bool 
     auto row_at = [first, pitch](uint64_t i) { return first + static_cast<int64_t>(i) * pitch; };
     const std::vector<uint64_t> starts = ooc::row_panels(sr.count, n * sizeof(T));
     const core::PoolScratch<T> panel((starts.size() > 2 ? starts[1] : sr.count) * n);
-    const bool file = src.is_file_backed();
-    const int64_t pitch_bytes = pitch * static_cast<int64_t>(sizeof(T));
-    const uint64_t run = span * sizeof(T);
-    auto ask = [&](uint64_t i0, uint64_t i1) {
-        if (file && i1 > i0) core::read_soon_runs(row_at(i0) + c_lo, pitch_bytes, run, i1 - i0);
-    };
-    // A file that does not stay in memory whole keeps its first keep_resident bytes of the
-    // selected rows there; a used panel's rows past them are let go (ooc::for_each_panel's rule).
-    const char* lo = reinterpret_cast<const char*>(row_at(sr.step > 0 ? 0 : sr.count - 1));
-    const uint64_t all = (static_cast<uint64_t>(std::abs(pitch)) * (sr.count - 1) + bc) * sizeof(T);
-    const uint64_t keep = file ? core::budget::keep_resident(lo, all, 2 * ooc::kPanelBytes) : all;
-    ask(starts[0], starts[1]);
     T* out = panel.get();
-    for (size_t p = 0; p + 1 < starts.size(); ++p) {
-        const uint64_t i0 = starts[p], i1 = starts[p + 1];
-        if (p + 2 < starts.size()) ask(i1, starts[p + 2]);
+    auto compute = [&](uint64_t i0, uint64_t i1) {
         ParallelForRange(i0, i1, [&](size_t r0, size_t r1) {
             for (size_t i = r0; i < r1; ++i) gather_run(row_at(i) + sc.first, sc.step, n, out + (i - i0) * n);
         }, std::max<size_t>(1, (size_t{1} << 14) / n));
         ooc::panel_call(op_t, conj, i0, static_cast<blas_int>(i1 - i0), n, out, static_cast<blas_int>(n), T(1), x, 1, y);
-        if (file && keep < all)
-            for (uint64_t i = i0; i < i1; ++i) {
-                const char* r = reinterpret_cast<const char*>(row_at(i) + c_lo);
-                if (static_cast<uint64_t>(r - lo) >= keep) core::read_done(r, run);
-            }
-    }
+    };
+    // The selected rows read by ooc::for_each_panel (each row's selected run asked for ahead, a
+    // used panel let go past what stays resident) in storage order: a negative row step's panels
+    // are those of the rows counted from the last, walked backward, so they are the same panels
+    // in the same order (the sums' order) whatever the step's sign.
+    const uint64_t m = sr.count;
+    const bool up = pitch > 0;
+    const char* lo = reinterpret_cast<const char*>(row_at(up ? 0 : m - 1) + c_lo);
+    const uint64_t pb = static_cast<uint64_t>(std::abs(pitch)) * sizeof(T);
+    std::vector<uint64_t> stored(starts.size());
+    for (size_t q = 0; q < starts.size(); ++q) stored[q] = up ? starts[q] : m - starts[starts.size() - 1 - q];
+    // (The first panel walked asked for here: for_each_panel asks only the ones after it, and a
+    // backward walk's faults get no read-around: x @ A[::-2] of a file 3x the time.)
+    const uint64_t f0 = up ? stored[0] : stored[stored.size() - 2], f1 = up ? stored[1] : stored.back();
+    if (src.is_file_backed()) core::read_soon_runs(lo + f0 * pb, static_cast<int64_t>(pb), span * sizeof(T), f1 - f0);
+    ooc::for_each_panel(stored, lo, src.is_file_backed(), [pb](uint64_t u) { return u * pb; },
+                        [&](size_t, uint64_t u0, uint64_t u1) { up ? compute(u0, u1) : compute(m - u1, m - u0); },
+                        span * sizeof(T), !up);
 }
 }  // namespace
 

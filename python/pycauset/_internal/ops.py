@@ -105,22 +105,25 @@ def _is_causet(x: Any) -> bool:
 
 
 def _is_scalar(x: Any) -> bool:
-    return isinstance(x, (bool, int, float, complex, np.generic))
+    """The one scalar rule of the public functions: a Python or NumPy number, or a 0-d array
+    (NumPy's scalar; `_scalar` unwraps it). Anything else is an operand for `_import_operand`."""
+    return isinstance(x, (numbers.Number, np.generic)) or (isinstance(x, np.ndarray) and x.ndim == 0)
+
+
+def _scalar(x: Any) -> Any:
+    """A scalar of `_is_scalar` as the engine takes it (a 0-d array as its NumPy scalar)."""
+    return x[()] if isinstance(x, np.ndarray) else x
 
 
 def elementwise(op: Any, a: Any, b: Any, name: str) -> Any:
     """`op(a, b)` in the engine for the function forms (`add`, `divide`, `bitwise_and`, ...):
     array-like operands (NumPy arrays, nested lists) are imported first, scalars stay scalars.
     `pc.divide(ndarray, ndarray)` is computed in the engine, not in NumPy."""
-    # A 0-d array is its NumPy scalar, as for the operators (not imported as a matrix, which
-    # raises "expects 2-D input, got 0-D").
-    np_ = np
-    a = a[()] if isinstance(a, np_.ndarray) and a.ndim == 0 else a
-    b = b[()] if isinstance(b, np_.ndarray) and b.ndim == 0 else b
+    # (A 0-d array is its NumPy scalar, as for the operators.)
     if _is_scalar(a) and _is_scalar(b):
         raise TypeError(f"{name}: at least one operand must be a matrix, vector or array")
-    a = a if _is_scalar(a) else _import_operand(a)
-    b = b if _is_scalar(b) else _import_operand(b)
+    a = _scalar(a) if _is_scalar(a) else _import_operand(a)
+    b = _scalar(b) if _is_scalar(b) else _import_operand(b)
     return op(a, b)
 
 

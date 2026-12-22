@@ -2,7 +2,6 @@
 bitwise operations, invert, outer, cross, vecdot, compute_k, and materialize."""
 from __future__ import annotations
 
-import numbers as _numbers
 from typing import Any
 
 from .. import ops as _ops
@@ -152,8 +151,8 @@ def dot(a: Any, b: Any) -> Any:
     b_is_vector = native_vector_base is not None and isinstance(b, native_vector_base)
 
     # A scalar operand scales the other, as NumPy's dot of a 0-d array.
-    if isinstance(a, _numbers.Number) or isinstance(b, _numbers.Number):
-        return a * b
+    if _ops._is_scalar(a) or _ops._is_scalar(b):
+        return _ops._scalar(a) * _ops._scalar(b)
     # A transposed vector is the (1, n) row of `@`: `dot(v, w.T)` is `v @ w.T`, the outer product.
     if (a_is_vector and a.is_transposed()) or (b_is_vector and b.is_transposed()):
         return _ops.matmul(a, b)
