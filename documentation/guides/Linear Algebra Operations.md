@@ -488,7 +488,7 @@ whole spectrum against the time for the top 10, as the matrix grows.
 | Option | Meaning |
 |---|---|
 | `k` | how many eigenvalues to return, ordered by descending magnitude |
-| `tol` | the accuracy asked for (default: `1e-6` for `eigvalsh` and single precision, else `1e-8`; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
+| `tol` | the accuracy asked for (default: `1e-6` for values alone and single precision, `1e-8` with vectors; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
 
 The same call works for a matrix stored in a file; the timings are in the
 [[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
@@ -597,8 +597,8 @@ Their default tolerance `tol` is one rule:
 
 | call | default `tol` | why |
 |---|---|---|
-| `eigvalsh(A, k=...)` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then already good to about `tol` squared: at most 4e-12 of the largest, measured |
-| `eigh`, `eig` and `eigvals` with `k`, and `eigvals_arnoldi` | `1e-8` | an eigenvector's error is about its residual over the gap to the next eigenvalue, and a general matrix's eigenvalue's error is about the residual times its condition number |
+| values alone: `eigvalsh` and `eigvals` with `k`, `eigvals_arnoldi` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then good to about `tol` squared (at most 4e-12 of the largest, measured); a general matrix's to about `tol` times their condition number (5e-8 of the largest on a random n = 2,000) |
+| with vectors: `eigh` and `eig` with `k` | `1e-8` | an eigenvector's error is about its residual over the gap to the next eigenvalue |
 | any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-8` |
 
 Measured (float64, `benchmarks/eig_tolerance.py`; the largest error of the k eigenvectors, the
@@ -609,6 +609,8 @@ sine of its angle to the exact one):
 | Pauli-Jordan, 4D sprinkle, n = 20,000, k = 200 (3 seeds) | 24-33 s, error up to 1.0e-6 | 1.05-1.2x the time, 8.7e-9 | 1.1-1.25x, 5.7e-11 |
 | random symmetric, n = 20,000, k = 10 | 45.7 s, 2.2e-5 | 1.29x, 2.4e-7 | 1.49x, 2.2e-9 |
 | random symmetric, n = 6,000, k = 10 | 2.6 s, 1.1e-5 | 1.30x, 9.0e-8 | 1.70x, 9.1e-10 |
+| random general (`eig`, Arnoldi), n = 2,000, k = 10 | 0.64 s, 3.8e-6 | 1.5x, 3.1e-8 | 2.5x, 2.4e-10 |
+| random general (`eig`, Arnoldi), n = 6,000, k = 10 / 50 | 12.6 / 25.1 s | 1.72x / 1.34x | 2.6x / 2.2x |
 
 The bound tol |w| / gap is far more pessimistic (2e-3 at `1e-6` for the 4D sprinkle). From
 about k = n / 115 (values) or n / 90 (vectors) below n = 8,192 the call takes the dense solve,
