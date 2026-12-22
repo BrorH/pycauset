@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/Access.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/order/Families.hpp"
 
@@ -24,13 +25,13 @@ std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std
             throw std::invalid_argument("restriction: the elements must be increasing and below " + std::to_string(n));
     auto out = std::make_unique<TriangularMatrix<bool>>(m, "");
     if (m < 2) return out;
-    auto* base = static_cast<char*>(out->require_mapper()->get_data());
+    const access::Layout rows = access::layout_of(*out);
     ParallelForRange(0, m - 1, [&](size_t a0, size_t a1) {
         const std::unique_ptr<RowCursor> cur = r.cursor();
         for (size_t a = a0; a < a1; ++a) {
             const uint64_t i = idx[a];
             const uint64_t* w = cur->words(i);
-            auto* o = reinterpret_cast<uint64_t*>(base + out->get_row_offset(a));
+            auto* o = reinterpret_cast<uint64_t*>(rows.writable_row(a));
             for (uint64_t b = a + 1; b < m; ++b) {
                 const uint64_t bit = idx[b] - i - 1;
                 if ((w[bit >> 6] >> (bit & 63)) & 1) o[(b - a - 1) >> 6] |= uint64_t{1} << ((b - a - 1) & 63);

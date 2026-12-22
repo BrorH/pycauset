@@ -27,15 +27,7 @@ Edges::Edges(uint64_t n, std::vector<uint64_t> ptr, std::vector<uint32_t> cols)
             prev = j;
         }
     }
-    offsets_.resize(n);
-    uint64_t at = 0;
-    for (uint64_t i = 0; i < n; ++i) {
-        offsets_[i] = at;
-        at += (n - 1 - i + 63) / 64 * 8;
-    }
-    static const uint64_t kNoRows = 0;
-    layout_.rows = layout_.cols = n;
-    layout_.offsets = n ? offsets_.data() : &kNoRows;
+    strict_triangle(n);
     lists_.rows = n;
     lists_.ptr = ptr_.data();
     lists_.cols = cols_.data();

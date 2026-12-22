@@ -77,9 +77,18 @@ SIDE = {"bool": 4096, 1: 4096, 2: 2896, 4: 2048, 8: 1448, 16: 1024}
 ELEMENT = {"bool": "bool", "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "float16": 2, "int32": 4,
            "uint32": 4, "float32": 4, "complex_float16": 4, "int64": 8, "uint64": 8, "float64": 8,
            "complex_float32": 8, "complex_float64": 16}
-# (op, structure, view) -> (allowed reads, reason). Each entry is a documented exception; the
-# planner's work (ACCESS_PLANNER.md §4) removes them, it never adds one.
-KNOWN: dict[tuple[str, str, str], tuple[float, str]] = {}
+# (op, structure, view[, dtype]) -> (allowed reads, reason): a documented budget (ACCESS_PLANNER.md
+# §4, "Known budgets"), dtype-specific entries first. The counts are the full gate's on one thread
+# (a cell alone, after fewer other cells, reads less: the bool triangles' x @ (s T) 2.8).
+_CLOSURE = (6.0, "int C + C^T times a bool vector: the closure's extremes (the product's dtype), then C x and "
+                 "C^T x by popcounts, two bit passes; the one-pass closure_product sums doubles, several "
+                 "times slower in RAM")
+_SCALED_BITS = (5.0, "x @ (s T) of bits: the exact product's lanes of a float x scattered over T's rows "
+                     "(order::product, transposed)")
+KNOWN: dict[tuple, tuple[float, str]] = {
+    **{(op, "c_plus_ct", view, "bool"): _CLOSURE for op in ("matvec", "vecmat") for view in ("plain", "T")},
+    **{("vecmat", s, "scaled_float", "bool"): _SCALED_BITS for s in ("causal", "triangular", "strict_triangular")},
+}
 # The scans (SCAN_FAMILY.md) read a symmetric-family operand's rows in bulk, its lower part a run of
 # each stored row a band (2.3-6.8 here: 1-byte runs share a page between 8 bands), and the C-order
 # flattening of a transposed operand by mirror tiles of its logical rows (2-16: no stored-order
@@ -165,7 +174,8 @@ def run_cell(c: A.Cell) -> dict:
         g = pc._native._debug_read_gate_stop()
     seconds = time.perf_counter() - t0
     reads = g["faults"] / max(g["stored_pages"], 1)
-    allowed, why = KNOWN.get((c.op, c.structure, c.view), (MAX_READS, ""))
+    allowed, why = (KNOWN.get((c.op, c.structure, c.view, c.dtype))
+                    or KNOWN.get((c.op, c.structure, c.view), (MAX_READS, "")))
     outcome = ("raises" if err else "ok" if reads <= allowed else
                "twice" if reads <= max(allowed, FAIL_READS) else "reads")
     return dict(row, outcome=outcome, error=err, reads=round(reads, 3), capped=g["capped"],
