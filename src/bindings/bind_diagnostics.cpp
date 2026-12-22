@@ -66,6 +66,8 @@ void bind_diagnostics(py::module_& m) {
     m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
     m.def("_set_pressure_override", [](int level) { pycauset::core::MemoryGovernor::instance().set_pressure_override(level); },
           py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
+    m.def("_set_available_override", [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_available_override(bytes); },
+          py::arg("bytes"), "Internal (tests): every reading's available memory and commit room are `bytes`; 0: the system's.");
     m.def("_set_write_budget", [](uint64_t bytes) { pycauset::core::set_write_budget_override(bytes); },
           py::arg("bytes"), "Internal (tests): a fixed dirty-data budget in bytes; 0: the measured one.");
     m.def("_set_io_hints", [](bool write_behind, bool read_ahead, bool resident) {
