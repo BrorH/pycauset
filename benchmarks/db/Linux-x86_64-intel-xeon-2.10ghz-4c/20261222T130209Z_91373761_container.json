@@ -1,0 +1,351 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868700160,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "91373761ad222af23fd3e5b9ce2f0f685f04f0dc",
+  "time": "2026-12-22T12:14:57+00:00",
+  "author_time": "2026-12-22T13:14:57+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Atlas: compare result shapes strictly (a (1, n) for NumPy's (n,) failed silently); where(v, 2.5, 0.0) is a vector (#389)"
+ },
+ "benchmarks": [
+  {
+   "group": "container",
+   "name": "sel fits[case=sel,limit=fits,limit_mb=472,file_mb=288,sha=b92fb173c16c]",
+   "fullname": "container::container::sel fits[case=sel,limit=fits,limit_mb=472,file_mb=288,sha=b92fb173c16c]",
+   "params": {
+    "case": "sel",
+    "limit": "fits",
+    "limit_mb": 472,
+    "file_mb": 288,
+    "sha": "b92fb173c16c"
+   },
+   "param": "sel,fits,472,288,b92fb173c16c",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0270192129996758,
+    "max": 0.04707059499969546,
+    "mean": 0.04207486971420492,
+    "stddev": 0.007027057776289653,
+    "rounds": 7,
+    "median": 0.04400328400015496,
+    "iqr": 0.004203245000098832,
+    "q1": 0.04200612649992763,
+    "q3": 0.046209371500026464,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.040370886999880895,
+    "hd15iqr": 0.04707059499969546,
+    "ops": 23.767156185926098,
+    "total": 0.2945240879994344,
+    "iterations": 1,
+    "data": [
+     0.0270192129996758,
+     0.04704085100001976,
+     0.040370886999880895,
+     0.04537789200003317,
+     0.04364136599997437,
+     0.04400328400015496,
+     0.04707059499969546
+    ]
+   }
+  },
+  {
+   "group": "container",
+   "name": "sel short[case=sel,limit=short,limit_mb=210,file_mb=288,sha=b92fb173c16c]",
+   "fullname": "container::container::sel short[case=sel,limit=short,limit_mb=210,file_mb=288,sha=b92fb173c16c]",
+   "params": {
+    "case": "sel",
+    "limit": "short",
+    "limit_mb": 210,
+    "file_mb": 288,
+    "sha": "b92fb173c16c"
+   },
+   "param": "sel,short,210,288,b92fb173c16c",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.38873198100009176,
+    "max": 0.43122224599983383,
+    "mean": 0.4124583121427869,
+    "stddev": 0.015005172064355041,
+    "rounds": 7,
+    "median": 0.411883566999677,
+    "iqr": 0.018022539499952472,
+    "q1": 0.4048313280000002,
+    "q3": 0.4228538674999527,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.38873198100009176,
+    "hd15iqr": 0.43122224599983383,
+    "ops": 2.4244874465126913,
+    "total": 2.8872081849995084,
+    "iterations": 1,
+    "data": [
+     0.411883566999677,
+     0.38873198100009176,
+     0.41075815899966983,
+     0.3989044970003306,
+     0.4188013849998242,
+     0.43122224599983383,
+     0.42690635000008115
+    ]
+   }
+  },
+  {
+   "group": "container",
+   "name": "i8 fits[case=i8,limit=fits,limit_mb=367,file_mb=144,sha=3b3ab79088f5]",
+   "fullname": "container::container::i8 fits[case=i8,limit=fits,limit_mb=367,file_mb=144,sha=3b3ab79088f5]",
+   "params": {
+    "case": "i8",
+    "limit": "fits",
+    "limit_mb": 367,
+    "file_mb": 144,
+    "sha": "3b3ab79088f5"
+   },
+   "param": "i8,fits,367,144,3b3ab79088f5",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0732953209999323,
+    "max": 0.09844532999977673,
+    "mean": 0.0885014655714258,
+    "stddev": 0.007864707314424828,
+    "rounds": 7,
+    "median": 0.08876276699993468,
+    "iqr": 0.005333153500032495,
+    "q1": 0.08708513350006797,
+    "q3": 0.09241828700010046,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.08563867800012304,
+    "hd15iqr": 0.09844532999977673,
+    "ops": 11.299247911244388,
+    "total": 0.6195102589999806,
+    "iterations": 1,
+    "data": [
+     0.09844532999977673,
+     0.09343483400016339,
+     0.0732953209999323,
+     0.08563867800012304,
+     0.08876276699993468,
+     0.09140174000003753,
+     0.0885315890000129
+    ]
+   }
+  },
+  {
+   "group": "container",
+   "name": "i8 short[case=i8,limit=short,limit_mb=157,file_mb=144,sha=3b3ab79088f5]",
+   "fullname": "container::container::i8 short[case=i8,limit=short,limit_mb=157,file_mb=144,sha=3b3ab79088f5]",
+   "params": {
+    "case": "i8",
+    "limit": "short",
+    "limit_mb": 157,
+    "file_mb": 144,
+    "sha": "3b3ab79088f5"
+   },
+   "param": "i8,short,157,144,3b3ab79088f5",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.21880168999996386,
+    "max": 0.28772139500006233,
+    "mean": 0.24877595185723425,
+    "stddev": 0.026348090761736317,
+    "rounds": 7,
+    "median": 0.2436619210002391,
+    "iqr": 0.04133633350011223,
+    "q1": 0.22714349750003748,
+    "q3": 0.2684798310001497,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.21880168999996386,
+    "hd15iqr": 0.28772139500006233,
+    "ops": 4.019681132900952,
+    "total": 1.7414316630006397,
+    "iterations": 1,
+    "data": [
+     0.270855677000327,
+     0.26610398499997245,
+     0.28772139500006233,
+     0.21880168999996386,
+     0.2436619210002391,
+     0.22677408199979254,
+     0.22751291300028242
+    ]
+   }
+  },
+  {
+   "group": "container",
+   "name": "h fits[case=h,limit=fits,limit_mb=346,file_mb=128,sha=804601ce8bb2]",
+   "fullname": "container::container::h fits[case=h,limit=fits,limit_mb=346,file_mb=128,sha=804601ce8bb2]",
+   "params": {
+    "case": "h",
+    "limit": "fits",
+    "limit_mb": 346,
+    "file_mb": 128,
+    "sha": "804601ce8bb2"
+   },
+   "param": "h,fits,346,128,804601ce8bb2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.017932582999947044,
+    "max": 0.023406280000017432,
+    "mean": 0.02066243300000029,
+    "stddev": 0.002204965330431686,
+    "rounds": 7,
+    "median": 0.020065634000275168,
+    "iqr": 0.003635009999925387,
+    "q1": 0.018990628499977902,
+    "q3": 0.02262563849990329,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.017932582999947044,
+    "hd15iqr": 0.023406280000017432,
+    "ops": 48.39701113610319,
+    "total": 0.14463703100000203,
+    "iterations": 1,
+    "data": [
+     0.023406280000017432,
+     0.022373629999947298,
+     0.019442877000074077,
+     0.017932582999947044,
+     0.018538379999881727,
+     0.020065634000275168,
+     0.02287764699985928
+    ]
+   }
+  },
+  {
+   "group": "container",
+   "name": "h short[case=h,limit=short,limit_mb=147,file_mb=128,sha=804601ce8bb2]",
+   "fullname": "container::container::h short[case=h,limit=short,limit_mb=147,file_mb=128,sha=804601ce8bb2]",
+   "params": {
+    "case": "h",
+    "limit": "short",
+    "limit_mb": 147,
+    "file_mb": 128,
+    "sha": "804601ce8bb2"
+   },
+   "param": "h,short,147,128,804601ce8bb2",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.14509077499997147,
+    "max": 0.1749061509999592,
+    "mean": 0.1611328901428481,
+    "stddev": 0.010748542822716775,
+    "rounds": 7,
+    "median": 0.16153739299988956,
+    "iqr": 0.013971743000183778,
+    "q1": 0.1546131064999372,
+    "q3": 0.16858484950012098,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.14509077499997147,
+    "hd15iqr": 0.1749061509999592,
+    "ops": 6.206057615633137,
+    "total": 1.1279302309999366,
+    "iterations": 1,
+    "data": [
+     0.1749061509999592,
+     0.1730432800000017,
+     0.15236172000004444,
+     0.15686449299982996,
+     0.16153739299988956,
+     0.16412641900024028,
+     0.14509077499997147
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T13:02:09.951155+00:00",
+ "version": "5.1.0",
+ "suite": "container",
+ "argv": [
+  "--db",
+  "/home/user/pycauset/benchmarks/db",
+  "--profile",
+  "cloud-cgroup-v1",
+  "--repeat",
+  "7"
+ ],
+ "profile": {
+  "name": "cloud-cgroup-v1",
+  "timer": "time.perf_counter",
+  "repeat": 7,
+  "env": {
+   "PYCAUSET_GUARD_PID": "3953"
+  }
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 11.48
+}
