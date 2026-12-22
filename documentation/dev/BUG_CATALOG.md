@@ -1131,11 +1131,11 @@ named by the tree that ran the script: `measured_commit` in its profile), 202612
 
 | Row | Operation | dc4318a | af0fdf8 | State |
 |---|---|---|---|---|
-| 1 | `A @ v` | 33.3 s (the run's first measurement; 16.1 GB read) | 11.2 s, the same read | green (one pass; the 33 s is not seen in `A.T @ v` or row 2 and is to be re-run) |
+| 1 | `A @ v` | 33.3 s (the run's first measurement; 16.1 GB read) | 11.2 s, the same read | green (one pass; the 33 s was a one-off: 12.3 s when rerun, below) |
 | 1 | `A.T @ v`, `sum(A)`, `sum(A, axis=0)`, `sum(A.T, axis=0)` | 14.0 / 9.3 / 9.5 / 11.0 s, 16.1-16.2 GB read | 12.4 / 8.6 / 8.9 / 8.6 s, the same | green (one pass, disk speed; 5-25% slower in this run) |
 | 1 | `A + 1` | 24.5 s, 16.2 GB read, 16.1 GB written | 23.9 s, the same | green |
 | 2 | `A @ X4` / `A @ X64` | 12.3 / 13.9 s, one pass | 10.9 / 12.9 s | green |
-| 3 | `A @ A`, n = 30,000 | 478 s, 83.9 GB read, 22.0 GB written | 451 s, 83.9 GB read, 21.4 GB written | green by the rule's passes (the same on both; 318 s at bd15ccd on 2026-12-20: slower since, on both builds, to look at) |
+| 3 | `A @ A`, n = 30,000 | 478 s, 83.9 GB read, 22.0 GB written | 451 s, 83.9 GB read, 21.4 GB written | green (the same on both; the 318 s of 2026-12-20 was another machine: below) |
 | 4 | `A + A.T` | 36.0 s, 16.3 GB read | 32.0 s, 16.8 GB read | green |
 | 4 | `A.T.copy()` | **40.2 s, 16.3 GB read** | 44.3 s, 19.3 GB read | green (1.01 passes, was 1.20) |
 | 4 | symmetry check (random A) | 0.13 s | 0.11 s | green |
@@ -1155,6 +1155,21 @@ need a repeat before either build is called faster). The planner's effect is on 
 transposed operands, which the read gate measures: 5,119 -> 1,602 cells over 2.5 reads (36,547
 measured, rerun independently on dc4318a: the PR's number exactly). Row 10 and the Windows column
 wait for the PC.
+
+**Row 3's 318 s and row 1's 33 s, settled (03:09-03:26 UTC, same session).** The first scorecard's
+`A @ A` (318 s at bd15ccd) was measured on a Xeon at 2.30 GHz; this machine is a Xeon at 2.10 GHz.
+bd15ccd built here and run on the same files, then r2 at 59464ce (dc4318a with PR 344):
+
+| Operation | bd15ccd (2026-12-20's build) | r2 59464ce |
+|---|---|---|
+| `A @ A`, n = 30,000 | 473.5 s, 84.0 GB read, 21.9 GB written | 442.1 s, 83.6 GB read, 20.1 GB written |
+| `A @ v` | 11.6 s (11.1 s in a second run) | 12.3 s |
+| `A.T @ v` | 14.9 s | 14.3 s |
+
+So no merge since 2026-12-20 slowed the product: the same build is 1.5x slower on this machine
+(and writes 21.9 GB here where it wrote 15.7 GB there: the write-behind's passes follow the
+machine's pace). Cloud numbers compare only within one session. Runs 20261222T030935Z (bd15ccd),
+031802Z (59464ce), 032559Z (bd15ccd, `A @ v` only: the second round was stopped).
 
 ### The scorecard, first cloud run (2026-12-20, 00:00-00:50 UTC)
 `residency.py --cases scorecard` (rows of documentation/dev/FINISH_R2_WEEK.md), `--balloon 10` (about
