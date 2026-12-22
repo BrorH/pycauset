@@ -310,7 +310,7 @@ void bind_persistence(py::module_& m) {
         };
         PayloadHash hash;
         pycauset::core::OperationPhase phase("writing");
-        released_and_watched(static_cast<double>(size) / 8.0, [&] {
+        without_gil(static_cast<double>(size) / 8.0, [&] {
             constexpr uint64_t chunk = 64ull << 20;  // a multiple of the hash's 32-byte block
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;
@@ -349,7 +349,7 @@ void bind_persistence(py::module_& m) {
         const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*mapper);
         // `mapper` (by value) keeps the storage alive. Watched: one pass over a file can take minutes.
         pycauset::core::OperationPhase phase("checking the checksum");
-        return released_and_watched(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
+        return without_gil(static_cast<double>(n) / 8.0, [&]() -> uint64_t {
             constexpr uint64_t chunk = 64ull << 20;
             const auto started = std::chrono::steady_clock::now();
             bool reported = false;

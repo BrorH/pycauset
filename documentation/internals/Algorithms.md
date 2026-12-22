@@ -167,7 +167,7 @@ bound as `_sprinkle_points`):
 4. The set stores the sorted points, coordinate-major, as embedded points
    (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
    points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
-   2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
+   2^18 points the call runs without the GIL as a watched call (`without_gil`:
    Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
 `coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.

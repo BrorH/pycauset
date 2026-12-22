@@ -1,13 +1,14 @@
-"""The dense LAPACK entries against NumPy: det, solve, eigh, svd at chosen sizes (best or median of
-repeats, each call on a fresh matrix so the derived-value cache answers nothing).
+"""The dense LAPACK entries against NumPy: det, solve, lu_factor, lu, cholesky, eigh, svd at chosen
+sizes (best or median of repeats, each call on a fresh matrix so the derived-value cache answers nothing).
 
     python benchmarks/dense_linalg.py --ops det solve --n 1024 1500 3000 4096
     python benchmarks/dense_linalg.py --ops eigh svd --n 256 1024 2000
 
 Each benchmark records PyCauset's time (`<op>`) and NumPy's (`<op> numpy`) at the same n; the
 ratio is in `extra_info.ratio` (PyCauset over NumPy: below 1 is faster). svd is of a 1.5n x n
-matrix, reduced (full_matrices=False); eigh of a random symmetric one; inv_sym the inverse of a
-random symmetric matrix held as the symmetric class (the class kept: ?sytri).
+matrix, reduced (full_matrices=False); eigh of a random symmetric one; cholesky of a random
+positive definite one; inv_sym the inverse of a random symmetric matrix held as the symmetric class
+(the class kept: ?sytri). lu_factor and lu are compared with SciPy's.
 """
 from __future__ import annotations
 
@@ -26,6 +27,14 @@ def _calls(op: str, a: np.ndarray, rhs: np.ndarray):
         return (lambda m: pc.det(m)), (lambda: np.linalg.det(a))
     if op == "solve":
         return (lambda m: pc.solve(m, rhs)), (lambda: np.linalg.solve(a, rhs))
+    if op == "lu_factor":
+        import scipy.linalg as sl
+        return (lambda m: pc.lu_factor(m)), (lambda: sl.lu_factor(a))
+    if op == "lu":
+        import scipy.linalg as sl
+        return (lambda m: pc.lu(m)), (lambda: sl.lu(a))
+    if op == "cholesky":
+        return (lambda m: pc.cholesky(m)), (lambda: np.linalg.cholesky(a))
     if op == "eigh":
         return (lambda m: pc.eigh(m)), (lambda: np.linalg.eigh(a))
     if op == "svd":
@@ -54,6 +63,8 @@ def main():
             a = rng.standard_normal((n + n // 2, n) if op == "svd" else (n, n))
             if op in ("eigh", "inv_sym"):
                 a = a + a.T
+            if op == "cholesky":
+                a = a @ a.T + n * np.eye(n)
             rhs = rng.standard_normal((n, 1))
             fp, fn = _calls(op, a, rhs)
             mats = [pc.symmetric(a) if op == "inv_sym" else pc.matrix(a) for _ in range(r)]
