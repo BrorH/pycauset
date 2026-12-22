@@ -20,7 +20,6 @@ import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must
 import numpy as np  # noqa: E402
 from benchdb import Run, add_arguments
 
-
 _TOL = None
 
 
