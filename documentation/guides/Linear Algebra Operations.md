@@ -193,9 +193,11 @@ Dtypes follow NumPy's rules, with three deliberate differences described in
 float32 combined with float64 stays float32 (so a large float32 matrix does not double in
 size), and `bool + bool` counts in int8.
 
-PyCauset has no `abs`, `sqrt`, `exp` or `**` on matrices. Apply NumPy's to `np.asarray(A)` and
-make a matrix of the result with [`pc.matrix`](../docs/functions/pycauset.matrix.md)
-([[guides/Numpy Integration.md|NumPy Integration]]).
+Element-wise functions work on matrices: `abs(A)`, `A ** 2`, `A // 2`, `A % 2`,
+[`pc.sqrt`](../docs/functions/pycauset.sqrt.md), [`pc.exp`](../docs/functions/pycauset.exp.md)
+and NumPy's ufuncs such as `np.sqrt(A)` return PyCauset matrices
+([[guides/Element-wise Math.md|Element-wise Math]]). The matrix exponential is
+[`pc.expm`](../docs/functions/pycauset.expm.md).
 
 Comparisons give bool matrices, which print as 0 and 1. As in NumPy, a matrix has no truth
 value; reduce it with `.all()` or `.any()`:
@@ -461,8 +463,9 @@ get all of them, which needs a copy of the whole matrix in memory; a call that w
 is refused with a `MemoryError` that points to `k`.
 
 Here the matrix is a 2000 x 2000 Hermitian matrix that comes from a causal set
-([[guides/Pauli-Jordan.md|Pauli-Jordan]] explains it); any symmetric or Hermitian matrix works
-the same way. Its eigenvalues come in pairs of plus and minus:
+([[guides/Pauli-Jordan.md|Pauli-Jordan]] explains it); any real symmetric matrix works
+the same way, and so does a complex one whose values are all real or all imaginary (a general
+complex Hermitian matrix raises `TypeError` with `k`: leave `k` out for it). Its eigenvalues come in pairs of plus and minus:
 
 ```pycon
 >>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1)
@@ -609,7 +612,16 @@ Memory]]. For linear algebra:
 | solving, inverses, determinants, factorizations, singular values, norms 2 and nuclear, the eigenvalue functions without `k`, `expm`, `sqrtm`, `logm` | a copy of the whole matrix in RAM (the matrix functions: several) |
 
 Diagonal and identity matrices are the exception to the last row: everything about them is
-computed from the diagonal alone. Progress lines and thread counts are covered in
+computed from the diagonal alone.
+
+Where a matrix is stored does not change its results beyond rounding. Products, sums and
+comparisons with exact values (integers, bools, causal matrices) give the same bits from a file as
+from RAM. A floating-point solver that works through a matrix past the memory, a slab or a panel
+at a time, adds the same terms in a different order, so its results can differ from the in-RAM
+ones in the last digits, as NumPy's results differ between LAPACK builds. Each is backward stable
+either way. The iterative solvers (the eigenvalue functions with `k`) promise less:
+their results agree within their tolerance `tol`, not to the last digit, because the route may
+choose how many vectors it multiplies at a time by where the matrix is stored. Progress lines and thread counts are covered in
 [[guides/howto/Progress and Ctrl-C.md|Progress and Ctrl-C]] and
 [[guides/howto/Threads and Memory.md|Threads and Memory]].
 
@@ -622,7 +634,7 @@ computed from the diagonal alone. Progress lines and thread counts are covered i
 | `OverflowError` | an integer result that does not fit 64 bits |
 | `MemoryError` | a whole-spectrum eigenproblem that does not fit in free RAM (use `k`), or a `k` whose working set does not fit |
 | `RuntimeError` | a top-k solve that did not reach `tol` |
-| `TypeError` | a NumPy function that works element by element on a PyCauset matrix (see [[guides/Numpy Integration.md|NumPy Integration]]); `abs`, `**`, `//`, `%` on a matrix; bitwise logic on floats |
+| `TypeError` | a NumPy ufunc that PyCauset does not implement (see [[guides/Numpy Integration.md|NumPy Integration]]); bitwise logic on floats; `k=` on a complex matrix whose values are neither all real nor all imaginary |
 
 ## Where NumPy's functions are
 

@@ -111,8 +111,8 @@ dimensions are implemented; other values raise `ValueError`.
 | what | memory |
 |---|---|
 | $i\Delta$ itself | none beyond the causal matrix ($n^2/16$ bytes: one bit for each pair above the diagonal) |
-| the whole spectrum | the dense matrix, $16 n^2$ bytes (1.6 GB at n = 10,000) |
-| the `k` largest | the causal matrix and a few dozen vectors of length n, more for a large `k` |
+| the whole spectrum | the dense matrix, $16 n^2$ bytes (1.6 GB at n = 10,000); the call peaks at about 2 times that for the values, 3 to 4 times with the vectors |
+| the `k` largest | the causal matrix and the solver's basis, a hundred or more vectors of length n (about 1 GB at n = 10^6, k = 10; [`pc.eigh`](../docs/functions/pycauset.eigh.md) gives the rule) |
 
 A complex64 $i\Delta$ halves the memory of the full solve, at single precision: eigenvalues
 correct to about 1e-6 of the largest.
