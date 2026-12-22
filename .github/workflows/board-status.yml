@@ -9,6 +9,12 @@ on:
   pull_request:
     types: [opened, reopened, edited, synchronize, ready_for_review]
 
+# A newer event on the same pull request supersedes the run still waiting or running: the board
+# only needs the latest state (edits and pushes queued several runs per PR, 2026-12-22).
+concurrency:
+  group: board-status-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

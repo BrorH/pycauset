@@ -148,7 +148,7 @@ functions). The math ones work on a PyCauset matrix or vector and compute in PyC
 NumPy's values and result dtypes: no copy goes through RAM, and a triangle or diagonal keeps its
 class when the function keeps 0 at 0 (`np.sin`, `np.sqrt`, `abs`). The same functions are
 `pc.sin`, `pc.exp`, ... (the list: [[guides/Element-wise Math.md|Element-wise Math]]). Other
-ufuncs (`np.hypot`, `np.spacing`, ...) are refused with a `TypeError` instead of exporting the
+ufuncs (`np.spacing`, ...) are refused with a `TypeError` instead of exporting the
 matrix silently:
 
 ```pycon
