@@ -66,13 +66,11 @@ inline void ensure_numpy_export_bytes_allowed(std::optional<uint64_t> bytes) {
     }
     // The free memory less half the reserve: an export is NumPy's allocation and may use
     // PyCauset's half of the reserve (with all of it, a 32-byte export was refused on a machine
-    // with less free RAM than the reserve), never the machine's half. The refusal is the budget's.
-    if (!pycauset::core::Plan::export_fits(*bytes)) {
-        try {
-            pycauset::core::budget::refuse("Export to NumPy", *bytes, "the new array", hint, pycauset::core::budget::Margin::half);
-        } catch (const pycauset::storage_error& e) {
-            refuse_export(e.what());
-        }
+    // with less free RAM than the reserve), never the machine's half. The refusal is the plan's.
+    try {
+        pycauset::core::Plan::require_export("Export to NumPy", *bytes, hint);
+    } catch (const pycauset::storage_error& e) {
+        refuse_export(e.what());
     }
 }
 

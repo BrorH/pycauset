@@ -148,7 +148,9 @@ bool Plan::place(uint64_t bytes) {
     return budget::place_in_ram(bytes, s && charge(*s, bytes));
 }
 
-bool Plan::export_fits(uint64_t bytes) { return budget::fits(bytes, budget::Margin::half); }
+void Plan::require_export(const std::string& what, uint64_t bytes, const char* hint) {
+    if (!budget::fits(bytes, budget::Margin::half)) budget::refuse(what, bytes, "the new array", hint, budget::Margin::half);
+}
 
 void Plan::serve_only() { t_serves = true; }
 
