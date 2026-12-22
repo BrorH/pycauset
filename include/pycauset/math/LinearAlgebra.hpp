@@ -145,6 +145,12 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
 // compute_uv only S is computed (U is m x 0 and VT 0 x n).
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd(
     const MatrixBase& a, bool full_matrices = false, bool compute_uv = true);
+// svd / svdvals with k: the k largest singular values of a real matrix (descending, float64) and,
+// with `vectors`, U (m x k) and VT (k x n), through block products with a and a^T only (a stays
+// as it is: file-backed or lazy), or the dense SVD's leading k where that is faster. m the
+// solver's subspace (0: its default), tol its residual tolerance (0 < tol < 1).
+std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_topk(
+    const MatrixBase& a, int k, int m, double tol, bool vectors);
 std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b);
 // SciPy's lu_factor: (LU, piv), LU m x n (L strictly below the diagonal, unit diagonal implied;
 // U on and above it), piv int32 0-based row interchanges; cached (solve reuses it).

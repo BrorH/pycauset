@@ -6,6 +6,7 @@
 #include <complex>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace pycauset {
@@ -159,6 +160,11 @@ void eigvals(const MatrixBase& in, VectorBase& eigenvalues);
 void eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew = false);
 // Which solver a top-k problem takes (decided exactly by the caller): the block solver for
 // symmetric and antisymmetric input, Arnoldi for the rest.
+// The k largest singular values of a real matrix, descending, and with `vectors` U (m x k) and
+// VT (k x n), all float64 (svd / svdvals with k): block Krylov-Schur on the Jordan-Wielandt
+// operator (CpuSvdTopk.cpp), or the dense SVD's leading k where that is measured faster.
+std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> svd_topk(
+    const MatrixBase& a, int k, int m, double tol, bool vectors, const char* op);
 enum class TopkKind { General, Symmetric, Antisymmetric };
 // The k eigenvalues of largest magnitude (times `factor`) and, with `vectors` (a new n x k
 // float64 or complex128 matrix), their unit eigenvectors (CpuIterative.cpp).

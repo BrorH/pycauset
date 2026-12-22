@@ -2268,3 +2268,54 @@ def test_the_real_skew_solver_gives_exact_pairs_and_conjugate_vectors(n):
             assert w[i + 1] == np.conj(w[i]) and w[i].imag > 0
             np.testing.assert_array_equal(v[:, i + 1], np.conj(v[:, i]))
             i += 2
+
+
+def _same_up_to_sign(x, y, atol):
+    # columns of x and y equal up to a sign each
+    s = np.sign(np.sum(x * y, axis=0))
+    np.testing.assert_allclose(x * s, y, atol=atol)
+
+
+@pytest.mark.parametrize("shape", [(300, 200), (200, 300), (257, 257)])
+def test_top_k_svd_is_the_dense_svds_leading_triplets(shape):
+    # svd / svdvals with k (L11): block Krylov-Schur on the Jordan-Wielandt operator
+    # [[0, A], [A^T, 0]] (k = 5 of min 200: the iterative route), against NumPy's SVD.
+    rng = np.random.default_rng(sum(shape))
+    x = rng.standard_normal(shape)
+    u, s, vh = np.linalg.svd(x, full_matrices=False)
+    for k in (1, 5):
+        sv = to_np(pc.svdvals(pc.matrix(x), k=k))
+        assert sv.dtype == np.float64 and sv.shape == (k,)
+        np.testing.assert_allclose(sv, s[:k], rtol=1e-9)
+        U, S, Vh = pc.svd(pc.matrix(x), k=k)
+        U, S, Vh = to_np(U), to_np(S), to_np(Vh)
+        assert U.shape == (shape[0], k) and Vh.shape == (k, shape[1])
+        np.testing.assert_allclose(S, s[:k], rtol=1e-9)
+        np.testing.assert_allclose(x @ Vh.T, U * S, atol=1e-6 * s[0])
+        np.testing.assert_allclose(U.T @ U, np.eye(k), atol=1e-8)
+        _same_up_to_sign(U, u[:, :k], 1e-5)
+        _same_up_to_sign(Vh.T, vh[:k].T, 1e-5)
+
+
+def test_top_k_svd_of_a_causal_matrix_and_the_dense_route():
+    # A causal matrix (bits; never written out as floats) and a small matrix (the dense route,
+    # min(m, n) <= 64): the same values as the dense SVD.
+    C = pc.spacetime.MinkowskiDiamond(2).sprinkle(600, seed=3).causal_matrix
+    c = np.asarray(C).astype(np.float64)
+    s = np.linalg.svd(c, compute_uv=False)
+    np.testing.assert_allclose(to_np(pc.svdvals(C, k=4)), s[:4], rtol=1e-9)
+    x = np.random.default_rng(1).standard_normal((40, 30)).astype(np.float32)
+    np.testing.assert_allclose(to_np(pc.svdvals(pc.matrix(x), k=3)),
+                               np.linalg.svd(x.astype(np.float64), compute_uv=False)[:3], rtol=1e-5)
+
+
+def test_top_k_svd_errors():
+    a = pc.matrix(np.ones((5, 4)))
+    with pytest.raises(ValueError, match="k must be positive"):
+        pc.svdvals(a, k=0)
+    with pytest.raises(ValueError, match=r"exceeds min\(m, n\)"):
+        pc.svd(a, k=5)
+    with pytest.raises(TypeError, match="real matrices"):
+        pc.svdvals(pc.matrix(np.ones((5, 4)) * 1j), k=1)
+    with pytest.raises(TypeError, match="pass k"):
+        pc.svdvals(a, tol=1e-3)

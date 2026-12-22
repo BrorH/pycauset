@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <functional>
 #include <vector>
 
 #include "pycauset/core/ParallelUtils.hpp"
@@ -47,9 +48,23 @@ namespace pycauset::cpu_detail {
     std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
                                                          BlockVectors* vectors = nullptr,
                                                          const char* op = "eigvals_arnoldi");
+    // The operator block_krylov_schur runs on: n x n, real, symmetric (or antisymmetric); `apply`
+    // takes Y = A X for X, Y n x w row-major (w = `width` or fewer columns, padded by the solver),
+    // as matrix_block_multiply does for a matrix. `matrix` is the matrix when there is one (the
+    // zero-product start reads its rows), `dtype` the operands' (messages).
+    struct BlockOperator {
+        uint64_t n = 0;
+        uint64_t width = 1;
+        std::function<void(const double* x, uint64_t w, double* y)> apply;
+        const MatrixBase* matrix = nullptr;
+        DataType dtype = DataType::FLOAT64;
+    };
+    std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, bool skew, int k, int m, double tol,
+                                                         BlockVectors* vectors, const char* op);
     // The basis size block_krylov_schur would keep for (a, k, m): at n, the whole space, the
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
+    uint64_t block_krylov_subspace(uint64_t n, uint64_t w, int k, int m);
 
     // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
     // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,

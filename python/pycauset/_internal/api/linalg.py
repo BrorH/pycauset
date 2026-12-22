@@ -576,7 +576,8 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
     return _ops.qr(a, mode=mode)
 
 
-def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
+def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, *, k: Any = None, m: Any = None,
+        tol: Any = None) -> Any:
     """The singular value decomposition `a = U @ diag(S) @ Vh` (NumPy's `linalg.svd`): `?gesdd`.
 
     Any shape. Every dtype, structure and view, in NumPy's LAPACK dtype: integers and bool in float64,
@@ -586,6 +587,16 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
     single precision they follow the engine's LAPACK build, which can differ from NumPy's in the
     last digits and in a vector's sign.
 
+    **The k largest (`k`)** are SciPy's `svds`: the leading k triplets of a real matrix
+    (U m x k, S k descending, Vh k x n, in float64), through block products with `a` and `a.T`
+    only. The matrix is never copied, so it can be file-backed, a lazy expression or a causal
+    matrix of 10^5 or more elements. The solver is block Krylov-Schur on the Jordan-Wielandt
+    operator [[0, a], [a.T, 0]], whose eigenvalues are the +-S. Its convergence is the top-k
+    `eigh`'s, which checks each value's residual with a fresh product. Where the dense SVD is
+    faster (min(m, n) <= 64, or k a large share of it) it is the dense SVD's leading k, with
+    the same results to rounding. `full_matrices` does not apply. A complex matrix with k raises
+    TypeError.
+
     Parameters
     ----------
     a : matrix or array-like
@@ -594,6 +605,12 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
         U m x m and Vh n x n (True), or m x k and k x n (k = min(m, n)).
     compute_uv : bool
         False returns S only (as `svdvals`).
+    k : int, optional
+        Only the k largest singular values (and their vectors), 1 <= k <= min(m, n).
+    m : int, optional
+        With k: the solver's subspace size (the default from k).
+    tol : float, optional
+        With k: the residual tolerance, relative to each value (default 1e-6).
 
     Returns
     -------
@@ -626,7 +643,7 @@ def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
     eigh : eigenpairs of a symmetric or Hermitian matrix
     [[guides/Linear Algebra Operations.md|Linear Algebra Operations]]
     """
-    return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv)
+    return _ops.svd(a, full_matrices=full_matrices, compute_uv=compute_uv, k=k, m=m, tol=tol)
 
 
 def lu(a: Any) -> Any:
@@ -964,13 +981,22 @@ def determinant(a: Any) -> Any:
     return _ops.determinant(a)
 
 
-def svdvals(a: Any) -> Any:
+def svdvals(a: Any, *, k: Any = None, m: Any = None, tol: Any = None) -> Any:
     """The singular values of a matrix, descending (the S of `svd`, without U and Vh).
+
+    With `k`, only the k largest of a real matrix, through block products with `a` and `a.T`
+    (as `svd` with k: SciPy's `svds(a, k, return_singular_vectors=False)`), in float64.
 
     Parameters
     ----------
     a : matrix or array-like
         Any shape.
+    k : int, optional
+        Only the k largest, 1 <= k <= min(m, n).
+    m : int, optional
+        With k: the solver's subspace size.
+    tol : float, optional
+        With k: the residual tolerance (default 1e-6).
 
     Returns
     -------
@@ -995,7 +1021,7 @@ def svdvals(a: Any) -> Any:
     cond : the condition number
     matrix_rank : the numerical rank
     """
-    return _ops.svdvals(a)
+    return _ops.svdvals(a, k=k, m=m, tol=tol)
 
 
 def matrix_rank(a: Any, tol: Any = None) -> int:

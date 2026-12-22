@@ -142,8 +142,8 @@ struct Ritz {
 
 class BlockKrylov {
 public:
-    BlockKrylov(const MatrixBase& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
-        : a_(a), n_(a.rows()), skew_(skew), w_(w), mcap_(mcap),
+    BlockKrylov(const BlockOperator& a, bool skew, uint64_t w, uint64_t mcap, const std::string& op)
+        : a_(a), n_(a.n), skew_(skew), w_(w), mcap_(mcap),
           basis_(std::make_unique<DenseMatrix<double>>(2 * mcap, n_, std::string())),
           V_(basis_->data(), static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)),
           W_(basis_->data() + n_ * mcap, static_cast<Eigen::Index>(n_), static_cast<Eigen::Index>(mcap)), H_(mcap, mcap),
@@ -158,7 +158,7 @@ public:
         std::vector<double> x(n_ * width, 0.0), y(n_ * width);
         for (uint64_t i = 0; i < n_; ++i)
             for (Eigen::Index j = 0; j < c; ++j) x[i * width + j] = Q(static_cast<Eigen::Index>(i), j);
-        matrix_block_multiply(a_, x.data(), width, y.data(), BlockSums::OneDigit);
+        a_.apply(x.data(), width, y.data());
         ++passes_;
         Mat Y(static_cast<Eigen::Index>(n_), c);
         for (uint64_t i = 0; i < n_; ++i)
@@ -318,7 +318,7 @@ public:
         last_ = 0;  // the next block: the residual of all of it
     }
 
-    const MatrixBase& a_;
+    const BlockOperator& a_;
     uint64_t n_;
     bool skew_;
     uint64_t w_, mcap_;
@@ -340,11 +340,14 @@ namespace cpu_detail {
 
 // The basis size block_krylov_schur keeps for (a, k, m): m when given, else a default from k and
 // the operator's block width (16 blocks: 64 at w = 4, 256 at 16), at least 2 k + 2 w and at most n.
-uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
-    const uint64_t w = matrix_block_width(a);
+uint64_t block_krylov_subspace(uint64_t n, uint64_t w, int k, int m) {
     const int64_t kk = k;
     const int64_t mdef = m > 0 ? m : (w == 1 ? std::max<int64_t>(2 * kk + 1, 30) : std::max<int64_t>(16 * static_cast<int64_t>(w), 2 * kk + 4 * static_cast<int64_t>(w)));
-    return std::min<uint64_t>(a.rows(), static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+    return std::min<uint64_t>(n, static_cast<uint64_t>(std::max<int64_t>(mdef, 2 * kk + 2 * static_cast<int64_t>(w))));
+}
+
+uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m) {
+    return block_krylov_subspace(a.rows(), matrix_block_width(a), k, m);
 }
 
 // The plan of the block solver (core/MemoryPlan.hpp; 472): the basis V, W (2 n mcap doubles) and
@@ -376,11 +379,7 @@ core::Cost krylov_cost(uint64_t n, uint64_t mcap, const char* op) {
 // pair +-i mu is cut by k.
 std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool skew, int k, int m, double tol,
                                                      BlockVectors* vectors, const char* op_name) {
-    const std::string op(op_name);
-    constexpr int kMaxRestarts = 1000;
-    const uint64_t n = a.rows();
     const uint64_t w = matrix_block_width(a);
-    const int64_t kk = k;
     const uint64_t mcap = block_krylov_subspace(a, k, m);
     // The planner's rule for a closure over a causal matrix of points (RelationMatrix.hpp,
     // build_for_passes): with no faster route than rows made from the points (no dominance
@@ -392,6 +391,23 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     if (const auto* cl = cls::lazy_closure(a))
         order::build_for_passes(cl->bits(), mcap / std::max<uint64_t>(w, 1),
                                 core::budget::derived_share());
+    BlockOperator op;
+    op.n = a.rows();
+    op.width = w;
+    op.apply = [&a](const double* x, uint64_t width, double* y) { matrix_block_multiply(a, x, width, y, BlockSums::OneDigit); };
+    op.matrix = &a;
+    op.dtype = a.get_data_type();
+    return block_krylov_schur(op, skew, k, m, tol, vectors, op_name);
+}
+
+std::vector<std::complex<double>> block_krylov_schur(const BlockOperator& a, bool skew, int k, int m, double tol,
+                                                     BlockVectors* vectors, const char* op_name) {
+    const std::string op(op_name);
+    constexpr int kMaxRestarts = 1000;
+    const uint64_t n = a.n;
+    const uint64_t w = a.width;
+    const int64_t kk = k;
+    const uint64_t mcap = block_krylov_subspace(n, w, k, m);
     const core::Plan plan(krylov_cost(n, mcap, op_name));
     BlockKrylov bk(a, skew, w, mcap, op);
     const double eps = std::numeric_limits<double>::epsilon();
@@ -405,10 +421,12 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     if ((AQ.array() == 0.0).all()) {
         // Every start vector in A's null space: the zero matrix (every eigenvalue 0, exactly), or a
         // column j with a nonzero, whose e_j joins the first start vector (its product is that column).
+        // (An operator with no matrix: random start vectors all in its null space is the zero
+        // operator, to probability 1.)
         std::vector<double> row(n);
         uint64_t col = n;
-        for (uint64_t i = 0; i < n && col == n; ++i) {
-            read_rows(a, i, i + 1, row.data());
+        for (uint64_t i = 0; a.matrix && i < n && col == n; ++i) {
+            read_rows(*a.matrix, i, i + 1, row.data());
             for (uint64_t j = 0; j < n; ++j)
                 if (row[j] != 0.0) { col = j; break; }
         }
@@ -609,7 +627,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                                   "(||a x - w x|| = %.3g > %.3g with a fresh product)%s",
                                   op.c_str(), skew ? "i*" : "", r.items[failed].mu, chk[failed],
                                   threshold(r.items[failed].mu),
-                                  a.get_data_type() == DataType::FLOAT32
+                                  a.dtype == DataType::FLOAT32
                                       ? "; float32 input is multiplied in single precision (its residuals stop "
                                         "near 1e-7 of the largest value): a larger tol, or the input as float64"
                                       : "");

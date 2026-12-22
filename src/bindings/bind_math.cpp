@@ -431,6 +431,19 @@ void bind_math_ops(py::module_& m) {
         py::arg("a").none(false), py::arg("k"), py::arg("m"), py::arg("tol"), py::arg("vectors"), py::arg("hermitian"),
         "Internal: the k eigenpairs of largest magnitude (eigh / eig with k).");
 
+    // svd / svdvals with k (the Python layer): (U or None, S, VT or None).
+    m.def(
+        "_svd_topk",
+        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol, bool vectors) {
+            auto r = without_gil({a.get()}, [&] { return pycauset::svd_topk(*a, k, m, tol, vectors); });
+            py::object u = py::none(), vt = py::none();
+            if (std::get<0>(r)) u = py::cast(std::shared_ptr<MatrixBase>(std::get<0>(r).release()));
+            if (std::get<2>(r)) vt = py::cast(std::shared_ptr<MatrixBase>(std::get<2>(r).release()));
+            return py::make_tuple(u, std::shared_ptr<VectorBase>(std::get<1>(r).release()), vt);
+        },
+        py::arg("a").none(false), py::arg("k"), py::arg("m"), py::arg("tol"), py::arg("vectors"),
+        "Internal: the k largest singular triplets (svd / svdvals with k).");
+
     m.def(
         "eigvals_skew",
         [](std::shared_ptr<MatrixBase> a, int k) {

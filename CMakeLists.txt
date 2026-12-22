@@ -250,6 +250,7 @@ set(PYCAUSET_SOURCES
     src/compute/cpu/BlasSpin.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
+    src/compute/cpu/CpuSvdTopk.cpp
     src/compute/cpu/CpuLinalg.cpp
     src/compute/cpu/CpuMatrixFunctions.cpp
     src/compute/cpu/WorkEstimate.cpp
@@ -268,6 +269,7 @@ set(PYCAUSET_SOURCES
     src/math/VectorProducts.cpp
     src/math/MatVec.cpp
     src/math/Decompositions.cpp
+    src/math/SvdTopk.cpp
     src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
     src/math/ZipArithmetic.cpp

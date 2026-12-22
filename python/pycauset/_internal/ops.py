@@ -518,9 +518,34 @@ def norm(x: Any, ord: Any = None) -> float:
 
 
 @_traced("svdvals")
-def svdvals(a: Any) -> Any:
-    """Singular values of a matrix (the S vector of an SVD), descending; engine SVD."""
+def svdvals(a: Any, k: Any = None, m: Any = None, tol: Any = None) -> Any:
+    """Singular values of a matrix (the S vector of an SVD), descending; engine SVD. With k the
+    k largest, through block products with a and a.T only."""
+    if k is not None:
+        return _svd_top_k(a, k, m, tol, vectors=False, name="svdvals")[1]
+    _no_top_k_options("svdvals", m, tol)
     return svd(a, compute_uv=False)
+
+
+def _svd_top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, name: str) -> Any:
+    """The k largest singular triplets (svd / svdvals with k): native svd_topk (math/SvdTopk.cpp)."""
+    k_given = k
+    k = _eigen_count(k)
+    a = _linalg_matrix(a)
+    if k < 1:
+        raise ValueError(f"{name}: k must be positive, got {operator.index(k_given)}")
+    if m is None:
+        m = 0
+    else:
+        m = _eigen_count(m, "m")
+        if m < 1:
+            raise ValueError(f"{name}: m must be positive, got {m}")
+    if tol is None:
+        tol = 1e-6
+    if isinstance(tol, bool) or not isinstance(tol, numbers.Real):
+        raise TypeError(f"{name}: tol must be a real number, not {type(tol).__name__}")
+    _warn_tol_below_floor(name, float(tol), a.rows() + a.cols())
+    return tuple(_ctx.native._svd_topk(a, k, m, float(tol), vectors))
 
 
 @_traced("matrix_rank")
@@ -668,9 +693,14 @@ def qr(a: Any, mode: str = 'reduced') -> Any:
 
 
 @_traced("svd")
-def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True) -> Any:
+def svd(a: Any, full_matrices: bool = True, compute_uv: bool = True, k: Any = None, m: Any = None,
+        tol: Any = None) -> Any:
     """SVD with NumPy's signature and shapes, computed by the engine (?gesdd) for every dtype,
-    structure and view; no NumPy fallback."""
+    structure and view; no NumPy fallback. With k the k largest triplets (U m x k, S k, Vh k x n)."""
+    if k is not None:
+        u, s, vt = _svd_top_k(a, k, m, tol, vectors=bool(compute_uv), name="svd")
+        return (u, s, vt) if compute_uv else s
+    _no_top_k_options("svd", m, tol)
     a = _linalg_matrix(a)
     u, s, vt = _ctx.native.svd(a, bool(full_matrices), bool(compute_uv))
     if not compute_uv:  # singular values only (?gesdd job 'N')
