@@ -1,0 +1,119 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "a5d10b5f7d072ffc4c4e57cfadaf30e2e1072831",
+  "time": "2026-12-19T21:41:51+01:00",
+  "author_time": "2026-12-19T21:41:51+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/pc-past-ram-1797710082",
+  "subject": "residency.py: --guard-commit-cap, each measurement's Windows commit cap"
+ },
+ "benchmarks": [
+  {
+   "group": "past_ram_linalg",
+   "name": "eigvalsh_k4(S)",
+   "fullname": "residency::past_ram_linalg::eigvalsh_k4(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 11809591296,
+    "peak_bytes": 11855233024,
+    "written_bytes": 494,
+    "read_bytes": 839892,
+    "device_written_bytes": 93564928,
+    "device_read_bytes": 11744145408,
+    "temp_files_peak": 0,
+    "write_behind_passes": 599,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 335.690290999999,
+    "max": 335.690290999999,
+    "mean": 335.690290999999,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 335.690290999999,
+    "iqr": 0.0,
+    "q1": 335.690290999999,
+    "q3": 335.690290999999,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 335.690290999999,
+    "hd15iqr": 335.690290999999,
+    "ops": 0.0029789363196089666,
+    "total": 335.690290999999,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-19T20:45:58.900695+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "C:\\Users\\ireal\\pyc_pastram",
+  "--n",
+  "54000",
+  "--cases",
+  "past_ram_linalg",
+  "--only",
+  "eigvalsh_k4(S)",
+  "--python",
+  "..\\pc_r2new\\python",
+  "--timeout",
+  "1500",
+  "--guard-each",
+  "2048",
+  "--guard-commit-cap",
+  "17000",
+  "--profile",
+  "quiet-desktop"
+ ],
+ "profile": {
+  "name": "quiet-desktop",
+  "timer": "time.perf_counter",
+  "measured_python": "C:\\Users\\ireal\\Documents\\Projects\\pc_r2new\\python",
+  "measured_commit": "918b3ac7d51c0e87bc3f0eb82b9810f32df36deb",
+  "platform": "windows",
+  "ram_bytes": 34202464256,
+  "available_bytes_at_start": 25281036288,
+  "cache_drop": "none (Windows has no drop_caches): before each measurement the script reads the largest other file of the working directory (up to the RAM's size) to push the measured file's pages out of the standby list",
+  "read_bytes_note": "read_bytes / written_bytes leave out paging I/O (mapped-file reads) on Windows; device_read_bytes (machine-wide, idle machine) are the passes",
+  "peak_note": "peak_bytes is the process's peak working set (peak_wset), not reset at the start",
+  "past_ram_n": 54000,
+  "past_ram_file_bytes": 23328004768,
+  "guard_each_floor_mb": 2048,
+  "guard_commit_cap_mb": 17000,
+  "evicted_with": [
+   "a54k.pycauset"
+  ],
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 352.672
+}

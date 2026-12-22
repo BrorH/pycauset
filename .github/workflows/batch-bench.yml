@@ -1,0 +1,169 @@
+name: Batch benchmark
+
+# Every 5 PRs merged into r2 (counted as commits since the last benchmarked one: PRs are squash
+# merged; the database's own commits do not count), run the whole of CI (ci.yml) and the
+# benchmark: tools/speed_gate.py's instruction counts (every dtype, bit-packed causal matrices,
+# diagonal, symmetric, BLAS / LAPACK), compared with the last batch's counts in the benchmark
+# database (benchmarks/db, profile `ci-batch`), then the wall-clock suites (parity, the causal-set
+# workloads, the bit products). Every run is committed to the database on r2 (`[skip ci]`). It
+# diagnoses and alerts, never fixes: a case more than 10% slower opens an issue labelled
+# `benchmark-regression`, a CI failure one labelled `batch-ci-failure`, each listing the PRs
+# merged since the last batch.
+# Run it now: Actions > Batch benchmark > Run workflow (on r2).
+
+on:
+  push:
+    branches: [r2]
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/batch-bench.yml, tools/speed_gate.py, benchmarks/benchdb.py]
+
+concurrency:
+  group: batch-bench-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # the database's commit to r2
+  issues: write
+  actions: read
+
+env:
+  BATCH: 5
+  LIMIT: "1.10"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+      prev: ${{ steps.g.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: g
+        run: |
+          # The last batch: the newest ci-batch speed_gate run in the database.
+          prev=$(python benchmarks/benchdb.py latest speed_gate --profile ci-batch | cut -d' ' -f1 || true)
+          n=$( [ -n "$prev" ] && git rev-list --count "$prev..HEAD" -- . ':(exclude)benchmarks/db' 2>/dev/null || echo "$BATCH")
+          echo "last benchmarked: ${prev:-none}; commits since: $n"
+          run=false
+          if [ "${{ github.event_name }}" != push ] || [ "$n" -ge "$BATCH" ]; then run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: gate
+    if: needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/ci.yml
+
+  bench:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      status: ${{ steps.b.outputs.status }}
+    env:
+      PYCAUSET_BENCH_PROFILE: ci-batch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the database's commit is rebased onto r2's newest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and install
+        run: |
+          (sudo apt-get update -q || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others")
+          sudo apt-get install -y -q valgrind
+          python -m pip install --upgrade pip
+          # psutil: the benchmark guard (benchmarks/guard.py) and massive.py's memory and I/O counters
+          python -m pip install "scikit-build-core>=0.5" "pybind11==2.12.0" setuptools_scm "scipy-openblas64==0.3.34.481.3" ninja numpy scipy psutil
+          python -m pip install --no-build-isolation .
+      - id: b
+        name: Speed gate
+        run: |
+          # A PR that edits this workflow runs a few cases to show it works; r2 runs them all.
+          cases=""; [ "${{ github.event_name }}" = pull_request ] && cases="bits C+C,bits sum"
+          db="$GITHUB_WORKSPACE/benchmarks/db"
+          before=$(ls "$db"/*/*_speed_gate.json 2>/dev/null | wc -l)
+          set +e
+          (cd /tmp && python "$GITHUB_WORKSPACE/tools/speed_gate.py" --base-run latest "" --db "$db" \
+              --limit "$LIMIT" --jobs 4 --cases "$cases") > report.md 2>&1
+          rc=$?
+          set -e
+          cat report.md; cat report.md >> "$GITHUB_STEP_SUMMARY"
+          after=$(ls "$db"/*/*_speed_gate.json 2>/dev/null | wc -l)
+          if [ $rc = 0 ]; then echo status=ok; elif [ "$after" -gt "$before" ]; then echo status=regression; else echo status=error; fi >> "$GITHUB_OUTPUT"
+      - name: Wall-clock suites (parity, causal-set workloads incl. bit-packed, bit products)
+        # Shared runners: timings move by 10-20% between runs. Recorded for the history; no gate.
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          cd /tmp
+          python "$GITHUB_WORKSPACE/benchmarks/parity.py" --db "$GITHUB_WORKSPACE/benchmarks/db"
+          python "$GITHUB_WORKSPACE/benchmarks/causal.py" --db "$GITHUB_WORKSPACE/benchmarks/db"
+          python "$GITHUB_WORKSPACE/benchmarks/bit_products.py" --n 4000 20000 --db "$GITHUB_WORKSPACE/benchmarks/db"
+      - name: Massive matrices (n = 20,000 in a 1 GB memory cgroup; benchmarks/massive.py)
+        # As root: the cgroup that keeps the operands (3.2 GB each) out of the page cache, so
+        # `passes` counts reads from the disk. /mnt: the runner's large scratch disk.
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          cd /tmp
+          sudo -E env "PATH=$PATH" python "$GITHUB_WORKSPACE/benchmarks/massive.py" --preset ci \
+              --dir /mnt/massive --db "$GITHUB_WORKSPACE/benchmarks/db"
+          sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/benchmarks/db"
+      - name: Commit the runs to the database
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add benchmarks/db
+          git diff --cached --quiet && { echo "nothing recorded"; exit 0; }
+          git commit -q -m "Benchmark database: batch run at ${GITHUB_SHA:0:8} [skip ci]"
+          for i in 1 2 3 4 5; do
+            git pull -q --rebase origin r2 && git push -q origin HEAD:r2 && exit 0
+            sleep $((i * 10))
+          done
+          echo "::error::could not push the database's commit to r2"; exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-report
+          path: report.md
+
+  alert:
+    needs: [gate, ci, bench]
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request' && (needs.ci.result == 'failure' || needs.bench.outputs.status != 'ok')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: speed-report
+        continue-on-error: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}  # (no checkout here: gh issue / label need the repository named)
+          PREV: ${{ needs.gate.outputs.prev }}
+          CI: ${{ needs.ci.result }}
+          STATUS: ${{ needs.bench.outputs.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          R=${{ github.repository }}; SHA=${{ github.sha }}
+          # The PRs merged since the last batch (the commits' pull requests).
+          if [ -n "$PREV" ]; then
+            shas=$(gh api "repos/$R/compare/$PREV...$SHA" --jq '.commits[].sha')
+          else
+            shas=$SHA
+          fi
+          prs=$(for s in $shas; do gh api "repos/$R/commits/$s/pulls" --jq '.[] | "- #\(.number) \(.title)"'; done | sort -u)
+          head="r2 at ${SHA:0:8} (since ${PREV:0:8}). Run: $RUN"$'\n\n'"PRs merged since the last batch:"$'\n'"$prs"$'\n'
+          if [ "$CI" = failure ]; then
+            gh label create batch-ci-failure --color B60205 --description "CI failed on r2 in a batch run" 2>/dev/null || true
+            gh issue create --label batch-ci-failure --title "Batch CI failure on r2 at ${SHA:0:8}" --body "CI failed on $head"
+          fi
+          if [ "$STATUS" != ok ]; then
+            gh label create benchmark-regression --color D93F0B --description "Speed gate regression in a batch run" 2>/dev/null || true
+            { echo "Speed gate ($STATUS, limit ${LIMIT}x) on $head"; echo; cat report.md 2>/dev/null; } > body.md
+            gh issue create --label benchmark-regression --title "Benchmark ${STATUS} on r2 at ${SHA:0:8}" --body-file body.md
+          fi

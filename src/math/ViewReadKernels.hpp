@@ -1,9 +1,9 @@
-// Internal to src/math: the typed readers for every matrix class with the view applied once,
-// as templates over the wide type W. Compiled once per W, in
-// ViewReadInt64.cpp / ViewReadFloat64.cpp / ViewReadComplex128.cpp (one file for all three took
-// 225 s and 5 GB to compile).
+// Internal to src/math: the typed row and diagonal readers (ViewRead.hpp) for every matrix class
+// with the view applied once, as templates over the compute type W. Instantiated with the value
+// reader, per compute type, in Values*.cpp (PYCAUSET_VIEW_READ).
 #pragma once
 #include "pycauset/math/ViewRead.hpp"
+#include "Values.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "../compute/cpu/CpuKernelsCommon.hpp"  // halves_to_floats
 #include "pycauset/math/ViewValue.hpp"
@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/IOAccelerator.hpp"  // runs_ahead
 #include "pycauset/core/MemoryMapper.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
@@ -32,97 +33,15 @@
 namespace pycauset {
 namespace {
 
-// The view rule's value z as W: complex128 as it is, complex64 rounded once (a complex64
-// result's own values: the diagonal reader's W for complex64 storage), float64 and int64 its
-// real part.
-template <typename W>
-inline W rule_value_as(std::complex<double> z) {
-    if constexpr (std::is_same_v<W, std::complex<double>>) return z;
-    else if constexpr (std::is_same_v<W, std::complex<float>>) return static_cast<W>(z);
-    else if constexpr (std::is_same_v<W, double>) return z.real();
-    else return static_cast<W>(z.real());
-}
-
-// A structural zero's logical value as W (ViewValue.hpp's structural_zero).
-template <typename W, typename In>
-inline W structural_of(std::complex<double> s, bool conj) {
-    return rule_value_as<W>(structural_zero<In>(s, conj));
-}
-
-// Integer storage under an exact integer factor k into an integer result: exact, no detour
-// through double (the element and the span form of the rule below).
-template <typename In>
-inline int64_t int_factor_value(const In& raw, int64_t k) {
-    return static_cast<int64_t>(k == 1 ? raw : scalar::wrap_scale(raw, k));
-}
-
-// Logical value of a stored value `raw` (the class's typed `get`: raw storage, transposition
-// applied) as W, by the view rule.
-template <typename W, typename In>
-inline W logical_of(const In& raw, std::complex<double> s, bool conj) {
-    if constexpr (std::is_same_v<W, int64_t> && std::is_integral_v<In> && !std::is_same_v<In, bool>) {
-        if (scalar::is_exact_int_factor(s)) return int_factor_value(raw, static_cast<int64_t>(s.real()));
-        return static_cast<int64_t>(view_value(raw, s, conj).real());
-    } else {
-        return rule_value_as<W>(view_value(raw, s, conj));
-    }
-}
-
-// out[q] = logical_of<W>(src[q], s, conj) for q < len. Half-precision storage converts a span
-// at a time (F16C where present: halves_to_floats), then the view rule on the same values; one
-// element at a time it was most of a complex32 sum (4.5 ms at n = 1024, NumPy's complex64 0.44).
-#if defined(__GNUC__) || defined(__clang__)
-#define PYCAUSET_SPAN_FLATTEN __attribute__((flatten))
-#else
-#define PYCAUSET_SPAN_FLATTEN
-#endif
-// (Flattened: the rule inlined into the loop, its factor tests hoisted out of it.)
-template <typename W, typename In>
-PYCAUSET_SPAN_FLATTEN inline void logical_span(const In* __restrict src, W* __restrict out, uint64_t len,
-                                               std::complex<double> s, bool conj) {
-    if constexpr (std::is_same_v<In, complex_half> || std::is_same_v<In, float16_t>) {
-        constexpr bool kC = std::is_same_v<In, complex_half>;
-        constexpr uint64_t per = kC ? 2 : 1, kChunk = 256;
-        float f[per * kChunk];
-        const auto* h = reinterpret_cast<const uint16_t*>(src);
-        for (uint64_t c0 = 0; c0 < len; c0 += kChunk) {
-            const uint64_t n = std::min(kChunk, len - c0);
-            cpu_detail::halves_to_floats(h + per * c0, f, per * n);
-            for (uint64_t q = 0; q < n; ++q) {
-                // The rule on the widened values, rounded back to half precision as the rule
-                // does for half storage itself (ViewValue.hpp, round_to_storage).
-                if constexpr (kC)
-                    out[c0 + q] = rule_value_as<W>(detail::round_to_storage<In>(
-                        view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj)));
-                else
-                    out[c0 + q] = rule_value_as<W>(detail::round_to_storage<In>(view_value(static_cast<double>(f[q]), s, conj)));
-            }
-        }
-    } else if constexpr ((std::is_same_v<In, std::complex<float>> || std::is_same_v<In, std::complex<double>>) &&
-                         (std::is_same_v<W, std::complex<double>> || std::is_same_v<W, std::complex<float>>)) {
-        // The rule's span form: the factor's case and the conjugation decided once (the same
-        // operations per element; not every compiler hoists them out of the loop below).
-        view_values(src, 1, len, s, conj, out);
-    } else if constexpr (std::is_same_v<W, int64_t> && std::is_integral_v<In> && !std::is_same_v<In, bool>) {
-        // The factor's case decided once: tested per element (MSVC does not hoist it) it was
-        // 1.5 ns of each (diagonal(A.T, 1) of an int8 antisymmetric matrix at n = 1024 5.6 us,
-        // the plain one 4.1).
-        if (scalar::is_exact_int_factor(s)) {
-            const int64_t k = static_cast<int64_t>(s.real());
-            for (uint64_t q = 0; q < len; ++q) out[q] = int_factor_value(src[q], k);
-        } else {
-            for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
-        }
-    } else {
-        for (uint64_t q = 0; q < len; ++q) out[q] = logical_of<W>(src[q], s, conj);
-    }
-}
-
-template <typename W, typename Src>
-inline W logical(const Src& m, uint64_t i, uint64_t j, std::complex<double> s, bool conj, bool anti) {
-    if (anti && i == j) return W(0);
-    return logical_of<W>(m.get(i, j), s, conj);
-}
+// The rule's helpers (logical_of, logical_span, the patches, read_rows_into):
+// the value reader's (Values.hpp), one definition.
+using values::logical;
+using values::logical_of;
+using values::logical_span;
+using values::patch_hermitian;
+using values::patch_structural;
+using values::read_rows_into;
+using values::typed_readable;
 
 // Rows [i0, i1) into dst (row-major, cols wide): stored values in bulk (math/RawRows.hpp)
 // where the class has a bulk reader, then the view rule per element.
@@ -137,7 +56,7 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
         // read, then the view rule over 16K-element spans in parallel. Tiles of rows ran a 2^20
         // vector on one thread (a scaled float64 vector read 1.8 ms).
         if (i1 - i0 < 32 && (i1 - i0) * cols >= (uint64_t{1} << 19)) {
-            if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
                 // Dense storage (windows, transposes): straight from it, no copy of the rows (an
                 // operand-sized buffer costs its page faults: 8 MB, ~3 ms).
                 const uint64_t bc = m.base_cols();
@@ -147,11 +66,8 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
                 ParallelFor(0, (i1 - i0) * spans, [&](size_t t) {
                     const uint64_t i = i0 + t / spans, j0 = (t % spans) * span, j1 = std::min(cols, j0 + span);
                     W* out = dst + (i - i0) * cols;
-                    if (!tr) {
-                        logical_span<W>(base + i * bc + j0, out + j0, j1 - j0, s, conj);
-                    } else {
-                        for (uint64_t j = j0; j < j1; ++j) out[j] = logical_of<W>(base[j * bc + i], s, conj);
-                    }
+                    if (!tr) logical_span<W>(base + i * bc + j0, 1, out + j0, j1 - j0, s, conj);
+                    else logical_span<W>(base + j0 * bc + i, static_cast<int64_t>(bc), out + j0, j1 - j0, s, conj);
                 });
                 return;
             }
@@ -159,102 +75,49 @@ void fill_rows(const Src& m, const MatrixBase& a, bool anti, uint64_t i0, uint64
             const core::PoolScratch<In> raw(len);
             if (raw_rows<In>(m, i0, i1, raw.get())) {
                 const In* __restrict rr = raw.get();
-                ParallelForRange(0, len, [&](size_t q0, size_t q1) { logical_span<W>(rr + q0, dst + q0, q1 - q0, s, conj); });
+                ParallelForRange(0, len, [&](size_t q0, size_t q1) { logical_span<W>(rr + q0, 1, dst + q0, q1 - q0, s, conj); });
                 if (anti)
                     for (uint64_t i = i0; i < i1 && i < cols; ++i) dst[(i - i0) * cols + i] = W(0);
                 return;
             }
         }
-        // At least 32 tiles when there are rows for it: ParallelFor runs fewer items inline.
-        const uint64_t TILE = std::clamp<uint64_t>((i1 - i0) / 32, 1, 32);
-        const uint64_t tiles = (i1 - i0 + TILE - 1) / TILE;
-        std::atomic<bool> ok{true};  // false for the same reason in every tile (a window, ...)
-        ParallelFor(0, tiles, [&](size_t t) {
-            const uint64_t r0 = i0 + t * TILE, r1 = std::min(i1, r0 + TILE);
-            const core::PoolScratch<In> raw((r1 - r0) * cols);  // filled by raw_rows
-            if (!raw_rows<In>(m, r0, r1, raw.get())) { ok = false; return; }
-            W* out = dst + (r0 - i0) * cols;
-            const In* __restrict rr = raw.get();
-            const uint64_t len = (r1 - r0) * cols;
-            logical_span<W>(rr, out, len, s, conj);
-            if (anti)
-                for (uint64_t i = r0; i < r1 && i < cols; ++i) out[(i - r0) * cols + i] = W(0);
-        });
-        if (ok) return;
     }
-    ParallelFor(i0, i1, [&](size_t ii) {
-        const uint64_t i = static_cast<uint64_t>(ii);
-        W* row = dst + (i - i0) * cols;
-        for (uint64_t j = 0; j < cols; ++j) row[j] = logical<W>(m, i, j, s, conj, anti);
+    // Tiles of rows in parallel, each read on its thread (the reader's read_rows_into): at least
+    // 32 tiles when there are rows for it (ParallelFor runs fewer items inline).
+    const uint64_t TILE = std::clamp<uint64_t>((i1 - i0) / 32, 1, 32);
+    ParallelFor(0, (i1 - i0 + TILE - 1) / TILE, [&](size_t t) {
+        const uint64_t r0 = i0 + t * TILE, r1 = std::min(i1, r0 + TILE);
+        read_rows_into<W>(m, a, r0, r1, dst + (r0 - i0) * cols);
     });
 }
 
-// Can the class's typed `get` read a? Dense `get` honours windows and transposition; the
-// other classes' `get` (and the bit specialisation's) honour transposition, not windows:
-// their windows read virtually.
-inline bool typed_readable(const MatrixBase& a) {
-    const Structure st = a.get_structure();
-    if (a.is_subview() && (st != Structure::DENSE || a.get_data_type() == DataType::BIT)) return false;
-    return true;  // lazy closures read through their own typed get (and in bulk, RawRows.hpp)
-}
-
-// The diagonal elements (i, i + c) among n read into dst[q * stride], q < n, of a Hermitian /
-// skew-Hermitian matrix: a real (imaginary) number under the view (ViewValue.hpp,
-// hermitian_diagonal; under a finite factor too: inf + 0i times 2 is inf + nan i).
-template <typename W, typename Src>
-void patch_hermitian(const Src& m, const MatrixBase& a, W* dst, uint64_t n, uint64_t stride) {
-    using In = std::decay_t<decltype(m.get(0, 0))>;
-    constexpr bool kComplexW = std::is_same_v<W, std::complex<double>> || std::is_same_v<W, std::complex<float>>;
-    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>> && kComplexW) {
-        const Structure k = m.kind();
-        if (k != Structure::HERMITIAN && k != Structure::SKEW_HERMITIAN) return;
-        const std::complex<double> s = a.get_scalar();
-        for (uint64_t q = 0; q < n; ++q)
-            dst[q * stride] = hermitian_diagonal(dst[q * stride], s, k == Structure::SKEW_HERMITIAN);
-    }
-}
-
-// Structural zeros under a non-finite factor: the view rule gives the stored zero times inf / nan
-// (nan); a structural zero is 0 (ViewValue.hpp's structural_zero). A finite factor gives the same
-// value either way, so only a non-finite one is patched.
-template <typename W, typename Src>
-void patch_structural(const Src& m, const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
-    const uint64_t cols = a.cols();
-    if (i0 < std::min(i1, cols))  // the diagonal elements of rows [i0, i1)
-        patch_hermitian<W>(m, a, dst + i0, std::min(i1, cols) - i0, cols + 1);
-    const std::complex<double> s = a.get_scalar();
-    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
-    using In = std::decay_t<decltype(m.get(0, 0))>;
-    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
-    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
-    if constexpr (kTri || kDiag) {
-        const W z = structural_of<W, In>(s, a.is_conjugated());
-        const uint64_t cols = a.cols();
-        const bool tr = a.is_transposed();
-        for (uint64_t i = i0; i < i1; ++i) {
-            W* row = dst + (i - i0) * cols;
-            for (uint64_t j = 0; j < cols; ++j) {
-                bool structural;
-                if constexpr (kDiag) {
-                    structural = i != j;
-                } else {
-                    const uint64_t r = tr ? j : i, c = tr ? i : j;
-                    structural = m.has_diagonal() ? r > c : r >= c;
-                }
-                if (structural) row[j] = z;
-            }
+// Windows of structured classes (no typed reader): the virtual accessor, view applied, per element.
+template <typename W>
+void virtual_values(const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t rows, uint64_t cols, bool diagonal, W* dst) {
+    for (uint64_t i = 0; i < rows; ++i)
+        for (uint64_t j = 0; j < cols; ++j) {
+            const uint64_t r = r0 + i, c = diagonal ? c0 + i : c0 + j;
+            dst[i * cols + j] = values::rule_value_as<W>(a.get_element_as_complex(r, c));
         }
-    }
 }
 
 template <typename W>
-bool rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
-    if (!typed_readable(a)) return false;
+void rows_as(const MatrixBase& a, uint64_t i0, uint64_t i1, W* dst) {
+    if (a.get_structure() == Structure::BLOCK) {  // a grid: the value reader's row segments
+        const values::Reader<W> r(a);
+        const uint64_t cols = a.cols();
+        for (uint64_t i = i0; i < i1; ++i) {
+            W* row = dst + (i - i0) * cols;
+            const W* p = r.segment(i, 0, cols, row);
+            if (p != row) std::copy(p, p + cols, row);
+        }
+        return;
+    }
+    if (!typed_readable(a)) return virtual_values<W>(a, i0, 0, i1 - i0, a.cols(), false, dst);
     visit_matrix(a, [&](const auto& typed) {
         fill_rows<W>(typed, a, a.get_structure() == Structure::ANTISYMMETRIC, i0, i1, dst);
         patch_structural<W>(typed, a, i0, i1, dst);
     });
-    return true;
 }
 
 // Elements (r0 + i, c0 + i), i < n: dense storage by a strided walk (windows and transposes as
@@ -295,25 +158,24 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     auto flush = [&] {
         if (direct) return;
         if constexpr (kInPlace) view_values(dst, 1, n, s, conj, dst);
-        else logical_span<W>(gathered.get(), dst, n, s, conj);
+        else logical_span<W>(gathered.get(), 1, dst, n, s, conj);
     };
-    if constexpr (std::is_same_v<Src, DenseMatrix<In>> && !std::is_same_v<In, bool>) {
+    if constexpr (cls::kind_v<Src> == cls::Kind::Dense) {
         const uint64_t bc = typed.base_cols();
         const In* base = typed.data() + typed.row_offset() * bc + typed.col_offset();
         const bool tr = typed.is_transposed();  // (i, j) is base[j * bc + i]
-        for (uint64_t i = 0; i < n; ++i) {
-            const uint64_t r = r0 + i, c = c0 + i;
-            emit(i, base[tr ? c * bc + r : r * bc + c]);
-        }
+        const In* first = base + (tr ? c0 * bc + r0 : r0 * bc + c0);  // element i at first[i * (bc + 1)]
+        core::runs_ahead(a.is_file_backed(), first, static_cast<int64_t>((bc + 1) * sizeof(In)), sizeof(In), 0, n,
+                         [&](size_t k0, size_t k1) {
+                             for (uint64_t i = k0; i < k1; ++i) emit(i, first[i * (bc + 1)]);
+                         });
         flush();
-    } else if constexpr ((std::is_same_v<Src, TriangularMatrix<In>> && !std::is_same_v<In, bool>) ||
-                         std::is_same_v<Src, SymmetricMatrix<In>>) {
-        // (TriangularMatrix<bool> is the bit triangle; a bool symmetric matrix stores bytes.)
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::Mirrored) {
         // Packed rows start at their diagonal element (a strict triangle stores none): the main
         // diagonal is each row's first stored value, read by offset (get() bounds-checked and
         // located each one: trace of a 1024 triangle 9.6 us, NumPy 1.4).
         bool none = anti;
-        if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) none = !typed.has_diagonal();
+        if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) none = !typed.has_diagonal();
         if (n == 0) return;
         const char* base = reinterpret_cast<const char*>(typed.data());
         if (r0 != c0) {
@@ -324,7 +186,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             // test, then a fixed offset into each packed row.
             uint64_t rs = r0, cs = c0;  // element 0 in stored coordinates
             bool stored = true, lower = false;
-            if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) {
+            if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) {
                 if (typed.is_transposed()) std::swap(rs, cs);
                 stored = cs >= rs + (typed.has_diagonal() ? 0 : 1);
             } else {
@@ -336,29 +198,36 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             } else {
                 // Row r's packed data starts at its first stored column (r, or r + 1 for a strict triangle).
                 uint64_t first = rs;
-                if constexpr (std::is_same_v<Src, TriangularMatrix<In>>) first += typed.has_diagonal() ? 0 : 1;
+                if constexpr (cls::kind_v<Src> == cls::Kind::Triangle) first += typed.has_diagonal() ? 0 : 1;
                 const uint64_t at = (cs - first) * sizeof(In);
                 // (The stored value passed by reference: a complex64 copied to a local first went
                 // through the stack, two 4-byte stores read back as one 8-byte load, ~7 ns an element.)
                 auto at_row = [&](uint64_t i) -> const In& {
                     return *reinterpret_cast<const In*>(base + typed.get_row_offset(rs + i) + at);
                 };
-                if (lower) {
-                    if constexpr (std::is_same_v<Src, SymmetricMatrix<In>>)
-                        for (uint64_t i = 0; i < n; ++i) emit(i, typed.mirror(at_row(i)));
-                } else {
-                    for (uint64_t i = 0; i < n; ++i) emit(i, at_row(i));
-                }
+                // Each value is on a page of its own (a fault reads around it): the runs' pages first (566).
+                core::runs_ahead_at(a.is_file_backed(), [&](uint64_t i) { return &at_row(i); }, sizeof(In), 0, n,
+                                    [&](size_t k0, size_t k1) {
+                                        if (lower) {
+                                            if constexpr (cls::kind_v<Src> == cls::Kind::Mirrored)
+                                                for (uint64_t i = k0; i < k1; ++i) emit(i, typed.mirror(at_row(i)));
+                                        } else {
+                                            for (uint64_t i = k0; i < k1; ++i) emit(i, at_row(i));
+                                        }
+                                    });
             }
             flush();
         } else if (none) {
-            const W z = anti ? W(0) : structural_of<W, In>(s, conj);
+            const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         } else {
-            for (uint64_t i = 0; i < n; ++i) emit(i, *reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)));
+            auto at_row = [&](uint64_t i) { return reinterpret_cast<const In*>(base + typed.get_row_offset(r0 + i)); };
+            core::runs_ahead_at(a.is_file_backed(), at_row, sizeof(In), 0, n, [&](size_t k0, size_t k1) {
+                for (uint64_t i = k0; i < k1; ++i) emit(i, *at_row(i));
+            });
             flush();
         }
-    } else if constexpr (std::is_same_v<Src, DiagonalMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Diagonal) {
         // Stored values on the main diagonal, structural zeros (by the view rule) off it (get()
         // is virtual: a float16 diagonal's trace was 11 us at n = 1024, NumPy 4.8).
         if (r0 == c0) {
@@ -366,10 +235,10 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             for (uint64_t i = 0; i < n; ++i) emit(i, d[i]);
             flush();
         } else {
-            const W z = structural_of<W, In>(s, conj);
+            const W z = W(0);
             for (uint64_t i = 0; i < n; ++i) dst[i] = z;
         }
-    } else if constexpr (std::is_same_v<Src, BitScaledMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::BitScaled) {
         // A cast view of causal bits (k C, C + cI): each cell from its bit's word, as cell() (the
         // bits' get() per cell: diagonal of 2.5 C at n = 1024 15 us, NumPy 1.7).
         if (typed.is_materialized()) {
@@ -379,7 +248,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         const TriangularMatrix<bool>& b = typed.bits();
         const char* base = reinterpret_cast<const char*>(b.data());
         const bool tr = typed.is_transposed(), hd = typed.has_diagonal();
-        const W vz = structural_of<W, In>(s, conj), v1 = logical_of<W>(typed.one(), s, conj),
+        const W vz = W(0), v1 = logical_of<W>(typed.one(), s, conj),
                 v0 = logical_of<W>(typed.zero(), s, conj);
         const auto dg = typed.diag();
         const W vd = dg ? logical_of<W>(*dg, s, conj) : vz;
@@ -402,7 +271,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 dst[i] = pick[(w >> (bit & 63)) & 1u];
             }
         }
-    } else if constexpr (std::is_same_v<Src, DenseMatrix<bool>> || std::is_same_v<Src, TriangularMatrix<bool>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits || cls::kind_v<Src> == cls::Kind::TriangleBits) {
         // Bit storage: each bit read from its word (get() per bit, out of line and bounds-checked,
         // was ~15 ns each: diagonal of a 1024 bool matrix 30 us, NumPy 2.8). Not subviews
         // (typed_readable); a transpose swaps the stored index.
@@ -413,7 +282,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
         uint64_t rs = r0, cs = c0;      // element 0 in stored coordinates
         if (tr) std::swap(rs, cs);
         if (n == 0) return;
-        if constexpr (std::is_same_v<Src, DenseMatrix<bool>>) {
+        if constexpr (cls::kind_v<Src> == cls::Kind::DenseBits) {
             const uint64_t stride = typed.stride_bytes();
             for (uint64_t i = 0; i < n; ++i) {
                 const uint64_t bit = cs + i;
@@ -433,7 +302,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
                 }
             }
         }
-    } else if constexpr (is_bit_closure_v<Src>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Closure) {
         // C +- C^T over C's strict bits: each cell from its bit's word, as base_get (get() per cell:
         // diagonal(C + C.T, 1) at n = 1024 13 us, NumPy 2). Upper (i, j) is `one` / `zero` by
         // C(i, j), lower its mirror (negated for C - C^T); the diagonal `zero`, or 0 for C - C^T.
@@ -460,7 +329,7 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
             const uint64_t w = reinterpret_cast<const uint64_t*>(base + b.get_row_offset(r + i))[bit >> 6];
             dst[i] = pick[(w >> (bit & 63)) & 1u];
         }
-    } else if constexpr (std::is_same_v<Src, IdentityMatrix<In>>) {
+    } else if constexpr (cls::kind_v<Src> == cls::Kind::Identity) {
         // One value along a diagonal (its first element's; get() and the view rule per element:
         // the diagonal of a complex64 identity under conj at n = 1024 14 us, NumPy 3.7).
         if (n == 0) return;
@@ -471,18 +340,19 @@ void diagonal_values(const Src& typed, const MatrixBase& a, uint64_t r0, uint64_
     }
 }
 
-// The structural zeros among elements (r0 + i, c0 + i) under a non-finite factor: 0, as
-// patch_structural does for rows (ViewValue.hpp's structural_zero).
+// The structural zeros among elements (r0 + i, c0 + i): +0.0, as
+// patch_structural does for rows (ViewValue.hpp's structural-zero rule).
 template <typename W, typename Src>
 void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, uint64_t c0, uint64_t n, W* dst) {
     if (r0 == c0) patch_hermitian<W>(m, a, dst, n, 1);  // the main diagonal
     const std::complex<double> s = a.get_scalar();
-    if (std::isfinite(s.real()) && std::isfinite(s.imag())) return;
     using In = std::decay_t<decltype(m.get(0, 0))>;
-    constexpr bool kTri = std::is_same_v<Src, TriangularMatrix<In>> || std::is_same_v<Src, BitScaledMatrix<In>>;
-    constexpr bool kDiag = std::is_same_v<Src, DiagonalMatrix<In>> || std::is_same_v<Src, IdentityMatrix<In>>;
+    if (!view_changes_zero<In>(s, a.is_conjugated())) return;
+    constexpr bool kTri = cls::kind_v<Src> == cls::Kind::Triangle || cls::kind_v<Src> == cls::Kind::TriangleBits ||
+                         cls::kind_v<Src> == cls::Kind::BitScaled;
+    constexpr bool kDiag = cls::kind_v<Src> == cls::Kind::Diagonal || cls::kind_v<Src> == cls::Kind::Identity;
     if constexpr (kTri || kDiag) {
-        const W z = structural_of<W, In>(s, a.is_conjugated());
+        const W z = W(0);
         const bool tr = a.is_transposed();
         for (uint64_t i = 0; i < n; ++i) {
             const uint64_t r = tr ? c0 + i : r0 + i, c = tr ? r0 + i : c0 + i;
@@ -495,28 +365,48 @@ void patch_structural_diagonal(const Src& m, const MatrixBase& a, uint64_t r0, u
 }
 
 template <typename W>
-bool diagonal_as(const MatrixBase& a, W* dst) {
-    if (!typed_readable(a)) return false;
-    const uint64_t n = std::min(a.rows(), a.cols());
-    visit_matrix(a, [&](const auto& typed) {
-        diagonal_values<W>(typed, a, 0, 0, n, dst);
-        patch_structural_diagonal<W>(typed, a, 0, 0, n, dst);
-    });
-    return true;
-}
-
-template <typename W>
-bool diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
-    if (!typed_readable(a)) return false;
+void diagonal_at(const MatrixBase& a, int64_t k, W* dst) {
     const uint64_t n = diagonal_length(a.rows(), a.cols(), k);
     const uint64_t r0 = k < 0 ? static_cast<uint64_t>(-k) : 0, c0 = k > 0 ? static_cast<uint64_t>(k) : 0;
+    if (a.get_structure() == Structure::BLOCK) {  // a grid: each run of the diagonal from its leaf's diagonal
+        const auto g = cls::expect<BlockMatrix>(a).resolved();
+        const auto& rp = g->row_partitions();
+        const auto& cp = g->col_partitions();
+        std::vector<W> run;
+        for (uint64_t t = 0; t < n;) {
+            const uint64_t r = r0 + t, c = c0 + t;
+            const uint64_t br = g->block_row_of(r), bc = g->block_col_of(c);
+            const uint64_t len = std::min({rp[br + 1] - r, cp[bc + 1] - c, n - t});
+            const MatrixBase& leaf = *g->leaf(br, bc);
+            const int64_t lk = static_cast<int64_t>(c - cp[bc]) - static_cast<int64_t>(r - rp[br]);
+            run.resize(diagonal_length(leaf.rows(), leaf.cols(), lk));
+            diagonal_at<W>(leaf, lk, run.data());
+            const uint64_t at = std::min(r - rp[br], c - cp[bc]);  // this run's start along the leaf's diagonal
+            std::copy(run.begin() + at, run.begin() + at + len, dst + t);
+            t += len;
+        }
+        return;
+    }
+    if (!typed_readable(a)) return virtual_values<W>(a, r0, c0, n, 1, true, dst);
     visit_matrix(a, [&](const auto& typed) {
         diagonal_values<W>(typed, a, r0, c0, n, dst);
         patch_structural_diagonal<W>(typed, a, r0, c0, n, dst);
     });
-    return true;
 }
 
 }  // namespace
+
+template <typename C>
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out) { rows_as<C>(a, i0, i1, out); }
+template <typename C>
+bool reads_by_tiles(const MatrixBase& a) {
+    return a.get_structure() != Structure::BLOCK && typed_readable(a) && values::Reader<C>(a).tiles();
+}
+template <typename C>
+void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out) {
+    values::Reader<C>(a).block(i0, i1, j0, j1, out);
+}
+template <typename C>
+void read_diagonal(const MatrixBase& a, int64_t k, C* out) { diagonal_at<C>(a, k, out); }
 
 }  // namespace pycauset

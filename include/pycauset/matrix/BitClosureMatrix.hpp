@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 // C + C^T (symmetric) or C - C^T (antisymmetric) for a causal (bit, strictly upper
 // triangular) matrix C, read straight from C's bits.
@@ -48,7 +49,7 @@ namespace pycauset {
 template <typename T>
 inline std::string bit_cell_key(T one, T zero) {
     char buf[80];
-    if constexpr (std::is_same_v<T, std::complex<double>>) {
+    if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
         char cbuf[160];
         std::snprintf(cbuf, sizeof cbuf, "|%a,%a|%a,%a", one.real(), one.imag(), zero.real(), zero.imag());
         return cbuf;
@@ -109,19 +110,31 @@ public:
     // The values that are part of the view's value besides the storage and the view state (the
     // derived-value cache key: 2 * C and 3 * C share C's storage with the factor 1).
     virtual std::string cell_key() const = 0;
+    // The causal matrix C whose bits the view reads (a strict C for the closures).
+    virtual const TriangularMatrix<bool>& bits() const = 0;
+    // The stored values, without the view's factor, in complex128 (exact for every view dtype):
+    // `one` where C's bit is set, `zero` where it is clear, and a cast view's diagonal shift.
+    struct Cells {
+        std::complex<double> one, zero;
+        std::optional<std::complex<double>> diag;
+    };
+    virtual Cells cells() const = 0;
 };
 
 // What every closure has, whatever its element type (the bits, the sign, materialization).
 class BitClosureMatrix : public AntiSymmetricMatrixBase, public BitView {
 public:
-    // sign = +1: C + C^T; sign = -1: C - C^T. `mapper` is C's storage (shared, CoW).
-    BitClosureMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, DataType dt)
-        : AntiSymmetricMatrixBase(n, mapper, sign > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt),
-          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper)),
+    // sign = +1: C + C^T; sign = -1: C - C^T, over the storage (shared, CoW) and layout of `bits`,
+    // a strict C (its view state is not read).
+    BitClosureMatrix(const TriangularMatrix<bool>& bits, int sign, DataType dt)
+        : AntiSymmetricMatrixBase(bits.base_rows(), bits.shared_mapper(),
+                                  sign > 0 ? Structure::SYMMETRIC : Structure::ANTISYMMETRIC, dt),
+          bits_(std::make_shared<TriangularMatrix<bool>>(bits.base_rows(), bits.shared_mapper(), false, bits.layout())),
           sign_(sign > 0 ? 1 : -1) {}
 
     int sign() const { return sign_; }
-    const TriangularMatrix<bool>& bits() const { return *bits_; }
+    const TriangularMatrix<bool>& bits() const override { return *bits_; }
+    const BitView* as_bit_view() const override { return this; }
 
     // L when every logical element is exactly L * (C(i,j) + sign * C(j,i)) with zeros where
     // both bits are clear, for the bit kernels (matrix-vector products); empty otherwise.
@@ -142,11 +155,12 @@ class BitClosure final : public BitClosureMatrix {
     static constexpr bool kComplex = std::is_same_v<T, std::complex<double>>;
 
 public:
-    BitClosure(uint64_t n, std::shared_ptr<MemoryMapper> mapper, int sign, T one = T(1), T zero = T(0))
-        : BitClosureMatrix(n, std::move(mapper), sign, MatrixTraits<T>::data_type), one_(one), zero_(zero) {}
+    BitClosure(const TriangularMatrix<bool>& bits, int sign, T one = T(1), T zero = T(0))
+        : BitClosureMatrix(bits, sign, MatrixTraits<T>::data_type), one_(one), zero_(zero) {}
 
     T one() const { return one_; }
     T zero() const { return zero_; }
+    Cells cells() const override { return {std::complex<double>(one_), std::complex<double>(zero_), std::nullopt}; }
     bool is_materialized() const override { return materialized_ != nullptr; }
 
     // Element without the view factor (the eager packed result's stored value or its mirror).
@@ -179,7 +193,7 @@ public:
         return view_value(get(i, j), scalar_, is_conjugated());  // (the flag changes complex values only)
     }
     T value(uint64_t i, uint64_t j) const {
-        if constexpr (std::is_integral_v<T>) return static_cast<T>(logical(i, j).real());
+        if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(logical(i, j).real());
         else if constexpr (kComplex) return logical(i, j);
         else return logical(i, j).real();
     }
@@ -211,7 +225,7 @@ public:
         if (materialized_ || scalar_.imag() != 0.0) return std::nullopt;
         if constexpr (kComplex) {
             return std::nullopt;  // complex values: LinearAlgebra's complex closure matvec
-        } else if constexpr (std::is_integral_v<T>) {
+        } else if constexpr (!rules::Rules<T>::is_float) {
             // Integer factors only (integer closures' other scalar ops make a float64 closure).
             if (zero_ != 0) return std::nullopt;
             return static_cast<double>(one_) * scalar_.real();
@@ -223,21 +237,21 @@ public:
 
     // Integer cells: an integer view factor is an O(1) view (the factor composes into the view); other
     // factors change the dtype and go through scalar_op. float64: O(1), the factor composes as the float classes'.
-    std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(s);
-        else return materialized_copy()->multiply_scalar(s, f);
+    std::unique_ptr<MatrixBase> multiply_scalar(double s) const override {
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(s);
+        else return materialized_copy()->multiply_scalar(s);
     }
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double> || kComplex) return scaled_clone(static_cast<double>(s));
-        else return materialized_copy()->multiply_scalar(s, f);
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t s) const override {
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(static_cast<double>(s));
+        else return materialized_copy()->multiply_scalar(s);
     }
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s) const override {
         if constexpr (kComplex) return scaled_clone(s);  // O(1), the factor composes as the complex classes'
-        else return materialized_copy()->multiply_scalar(s, f);
+        else return materialized_copy()->multiply_scalar(s);
     }
 
     // (C + C^T)^T = itself; (C - C^T)^T = -(C - C^T): a factor of -1 (as SymmetricMatrix).
-    std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> transpose() const override {
         auto c = clone();
         auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
         if (sign_ < 0) out->set_scalar(-out->get_scalar());
@@ -245,7 +259,7 @@ public:
     }
 
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<BitClosure<T>>(rows(), mapper_, sign_, one_, zero_);
+        auto out = std::make_unique<BitClosure<T>>(*bits_, sign_, one_, zero_);
         if (materialized_) {
             auto m = materialized_->clone();  // shares packed storage (CoW)
             out->materialized_.reset(static_cast<SymmetricMatrix<T>*>(m.release()));
@@ -274,7 +288,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const std::complex<double> z = view_value(raw, scalar_, is_conjugated());
-            if constexpr (std::is_integral_v<T>) return static_cast<T>(z.real());
+            if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(z.real());
             else if constexpr (kComplex) return z;
             else return z.real();
         };
@@ -319,20 +333,26 @@ class BitScaledMatrix final : public TriangularMatrixBase, public BitView {
                   "cast views are int8 / int16 / int32 or float64");
 
 public:
-    // `bits_diagonal`: whether C stores its diagonal. `diag`: the shift's diagonal value (C strict).
-    BitScaledMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool bits_diagonal, T one, T zero,
-                    std::optional<T> diag = std::nullopt)
-        : TriangularMatrixBase(n, mapper, Structure::TRIANGULAR, MatrixTraits<T>::data_type),
-          bits_(std::make_shared<TriangularMatrix<bool>>(n, mapper, bits_diagonal)), one_(one), zero_(zero),
-          diag_(bits_diagonal ? std::nullopt : diag) {
-        has_diagonal_ = bits_diagonal || diag_.has_value();
+    // Over the storage (shared, CoW) and layout of C = `bits` (its view state is not read).
+    // `diag`: the shift's diagonal value (C strict).
+    BitScaledMatrix(const TriangularMatrix<bool>& bits, T one, T zero, std::optional<T> diag = std::nullopt)
+        : TriangularMatrixBase(bits.base_rows(), bits.shared_mapper(), Structure::TRIANGULAR, MatrixTraits<T>::data_type),
+          bits_(std::make_shared<TriangularMatrix<bool>>(bits.base_rows(), bits.shared_mapper(), bits.has_diagonal(),
+                                                         bits.layout())),
+          one_(one), zero_(zero), diag_(bits.has_diagonal() ? std::nullopt : diag) {
+        has_diagonal_ = bits.has_diagonal() || diag_.has_value();
         set_view_origin(next_view_origin());  // a new evaluation (clone() keeps the source's)
     }
 
     T one() const { return one_; }
     T zero() const { return zero_; }
     std::optional<T> diag() const { return diag_; }
-    const TriangularMatrix<bool>& bits() const { return *bits_; }
+    Cells cells() const override {
+        return {std::complex<double>(one_), std::complex<double>(zero_),
+                diag_ ? std::optional<std::complex<double>>(std::complex<double>(*diag_)) : std::nullopt};
+    }
+    const TriangularMatrix<bool>& bits() const override { return *bits_; }
+    const BitView* as_bit_view() const override { return this; }
     bool is_materialized() const override { return materialized_ != nullptr; }
     std::string cell_key() const override {
         return bit_cell_key(one_, zero_) + (diag_ ? bit_cell_key(*diag_, *diag_) : std::string());
@@ -369,7 +389,7 @@ public:
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
         if (i < rows() && j < cols()) {
             const uint64_t r = is_transposed() ? j : i, c = is_transposed() ? i : j;
-            if (has_diagonal_ ? r > c : r >= c) return structural_zero<T>(scalar_, false);
+            if (has_diagonal_ ? r > c : r >= c) return {};
         }
         return view_value(get(i, j), scalar_, false);
     }
@@ -387,7 +407,7 @@ public:
             for (uint64_t j = has_diagonal_ ? i : i + 1; j < n; ++j) {
                 const T raw = materialized_ ? materialized_->get(i, j) : cell(i, j);
                 const std::complex<double> v = view_value(raw, scalar_, false);
-                if constexpr (std::is_integral_v<T>) out->set(i, j, static_cast<T>(v.real()));
+                if constexpr (!rules::Rules<T>::is_float) out->set(i, j, static_cast<T>(v.real()));
                 else out->set(i, j, v.real());
             }
         }
@@ -397,22 +417,22 @@ public:
 
     // Integer cells: an integer factor is an O(1) view (the factor composes into the view); others change the dtype.
     // float64: O(1), the factor composes as TriangularMatrix's.
-    std::unique_ptr<MatrixBase> multiply_scalar(double s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(s);
-        else return materialized_copy()->multiply_scalar(s, f);
+    std::unique_ptr<MatrixBase> multiply_scalar(double s) const override {
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(s);
+        else return materialized_copy()->multiply_scalar(s);
     }
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t s, const std::string& f = "") const override {
-        if constexpr (std::is_same_v<T, double>) return scaled_clone(static_cast<double>(s));
-        else return materialized_copy()->multiply_scalar(s, f);
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t s) const override {
+        if constexpr (rules::Rules<T>::is_float) return scaled_clone(static_cast<double>(s));
+        else return materialized_copy()->multiply_scalar(s);
     }
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s, const std::string& f = "") const override {
-        return materialized_copy()->multiply_scalar(s, f);
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> s) const override {
+        return materialized_copy()->multiply_scalar(s);
     }
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override { return transposed_clone(); }
+    std::unique_ptr<MatrixBase> transpose() const override { return transposed_clone(); }
 
     std::unique_ptr<PersistentObject> clone() const override {
-        auto out = std::make_unique<BitScaledMatrix<T>>(rows(), mapper_, bits_->has_diagonal(), one_, zero_, diag_);
+        auto out = std::make_unique<BitScaledMatrix<T>>(*bits_, one_, zero_, diag_);
         if (materialized_) {
             auto m = materialized_->clone();  // shares the packed storage (CoW)
             out->materialized_.reset(static_cast<TriangularMatrix<T>*>(m.release()));
@@ -439,7 +459,7 @@ private:
         auto val = [&](T raw) -> T {
             if (!logical) return raw;
             const double v = view_value(raw, scalar_, false).real();
-            if constexpr (std::is_integral_v<T>) return static_cast<T>(v);
+            if constexpr (!rules::Rules<T>::is_float) return static_cast<T>(v);
             else return v;
         };
         const T v1 = val(one_), v0 = val(zero_);
@@ -467,24 +487,13 @@ private:
 };
 
 
-template <typename M>
-inline constexpr bool is_bit_scaled_v = false;
+// The cell types of the views over causal bits: a cast view k * C (BitScaledMatrix) holds int8,
+// int16, int32 or float64 cells; a closure C +- C^T (BitClosure) those and complex128.
 template <typename T>
-inline constexpr bool is_bit_scaled_v<BitScaledMatrix<T>> = true;
-
-template <typename M>
-inline constexpr bool is_bit_closure_v = false;
+inline constexpr bool is_bit_scaled_cell_v =
+    std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> || std::is_same_v<T, double>;
 template <typename T>
-inline constexpr bool is_bit_closure_v<BitClosure<T>> = true;
-// f(p) with p the matrix as V<T> for its integer cell type T (int8 / int16 / int32), or f of a
-// null V<int32_t> pointer when it is no such view (f handles null). V is BitClosure or
-// BitScaledMatrix. The int32-only casts missed the narrower types the value bounds pick.
-template <template <typename> class V, typename F>
-decltype(auto) with_int_cells(const MatrixBase& m, F&& f) {
-    if (auto* p = dynamic_cast<const V<int8_t>*>(&m)) return f(p);
-    if (auto* p = dynamic_cast<const V<int16_t>*>(&m)) return f(p);
-    return f(dynamic_cast<const V<int32_t>*>(&m));
-}
+inline constexpr bool is_bit_closure_cell_v = is_bit_scaled_cell_v<T> || std::is_same_v<T, std::complex<double>>;
 
 // The element type of a closure class (void for any other class).
 template <typename M>

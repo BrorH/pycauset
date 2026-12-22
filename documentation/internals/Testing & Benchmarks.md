@@ -10,9 +10,10 @@ Run everything with `PYTHONPATH=python python -m pytest -q -p no:cacheprovider` 
 
 | Directory | What | Style |
 |---|---|---|
-| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (`review/NEXT.md` §7 lists the gates; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `review/atlas/ATLAS.md` | generated |
-| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regressions` (fixed bugs, grouped by subject; an F-id in the name where the bug has one), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
-| `tests/blockmatrix/` | the BlockMatrix feature (construction, views, refinement, lazy thunks, persistence) | examples |
+| `tests/atlas/` | every op x dtype x structure x view x storage against NumPy; `pytest tests/atlas` is a gate before every commit (the gates are listed below; CI's workflows run `testpaths` only, not the atlas); `python -m tests.atlas.large` checks the same cells at n = 1030 / 386, `python -m tests.atlas.report` writes `documentation/dev/atlas/ATLAS.md` | generated |
+| `tests/fuzz/` | the atlas's cells drawn at random, nightly (`.github/workflows/fuzz.yml`): random sides (6-260), seeds, value profiles (full-range integers, wide floats, nan / inf), dtype and structure pairs, every operation of the atlas and every element-wise function and operator ufunc `ufuncs.py` declares; crashes and hangs are findings too. Findings are filed as issues labelled `fuzz`; `python -m tests.fuzz.fuzz --repro SEED/INDEX` replays one, `--minutes M` runs locally | NumPy oracle (the atlas's) |
+| `tests/engine/` | the engine suite, by subject: `test_conformance` (grid), `test_invariants`, `test_regress_*` (fixed bugs, one file per subject, the timed cost bounds in `test_regress_perf_guards`; an F-id in the name where the bug has one), linear algebra, matmul rules, views, scalar ops, bitwise, `test_interop` (NumPy in and out, indexing), `test_storage`, `test_persistence` (container robustness), `test_io_trace`, `test_out_of_core` (forced file backing), `test_warnings`, `test_api_surface`, `test_stress` (fuzzing, threads, leaks), `test_causet` and `test_plots*` (causal sets, sprinkling, plots), `test_doc_snippets` (the code in the guides runs) | NumPy oracle |
+| `tests/blockmatrix/` | the BlockMatrix engine class (construction, grids of mixed classes, views, refinement, persistence) | examples |
 | `tests/scale/` | not in `testpaths` (minutes, gigabytes): dense work and the R1 workloads at large sizes against NumPy (`test_dense_scale`, `test_workloads_scale`; `PYCAUSET_SCALE=full` for the largest), the machine staying usable on data larger than RAM (`test_memory_safety`, with `PYCAUSET_LONG=1`), and the explicit-read scans of a 120,000-element causal set (a 1 GB file, about a minute; `test_explicit_reads_scale`, with `PYCAUSET_LONG=1`); `python -m pytest tests/scale -q -p no:cacheprovider` | NumPy oracle, measured |
 | `tests/*.cpp` | gtest: MemoryGovernor, IO accelerator, CoW, ParallelUtils, the 128-bit integer | unit |
 
@@ -27,23 +28,52 @@ a time, a compiler cache) runs its tests this way with N = 4; pytest-xdist is no
 because a sanitizer report goes to the failing process's own stderr and ends the process.
 Each process runs the engine on two threads there (`OPENBLAS_NUM_THREADS=2`, which the engine
 reads for its own count as well), so the parallel loops are sanitized too. A test that changes
-a process-wide setting (the thread count, the memory threshold, lazy evaluation) restores it:
+a process-wide setting (the thread count, the memory limit, lazy evaluation) restores it:
 tests after it must not depend on which test ran before.
-The workflow does not start for a push that changes only prose (`review/`, `documentation/`,
+The workflow does not start for a push that changes only prose (`documentation/`,
 Markdown files) or another workflow. CI's Linux and Windows test jobs (`ci.yml`) keep a
 compiler cache too (ccache; sccache with Ninja in the MSVC environment on Windows), so a push
 that changes a few sources recompiles those; the wheels workflow builds through pip's isolated
 build, as a user would. There is no macOS job (not supported in Release 1).
+
+**The gates before every commit** (CI runs `testpaths` with `-m "not timed"` only, so these are
+run locally; in the background, each step's output in its own file, and never while building):
+
+```
+PYTHONPATH=python python tools/pytest_shards.py 4 tests/engine tests/blockmatrix -q -p no:cacheprovider
+PYCAUSET_LAZY=0 PYTHONPATH=python python tools/pytest_shards.py 4 tests/engine -q -p no:cacheprovider
+PYTHONPATH=python python tools/pytest_shards.py 4 tests/atlas -q -p no:cacheprovider
+ruff check $(git ls-files python tests benchmarks tools | grep '\.py$')
+PYTHONPATH=python python tools/gen_stub.py --check
+NO_MKDOCS_2_WARNING=1 mkdocs build --strict      # never -q
+```
+
+The full list, with which of them CI runs (the atlas and, on three dtypes against its snapshot, the
+read gate, since 2026-12-21) and which it does not (the speed gate, the read gate's other dtypes), is the one in [[project/protocols/Adding Operations|Adding Operations]] §6; every
+other page that lists gates (Contributing, Adding Types, `CLAUDE.md`) points to it or is a part of it.
+
+**Adding a gate.** A check of the tree goes in `tools/check_<what>.py` with a row in
+`tools/README.md`, and runs in CI: in `ci.yml`'s lint job when it fails the PR, in `pr-rules.yml`
+when it reads the diff (that workflow also opens a `rule-violation` issue naming the PR). Add it to
+Adding Operations §6 with its CI column. **Adding a suite directory**: put it in `pyproject.toml`'s
+`testpaths` (CI, the sanitizers and the wheel test `tools/test_wheel.py` all run `testpaths`) and
+in the table above; a suite outside `testpaths` (the atlas, `tests/scale`) needs its own CI step
+or is local, and says so.
+
+On a desktop machine in use, run them one process at a time (`python -m pytest ...` instead of
+`pytest_shards.py 4`): four suites side by side once saturated a Windows PC's disk and froze it.
 
 The old `tests/python/` suite is retired (by coverage); the analysis tools are in git:
 `git show review-archive:review/scripts/retire_analysis.py` and `cpp_retire_analysis.py`.
 
 ## Benchmarks
 
-`BENCHMARKS.md` (repository root) lists the scripts and the current numbers. The two that
+`BENCHMARKS.md` (repository root) lists the scripts and the current numbers, and describes the
+benchmark database (`benchmarks/db/`, written through `benchmarks/benchdb.py`): every run of
+every script is recorded there with its machine, commit, date and profile. The two that
 matter most: `python benchmarks/parity.py` (headline ops; CI runs it, report-only) and
 `python -m tests.atlas.timing [op ...]` (every atlas cell against NumPy, written to
-`review/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
+`documentation/dev/atlas/TIMING.md`). `python -m tests.atlas.cell op structures dtypes views` times chosen
 cells the same way and prints the kernels each one ran. Both compute every result (the
 derived-value cache is off) but leave each operand's value range remembered, as it is by
 default (`_native._keep_value_ranges`): an integer operation's one-time scan of new data is
@@ -61,7 +91,7 @@ not in its time; `max` and `min` are that scan and are timed without the memory.
 
 The authoritative checklist for dtype/op coverage and readiness gates is:
 
-- `review/atlas/ATLAS.md` (operation x dtype x structure x view coverage; `tests/atlas/`)
+- `documentation/dev/atlas/ATLAS.md` (operation x dtype x structure x view coverage; `tests/atlas/`)
 
 A new operation enters the atlas (correctness) and its timing (speed) together
 ([[project/protocols/Adding Operations|Adding Operations]]).

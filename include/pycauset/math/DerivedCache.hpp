@@ -1,7 +1,8 @@
 #pragma once
 
-// Derived-value cache: scalar results of
-// whole-matrix computations (determinant, slogdet, trace, sum, norms, rank) are kept on the
+// Derived-value cache: results of whole-matrix computations (scalars: determinant, slogdet,
+// trace, sum, norms, rank; and objects, D.4: inverse, factors, eigen- and singular vectors, kept
+// as container sections on save) are kept on the
 // matrix's storage and dropped the moment the storage can change (MemoryMapper::bump_version,
 // called by PersistentObject::ensure_unique before every write).
 //
@@ -11,6 +12,7 @@
 // round differently from recomputation.) Windows (`m[1:4, 2:6]`) and objects without storage
 // are not cached.
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <any>
 #include <atomic>
 #include <cstdio>
@@ -46,43 +48,54 @@ inline bool ranges_on() {
 // diagonal, and the view. Portable (no compiler type names): keys are saved with the file.
 inline std::string view_key(const MatrixBase& m, const char* quantity, const std::string& params) {
     const std::complex<double> s = m.get_scalar();
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
     char buf[160];
     // %a: the factor exactly (hex float), so 0.1 and 0.1000000000001 are different keys.
     std::snprintf(buf, sizeof buf, "|%s|%d|%d|%a|%a|%d|%d", dtype_name(m.get_data_type()),
-                  static_cast<int>(m.get_structure()), tri && tri->has_diagonal() ? 1 : 0, s.real(), s.imag(),
+                  static_cast<int>(m.get_structure()), cls::stored_diagonal(m) ? 1 : 0, s.real(), s.imag(),
                   m.is_conjugated() ? 1 : 0, m.is_transposed() ? 1 : 0);
     std::string key = std::string(quantity) + "|" + params + buf;
     // A bit view's cell values are part of its value (0.5 * (C - C.T) and 0.25 * (C - C.T),
     // 2 * C and 3 * C, share C's storage with the factor 1).
-    if (const auto* v = dynamic_cast<const BitView*>(&m)) key += v->cell_key();
+    if (const auto* v = cls::bit_view(m)) key += v->cell_key();
     return key;
+}
+
+// compute() through the cache of m's storage when `on` and keep(result) allows; Held is the
+// stored (shared, copyable) form.
+template <typename Held, typename F, typename ToHeld, typename FromHeld, typename Keep>
+auto cached_if(bool on, const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
+               FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
+    if (!on || m.is_subview()) return compute();
+    // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
+    // its mapper, shared with C's other closures: no entry, or a write to one closure would
+    // answer for every other.
+    if (const auto* cl = cls::bit_view(m); cl && cl->is_materialized()) return compute();
+    const auto mapper = m.shared_mapper();
+    if (!mapper) return compute();
+    const std::string key = view_key(m, quantity, params);
+    std::any hit;
+    if (mapper->cache_get(key, hit)) {
+        if (const Held* h = std::any_cast<Held>(&hit)) {
+            hits().fetch_add(1, std::memory_order_relaxed);
+            return from_held(*h);
+        }
+    }
+    const uint64_t version = mapper->version();
+    auto fresh = compute();
+    if (keep(fresh)) {
+        mapper->cache_put(key, version, std::any(to_held(fresh)));
+        stores().fetch_add(1, std::memory_order_relaxed);
+    }
+    return fresh;
 }
 }  // namespace derived_cache
 
 // compute() through the cache of m's storage when `on`. V must be copyable.
 template <typename V, typename F>
 V cached_when(bool on, const MatrixBase& m, const char* quantity, const std::string& params, F&& compute) {
-    if (!on || m.is_subview()) return compute();
-    // A written lazy closure holds its own values (materialized) but keeps C's bit storage as
-    // its mapper, shared with C's other closures: no entry, or a write to one closure would
-    // answer for every other.
-    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return compute();
-    const std::string key = derived_cache::view_key(m, quantity, params);
-    std::any hit;
-    if (mapper->cache_get(key, hit)) {
-        if (const V* v = std::any_cast<V>(&hit)) {
-            derived_cache::hits().fetch_add(1, std::memory_order_relaxed);
-            return *v;
-        }
-    }
-    const uint64_t version = mapper->version();
-    V value = compute();
-    mapper->cache_put(key, version, std::any(value));
-    derived_cache::stores().fetch_add(1, std::memory_order_relaxed);
-    return value;
+    auto same = [](const V& v) { return v; };
+    return derived_cache::cached_if<V>(on, m, quantity, params, [&]() -> V { return compute(); }, same, same,
+                                       [](const V&) { return true; });
 }
 template <typename V, typename F>
 V cached(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute) {
@@ -125,30 +138,6 @@ bool keepable(const O& o) {
 template <typename O>
 std::unique_ptr<O> clone_as(const O& o) { return std::unique_ptr<O>(static_cast<O*>(o.clone().release())); }
 
-// compute() through m's cache when keep(result) allows; Held is the stored (shared) form.
-template <typename Held, typename F, typename ToHeld, typename FromHeld, typename Keep>
-auto cached_if(const MatrixBase& m, const char* quantity, const std::string& params, F&& compute, ToHeld&& to_held,
-               FromHeld&& from_held, Keep&& keep) -> decltype(compute()) {
-    if (!enabled().load(std::memory_order_relaxed) || m.is_subview()) return compute();
-    if (const auto* cl = dynamic_cast<const BitView*>(&m); cl && cl->is_materialized()) return compute();
-    const auto mapper = m.shared_mapper();
-    if (!mapper) return compute();
-    const std::string key = view_key(m, quantity, params);
-    std::any hit;
-    if (mapper->cache_get(key, hit)) {
-        if (const Held* h = std::any_cast<Held>(&hit)) {
-            hits().fetch_add(1, std::memory_order_relaxed);
-            return from_held(*h);
-        }
-    }
-    const uint64_t version = mapper->version();
-    auto fresh = compute();
-    if (keep(fresh)) {
-        mapper->cache_put(key, version, std::any(to_held(fresh)));
-        stores().fetch_add(1, std::memory_order_relaxed);
-    }
-    return fresh;
-}
 }  // namespace derived_cache
 
 template <typename F>
@@ -156,7 +145,7 @@ std::unique_ptr<MatrixBase> cached_matrix(const MatrixBase& m, const char* quant
     using derived_cache::clone_as;
     using Held = std::shared_ptr<const MatrixBase>;
     return derived_cache::cached_if<Held>(
-        m, quantity, "", std::forward<F>(compute),
+        derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, "", std::forward<F>(compute),
         [](const std::unique_ptr<MatrixBase>& r) { return Held(clone_as(*r)); },
         [](const Held& h) { return clone_as(*h); },
         [](const std::unique_ptr<MatrixBase>& r) { return derived_cache::keepable(*r); });
@@ -170,7 +159,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> cached_pair(
     using Held = std::pair<std::shared_ptr<const VectorBase>, std::shared_ptr<const MatrixBase>>;
     using Result = std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>>;
     return derived_cache::cached_if<Held>(
-        m, quantity, "", std::forward<F>(compute),
+        derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, "", std::forward<F>(compute),
         [](const Result& r) { return Held(clone_as(*r.first), clone_as(*r.second)); },
         [](const Held& h) { return Result(clone_as(*h.first), clone_as(*h.second)); },
         [](const Result& r) { return derived_cache::keepable(*r.first) && derived_cache::keepable(*r.second); });
@@ -184,7 +173,7 @@ std::tuple<std::unique_ptr<Ts>...> cached_tuple(const MatrixBase& m, const char*
     using Held = std::tuple<std::shared_ptr<const Ts>...>;
     using Result = std::tuple<std::unique_ptr<Ts>...>;
     return derived_cache::cached_if<Held>(
-        m, quantity, params, std::forward<F>(compute),
+        derived_cache::enabled().load(std::memory_order_relaxed), m, quantity, params, std::forward<F>(compute),
         [](const Result& r) { return std::apply([](const auto&... p) { return Held(clone_as(*p)...); }, r); },
         [](const Held& h) { return std::apply([](const auto&... p) { return Result(clone_as(*p)...); }, h); },
         [](const Result& r) { return std::apply([](const auto&... p) { return (derived_cache::keepable(*p) && ...); }, r); });

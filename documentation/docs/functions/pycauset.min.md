@@ -20,15 +20,15 @@ with the object until it changes, saved with it, and is what `A.value_bounds` re
 ## Parameters
 
 * **a** (*matrix, vector or array-like*): The operand.
-* **axis** (*None*): Only None (the whole array).
+* **axis** (*int or None*): `None`: the whole array; `0` each column, `1` (or `-1`) each row (a vector in the dtype).
 * **out** (*None*): Not supported.
-* **keepdims** (*bool*): Only False.
+* **keepdims** (*bool*): With an axis: the result as a 1 x n (axis 0) or n x 1 (axis 1) matrix.
 * **initial** (*<no value>*): Not supported.
 * **where** (*bool*): Only True.
 
 ## Returns
 
-* **int, bool, float or complex**: The smallest element.
+* **int, bool, float, complex or DenseVector**: The smallest element (along an axis: a vector of the operand's dtype).
 
 ## Raises
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
@@ -23,7 +24,7 @@ public:
         : DenseVectorBase(n) {
         uint64_t size_in_bytes = n * sizeof(T);
         initialize_storage(size_in_bytes, backing_file, 
-                         std::string("vector_") + MatrixTraits<T>::name, 
+                         std::string("vector_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
                          pycauset::Structure::VECTOR,
                          MatrixTraits<T>::data_type,
@@ -69,8 +70,7 @@ public:
     }
 
     double element_as_double(uint64_t i) const override {
-        if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
-                      std::is_same_v<T, complex_half>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex vector does not support get_element_as_double; use get_element_as_complex");
         }
         return view_value(get(i), scalar_, is_conjugated()).real();  // the one view rule (ViewValue.hpp)
@@ -86,8 +86,7 @@ public:
 
 
 
-    std::unique_ptr<VectorBase> transpose(const std::string& result_file = "") const override {
-        (void)result_file;
+    std::unique_ptr<VectorBase> transpose() const override {
         auto out = std::make_unique<DenseVector<T>>(n_, mapper_);
         out->set_scalar(scalar_);
         out->set_seed(seed_);
@@ -119,7 +118,7 @@ public:
     uint64_t* data() { return static_cast<uint64_t*>(require_mapper()->get_data()); }
 
     
-    std::unique_ptr<VectorBase> transpose(const std::string& result_file = "") const override;
+    std::unique_ptr<VectorBase> transpose() const override;
 };
 
 } // namespace pycauset

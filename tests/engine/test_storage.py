@@ -33,8 +33,7 @@ def test_storage_kwarg(backing_dir):
 
 
 def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_factory):
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1)  # every new matrix is file-backed
+    previous = pc._native._set_thread_placement(1)  # every new matrix is file-backed
     try:
         m1 = pc.TriangularMatrix(64, dtype="bool")
         assert Path(m1.backing_file).resolve().parent == backing_dir.resolve()
@@ -48,7 +47,7 @@ def test_new_disk_allocations_follow_the_backing_dir(backing_dir, tmp_path_facto
         m1.close()
         m2.close()
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_export_ceiling():
@@ -66,16 +65,6 @@ def test_load_rejects_non_containers(tmp_path, payload):
     path = tmp_path / "x.pycauset"
     path.write_bytes(payload)
     with pytest.raises(ValueError, match="unsupported file format"):
-        pc.load(str(path))
-
-
-def test_load_rejects_unknown_format_version(tmp_path):
-    path = tmp_path / "x.pycauset"
-    pc.save(pc.matrix(np.eye(2)), str(path))
-    data = bytearray(path.read_bytes())
-    data[8] = 9  # version field after the 8-byte magic
-    path.write_bytes(bytes(data))
-    with pytest.raises(ValueError, match="unsupported format version: 9"):
         pc.load(str(path))
 
 
@@ -97,13 +86,12 @@ class _Closable:
 
 def test_runtime_cleanup_sweeps_tmp_files_only(tmp_path):
     """A private Runtime (the global one would sweep the test run's own files)."""
-    from pycauset import _storage
-    from pycauset._internal.runtime import Runtime
+    from pycauset._internal.storage import Runtime
 
-    rt = Runtime(cleanup_storage=_storage.cleanup_storage)
+    rt = Runtime()
     rt.set_storage_root(tmp_path)
     (tmp_path / "keep.pycauset").write_bytes(b"x")
-    tmp = tmp_path / "dense_float_999999999_0.pycauset-tmp"  # a dead process's file
+    tmp = tmp_path / "dense_float64_999999999_0.pycauset-tmp"  # a dead process's file
     tmp.write_bytes(b"x")
     rt.cleanup_all_roots()
     assert not tmp.exists() and (tmp_path / "keep.pycauset").exists()
@@ -146,10 +134,10 @@ def test_export_size_estimate_for_objects_without_a_native_exporter():
 
 
 def test_storage_sweep_helpers(tmp_path):
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     _storage.cleanup_storage(tmp_path / "missing")  # a missing root is a no-op
-    ours = tmp_path / "dense_float_999999999_3.pycauset-tmp"
+    ours = tmp_path / "dense_float64_999999999_3.pycauset-tmp"
     ours.write_bytes(b"x")
     _storage.cleanup_storage(tmp_path)
     assert not ours.exists()
@@ -161,14 +149,14 @@ def test_3_8_C1_the_sweep_leaves_other_files_alone(tmp_path):
     import subprocess
     import sys
 
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     (tmp_path / "sub").mkdir()
     keep = [tmp_path / "notes.tmp", tmp_path / "obj_1234_5.tmp", tmp_path / "a.raw_tmp",
-            tmp_path / "sub" / "dense_float_999999999_0.pycauset-tmp", tmp_path / "x_1_2.pycauset-tmp.bak"]
+            tmp_path / "sub" / "dense_float64_999999999_0.pycauset-tmp", tmp_path / "x_1_2.pycauset-tmp.bak"]
     for p in keep:
         p.write_bytes(b"x")
-    stale = tmp_path / "dense_float_999999999_0.pycauset-tmp"
+    stale = tmp_path / "dense_float64_999999999_0.pycauset-tmp"
     stale.write_bytes(b"x")
     old = pc._storage_root()
     import warnings as w
@@ -225,15 +213,15 @@ def test_F121_two_processes_one_directory(backing_dir):
     """Two processes used to name their first file dense_float_0.tmp alike: the second
     truncated the first's data. And one process's sweep deleted the other's live files (on
     Windows too, until it checked the pid there: the engine's files share delete)."""
-    from pycauset import _storage
+    from pycauset._internal import storage as _storage
 
     a, path_a = _child(backing_dir, 7.0)
     b, path_b = _child(backing_dir, 3.0)
     try:
         assert path_a != path_b
-        # Our sweep spares their live files (on POSIX their names are gone once mapped, VERIFY
+        # Our sweep spares their live files (on POSIX their names are gone once mapped, catalog
         # 247: the sweep cannot reach them; their data must still read back below).
-        live = Path(backing_dir) / f"dense_float_{a.pid}_99.pycauset-tmp"  # a file named by a live process
+        live = Path(backing_dir) / f"dense_float64_{a.pid}_99.pycauset-tmp"  # a file named by a live process
         live.write_bytes(b"x")
         _storage.cleanup_storage(backing_dir)
         assert live.exists()
@@ -246,7 +234,7 @@ def test_F121_two_processes_one_directory(backing_dir):
             if p.poll() is None:
                 p.kill()
     # A dead process's leftovers are swept.
-    stale = backing_dir / "dense_float_999999999_0.pycauset-tmp"
+    stale = backing_dir / "dense_float64_999999999_0.pycauset-tmp"
     stale.write_bytes(b"x")
     _storage.cleanup_storage(backing_dir)
     assert not stale.exists()
@@ -262,10 +250,9 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
     import threading
     import time
 
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(0)
+    threshold = pc._native._set_thread_placement(0)
     try:
-        C = pc.causet(n=20000, seed=1).C
+        C = pc.spacetime.MinkowskiDiamond(2).sprinkle(20000, seed=1).C.copy()  # stored bits, in a file
         runs, current, stop = {}, {}, [False]
 
         def watch():
@@ -291,7 +278,7 @@ def test_a_new_temporary_result_has_no_name_while_it_is_computed(backing_dir):
             th.join()
         assert max(runs.values(), default=0) < 3, runs
     finally:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)
 
 
 @pytest.mark.timed
@@ -304,8 +291,7 @@ def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
     import shutil
     import time
 
-    threshold = pc.get_memory_threshold()
-    pc.set_memory_threshold(0)
+    threshold = pc._native._set_thread_placement(0)
     try:
         n = 16000  # 1.9 GiB
         Z = pc.zeros((n, n))
@@ -319,7 +305,7 @@ def test_del_of_a_large_written_temporary_returns_at_once(backing_dir):
             time.sleep(0.1)
         assert shutil.disk_usage(backing_dir).free >= free0 + 0.9 * n * n * 8
     finally:
-        pc.set_memory_threshold(threshold)
+        pc._native._set_thread_placement(threshold)
 
 
 def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):
@@ -335,16 +321,16 @@ def test_F122_save_of_a_written_disk_object(backing_dir, tmp_path):
 def test_F120_no_object_moves_to_disk_after_creation(backing_dir):
     """The governor used to spill live RAM objects to files to make room, while kernels held
     pointers into them. An object's placement is now fixed when it is made."""
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     try:
         small = [pc.matrix(np.full((16, 16), float(i)), storage="ram") for i in range(8)]
-        pc.set_memory_threshold(1)  # new objects go to files; existing ones stay put
+        pc._native._set_thread_placement(1)  # new objects go to files; existing ones stay put
         big = pc.zeros((64, 64))
         assert big.backing_file != ":memory:"
         assert all(m.backing_file == ":memory:" for m in small)
         assert [float(np.asarray(m)[0, 0]) for m in small] == [float(i) for i in range(8)]
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_F122_prefetch_and_discard_keep_values(backing_dir, tmp_path):
@@ -365,10 +351,9 @@ def test_F122_prefetch_and_discard_keep_values(backing_dir, tmp_path):
 
 @pytest.fixture
 def file_backed(backing_dir):
-    previous = pc.get_memory_threshold()
-    pc.set_memory_threshold(1)  # every new object is file-backed
+    previous = pc._native._set_thread_placement(1)  # every new object is file-backed
     yield backing_dir
-    pc.set_memory_threshold(previous)
+    pc._native._set_thread_placement(previous)
 
 
 def _tmp_files(d):
@@ -432,18 +417,18 @@ def test_F123_random_causal_matrix_leaks_no_mapping(file_backed):
 
 
 def test_F123_random_causal_matrix_same_in_ram_and_file(backing_dir):
-    previous = pc.get_memory_threshold()
+    previous = pc._native._set_thread_placement(-1)
     try:
         for p in (0.5, 0.3):
             ram = np.asarray(pc.TriangularMatrix.random(300, p=p, seed=7))
-            pc.set_memory_threshold(1)
+            pc._native._set_thread_placement(1)
             disk_m = pc.TriangularMatrix.random(300, p=p, seed=7)
             assert disk_m.backing_file != ":memory:"
             np.testing.assert_array_equal(np.asarray(disk_m), ram)
-            pc.set_memory_threshold(previous)
+            pc._native._set_thread_placement(previous)
             assert abs(ram[np.triu_indices(300, 1)].mean() - p) < 0.02
     finally:
-        pc.set_memory_threshold(previous)
+        pc._native._set_thread_placement(previous)
 
 
 def test_F123_copy_of_a_small_loaded_matrix_goes_to_ram(backing_dir, tmp_path):
@@ -472,19 +457,8 @@ def test_F131_export_guard_counts_dtype_and_copy_false_raises():
         pc.to_numpy(m, copy=False)
 
 
-def test_F131_submatrix_and_thunk_blocks_export_their_values():
-    from pycauset._internal.submatrix_view import SubmatrixView
-    from pycauset._internal.thunks import ThunkBlock
-
-    a = np.arange(16.0).reshape(4, 4)
-    v = SubmatrixView(pc.matrix(a), 1, 1, 2, 3)
-    np.testing.assert_array_equal(np.asarray(v), a[1:3, 1:4])
-    t = ThunkBlock(rows=2, cols=2, compute=lambda: pc.matrix(np.eye(2)))
-    np.testing.assert_array_equal(np.asarray(t), np.eye(2))
-
-
 def test_F131_block_matrix_export_is_checked_once_as_a_whole():
-    from pycauset._internal.blockmatrix import BlockMatrix
+    from pycauset import BlockMatrix
 
     leaf = pc.matrix(np.ones((2, 2)))  # 32 bytes each, 128 in all
     bm = BlockMatrix([[leaf, leaf], [leaf, leaf]])
@@ -537,7 +511,6 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
     threads' small matrices went to files meanwhile, and interleaved calls left it at 0."""
     import threading
 
-    before = pc.get_memory_threshold()
     stop = threading.Event()
     misplaced = []
 
@@ -556,4 +529,29 @@ def test_3_8_C5_per_call_placement_is_per_thread(backing_dir):
         stop.set()
         t.join()
     assert misplaced == []
-    assert pc.get_memory_threshold() == before
+    assert pc._native._set_thread_placement(-1) == -1  # no request left behind
+
+
+@pytest.mark.parametrize("budget", [None, 1 << 20])
+def test_560_an_exported_view_owns_its_written_out_values(budget, backing_dir):
+    """560: a view's export wrote the values out, then copied them into the array (twice the
+    result's memory). The array is that storage now: independent of the matrix, writable, alive
+    after the matrix is gone, in RAM and past the budget (a file the array maps)."""
+    r = np.random.default_rng(560).random((300, 200))
+    old = pc.get_memory_limit()
+    if budget:
+        pc.set_memory_limit(budget)
+    try:
+        A = pc.matrix(r)
+        for view, expect in ((A.T, r.T), (A[10:250, 5:], r[10:250, 5:]), (2.0 * A[:100], 2.0 * r[:100])):
+            a = pc.to_numpy(view, allow_huge=True)
+            assert a.flags.writeable and not a.flags.owndata
+            np.testing.assert_array_equal(a, expect)
+            a[0, 0] = -7.0
+            np.testing.assert_array_equal(pc.to_numpy(A, allow_huge=True), r)
+        del A, view
+        np.testing.assert_array_equal(a[1:], expect[1:])
+        p = pc.to_numpy(pc.matrix(r), allow_huge=True)  # plain storage: still one copy, its own
+        assert p.flags.owndata
+    finally:
+        pc.set_memory_limit(old)

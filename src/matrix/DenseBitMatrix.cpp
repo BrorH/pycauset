@@ -93,7 +93,8 @@ void DenseMatrix<bool>::fill(bool value) {
         dst[idx] = fill_word;
     }
 
-    // Padding stays zero (see bitwise_not): past the last column, to the end of the 64-byte row.
+    // Padding stays zero: past the last column, to the end of the 64-byte row (kernels that count
+    // whole words rely on it).
     const uint64_t tail_bits = base_cols() % 64;
     const uint64_t used_words = (base_cols() + 63) / 64;
     if (value) {
@@ -150,41 +151,12 @@ double DenseMatrix<bool>::element_as_double(uint64_t i, uint64_t j) const {
     return pycauset::view_value(get(i, j), scalar_, false).real();  // False * -1.0 is -0.0
 }
 
-std::unique_ptr<MatrixBase> DenseMatrix<bool>::multiply_scalar(double factor, const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> DenseMatrix<bool>::multiply_scalar(double factor) const {
     return scaled_clone(factor);
 }
 
-std::unique_ptr<MatrixBase> DenseMatrix<bool>::transpose(const std::string& result_file) const {
-    (void)result_file;
+std::unique_ptr<MatrixBase> DenseMatrix<bool>::transpose() const {
     return transposed_clone();
-}
-
-std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::bitwise_not(const std::string& result_file) const {
-    auto result = std::make_unique<DenseMatrix<bool>>(base_rows(), base_cols(), result_file);
-    
-    const uint64_t* src = data();
-    uint64_t* dst = result->data();
-    uint64_t total_words = (base_rows() * stride_bytes_) / 8;
-    
-    for (uint64_t i = 0; i < total_words; ++i) {
-        dst[i] = ~src[i];
-    }
-
-    // Padding stays zero: the bits past the last column in its word, and every word after it
-    // (a row is padded to 64 bytes, so there are up to seven). Kernels that count whole words
-    // rely on it; masking only the row's last word left `(~A) @ (~A).T` counting the padding.
-    const uint64_t tail_bits = base_cols() % 64;
-    const uint64_t used_words = (base_cols() + 63) / 64;
-    const uint64_t words_per_row = stride_bytes_ / 8;
-    for (uint64_t i = 0; i < base_rows(); ++i) {
-        uint64_t* row = dst + i * words_per_row;
-        if (tail_bits != 0) row[used_words - 1] &= (1ULL << tail_bits) - 1ULL;
-        for (uint64_t w = used_words; w < words_per_row; ++w) row[w] = 0;
-    }
-    
-    result->set_scalar(scalar_);
-    return result;
 }
 
 std::unique_ptr<DenseMatrix<bool>> DenseMatrix<bool>::random(uint64_t rows, uint64_t cols, double density,

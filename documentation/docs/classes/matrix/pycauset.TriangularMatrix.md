@@ -46,8 +46,9 @@ exception, as for structured matmul: a product with a structural zero is 0 even 
 other operand holds `inf` or `nan` (NumPy gives `nan` for `0 * inf`), and a structural zero of a
 computed structured result is `+0.0` (NumPy's `0 * -1.5` is `-0.0`, which only a later division
 by it, or `copysign`, can tell apart). The same holds for views: a structural zero (a diagonal
-matrix's off-diagonal, a triangle's empty part, an identity's zeros) under an `inf` or `nan`
-factor is 0, not NumPy's `nan`, whichever way it is read (export, `M[i, j]`, rows, columns,
+matrix's off-diagonal, a triangle's empty part, an identity's zeros) is `+0.0` under every
+view: under an `inf` or `nan` factor it is 0, not NumPy's `nan`, and under a negative factor
+`+0.0`, not NumPy's `-0.0`, whichever way it is read (export, `M[i, j]`, rows, columns,
 slices, iteration, comparisons, sums and every result): `(pc.identity(3) * np.inf)[0, 1]` is
 `0.0`. 0 times anything is 0 for an element that is not stored; this keeps the classes and
 their dtypes small.

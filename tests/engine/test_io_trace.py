@@ -65,7 +65,9 @@ def test_trace_kernels_are_the_engines_log():
     pc.determinant(a)
     outer = list(native._debug_kernel_log_stop())
     # The trace's own log nests inside the outer one and leaves it intact (DebugTrace.cpp).
-    assert pc.last_io_trace("determinant")["kernels"] == outer
+    # (The plan's entry is the record's `plan`, not a kernel.)
+    assert pc.last_io_trace("determinant")["kernels"] == [k for k in outer if not k.startswith("plan: ")]
+    assert pc.last_io_trace("determinant")["plan"]["route"] == "ram.lapack"
 
 
 def test_traces_are_kept_per_op():
@@ -146,3 +148,34 @@ def test_slogdet_compute_k_and_the_skew_solvers_are_traced():
     pc.eig_skew(skew, 2)
     assert pc.last_io_trace()["op"] == "eig_skew"
     assert pc.last_io_trace("slogdet")["operands"][0]["shape"] == (2, 2)
+
+
+def test_the_trace_records_the_plan_made_at_the_entry():
+    # MEMORY_PLAN.md §3.2: a LAPACK entry plans its RAM (the copy and its workspace, claimed for the
+    # call); past the room it is refused with the numbers before anything is allocated (a call
+    # whose working memory is below 1 MiB is not: budget::kSmallBytes, hence n = 400).
+    rng = np.random.default_rng(0)
+    A = pc.matrix(rng.standard_normal((400, 400)))
+    b = pc.matrix(rng.standard_normal((400, 2)))
+    before = pc.set_io_trace(True)
+    try:
+        pc.solve(A, b)
+        plan = pc.last_io_trace("solve")["plan"]
+        assert plan["route"] == "ram.lapack"
+        assert plan["claim"] >= 400 * 402 * 8
+        assert not any(k.startswith("plan: ") for k in pc.last_io_trace("solve")["kernels"])
+    finally:
+        pc.set_io_trace(before)
+    old = pc.get_memory_limit()
+    pc.set_memory_limit(1)  # no room
+    try:
+        with pytest.raises(MemoryError, match="refused rather than swap the machine"):
+            pc.solve(A, b)
+        # Below 1 MiB of working memory nothing is refused, as a small object is placed in RAM
+        # whatever the room: a 16 x 16 solve, det, eigvalsh and the export of its result.
+        s = pc.matrix(rng.standard_normal((16, 16)) + 16 * np.eye(16))
+        x = pc.solve(s, pc.vector(np.ones(16)))
+        assert np.asarray(x).shape == (16,) and repr(s)
+        assert pc.det(s) != 0 and np.asarray(pc.eigvalsh(s + s.T)).shape == (16,)
+    finally:
+        pc.set_memory_limit(old)

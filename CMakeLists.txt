@@ -198,13 +198,17 @@ message(STATUS "Spectra headers: ${SPECTRA_INCLUDE_DIR}")
 set(PYCAUSET_SOURCES
     src/core/MemoryMapper.cpp
     src/core/BufferPool.cpp
+    src/core/MemoryBudget.cpp
     src/core/MemoryGovernor.cpp
     src/core/DebugTrace.cpp
     src/core/ProcessState.cpp
     src/core/LongRun.cpp
-    src/core/TempBudget.cpp
+    src/core/MemoryPlan.cpp
+    src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/RangeWriter.cpp
+    src/core/ReadGate.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
     src/core/StorageUtils.cpp
@@ -212,66 +216,78 @@ set(PYCAUSET_SOURCES
     src/core/PromotionResolver.cpp
     src/core/StructureResolver.cpp
     src/matrix/MatrixBase.cpp
+    src/matrix/BlockMatrix.cpp
     src/matrix/DenseBitMatrix.cpp
     src/matrix/TriangularMatrix.cpp
     src/matrix/TriangularBitMatrix.cpp
     src/core/ObjectFactory.cpp
     src/vector/VectorBase.cpp
     src/vector/DenseVector.cpp
-    src/compute/ComputeContext.cpp
+    src/vector/UnitVector.cpp
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
+    src/compute/cpu/CpuMatvecPacked.cpp
+    src/compute/cpu/CpuMatvecHalf.cpp
+    src/compute/cpu/Popcount.cpp
+    src/compute/cpu/CpuProductPanels.cpp
+    src/compute/ooc/PanelProduct.cpp
+    src/compute/ooc/TiledGemm.cpp
+    src/order/StoredBits.cpp
+    src/order/EmbeddedPoints.cpp
+    src/order/Edges.cpp
+    src/order/families/Products.cpp
+    src/order/families/Counts.cpp
+    src/order/families/Ranks.cpp
+    src/order/families/Reduction.cpp
+    src/order/families/Sweeps.cpp
+    src/order/families/Materialise.cpp
+    src/order/families/Intervals.cpp
+    src/order/families/Restriction.cpp
+    src/order/families/Closure.cpp
+    src/order/RelationMatrix.cpp
     src/compute/cpu/CpuMatmul.cpp
     src/compute/cpu/BlasGuard.cpp
-    src/compute/cpu/CpuElementwise.cpp
-    src/compute/cpu/CpuElementwiseAddInt.cpp
-    src/compute/cpu/CpuElementwiseAddFloat.cpp
-    src/compute/cpu/CpuElementwiseSubtractInt.cpp
-    src/compute/cpu/CpuElementwiseSubtractFloat.cpp
-    src/compute/cpu/CpuElementwiseMultiplyInt.cpp
-    src/compute/cpu/CpuElementwiseMultiplyFloat.cpp
-    src/compute/cpu/CpuElementwiseAddIntWide.cpp
-    src/compute/cpu/CpuElementwiseSubtractIntWide.cpp
-    src/compute/cpu/CpuElementwiseMultiplyIntWide.cpp
-    src/compute/cpu/CpuElementwiseDivide.cpp
+    src/compute/cpu/BlasSpin.cpp
     src/compute/cpu/CpuIterative.cpp
     src/compute/cpu/CpuBlockKrylov.cpp
     src/compute/cpu/CpuLinalg.cpp
+    src/compute/cpu/CpuMatrixFunctions.cpp
     src/compute/cpu/WorkEstimate.cpp
     src/math/Determinant.cpp
+    src/math/ElementwiseMath.cpp
+    src/math/ElementwisePredicates.cpp
+    src/math/ElementwiseTranscendental.cpp
+    src/math/BinaryFunctions.cpp
+    src/math/ValuesInt.cpp
+    src/math/ValuesUInt.cpp
+    src/math/ValuesReal.cpp
+    src/math/ValuesComplex.cpp
     src/math/LinearAlgebra.cpp
+    src/math/BlockOps.cpp
+    src/math/Elementwise.cpp
+    src/math/VectorProducts.cpp
+    src/math/MatVec.cpp
     src/math/Decompositions.cpp
+    src/math/MatrixFunctions.cpp
     src/math/ScalarOps.cpp
-    src/math/ScalarKernelsInt8.cpp
-    src/math/ScalarKernelsInt32.cpp
-    src/math/ScalarKernelsUint8.cpp
-    src/math/ScalarKernelsUint32.cpp
-    src/math/ScalarKernelsFloat32.cpp
-    src/math/ScalarKernelsFloat64.cpp
-    src/math/ScalarKernelsComplex64.cpp
-    src/math/ScalarKernelsComplex128.cpp
-    src/math/ScalarKernelsInt16.cpp
-    src/math/ScalarKernelsInt64.cpp
-    src/math/ScalarKernelsUint16.cpp
-    src/math/ScalarKernelsUint64.cpp
-    src/math/ScalarKernelsFloat32Structured.cpp
-    src/math/ScalarKernelsFloat64Structured.cpp
-    src/math/ScalarKernelsComplex64Structured.cpp
-    src/math/ScalarKernelsComplex128Structured.cpp
+    src/math/ZipArithmetic.cpp
+    src/math/ZipCompare.cpp
+    src/math/ZipBitwise.cpp
+    src/math/ZipDivision.cpp
+    src/math/ZipShiftPower.cpp
+    src/math/ZipExtremum.cpp
+    src/math/ZipFloatFunctions.cpp
+    src/math/ElementwiseParams.cpp
+    src/math/Select.cpp
     src/math/Conversions.cpp
+    src/math/StructureChecks.cpp
     src/math/Gather.cpp
-    src/math/Normaliser.cpp
-    src/math/ViewRead.cpp
-    src/math/ViewReadInt64.cpp
-    src/math/ViewReadFloat64.cpp
-    src/math/ViewReadComplex128.cpp
     src/math/Bitwise.cpp
     src/math/Compare.cpp
-    src/math/ComparePair.cpp
-    src/math/CompareScalar.cpp
-    src/math/CompareScalarInt.cpp
     src/math/VectorOps.cpp
     src/math/Reductions.cpp
+    src/math/ReductionsAxis.cpp
+    src/math/ReductionsAxisOrder.cpp
     src/math/ValueBounds.cpp
     src/math/CausalMatrix.cpp
     src/causet/Spacetime.cpp
@@ -319,10 +335,15 @@ endif()
 python_add_library(_pycauset MODULE
     src/bindings.cpp
     src/bindings/bind_core.cpp
+    src/bindings/bind_persistence.cpp
+    src/bindings/bind_diagnostics.cpp
     src/bindings/bind_matrix.cpp
+    src/bindings/bind_block.cpp
     src/bindings/bind_vector.cpp
+    src/bindings/matrix_indexing.cpp
     src/bindings/bind_math.cpp
     src/bindings/bind_causet.cpp
+    src/bindings/bind_order.cpp
 )
 
 # Include directories
@@ -371,12 +392,13 @@ install(TARGETS _pycauset DESTINATION pycauset)
 # Windows: scipy-openblas64 is a build requirement only, so a source install (pip install .,
 # the CI test job) had no OpenBLAS DLL at run time ("DLL load failed while importing
 # _pycauset"). It ships in pycauset/libs, a directory the package adds to the DLL search path
-# (_internal/native.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
+# (_internal/context.py). Wheels: the repair step leaves this copy as it is (repair_windows_wheel.py).
 if(WIN32)
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/${_PYCAUSET_SOB_NAME}.dll" DESTINATION pycauset/libs)
 elseif(APPLE)
     # The same on macOS (not tested here: check the dylib's install name, `otool -D`, resolves
-    # through @loader_path; the Windows run's notes, review/WINDOWS_RUN.md §6).
+    # through @loader_path; the Windows run's notes,
+    # `git show cdc4319:review/WINDOWS_RUN.md` §6).
     install(FILES "${PYCAUSET_BLAS_LIB_DIR}/lib${_PYCAUSET_SOB_NAME}.dylib" DESTINATION pycauset)
 else()
     # Linux: the RUNPATH's second entry is the build environment's scipy-openblas64, which pip's
@@ -438,6 +460,12 @@ if(BUILD_TESTS)
     target_link_libraries(test_parallel_utils PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME ParallelUtilsTests COMMAND test_parallel_utils)
     set_tests_properties(ParallelUtilsTests PROPERTIES TIMEOUT 60)
+
+    # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
+    add_executable(test_dtype_rules tests/test_dtype_rules.cpp)
+    target_include_directories(test_dtype_rules PRIVATE include)
+    target_link_libraries(test_dtype_rules PRIVATE GTest::gtest_main)
+    add_test(NAME DtypeRulesTests COMMAND test_dtype_rules)
 
     # The portable 128-bit integers (core/Int128.hpp), header-only: against __int128 where the
     # compiler has it. Not linked with the core (it selects the portable type in this file only).

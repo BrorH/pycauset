@@ -1,0 +1,192 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "012d2f3fb24f3011b05d521d1fd5ca51c5d3b8dd",
+  "time": "2026-12-20T15:51:51+00:00",
+  "author_time": "2026-12-20T15:51:51+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-03p2pv",
+  "subject": "A lazy integer sum whose dtype would take a scan is computed now, measured on its read (558)"
+ },
+ "benchmarks": [
+  {
+   "group": "int_file",
+   "name": "iA@v",
+   "fullname": "residency::int_file::iA@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3481956352,
+    "peak_bytes": 3524931584,
+    "written_bytes": 0,
+    "read_bytes": 8466276352,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8466411520,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.4101244519997636,
+    "max": 5.4101244519997636,
+    "mean": 5.4101244519997636,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.4101244519997636,
+    "iqr": 0.0,
+    "q1": 5.4101244519997636,
+    "q3": 5.4101244519997636,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.4101244519997636,
+    "hd15iqr": 5.4101244519997636,
+    "ops": 0.1848386315088124,
+    "total": 5.4101244519997636,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "int_file",
+   "name": "iA@iv",
+   "fullname": "residency::int_file::iA@iv",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3482529792,
+    "peak_bytes": 3524960256,
+    "written_bytes": 0,
+    "read_bytes": 8468467712,
+    "device_written_bytes": 4096,
+    "device_read_bytes": 8468467712,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.817073228000027,
+    "max": 5.817073228000027,
+    "mean": 5.817073228000027,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.817073228000027,
+    "iqr": 0.0,
+    "q1": 5.817073228000027,
+    "q3": 5.817073228000027,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.817073228000027,
+    "hd15iqr": 5.817073228000027,
+    "ops": 0.17190775512100798,
+    "total": 5.817073228000027,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "int_file",
+   "name": "iA+iA.T",
+   "fullname": "residency::int_file::iA+iA.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3379597312,
+    "peak_bytes": 3421425664,
+    "written_bytes": 4263325696,
+    "read_bytes": 10397184000,
+    "device_written_bytes": 4247076864,
+    "device_read_bytes": 10397192192,
+    "temp_files_peak": 1,
+    "write_behind_passes": 5,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 19.47059324699967,
+    "max": 19.47059324699967,
+    "mean": 19.47059324699967,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 19.47059324699967,
+    "iqr": 0.0,
+    "q1": 19.47059324699967,
+    "q3": 19.47059324699967,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 19.47059324699967,
+    "hd15iqr": 19.47059324699967,
+    "ops": 0.051359503396440964,
+    "total": 19.47059324699967,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T15:51:55.755165+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "int_file",
+  "--only",
+  "iA@iv",
+  "iA+iA.T",
+  "iA@v",
+  "--balloon",
+  "10",
+  "--dir",
+  "/home/user/bench"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5641183232,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 33.444
+}

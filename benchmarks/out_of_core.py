@@ -1,10 +1,11 @@
-"""Causal sets bigger than RAM: the R1 headline, measured (review/R1.md section 4).
+"""Causal sets bigger than RAM: the R1 headline, measured (documentation/dev/R1.md section 4).
 
     python benchmarks/out_of_core.py --n 100000 --dir D:/scratch
     python benchmarks/out_of_core.py --n 1000000 --ops sprinkle relations future chain topk --dir D:/scratch
 
-Sprinkles a causal set into the 4D Minkowski diamond and runs the R1 workloads on it, one row
-per operation: wall time, the peak private (anonymous) memory of the process, the largest size
+Sprinkles a causal set into the 4D Minkowski diamond (the set stores its points), builds its
+causal matrix's bits (the file bigger than RAM) and runs the R1 workloads on it, one row per
+operation: wall time, the peak private (anonymous) memory of the process, the largest size
 of the backing directory (the memory-mapped files), and whether the result lives in RAM or in
 a file. Before each operation it estimates the bytes the result needs and refuses to start when
 the backing drive has less than 1.5 times that free. Files go to `--dir` and are deleted with
@@ -23,6 +24,8 @@ import warnings
 from pathlib import Path
 
 import pycauset as pc  # noqa: I001 (before NumPy: its BLAS thread defaults must be set first)
+
+from benchdb import Run, add_arguments
 
 warnings.simplefilter("ignore")
 pc._native._set_derived_cache(False)
@@ -96,20 +99,25 @@ def main():
     ap.add_argument("--ops", nargs="*", default=["sprinkle", "relations", "future", "chain", "layers", "links",
                                                  "paths2", "topk"])
     ap.add_argument("--k", type=int, default=10, help="eigenvalues for the top-k Pauli-Jordan row")
+    add_arguments(ap)
     a = ap.parse_args()
+    vm = psutil.virtual_memory()
+    rec = Run("out_of_core", a, settings={"n": a.n, "d": a.d, "k": a.k, "ram_available_bytes": vm.available,
+                                           "backing_dir_free_bytes": None})
 
     d = Path(a.dir)
     d.mkdir(parents=True, exist_ok=True)
     pc.set_backing_dir(d)
     n = a.n
-    vm = psutil.virtual_memory()
+    rec.profile["backing_dir_free_bytes"] = shutil.disk_usage(d).free
     print(f"n = {n:,} ({a.d}D diamond); RAM {gb(vm.total)} GB, available {gb(vm.available)} GB; "
           f"backing dir {d} ({gb(shutil.disk_usage(d).free)} GB free)")
     print(f"{'operation':<30} {'seconds':>9} {'private GB':>11} {'files GB':>9}  result")
 
     tri_bits = n * (n - 1) // 2 / 8
     estimate = {  # bytes the operation's result may need on disk (upper bounds)
-        "sprinkle": tri_bits, "links": tri_bits, "topk": 0, "relations": 0, "future": 8 * n, "chain": 8 * n,
+        "sprinkle": 8 * a.d * n, "bits": tri_bits, "links": tri_bits, "topk": 0, "relations": 0,
+        "future": 8 * n, "chain": 8 * n,
         "layers": 8 * n, "paths2": n * (n - 1) // 2 * (2 if n - 2 < 2**15 else 4),
     }
 
@@ -125,13 +133,17 @@ def main():
             r = fn()
             t = time.perf_counter() - t0
         print(f"{name:<30} {t:9.2f} {gb(s.peak_private):>11} {gb(s.peak_disk):>9}  {where(r)}", flush=True)
+        rec.add(name, t, group="out_of_core", params={"n": n, "d": a.d}, peak_private_bytes=s.peak_private,
+                peak_files_bytes=s.peak_disk, result=where(r))
         return r
 
     sp = pc.spacetime.MinkowskiDiamond(a.d)
-    cs = run("sprinkle", lambda: pc.causet(n=n, spacetime=sp, seed=2026))
+    cs = run("sprinkle", lambda: sp.sprinkle(n, seed=2026))
     if cs is None:
         return
     C = cs.C
+    if run("causal matrix (bits)", lambda: (pc._native._build_bits(C), C)[1]) is None:
+        return
     print(f"{'  causal matrix':<30} {'':>9} {'':>11} {gb(tri_bits):>9}  {where(C)}")
     if "relations" in a.ops:
         f = run("relation fraction", cs.relation_fraction)
@@ -166,6 +178,7 @@ def main():
     C = cs = None  # (the files go with the objects)
     gc.collect()
     shutil.rmtree(d, ignore_errors=True)
+    rec.save()
 
 
 if __name__ == "__main__":

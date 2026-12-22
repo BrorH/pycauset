@@ -23,11 +23,15 @@ namespace py = pybind11;
 #define PYCAUSET_BINDINGS_HIDDEN
 #endif
 
-void bind_core_classes(py::module_& m);
+void bind_core(py::module_& m);
+void bind_persistence(py::module_& m);
+void bind_diagnostics(py::module_& m);
 void bind_matrix_classes(py::module_& m);
+void bind_block_matrix(py::module_& m);
 void bind_vector_classes(py::module_& m);
 void bind_math_ops(py::module_& m);
 void bind_causet_classes(py::module_& m);
+void bind_order(py::module_& m);
 
 // ---------------------------------------------------------------------------
 // One Python class per structure.
@@ -55,14 +59,11 @@ void bind_causet_classes(py::module_& m);
 
 namespace pycauset_bindings {
 
+// The Python class of an object is its structure's base class (the tag names it: ClassQuestions.hpp).
 template <typename Base, typename Obj>
 inline const void* as_structure(const Obj* src, const std::type_info*& type) {
-    if (const auto* b = dynamic_cast<const Base*>(src)) {
-        type = &typeid(Base);
-        return static_cast<const void*>(b);
-    }
-    type = &typeid(*src);  // not expected: fall back to the dynamic type
-    return dynamic_cast<const void*>(src);
+    type = &typeid(Base);
+    return static_cast<const void*>(&pycauset::cls::expect<Base>(*src));
 }
 
 inline const void* structure_class_of(const pycauset::MatrixBase* src, const std::type_info*& type) {
@@ -80,9 +81,8 @@ inline const void* structure_class_of(const pycauset::MatrixBase* src, const std
         case S::ANTISYMMETRIC: return as_structure<pycauset::AntiSymmetricMatrixBase>(src, type);
         case S::HERMITIAN: return as_structure<pycauset::HermitianMatrixBase>(src, type);
         case S::SKEW_HERMITIAN: return as_structure<pycauset::SkewHermitianMatrixBase>(src, type);
-        default:
-            type = &typeid(*src);
-            return dynamic_cast<const void*>(src);
+        case S::BLOCK: return as_structure<pycauset::BlockMatrix>(src, type);
+        default: throw std::logic_error("a matrix of a vector structure");
     }
 }
 
@@ -132,6 +132,13 @@ struct polymorphic_type_hook<itype, detail::enable_if_t<std::is_base_of<pycauset
 // PYCAUSET_PY_ONCE gives a reference to a never-destroyed object; hold it as a py::handle (a
 // `const py::object&` bound to it reads to GCC 13 as a dangling temporary).
 
+// Whether a Python object is a pycauset matrix / vector: its type is the registered class or a
+// subclass of it (PyObject_TypeCheck; an object that only claims the class through __class__ is
+// not one). py::isinstance<T> found the class by its C++ type on every call (0.3 us of A[idx]);
+// here it is looked up once (bind_core.cpp).
+bool is_matrix_object(py::handle obj);
+bool is_vector_object(py::handle obj);
+
 // The main thread's id (set when the module loads): the thread that finalizes the interpreter.
 inline std::atomic<unsigned long> g_main_thread_ident{0};
 
@@ -171,14 +178,19 @@ private:
 };
 
 // Runs an engine computation with the GIL released, so other Python threads run meanwhile.
+// Below core::watch_from_elements() operand elements (2^18) the GIL stays held: a call of
+// microseconds that releases and retakes it starves every other Python thread waiting for it.
+// CPython's waiter asks the holder to drop the GIL only after an interval with no hand-off, and
+// a release and retake counts as one, so a thread looping over small calls kept the GIL for
+// seconds (a 0.6 ms gather on another thread took up to 0.7 s; on CI's runner over 4 minutes:
+// test_fancy_indexing's concurrent-threads test).
 // The operands' storage is pinned first (shared_mapper() by value), so a
 // close() from another thread cannot free memory the kernel reads; the threading
 // rule still holds (do not close or write an object another thread computes with). Nothing in
 // `f` may touch Python: warnings are emitted before, exceptions propagate after the GIL is back.
 // From core::watch_from_elements() operand elements on (2^18: calls of milliseconds and more)
-// the call runs watched (core::run_watched): on a thread of its own, this one polling for Ctrl-C
-// and drawing the progress line (named by the outermost OperationName on this thread's stack:
-// the Python layer's or the operator's).
+// the call runs watched (core::run_watched, on this thread: Ctrl-C and the progress line, named by
+// the outermost OperationName on this thread's stack: the Python layer's or the operator's).
 template <typename F>
 auto without_gil_sized(double elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     std::vector<std::shared_ptr<MemoryMapper>> pins;
@@ -187,8 +199,8 @@ auto without_gil_sized(double elements, std::initializer_list<const PersistentOb
         pins.push_back(o->shared_mapper());
         elements += static_cast<double>(o->get_rows()) * static_cast<double>(o->get_cols());
     }
-    GilRelease release;
     if (elements < pycauset::core::watch_from_elements()) return f();
+    GilRelease release;
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {
         pycauset::core::run_watched([&] { f(); });
@@ -207,8 +219,8 @@ auto without_gil(std::initializer_list<const PersistentObject*> operands, F&& f)
 // The same for work given by its size alone (no operands to pin).
 template <typename F>
 auto released_and_watched(double elements, F&& f) {
-    GilRelease release;
     if (elements < pycauset::core::watch_from_elements()) return f();
+    GilRelease release;
     using R = decltype(f());
     if constexpr (std::is_void_v<R>) {
         pycauset::core::run_watched([&] { f(); });
@@ -221,12 +233,17 @@ auto released_and_watched(double elements, F&& f) {
 
 // The same for element-wise operations, scalar operations and reductions, which are fast: the
 // GIL is released only from kGilFreeElements elements on (releasing and pinning cost about as
-// much as `a + b` of a small matrix). Same values either way.
+// much as `a + b` of a small matrix). Same values either way. Not watched: their loops are
+// ParallelFor's, which poll Ctrl-C and draw progress themselves (long_run_tick).
 inline constexpr uint64_t kGilFreeElements = 1u << 14;
 template <typename F>
 auto maybe_without_gil(uint64_t elements, std::initializer_list<const PersistentObject*> operands, F&& f) {
     if (elements < kGilFreeElements) return f();
-    return without_gil_sized(static_cast<double>(elements), operands, std::forward<F>(f));
+    std::vector<std::shared_ptr<MemoryMapper>> pins;
+    pins.reserve(operands.size());
+    for (const auto* o : operands) pins.push_back(o->shared_mapper());
+    GilRelease release;
+    return f();
 }
 
 // A dimension argument: NumPy's ValueError for a negative one (uint64_t parameters gave pybind's

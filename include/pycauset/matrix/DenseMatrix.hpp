@@ -1,4 +1,5 @@
 #pragma once
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -33,7 +34,7 @@ public:
         const uint64_t size_in_bytes = rows * cols * sizeof(T);
         initialize_storage(size_in_bytes,
                            backing_file,
-                           std::string("dense_") + MatrixTraits<T>::name,
+                           std::string("dense_") + pycauset::dtype_name(MatrixTraits<T>::data_type),
                            sizeof(T),
                            pycauset::Structure::DENSE,
                            MatrixTraits<T>::data_type,
@@ -97,12 +98,12 @@ public:
     }
 
     void set(uint64_t i, uint64_t j, T value) {
-        ensure_unique();
         if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
         const uint64_t storage_cols = base_cols();
         const uint64_t storage_row = row_offset() + (is_transposed() ? j : i);
         const uint64_t storage_col = col_offset() + (is_transposed() ? i : j);
         const uint64_t idx = storage_row * storage_cols + storage_col;
+        ensure_unique({WriteRun{idx * sizeof(T), sizeof(T), 0, 1}});  // (the write gate: this element)
         data()[idx] = value;
     }
 
@@ -146,15 +147,14 @@ public:
         if (rows() != cols()) {
             throw std::invalid_argument("Identity requires a square matrix");
         }
-        fill(pycauset::scalar::from_double<T>(0.0));
+        fill(T(0));
         for (uint64_t i = 0; i < rows(); ++i) {
-            set(i, i, pycauset::scalar::from_double<T>(1.0));
+            set(i, i, T(1));
         }
     }
 
     double element_as_double(uint64_t i, uint64_t j) const override {
-        if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>> ||
-                      std::is_same_v<T, complex_half>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         }
         // The one view rule (integer views wrap like NumPy: a complex multiply
@@ -169,24 +169,21 @@ public:
     T* data() { return static_cast<T*>(require_mapper()->get_data()); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& result_file = "") const override {
-        (void)result_file;
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const override {
-        return multiply_scalar(static_cast<double>(factor), result_file);
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
+        return multiply_scalar(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& result_file = "") const override {
-        (void)result_file;
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 
 
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override {
-        (void)result_file;
+    std::unique_ptr<MatrixBase> transpose() const override {
         return transposed_clone();
     }
 

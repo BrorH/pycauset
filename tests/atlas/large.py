@@ -10,7 +10,7 @@ parallel loops, tiles, SIMD remainders and BLAS thresholds are all in use, which
 operands never reach.
 
 Default sizes are not powers of two (1030 for O(n^2) operations, 386 for O(n^3)): a tile or
-vector remainder is part of every cell. Writes review/atlas/large.json (scratch) and prints
+vector remainder is part of every cell. Writes documentation/dev/atlas/large.json (scratch) and prints
 every cell that is wrong, raises where NumPy does not, or is a harness error. Exit status 1
 when any cell is wrong. Not part of the default gate (about 20 minutes); run it before a
 release and after a change to a kernel.
@@ -32,7 +32,7 @@ import numpy as np  # noqa: E402
 from tests.atlas import atlas as A  # noqa: E402
 from tests.atlas import timing as T  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "..", "review", "atlas")
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "documentation", "dev", "atlas")
 
 
 def _exact_int_inputs(arrays, dtype, linalg):
@@ -140,10 +140,10 @@ def main(argv=None) -> int:
             A._operand = lambda s, d, v, seed, linalg, n=n, outer=outer: T._operand(s, d, v, seed, n, linalg, outer)
             seed = zlib.crc32("/".join((c.op, c.dtype, c.structure)).encode()) % 1000
             pc._native._set_lazy(True)
-            threshold = pc.get_memory_threshold()
+            threshold = pc._native._set_thread_placement(-1)
             try:
                 if storage == "file":
-                    pc.set_memory_threshold(1024)
+                    pc._native._set_thread_placement(1024)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     try:
@@ -152,7 +152,7 @@ def main(argv=None) -> int:
                         c.outcome, c.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
             finally:
                 if storage == "file":
-                    pc.set_memory_threshold(threshold if threshold is not None else 8 * 1024**3)
+                    pc._native._set_thread_placement(threshold)
             if c.outcome == "wrong" and c.op in ("eigvals", "pinv", "lstsq", "det", "dot"):
                 try:
                     why = _second_look(c, op, n, seed, outer)

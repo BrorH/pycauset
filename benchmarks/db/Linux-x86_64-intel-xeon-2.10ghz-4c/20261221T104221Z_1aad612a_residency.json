@@ -1,0 +1,110 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "1aad612aa09ad1420abeb4647e903824c0f35bbd",
+  "time": "2026-12-21T10:37:17+00:00",
+  "author_time": "2026-12-21T10:37:17+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "claude/project-thread-rfxw6q",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-rfxw6q"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt13b",
+   "name": "save_npy(S)",
+   "fullname": "residency::hunt13b::save_npy(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1520062464,
+    "peak_bytes": 1562591232,
+    "written_bytes": 16083451904,
+    "read_bytes": 7532523520,
+    "device_written_bytes": 13022765056,
+    "device_read_bytes": 7533379584,
+    "temp_files_peak": 1,
+    "write_behind_passes": 180,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 37.41089625599989,
+    "max": 37.41089625599989,
+    "mean": 37.41089625599989,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 37.41089625599989,
+    "iqr": 0.0,
+    "q1": 37.41089625599989,
+    "q3": 37.41089625599989,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 37.41089625599989,
+    "hd15iqr": 37.41089625599989,
+    "ops": 0.026730180243666895,
+    "total": 37.41089625599989,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T10:42:21.444100+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt13b",
+  "--only",
+  "save_npy(S)",
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--python",
+  "/home/user/oldtree/python"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/oldtree/python",
+  "measured_commit": "HEAD",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 3963506688,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 39.484
+}

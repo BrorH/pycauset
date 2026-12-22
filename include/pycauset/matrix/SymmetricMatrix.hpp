@@ -1,5 +1,7 @@
 #pragma once
+#include "pycauset/core/Targets.hpp"
 #include <limits>
+#include "pycauset/math/DtypeRules.hpp"
 
 #include <algorithm>
 #include <complex>
@@ -57,11 +59,11 @@ class SymmetricMatrix : public SkewHermitianMatrixBase {
         if ((kind == Structure::ANTISYMMETRIC || kind == Structure::SKEW_HERMITIAN) &&
             (std::is_unsigned_v<T> || std::is_same_v<T, bool>)) {
             throw std::invalid_argument(std::string("antisymmetric matrices need a signed dtype (got ") +
-                                        MatrixTraits<T>::name + ")");
+                                        pycauset::dtype_name(MatrixTraits<T>::data_type) + ")");
         }
         if ((kind == Structure::HERMITIAN || kind == Structure::SKEW_HERMITIAN) && !kComplex) {
             throw std::invalid_argument(std::string("Hermitian matrices need a complex dtype (got ") +
-                                        MatrixTraits<T>::name + "); for real dtypes use SymmetricMatrix / "
+                                        pycauset::dtype_name(MatrixTraits<T>::data_type) + "); for real dtypes use SymmetricMatrix / "
                                         "AntiSymmetricMatrix");
         }
         return kind;
@@ -80,8 +82,8 @@ public:
     SymmetricMatrix(uint64_t n, const std::string& backing_file = "", Structure kind = Structure::SYMMETRIC)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;  // the packed upper triangle includes the diagonal
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
-        initialize_storage(size_in_bytes, backing_file, prefix(kind) + MatrixTraits<T>::name, 8, kind,
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
+        initialize_storage(size_in_bytes, backing_file, prefix(kind) + pycauset::dtype_name(MatrixTraits<T>::data_type), 8, kind,
                            MatrixTraits<T>::data_type, n, n);
     }
 
@@ -90,7 +92,7 @@ public:
                     std::complex<double> scalar, bool is_transposed, Structure kind)
         : SkewHermitianMatrixBase(n, checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        uint64_t size_in_bytes = calculate_triangular_offsets(sizeof(T) * 8, 64);
+        uint64_t size_in_bytes = init_layout(sizeof(T) * 8, 64);
         initialize_storage(size_in_bytes, backing_file, "", 8, kind, MatrixTraits<T>::data_type, n, n, offset,
                            false);
         set_seed(seed);
@@ -98,10 +100,12 @@ public:
         set_transposed(is_transposed);
     }
 
-    SymmetricMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, Structure kind = Structure::SYMMETRIC)
+    // Over existing storage; `layout`: the storage's layout, when an object over it has one.
+    SymmetricMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, Structure kind = Structure::SYMMETRIC,
+                    std::shared_ptr<const TriangularLayout> layout = nullptr)
         : SkewHermitianMatrixBase(n, std::move(mapper), checked(kind), MatrixTraits<T>::data_type), kind_(kind) {
         has_diagonal_ = true;
-        calculate_triangular_offsets(sizeof(T) * 8, 64);
+        init_layout(sizeof(T) * 8, 64, std::move(layout));
     }
 
     Structure kind() const { return kind_; }
@@ -132,40 +136,27 @@ public:
         if (i == j) check_diagonal(value);
     }
 
-    void set(uint64_t i, uint64_t j, T value) {
-        ensure_unique();
-        if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
-        check(i, j, value);
-        if (i > j) {
-            std::swap(i, j);
-            value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
-        }
-        T* ptr = reinterpret_cast<T*>(static_cast<uint8_t*>(this->require_mapper()->get_data()) + get_row_offset(i) +
-                                      (j - i) * sizeof(T));
-        *ptr = value;
-    }
+    void set(uint64_t i, uint64_t j, T value) { set_many(Targets{{&i, 1}, {&j, 1}}, &value, 0); }
 
     // set() for n elements, all or nothing: every position and value is checked before the
     // first write, and the storage is made unique once (a block write). Value k is
     // values[k * step] (step 0: one value for all).
-    void set_many(const std::pair<uint64_t, uint64_t>* targets, size_t n, const T* values, size_t step) {
-        for (size_t k = 0; k < n; ++k) {
-            const auto [i, j] = targets[k];
+    void set_many(const Targets& targets, const T* values, size_t step) {
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
             if (i >= rows() || j >= cols()) throw std::out_of_range("Index out of bounds");
             check(i, j, values[k * step]);
-        }
-        if (n == 0) return;
+        });
+        if (targets.size() == 0) return;
         ensure_unique();
         uint8_t* base = static_cast<uint8_t*>(this->require_mapper()->get_data());
-        for (size_t k = 0; k < n; ++k) {
-            auto [i, j] = targets[k];
+        targets.each([&](size_t k, uint64_t i, uint64_t j) {
             T value = values[k * step];
             if (i > j) {
                 std::swap(i, j);
-                value = mirror(value);
+                value = mirror(value);  // the mirror is an involution: storing A(i,j) from A(j,i)
             }
             *reinterpret_cast<T*>(base + get_row_offset(i) + (j - i) * sizeof(T)) = value;
-        }
+        });
     }
 
     T get(uint64_t i, uint64_t j) const {
@@ -205,23 +196,23 @@ public:
         else set(i, j, static_cast<T>(value));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
         return scaled_clone(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 
     // O(1): A^T = A (symmetric), -A (antisymmetric), conj(A) (Hermitian), -conj(A) (skew). A
     // conjugation is applied as a toggled flag with the factor conjugated, so that
     // conj'(raw * s') equals the transposed value under the view rule.
-    std::unique_ptr<MatrixBase> transpose(const std::string& = "") const override {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(this->clone().release()));
+    std::unique_ptr<MatrixBase> transpose() const override {
+        auto out = this->view_clone();
         std::complex<double> s = out->get_scalar();
         if (kind_ == Structure::HERMITIAN || kind_ == Structure::SKEW_HERMITIAN) {
             out->set_conjugated(!out->is_conjugated());
@@ -234,7 +225,7 @@ public:
 
     std::unique_ptr<PersistentObject> clone() const override {
         // Keep the view metadata: transpose/negation and scaling are stored in it.
-        auto out = std::make_unique<SymmetricMatrix<T>>(base_rows(), mapper_, kind_);
+        auto out = std::make_unique<SymmetricMatrix<T>>(base_rows(), mapper_, kind_, layout_);
         out->set_scalar(this->get_scalar());
         out->set_conjugated(this->is_conjugated());
         out->set_transposed(this->is_transposed());
@@ -257,7 +248,7 @@ public:
         auto value = [&](uint64_t i, uint64_t j) -> T {
             const T raw = source.get(i, j);
             if (plain) return raw;
-            if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) return scalar::wrap_scale(raw, static_cast<int64_t>(s.real()));
+            if constexpr (rules::Rules<T>::is_int) return scalar::wrap_scale(raw, static_cast<int64_t>(s.real()));
             else if constexpr (kComplex) return static_cast<T>(view_value(raw, s, conj));
             else return static_cast<T>(view_value(raw, s, false).real());
         };
@@ -275,10 +266,10 @@ private:
     // commute with a negative factor: -s * (0 - u) and 0 - (-s * u) differ at zeros, so a scaled
     // view and its materialized copy would read different zero signs; -v commutes.
     static T negate(T v) {
-        if constexpr (std::is_same_v<T, bool>) return v;  // never reached: bool is never antisymmetric
+        if constexpr (rules::Rules<T>::is_bool) return v;  // never reached: bool is never antisymmetric
         // A signed integer's minimum has no negation (stored only through casts that wrap):
         // -v is undefined for it; unsigned arithmetic wraps it to itself.
-        else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+        else if constexpr (rules::Rules<T>::kind == rules::Kind::Signed)
             return static_cast<T>(0u - static_cast<std::make_unsigned_t<T>>(v));
         else return static_cast<T>(-v);
     }
@@ -293,7 +284,7 @@ private:
     // An antisymmetric integer element must have a negative in its dtype: the most negative
     // value has none (-(-128) is not an int8), and the two triangles then disagreed by route.
     void check_mirror(T v) const {
-        if constexpr (std::is_integral_v<T> && std::is_signed_v<T> && !std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Signed) {
             if (kind_ == Structure::ANTISYMMETRIC && v == std::numeric_limits<T>::min()) {
                 throw std::overflow_error("antisymmetric matrix: the negative of this value does not fit the dtype");
             }

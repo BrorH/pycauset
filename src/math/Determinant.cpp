@@ -5,12 +5,14 @@
 #include <cmath>
 #include <vector>
 
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/math/ViewValue.hpp"
+#include "pycauset/vector/DenseVector.hpp"
 #include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset {
@@ -21,7 +23,15 @@ namespace pycauset {
 //                        strict triangle (no stored diagonal) is singular
 //   otherwise:           LU (LuFactor.hpp) in NumPy's LAPACK dtype (float16/float32 in single precision),
 //                        after convert (the shared typed reader) for any other dtype, view or
-//                        structure.
+//                        structure; the factor is lu_factor's (a derived value: det after solve,
+//                        or solve after det, factors once).
+// U's diagonal (the LU pivots) and the interchanges' parity: det and slogdet both come from
+// these. Exactly singular: an exact 0 pivot.
+struct LuPivots {
+    std::vector<std::complex<double>> pivots;
+    bool odd_permutation = false;
+};
+
 static LuPivots pivots_of(const MatrixBase& a) {
     const uint64_t n = a.rows();
     if (n != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
@@ -31,18 +41,22 @@ static LuPivots pivots_of(const MatrixBase& a) {
         out.pivots.assign(n, view_value(1.0, a.get_scalar(), a.is_conjugated()));
         return out;
     }
-    if (st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(a).has_diagonal()) {
+    if (st == Structure::TRIANGULAR && !cls::stored_diagonal(a)) {
         out.pivots.assign(n, std::complex<double>(0.0, 0.0));
         return out;
     }
-    if (st == Structure::DIAGONAL || st == Structure::TRIANGULAR) {
+    if ((st == Structure::DIAGONAL || st == Structure::TRIANGULAR) && !a.is_subview()) {  // (a window need not be)
         out.pivots.resize(n);
-        if (read_diagonal(a, out.pivots.data())) return out;
+        read_diagonal(a, out.pivots.data());
+        return out;
     }
-    const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
-    const bool ready = st == Structure::DENSE && a.get_data_type() == dt && is_plain(a);
-    std::unique_ptr<MatrixBase> h = ready ? nullptr : convert(a, dt);
-    return ComputeContext::instance().get_device()->lu_pivots(h ? *h : a);
+    const auto [f, piv] = lu_factor(a);  // (planned there, before anything is written)
+    out.pivots.resize(n);
+    read_diagonal(*f, out.pivots.data());
+    const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+    for (uint64_t i = 0; i < n; ++i)
+        if (ip[i] != static_cast<int32_t>(i)) out.odd_permutation = !out.odd_permutation;
+    return out;
 }
 
 static std::complex<double> determinant_compute(const MatrixBase& matrix) {

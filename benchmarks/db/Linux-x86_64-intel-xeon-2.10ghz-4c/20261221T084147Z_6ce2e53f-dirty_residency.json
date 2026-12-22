@@ -1,0 +1,400 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868474880,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "6ce2e53f1a8b9b189b58a52935ba0b1fe1440c6b",
+  "time": "2026-12-21T08:40:32+00:00",
+  "author_time": "2026-12-21T08:40:32+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-fbpzqo",
+  "subject": "Merge remote-tracking branch 'origin/r2' into claude/project-thread-fbpzqo"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt13b",
+   "name": "save_npy(S)",
+   "fullname": "residency::hunt13b::save_npy(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1527316480,
+    "peak_bytes": 1569861632,
+    "written_bytes": 17097109504,
+    "read_bytes": 7558758400,
+    "device_written_bytes": 13441187840,
+    "device_read_bytes": 7559909376,
+    "temp_files_peak": 1,
+    "write_behind_passes": 191,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 38.64601174600011,
+    "max": 38.64601174600011,
+    "mean": 38.64601174600011,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 38.64601174600011,
+    "iqr": 0.0,
+    "q1": 38.64601174600011,
+    "q3": 38.64601174600011,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 38.64601174600011,
+    "hd15iqr": 38.64601174600011,
+    "ops": 0.025875891322821965,
+    "total": 38.64601174600011,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "tril(S)",
+   "fullname": "residency::hunt13b::tril(S)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1411502080,
+    "peak_bytes": 1453756416,
+    "written_bytes": 4232372224,
+    "read_bytes": 4234489856,
+    "device_written_bytes": 4203274240,
+    "device_read_bytes": 4234489856,
+    "temp_files_peak": 1,
+    "write_behind_passes": 16,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.848690254000303,
+    "max": 4.848690254000303,
+    "mean": 4.848690254000303,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.848690254000303,
+    "iqr": 0.0,
+    "q1": 4.848690254000303,
+    "q3": 4.848690254000303,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.848690254000303,
+    "hd15iqr": 4.848690254000303,
+    "ops": 0.20624126261209869,
+    "total": 4.848690254000303,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "triu(S,1)",
+   "fullname": "residency::hunt13b::triu(S,1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1417732096,
+    "peak_bytes": 1460002816,
+    "written_bytes": 4232183808,
+    "read_bytes": 4234428416,
+    "device_written_bytes": 4027105280,
+    "device_read_bytes": 4234428416,
+    "temp_files_peak": 1,
+    "write_behind_passes": 15,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.531832841999858,
+    "max": 4.531832841999858,
+    "mean": 4.531832841999858,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.531832841999858,
+    "iqr": 0.0,
+    "q1": 4.531832841999858,
+    "q3": 4.531832841999858,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.531832841999858,
+    "hd15iqr": 4.531832841999858,
+    "ops": 0.22066127213083808,
+    "total": 4.531832841999858,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "clip(S,0,1)",
+   "fullname": "residency::hunt13b::clip(S,0,1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1419849728,
+    "peak_bytes": 1462112256,
+    "written_bytes": 4232372224,
+    "read_bytes": 4234801152,
+    "device_written_bytes": 4186529792,
+    "device_read_bytes": 4234813440,
+    "temp_files_peak": 1,
+    "write_behind_passes": 16,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.6968812509999225,
+    "max": 4.6968812509999225,
+    "mean": 4.6968812509999225,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.6968812509999225,
+    "iqr": 0.0,
+    "q1": 4.6968812509999225,
+    "q3": 4.6968812509999225,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.6968812509999225,
+    "hd15iqr": 4.6968812509999225,
+    "ops": 0.21290723494171995,
+    "total": 4.6968812509999225,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "S[::3]",
+   "fullname": "residency::hunt13b::S[::3]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1787170816,
+    "peak_bytes": 1829523456,
+    "written_bytes": 2961989632,
+    "read_bytes": 7843672064,
+    "device_written_bytes": 2909331456,
+    "device_read_bytes": 7844028416,
+    "temp_files_peak": 1,
+    "write_behind_passes": 31,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 20.088535236999633,
+    "max": 20.088535236999633,
+    "mean": 20.088535236999633,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 20.088535236999633,
+    "iqr": 0.0,
+    "q1": 20.088535236999633,
+    "q3": 20.088535236999633,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 20.088535236999633,
+    "hd15iqr": 20.088535236999633,
+    "ops": 0.049779637400250654,
+    "total": 20.088535236999633,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "S[:,::3]",
+   "fullname": "residency::hunt13b::S[:,::3]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1822732288,
+    "peak_bytes": 1865146368,
+    "written_bytes": 2915565568,
+    "read_bytes": 7594049536,
+    "device_written_bytes": 2907820032,
+    "device_read_bytes": 7595114496,
+    "temp_files_peak": 1,
+    "write_behind_passes": 8,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 34.80601301100023,
+    "max": 34.80601301100023,
+    "mean": 34.80601301100023,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 34.80601301100023,
+    "iqr": 0.0,
+    "q1": 34.80601301100023,
+    "q3": 34.80601301100023,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 34.80601301100023,
+    "hd15iqr": 34.80601301100023,
+    "ops": 0.028730667878678205,
+    "total": 34.80601301100023,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "diagonal(S,5)",
+   "fullname": "residency::hunt13b::diagonal(S,5)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 187002880,
+    "peak_bytes": 229597184,
+    "written_bytes": 0,
+    "read_bytes": 187076608,
+    "device_written_bytes": 0,
+    "device_read_bytes": 187076608,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.260453797000082,
+    "max": 0.260453797000082,
+    "mean": 0.260453797000082,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 0.260453797000082,
+    "iqr": 0.0,
+    "q1": 0.260453797000082,
+    "q3": 0.260453797000082,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 0.260453797000082,
+    "hd15iqr": 0.260453797000082,
+    "ops": 3.839452569008565,
+    "total": 0.260453797000082,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt13b",
+   "name": "S[1::2,::2]",
+   "fullname": "residency::hunt13b::S[1::2,::2]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1803567104,
+    "peak_bytes": 1846169600,
+    "written_bytes": 2228871168,
+    "read_bytes": 7645777920,
+    "device_written_bytes": 2216783872,
+    "device_read_bytes": 7646388224,
+    "temp_files_peak": 1,
+    "write_behind_passes": 17,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 16.795564101999844,
+    "max": 16.795564101999844,
+    "mean": 16.795564101999844,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 16.795564101999844,
+    "iqr": 0.0,
+    "q1": 16.795564101999844,
+    "q3": 16.795564101999844,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 16.795564101999844,
+    "hd15iqr": 16.795564101999844,
+    "ops": 0.05953953043357027,
+    "total": 16.795564101999844,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T08:41:47.264295+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt13b",
+  "--dir",
+  "/tmp/work",
+  "--balloon",
+  "11.5",
+  "--timeout",
+  "300"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4001026048,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 134.593
+}

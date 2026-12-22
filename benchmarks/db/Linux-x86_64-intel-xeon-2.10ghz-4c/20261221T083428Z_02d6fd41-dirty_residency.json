@@ -1,0 +1,109 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "02d6fd415e7d8b041b926bffa8bc615a13fbe35d",
+  "time": "2026-12-21T08:27:30+00:00",
+  "author_time": "2026-12-21T08:27:30+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-htanqe",
+  "subject": "Matrix products: an operand scanned for inf / nan only where the other has zeros a kernel skips (real results); T @ X8 of a packed file past the memory one read, not two (catalog 596, A39); records for A33 (589) after PR 300"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt10",
+   "name": "std(T,axis=1)",
+   "fullname": "residency::hunt10::std(T,axis=1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1872908288,
+    "peak_bytes": 1916190720,
+    "written_bytes": 0,
+    "read_bytes": 8469053440,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8469196800,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.42253097899993,
+    "max": 4.42253097899993,
+    "mean": 4.42253097899993,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.42253097899993,
+    "iqr": 0.0,
+    "q1": 4.42253097899993,
+    "q3": 4.42253097899993,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.42253097899993,
+    "hd15iqr": 4.42253097899993,
+    "ops": 0.2261148660684183,
+    "total": 4.42253097899993,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T08:34:28.778994+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--dir",
+  "/home/user/work",
+  "--balloon",
+  "11.5",
+  "--cases",
+  "hunt10",
+  "--only",
+  "std(T,axis=1)",
+  "mean(T,axis=1)",
+  "--timeout",
+  "150"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4005048320,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 5.186
+}

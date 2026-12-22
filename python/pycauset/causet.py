@@ -1,7 +1,9 @@
-"""CausalSet: a finite causal order (a causal set), for R1 the sprinkled Minkowski diamond.
+"""CausalSet: a finite causal order (a causal set): sprinkled points of a spacetime
+(`spacetime.sprinkle`), or an order given as a causal matrix or a poset string.
 
-A `CausalSet` is a bit (dtype "bool") `TriangularMatrix` of causal relations plus provenance
-(a spacetime and a seed). It carries the order methods (`links`, `past` / `future`,
+A `CausalSet` is its causal matrix (a bit `TriangularMatrix`, built from the points of a
+sprinkle when an operation needs its bits) plus provenance (a spacetime and a seed). It
+carries the order methods (`links`, `past` / `future`,
 `interval`, chains / antichains, layers), the Myrheim-Meyer dimension estimate and three
 lightweight plots. Fields and the rest of the spacetime library are parked in
 `experimental/physics`.
@@ -13,10 +15,12 @@ lightweight plots. Fields and the rest of the spacetime library are parked in
 """
 
 
+import math
 import numbers
 import operator
 import os
 import random
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,6 +29,7 @@ import numpy as _np  # a dependency (pyproject)
 
 from ._internal.context import native as _native
 from .spacetime import MinkowskiDiamond as _DefaultDiamond
+from .spacetime import _Space
 
 
 def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
@@ -88,18 +93,14 @@ def validate_causal_matrix(matrix, *, context: str = "causal matrix") -> None:
         )
 
 
-def _order_matrix(data, context: str):
-    """The causal matrix of `data` as given to `pc.causet(C)` / `CausalSet(matrix=...)`: a square
-    matrix or 2-D array of 0 / 1 (1: related), naturally labelled (relations above the
-    diagonal only).
+def _order_bits(data, context: str):
+    """`data` as given for a causal matrix (`pc.causet(C)`, `CausalSet(matrix=...)`,
+    `pc.natural_labelling`): a square matrix or 2-D array of 0 / 1 (1: related), as a bool
+    matrix of the strict relation, and whether it is `data` itself.
 
     PyCauset uses the strict relation (x < y; the computational standard: `C @ C` counts the
     elements strictly between two). A set diagonal entry (the reflexive x <= x of the
-    definition of a causal set, or any other) is dropped with a warning that says so. Relations
-    below the diagonal are refused: relabelling to a natural order is R2. A strictly upper
-    triangular bool matrix is used as it is (no copy)."""
-    import warnings
-
+    definition of a causal set, or any other) is dropped with a warning that says so."""
     import pycauset as _pc
 
     if isinstance(data, _native.MatrixBase):
@@ -125,16 +126,157 @@ def _order_matrix(data, context: str):
              f"{diagonal} diagonal entr{'y' if diagonal == 1 else 'ies'} set in this matrix "
              f"{'is' if diagonal == 1 else 'are'} dropped", PyCausetWarning)
         B = B ^ (B & _pc.identity(n, dtype=bool))  # the set diagonal entries cleared
+    return B
+
+
+def _order_matrix(data, context: str):
+    """The causal matrix of `data` as given to `pc.causet(C)` / `CausalSet(matrix=...)`
+    (`_order_bits`), naturally labelled (relations above the diagonal only): relations below it
+    are refused, pointing to `pc.natural_labelling`. A strictly upper triangular bool matrix is
+    used as it is (no copy)."""
+    import warnings
+
+    import pycauset as _pc
+
+    B = _order_bits(data, context)
     if _native._causal_input_check(B)[1]:
         raise ValueError(
             f"{context}: the matrix has relations below the diagonal, so its labelling is not natural "
-            f"(i < j in the order only when i < j as labels); relabelling a causal set to a natural "
-            f"order comes in a later release: reorder the elements (for example by time) first")
+            f"(i < j in the order only when i < j as labels); relabel it first: "
+            f"C, labels = pc.natural_labelling(M), then pc.causet(C, labels=labels)")
     if B is data and isinstance(data, _pc.TriangularMatrix):
         return data
     with warnings.catch_warnings():  # the diagonal and the lower triangle are checked above
         warnings.simplefilter("ignore", _pc.PyCausetWarning)
         return _pc.causal_matrix(B)
+
+
+def _labels_array(labels, n: int, context: str):
+    """`labels` as the read-only array a set keeps (n distinct integers, int64, or n distinct
+    strings, the names a poset string gives), or None."""
+    if labels is None:
+        return None
+    try:
+        a = _np.array(labels)
+    except Exception as e:  # noqa: BLE001 (any object: the message names it)
+        raise TypeError(f"{context}: labels must be a sequence of integers or strings ({e})") from None
+    if a.ndim != 1 or len(a) != n:
+        raise ValueError(f"{context}: labels must be {n} integers or strings, one per element, got shape {a.shape}")
+    if n and a.dtype.kind == "U":
+        a = a.astype(str)
+    elif a.dtype == bool or not _np.issubdtype(a.dtype, _np.integer):
+        raise TypeError(f"{context}: labels must be integers or strings, not {a.dtype}")
+    else:
+        a = a.astype(_np.int64)
+    if len(_np.unique(a)) != n:
+        raise ValueError(f"{context}: labels must be distinct")
+    a.flags.writeable = False
+    return a
+
+
+_POSET_SYMBOLS = re.compile(r"(<=|>=|≤|≥|<|>|=)")
+
+
+def _poset_string(text: str):
+    """The order a poset string writes, as `(C, labels)`: `C` its causal matrix (closed and
+    naturally labelled), `labels[k]` the identifier of the element at index `k` (strings, or
+    the integers themselves when every identifier is one).
+
+    The rules (the maintainer's, documentation/guides/Causal Sets.md states them for users):
+    spaces are ignored; commas separate claims; a claim is `A x B` or a chain `A x B x C ...`
+    (each adjacent pair a relation), x one of `<`, `>`, `=`; identifiers are numbered by first
+    appearance, or are the indices themselves when all are integers (0, 1, ...: the numbers
+    not named are elements with no relations); `A = B` makes the one named first (the lower
+    number) the name of both. PyCauset uses the strict relation: `<=`, `>=`, `≤`, `≥` are read
+    as `<` and `>` (their reflexive part, `x <= x`, dropped) with a warning that says so. The
+    relations that follow are added (the transitive closure); a cycle, `a < a` included, is
+    not an order and raises."""
+    import pycauset as _pc
+
+    claims = "".join(text.split()).split(",")  # rule 1: spaces are invisible; rule 2: commas
+    chains = []  # per claim, its identifiers and the symbols between them
+    for k, claim in enumerate(claims):
+        parts = _POSET_SYMBOLS.split(claim)
+        names, symbols = parts[0::2], parts[1::2]
+        if len(names) < 2 or not all(names):
+            what = f"claim {k + 1}, {claim!r}" if claim else f"claim {k + 1} is empty"
+            raise ValueError(
+                f"poset string: {what}: a claim is A < B (or a chain A < B < C ...), with a name on each "
+                f"side of every <, > or =; write A = A to name an element with no relations")
+        chains.append((names, symbols))
+
+    order = list(dict.fromkeys(name for names, _ in chains for name in names))  # first appearance
+    integers = all(name.isdecimal() and name.isascii() for name in order)
+    key = {name: int(name) if integers else i for i, name in enumerate(order)}
+
+    # Rule 6: A = B names both by the one named first (the lower number), everywhere.
+    parent = {name: name for name in order}
+
+    def find(name):
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    for names, symbols in chains:
+        for a, x, b in zip(names, symbols, names[1:]):
+            if x == "=":
+                a, b = find(a), find(b)
+                if key[b] < key[a]:
+                    a, b = b, a
+                parent[b] = a
+
+    if integers:  # rule 5's exception: the integers are the indices
+        n = max(key.values()) + 1
+        index = {name: key[find(name)] for name in order}
+        labels = None
+    else:
+        kept = [name for name in order if find(name) == name]
+        position = {name: i for i, name in enumerate(kept)}
+        n = len(kept)
+        index = {name: position[find(name)] for name in order}
+        labels = _np.array(kept, dtype=str)
+    M = _np.zeros((n, n), dtype=bool)
+    loose = []  # the non-strict symbols written
+    for names, symbols in chains:
+        for a, x, b in zip(names, symbols, names[1:]):
+            if x == "=":
+                continue
+            strict = x in ("<", ">")
+            if not strict:
+                loose.append(x)
+            if x in (">", ">=", "≥"):
+                a, b = b, a
+            if index[a] == index[b]:
+                if strict:  # x < x: a cycle of one
+                    raise ValueError(f"poset string: {a} < {b} says an element precedes itself"
+                                     + (f" ({a} and {b} are one element by =)" if a != b else "")
+                                     + ", so it is not an order")
+                continue  # x <= x: the reflexive part, not stored
+            M[index[a], index[b]] = True
+    if loose:
+        from ._internal.warnings import PyCausetWarning, warn
+
+        used = ", ".join(dict.fromkeys(loose))
+        warn(f"poset string: PyCauset uses the strict relation (x < y) everywhere, so {used} "
+             f"{'was' if len(set(loose)) == 1 else 'were'} read as < or > (x <= x is not stored); "
+             f"write < and > to silence this", PyCausetWarning)
+
+    try:
+        C, perm = _pc.natural_labelling(M)
+    except ValueError as e:  # a cycle, in indices: name it in the user's identifiers
+        if labels is None:
+            raise ValueError(f"poset string: {e}".replace("natural_labelling: ", "")) from None
+        message = re.sub(r"\(([\d <]+)\)", lambda m: "(" + " < ".join(
+            labels[int(i)] for i in m.group(1).split(" < ")) + ")", str(e), count=1)
+        raise ValueError(f"poset string: {message}".replace("natural_labelling: ", "")) from None
+    perm = _np.asarray(perm)
+    closed = _native._closure(C)  # natural_labelling relabels; the relations implied are added here
+    if labels is not None:
+        labels = labels[perm]
+    elif not _np.array_equal(perm, _np.arange(n)):
+        labels = perm
+    return closed, labels
 
 
 def _check_seed(seed):
@@ -166,161 +308,158 @@ def _resolve_seed(seed) -> int:
     return random.Random(seed).randint(0, 2**63 - 1)
 
 
+def _stream_key(what: str, seed: int, n: int, args: str) -> int:
+    """A generator's stream key from the user's seed: SHA-256 of a fixed text naming the generator
+    and its version (`what`), the seed, n and the generator's other arguments (`args`, a fixed
+    text), so sets of different sizes or arguments are independent; the same on every platform."""
+    import hashlib
+
+    text = f"pycauset {what}|{int(seed)}|{int(n)}|{args}"
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "little")
+
+
+def _stream_seed(seed: int, n: int, spacetime) -> int:
+    """The sampler's seed for sprinkling `n` points into `spacetime` with the user's `seed`: a
+    hash of all three and the sampler version, so sprinkles of different sizes (or into
+    different spaces) are independent; with one stream for every n, `sprinkle(1000, seed=1)`
+    was the first 1000 points of `sprinkle(4000, seed=1)`. The space is its class and arguments,
+    floats as Python's shortest repr."""
+    import json
+
+    from .spacetime import _sampler_version
+
+    args = json.dumps(spacetime._file_args(), sort_keys=True)
+    return _stream_key(f"sprinkle v{_sampler_version(spacetime)}", seed, n, f"{type(spacetime).__name__}|{args}")
+
+
 class CausalSet:
-    def __init__(
-        self,
-        n: int = None,
-        density: float = None,
-        spacetime=None,
-        seed: int | str = None,
-        matrix=None,
-        validate: bool = True,
-    ):
+    def __init__(self, order=None, *, matrix=None, spacetime=None, validate: bool = True, labels=None):
         """
-        Initialize a CausalSet.
+        A causal set built from a given order. A sprinkle is `spacetime.sprinkle(n)` (a set of
+        stored points); this builds a set from:
 
-        Two ways:
-        1. Sprinkling: provide 'n' (or 'density') and optionally 'spacetime' and 'seed'.
-        2. From an order: a causal matrix, as the first argument or as `matrix`.
+        1. a causal matrix, as the first argument or as `matrix`;
+        2. a poset string, as the first argument (`"a < b, b < c"`; the rules are in
+           the Notes of the function `pc.causet`).
 
-        Natural ordering (core invariant): elements are labelled by time (ascending
-        coordinate 0), so the causal matrix is strictly upper-triangular — ``i ≺ j``
-        only when ``i < j``. Every causet produced here obeys this; a manually
-        supplied ``matrix`` must already be in that form (only the upper triangle is
-        stored).
+        Natural ordering (core invariant): elements are labelled by time, so the causal matrix
+        is strictly upper-triangular (``i < j`` only when ``i < j``); a supplied matrix must
+        already be in that form (only the upper triangle is stored).
 
         Args:
-            n (int, optional): Number of elements.
-            density (float, optional): Density of sprinkling. If provided, n is calculated as Poisson(density * volume).
-            spacetime (pycauset.spacetime.MinkowskiDiamond, optional): the region to
-                sprinkle into. Defaults to the 2D diamond.
-            seed (int | str, optional): Random seed (an integer in [0, 2**64), NumPy integers
-                included, or a string). Defaults to random.
-            matrix (square matrix or 2-D array of 0 / 1, optional): Pre-existing order (1 is
-                related), naturally labelled (relations above the diagonal); the strict relation
-                (a set diagonal entry is dropped with a warning). If provided, sprinkling is
-                skipped; `density` does not apply, and a `seed` needs the `spacetime` it was
-                sprinkled into.
-            validate (bool): When True (default), a supplied `matrix` is validated as a
-                strict partial order (reflexive-free, antisymmetric, transitive); given with a
-                `spacetime` and `seed`, it must be their sprinkle instead (one O(n^2) compare).
+            order (causal matrix or str): the order (see `matrix`), or a poset string.
+            matrix (square matrix or 2-D array of 0 / 1): the order (1 is related), naturally
+                labelled (relations above the diagonal); the strict relation (a set diagonal
+                entry is dropped with a warning).
+            spacetime (a region from pycauset.spacetime, optional): only recorded
+                (`c.spacetime`, and the dimension `pauli_jordan` takes by default); the set has
+                no coordinates.
+            validate (bool): When True (default), the matrix is checked to be a strict partial
+                order (reflexive-free, antisymmetric, transitive).
+            labels (sequence of int or str, optional): the elements' labels by index (n
+                distinct integers or strings; `c.labels`), such as the labels
+                `pc.natural_labelling` returns. Defaults to range(n).
         """
-        # An embedding (coordinates) exists for a sprinkled causet, or for an order given with
-        # the spacetime and seed it was sprinkled with (load passes them). A causet made from a
-        # matrix alone has none: its coordinates were regenerated from a random seed and the
-        # default diamond, unrelated to the order.
-        self._embedded = matrix is None or (spacetime is not None and seed is not None)
-        self._seed_kept = self._embedded  # also True for a random synthetic order (its generator's seed)
+        self._seed_kept = False  # True for a random synthetic order (its generator's seed)
+        self._seed = 0
+        self._points = None  # the stored points (st.sprinkle, load): coordinates and the order's relation
+        self._labels = None  # the elements' labels after a relabelling move (None: range(n))
 
-        # Arguments are checked here, in words: a float n was truncated, a string converted, a
-        # density next to n ignored, and a negative n or seed surfaced as the binding's
-        # "incompatible function arguments".
+        if isinstance(order, numbers.Real) and not isinstance(order, (bool, _np.bool_)):  # 1000, 1e3
+            raise TypeError(
+                "a causal set of n sprinkled elements is spacetime.sprinkle(n) (for example "
+                "pycauset.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)); CausalSet and causet "
+                "build a set from a causal matrix or a poset string")
         if isinstance(spacetime, type):  # the class: "missing 1 required positional argument: 'self'"
             raise TypeError(f"spacetime must be a spacetime, such as {spacetime.__name__}(4), not the class")
-        if spacetime is not None and not isinstance(spacetime, _DefaultDiamond):
+        if spacetime is not None and not isinstance(spacetime, _Space):
             raise TypeError(
                 f"spacetime must be a region from pycauset.spacetime (for example MinkowskiDiamond(4)), "
                 f"not {type(spacetime).__name__}")
-        if (matrix is None and n is not None and not isinstance(n, (str, bytes))
-                and (isinstance(n, _native.MatrixBase) or hasattr(n, "__len__"))):
-            matrix, n = n, None  # pc.causet(C): a causal matrix as the first argument
-            self._embedded = self._seed_kept = spacetime is not None and seed is not None
-        if matrix is not None:
-            # Checked first: an array said "Must provide either 'n' or 'density'". A matrix of
-            # other values (3 * C, -C) is refused: the methods computed on its values.
-            matrix = _order_matrix(matrix, "CausalSet(matrix)")
-            if density is not None:
-                raise ValueError(
-                    "density applies to sprinkling, not to a set built from a matrix (its size is the matrix's)"
-                )
-            if seed is not None and spacetime is None:
-                raise ValueError(
-                    "a seed with a matrix needs the spacetime the matrix was sprinkled into (pass both, "
-                    "or neither: a set built from a matrix alone has no seed)")
-        seed = _check_seed(seed)
-        if n is not None:
-            from ._internal.coercion import as_count
+        if order is not None and matrix is not None:
+            raise ValueError("give the order once: as the first argument or as matrix=, not both")
+        if isinstance(order, str) and _POSET_SYMBOLS.search(order):  # pc.causet("a < b, b < c")
+            if labels is not None:
+                raise ValueError("a poset string gives the order and its labels: pass it alone (no labels)")
+            matrix, labels = _poset_string(order)
+            validate = False  # closed and naturally labelled by construction
+        elif order is not None:
+            matrix = order  # pc.causet(C): a causal matrix as the first argument
+        if matrix is None:
+            raise ValueError(
+                "a causal set needs its order: a causal matrix or a poset string (a sprinkle is "
+                "spacetime.sprinkle(n))")
+        # A matrix of other values (3 * C, -C) is refused: the methods computed on its values.
+        matrix = _order_matrix(matrix, "CausalSet(matrix)")
+        if matrix.rows() != matrix.cols():
+            raise ValueError(f"a causal matrix must be square, got shape ({matrix.rows()}, {matrix.cols()})")
+        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
+        self._n = int(matrix.rows())
+        # The set's source: the matrix itself (editable, kept an order: `_require_order`).
+        self._matrix = matrix._order_view()
+        if validate:
+            validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
+        self._labels = _labels_array(labels, self._n, "CausalSet(labels=...)")
 
-            n = as_count(n, "n")  # 1e3 is 1000; 2.8 and True raise
-            if n < 0:
-                raise ValueError(f"n must not be negative, got {n}")
-            if density is not None:
-                raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
+    @classmethod
+    def _from_points(cls, spacetime, points, seed, matrix=None):
+        """A set of stored points (`st.sprinkle`, `load`): `points` an `_EmbeddedPoints` of
+        `spacetime` in natural labelling, `seed` the sprinkle's (None when the points were not
+        sprinkled), `matrix` their causal matrix's stored bits when kept (a file saved with
+        `keep_matrix=True`). Otherwise `c.C` is the causal matrix of the points: its bits are
+        built only by an operation that needs them (documentation/internals/Order Layer.md)."""
+        self = cls.__new__(cls)
+        self._spacetime = spacetime
+        self._points = points
+        self._labels = None
+        self._n = len(points)
+        self._seed_kept = seed is not None
+        self._seed = 0 if seed is None else int(seed)
+        self._matrix = (_native._relation_matrix(points) if matrix is None else matrix._read_only_view())
+        return self
+
+    @classmethod
+    def _sprinkled(cls, spacetime, n, seed=None, density=None):
+        """`spacetime.sprinkle(n, seed, density=)`: n points (or a Poisson number at `density`)
+        drawn uniformly in the region, stored."""
+        from ._internal.coercion import as_count
+
+        seed = _resolve_seed(_check_seed(seed))
+        d = spacetime.dimension()
         if density is not None:
+            if n is not None:
+                raise ValueError("give n or density, not both (density draws n from a Poisson distribution)")
             # NumPy's scalars (np.float32(50.0), np.int64(50)) were refused as "not positive".
             if isinstance(density, (bool, _np.bool_)) or not isinstance(density, numbers.Real):
                 raise TypeError(f"density must be a real number, not {type(density).__name__} ({density!r})")
             if not 0 < float(density) < float("inf"):
                 raise ValueError(f"density must be a positive finite number, got {density!r}")
-            density = float(density)
-
-        # --- Seed Setup ---
-        if seed is None and matrix is not None:
-            self._seed = 0  # nothing to seed (and the user's `random` stream stays untouched)
-        else:
-            self._seed = _resolve_seed(seed)
-
-        # --- Spacetime Setup ---
-        self._spacetime = _DefaultDiamond(2) if spacetime is None else spacetime
-
-        # --- N / Density Setup ---
-        if n is None and density is None and matrix is not None:
-            n = matrix.rows()  # the order's size
-        if n is not None:
-            self._n = int(n)
-            if matrix is None:
-                self._check_addressable(self._n)
-        elif density is not None:
-            rng = _np.random.default_rng(self._seed)
-            volume = self._spacetime.volume()
+            volume = spacetime.volume()
+            # In log space where the volume underflows (past d ~ 400 a density sprinkle gave n = 0).
+            mean = float(density) * volume if volume > 0.0 else math.exp(math.log(float(density)) +
+                                                                           spacetime.log_volume())
             # A mean past what a process can address: the documented MemoryError, not NumPy's
-            # "lam value too large" or the engine's "vector::_M_default_append".
-            self._check_addressable(density * volume)
-            self._n = int(rng.poisson(density * volume))
-        else:
-            raise ValueError("Must provide either 'n' or 'density'.")
-
-        # --- Matrix Generation / Assignment ---
-        if matrix is not None:
-            if matrix.rows() != matrix.cols():  # said "does not match n (3)" with no n given
-                raise ValueError(f"a causal matrix must be square, got shape ({matrix.rows()}, {matrix.cols()})")
-            if matrix.rows() != self._n:
-                raise ValueError(
-                    f"Provided matrix shape ({matrix.rows()}, {matrix.cols()}) does not match n ({self._n})."
-                )
-            self._matrix = matrix
-            if validate and self._embedded:
-                # With its spacetime and seed the matrix must be their sprinkle, or coordinates()
-                # contradicts the order. A sprinkle is an order: one O(n^2) compare
-                # replaces the O(n^3) check.
-                sprinkled = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
-                if (sprinkled != matrix).any():
-                    raise ValueError(
-                        "CausalSet(matrix=...): the matrix is not the sprinkle of this spacetime and seed, "
-                        "so coordinates() would contradict its order; pass the matrix alone (no coordinates), "
-                        "or the seed it was sprinkled with")
-            elif validate:
-                validate_causal_matrix(matrix, context="CausalSet(matrix=...)")
-        else:
-            try:
-                self._matrix = _native._sprinkle(self._spacetime._native_spacetime(), self._n, self._seed)
-            except MemoryError as e:  # the engine says "bad allocation" (density=1e12: n ~ 5e11)
-                raise self._memory_error(self._n, f"more than this machine could allocate ({e})") from None
-        # The order as made: a write into C afterwards (c.C[i, j] = False) makes it another order,
-        # which its seed no longer makes and its coordinates contradict.
-        self._made_version = _native._storage_version(self._matrix)
-
-    def _memory_error(self, n, why):
-        d = self._spacetime.dimension()
-        return MemoryError(
-            f"sprinkling {n:.0f} elements needs {n * d * 8:.3g} bytes of RAM for the coordinates and "
-            f"about {n * (n - 1) / 16:.3g} bytes for the causal matrix (one bit per pair), {why}")
-
-    def _check_addressable(self, n):
-        # Coordinates past the largest size a process can address (n = 2**60 in 4-D): no
-        # allocation is attempted.
-        if n * self._spacetime.dimension() * 8 > sys.maxsize:
-            raise self._memory_error(n, "more than a process can address")
+            # "lam value too large".
+            if mean * d * 8 > sys.maxsize:
+                raise MemoryError(f"sprinkling {mean:.3g} elements needs {mean * d * 8:.3g} bytes for the "
+                                  f"points, more than a process can address")
+            n = int(_np.random.default_rng(seed).poisson(mean))
+        elif n is None:
+            raise TypeError("sprinkle: give the number of points n, or density=")
+        if isinstance(n, (bool, _np.bool_)) or isinstance(n, (str, bytes)):
+            raise TypeError(f"n must be an integer, not {type(n).__name__} ({n!r})")
+        n = as_count(n, "n")  # 1e3 is 1000; 2.8 raises
+        if n < 0:
+            raise ValueError(f"n must not be negative, got {n}")
+        if n * d * 8 > sys.maxsize:
+            raise MemoryError(f"sprinkling {n:.0f} elements needs {n * d * 8:.3g} bytes "
+                              f"for the points, more than a process can address")
+        try:
+            points = _native._sprinkle_points(spacetime._native_spacetime(), n, _stream_seed(seed, n, spacetime))
+        except MemoryError as e:
+            raise MemoryError(f"sprinkling {n} elements needs {n * d * 8:.3g} bytes for "
+                              f"the points, more than this machine could allocate ({e})") from None
+        return cls._from_points(spacetime, points, seed)
 
     @property
     def causal_matrix(self):
@@ -334,8 +473,8 @@ class CausalSet:
 
     @property
     def L(self):
-        """The link matrix, `links()`: computed on each access (bit work on C: about 5 s at
-        n = 100,000), so keep it in a variable (`L = c.L`) to use it more than once."""
+        """The link matrix, `links()`: computed on the first access (bit work on C) and kept with
+        the set, so later accesses return it at once."""
         return self.links()
 
     @property
@@ -352,8 +491,18 @@ class CausalSet:
     def density(self):
         """The density of the sprinkling, n / the spacetime's volume. A set built from a matrix
         alone was not sprinkled: it reports n / the volume of its `spacetime` (the default 2D
-        diamond unless one was given), a number that says nothing about the order."""
-        return self._n / self._spacetime.volume()
+        diamond unless one was given), a number that says nothing about the order. A set made by
+        `restrict` keeps the density of the set it came from."""
+        density = getattr(self, "_density", None)
+        if density is not None:
+            return density
+        volume = self._spacetime.volume()
+        if volume > 0.0 or self._n == 0:
+            return self._n / volume if volume > 0.0 else 0.0
+        # In log space: the volume underflows past d ~ 400 (n / 0 raised ZeroDivisionError);
+        # inf where the density itself is past the double range.
+        log_density = math.log(self._n) - self._spacetime.log_volume()
+        return math.exp(log_density) if log_density < 709.0 else math.inf
 
     @property
     def rho(self):
@@ -362,38 +511,63 @@ class CausalSet:
 
     @property
     def spacetime(self):
-        """The region the set was sprinkled into. A set built from a matrix alone (a matrix
-        given without both a spacetime and a seed; every `pc.synthetic` set) was not sprinkled:
-        it reports the spacetime it was given, or the default 2D diamond, which says nothing
-        about the order."""
+        """The region the set was sprinkled into. A set built from a matrix (every
+        `pc.synthetic` set too) was not sprinkled: it reports the spacetime it was given, or the
+        default 2D diamond, which says nothing about the order."""
         return self._spacetime
 
     @property
     def seed(self):
         """The integer seed of the sprinkle (the one given, the one a string seed stands for,
-        or the one drawn when none was given): `pc.causet(n=..., spacetime=..., seed=c.seed)`
-        makes the same set again. For a random synthetic order (`pycauset.synthetic`), its
-        generator's seed (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for
-        a set built from a matrix alone and for the other synthetic orders."""
-        return self._seed if self._seed_kept and self._unchanged() else None
+        or the one drawn when none was given): `c.spacetime.sprinkle(c.n, seed=c.seed)` makes
+        the same set again, on every platform. A file saved by a PyCauset whose sampler drew
+        other points from the seed loads without it (None, with a warning). For a random
+        synthetic order (`pycauset.synthetic`), its generator's seed
+        (`transitive_percolation(p, n, seed=c.seed)` makes it again). None for a set built from
+        a matrix alone and for the other synthetic orders."""
+        return self._seed if self._seed_kept else None
 
-    def _unchanged(self) -> bool:
-        """Whether the causal matrix still holds the order the set was made with."""
-        return _native._storage_version(self._matrix) == self._made_version
+    @property
+    def labels(self):
+        """The elements' labels, by index: ``labels[k]`` is the label of the element at index
+        ``k`` (indices follow time order: ``i < j`` whenever ``i`` precedes ``j``). ``range(n)``
+        unless labels were given (`pc.causet(C, labels=...)`, as `pc.natural_labelling` returns
+        them), the set was written as a poset string (`pc.causet("a < b")`: its names), or a
+        move through `coordinates()` passed an element past another in time (the set is then
+        re-sorted by time, and each element keeps its label): then a read-only array, int64, or
+        str for names."""
+        if self._labels is None:
+            return range(self._n)
+        out = self._labels.view()
+        out.flags.writeable = False
+        return out
 
     def __getstate__(self):
-        # The matrix's write count is its own object's: a copy (copy.deepcopy, pickle) starts
-        # another count, so whether the order is still the one the set was made with travels
-        # instead (the copied set read as written to: seed None, coordinates() refused).
         state = dict(self.__dict__)
-        state["_made_version"] = self._unchanged()
+        state["_order_checked"] = self._matrix._order_checked
+        if self._points is not None:
+            # The points travel (and the bits, when they are built: a copy keeps the work done).
+            state["_points"] = _np.array(self._points.coordinates)
+            state["_matrix"] = None if self._matrix._pending else self._matrix
         return state
 
     def __setstate__(self, state):
-        unchanged = state.pop("_made_version")
+        state = dict(state)
+        checked = state.pop("_order_checked", True)
+        points = state.get("_points")
+        if points is not None:
+            space = state["_spacetime"]._native_spacetime()
+            state["_points"] = _native._EmbeddedPoints(space, points)
+            matrix = state["_matrix"]
+            state["_matrix"] = _native._relation_matrix(state["_points"]) if matrix is None else matrix
         self.__dict__.update(state)
-        version = _native._storage_version(self._matrix)
-        self._made_version = version if unchanged else version - 1
+        self.__dict__.setdefault("_labels", None)
+        # A copied matrix is a new object: the copy's write policy is the set's (its source).
+        if self._points is not None or self._seed_kept:
+            self._matrix = self._matrix._read_only_view()
+        else:
+            self._matrix = self._matrix._order_view()
+            self._matrix._set_order_checked(checked)
 
     def validate(self) -> None:
         """Validate that the causal order is a strict partial order.
@@ -402,6 +576,17 @@ class CausalSet:
         and transitive.
         """
         validate_causal_matrix(self._matrix, context="CausalSet")
+        if self._matrix.writeable:
+            self._matrix._set_order_checked()
+
+    def _require_order(self) -> None:
+        """The causal matrix of a set made from a matrix is its source and can be written to. A
+        single element written (`c.C[i, j] = v`) is checked on the way in; any other write (a
+        slice, an in-place operation) is checked here, once, before the next calculation that
+        needs an order: ValueError naming the violation (the matrix stays as written)."""
+        if not self._matrix._order_checked:
+            validate_causal_matrix(self._matrix, context="CausalSet (its matrix was written to)")
+            self._matrix._set_order_checked()
 
     # --- causal structure ---
 
@@ -414,7 +599,8 @@ class CausalSet:
         d = self._spacetime.dimension() if d is None else int(d)
         # A set built from a matrix has no density of its own (n over a placeholder region's
         # volume): d = 4 then needs density= (it used that number without a word).
-        own = self.density if (self._embedded and d == 4) else None
+        own = self.density if (self._points is not None and d == 4) else None
+        self._require_order()
         return _pauli_jordan_of(self._matrix, d, own if density is None else density, self.links)
 
     def links(self):
@@ -432,6 +618,7 @@ class CausalSet:
         # path counts of 256 to 0 and report false links).
         # The engine's packed triangle itself (no export to a dense NumPy array: 8x the
         # memory of the bits, n^2 bytes).
+        self._require_order()
         try:
             return _native._transitive_reduction(self._matrix)
         except TypeError:  # the kernel's own refusal named an internal function
@@ -440,6 +627,47 @@ class CausalSet:
                 f"TriangularMatrix of dtype bool, as pc.causal_matrix makes); this set's matrix is a "
                 f"{type(self._matrix).__name__}: label the elements in time order and build the set "
                 f"from pc.causal_matrix(...)") from None
+
+    def interval_abundances(self, kmax: int | None = None):
+        """The interval abundances: ``N[k]``, the number of related pairs ``x \u227a y`` whose
+        interval ``I(x, y)`` holds exactly ``k`` elements, for ``k = 0 .. kmax`` (``N[0]`` is the
+        number of links). An int64 NumPy array of ``kmax + 1`` counts (``kmax`` at most ``n - 2``,
+        the most an interval can hold; all of them by default).
+
+        A small `kmax` is faster: a pair stops counting once it holds more. Computed once per set
+        (kept with the causal matrix's derived values); rows and columns of the bits are read, so a
+        set of points builds its bits first when they fit in memory.
+        """
+        n = self._n
+        top = max(n - 2, 0)
+        if kmax is None:
+            kmax = top
+        else:
+            kmax = operator.index(kmax)
+            if kmax < 0:
+                raise ValueError(f"interval_abundances: kmax must be >= 0, got {kmax}")
+        if n < 2:
+            return _np.zeros(min(kmax, top) + 1, dtype=_np.int64)
+        self._require_order()
+        counts, _ = _native._interval_counts(self._matrix, min(kmax, top), 0)
+        return counts
+
+    def interval_layers(self, count: int):
+        """The first `count` layer relations: ``layers[k]`` holds the pairs ``x \u227a y`` whose
+        interval has exactly ``k`` elements (``layers[0]`` is the links), each a read-only bool
+        ``TriangularMatrix`` held as lists of its pairs, like `links()`: products, sums and
+        closures (``Lk - Lk.T``) read the lists. The Benincasa-Dowker operators are sums of
+        these with fixed coefficients. Computed once per set, with the abundances up to
+        ``count - 1``.
+        """
+        count = operator.index(count)
+        if count < 0:
+            raise ValueError(f"interval_layers: count must be >= 0, got {count}")
+        if count == 0:
+            return []
+        self._require_order()
+        _, mats = _native._interval_counts(self._matrix, count - 1, count)
+        return list(mats)
 
     def _element(self, x) -> int:
         """`x` as an element's index: an integer in 0 .. n - 1 (negative counts from the end)."""
@@ -453,28 +681,60 @@ class CausalSet:
             raise IndexError(f"element {i} is out of range for a causal set of {self._n} elements")
         return i % self._n if self._n else i
 
-    def _line(self, view):
-        """A row or column of the causal matrix as NumPy: O(n) by contract, like layers() and
-        longest_chain(), so not subject to set_export_max_bytes (whose advice, "pass
-        allow_huge=True via pycauset.to_numpy", cannot be followed through past / future)."""
-        import pycauset as _pc
+    def _line(self, i, column):
+        """Row i (column False) or column i (True) of the causal matrix as NumPy bools: O(n) by
+        contract, like layers() and longest_chain(), so not subject to set_export_max_bytes. From
+        the order's relation: the points of a set whose bits are not built answer without them."""
+        if _native._is_order_matrix(self._matrix):
+            return _native._order_line(self._matrix, i, column)
+        import pycauset as _pc  # a matrix given in another form (validated, not time-labelled)
 
-        return _pc.to_numpy(view, allow_huge=True)
+        return _pc.to_numpy(self._matrix[:, i] if column else self._matrix[i, :], allow_huge=True)
 
     def past(self, x):
         """Indices ``i`` with ``i \u227a x`` (column x of the causal matrix, O(n))."""
-        return _np.flatnonzero(self._line(self._matrix[:, self._element(x)]))
+        return _np.flatnonzero(self._line(self._element(x), True))
 
     def future(self, x):
         """Indices ``j`` with ``x \u227a j`` (row x of the causal matrix, O(n))."""
-        return _np.flatnonzero(self._line(self._matrix[self._element(x), :]))
+        return _np.flatnonzero(self._line(self._element(x), False))
 
     def interval(self, x, y):
         """Alexandrov interval ``I(x, y) = future(x) \u2229 past(y)``."""
         # One pass over row x and column y (intersect1d of the two index lists sorted them:
         # 15-23x NumPy's `C[x] & C[:, y]`).
         x, y = self._element(x), self._element(y)
-        return _np.flatnonzero(self._line(self._matrix[x, :]) & self._line(self._matrix[:, y]))
+        return _np.flatnonzero(self._line(x, False) & self._line(y, True))
+
+    def restrict(self, elements) -> 'CausalSet':
+        """The sub-causal set on `elements`: a new `CausalSet` whose order is this one's between
+        those elements (``x \u227a y`` in it exactly when ``x \u227a y`` here). For example
+        ``c.restrict(c.interval(x, y))``, an Alexandrov interval as a set of its own, or
+        ``c.restrict(c.past(x))``.
+
+        `elements` are indices (any order, repeats ignored); the new set lists them in increasing
+        order, so it stays naturally labelled, and keeps their labels (``new.labels[k]`` is the
+        label of its k-th element here). A set with coordinates keeps them: the new set holds the
+        chosen points (its bits are not built), in the same spacetime, at this set's density
+        (``density`` and the 4D `pauli_jordan` use it). Any other set gets the bits of the
+        sub-order (m^2 / 2 bit reads for m elements).
+        """
+        idx = _np.array(sorted({self._element(e) for e in elements}), dtype=_np.int64)
+        m = len(idx)
+        labels = _np.asarray(self._labels if self._labels is not None else _np.arange(self._n))[idx]
+        if self._points is not None:
+            coords = _np.ascontiguousarray(self._coordinate_array()[idx]) if m else _np.zeros(
+                (0, self._spacetime.dimension()))
+            points = _native._EmbeddedPoints(self._spacetime._native_spacetime(), coords)
+            out = CausalSet._from_points(self._spacetime, points, None)
+            out._density = self.density
+        else:
+            self._require_order()
+            bits = _native._restrict_bits(self._matrix, idx)
+            out = CausalSet(matrix=bits, spacetime=self._spacetime, validate=False)
+            out._matrix._set_order_checked()  # a sub-order of an order is one
+        out._labels = None if _np.array_equal(labels, _np.arange(m)) else labels
+        return out
 
     def _distinct(self, elements) -> list:
         """The elements as distinct indices: a set of elements (a repeated one made
@@ -513,12 +773,14 @@ class CausalSet:
             return _np.array([], dtype=int)
         # Native, on the bits (a Python loop over a dense NumPy copy assumed the elements were
         # time-labelled).
+        self._require_order()
         return _native._longest_chain(self._matrix).astype(int, copy=False)
 
     def layers(self):
         """Ranked layering: ``layers[k]`` = elements whose longest past-chain has length ``k+1``."""
         if self._n == 0:
             return []
+        self._require_order()
         rank = _native._chain_ranks(self._matrix)
         order = _np.argsort(rank, kind="stable")
         counts = _np.bincount(rank)[1:]
@@ -536,6 +798,7 @@ class CausalSet:
         """
         if self._n < 2:
             return float("nan")  # it was 0.0, the fraction of an antichain
+        self._require_order()
         R = int(_native.sum(self._matrix))  # popcount over the packed bits
         return R / (self._n * (self._n - 1) / 2)
 
@@ -589,6 +852,13 @@ class CausalSet:
 
     # --- plots (pycauset.vis; lightweight, lazy Plotly import) ---
 
+    def build(self, *, open_browser: bool = True):
+        """Open this set in the causal set builder (`pc.build(c)`); returns the set sent back
+        from the page (a new set), or None when cancelled."""
+        from ._internal.api.build import build
+
+        return build(self, open_browser=open_browser)
+
     def plot_embedding(self, **kwargs):
         """Scatter plot of the elements at their coordinates. Returns a Plotly Figure."""
         from .vis import plot_embedding
@@ -609,57 +879,94 @@ class CausalSet:
         return f"{self!r}\n{self._matrix}"
 
     def __repr__(self):
-        seed = f" seed={self._seed}" if self._seed_kept and self._unchanged() else ""
+        seed = f" seed={self._seed}" if self._seed_kept else ""
         # A set built from a causal matrix alone came from no spacetime: none is named.
-        where = f" spacetime={self._spacetime}" if self._embedded else ""
+        where = f" points in {self._spacetime}" if self._points is not None else ""
         return f"<CausalSet n={self._n}{where}{seed}>"
 
     def __len__(self):
         return self._n
 
-    def coordinates(self, indices: Sequence[int] | None = None, force: bool = False):
+    def coordinates(self, indices: Sequence[int] | None = None):
         """
-        Retrieve spacetime coordinates for specific elements.
+        The elements' spacetime coordinates, rows in label (time) order, columns (t, x, ...).
 
-        Coordinates are regenerated from the ``(spacetime, seed)`` provenance (the same RNG
-        stream as the sprinkle), time-labelled like the matrix.
+        Without `indices`: the set's coordinates as a live `Coordinates` array (n x d). It reads
+        like a NumPy array (`np.asarray`, indexing, arithmetic) and always shows the current
+        points; writing to it moves points, and the order follows (`Coordinates`). With
+        `indices`: a NumPy copy of those elements' rows, (len(indices), d).
 
         Args:
-            indices: List of element indices to retrieve, by the rules of `past` (integers,
-                negative ones from the end; anything else TypeError, out of range IndexError).
-                If None, retrieves all (subject to safety limits).
-            force: If True, bypasses safety limits for large sets.
+            indices: element indices, by the rules of `past` (integers, negative ones from the
+                end; anything else TypeError, out of range IndexError).
 
-        Returns:
-            numpy.ndarray: Array of shape (K, D) where K is number of indices (K = 0 too).
+        Raises:
+            ValueError: a set built from a matrix alone has no coordinates (its source is the
+                matrix: edit `c.C`).
         """
-        if not self._embedded:
+        if self._points is None:
             raise ValueError(
-                "this causal set was built from a matrix: it has no coordinates (no sprinkling "
-                "to regenerate them from). Plot its matrix (plot_causal_matrix) instead."
+                "this causal set was built from a matrix: it has no coordinates (its order was given, "
+                "not sprinkled). Plot its matrix (plot_causal_matrix) or edit its order through c.C instead."
             )
-        if not self._unchanged():
-            raise ValueError(
-                "this causal set's matrix was written to after it was sprinkled: its order is no "
-                "longer the sprinkle, so the sprinkle's coordinates would contradict it")
-        if indices is None and self.n > 100000 and not force:
-                        raise ValueError(
-                f"CausalSet has {self.n} elements. Retrieving all coordinates is expensive. "
-                "Use 'indices' to select a subset or set 'force=True' to proceed anyway."
-            )
+        if indices is None:
+            return Coordinates(self)
+        rows = [self._element(i) for i in indices]
+        if not rows:
+            return _np.empty((0, self._spacetime.dimension()))
+        return _np.array(self._points.coordinates[rows])  # a copy of the rows asked for
 
-        # Each index is an element (int(i) truncated 0.9 to 0 and read a bool mask as 0 / 1; the
-        # engine dropped an index out of range and a negative one raised the binding's message).
-        indices = list(range(self.n)) if indices is None else [self._element(i) for i in indices]
-        coords = _native._make_coordinates(self._spacetime._native_spacetime(), self._n, self._seed, indices)
+    def _coordinate_array(self):
+        """All coordinates, n x d: a read-only view of the stored points (no copy)."""
+        return self._points.coordinates
 
-        # (K, d) for K = 0 too (np.array of no rows has shape (0,)).
-        return _np.array(coords, dtype=float).reshape(len(indices), self._spacetime.dimension())
+    def _move(self, coords, changed) -> None:
+        """Make `coords` (all n x d, a new array) the set's points, `changed` the elements whose
+        rows differ (sorted): the write behind `Coordinates.__setitem__`. The points are the
+        set's source, so the order follows them: `c.C` becomes the causal matrix of the new
+        points (a new matrix; one taken before keeps the old order). Without a relabelling,
+        nothing is built while its bits are not built, otherwise the changed rows and columns
+        are made again on a copy of them (`_moved_matrix`). A point moved past another in time
+        re-sorts the set by time (stable: equal times keep their order), each element keeping
+        its label (`labels`); the bits are then built again only when needed. The seed is
+        dropped: the points are not its sprinkle."""
+        if not len(changed):
+            return
+        new = coords[changed]
+        if not _np.isfinite(new).all():
+            raise ValueError("coordinates must be finite")
+        outside = ~self._spacetime._inside(new)
+        if outside.any():
+            k = int(_np.flatnonzero(outside)[0])
+            raise ValueError(f"the point {new[k].tolist()} for element {changed[k]} is not inside {self._spacetime!r}")
+        t = coords[:, 0]
+        space = self._spacetime._native_spacetime()
+        if (t[1:] < t[:-1]).any():  # out of time order: relabel
+            order = _np.argsort(t, kind="stable")
+            labels = _np.arange(self._n, dtype=_np.int64) if self._labels is None else self._labels
+            points = _native._EmbeddedPoints(space, _np.ascontiguousarray(coords[order]))
+            matrix = _native._relation_matrix(points)
+            self._labels = _np.array(labels[order])
+            from ._internal.warnings import PyCausetWarning, warn
 
-    def save(self, path: str | os.PathLike):
-        """Save the CausalSet to the single-file `.pycauset` container."""
+            shifted = _np.flatnonzero(order != _np.arange(self._n))
+            k = int(changed[0])
+            now = int(_np.flatnonzero(order == k)[0])
+            warn(f"this write moved points past others in time, so the set was relabelled to keep "
+                 f"indices in time order: {shifted.size} elements changed index (element {k} is now "
+                 f"{now}); c.labels[i] is the label of the element at index i", PyCausetWarning)
+        else:
+            points = _native._EmbeddedPoints(space, coords)
+            matrix = _native._moved_matrix(self._matrix, points, [int(i) for i in changed])
+        self._matrix = matrix
+        self._points = points
+        self._seed_kept = False
+
+    def save(self, path: str | os.PathLike, *, keep_matrix: bool = False):
+        """Save the CausalSet to the single-file `.pycauset` container (`keep_matrix`: as
+        `pycauset.save`, the bits of a set of stored points too)."""
         import pycauset as _pycauset
-        _pycauset.save(self, Path(path))
+        _pycauset.save(self, Path(path), keep_matrix=keep_matrix)
 
     @staticmethod
     def load(path: str | os.PathLike, *, verify: bool = False) -> 'CausalSet':
@@ -671,3 +978,175 @@ class CausalSet:
         if not isinstance(obj, CausalSet):
             raise ValueError("file did not contain a CausalSet")
         return obj
+
+
+class Coordinates:
+    """The coordinates of a sprinkled causal set, live: `c.coordinates()`.
+
+    An n x d array of float64 (rows by index, in time order; columns (t, x, ...)) that always shows the
+    set's current points: `np.asarray(X)` (no copy: read-only), `X[i]`, `X[:, 0]`, `X.shape`,
+    arithmetic (`X + 1`) and NumPy functions give NumPy arrays and numbers.
+
+    Writing to it moves points, and the set's order follows: `X[i] = (t, x)`, `X[i, 1] = 0.1`,
+    `X[:, 1] *= 0.5`, `X[mask] = rows`. `c.C` becomes the causal matrix of the new points (a new
+    matrix; one taken before keeps the old order). If the bits of `c.C` were built, only the
+    moved elements' rows and columns are made again; otherwise nothing is built. The seed
+    becomes None. Each write is checked first and refused as a whole (ValueError) when a point
+    would leave the region or is not finite.
+
+    A point moved past another in time re-sorts the set by time: indices follow time order, so
+    the elements between change index, and each keeps its label (`c.labels[k]` is the label of
+    the element now at index k). Such a write warns (`PyCausetWarning`, saying how many
+    elements changed index). The bits of `c.C` are then built again only when needed.
+
+    Reads give copies: write through the array in one index (`X[i, 1] = v`), not through a row
+    read from it (`X[i][1] = v` raises, since it would change a copy).
+    """
+
+    __slots__ = ("_set",)
+    __array_priority__ = 1.0
+
+    def __init__(self, causet):
+        self._set = causet
+
+    def __array__(self, dtype=None, copy=None):
+        a = self._set._coordinate_array()
+        if copy or (dtype is not None and _np.dtype(dtype) != a.dtype):
+            return _np.array(a, dtype=dtype)
+        return a
+
+    @property
+    def shape(self):
+        return (self._set._n, self._set._spacetime.dimension())
+
+    @property
+    def ndim(self):
+        return 2
+
+    @property
+    def size(self):
+        return self.shape[0] * self.shape[1]
+
+    @property
+    def dtype(self):
+        return _np.dtype(_np.float64)
+
+    @property
+    def T(self):
+        return _np.asarray(self).T
+
+    def __len__(self):
+        return self._set._n
+
+    def __iter__(self):
+        return iter(_np.asarray(self))
+
+    def __getitem__(self, key):
+        r = _np.asarray(self)[key]
+        return _CoordinateCopy._of(r) if isinstance(r, _np.ndarray) else r
+
+    def __setitem__(self, key, value):
+        old = _np.asarray(self)
+        new = _np.array(old)
+        new[key] = value  # NumPy's indexing and broadcasting rules
+        changed = _np.flatnonzero(~(new == old).all(axis=1)) if new.size else _np.empty(0, dtype=_np.intp)
+        self._set._move(new, changed)
+
+    # Arithmetic and NumPy functions see the array (an in-place operator on the whole array,
+    # X *= 0.5, is a write: X[...] = X * 0.5).
+    def __array_ufunc__(self, ufunc, method, *inputs, out=None, **kwargs):
+        inputs = tuple(_np.asarray(a) if isinstance(a, Coordinates) else a for a in inputs)
+        if out is not None:
+            if any(isinstance(o, Coordinates) for o in out):
+                if len(out) != 1 or method != "__call__":
+                    return NotImplemented
+                self[...] = getattr(ufunc, method)(*inputs, **kwargs)
+                return self
+            kwargs["out"] = out
+        return getattr(ufunc, method)(*inputs, **kwargs)
+
+    def __array_function__(self, func, types, args, kwargs):
+        conv = lambda a: _np.asarray(a) if isinstance(a, Coordinates) else a  # noqa: E731
+        args = tuple(conv(a) for a in args)
+        kwargs = {k: conv(v) for k, v in kwargs.items()}
+        return func(*args, **kwargs)
+
+    def _binary(op, reflected=False):  # noqa: N805
+        def f(self, other):
+            other = _np.asarray(other) if isinstance(other, Coordinates) else other
+            return op(other, _np.asarray(self)) if reflected else op(_np.asarray(self), other)
+        return f
+
+    __add__, __radd__ = _binary(operator.add), _binary(operator.add, True)
+    __sub__, __rsub__ = _binary(operator.sub), _binary(operator.sub, True)
+    __mul__, __rmul__ = _binary(operator.mul), _binary(operator.mul, True)
+    __truediv__, __rtruediv__ = _binary(operator.truediv), _binary(operator.truediv, True)
+    __pow__ = _binary(operator.pow)
+    __matmul__, __rmatmul__ = _binary(operator.matmul), _binary(operator.matmul, True)
+    __eq__, __ne__ = _binary(operator.eq), _binary(operator.ne)
+    __lt__, __le__ = _binary(operator.lt), _binary(operator.le)
+    __gt__, __ge__ = _binary(operator.gt), _binary(operator.ge)
+    del _binary
+    __hash__ = None
+
+    def __neg__(self):
+        return -_np.asarray(self)
+
+    def __iadd__(self, other):
+        self[...] = _np.asarray(self) + other
+        return self
+
+    def __isub__(self, other):
+        self[...] = _np.asarray(self) - other
+        return self
+
+    def __imul__(self, other):
+        self[...] = _np.asarray(self) * other
+        return self
+
+    def __itruediv__(self, other):
+        self[...] = _np.asarray(self) / other
+        return self
+
+    def tolist(self):
+        return _np.asarray(self).tolist()
+
+    def copy(self):
+        """The current coordinates as a NumPy array of their own (writable; not live)."""
+        return _np.array(self)
+
+    def __repr__(self):
+        return f"Coordinates({_np.array2string(_np.asarray(self), prefix='Coordinates(')})"
+
+
+class _CoordinateCopy(_np.ndarray):
+    """A part of `Coordinates` read out (`X[i]`, `X[:, 0]`): a NumPy array of its own, except that
+    an item write raises. `X[i][1] = v` would change the copy and leave the set as it was; the
+    write goes through the coordinates, `X[i, 1] = v`. Arithmetic on it (`X[i] + 1`) gives
+    ordinary arrays, and an in-place operator works, so `X[i] += d` moves element i."""
+
+    @classmethod
+    def _of(cls, a):
+        return _np.array(a).view(cls)
+
+    def __setitem__(self, key, value):
+        raise ValueError(
+            "this is a copy read from a causal set's coordinates: writing to it would not move the "
+            "points. Write through the coordinates in one index (X[i, k] = value, not X[i][k] = value), "
+            "or take a NumPy copy of your own (np.array(...)) to change freely")
+
+    def __array_ufunc__(self, ufunc, method, *inputs, out=None, **kwargs):
+        base = lambda a: a.view(_np.ndarray) if isinstance(a, _CoordinateCopy) else a  # noqa: E731
+        inputs = tuple(base(a) for a in inputs)
+        if out is not None:
+            kwargs["out"] = tuple(base(o) for o in out)
+        r = getattr(ufunc, method)(*inputs, **kwargs)
+        if out is not None:
+            return out[0] if len(out) == 1 else out
+        return r
+
+    def copy(self, order="C"):
+        return _np.array(self, order=order)
+
+    def __repr__(self):
+        return repr(self.view(_np.ndarray))

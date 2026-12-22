@@ -42,8 +42,11 @@ Every dtype above is stored, read, converted, exported and saved, and every oper
 it. They differ in how operations compute:
 
 - **Fast tier** (`bit`, `int8`-`int64`, `float32`, `float64`, `complex_float32`,
-  `complex_float64`): kernels of their own, held to NumPy's speed.
-- **Storage tier** (`uint8`-`uint64`, `float16`, `complex_float16`): an operation converts the
+  `complex_float64`): kernels of their own, held to NumPy's speed. `uint8`, `uint16` and
+  `uint32` are compute types too, for a result stored in them: an integer operation whose
+  exact result fits computes in the result's type (wrapping `+ - *` and casts are exact modulo
+  2^bits; `promotion::compute_dtype_for`), so `uint8 A + B` is one pass of byte arithmetic.
+- **Storage tier** (`uint8`-`uint64`, `float16`, `complex_float16`): otherwise an operation converts the
   operand to its compute dtype (`uint8` -> `int16`, `uint16` -> `int32`, `uint32` / `uint64` ->
   `int64`, `float16` -> `float32`, `complex_float16` -> `complex_float32`; structure kept),
   computes in the fast tier and converts the result back to the dtype the rules below give.
@@ -52,8 +55,8 @@ it. They differ in how operations compute:
   instead; a result that no 64-bit type holds raises `OverflowError`.
 
 Why: a kernel is compiled per dtype, so the six storage-tier dtypes cost build time and binary
-size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`,
-`compute_dtype`; design in `review/features/TIERS.md`). Migrated so far: scalar operations,
+size for combinations causal-set work rarely uses (`Types.hpp`: `is_storage_tier`; `DtypeRules.hpp`:
+`compute_dtype`; design in `documentation/dev/design/TIERS.md`). Migrated so far: scalar operations,
 element-wise `+ - * /`, comparisons and bitwise operations.
 
 ## 2) Fundamental kinds and the “no promote down” rule
@@ -168,6 +171,9 @@ complex:
 - an integer or bool operand raises the floor to the float that holds it (§2.4):
   `complex_float16 + int16 -> complex64`, `complex64 + int32 -> complex128`,
   `complex128 + int8 -> complex128`.
+- a Python complex scalar takes the matrix's precision (NEP 50), except that a float16 matrix
+  gives `complex64`, as NumPy has no complex32: `float16 M * 1.5j -> complex64`. Only an
+  operand that is already `complex_float16` gives `complex_float16`.
 
 `tests/engine/test_dtype_rules.py` checks these for every pair.
 
@@ -177,7 +183,7 @@ complex:
 
 Overflow behavior depends on the operation class:
 
-- **Elementwise** (`+`, `-`, `*` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
+- **Elementwise** (`+`, `-`, `*`, `//`, `<<` and `**` between two matrices or vectors, with a scalar, and `-A`): **no wrapping** (value bounds,
   a deliberate divergence from NumPy). The result's possible range, from the
   operands' exact smallest and largest elements (`A.value_bounds`), chooses the dtype: NumPy's
   when the range fits it (the usual case: same dtype as NumPy), otherwise the smallest wider
@@ -274,13 +280,13 @@ Which (structure, dtype) pairs exist is decided by one catalogue
 `+ - * / @` against these rules (NumPy, with the differences above written out), independently
 of the promotion resolver. What every operation does on every pair, view and storage mode is
 enumerated against NumPy by the operation atlas (`tests/atlas/`, report in
-`review/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
-commit; CI does not run it). (The hand-maintained support matrix it replaced is removed.)
+`documentation/dev/atlas/ATLAS.md`); its test fails on any wrong result or regression (a gate before every
+commit; CI runs it on Linux). (The hand-maintained support matrix it replaced is removed.)
 
 ## 9) Matrix with scalar
 
 A scalar takes part in an operation as an operand of one dtype, and the matrix rules above
-decide the result (`scalar_result_dtype` in `math/ScalarOps.cpp` calls `promotion::resolve`):
+decide the result (`promotion::resolve_scalar` in `core/PromotionResolver.cpp`, next to `promotion::resolve`):
 
 - A **NumPy scalar** (`np.float32(1)`, `np.int64(3)`) is an operand of its own dtype (NumPy's
   "strong" scalars). Within-float under-promotion applies to it too: a scalar never widens a

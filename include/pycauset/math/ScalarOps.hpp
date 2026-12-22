@@ -3,17 +3,12 @@
 // Matrix (op) scalar operations: one entry point for `A + s`, `A - s`, `s - A`, `A * s`,
 // `A / s`, `s / A` and `-A`.
 //
-// Result dtype (DType System §9): the scalar is an operand of one dtype and
-// promotion::resolve decides, as for two matrices. A NumPy scalar has its own dtype; a Python
-// bool is bool; a Python int takes the matrix's integer dtype (int32 with a bool matrix); a
-// Python float the matrix's float dtype (float64 with an integer or bool matrix); a Python
-// complex the matrix's complex precision. A Python int that does not fit the result dtype
-// raises std::overflow_error; integer arithmetic wraps, as in NumPy.
+// Result dtype: promotion::resolve_scalar (PromotionResolver.hpp), the one table.
 //
 // Kernels: a float / complex result of the matrix's dtype is an O(1) scale view (`A * s`,
 // `A / s` when 1/s is finite); integer factors are O(1) integer views where the factor stays
-// exact; everything else computes through the typed kernels, which keep a triangular or
-// symmetric structure when the op maps 0 to 0.
+// exact; everything else is the map family (MapFamily.hpp) with the operator as its functor,
+// which keeps a class where the operator's algebra does.
 
 #include <complex>
 #include <cstdint>
@@ -21,41 +16,13 @@
 #include <vector>
 #include <utility>
 
+#include "pycauset/core/ScalarArg.hpp"
 #include "pycauset/core/Types.hpp"
 
 namespace pycauset {
 
 class MatrixBase;
 class VectorBase;
-
-enum class ScalarOpKind { Add, Sub, RSub, Mul, TrueDiv, RTrueDiv };
-
-struct ScalarArg {
-    enum class Kind { Int, Float, Complex };
-    Kind kind = Kind::Int;
-    // Int: value in [INT64_MIN, UINT64_MAX]. `negative` selects which field holds it.
-    int64_t i = 0;
-    uint64_t u = 0;
-    bool negative = false;
-    double f = 0.0;
-    std::complex<double> c{0.0, 0.0};
-    // NumPy scalars are "strong": their dtype takes part in promotion.
-    bool strong = false;
-    DataType strong_dtype = DataType::UNKNOWN;
-    // A Python int beyond 64 bits, held as a Float: NumPy 2 computes it with a float or complex
-    // matrix and raises OverflowError for an integer or bool one.
-    bool beyond_64_bits = false;
-
-    static ScalarArg from_int64(int64_t v);
-    static ScalarArg from_uint64(uint64_t v);
-    static ScalarArg from_double(double v);
-    static ScalarArg from_complex(std::complex<double> v);
-
-    std::complex<double> as_complex() const;
-};
-
-// The dtype NumPy would produce for `a <op> s` (with PyCauset's bit->int32 rule).
-DataType scalar_result_dtype(DataType a, ScalarOpKind op, const ScalarArg& s);
 
 std::unique_ptr<MatrixBase> scalar_op(const MatrixBase& a, ScalarOpKind op, const ScalarArg& s);
 
@@ -77,6 +44,10 @@ bool is_plain(const MatrixBase& a);
 // convert(a, a's dtype, Keep::Dense): same dtype (bit stays bit), view folded into storage. For
 // kernels that read storage directly.
 std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
+// write_out(a) as pending storage (the plain dense class, computed on its first read): what save
+// computes straight into the file's payload section (`_save_pending`), so a window is written once
+// (bug catalog 553: through a temporary storage it was written twice).
+std::unique_ptr<MatrixBase> deferred_write_out(const MatrixBase& a);
 
 // Whether a's values under its view are rounded products: half or single storage with a factor
 // other than +-1 (ViewValue.hpp's round_to_storage). A kernel that applies the factor
@@ -85,23 +56,24 @@ std::unique_ptr<MatrixBase> write_out(const MatrixBase& a);
 bool view_rounds_values(const MatrixBase& a);
 
 
-// Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
-// new dense matrix of a's dtype: bit rows shifted a word at a time, other dtypes read a row at
-// a time in their own type; rows in parallel. Null where a factor or conjugation must apply, or
-// the class has no bulk reader (the caller's element path then).
-std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
-                                        uint64_t width);
-
 // a's stored region (view applied) as a new matrix of structure s in a's dtype; entries
 // outside the region are not read. Exact for every dtype. Raises for pairs not offered.
 std::unique_ptr<MatrixBase> pack_as(const MatrixBase& a, Structure s, bool has_diagonal = false);
 
 // Whether a (view applied) has structure s (SYMMETRIC: A == A.T, ANTISYMMETRIC: A == -A.T with a
-// zero diagonal, HERMITIAN: A == conj(A).T), read a block of rows and columns at a time. Exact for
+// zero diagonal, HERMITIAN: A == conj(A).T), read in tiles (a grid's tile pair by tile pair). Exact for
 // integer and bool dtypes (in the dtype's wrapping arithmetic, as NumPy's -A); NumPy's
 // isclose(rtol, atol) element by element for float and complex. Raises for a non-square matrix
 // and for antisymmetric with an unsigned or bool dtype.
 bool has_structure(const MatrixBase& a, Structure s, double rtol, double atol);
+
+// Whether a (view applied) has structure s exactly, with no tolerance: every mirrored pair equal
+// (opposite, with a zero diagonal; conjugate) in a's dtype, integers exactly, NaN equal to nothing,
+// an unsigned or bool matrix antisymmetric only when zero; false for a non-square matrix. The
+// question that picks a solver (eigh with k: symmetric or antisymmetric), where a guess may not
+// decide. Read in tiles (each element once, page by page out of core); a grid tile pair by tile
+// pair (math/BlockOps.hpp's mirrored_tiles).
+bool has_exact_structure(const MatrixBase& a, Structure s);
 
 // For pc.causal_matrix(data): (some value is neither 0 nor 1, some non-zero value is on or below
 // the diagonal), read a block of rows at a time.

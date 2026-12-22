@@ -27,19 +27,18 @@ Where things live and how a call flows through them.
 | `tests/*.cpp` | C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, copy-on-write, the 128-bit integer |
 | `benchmarks/` | speed scripts (`BENCHMARKS.md` at the root) |
 | `demos/` | short runnable examples |
-| `documentation/` | this site (mkdocs) |
+| `documentation/` | this site (mkdocs); `documentation/dev/` (not on the site): the R2 plan, the bug catalog, the R1 record, design records, the operation atlas and timing tables |
 | `experimental/cuda`, `experimental/physics` | parked code: not imported, tested or documented with the package, and not built by default (`-DENABLE_CUDA=ON` stops CMake with an error, the CUDA code does not build; [[internals/Build System]]) |
-| `review/` | the review workspace: what R1 is and its work queue (`R1.md`), the handoff (`NEXT.md`), the log, feature specs, the operation atlas and timing tables |
 | `tools/` | build and release scripts (`build.sh`, `build.ps1`, wheel repair and checks), the generators of the type stub and the function pages (`gen_stub.py`, `gen_api_docs.py`), the dead-code check, the Windows sampler |
 
 ### Engine subsystems
 
 | Folder | Contents |
 |---|---|
-| `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`, the RAM `BufferPool`, `IOAccelerator`, `WriteBehind`, the explicit reads of `RangeReader`, the `TempBudget` bound), `ObjectFactory`, `StructureResolver`, `PromotionResolver` and dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils`, Ctrl-C and progress (`LongRun`), process-wide switches (`ProcessState.cpp`) |
+| `core/` | storage (`PersistentObject`, `MemoryMapper`, `MemoryGovernor`, the RAM `BufferPool`, `IOAccelerator`, `WriteBehind`, the explicit reads of `RangeReader`, the memory budget and the plan at an operation's entry, `MemoryBudget` / `MemoryPlan`), `ObjectFactory`, `StructureResolver`, `PromotionResolver` and dtype dispatch, the kernel log (`DebugTrace`), `ParallelUtils`, Ctrl-C and progress (`LongRun`), process-wide switches (`ProcessState.cpp`) |
 | `matrix/`, `vector/` | the structure classes: dense, triangular (bit-packed for `bool`), symmetric / antisymmetric, Hermitian / skew-Hermitian, diagonal, identity; dense and unit vectors |
-| `math/` | entry functions of the operations (`LinearAlgebra`: products, element-wise arithmetic; `Decompositions`: solve, inverse, the factorizations; `Determinant`: determinant and log-determinant, `Reductions`, `Bitwise`, `Compare`, `ScalarOps`, `VectorOps`, `Conversions`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain; `Gather`: the gathers and scatters of indexing, `A[idx]`, `A[mask]` and their assignments); `Normaliser` (operands brought to the form a kernel reads), `ValueBounds` (result dtypes from the operands' value ranges), `DerivedCache`; the per-dtype kernel units `ScalarKernels*`, `Compare{Pair,Scalar,ScalarInt}` and `ViewRead*` ([[internals/Build System]]); `ViewRead` (typed reads of views), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
-| `compute/` | `ComputeContext`; `cpu/` holds the kernels ([[internals/Compute Architecture]]) |
+| `math/` | entry functions of the operations (`LinearAlgebra.hpp`'s operations by family: `LinearAlgebra.cpp` the matrix products and deferred products, `MatVec` the matrix-vector, outer and block products, `VectorProducts` dot, cross and the norms, `Elementwise` the element-wise entry, their shared helpers in `LinearAlgebraShared.hpp`; `Decompositions`: solve, inverse, the factorizations; `Determinant`: determinant and log-determinant, `Reductions`, `Bitwise`, `Compare`, `ScalarOps`, `VectorOps`, `Conversions`, `CausalMatrix`: transitive reduction, chain ranks and a longest chain; `Gather`: the gathers and scatters of indexing, `A[idx]`, `A[mask]` and their assignments); `ValueBounds` (result dtypes from the operands' value ranges), `DerivedCache`; the value reader `Values.hpp`, the map family `MapFamily.hpp` and the zip family `ZipFamily.hpp` (`ZipArithmetic.cpp`: `+ - * /`), the reduce family `ReduceFamily.hpp` ([[internals/Architecture]]); the per-dtype units `Values*.cpp` ([[internals/Build System]]); `ViewRead` (typed reads of rows and diagonals), `RawRows.hpp` (bulk reads of stored values) and `ViewValue.hpp`, the one definition of view semantics |
+| `compute/` | `cpu/` holds the kernels, free functions in `pycauset::cpu` ([[internals/Compute Architecture]]) |
 | `causet/` | the sprinkler and the native Minkowski diamond |
 
 ## How a call flows: `C = A @ B`
@@ -52,8 +51,8 @@ Where things live and how a call flows through them.
    and 4 then run at the first read of its elements, or never, when the reader works from
    the operands ([[internals/Architecture]], "Evaluation").
 3. Otherwise it normalises views (they are read in place, not copied) and allocates the
-   result through `ObjectFactory` (RAM or file-backed by the memory threshold).
-4. `ComputeContext` hands the call to the `CpuSolver`, which runs the kernel on the operands'
+   result through `ObjectFactory` (RAM or file-backed, as the memory budget decides).
+4. It calls the kernel (`pycauset::cpu`, src/compute/cpu), which runs on the operands'
    storage (RAM or mapped file).
 5. The result returns as the Python object of its structure class.
 

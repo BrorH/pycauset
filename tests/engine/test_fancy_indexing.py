@@ -425,9 +425,9 @@ def test_review_point_2_concurrent_threads_on_one_matrix():
 
 
 def test_review_point_3_plain_masks_and_bit_paths():
-    """One definition of 'plain' (is_plain): a plain bit matrix is read in its own storage, any
-    other (transposed, a causal matrix) written out first; bit gathers of contiguous columns go to
-    window_copy only for a plain bit matrix."""
+    """One definition of 'plain' (is_plain): a plain bit matrix or causal matrix is read in its own
+    storage as a mask, any other (transposed) through values::bit_words, never written out; bit
+    gathers of contiguous columns go to the word copy (values::bit_words) only for a plain bit matrix."""
     rng = np.random.default_rng(2)
     a = rng.standard_normal((80, 80))
     mb = rng.integers(0, 2, size=(80, 80)).astype(bool)
@@ -445,12 +445,12 @@ def test_review_point_3_plain_masks_and_bit_paths():
     got = bb[[3, 1, 7], 2:70]
     log = list(pc._native._debug_kernel_log_stop())
     np.testing.assert_array_equal(to_np(got), mb[[3, 1, 7], 2:70])
-    assert "window_copy" in log, log
+    assert "bit_words.rows" in log, log
     pc._native._debug_kernel_log_start()
     got = bb.T[[3, 1, 7], 2:70]
     log = list(pc._native._debug_kernel_log_stop())
     np.testing.assert_array_equal(to_np(got), mb.T[[3, 1, 7], 2:70])
-    assert "gather_dense" in log and "window_copy" not in log, log
+    assert "gather_dense" in log and "bit_words.rows" not in log, log
 
 
 def test_fancy_indexing_reaches_the_kernels():
@@ -458,7 +458,7 @@ def test_fancy_indexing_reaches_the_kernels():
     not get() / set() per element; integer-tuple keys stay on the single-element path."""
     m = pc.matrix(np.arange(16.0).reshape(4, 4))
     for key, kernel in [((np.array([0, 2]),), "gather_dense"), ((slice(None), [1, 3]), "gather_dense"),
-                        ((1, [1, 3]), "gather_dense_points"), ((m > 3,), "mask_positions")]:
+                        ((1, [1, 3]), "gather_dense_points"), ((m > 3,), "index.dense_bits")]:
         pc._native._debug_kernel_log_start()
         _ = m[key if len(key) > 1 else key[0]]
         assert kernel in pc._native._debug_kernel_log_stop(), key
@@ -518,3 +518,47 @@ def test_fancy_indexing_within_twice_numpy():
         assert not slow, slow
     finally:
         pc.set_num_threads(threads)
+
+
+def test_ix_grid_and_principal_submatrix_keeps_the_class():
+    # A region of a causal set is not contiguous in natural labelling: iD[idx][:, idx] was a dense
+    # complex copy (a slice window kept AntiSymmetricMatrix). NumPy's principal submatrix,
+    # M[np.ix_(idx, idx)], is a grid of rows and columns and keeps a mirrored class for any
+    # positions (any order, repeats), a triangle or diagonal for increasing ones.
+    rng = np.random.default_rng(9)
+    n = 40
+    g = rng.standard_normal((n, n))
+    idx = np.array([3, 17, 5, 30, 17, 0])
+    inc = np.array([1, 4, 9, 22, 39])
+    cases = [
+        (pc.antisymmetric(g - g.T), g - g.T, "AntiSymmetricMatrix"),
+        (pc.symmetric(g + g.T), g + g.T, "SymmetricMatrix"),
+        (1j * pc.antisymmetric(g - g.T), 1j * (g - g.T), None),
+    ]
+    for M, m, kind in cases:
+        for sel in (idx, inc):
+            R = M[np.ix_(sel, sel)]
+            np.testing.assert_array_equal(to_np(R), m[np.ix_(sel, sel)])
+            assert type(R).__name__ == (kind or type(M).__name__)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(60, seed=3)
+    iD = pc.pauli_jordan(c)
+    sub = iD[np.ix_(inc, inc)]
+    assert type(sub).__name__ == type(iD[0:5, 0:5]).__name__
+    np.testing.assert_array_equal(to_np(sub), to_np(iD)[np.ix_(inc, inc)])
+    t = np.triu(g)
+    T = pc.TriangularMatrix(n, dtype="float64", has_diagonal=True)
+    pc._native._debug_fill(T, t)
+    assert type(T[np.ix_(inc, inc)]).__name__ == "TriangularMatrix"
+    assert type(T[np.ix_(idx, idx)]).__name__ == "DenseMatrix"  # not increasing: no triangle
+    np.testing.assert_array_equal(to_np(T[np.ix_(idx, idx)]), t[np.ix_(idx, idx)])
+    # Any rows and columns: the grid, for every class (dense: a copy of the stored values).
+    r, cc = np.array([2, 0, 7]), np.array([5, 5, 1, 9])
+    for M, m in ((pc.matrix(g), g), (pc.symmetric(g + g.T), g + g.T), (T, t)):
+        np.testing.assert_array_equal(to_np(M[np.ix_(r, cc)]), m[np.ix_(r, cc)])
+    D = pc.matrix(g.copy())
+    D[np.ix_(r, cc)] = 0.0  # and the write, as NumPy's
+    w = g.copy()
+    w[np.ix_(r, cc)] = 0.0
+    np.testing.assert_array_equal(to_np(D), w)
+    with pytest.raises(IndexError, match="1-D"):
+        pc.matrix(g)[np.array([[1, 2]]), np.array([[1], [2]])]  # other 2-D index arrays: refused

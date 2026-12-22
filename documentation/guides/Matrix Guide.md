@@ -17,8 +17,8 @@ DenseMatrix([[4., 1.],
 SymmetricMatrix([[4., 2.],
                  [2., 6.]], dtype=float64)
 >>> S.dot(S)
-DenseMatrix([[ 5.,  5.],
-             [ 5., 10.]], dtype=float64)
+SymmetricMatrix([[ 5.,  5.],
+                 [ 5., 10.]], dtype=float64)
 ```
 
 `A @ B` is the same product as `A.dot(B)`; this guide writes `A.dot(B)`.
@@ -138,8 +138,8 @@ operands; only the class differs. For two operands of the same class:
 | both operands | `A + B`, `A - B` | `A * B` (element-wise) | `A.dot(B)` |
 |---|---|---|---|
 | triangular | triangular | triangular | triangular |
-| symmetric | symmetric | symmetric | dense |
-| antisymmetric | antisymmetric | symmetric | dense |
+| symmetric | symmetric | symmetric | dense (`S.dot(S)` of one matrix: symmetric) |
+| antisymmetric | antisymmetric | symmetric | dense (`A.dot(A)` of one matrix: symmetric) |
 | diagonal | diagonal | diagonal | diagonal |
 
 With mixed classes the result keeps whatever structure is guaranteed:
@@ -149,8 +149,13 @@ With mixed classes the result keeps whatever structure is guaranteed:
 - a diagonal matrix added to a triangle or a symmetric matrix keeps that class;
 - a diagonal matrix times a triangle is a triangle;
 - in a product, the identity leaves the other matrix's class unchanged;
-- a scalar keeps the class (`2 * S` is symmetric), and `A + A.T` of one real matrix is
-  symmetric.
+- a scalar keeps the class (`2 * S` is symmetric; `1j * H` of a Hermitian `H` is
+  skew-Hermitian), and `A + A.T` of one real matrix is symmetric (`A + A.H` Hermitian,
+  `A - A.H` skew-Hermitian);
+- a matrix times its own transpose, `A.dot(A.T)` or `A.T.dot(A)`, is symmetric (`A.dot(A.H)`
+  Hermitian);
+- an inverse keeps a symmetric, antisymmetric, Hermitian, skew-Hermitian, triangular or
+  diagonal class, and a square factor of `pc.lu`, `pc.qr` or `pc.cholesky` is a triangle.
 
 ```pycon
 >>> D = pc.diag([1.0, 2.0, 3.0])
@@ -238,8 +243,13 @@ PyCauset implements NumPy's indexing for every class. A key that is not a tuple 
 * **Index arrays and masks**: 1-D integer arrays and 1-D boolean masks per axis, as in NumPy; two
   1-D index arrays pick elements pairwise (`M[rows, cols]`). A 2-D boolean mask of the matrix's
   shape (`M[M > 5]`) gives the selected elements as a vector, in row-major order.
-* Index arrays of two or more dimensions (`M[np.ix_(r, c)]`) raise `IndexError`: write
-  `M[r][:, c]`. `None` / `np.newaxis` raise `IndexError` too: matrices stay 2-D.
+* `M[np.ix_(r, c)]` is the grid of rows `r` and columns `c`, as in NumPy (the same values as
+  `M[r][:, c]`, and it can be assigned). With the same positions for rows and columns it is a
+  principal submatrix, which keeps a symmetric, antisymmetric, Hermitian or skew-Hermitian class
+  (the restriction of `pc.pauli_jordan(c)` to a region, `iD[np.ix_(idx, idx)]`, is not written out
+  dense), and a triangular or diagonal class when the positions increase. Other index arrays of
+  two or more dimensions raise `IndexError`. `None` / `np.newaxis` raise `IndexError` too:
+  matrices stay 2-D.
 
 ```pycon
 >>> M = pc.matrix([ [1.0, 2.0, 3.0], [4.0, 5.0, 6.0] ])
@@ -294,11 +304,7 @@ Comparisons follow NumPy. As with NumPy arrays, `bool(M)` of more than one eleme
 True
 ```
 
-## Block matrices (experimental)
-
-!!! warning "Experimental"
-    Block matrices are less tested than the rest of the library, and most linear algebra does
-    not accept them. Use a plain matrix for results you rely on.
+## Block matrices
 
 A [`BlockMatrix`](../docs/classes/matrix/pycauset.BlockMatrix.md) is a large matrix held as a
 grid of smaller ones, each of which keeps its own class: a matrix whose off-diagonal blocks
@@ -314,8 +320,11 @@ are identities stores those blocks as one number each.
 2.0
 ```
 
-Block matrices multiply with `@`; they have no `.dot` method.
-[[internals/Block Matrices|Block Matrices]] lists what else they support.
+A block matrix is a matrix like any other: every function takes it. Element-wise operations
+and products give block matrices, computed block by block, so the identity blocks above stay
+identities; the rest (`pc.det(BM)`, `pc.inv(BM)`, `pc.sum(BM)`, ...) read it as the matrix it
+is. `BM.get_block(r, c)` and `BM.set_block(r, c, block)` read and replace one block, and
+`pc.save` writes the blocks as they are, in one file.
 
 ## Where a matrix lives
 

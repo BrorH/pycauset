@@ -1,5 +1,5 @@
 #pragma once
-// Value bounds (review/features/VALUE_BOUNDS.md): the exact range of an integer
+// Value bounds (documentation/dev/design/VALUE_BOUNDS.md): the exact range of an integer
 // result chooses its dtype, so integer arithmetic never wraps silently.
 // An operand's range is its exact extremes (Reductions.hpp: a derived value, kept
 // until a write); a result's range follows by interval arithmetic. The dtype is the smallest
@@ -42,9 +42,21 @@ IntRange range_mul(IntRange a, IntRange b);
 IntRange range_neg(IntRange a);
 // k copies of a summed (the inner dimension of a product; k >= 0); saturates at +-2^126.
 IntRange range_scale(IntRange a, uint64_t k);
+// x ** e for x in base and e in exponent (0 <= exponent.lo), saturated at +-2^126: the extremes lie
+// at the exponent range's two ends and next to them (|x| >= 2 grows with e, a negative x alternates
+// sign; x in -1..1 takes at most two values).
+IntRange range_power(IntRange base, IntRange exponent);
+
+// The values an integer dtype holds ({0, 0} for the other dtypes).
+IntRange dtype_range(DataType dt);
 
 // The bounds-chosen dtype (see above), or none past 64 bits.
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor);
+
+// A product of a uint64 operand with a signed one (ranges a, b; the result's bound): int64 when
+// it holds both operands and the bound, else uint64 when the bound is non-negative, else UNKNOWN
+// (no 64-bit type holds both operands and the result). NumPy computes these in float64.
+DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound);
 
 // Past 64 bits a result is computed exactly in int64 or uint64 (guides/Value Bounds.md): int64
 // when its range needs a sign, uint64 when it is non-negative past int64 (int64 [5, 7] + 2^63;

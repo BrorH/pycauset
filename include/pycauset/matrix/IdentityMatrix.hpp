@@ -3,6 +3,7 @@
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 
 #include <algorithm>
@@ -88,7 +89,7 @@ public:
 
     // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
-        if constexpr (is_complex_storage_v<T>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         } else {
             return element_as_complex(i, j).real();
@@ -96,7 +97,7 @@ public:
     }
 
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
-        if (i != j && i < rows() && j < cols()) return structural_zero<T>(scalar_, is_conjugated());  // (ViewValue.hpp)
+        if (i != j && i < rows() && j < cols()) return {};  // (ViewValue.hpp)
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
@@ -109,20 +110,19 @@ public:
         }
     }
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override {
-        (void)result_file;
+    std::unique_ptr<MatrixBase> transpose() const override {
         return transposed_clone();
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
         return scaled_clone(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 

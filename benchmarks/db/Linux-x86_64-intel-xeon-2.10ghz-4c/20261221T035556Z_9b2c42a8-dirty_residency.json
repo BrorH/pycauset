@@ -1,0 +1,239 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "9b2c42a8a9f3a529f07647ac492429bbbf509353",
+  "time": "2026-12-21T03:45:13+00:00",
+  "author_time": "2026-12-21T03:45:13+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/project-thread-ep39rk",
+  "subject": "Merge branch 'r2' of https://github.com/BrorH/pycauset into claude/project-thread-ep39rk"
+ },
+ "benchmarks": [
+  {
+   "group": "hunt10",
+   "name": "T@X8",
+   "fullname": "residency::hunt10::T@X8",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1872162816,
+    "peak_bytes": 1916100608,
+    "written_bytes": 0,
+    "read_bytes": 8478240768,
+    "device_written_bytes": 4096,
+    "device_read_bytes": 8478248960,
+    "temp_files_peak": 1,
+    "write_behind_passes": 25,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.029205142000137,
+    "max": 5.029205142000137,
+    "mean": 5.029205142000137,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.029205142000137,
+    "iqr": 0.0,
+    "q1": 5.029205142000137,
+    "q3": 5.029205142000137,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.029205142000137,
+    "hd15iqr": 5.029205142000137,
+    "ops": 0.19883857821760986,
+    "total": 5.029205142000137,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt10",
+   "name": "T.T@X8",
+   "fullname": "residency::hunt10::T.T@X8",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1872334848,
+    "peak_bytes": 1915908096,
+    "written_bytes": 0,
+    "read_bytes": 8475439104,
+    "device_written_bytes": 4096,
+    "device_read_bytes": 8475443200,
+    "temp_files_peak": 1,
+    "write_behind_passes": 26,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.196060590000343,
+    "max": 5.196060590000343,
+    "mean": 5.196060590000343,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 5.196060590000343,
+    "iqr": 0.0,
+    "q1": 5.196060590000343,
+    "q3": 5.196060590000343,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 5.196060590000343,
+    "hd15iqr": 5.196060590000343,
+    "ops": 0.1924534910013307,
+    "total": 5.196060590000343,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt10",
+   "name": "std(T,axis=1)",
+   "fullname": "residency::hunt10::std(T,axis=1)",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1873551360,
+    "peak_bytes": 1916149760,
+    "written_bytes": 0,
+    "read_bytes": 8468930560,
+    "device_written_bytes": 0,
+    "device_read_bytes": 8469065728,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.008899862999897,
+    "max": 4.008899862999897,
+    "mean": 4.008899862999897,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 4.008899862999897,
+    "iqr": 0.0,
+    "q1": 4.008899862999897,
+    "q3": 4.008899862999897,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 4.008899862999897,
+    "hd15iqr": 4.008899862999897,
+    "ops": 0.2494449934331088,
+    "total": 4.008899862999897,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "hunt10",
+   "name": "T+T",
+   "fullname": "residency::hunt10::T+T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1417539584,
+    "peak_bytes": 1460129792,
+    "written_bytes": 4232384512,
+    "read_bytes": 4233719808,
+    "device_written_bytes": 3985178624,
+    "device_read_bytes": 4233736192,
+    "temp_files_peak": 1,
+    "write_behind_passes": 13,
+    "pressure": 1
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 3.9744057519992566,
+    "max": 3.9744057519992566,
+    "mean": 3.9744057519992566,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 3.9744057519992566,
+    "iqr": 0.0,
+    "q1": 3.9744057519992566,
+    "q3": 3.9744057519992566,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 3.9744057519992566,
+    "hd15iqr": 3.9744057519992566,
+    "ops": 0.25160994181255075,
+    "total": 3.9744057519992566,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T03:55:56.587861+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "hunt10",
+  "--only",
+  "T@X8",
+  "T.T@X8",
+  "std(T,axis=1)",
+  "T+T",
+  "--dir",
+  "/tmp/work",
+  "--balloon",
+  "11.5",
+  "--timeout",
+  "300",
+  "--profile",
+  "hunt10-r2-282"
+ ],
+ "profile": {
+  "name": "hunt10-r2-282",
+  "timer": "time.perf_counter",
+  "balloon_bytes": 12348030976,
+  "available_with_balloon_bytes": 4044509184,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 20.771
+}

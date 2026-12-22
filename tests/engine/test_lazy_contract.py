@@ -1,4 +1,4 @@
-"""The lazy contract (review/features/LAZY.md section 2): a lazy result is indistinguishable from
+"""The lazy contract (documentation/dev/design/LAZY.md section 2): a lazy result is indistinguishable from
 the eager one except for speed and memory, so it has the same class, dtype and values. The
 PYCAUSET_LAZY=0 run compares values only; this compares the class too, for every structure and
 common dtype under the operations that make views or closures (integer diagonal views and

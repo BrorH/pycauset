@@ -34,6 +34,9 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
 
 ## How to release
 
+0. The release's round of [[project/protocols/Docs Dogfooding|Docs Dogfooding]] is merged: one
+   new thing built from the documents alone, its guess log fixed in the same PR, and its entry in
+   `documentation/dev/DOGFOOD_LOG.md` (which names the kind due next).
 1. Make sure CI is green on `main`: `ci.yml` (the suites on Linux and Windows, the C++ tests;
    macOS is not supported in Release 1 and has no job) and the
    sanitizers (`asan.yml`, a separate workflow that does not run for a push of prose only: look
@@ -45,8 +48,10 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
    and by hand (**Run workflow**). "Publish to PyPI." uses the same workflow for every Python
    on Linux and Windows: **Run workflow** on it is a build-only run whose wheels can be
    downloaded from the run's artifacts.
-3. Choose the version. The latest tag is v0.7.1; Release 1's number is chosen at release, and
-   `CHANGELOG.md`'s Unreleased heading takes it. `release.ps1` takes the next patch version
+3. Choose the version. The latest release is v0.8.0 (Release 1, 2026-12-15). Release 2 is built
+   on the `r2` branch and reaches `main` by a merge before it is released (`release.ps1` works on
+   `main` only; merging r2 into main does not publish its docs, `docs.yml`). `CHANGELOG.md`'s
+   Unreleased heading takes the number. `release.ps1` takes the next patch version
    unless it is given `-Type minor` / `major` or `-SetVersion`.
 4. Create the release in one of these ways:
     - **Helper script** (Windows, from the repo root, needs a clean working tree):
@@ -61,6 +66,12 @@ The workflow (`.github/workflows/publish.yml`) enforces this with two checks fro
       *Releases → Draft a new release*, pick the tag, and click **Publish release**.
 5. Watch the "Publish to PyPI." run in the Actions tab, then check
    `pip install --upgrade pycauset` in a fresh virtual environment.
+6. The documentation site deploys from the same Release: "publish-docs"
+   (`.github/workflows/docs.yml`) builds the docs at the tag and pushes them to GitHub Pages, so
+   the site always matches the newest release on PyPI. Pushes to `main` or `r2` never deploy.
+   To redeploy (a failed run, or a site-only fix after tagging a patch release), click
+   **Run workflow** on "publish-docs" with the newest tag; an older tag is refused, so the site
+   never rolls back.
 
 Versions come from the latest git tag (`vX.Y.Z`) through `setuptools_scm` in
 scikit-build-core, so there is no version number to edit in the source; untagged commits build

@@ -1,7 +1,8 @@
 """The names progress lines give operations (core/LongRun.hpp: the bar of a long call).
 
 Every public function of the package, every public method of a causal set and the heavy matrix
-methods run inside `_native._Operation(name)`, so the engine's progress line says what is running
+methods run between `_native._operation_enter(name)` and `_operation_exit()`, so the engine's
+progress line says what is running
 ("pycauset eigenvalues [#####-----] ..."). The outermost name stays: `pc.eigvalsh` calling
 `pc.matrix` inside is "eigenvalues". Operators (`@`, `+`, comparisons, exports to NumPy) are
 named in the bindings.
@@ -27,6 +28,9 @@ LABELS = {
     "determinant": "determinant",
     "slogdet": "log-determinant",
     "inv": "inverse",
+    "expm": "matrix exponential",
+    "sqrtm": "matrix square root",
+    "logm": "matrix logarithm",
     "invert": "inverse",
     "solve": "linear solve",
     "solve_triangular": "triangular solve",
@@ -34,6 +38,10 @@ LABELS = {
     "pinv": "pseudo-inverse",
     "qr": "QR decomposition",
     "lu": "LU decomposition",
+    "lu_factor": "LU decomposition",
+    "lu_solve": "linear solve",
+    "cho_factor": "Cholesky decomposition",
+    "cho_solve": "linear solve",
     "cholesky": "Cholesky decomposition",
     "matrix_rank": "matrix rank",
     "rank": "matrix rank",
@@ -44,7 +52,7 @@ LABELS = {
     "outer": "outer product",
     "dot": "dot product",
     "vecdot": "dot product",
-    "causet": "sprinkling",
+    "causet": "causal set",
     "causal_matrix": "causal matrix",
     "pauli_jordan": "Pauli-Jordan matrix",
     "save": "save",
@@ -73,15 +81,21 @@ def label(name: str) -> str:
     return LABELS.get(name, name.replace("_", " "))
 
 
-def named(fn: Any, name: str, operation: Any) -> Any:
-    """`fn` run inside `operation(name)`."""
+def named(fn: Any, name: str, native: Any) -> Any:
+    """`fn` run under the operation name `name`."""
     if getattr(fn, "__pycauset_named__", False):
         return fn
 
+    enter, leave = native._operation_enter, native._operation_exit
+    cname = name.encode()  # (kept alive here: the engine holds a pointer to it while fn runs)
+
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        with operation(name):
+        enter(cname)
+        try:
             return fn(*args, **kwargs)
+        finally:
+            leave()
 
     try:  # the stub generator reads `__signature__`, not `__wrapped__`
         wrapper.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
@@ -92,18 +106,18 @@ def named(fn: Any, name: str, operation: Any) -> Any:
 
 
 def install(namespace: dict, names: list[str], native: Any, causal_set: Any, method_classes: tuple) -> None:
-    operation = native._Operation
     for name in names:
         fn = namespace.get(name)
         if not inspect.isfunction(fn) or name.startswith(_SKIP_PREFIXES) or name in _SKIP:
             continue
-        namespace[name] = named(fn, label(name), operation)
+        namespace[name] = named(fn, label(name), native)
     for name, fn in list(vars(causal_set).items()):
         if name.startswith("_") or not inspect.isfunction(fn):
             continue
-        setattr(causal_set, name, named(fn, label(name), operation))
+        setattr(causal_set, name, named(fn, label(name), native))
     for cls in method_classes:
-        for name in ("sum", "mean", "max", "min", "any", "all", "astype", "copy", "dot", "tolist"):
+        for name in ("sum", "prod", "mean", "std", "var", "argmax", "argmin", "ptp", "max", "min", "any", "all",
+                     "astype", "copy", "dot", "tolist", "nonzero"):
             fn = cls.__dict__.get(name)
             if inspect.isfunction(fn):
-                setattr(cls, name, named(fn, label(name), operation))
+                setattr(cls, name, named(fn, label(name), native))

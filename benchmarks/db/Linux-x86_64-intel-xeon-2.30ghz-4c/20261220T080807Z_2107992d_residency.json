@@ -1,0 +1,114 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868483072,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "2107992d04afccdc12d88399cc40b55daebfec01",
+  "time": "2026-12-20T07:39:33+00:00",
+  "author_time": "2026-12-20T07:39:33+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Step 10: a sum of two stored dense terms times a vector in one pass, the eager sum's values bit for bit"
+ },
+ "benchmarks": [
+  {
+   "group": "scorecard",
+   "name": "1:A@v",
+   "fullname": "residency::scorecard::1:A@v",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 1906769920,
+    "peak_bytes": 1949392896,
+    "written_bytes": 0,
+    "read_bytes": 16928952320,
+    "device_written_bytes": 0,
+    "device_read_bytes": 16929087488,
+    "temp_files_peak": 0,
+    "write_behind_passes": 0,
+    "pressure": 0
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 10.96056245900013,
+    "max": 10.96056245900013,
+    "mean": 10.96056245900013,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 10.96056245900013,
+    "iqr": 0.0,
+    "q1": 10.96056245900013,
+    "q3": 10.96056245900013,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 10.96056245900013,
+    "hd15iqr": 10.96056245900013,
+    "ops": 0.09123619373920563,
+    "total": 10.96056245900013,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-20T08:08:07.294485+00:00",
+ "version": "5.1.0",
+ "suite": "residency",
+ "argv": [
+  "--cases",
+  "scorecard",
+  "--only",
+  "1:A@v",
+  "--dir",
+  "/home/user/rwork",
+  "--python",
+  "/home/user/wt_r2/python",
+  "--balloon",
+  "10",
+  "--profile",
+  "cloud-row9-r2"
+ ],
+ "profile": {
+  "name": "cloud-row9-r2",
+  "timer": "time.perf_counter",
+  "measured_python": "/home/user/wt_r2/python",
+  "measured_commit": "7deda7ed7d16de600cdd6bd80a1e0a826f99de42",
+  "past_ram_n": 46000,
+  "past_ram_file_bytes": 16928004789,
+  "balloon_bytes": 10737418240,
+  "available_with_balloon_bytes": 5273882624,
+  "env": {}
+ },
+ "software": {
+  "python": "3.13.18"
+ },
+ "duration_s": 11.611
+}

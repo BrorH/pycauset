@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
 #include <memory>
@@ -19,35 +20,50 @@ namespace pycauset {
 // arithmetic (a factor stored as (-1, -0) gives 0.0 * -1 = -0.0, as NumPy scaling a real
 // array; a complex product would give +0.0); the diagonal of an antisymmetric matrix is +0.0
 // whatever the factor.
-enum class WideKind { Int64, Float64, Complex128 };
 
-// The operand as a plain DenseMatrix<int64_t | double | std::complex<double>> holding its
-// logical values (view applied, no structure kept), read through each class's typed `get`
-// with one class dispatch per call: no per-element virtual call. Returns nullptr when the
-// class has no typed reader for this operand (windows of structured classes, lazy/closure
-// classes); callers then read through the virtual accessor.
-std::unique_ptr<MatrixBase> read_wide(const MatrixBase& a, WideKind kind);
-
-// Row reader: logical rows [i0, i1) of a into out (row-major, a.cols() wide),
-// typed and view-applied, O(rows x cols) memory instead of the whole matrix. The diagonal
-// reader fills min(rows, cols) entries. Same element rules and the same `false` cases as
-// read_wide (windows of structured classes, lazy closures): callers then read virtually.
-// Whether read_rows reads a (it does not read windows of structured or bit classes).
-bool rows_readable(const MatrixBase& a);
-bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, int64_t* out);
-bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, double* out);
-bool read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, std::complex<double>* out);
-bool read_diagonal(const MatrixBase& a, int64_t* out);
-bool read_diagonal(const MatrixBase& a, double* out);
-bool read_diagonal(const MatrixBase& a, std::complex<double>* out);
+// Logical rows [i0, i1) of a into out (row-major, a.cols() wide), in any compute type
+// (values::is_compute_v: int8 .. uint64, float, double, complex64, complex128), typed and
+// view-applied: each class's typed reader (values::read_rows_into), in parallel tiles; windows of
+// structured classes through the virtual accessor. Compiled with the value reader (Values*.cpp).
+template <typename C>
+void read_rows(const MatrixBase& a, uint64_t i0, uint64_t i1, C* out);
+// A class whose whole rows read its storage's columns (the symmetric family's lower half, a
+// transposed dense matrix: values::Reader::tiles) is read by square tiles where its rows would be
+// read down those columns past the memory (math/Access.hpp). read_tile: logical rows [i0, i1) x
+// columns [j0, j1) of such a matrix into out (row-major, j1 - j0 wide), only where reads_by_tiles.
+template <typename C>
+bool reads_by_tiles(const MatrixBase& a);
+template <typename C>
+void read_tile(const MatrixBase& a, uint64_t i0, uint64_t i1, uint64_t j0, uint64_t j1, C* out);
 // The diagonal at `offset` (NumPy's: (i, i + offset) above the main one, (i - offset, i) below),
-// diagonal_length entries; the same false cases.
-uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t offset);
-bool read_diagonal(const MatrixBase& a, int64_t offset, int64_t* out);
-bool read_diagonal(const MatrixBase& a, int64_t offset, double* out);
-bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<double>* out);
-// The same values rounded once to complex64: a complex64 matrix's own diagonal, without the
-// complex128 copy (widening and narrowing again is a large part of a small diagonal's cost).
-bool read_diagonal(const MatrixBase& a, int64_t offset, std::complex<float>* out);
+// diagonal_length entries.
+inline uint64_t diagonal_length(uint64_t rows, uint64_t cols, int64_t k) {
+    if (k >= 0) return static_cast<uint64_t>(k) >= cols ? 0 : std::min(rows, cols - static_cast<uint64_t>(k));
+    const uint64_t m = static_cast<uint64_t>(-(k + 1)) + 1;  // |k| without overflow at INT64_MIN
+    return m >= rows ? 0 : std::min(rows - m, cols);
+}
+template <typename C>
+void read_diagonal(const MatrixBase& a, int64_t offset, C* out);
+// The main diagonal, min(rows, cols) entries.
+template <typename C>
+void read_diagonal(const MatrixBase& a, C* out) { read_diagonal(a, 0, out); }
+
+#define PYCAUSET_VIEW_READ(C, EXTERN)                                                     \
+    EXTERN template void read_rows<C>(const MatrixBase&, uint64_t, uint64_t, C*); \
+    EXTERN template bool reads_by_tiles<C>(const MatrixBase&); \
+    EXTERN template void read_tile<C>(const MatrixBase&, uint64_t, uint64_t, uint64_t, uint64_t, C*); \
+    EXTERN template void read_diagonal<C>(const MatrixBase&, int64_t, C*);
+PYCAUSET_VIEW_READ(int8_t, extern)
+PYCAUSET_VIEW_READ(int16_t, extern)
+PYCAUSET_VIEW_READ(int32_t, extern)
+PYCAUSET_VIEW_READ(int64_t, extern)
+PYCAUSET_VIEW_READ(uint8_t, extern)
+PYCAUSET_VIEW_READ(uint16_t, extern)
+PYCAUSET_VIEW_READ(uint32_t, extern)
+PYCAUSET_VIEW_READ(uint64_t, extern)
+PYCAUSET_VIEW_READ(float, extern)
+PYCAUSET_VIEW_READ(double, extern)
+PYCAUSET_VIEW_READ(std::complex<float>, extern)
+PYCAUSET_VIEW_READ(std::complex<double>, extern)
 
 }  // namespace pycauset

@@ -1,0 +1,182 @@
+// Bindings for tests and measurements: the memory governor's margin and pressure, the
+// write-behind, explicit reads and IO hints, and the kernel / IO traces and the access counter.
+#include "../compute/ooc/TiledGemm.hpp"
+#include "bindings_common.hpp"
+#include "pycauset/core/AccessCounter.hpp"
+#include "pycauset/core/DebugTrace.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/MemoryMapper.hpp"
+#include "pycauset/core/RangeReader.hpp"
+#include "pycauset/core/ReadGate.hpp"
+#include "pycauset/core/RangeWriter.hpp"
+#include "pycauset/core/WriteBehind.hpp"
+#include "pycauset/matrix/MatrixBase.hpp"
+#include "pycauset/vector/VectorBase.hpp"
+
+#include <string>
+
+void bind_diagnostics(py::module_& m) {
+    // Test-only: the governor's RAM safety margin. A huge margin makes every operation
+    // "not fit in RAM": every new object is file-backed (tests/engine/test_out_of_core.py).
+    m.def("_get_ram_safety_margin", []() { return pycauset::core::MemoryGovernor::instance().get_safety_margin(); });
+    m.def(
+        "_set_ram_safety_margin",
+        [](uint64_t bytes) { pycauset::core::MemoryGovernor::instance().set_safety_margin(bytes); },
+        py::arg("bytes"));
+    // Write-behind (core/WriteBehind.hpp): passes so far, a pass now, the throttle flag (tests).
+    m.def("_write_behind_passes", []() { return pycauset::core::write_behind_passes(); });
+    m.def("_set_gemm_panel_flops", [](double flops) { return pycauset::ooc::set_gemm_panel_flops(flops); },
+          py::arg("flops"), "Tests only: the flops of one panel of a large product's grid (TiledGemm.hpp; default 2e11, "
+                            "0 restores it). Returns the previous setting.");
+    m.def("_write_behind_flush_now", []() {
+        GilRelease nogil;
+        pycauset::core::write_behind_flush_now();
+    });
+    m.def("_write_behind_throttled", []() { return pycauset::core::write_behind_throttled(); });
+    // Memory safety (core/MemoryGovernor.hpp read_pressure, core/WriteBehind.hpp): one reading of
+    // the OS's pressure and of PyCauset's own share, with the write-behind's counters (the
+    // memory-safety test samples it).
+    m.def("_memory_pressure", []() {
+        const auto r = pycauset::core::MemoryGovernor::instance().read_pressure();
+        const auto w = pycauset::core::write_behind_stats();
+        py::dict d;
+        d["level"] = static_cast<int>(r.level);
+        d["total"] = r.total;
+        d["available"] = r.available;
+        d["floor"] = r.floor;
+        d["system_dirty"] = r.system_dirty;
+        d["stall"] = r.stall;
+        d["full_stall"] = r.full_stall;
+        d["os_low"] = r.os_low;
+        d["process_private"] = r.process_private;
+        d["process_file_resident"] = r.process_file_resident;
+        d["pending"] = w.pending;
+        d["budget"] = w.budget;
+        d["max_pending"] = w.max_pending;
+        d["pauses"] = w.pauses;
+        d["budget_waits"] = w.budget_waits;
+        d["passes"] = w.passes;
+        d["throttled"] = w.throttled;
+        d["write_speed"] = w.write_speed;
+        d["resident"] = pycauset::core::resident_bytes();
+        return d;
+    }, "Internal (memory safety): the OS's memory pressure and PyCauset's share, as a dict.");
+    m.def("_reset_write_behind_stats", []() { pycauset::core::reset_write_behind_stats(); });
+    m.def("_set_pressure_override", [](int level) { pycauset::core::MemoryGovernor::instance().set_pressure_override(level); },
+          py::arg("level"), "Internal (tests): every pressure reading reports `level` (0-2); -1: the OS decides.");
+    m.def("_set_write_budget", [](uint64_t bytes) { pycauset::core::set_write_budget_override(bytes); },
+          py::arg("bytes"), "Internal (tests): a fixed dirty-data budget in bytes; 0: the measured one.");
+    m.def("_set_io_hints", [](bool write_behind, bool read_ahead, bool resident) {
+              pycauset::core::set_io_hints(write_behind, read_ahead, resident);
+          },
+          py::arg("write_behind"), py::arg("read_ahead"), py::arg("resident") = true,
+          "Internal (measurements): write-behind passes / read-ahead hints / resident parts on or off.");
+    m.def("_resident_bytes", []() { return pycauset::core::resident_bytes(); },
+          "Internal (diagnostics): the bytes file-backed storage keeps resident in total.");
+    m.def("_set_explicit_reads", [](int mode, uint64_t min_bytes) {
+              if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_reads: mode is 0 (off), 1 (auto) or 2 (always)");
+              pycauset::core::set_explicit_reads(static_cast<pycauset::core::ExplicitReads>(mode), min_bytes);
+          },
+          py::arg("mode"), py::arg("min_bytes") = uint64_t{64} << 20,
+          "Internal (tests, measurements): explicit reads off (0), automatic (1, the default) or for every "
+          "file with a read handle (2); files of at least min_bytes get a read handle when mapped.");
+    m.def("_explicit_reads", []() {
+              return py::make_tuple(static_cast<int>(pycauset::core::explicit_reads_mode()),
+                                    pycauset::core::explicit_read_min_bytes());
+          },
+          "Internal: the explicit-read (mode, min_bytes).");
+    m.def("_set_explicit_writes", [](int mode) {
+              if (mode < 0 || mode > 2) throw py::value_error("_set_explicit_writes: mode is 0 (off), 1 (auto) or 2 (always)");
+              pycauset::core::set_explicit_writes(static_cast<pycauset::core::ExplicitWrites>(mode));
+          },
+          py::arg("mode"),
+          "Internal (tests, measurements): explicit writes of fresh results off (0), automatic (1, the default: "
+          "past the memory) or for every fresh result with a write handle (2).");
+    m.def("_explicit_write_bytes", []() { return pycauset::core::explicit_write_bytes(); },
+          "Internal (tests): bytes written by explicit writes so far in the process.");
+    m.def("_explicit_write_unfilled_stripes", []() { return pycauset::core::explicit_write_unfilled_stripes(); },
+          "Internal (tests): stripes the explicit writes' finish() wrote with bytes never put, so far in the process.");
+    m.def("_explicit_reads_issued", []() { return pycauset::core::explicit_reads_issued(); },
+          "Internal (tests): explicit reads issued so far in the process.");
+
+    m.def("_files_created_bytes", []() { return MemoryMapper::files_created_bytes(); },
+          "Internal (tests): bytes of new backing files made so far in the process, temporaries included.");
+    m.def("_debug_last_kernel_trace", []() { return pycauset::debug_trace::get_last(); });
+    m.def("_debug_clear_kernel_trace", []() { pycauset::debug_trace::clear(); });
+    m.def("_debug_kernel_log_start", []() { pycauset::debug_trace::start_log(); });
+    m.def("_debug_kernel_log_stop", []() { return pycauset::debug_trace::stop_log(); });
+    // The IO trace's per-call work in one call (in Python it cost ~2.6 us per
+    // traced call): on this thread's outermost traced call, start the kernel log and return each
+    // operand's facts (shape, dtype name, backing file or ":pending:"; None for a non-PyCauset
+    // operand, which Python describes); a nested call returns None and logs nothing.
+    static thread_local int trace_depth = 0;
+    m.def("_trace_open", [](const py::sequence& operands) -> py::object {
+        if (trace_depth) return py::none();
+        py::list facts(operands.size());
+        for (size_t i = 0; i < operands.size(); ++i) {
+            const py::handle o = operands[i];
+            if (is_matrix_object(o)) {
+                const auto& m = o.cast<const pycauset::MatrixBase&>();
+                const auto mp = m.shared_mapper();
+                facts[i] = py::make_tuple(py::make_tuple(m.rows(), m.cols()),
+                                          pycauset::dtype_name(m.get_data_type()),
+                                          (mp && mp->is_pending()) ? std::string(":pending:") : m.get_backing_file());
+            } else if (is_vector_object(o)) {
+                const auto& v = o.cast<const pycauset::VectorBase&>();
+                facts[i] = py::make_tuple(v.is_transposed() ? py::make_tuple(1, v.size()) : py::make_tuple(v.size()),
+                                          pycauset::dtype_name(v.get_data_type()), v.get_backing_file());
+            } else {
+                facts[i] = py::none();
+            }
+        }
+        trace_depth = 1;
+        pycauset::debug_trace::start_log();
+        return facts;
+    }, py::arg("operands"));
+    m.def("_trace_close", []() {
+        trace_depth = 0;
+        return pycauset::debug_trace::stop_log();
+    });
+    // Virtual per-element accessor counter (operation atlas): start resets and enables,
+    // stop disables and returns the count since start.
+    m.def("_debug_access_count_start", []() {
+        pycauset::access_counter::g_count.store(0);
+        pycauset::access_counter::g_enabled.store(true);
+    });
+    m.def("_debug_access_count_stop", []() {
+        pycauset::access_counter::g_enabled.store(false);
+        return pycauset::access_counter::g_count.load();
+    });
+
+    m.def("_debug_last_io_trace", []() { return pycauset::debug_trace::get_last_io(); });
+    m.def("_debug_clear_io_trace", []() { pycauset::debug_trace::clear_io(); });
+
+    // The read gate (core/ReadGate.hpp; tests/atlas/reads.py): the storage of each operand
+    // (matrices, vectors; views share their base's) taken away page by page, a `window` share of
+    // them given back at a time; stop returns the counts.
+    m.def("_debug_read_gate_supported", []() { return pycauset::core::read_gate::supported(); });
+    m.def("_debug_read_gate_start", [](const py::list& operands, double window, double cap) {
+        std::vector<pycauset::core::read_gate::Region> regions;
+        for (const py::handle& h : operands) {
+            const PersistentObject* o = nullptr;
+            if (py::isinstance<pycauset::MatrixBase>(h)) o = h.cast<const pycauset::MatrixBase*>();
+            else if (py::isinstance<pycauset::VectorBase>(h)) o = h.cast<const pycauset::VectorBase*>();
+            else throw py::type_error("_debug_read_gate_start: matrices and vectors only");
+            const ::MemoryMapper* mp = o->require_mapper();
+            if (!mp->is_heap()) throw py::value_error("_debug_read_gate_start: RAM storage only");
+            regions.push_back({mp->get_data(), mp->get_data_size()});
+        }
+        pycauset::core::read_gate::start(regions, window, cap);
+    }, py::arg("operands"), py::arg("window"), py::arg("cap"));
+    m.def("_debug_read_gate_stop", []() {
+        const auto c = pycauset::core::read_gate::stop();
+        py::dict d;
+        d["stored_pages"] = c.stored_pages;
+        d["faults"] = c.faults;
+        d["distinct"] = c.distinct;
+        d["jumps"] = c.jumps;
+        d["capped"] = c.capped;
+        return d;
+    });
+}

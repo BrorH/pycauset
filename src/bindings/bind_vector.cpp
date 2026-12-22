@@ -1,4 +1,6 @@
-﻿#include "pycauset/math/Compare.hpp"
+﻿#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/ElementwiseMath.hpp"
+#include "pycauset/math/Compare.hpp"
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "scalar_args.hpp"
@@ -40,7 +42,7 @@ using namespace pycauset_bindings::numpy_import;
 namespace {
 
 // Inner product of two vectors (orientation ignored, no conjugation, like np.dot).
-// The engine's one dot (math/LinearAlgebra.cpp `dot`: matmul's rule), its 1 x 1 result read as
+// The engine's one dot (math/VectorProducts.cpp `dot`: matmul's rule), its 1 x 1 result read as
 // a Python scalar. It warns about dtype under-promotion as the matrix products do.
 inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
     maybe_warn_float_underpromotion("dot", promotion::BinaryOp::Matmul, a.get_data_type(), b.get_data_type());
@@ -54,11 +56,7 @@ inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
 // integers and bits exactly; writes fold a scale/conjugation view first.
 // ---------------------------------------------------------------------------------------
 template <typename V>
-struct vec_element { using type = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>; };
-template <>
-struct vec_element<UnitVector> { using type = double; };  // read via get_element_as_double
-template <typename V>
-using vec_element_t = typename vec_element<V>::type;
+using vec_element_t = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>;
 
 inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     v.require_open();  // a unit vector's zeros read no storage
@@ -72,32 +70,26 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     // Integers of up to 32 bits and bool without a factor: the virtual read is exact (a double
     // holds them) and skips the class dispatch's dynamic_cast, which crosses the DLL boundary on
     // Windows (list() of an int32 vector: 0.09 us an element there, NumPy 0.024).
-    if (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
-        (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
-         dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32) &&
-        v.get_structure() != pycauset::Structure::UNIT_VECTOR) {
+    // A unit vector of an integer or bit dtype reads small exact values the same way.
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR ||
+        (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+         (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
+          dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32))) {
         const double x = v.get_element_as_double(i);
         if (dt == DataType::BIT) return py::bool_(x != 0.0);
         return py::int_(static_cast<int64_t>(x));
     }
     const int64_t k = static_cast<int64_t>(v.get_scalar().real());  // integer views: exact factors
-    return pycauset::visit_vector(v, [&](const auto& typed) -> py::object {
-        using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            const double x = typed.get_element_as_double(i);  // integer / bit dtypes: exact small values
-            if (dt == DataType::BIT) return py::bool_(x != 0.0);
-            return py::int_(static_cast<int64_t>(x));
-        } else {
-        using E = vec_element_t<V>;
+    return pycauset::visit_dense_vector(v, [&](const auto& typed) -> py::object {
+        using E = vec_element_t<std::decay_t<decltype(typed)>>;
         const E x = typed.get(i);
-        if constexpr (std::is_same_v<E, bool>) return py::bool_(x);  // bool vectors carry no factor
-        else if constexpr (std::is_integral_v<E>) return py::int_(pycauset::scalar::wrap_scale(x, k));  // NumPy's wrap
-        else throw std::logic_error("unreachable: non-integer dtype in the exact read path");
-        }
+        if constexpr (pycauset::rules::Rules<E>::is_float) throw std::logic_error("unreachable: non-integer dtype in the exact read path");
+        else return pycauset_bindings::element_to_py(pycauset::rules::Rules<E>::scale_int(x, k));  // NumPy's wrap (bool: no factor)
     });
 }
 
 inline void vector_fold_value_view(VectorBase& v) {
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) throw py::type_error("UnitVector is read-only");
     const std::complex<double> s = v.get_scalar();
     const DataType dt = v.get_data_type();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
@@ -105,26 +97,18 @@ inline void vector_fold_value_view(VectorBase& v) {
         v.set_conjugated(false);  // conj of real values is a no-op flag
         return;
     }
-    pycauset::visit_vector(v, [&](auto& typed) {
-        using V = std::decay_t<decltype(typed)>;
-        using E = vec_element_t<V>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            throw py::type_error("UnitVector is read-only");
-        } else if constexpr (std::is_same_v<E, bool>) {
+    pycauset::visit_dense_vector(v, [&](auto& typed) {
+        using E = vec_element_t<std::decay_t<decltype(typed)>>;
+        if constexpr (pycauset::rules::Rules<E>::is_bool) {
             throw std::logic_error("bool vector carries a scale factor");  // never made (as_vector)
-        } else if constexpr (std::is_integral_v<E>) {
+        } else if constexpr (pycauset::rules::Rules<E>::is_int) {
             // The integer factor folded in with NumPy's wrapping (the one view rule's integer case).
             const int64_t k = static_cast<int64_t>(s.real());
             for (uint64_t i = 0; i < typed.size(); ++i) typed.set(i, pycauset::scalar::wrap_scale(typed.get(i), k));
         } else {
             for (uint64_t i = 0; i < typed.size(); ++i) {
-                const std::complex<double> x = pycauset::view_value(typed.get(i), s, conj);  // the one view rule
-                if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                              std::is_same_v<E, complex_half>) {
-                    typed.set(i, static_cast<E>(x));
-                } else {
-                    typed.set(i, static_cast<E>(x.real()));
-                }
+                // The one view rule, cast as NumPy casts.
+                typed.set(i, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(i), s, conj)));
             }
         }
     });
@@ -133,14 +117,9 @@ inline void vector_fold_value_view(VectorBase& v) {
 }
 
 inline void vector_element_set(VectorBase& v, uint64_t i, const py::object& value) {
-    vector_fold_value_view(v);
-    pycauset::visit_vector(v, [&](auto& typed) {
-        using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            throw py::type_error("UnitVector is read-only");
-        } else {
-            typed.set(i, pycauset_bindings::py_to_element<vec_element_t<V>>(value));
-        }
+    vector_fold_value_view(v);  // a unit vector: read-only
+    pycauset::visit_dense_vector(v, [&](auto& typed) {
+        typed.set(i, pycauset_bindings::py_to_element<vec_element_t<std::decay_t<decltype(typed)>>>(value));
     });
 }
 
@@ -204,25 +183,19 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     std::shared_ptr<VectorBase> out = pycauset::ObjectFactory::create_vector(pos.size(), dt, pycauset::Structure::VECTOR);
     const std::complex<double> f = v.get_scalar();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
-    pycauset::visit_vector(v, [&](const auto& typed) {
+    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
+        for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
+        return py::cast(out);
+    }
+    pycauset::visit_dense_vector(v, [&](const auto& typed) {
         using V = std::decay_t<decltype(typed)>;
-        if constexpr (std::is_same_v<V, UnitVector>) {
-            for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
-        } else {
-            using E = vec_element_t<V>;
-            auto& o = dynamic_cast<V&>(*out);
-            for (size_t k = 0; k < pos.size(); ++k) {
-                if constexpr (std::is_same_v<E, bool>) {
-                    o.set(k, typed.get(pos[k]));  // bool vectors carry no factor
-                } else if constexpr (std::is_integral_v<E>) {
-                    o.set(k, pycauset::scalar::wrap_scale(typed.get(pos[k]), static_cast<int64_t>(f.real())));
-                } else {
-                    const std::complex<double> x = pycauset::view_value(typed.get(pos[k]), f, conj);  // the one view rule
-                    if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                                  std::is_same_v<E, complex_half>) o.set(k, static_cast<E>(x));
-                    else o.set(k, static_cast<E>(x.real()));
-                }
-            }
+        using E = vec_element_t<V>;
+        auto& o = pycauset::cls::expect<V>(*out);
+        for (size_t k = 0; k < pos.size(); ++k) {
+            if constexpr (pycauset::rules::Rules<E>::is_float)  // the one view rule, cast as NumPy casts
+                o.set(k, pycauset::rules::Rules<E>::from_complex(pycauset::view_value(typed.get(pos[k]), f, conj)));
+            else  // integers wrap (NumPy's); bool vectors carry no factor
+                o.set(k, pycauset::rules::Rules<E>::scale_int(typed.get(pos[k]), static_cast<int64_t>(f.real())));
         }
     });
     return py::cast(out);
@@ -248,7 +221,7 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
         // The vector's own key (`...` stands for no axis) as the row's column key.
         k = vector_row_key(key);
         // A 2-D value into a 1-D selection is NumPy's broadcasting only where its leading axes are 1.
-        if (py::isinstance<py::array>(value) || py::isinstance<MatrixBase>(value)) {
+        if (py::isinstance<py::array>(value) || is_matrix_object(value)) {
             const py::tuple shape = value.attr("shape");
             if (shape.size() > 1 && shape[0].cast<int64_t>() != 1)
                 throw py::value_error("could not broadcast a " + std::to_string(shape.size()) + "-D value into a vector selection");
@@ -305,7 +278,7 @@ inline void vector_setitem(VectorBase& v, const py::object& key, const py::objec
     if (plain_sequence) {
         flat = py::list(value);
     } else if (py::isinstance<py::list>(value) || py::isinstance<py::tuple>(value) || py::isinstance<py::array>(value) ||
-        py::isinstance<MatrixBase>(value) || py::isinstance<VectorBase>(value)) {
+        is_matrix_object(value) || is_vector_object(value)) {
         py::array arr = py::module_::import("numpy").attr("asarray")(value);
         const bool one_row = v.is_transposed() && arr.ndim() == 2 && arr.shape(0) == 1;  // v.T[:, 1:3] = [[a, b]]
         if (arr.ndim() > 1 && !one_row)
@@ -352,8 +325,8 @@ inline std::shared_ptr<VectorBase> vector_conj(const VectorBase& v) {
 // Whether a comparison's right side is two-dimensional: a matrix, or an object whose `ndim` is 2
 // (an array, a block matrix).
 inline bool operand_is_2d(const py::object& other) {
-    if (py::isinstance<MatrixBase>(other)) return true;
-    if (py::isinstance<VectorBase>(other)) return false;
+    if (is_matrix_object(other)) return true;
+    if (is_vector_object(other)) return false;
     if (py::hasattr(other, "ndim")) {
         const py::object nd = other.attr("ndim");
         return py::isinstance<py::int_>(nd) && nd.cast<int>() == 2;
@@ -392,7 +365,7 @@ inline void check_vector_broadcast(const VectorBase& a, const py::object& other,
 // Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
 // result of a vector with it is a row (`v < w.T`, `v & w.T`).
 inline bool other_is_row(const py::object& other) {
-    return py::isinstance<VectorBase>(other) && other.cast<const VectorBase&>().is_transposed();
+    return is_vector_object(other) && other.cast<const VectorBase&>().is_transposed();
 }
 
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
@@ -431,12 +404,12 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
                                  : other_in;
     check_vector_broadcast(a, other, reflected);
     std::shared_ptr<VectorBase> b;
-    if (py::isinstance<VectorBase>(other)) {
+    if (is_vector_object(other)) {
         b = other.cast<std::shared_ptr<VectorBase>>();
     } else if (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 1) {
         b = vector_from_numpy(other.cast<py::array>());
     }
-    if (!b && (py::isinstance<MatrixBase>(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
+    if (!b && (is_matrix_object(other) || (py::isinstance<py::array>(other) && other.cast<py::array>().ndim() == 2))) {
         // Against a matrix the vector is a row that broadcasts, as NumPy's (n,) with (m, n)
         // (a 2-D ndarray raised).
         static const char* names[2][4] = {{"__add__", "__sub__", "__mul__", "__truediv__"},
@@ -464,6 +437,22 @@ inline py::object vector_arith(const VectorBase& a, const py::object& other_in, 
 }
 
 
+// v ** s and s ** v (element-wise, NumPy's power): the matrix route on the vector's 1 x n row.
+inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bool reflected, bool operator_form = true) {
+    pycauset::core::OperationName name("power");
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
+    ScalarArg s;
+    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
+    if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
+    auto out = maybe_without_gil(a.size(), {&a}, [&] {
+        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form), a.is_transposed());
+    });
+    return py::cast(std::shared_ptr<VectorBase>(out.release()));
+}
+
 // v <op> other for a vector: element-wise, a bool vector (a bool matrix when broadcasting
 // against a matrix makes more than one row). NotImplemented for operands that are not
 // matrix-like.
@@ -479,7 +468,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
             (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
             fits = overflow == 0;
         }
-        if (py::isinstance<VectorBase>(other)) {  // two unit vectors: proxies again
+        if (is_vector_object(other)) {  // two unit vectors: proxies again
             if (auto u = pycauset::unit_vector_compare(v, other.cast<const VectorBase&>(), op))
                 return py::cast(std::shared_ptr<VectorBase>(u.release()));
         }
@@ -662,20 +651,20 @@ void bind_vector_classes(py::module_& m) {
         .def_property_readonly(
             "T",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def_property_readonly(
             "H",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 out->set_conjugated(is_complex_dtype(v.get_data_type()) && !v.is_conjugated());
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def(
             "transpose",
             [](const VectorBase& v) {
-                auto out = v.transpose("");
+                auto out = v.transpose();
                 return std::shared_ptr<VectorBase>(out.release());
             })
         .def("conjugate", &vector_conj)  // NumPy has both names
@@ -722,6 +711,12 @@ void bind_vector_classes(py::module_& m) {
         .def("__mul__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Mul, false); }, py::arg("other"), py::is_operator())
         .def("__rmul__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Mul, true); }, py::arg("other"), py::is_operator())
         .def("__truediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
+        .def("__pow__", [](const VectorBase& a, const py::object& b) { return vector_pow(a, b, false); }, py::arg("other"), py::is_operator(),
+             "v ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
+        .def("__rpow__", [](const VectorBase& a, const py::object& b) { return vector_pow(a, b, true); }, py::arg("other"), py::is_operator(),
+             "s ** v: s to the power of every element (np.power).")
+        .def("_power", [](const VectorBase& a, const py::object& b, bool reflected) { return vector_pow(a, b, reflected, false); },
+             py::arg("other"), py::arg("reflected"), "The ufunc np.power(v, s) / np.power(s, v): `**` without its sqrt loop for 0.5.")
         .def("__rtruediv__", [](const VectorBase& a, const py::object& b) { return vector_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def("__neg__", [](const VectorBase& a) { return std::shared_ptr<VectorBase>(pycauset::negate(a).release()); })
         .def(
@@ -742,12 +737,12 @@ void bind_vector_classes(py::module_& m) {
                 // A (1, 1) row times a (1, k) row (k >= 1) is NumPy's (1, k) matrix: the outer product of the
                 // single element with the row.
                 if (a.is_transposed() && b->is_transposed() && a.size() == 1)
-                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b, "").release()));
+                    return py::cast(std::shared_ptr<MatrixBase>(pycauset::outer_product(a, *b).release()));
                 if (a.is_transposed() && b->is_transposed() && b->size() != 1)
                     throw py::value_error("matmul: a row (1, " + std::to_string(a.size()) + ") times a row (1, " +
                                           std::to_string(b->size()) + "): the inner product is v.T @ w");
                 if (!a.is_transposed() && b->is_transposed()) {
-                    auto out = pycauset::outer_product(a, *b, "");
+                    auto out = pycauset::outer_product(a, *b);
                     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
                 }
                 return vector_dot(a, *b);
@@ -792,10 +787,9 @@ void bind_vector_classes(py::module_& m) {
         m, "DenseVector", "Dense vector of any dtype. Prefer pycauset.vector / zeros to construct.")
         .def(py::init([](pycauset_bindings::SizeArg n, const py::object& dtype) {
                  auto obj = pycauset::ObjectFactory::create_vector(dim_arg(n), dtype_arg(dtype), pycauset::Structure::VECTOR, "");
-                 auto* typed = dynamic_cast<pycauset::DenseVectorBase*>(obj.get());
-                 if (typed == nullptr) throw std::logic_error("factory returned the wrong vector structure");
+                 auto& typed = pycauset::cls::expect<pycauset::DenseVectorBase>(*obj);
                  obj.release();
-                 return std::shared_ptr<pycauset::DenseVectorBase>(typed);
+                 return std::shared_ptr<pycauset::DenseVectorBase>(&typed);
              }),
              py::arg("n"), py::arg("dtype") = "float64");
 

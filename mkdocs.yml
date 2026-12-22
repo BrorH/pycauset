@@ -1,6 +1,10 @@
 site_name: PyCauset
 site_url: https://brorh.github.io/pycauset/
 docs_dir: documentation
+# The developer records (the R2 plan, the bug catalog, design records, the operation atlas) live in
+# documentation/dev/ but are not part of the site.
+exclude_docs: |
+  dev/
 repo_url: https://github.com/BrorH/pycauset
 repo_name: BrorH/pycauset
 
@@ -60,6 +64,7 @@ extra:
 
 hooks:
   - tools/mkdocs/code_brackets.py
+  - tools/mkdocs/builder_page.py
 
 plugins:
   # Words split on dots too, so `eig_skew` matches the page titled pycauset.eig_skew (it was one
@@ -103,6 +108,8 @@ nav:
       - Quickstart: guides/Quickstart.md
       - User Guide: guides/User Guide.md
       - Causal Sets: guides/Causal Sets.md
+      - Causal Sets from a Poset: guides/Causal Sets from a Poset.md
+      - Drawing Causal Sets: guides/Drawing Causal Sets.md
       - Analyzing a Causal Set: guides/Analyzing a Causal Set.md
       - The Pauli-Jordan Matrix: guides/Pauli-Jordan.md
       - Visualization: guides/Visualization.md
@@ -135,12 +142,14 @@ nav:
       - Matrix Guide: guides/Matrix Guide.md
       - Vector Guide: guides/Vector Guide.md
       - Linear Algebra Operations: guides/Linear Algebra Operations.md
+      - Element-wise Math: guides/Element-wise Math.md
       - NxM Support: guides/NxM Support.md
       - Lazy Evaluation: guides/Lazy Evaluation.md
       - Value Bounds: guides/Value Bounds.md
     - Scale and tuning:
       - Performance Guide: guides/Performance Guide.md
       - Advanced Usage: guides/Advanced Usage.md
+  - Builder: builder.md
   - API Reference:
     - docs/index.md
     - Classes:
@@ -148,6 +157,9 @@ nav:
         - docs/classes/spacetime/pycauset.CausalSet.md
         - docs/classes/spacetime/pycauset.spacetime.md
         - docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md
+        - docs/classes/spacetime/pycauset.spacetime.DeSitter.md
+        - docs/classes/spacetime/pycauset.spacetime.FLRW.md
+        - docs/classes/spacetime/pycauset.spacetime.KOrder.md
       - pycauset.vis:
         - docs/pycauset.vis/index.md
         - docs/pycauset.vis/plot_embedding.md
@@ -173,7 +185,6 @@ nav:
         - docs/classes/vector/pycauset.UnitVector.md
       - Core:
         - docs/classes/core/index.md
-        - docs/classes/core/pycauset.StaleThunkError.md
         - docs/classes/core/pycauset.PyCausetWarning.md
     - Functions:
       - docs/functions/index.md
@@ -191,6 +202,8 @@ nav:
       - docs/functions/pycauset.bool.md
       - docs/functions/pycauset.causal_matrix.md
       - docs/functions/pycauset.causet.md
+      - docs/functions/pycauset.natural_labelling.md
+      - docs/functions/pycauset.build.md
       - docs/functions/pycauset.pauli_jordan.md
       - docs/functions/pycauset.cholesky.md
       - docs/functions/pycauset.clear_io_traces.md
@@ -216,12 +229,13 @@ nav:
       - docs/functions/pycauset.eigvalsh.md
       - docs/functions/pycauset.empty.md
       - docs/functions/pycauset.get_bool_print.md
+      - docs/functions/pycauset.get_memory_limit.md
       - docs/functions/pycauset.get_memory_pool.md
       - docs/functions/pycauset.get_memory_reserve.md
-      - docs/functions/pycauset.get_memory_threshold.md
       - docs/functions/pycauset.get_num_threads.md
       - docs/functions/pycauset.hermitian.md
       - docs/functions/pycauset.identity.md
+      - docs/functions/pycauset.info.md
       - docs/functions/pycauset.inv.md
       - docs/functions/pycauset.invert.md
       - docs/functions/pycauset.last_io_trace.md
@@ -252,9 +266,10 @@ nav:
       - docs/functions/pycauset.set_bool_print.md
       - docs/functions/pycauset.set_export_max_bytes.md
       - docs/functions/pycauset.set_io_trace.md
+      - docs/functions/pycauset.set_memory_limit.md
       - docs/functions/pycauset.set_memory_pool.md
       - docs/functions/pycauset.set_memory_reserve.md
-      - docs/functions/pycauset.set_memory_threshold.md
+      - docs/functions/pycauset.set_order_route.md
       - docs/functions/pycauset.set_progress.md
       - docs/functions/pycauset.set_num_threads.md
       - docs/functions/pycauset.show.md
@@ -286,6 +301,7 @@ nav:
     - Storage Semantics: internals/Storage Semantics.md
     - Container Format: internals/PyCauset Container Format.md
     - Out of Core: internals/Out of Core.md
+    - Order Layer: internals/Order Layer.md
     - Algorithms: internals/Algorithms.md
     - Block Matrices: internals/Block Matrices.md
     - Python Internals: internals/Python Internals.md
@@ -306,8 +322,17 @@ nav:
       - project/protocols/index.md
       - project/protocols/Adding Operations.md
       - project/protocols/Adding Types.md
+      - project/protocols/Docs Dogfooding.md
       - project/protocols/Documentation Protocol.md
       - project/protocols/NumPy Alignment Protocol.md
       - project/protocols/Pre-alpha Policy.md
       - project/protocols/Release Process.md
       - project/protocols/Testing and Bug Tracking.md
+
+# A page missing from the nav fails `mkdocs build --strict` (Documentation Protocol §5). The
+# function pages are reached from docs/functions/index.md, not all from the nav.
+not_in_nav: |
+  /docs/functions/
+validation:
+  nav:
+    omitted_files: warn

@@ -80,13 +80,13 @@ it was sprinkled into and its seed, so it comes back with the coordinates of its
 [`pc.save(c, path)`](../docs/functions/pycauset.save.md):
 
 ```pycon
->>> c = pc.causet(200, seed=7)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=7)
 >>> c.save("c.pycauset")
 >>> c2 = pc.load("c.pycauset")
 >>> c2
-<CausalSet n=200 spacetime=MinkowskiDiamond(dimension=2) seed=7>
+<CausalSet n=200 points in MinkowskiDiamond(dimension=2) seed=7>
 >>> c2.coordinates([0])
-array([[0.03721181, 0.02690298]])
+array([[0.02547155, 0.00926721]])
 ```
 
 The file takes about n(n-1)/16 bytes: 8 KB for these 200 elements.
@@ -180,8 +180,11 @@ A NumPy file holds the values and nothing else:
 | `complex_float16` | NumPy has no such type: it is written as `complex64` and reads back as `complex_float32` |
 | a causal set | it is not an array: write its causal matrix with [`pc.save_npy(c.C, path)`](../docs/functions/pycauset.save_npy.md) |
 
-Writing a NumPy file builds the whole array in RAM first, as an export to NumPy does
-([[guides/Numpy Integration|NumPy Integration]]).
+Writing a NumPy file streams the values into it a panel of rows at a time, so a matrix larger
+than the memory is written as one, and the file is replaced only once complete. Reading one maps
+it, as `pc.load` maps a `.pycauset` file: nothing is read until it is used. Leave a mapped file in
+place while the loaded object lives (`pc.save_npy` over it is safe; `np.save` over it rewrites it
+in place and ends the process at the next read), or load it with `mmap_mode=None` for a copy.
 
 ## Block matrices
 
@@ -195,8 +198,8 @@ smaller ones ([[guides/Matrix Guide|Matrix Guide]]), saves and loads like any ot
 (4, 4)
 ```
 
-It is the one exception to "one file": its blocks go in a folder beside the file, and to copy
-or move it you copy both.
+Its blocks are sections of the same file, each in its own class and dtype (a causal block stays
+bits), so it is one file like any other.
 
 ## See also
 

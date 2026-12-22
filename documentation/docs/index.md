@@ -26,9 +26,9 @@ DenseVector([1., 3.], dtype=float64)
 >>> pc.inv(pc.diag([2.0, 4.0]))
 DiagonalMatrix([[0.5 , 0.  ],
                 [0.  , 0.25]], dtype=float64)
->>> c = pc.causet(500, seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(2).sprinkle(500, seed=42)
 >>> round(c.myrheim_meyer_dimension(), 2)
-2.04
+2.0
 ```
 
 ```mermaid
@@ -37,7 +37,7 @@ flowchart LR
     pc --> cls["Structure classes<br/>DenseMatrix, TriangularMatrix, ..."]
     pc --> la["Linear algebra<br/>matmul, solve, inv, eigh, svd ..."]
     pc --> io["Files and NumPy<br/>save, load, to_numpy ..."]
-    pc --> st["Storage and threads<br/>memory threshold, reserve, progress"]
+    pc --> st["Storage and threads<br/>memory limit, reserve, progress"]
     pc --> cs["Causal sets<br/>causet, CausalSet, spacetime, synthetic, vis"]
     make --> cls
     cls --> la
@@ -98,7 +98,7 @@ takes and how many bytes it stores.
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | The upper triangle of `A == -A.conj().T` (complex). |
 | [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | The diagonal. |
 | [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | Nothing: the identity, times a factor at most. |
-| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | A grid of other matrices, never assembled (experimental). |
+| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | A grid of other matrices, never assembled. |
 | [[docs/classes/vector/pycauset.VectorBase.md|VectorBase]] | The base class of vectors. |
 | [[docs/classes/vector/pycauset.DenseVector.md|DenseVector]] | Every element of a vector. |
 | [[docs/classes/vector/pycauset.UnitVector.md|UnitVector]] | The basis vector `e_k`: nothing stored. |
@@ -237,7 +237,6 @@ first use the result; a sum or trace of a product reads only what it needs.
 | :-- | :-- |
 | [[docs/functions/pycauset.materialize.md|materialize]] | Compute a lazy result, or write a view out, and store the values. |
 | `A.is_lazy` | Whether `A`'s values are computed when read. |
-| [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]] | A lazy block result read after one of its inputs was written. |
 
 ## NumPy interoperability
 
@@ -256,6 +255,7 @@ matrix is. [[guides/Numpy Integration.md|Numpy Integration]] covers the details.
 | :-- | :-- |
 | [[docs/functions/pycauset.save.md|save]] | Write a matrix, vector, block matrix or causal set to a `.pycauset` file. |
 | [[docs/functions/pycauset.load.md|load]] | Open a `.pycauset` file: memory-mapped in milliseconds, its checksum verified with `verify=True`. |
+| [[docs/functions/pycauset.info.md|info]] | What a file holds and where it comes from, without loading it. |
 | [[docs/functions/pycauset.save_npy.md|save_npy]], [[docs/functions/pycauset.save_npz.md|save_npz]] | Export to NumPy's `.npy` and `.npz` formats. |
 | [[docs/functions/pycauset.load_npy.md|load_npy]], [[docs/functions/pycauset.load_npz.md|load_npz]] | Import them. |
 | [[docs/functions/pycauset.convert_file.md|convert_file]] | Convert a file between `.pycauset`, `.npy` and `.npz`. |
@@ -265,12 +265,12 @@ The [[guides/Saving and Loading Data.md|Saving and Loading Data]] guide and
 
 ## Storage, memory and threads
 
-Small objects live in RAM, large ones in memory-mapped files; these settings move the line and
-say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
+New objects live in RAM while they fit in the free memory, and in memory-mapped files
+otherwise; these settings bound the memory PyCauset takes and say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] explains the model.
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.set_memory_threshold.md|set_memory_threshold]], [[docs/functions/pycauset.get_memory_threshold.md|get_memory_threshold]] | The size from which new objects live in files. |
+| [[docs/functions/pycauset.set_memory_limit.md|set_memory_limit]], [[docs/functions/pycauset.get_memory_limit.md|get_memory_limit]] | The most memory PyCauset holds; past it new objects live in files. |
 | [[docs/functions/pycauset.set_backing_dir.md|set_backing_dir]] | The directory of those files. |
 | [[docs/functions/pycauset.set_memory_reserve.md|set_memory_reserve]], [[docs/functions/pycauset.get_memory_reserve.md|get_memory_reserve]] | RAM PyCauset leaves free for the rest of the machine. |
 | [[docs/functions/pycauset.set_memory_pool.md|set_memory_pool]], [[docs/functions/pycauset.get_memory_pool.md|get_memory_pool]] | How much freed result storage is kept for reuse. |
@@ -285,13 +285,16 @@ say where the files go. [[guides/Storage and Memory.md|Storage and Memory]] expl
 | [[docs/functions/pycauset.set_io_trace.md|set_io_trace]] | Record what each call read and wrote. |
 | [[docs/functions/pycauset.last_io_trace.md|last_io_trace]] | The record of the last traced call. |
 | [[docs/functions/pycauset.clear_io_traces.md|clear_io_traces]] | Forget the records. |
+| [[docs/functions/pycauset.set_order_route.md|set_order_route]] | Force how sets of stored points are read (points, rows, bits), for tests and benchmarks. |
 | [[docs/functions/pycauset.set_bool_print.md|set_bool_print]], [[docs/functions/pycauset.get_bool_print.md|get_bool_print]] | Print bool matrices as 1 / 0 or as a grid of blocks. |
 
 ## Causal sets
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/functions/pycauset.causet.md|causet]] | A causal set: sprinkled into a spacetime region, or from a causal matrix. |
+| [[docs/functions/pycauset.causet.md|causet]] | A causal set from a causal matrix or a poset (sprinkles come from `spacetime`). |
+| [[docs/functions/pycauset.build.md|build]] | Draw a small causal set in the browser and get it back (the causal set builder). |
+| [[docs/functions/pycauset.natural_labelling.md|natural_labelling]] | Relabel an order given in any labelling to natural labelling, for `causet`. |
 | [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] | The class: the causal matrix `c.C` plus the spacetime and seed it came from. |
 | [[docs/functions/pycauset.pauli_jordan.md|pauli_jordan]] | The Pauli-Jordan matrix `iΔ` of a causal set, a lazy view over its bits. |
 | [[docs/functions/pycauset.compute_k.md|compute_k]] | `K = C (aI + C)^-1`, by back substitution over the bits of `C`. |
@@ -307,7 +310,7 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 | `c.longest_chain()`, `c.layers()` | A longest chain, and the elements ranked by the longest chain below them. |
 | `c.is_chain(e)`, `c.is_antichain(e)` | Whether given elements are pairwise related, or pairwise unrelated. |
 | `c.relation_fraction()`, `c.myrheim_meyer_dimension()` | The fraction of related pairs, and the dimension it implies. |
-| `c.coordinates()` | The sprinkled points, regenerated from the seed. |
+| `c.coordinates()` | The sprinkled points. |
 | `c.validate()` | Check that the order is a strict partial order. |
 | `c.save(path)`, `CausalSet.load(path)` | The `.pycauset` file. |
 
@@ -315,8 +318,11 @@ Methods of a causal set `c` (all on the [[docs/classes/spacetime/pycauset.Causal
 
 | name | what it does |
 | :-- | :-- |
-| [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into. |
+| [[docs/classes/spacetime/pycauset.spacetime.md|spacetime]] | The module of regions to sprinkle into: `st.sprinkle(n, seed=...)`. |
 | [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|spacetime.MinkowskiDiamond]] | The causal diamond in `d`-dimensional Minkowski space. |
+| [[docs/classes/spacetime/pycauset.spacetime.DeSitter.md|spacetime.DeSitter]] | de Sitter's flat patch on a diamond of its conformal chart. |
+| [[docs/classes/spacetime/pycauset.spacetime.FLRW.md|spacetime.FLRW]] | Flat FLRW, a = t^p, on a diamond of its conformal chart. |
+| [[docs/classes/spacetime/pycauset.spacetime.KOrder.md|spacetime.KOrder]] | The unit cube under the dominance order: random k-orders. |
 
 ## Synthetic orders
 
@@ -327,7 +333,6 @@ Causal sets built as orders, without a spacetime ([[docs/functions/pycauset.synt
 | `synthetic.chain(n)` | The total order. |
 | `synthetic.antichain(n)` | No relations. |
 | `synthetic.transitive_percolation(p, n, seed)` | Random relations with probability `p`, then transitively closed. |
-| `synthetic.random_dag_order(p, n, seed)` | Another name for `transitive_percolation`. |
 | `synthetic.product_order(dims)` | The grid poset, a product of chains. |
 | `synthetic.poset(relations, n)` | An order from explicit `(i, j)` pairs, transitively closed. |
 
@@ -357,7 +362,6 @@ needed, `KeyboardInterrupt` when Ctrl-C stops a long call) and one of its own:
 | `PyCausetOverflowRiskWarning` | A cast that can lose values. |
 | `PyCausetPerformanceWarning` | A slow or reduced path, such as a plot of a sample. |
 | `PyCausetStorageWarning` | Files and memory: objects left behind, values dropped on load. |
-| [[docs/classes/core/pycauset.StaleThunkError.md|StaleThunkError]] | A lazy block result whose inputs changed. |
 
 ## See also
 

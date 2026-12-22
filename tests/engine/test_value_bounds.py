@@ -214,6 +214,7 @@ def test_elementwise_results_carry_measured_bounds(dt):
     b = rng.integers(max(info.min, -50), min(info.max, 50), (300, 300)).astype(dt)
     x, y = pc.matrix(a), pc.matrix(b)
     for r, ref in ((x + y, a.astype(object) + b), (x * y, a.astype(object) * b), (x - y, a.astype(object) - b)):
+        r[0, 0]  # (a lazy sum is computed at its first read)
         before = hits()
         assert r.value_bounds == (int(ref.min()), int(ref.max()))
         assert hits() == before + 1  # measured while written, not scanned

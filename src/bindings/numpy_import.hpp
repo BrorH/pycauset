@@ -13,7 +13,6 @@
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -39,10 +38,13 @@ namespace pycauset_bindings {
 // Emit a warning of a category from pycauset._internal.warnings (a wrong name is an error, not
 // a silent UserWarning: the module ships with the package). Deduplication is Python's job: the
 // default warnings filter shows each warning once per call site, and users control it with
-// warnings.simplefilter (a C++ "seen" set would override that).
-inline void warn_with_category(const std::string& message, const char* category_name, int stacklevel = 2) {
-    const py::object category = py::module_::import("pycauset._internal.warnings").attr(category_name);
-    py::module_::import("warnings").attr("warn")(py::str(message), category, stacklevel);
+// warnings.simplefilter (a C++ "seen" set would override that). Issued through
+// `_internal/warnings.warn`, which attributes it to the first frame outside the package (a fixed
+// stacklevel pointed into pycauset whenever the call went through one more pycauset frame, such
+// as the operation-name wrapper).
+inline void warn_with_category(const std::string& message, const char* category_name) {
+    const py::module_ module = py::module_::import("pycauset._internal.warnings");
+    module.attr("warn")(py::str(message), module.attr(category_name));
 }
 
 }  // namespace pycauset_bindings
@@ -55,43 +57,33 @@ using namespace pycauset;
 // otherwise read the wrong memory). Arrays already in that form are returned as they are (no
 // copy).
 inline py::array normalize_numpy(const py::array& a) {
-    const py::object dt = a.attr("dtype");
-    const std::string bo = dt.attr("byteorder").cast<std::string>();
-    const bool swapped = (std::endian::native == std::endian::little) ? bo == ">" : bo == "<";
+    // (The array's own fields, not Python attribute reads: those were half of a small import.)
+    const char bo = a.dtype().byteorder();
+    const bool swapped = (std::endian::native == std::endian::little) ? bo == '>' : bo == '<';
     bool odd = false;
     const py::ssize_t item = a.itemsize();
     for (py::ssize_t d = 0; d < a.ndim(); ++d) {
         if (item > 0 && a.strides(d) % item != 0) odd = true;
     }
-    const bool aligned = a.attr("flags").attr("aligned").cast<bool>();
+    const bool aligned = (a.flags() & py::detail::npy_api::NPY_ARRAY_ALIGNED_) != 0;
     if (!swapped && !odd && aligned) return a;
     py::module_ np = py::module_::import("numpy");
-    return np.attr("ascontiguousarray")(a, dt.attr("newbyteorder")("=")).cast<py::array>();
-}
-
-// Bits of float precision of a float / complex dtype (0 for the others).
-inline int float_precision_bits(DataType dt) {
-    switch (dt) {
-        case DataType::FLOAT16: case DataType::COMPLEX_FLOAT16: return 16;
-        case DataType::FLOAT32: case DataType::COMPLEX_FLOAT32: return 32;
-        case DataType::FLOAT64: case DataType::COMPLEX_FLOAT64: return 64;
-        default: return 0;
-    }
+    return np.attr("ascontiguousarray")(a, a.dtype().attr("newbyteorder")("=")).cast<py::array>();
 }
 
 // A float or complex result narrower than one of its float / complex operands differs from
 // NumPy (which widens): say so once per call site. Every operand kind comes here (matrices,
 // vectors, NumPy scalars, matrix-vector products), either order.
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, DataType da, DataType db) {
-    const int pa = float_precision_bits(da), pb = float_precision_bits(db);
+    const int pa = rules::float_part_bits(da), pb = rules::float_part_bits(db);
     if (pa == 0 || pb == 0 || pa == pb) return;  // only a mix of float / complex widths
     const DataType r = promotion::resolve(op, da, db).result_dtype;
-    if (float_precision_bits(r) >= std::max(pa, pb)) return;
+    if (rules::float_part_bits(r) >= std::max(pa, pb)) return;
 
     std::string message = std::string("pycauset ") + op_name + ": " + pycauset::dtype_name(da) + " with " + pycauset::dtype_name(db) +
                           " gives " + pycauset::dtype_name(r) + " (computed and stored in it; NumPy would widen). " +
                           "Cast the narrower operand first to compute in the wider dtype.";
-    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning");
 }
 
 // Integer (or bool) divided by integer gives the smallest float that holds both (DType System):
@@ -102,7 +94,7 @@ inline void maybe_warn_narrow_division(DataType da, bool b_is_integer, DataType 
     const std::string message = std::string("pycauset divide: ") + pycauset::dtype_name(da) +
                                 " division gives float32, which holds both operands exactly (NumPy gives float64). "
                                 "Cast an operand to float64 first for NumPy's precision.";
-    warn_with_category(message, "PyCausetDTypeWarning", /*stacklevel=*/3);
+    warn_with_category(message, "PyCausetDTypeWarning");
 }
 
 inline void maybe_warn_float_underpromotion(const char* op_name, promotion::BinaryOp op, const MatrixBase& a, const MatrixBase& b) {
@@ -155,11 +147,16 @@ void copy_strided_body(const E* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, 
         if (parallel) pycauset::ParallelFor(0, nt, tiles); else for (uint64_t t = 0; t < nt; ++t) tiles(t);
         return;
     }
-    auto row = [&](size_t i) {  // general strides
+    // General strides, in pieces of up to 16384 elements of a row: a vector (one row: v[::-1],
+    // v[::2]) was copied by one thread, at 0.5x NumPy's time for 10^6 float64.
+    constexpr uint64_t piece = 16384;
+    const uint64_t per_row = (cols + piece - 1) / piece;
+    auto run = [&](size_t t) {
+        const uint64_t i = t / per_row, j0 = (t % per_row) * piece, j1 = std::min(cols, j0 + piece);
         const E* p = src + static_cast<ptrdiff_t>(i) * s0;
-        for (uint64_t j = 0; j < cols; ++j) dst[i * cols + j] = p[static_cast<ptrdiff_t>(j) * s1];
+        for (uint64_t j = j0; j < j1; ++j) dst[i * cols + j] = p[static_cast<ptrdiff_t>(j) * s1];
     };
-    if (parallel) pycauset::ParallelFor(0, rows, row); else for (uint64_t i = 0; i < rows; ++i) row(i);
+    if (parallel) pycauset::ParallelFor(0, rows * per_row, run); else for (uint64_t t = 0; t < rows * per_row; ++t) run(t);
 }
 
 // From 1 MiB on without the GIL (other Python threads run meanwhile), watched (Ctrl-C, progress).
@@ -206,23 +203,22 @@ inline void pack_bools(const bool* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t row
 
 // Copies a normalised array's elements into `out` (a dense matrix or vector of the array's dtype).
 template <typename Obj>
-void fill_from_numpy(const py::buffer_info& buf, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
+void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows, uint64_t cols, DataType dt, Obj& out) {
     pycauset::visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
                                           typename pycauset::DenseVectorOf<T>::type>;
-        if constexpr (std::is_same_v<T, pycauset::complex_half>) {
+        if constexpr (!NumpyWire<T>::exists) {
             throw std::logic_error("NumPy has no complex_float16");
         } else {
-            auto& o = dynamic_cast<Target&>(out);
-            if constexpr (std::is_same_v<T, bool>) {
+            auto& o = pycauset::cls::expect<Target>(out);
+            if constexpr (pycauset::rules::Rules<T>::is_bool) {
                 uint64_t stride_words = (cols + 63) / 64;
                 if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
-                pack_bools(static_cast<const bool*>(buf.ptr), s0, s1, rows, cols, o.data(), stride_words);
-            } else if constexpr (std::is_same_v<T, pycauset::float16_t>) {  // NumPy float16: the bits
-                copy_strided(static_cast<const uint16_t*>(buf.ptr), s0, s1, rows, cols, reinterpret_cast<uint16_t*>(o.data()));
-            } else {
-                copy_strided(static_cast<const T*>(buf.ptr), s0, s1, rows, cols, o.data());
+                pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
+            } else {  // (NumPy float16: the bits)
+                using Wire = typename NumpyWire<T>::type;
+                copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
             }
         }
     });
@@ -234,36 +230,35 @@ enum class ImportAs { Vector, Matrix, Row };  // Row: a 1-D array as a 1 x n mat
 // hidden-visibility members).
 struct PYCAUSET_BINDINGS_HIDDEN NumpyLayout {
     py::array array;  // normalised (kept alive while the copy reads it)
-    py::buffer_info buf;
+    const void* data;
     DataType dt;
     uint64_t rows, cols;
     ptrdiff_t s0, s1;
 };
 
 inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
-    NumpyLayout l{normalize_numpy(array_in), {}, DataType::UNKNOWN, 0, 0, 0, 0};
+    NumpyLayout l{normalize_numpy(array_in), nullptr, DataType::UNKNOWN, 0, 0, 0, 0};
     // The dtype first: a datetime64 array has no buffer, so the dtype check gives the TypeError.
     l.dt = pycauset_bindings::dtype_from_numpy(l.array.dtype());
     if (l.dt == DataType::UNKNOWN) {
         throw py::type_error("Unsupported NumPy dtype " + py::str(l.array.dtype()).cast<std::string>() + " for a pycauset object");
     }
-    l.buf = l.array.request();
+    l.data = l.array.data();
     const int want = as == ImportAs::Matrix ? 2 : 1;
-    if (l.buf.ndim != want) {
+    if (l.array.ndim() != want) {
         throw py::value_error(want == 2 ? "Number of dimensions must be 2" : "Expected a 1D array");
     }
-    const auto item = static_cast<py::ssize_t>(l.buf.itemsize);
-    l.rows = want == 2 ? static_cast<uint64_t>(l.buf.shape[0]) : 1;
-    l.cols = static_cast<uint64_t>(l.buf.shape[want - 1]);
-    l.s0 = want == 2 ? static_cast<ptrdiff_t>(l.buf.strides[0] / item) : static_cast<ptrdiff_t>(l.cols);
-    l.s1 = static_cast<ptrdiff_t>(l.buf.strides[want - 1] / item);
+    const py::ssize_t item = l.array.itemsize();
+    l.rows = want == 2 ? static_cast<uint64_t>(l.array.shape(0)) : 1;
+    l.cols = static_cast<uint64_t>(l.array.shape(want - 1));
+    l.s0 = want == 2 ? static_cast<ptrdiff_t>(l.array.strides(0) / item) : static_cast<ptrdiff_t>(l.cols);
+    l.s1 = static_cast<ptrdiff_t>(l.array.strides(want - 1) / item);
     return l;
 }
 
 inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, ImportAs as) {
     const NumpyLayout l = numpy_layout(array, as);
-    // No RAM check: allocation puts an object above the memory threshold (or one that does not
-    // fit in RAM) in a file.
+    // No RAM check: allocation puts an object the memory budget has no room for in a file.
     // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
     // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy). Bool
     // rows are packed into words that may leave stride padding unwritten: those stay zeroed.
@@ -273,7 +268,7 @@ inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, I
         if (l.dt != DataType::BIT) u.emplace();
         out = pycauset::ObjectFactory::create_matrix(l.rows, l.cols, l.dt, pycauset::Structure::DENSE);
     }
-    fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
 
@@ -285,7 +280,7 @@ inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
         if (l.dt != DataType::BIT) u.emplace();
         out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
     }
-    fill_from_numpy(l.buf, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
+    fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
 
@@ -309,8 +304,8 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
-    if (py::isinstance<MatrixBase>(other)) return other.cast<std::shared_ptr<MatrixBase>>();
-    if (py::isinstance<VectorBase>(other)) {
+    if (is_matrix_object(other)) return other.cast<std::shared_ptr<MatrixBase>>();
+    if (is_vector_object(other)) {
         return std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
     }
     if (py::isinstance<py::array>(other)) return elementwise_operand_matrix_from_numpy(other.cast<py::array>());
@@ -343,13 +338,9 @@ inline py::object weak_scalar(DataType dt, const py::object& other) {
     // compares float32 [0.1] == np.float64(0.1) in float64 (False).
     if (py::isinstance(other, py::module_::import("numpy").attr("generic"))) return other;
     const bool cx = PyComplex_Check(p);
-    const char* to = nullptr;
-    switch (dt) {
-        case DataType::FLOAT32: to = cx ? "complex64" : "float32"; break;
-        case DataType::FLOAT16: to = cx ? "complex64" : "float16"; break;
-        case DataType::COMPLEX_FLOAT32: case DataType::COMPLEX_FLOAT16: to = "complex64"; break;
-        default: return other;
-    }
+    const int bits = rules::float_part_bits(dt);  // float32 / float16 and their complex types only
+    if (bits == 0 || bits == 64) return other;
+    const char* to = cx || is_complex_dtype(dt) ? "complex64" : bits == 32 ? "float32" : "float16";
     py::module_ np = py::module_::import("numpy");
     py::object state = np.attr("errstate")(py::arg("all") = "ignore");  // 1e39 -> float32 inf, as NumPy's
     state.attr("__enter__")();

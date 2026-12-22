@@ -14,7 +14,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
                     pass
 
     def test_complex_matmul_matches_dense(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex_float64")
 
@@ -46,7 +46,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             self._close(A, B, expected)
 
     def test_float16_block_matmul_matches_dense(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         Float16 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="float16")
 
@@ -77,7 +77,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             self._close(A, B, expected)
 
     def test_many_small_blocks_matmul_matches_dense(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         blocks_a = []
         for i in range(3):  # shape 3x2 (blocks are 1x1)
@@ -114,7 +114,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         self._close(dense_left, dense_right, expected)
 
     def test_mixed_dtype_elementwise_add_matches_dense(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         a = b = expected = None
         try:
@@ -137,7 +137,7 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from pycauset._internal.blockmatrix import BlockMatrix
+        from pycauset import BlockMatrix
 
         Complex64 = lambda *shape: pycauset.DenseMatrix(*shape, dtype="complex_float64")
 
@@ -172,40 +172,8 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
                 tmpdir.cleanup()
             self._close(inner, outer, loaded)
 
-    def test_thunk_concurrency_single_eval(self):
-        import threading
-
-        from pycauset._internal.blockmatrix import BlockMatrix
-        from pycauset._internal.thunks import ThunkBlock
-
-        calls = []
-
-        def _compute():
-            calls.append(1)
-            m = pycauset.DenseMatrix(1, 1, dtype="float64")
-            m[0, 0] = 7.0
-            return m
-
-        thunk = ThunkBlock(rows=1, cols=1, compute=_compute, sources_for_staleness=())
-        bm = BlockMatrix([[thunk]])
-
-        def _worker(results, idx):
-            results[idx] = bm[0, 0]
-
-        results = [None] * 4
-        threads = [threading.Thread(target=_worker, args=(results, i)) for i in range(4)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        for v in results:
-            self.assertEqual(v, 7.0)
-        self.assertEqual(len(calls), 1)
-
-    def test_set_block_makes_existing_thunk_stale(self):
-        from pycauset._internal.blockmatrix import BlockMatrix
-        from pycauset._internal.thunks import StaleThunkError
+    def test_set_block_leaves_existing_results_as_they_were(self):
+        from pycauset import BlockMatrix
 
         a1 = b1 = a2 = None
         try:
@@ -217,17 +185,14 @@ class TestBlockMatrixPhaseHHardening(unittest.TestCase):
             left = BlockMatrix([[a1]])
             right = BlockMatrix([[b1]])
             out = left + right
-
-            # Trigger evaluation to populate cache.
             self.assertEqual(out[0, 0], 3.0)
 
-            # Replace a block to bump version and stale cached thunks.
+            # Replacing a block changes the grid, not a result made from it (value semantics).
             a2 = pycauset.DenseMatrix(1, 1, dtype="float64")
             a2[0, 0] = 5.0
             left.set_block(0, 0, a2)
-
-            with self.assertRaises(StaleThunkError):
-                _ = out[0, 0]
+            self.assertEqual(out[0, 0], 3.0)
+            self.assertEqual((left + right)[0, 0], 7.0)
         finally:
             self._close(a1, b1, a2)
 

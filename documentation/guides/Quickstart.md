@@ -109,11 +109,11 @@ The sprinkled set's causal matrix `C` has `C[i, j] = 1` when event `i` precedes 
 ```pycon
 >>> C = c.C
 >>> C.sum()                              # related pairs
-47144
+48396
 >>> len(c.longest_chain())               # the longest chain of events
 10
 >>> round(c.myrheim_meyer_dimension(), 2)   # the dimension, estimated from the order alone
-4.07
+4.04
 ```
 
 The order recovers the dimension it was sprinkled into, to within the noise of 1000 points.
@@ -128,9 +128,9 @@ The product of the causal matrix with itself counts paths of length two: entry `
 ```pycon
 >>> paths = C.dot(C)
 >>> paths[3, 990]
-160
+128
 >>> len(c.interval(3, 990))
-160
+128
 ```
 
 One product gives every interval at once. Powers of `C` count longer chains in the same way.
@@ -210,7 +210,7 @@ copy:
 ```pycon
 >>> iD = c.pauli_jordan()
 >>> pc.eigvalsh(iD, k=4)
-DenseVector([ 237.80994914, -237.80994914,  140.23922561, -140.23922561], dtype=float64)
+DenseVector([ 246.83964342, -246.83964342,  133.98759832, -133.98759832], dtype=float64)
 ```
 
 They come in pairs `±λ`, as they must for `i` times a real antisymmetric matrix.
@@ -219,13 +219,14 @@ larger sets.
 
 ## Larger than memory
 
-Everything above works the same on matrices too large for RAM. A matrix larger than a threshold
-(1 GiB by default) is kept in a temporary file and read as it is used; nothing in your code
-changes, and the file is deleted when the matrix is gone:
+Everything above works the same on matrices too large for RAM. A new matrix that does not fit
+in the free RAM (less a reserve left for the rest of the machine) is kept in a temporary file and
+read as it is used; nothing in your code changes, and the file is deleted when the matrix is
+gone. `storage="disk"` asks for a file outright:
 
 ```pycon
->>> pc.get_memory_threshold()
-1073741824
+>>> pc.zeros((100, 100), storage="disk").backing_file == ":memory:"
+False
 ```
 
 `eigvalsh` with `k` only multiplies the matrix by vectors, so it reads such a file in passes,

@@ -5,10 +5,12 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <vector>
 #include <cstdio>
 
 #include "pycauset/compute/cpu/Blas.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
@@ -37,20 +39,29 @@ void format_seconds(double s, char* out, size_t n) {
 // One line, rewritten in place (at most twice a second; the watcher draws it so):
 //   pycauset eigenvalues          [########------------]  41%  12 s spent, ~17 s left
 // The bar is a moving block when the fraction is unknown. Erased (not left behind) at the end.
+// In log style (stderr is a file: a batch job's log), the same text as a plain line once a
+// minute, nothing erased: `\r` frames twice a second filled a 10-hour job's log with ~70,000.
 constexpr int kBarWidth = 20;
 constexpr int kLineWidth = 120;
+constexpr int64_t kBarInterval = 400'000'000, kLogInterval = 60'000'000'000;
 std::atomic<int64_t> g_last_draw_ns{0};
+std::atomic<bool> g_progress_log{false};
 
 void python_progress(const char* name, double fraction, double elapsed, double remaining, bool done) {
     if (!g_progress_on.load()) return;
+    const bool log = g_progress_log.load();
     char line[256];
     if (done) {
+        if (log) {  // the next call's first line is not held back by this one's last
+            g_last_draw_ns.store(0);
+            return;
+        }
         std::snprintf(line, sizeof line, "\r%*s\r", kLineWidth, "");
     } else {
         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                 std::chrono::steady_clock::now().time_since_epoch()).count();
         int64_t last = g_last_draw_ns.load();
-        if (now - last < 400'000'000 || !g_last_draw_ns.compare_exchange_strong(last, now)) return;
+        if (now - last < (log ? kLogInterval : kBarInterval) || !g_last_draw_ns.compare_exchange_strong(last, now)) return;
         char bar[kBarWidth + 1], pct[8] = "", spent[32], left[48] = "";
         if (fraction >= 0.0) {
             const int filled = std::clamp(static_cast<int>(fraction * kBarWidth + 0.5), 0, kBarWidth);
@@ -71,13 +82,25 @@ void python_progress(const char* name, double fraction, double elapsed, double r
         } else {  // -2: none to come
             std::snprintf(left, sizeof left, ", time left unknown");
         }
-        std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
+        if (log) std::snprintf(line, sizeof line, "pycauset %s [%s] %s  %s spent%s\n", name, bar, pct, spent, left);
+        else std::snprintf(line, sizeof line, "\rpycauset %-36.36s [%s] %4s  %s spent%s   ", name, bar, pct, spent, left);
     }
     const bool held = PyGILState_Check();
     if (!held && must_not_retake_gil()) return;
     PyGILState_STATE st{};
     if (!held) st = PyGILState_Ensure();
     PySys_WriteStderr("%s", line);
+    if (!held) PyGILState_Release(st);
+}
+
+// pycauset.debug_mode's engine events (DebugTrace.hpp): one "[pycauset] kind: text" line each on
+// stderr, from whichever thread decided (it takes the GIL to write, as the progress line).
+void python_event(const char* kind, const char* text) {
+    const bool held = PyGILState_Check();
+    if (!held && must_not_retake_gil()) return;
+    PyGILState_STATE st{};
+    if (!held) st = PyGILState_Ensure();
+    PySys_WriteStderr("[pycauset] %.40s: %.900s\n", kind, text);
     if (!held) PyGILState_Release(st);
 }
 
@@ -91,6 +114,25 @@ void python_notice(const char* text) {
 }
 }  // namespace
 
+namespace {
+// The operation names a Python thread has open (operation_names.py), innermost last.
+thread_local std::vector<std::unique_ptr<pycauset::core::OperationName>> t_operation_scopes;
+
+PyObject* operation_enter(PyObject*, PyObject* name) {
+    if (!PyBytes_Check(name)) {
+        PyErr_SetString(PyExc_TypeError, "_operation_enter: the name must be bytes");
+        return nullptr;
+    }
+    t_operation_scopes.push_back(std::make_unique<pycauset::core::OperationName>(PyBytes_AS_STRING(name)));
+    Py_RETURN_NONE;
+}
+
+PyObject* operation_exit(PyObject*, PyObject*) {
+    if (!t_operation_scopes.empty()) t_operation_scopes.pop_back();  // (an exit without its enter: nothing)
+    Py_RETURN_NONE;
+}
+}  // namespace
+
 PYBIND11_MODULE(_pycauset, m) {
     g_main_thread_ident = py::module_::import("threading").attr("main_thread")().attr("ident").cast<unsigned long>();
     pycauset::core::set_interrupt_poll(&python_interrupt_pending);
@@ -98,27 +140,28 @@ PYBIND11_MODULE(_pycauset, m) {
     pycauset::core::set_notice_report(&python_notice);
     m.def("_set_progress", [](bool on) { return g_progress_on.exchange(on); }, py::arg("on"),
           "Internal: progress lines for long calls on (True) or off; returns the previous setting.");
+    m.def("_set_debug_events", [](bool on) {
+        pycauset::debug_trace::set_event_sink(on ? &python_event : nullptr);
+    }, py::arg("on"), "Internal: the engine's debug-mode events (pycauset.debug_mode) on or off.");
+    m.def("_set_progress_log", [](bool log) { return g_progress_log.exchange(log); }, py::arg("log"),
+          "Internal: progress as a plain line a minute (True: stderr is a log file) or the bar "
+          "rewritten in place; returns the previous style.");
     m.def("_set_progress_after", [](double s) { pycauset::core::set_progress_after(s); }, py::arg("seconds"),
           "Internal (tests): seconds a parallel loop runs before it reports progress (default 5).");
     m.def("_set_watch_from_elements", [](double e) { pycauset::core::set_watch_from_elements(e); },
           py::arg("elements"),
           "Internal (tests): engine calls run watched (Ctrl-C, progress) from this many operand elements on (default 2**18).");
-    // `with pycauset._native._Operation("eigenvalues"):` names the operation its engine calls'
-    // progress lines report (core::OperationName; the outermost name stays).
-    struct PyOperation {
-        std::string name;
-        std::unique_ptr<pycauset::core::OperationName> scope;
-    };
-    py::class_<PyOperation>(m, "_Operation")
-        .def(py::init([](std::string name) { return PyOperation{std::move(name), nullptr}; }), py::arg("name"))
-        .def("__enter__", [](PyOperation& o) {
-            o.scope = std::make_unique<pycauset::core::OperationName>(o.name.c_str());
-            return py::none();
-        })
-        .def("__exit__", [](PyOperation& o, py::args) {
-            o.scope.reset();
-            return false;
-        });
+    // _operation_enter(name) / _operation_exit() name the operation the engine's progress lines
+    // report (core::OperationName; the outermost name stays) around each public function
+    // (operation_names.py). Plain C functions: through pybind11 (a context manager object) the
+    // pair cost every public call 1.1 us, pc.trace of a small matrix 4.6 us to NumPy's 2.1.
+    static PyMethodDef operation_functions[] = {
+        {"_operation_enter", &operation_enter, METH_O,
+         "_operation_enter(name: bytes) -> None\n\nInternal: start an operation's name on this thread (the bytes must outlive it)."},
+        {"_operation_exit", &operation_exit, METH_NOARGS,
+         "_operation_exit() -> None\n\nInternal: end the innermost operation name of this thread."},
+        {nullptr, nullptr, 0, nullptr}};
+    if (PyModule_AddFunctions(m.ptr(), operation_functions) != 0) throw py::error_already_set();
     // Lazy products are computed where they are first read, often inside a call that holds
     // the GIL (an element read): run that computation, and the wait for another thread's,
     // without it (MemoryMapper::set_runner).
@@ -161,6 +204,7 @@ PYBIND11_MODULE(_pycauset, m) {
         }
     });
 
+    pycauset::limit_blas_spin();     // NumPy's OpenBLAS, if loaded first, spins as briefly as ours
     pycauset::install_blas_guard();  // fork / exit wait for BLAS calls in flight
     pycauset::init_thread_budget();  // the OpenBLAS default (core/ParallelUtils.hpp)
 
@@ -170,16 +214,12 @@ PYBIND11_MODULE(_pycauset, m) {
     py::class_<pycauset::MatrixBase, std::shared_ptr<pycauset::MatrixBase>>(m, "MatrixBase");
     py::class_<pycauset::VectorBase, std::shared_ptr<pycauset::VectorBase>>(m, "VectorBase");
 
-    bind_core_classes(m);
+    bind_core(m);
+    bind_persistence(m);
+    bind_diagnostics(m);
     bind_matrix_classes(m);
     bind_vector_classes(m);
     bind_math_ops(m);
     bind_causet_classes(m);
-
-    // --- Memory Governor ---
-    py::class_<pycauset::core::MemoryGovernor>(m, "MemoryGovernor")
-        .def_static("instance", &pycauset::core::MemoryGovernor::instance, py::return_value_policy::reference)
-        .def("get_total_system_ram", &pycauset::core::MemoryGovernor::get_total_system_ram)
-        .def("get_available_system_ram", &pycauset::core::MemoryGovernor::get_available_system_ram)
-        .def("get_safety_margin", &pycauset::core::MemoryGovernor::get_safety_margin);
+    bind_order(m);
 }

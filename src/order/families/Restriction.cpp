@@ -1,0 +1,43 @@
+// The restriction family (documentation/internals/Order Layer.md, "Families"): the sub-order on a
+// subset of the elements, as stored bits (Families.hpp). Points restrict as points (the subset of
+// the points: CausalSet.restrict), so this is the route of every other representation.
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/matrix/TriangularBitMatrix.hpp"
+#include "pycauset/order/Families.hpp"
+
+namespace pycauset::order {
+
+// Output row a is row idx[a] of the relation (one row on demand) read at the columns idx[b], b > a:
+// m rows and m^2 / 2 bit reads, rows in parallel (each writes its own row).
+std::unique_ptr<TriangularMatrix<bool>> restriction(const Relation& r, const std::vector<uint64_t>& idx) {
+    const BitRows& L = r.layout();
+    if (!L.triangle() || L.diag || L.rows != L.cols)
+        throw std::logic_error("restriction: a strict upper triangle (natural labelling) only");
+    const uint64_t n = L.rows, m = idx.size();
+    for (uint64_t a = 0; a < m; ++a)
+        if (idx[a] >= n || (a && idx[a] <= idx[a - 1]))
+            throw std::invalid_argument("restriction: the elements must be increasing and below " + std::to_string(n));
+    auto out = std::make_unique<TriangularMatrix<bool>>(m, "");
+    if (m < 2) return out;
+    auto* base = static_cast<char*>(out->require_mapper()->get_data());
+    ParallelForRange(0, m - 1, [&](size_t a0, size_t a1) {
+        const std::unique_ptr<RowCursor> cur = r.cursor();
+        for (size_t a = a0; a < a1; ++a) {
+            const uint64_t i = idx[a];
+            const uint64_t* w = cur->words(i);
+            auto* o = reinterpret_cast<uint64_t*>(base + out->get_row_offset(a));
+            for (uint64_t b = a + 1; b < m; ++b) {
+                const uint64_t bit = idx[b] - i - 1;
+                if ((w[bit >> 6] >> (bit & 63)) & 1) o[(b - a - 1) >> 6] |= uint64_t{1} << ((b - a - 1) & 63);
+            }
+        }
+    }, 16);
+    return out;
+}
+
+}  // namespace pycauset::order

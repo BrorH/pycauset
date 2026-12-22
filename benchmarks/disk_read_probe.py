@@ -28,6 +28,8 @@ import sys
 import threading
 import time
 
+from benchdb import Run, add_arguments
+
 
 def _open_unbuffered(path: str, overlapped: bool = False, cached: bool = False):
     if os.name == "nt":
@@ -193,7 +195,10 @@ def main() -> None:
     ap.add_argument("--cached", action="store_true")
     ap.add_argument("--work-ms", type=float, default=0.0)
     ap.add_argument("--offset-gb", type=float, default=0.0, help="start of the first region")
+    add_arguments(ap)
     args = ap.parse_args()
+    rec = Run("disk_read_probe", args, settings={"gb": args.gb, "mode": args.mode, "cached": args.cached,
+                                                 "work_ms": args.work_ms, "same_region": args.same_region})
     size = os.path.getsize(args.file)
     region = int(args.gb * 1e9) // (64 << 20) * (64 << 20)
     configs = [(s, b) for b in args.mb for s in args.streams]
@@ -208,6 +213,9 @@ def main() -> None:
         start = base + (0 if args.same_region else k * region)
         gbs = run(args.file, s, b, start, region, args.mode, args.cached, args.work_ms)
         print(f"{s:>8} {b:>9} {gbs:7.2f} {run.cpu_per_gb:9.3f} {100 * run.machine:9.1f}", flush=True)
+        rec.add("read", gbs, group="disk", params={"streams": s, "block_mb": b}, unit="GB/s", better="higher",
+                cpu_s_per_gb=run.cpu_per_gb, machine_busy=run.machine, file_gb=round(size / 1e9, 1))
+    rec.save()
 
 
 if __name__ == "__main__":

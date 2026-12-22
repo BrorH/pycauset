@@ -1,10 +1,12 @@
-// CpuSolver::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
+// cpu::eig_topk (the top-k eigenpairs: structure rules, the dense route, the block solver
 // call, Spectra Arnoldi for general input), eigvals_arnoldi (a forwarder to it), and the dense
 // skew solvers.
+#include "pycauset/core/ClassQuestions.hpp"
 #include <Spectra/GenEigsSolver.h>
 #include <Spectra/Util/SimpleRandom.h>
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/Errors.hpp"
+#include "pycauset/core/MemoryPlan.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ViewRead.hpp"
 #include "pycauset/compute/cpu/CpuSolver.hpp"
@@ -22,7 +24,6 @@
 #include "pycauset/matrix/DiagonalMatrix.hpp"
 #include "pycauset/matrix/IdentityMatrix.hpp"
 #include "pycauset/core/MemoryMapper.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/DebugTrace.hpp"
 #include "pycauset/core/LongRun.hpp"
 #include "pycauset/math/VectorOps.hpp"
@@ -55,13 +56,7 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
 
     const uint64_t n = rows;
     std::vector<double> mat(n * n);
-    // The typed row reader (no per-element virtual call); the accessor only where it can't read.
-    if (pycauset::read_rows(m, 0, n, mat.data())) return mat;
-    ParallelFor(0, n, [&](size_t i) {
-        for (size_t j = 0; j < n; ++j) {
-            mat[i * n + j] = m.get_element_as_double(static_cast<uint64_t>(i), static_cast<uint64_t>(j));
-        }
-    });
+    pycauset::read_rows(m, 0, n, mat.data());
     return mat;
 }
 
@@ -69,7 +64,7 @@ std::vector<double> to_memory_flat_real_square(const MatrixBase& m) {
 
 namespace {
 
-// y = A x through the matvec entry (math/LinearAlgebra.cpp), so every structure, dtype and
+// y = A x through the matvec entry (math/MatVec.cpp), so every structure, dtype and
 // storage (RAM or disk-backed) works here. Spectra drives it.
 class MatVecOperator {
 public:
@@ -82,8 +77,8 @@ public:
         core::long_run_check_interrupt();  // Ctrl-C between Arnoldi's steps (small products are no long loop)
         std::memcpy(x_.data(), x_in, n_ * sizeof(double));
         auto y = pycauset::matrix_vector_multiply(a_, x_);
-        if (auto* d = dynamic_cast<const DenseVector<double>*>(y.get()); d && d->get_scalar() == 1.0) {
-            std::memcpy(y_out, d->data(), n_ * sizeof(double));
+        if (const double* d = cls::data<double>(*y); d && y->get_scalar() == 1.0) {
+            std::memcpy(y_out, d, n_ * sizeof(double));
         } else {
             for (uint64_t i = 0; i < n_; ++i) y_out[i] = y->get_element_as_double(i);
         }
@@ -149,9 +144,7 @@ bool start_krylov(Solver& eigs, MatVecOperator& mv, const MatrixBase& a, const c
     std::vector<double> row(n);
     uint64_t col = n;
     for (uint64_t i = 0; i < n && col == n; ++i) {
-        if (!read_rows(a, i, i + 1, row.data())) {
-            for (uint64_t j = 0; j < n; ++j) row[j] = a.get_element_as_double(i, j);
-        }
+        read_rows(a, i, i + 1, row.data());
         for (uint64_t j = 0; j < n; ++j) {
             if (row[j] != 0.0) {
                 col = j;
@@ -256,35 +249,34 @@ void finish_topk(TopkOut& out, std::vector<std::complex<double>> vals, std::comp
 // the next eigenvalue; for a non-normal A no residual test does (the causal matrix, nilpotent,
 // gave "converged" values of modulus 0.09-6.4, each an eigenvalue of a matrix within about
 // 1e-15 ||A|| of it). The docstrings say so.
-void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
+void cpu::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* vectors, int k, int m, double tol,
                          TopkKind kind, std::complex<double> factor, const char* op) {
     if (k <= 0 || m < 0) {
-        throw std::invalid_argument("CpuSolver::eig_topk requires a positive k and m >= 0");
+        throw std::invalid_argument("eig_topk: requires a positive k and m >= 0");
     }
     if (a.rows() != a.cols()) {
-        throw std::invalid_argument("CpuSolver::eig_topk requires a square matrix");
+        throw std::invalid_argument("eig_topk: requires a square matrix");
     }
     const int64_t n = static_cast<int64_t>(a.rows());
     if (k > n) {
         throw std::invalid_argument(std::string(op) + ": k exceeds the matrix size");
     }
     if (values.size() < static_cast<uint64_t>(k)) {
-        throw std::invalid_argument("CpuSolver::eig_topk output vector is too small");
+        throw std::invalid_argument("eig_topk: output vector is too small");
     }
     TopkOut out;
     out.n = static_cast<uint64_t>(n);
     out.k = static_cast<uint64_t>(k);
-    out.wr = dynamic_cast<DenseVector<double>*>(&values);
-    out.wc = dynamic_cast<DenseVector<std::complex<double>>*>(&values);
-    if (!out.wr && !out.wc) {
-        throw std::runtime_error("CpuSolver::eig_topk output must be a float64 or complex128 vector");
-    }
+    // The outputs the entry made: a float64 or complex128 vector, and matrix (cls::expect throws
+    // for another class).
+    const bool complex_out = values.get_data_type() == DataType::COMPLEX_FLOAT64;
+    if (complex_out) out.wc = &cls::expect<DenseVector<std::complex<double>>>(values);
+    else out.wr = &cls::expect<DenseVector<double>>(values);
     if (vectors) {
-        out.vr = dynamic_cast<DenseMatrix<double>*>(vectors);
-        out.vc = dynamic_cast<DenseMatrix<std::complex<double>>*>(vectors);
-        if ((!out.vr && !out.vc) || vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() ||
-            vectors->is_transposed())
-            throw std::runtime_error("CpuSolver::eig_topk eigenvectors must be a new n x k float64 or complex128 matrix");
+        if (vectors->get_data_type() == DataType::COMPLEX_FLOAT64) out.vc = &cls::expect<DenseMatrix<std::complex<double>>>(*vectors);
+        else out.vr = &cls::expect<DenseMatrix<double>>(*vectors);
+        if (vectors->rows() != out.n || vectors->cols() != out.k || vectors->is_subview() || vectors->is_transposed())
+            throw std::runtime_error("eig_topk: eigenvectors must be a new n x k float64 or complex128 matrix");
     }
     const bool want = out.vectors();
     // The progress line: the block solver reports its convergence; Arnoldi's is unknown (the
@@ -314,12 +306,13 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
             if (finite && st == Structure::TRIANGULAR && !is_integer_or_bit(a.get_data_type())) {
                 std::vector<double> row(static_cast<size_t>(n));
                 for (int64_t i = 0; i < n && finite; ++i) {
-                    finite = read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data()) &&
-                             std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
+                    read_rows(a, static_cast<uint64_t>(i), static_cast<uint64_t>(i) + 1, row.data());
+                    finite = std::all_of(row.begin(), row.end(), [](double v) { return std::isfinite(v); });
                 }
             }
             std::vector<std::complex<double>> d(static_cast<size_t>(n));
-            if (finite && read_diagonal(a, d.data()) &&
+            if (finite) read_diagonal(a, d.data());
+            if (finite &&
                 std::all_of(d.begin(), d.end(), [](const std::complex<double>& z) {
                     return std::isfinite(z.real()) && std::isfinite(z.imag());
                 })) {
@@ -360,7 +353,7 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     // far smaller k (measured, eigvalsh: a closure from about n / 35 (2D n / 27, 4D n / 45), a
     // stored matrix from n / 115; the vectors' threshold would make k = 300 at n = 5000 run 4-8x
     // the dense solve).
-    const bool closure = dynamic_cast<const BitClosureMatrix*>(&a) != nullptr;
+    const bool closure = cls::closure(a) != nullptr;
     const double nd = static_cast<double>(n);
     const double dense_from = want ? (closure ? nd * nd / 12500.0 : std::max(20.0, nd / 90.0))
                                    : (closure ? nd / 35.0 : std::max(8.0, nd / 115.0));
@@ -368,7 +361,12 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     if (ncv < min_ncv || n <= 2 || dense_faster ||
         ((symmetric || skew) && block_krylov_subspace(a, k, m) >= static_cast<uint64_t>(n))) {
         // Too small for a Krylov method: dense eigensolver on the materialized matrix.
-        // The typed reader reads the matrix in one call.
+        // The typed reader reads the matrix in one call. Planned as the LAPACK entries (a basis
+        // that reaches n comes here at any n): past RAM refused before the copy is written.
+        const cpu::LapackWork work = symmetric || skew ? (want ? cpu::LapackWork::Eigh : cpu::LapackWork::Eigvalsh)
+                                                       : (want ? cpu::LapackWork::Eig : cpu::LapackWork::Eigvals);
+        const core::Plan plan(cpu::lapack_cost(work, static_cast<uint64_t>(n), static_cast<uint64_t>(n), 0,
+                                               skew ? DataType::COMPLEX_FLOAT64 : DataType::FLOAT64));
         auto plain = convert(a, DataType::FLOAT64);
         const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> dense(
             static_cast<const DenseMatrix<double>&>(*plain).data(), n, n);
@@ -503,9 +501,9 @@ void CpuSolver::eig_topk(const MatrixBase& a, VectorBase& values, MatrixBase* ve
     });
 }
 
-void CpuSolver::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
+void cpu::eigvals_arnoldi(const MatrixBase& a, VectorBase& out, int k, int m, double tol, bool skew) {
     // Symmetric input has a float64 output (real values), everything else complex128.
-    const bool symmetric = dynamic_cast<DenseVector<double>*>(&out) != nullptr;
+    const bool symmetric = out.get_data_type() == DataType::FLOAT64;
     eig_topk(a, out, nullptr, k, m, tol,
              symmetric ? TopkKind::Symmetric : skew ? TopkKind::Antisymmetric : TopkKind::General,
              std::complex<double>(1.0, 0.0), "eigvals_arnoldi");
@@ -560,18 +558,15 @@ std::vector<size_t> skew_order(const std::vector<double>& mu) {
 
 }  // namespace
 
-void CpuSolver::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
+void cpu::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
     if (k <= 0) {
-        throw std::invalid_argument("CpuSolver::eigvals_skew requires positive k");
+        throw std::invalid_argument("eigvals_skew: requires positive k");
     }
     if (a.rows() != a.cols()) {
-        throw std::invalid_argument("CpuSolver::eigvals_skew requires a square matrix");
+        throw std::invalid_argument("eigvals_skew: requires a square matrix");
     }
 
-    auto* out_c = dynamic_cast<DenseVector<std::complex<double>>*>(&out);
-    if (!out_c) {
-        throw std::runtime_error("CpuSolver::eigvals_skew output must be DenseVector<complex<double>>");
-    }
+    auto* out_c = &cls::expect<DenseVector<std::complex<double>>>(out);  // the entry made it
 
     const uint64_t n = a.rows();
     const int kk = std::min(k, static_cast<int>(n));
@@ -581,24 +576,21 @@ void CpuSolver::eigvals_skew(const MatrixBase& a, VectorBase& out, int k) {
     for (int t = 0; t < kk; ++t) out_c->set(t, std::complex<double>(0.0, mu[order[t]]));
 }
 
-void CpuSolver::eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k) {
+void cpu::eig_skew(const MatrixBase& a, VectorBase& eigenvalues, MatrixBase& eigenvectors, int k) {
     if (k <= 0) {
-        throw std::invalid_argument("CpuSolver::eig_skew requires positive k");
+        throw std::invalid_argument("eig_skew: requires positive k");
     }
     if (a.rows() != a.cols()) {
-        throw std::invalid_argument("CpuSolver::eig_skew requires a square matrix");
+        throw std::invalid_argument("eig_skew: requires a square matrix");
     }
 
-    auto* out_w = dynamic_cast<DenseVector<std::complex<double>>*>(&eigenvalues);
-    auto* out_v = dynamic_cast<DenseMatrix<std::complex<double>>*>(&eigenvectors);
-    if (!out_w || !out_v) {
-        throw std::runtime_error("CpuSolver::eig_skew output must be complex<double> vector + matrix");
-    }
+    auto* out_w = &cls::expect<DenseVector<std::complex<double>>>(eigenvalues);  // the entry made both
+    auto* out_v = &cls::expect<DenseMatrix<std::complex<double>>>(eigenvectors);
 
     const uint64_t n = a.rows();
     const int kk = std::min(k, static_cast<int>(n));
     if (eigenvectors.rows() != n || eigenvectors.cols() != static_cast<uint64_t>(kk)) {
-        throw std::invalid_argument("CpuSolver::eig_skew eigenvectors matrix bad shape");
+        throw std::invalid_argument("eig_skew: eigenvectors matrix bad shape");
     }
 
     std::vector<std::complex<double>> h;

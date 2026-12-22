@@ -1,0 +1,123 @@
+// The memory budget; see include/pycauset/core/MemoryBudget.hpp.
+#include "pycauset/core/MemoryBudget.hpp"
+
+#include "pycauset/core/Errors.hpp"
+#include "pycauset/core/IOAccelerator.hpp"
+#include "pycauset/core/MemoryGovernor.hpp"
+#include "pycauset/core/WriteBehind.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <string>
+
+namespace pycauset::core::budget {
+
+namespace {
+std::atomic<uint64_t> g_claimed{0};
+std::atomic<uint64_t> g_held[3]{0, 0, 0};  // Held::dirty, Held::resident, Held::closing
+std::atomic<uint64_t> g_limit{0};
+thread_local int64_t t_request = -1;
+
+uint64_t less(uint64_t a, uint64_t b) { return a > b ? a - b : 0; }
+
+// The governor's figure less what is kept back, capped by the limit less what the process holds.
+uint64_t free_less(uint64_t keep) {
+    const uint64_t avail = less(MemoryGovernor::instance().get_available_system_ram(), keep);
+    const uint64_t cap = g_limit.load(std::memory_order_relaxed);
+    if (cap == 0) return avail;
+    return std::min(avail, less(cap, MemoryGovernor::instance().read_pressure().process_private + claimed()));
+}
+}  // namespace
+
+uint64_t held(Held kind) { return g_held[static_cast<int>(kind)].load(std::memory_order_relaxed); }
+void hold(Held kind, uint64_t bytes) { g_held[static_cast<int>(kind)].store(bytes, std::memory_order_relaxed); }
+
+uint64_t claimed() {
+    return g_claimed.load(std::memory_order_relaxed) + held(Held::dirty) + held(Held::resident) + held(Held::closing);
+}
+
+bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
+
+uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + claimed()); }
+
+uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin()); }
+
+uint64_t room_for_held() {
+    // (The closing temporaries are not the write-behind's to give back.)
+    return free_less(MemoryGovernor::instance().get_safety_margin() + g_claimed.load(std::memory_order_relaxed) +
+                     held(Held::closing));
+}
+
+bool fits(uint64_t bytes, Margin margin) {
+    if (margin == Margin::half) {
+        if (bytes < kSmallBytes) return true;  // a small export: as a small object's placement
+        // Half the reserve, at most half the default one (10% of the RAM, at most 2 GiB): a
+        // larger reserve set for PyCauset's own objects does not refuse a small export (157).
+        const MemoryGovernor& g = MemoryGovernor::instance();
+        const uint64_t keep = std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
+        return bytes < free_less(keep + claimed());
+    }
+    const uint64_t r = room();
+    return bytes < r;
+}
+
+void set_limit(uint64_t bytes) { g_limit.store(bytes, std::memory_order_relaxed); }
+uint64_t limit() { return g_limit.load(std::memory_order_relaxed); }
+
+int64_t set_thread_request(int64_t ram_up_to) {
+    const int64_t previous = t_request;
+    t_request = ram_up_to < 0 ? -1 : ram_up_to;
+    return previous;
+}
+int64_t thread_request() { return t_request; }
+
+bool place_in_ram(uint64_t bytes, bool claimed) {
+    if (t_request >= 0 && bytes > static_cast<uint64_t>(t_request)) return false;
+    if (claimed) return true;
+    if (bytes < kSmallBytes) return true;
+    const uint64_t reserve = MemoryGovernor::instance().get_safety_margin();
+    switch (MemoryGovernor::instance().read_pressure().level) {  // a reading at most 50 ms old
+        case MemoryPressure::high: return bytes <= (uint64_t{64} << 20) && fits(bytes);
+        case MemoryPressure::rising: return bytes < less(room(), reserve);
+        default: return fits(bytes);
+    }
+}
+
+uint64_t derived_share() { return room() / 2; }
+
+uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
+    const auto r = MemoryGovernor::instance().read_pressure();
+    const uint64_t mine = resident_bytes(p, bytes);
+    // The write-behind's resident part of the range (Windows) is held for it in the ledger: a
+    // claim of this range, not against it (counted against it, an 11.7 GB file with 24 GB free
+    // was let go at every pass of eigvalsh: 501 s against 170).
+    const uint64_t held_for_it = std::min<uint64_t>(resident_part(p, bytes), held(Held::resident));
+    const uint64_t others = less(r.process_file_resident, mine);
+    const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
+    return less(std::min(cap, room() + held_for_it + mine), in_flight);
+}
+
+Claim::Claim(uint64_t min, uint64_t want, const char* what) {
+    want = std::max(want, min);
+    uint64_t r = room();
+    switch (MemoryGovernor::instance().pressure()) {
+        case MemoryPressure::high: r = 0; break;
+        case MemoryPressure::rising: r /= 2; break;
+        default: break;
+    }
+    if (min >= kSmallBytes && min > room()) {
+        char msg[320];
+        std::snprintf(msg, sizeof msg,
+                      "%s: needs at least %.1f MB of working memory and %.1f MB are free above the memory "
+                      "reserve; refused before anything was allocated",
+                      what, static_cast<double>(min) / 1e6, static_cast<double>(room()) / 1e6);
+        throw pycauset::storage_error(msg);
+    }
+    bytes_ = std::clamp(r, min, want);
+    g_claimed.fetch_add(bytes_, std::memory_order_relaxed);
+}
+
+Claim::~Claim() { g_claimed.fetch_sub(bytes_, std::memory_order_relaxed); }
+
+}  // namespace pycauset::core::budget

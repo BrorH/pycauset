@@ -150,9 +150,9 @@ def test_lu_reconstructs(dtype, shape):
     a = (rng.integers(-5, 6, shape) if dtype == "int8" else rng.standard_normal(shape)).astype(dtype)
     p, l, u = pc.lu(pc.matrix(a))
     k = min(shape)
-    assert p.shape == (shape[0], shape[0]) and l.shape == (shape[0], k) and u.shape == (k, shape[1])
+    assert p.shape == (shape[0],) and l.shape == (shape[0], k) and u.shape == (k, shape[1])
     pp, ll, uu = to_np(p), to_np(l), to_np(u)
-    np.testing.assert_allclose(pp @ ll @ uu, a, atol=1e-4)
+    np.testing.assert_allclose((ll @ uu)[pp], a, atol=1e-4)
     np.testing.assert_allclose(np.tril(ll), ll)
     np.testing.assert_allclose(np.triu(uu), uu)
 
@@ -206,6 +206,16 @@ def test_cross_bool_raises():
 def test_vecdot_conjugates_first():
     a, b = np.array([1 + 1j, 2]), np.array([3, 1j])
     assert complex(pc.vecdot(pc.vector(a), pc.vector(b))) == pytest.approx(np.vdot(a, b))
+
+
+def test_vecdot_ignores_orientation():
+    # A row (transposed) vector is the same vector: vecdot(v, w.T) was an outer product and
+    # vecdot(v.T, w.T) raised (fuzz, pc.vecdot on the T view).
+    a, b = np.array([1 + 1j, 2, -3]), np.array([3, 1j, 2])
+    v, w = pc.vector(a), pc.vector(b)
+    for x, y in ((v, w), (v.T, w), (v, w.T), (v.T, w.T)):
+        assert complex(pc.vecdot(x, y)) == pytest.approx(np.vdot(a, b))
+    assert complex(pc.vecdot(v.H, w)) == pytest.approx(np.vdot(a.conj(), b))
 
 
 @pytest.mark.parametrize("ord", [None, "fro", "nuc", 1, -1, 2, -2, np.inf, -np.inf])

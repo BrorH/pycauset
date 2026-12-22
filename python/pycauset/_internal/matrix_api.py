@@ -9,14 +9,17 @@ a NumPy array).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from typing import Any
+
+import numpy as np
 
 from . import dtypes as _dtypes
 from . import export_guard
 from .dtypes import infer_sequence_dtype as _infer_sequence_dtype
 from .dtypes import normalize_dtype as _normalize_dtype
 from .formatting import MatrixMixin
-from .native_threshold import temporary_native_memory_threshold
 
 _native: Any | None = None
 
@@ -32,10 +35,10 @@ def configure(*, native: Any) -> None:
 def dtype_or_raise(dtype: Any) -> str | None:
     """The internal dtype name; None only for `dtype=None`. Anything unparsable raises (a typo
     became float64 in `vector` / `zeros`)."""
-    import numpy as np
-
+    if dtype is None:
+        return None
     target = _normalize_dtype(dtype, np_module=np)
-    if dtype is not None and target is None:
+    if target is None:
         raise TypeError(f"unsupported dtype: {dtype!r}")
     return target
 
@@ -48,16 +51,29 @@ def check_storage(storage: Any) -> None:
         )
 
 
+@contextmanager
+def files_above(limit_bytes: int) -> Iterator[None]:
+    """A placement request: objects created on this thread inside the block (and on the worker
+    threads of its operations) that are larger than `limit_bytes` go to files (0: every one).
+    Other threads are not affected: the request is the engine's per-thread one (MemoryBudget.hpp)."""
+    previous = _native._set_thread_placement(int(limit_bytes))
+    try:
+        yield
+    finally:
+        _native._set_thread_placement(int(previous))
+
+
 def _placement(storage: Any, max_in_ram_bytes: int | None, nbytes: int | None) -> Any:
     """Where a new object goes: `storage="disk"` forces a file; `max_in_ram_bytes` sends an
-    object larger than it to a file. Otherwise the global threshold decides."""
-    from contextlib import nullcontext
-
+    object larger than it to a file. Otherwise the memory budget decides."""
     if storage == "disk":
-        return temporary_native_memory_threshold(_native, 0)
+        return files_above(0)
     if max_in_ram_bytes is not None and nbytes is not None and nbytes > max_in_ram_bytes:
-        return temporary_native_memory_threshold(_native, int(max_in_ram_bytes))
-    return nullcontext()
+        return files_above(int(max_in_ram_bytes))
+    return _BUDGET
+
+
+_BUDGET = nullcontext()  # (reusable: one object for every call the budget alone places)
 
 
 def allocate(shape: tuple[int, ...], dtype: Any, *, storage: Any = None,
@@ -78,8 +94,6 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
                max_in_ram_bytes: int | None = None) -> Any:
     """A 1-D or 2-D ndarray as a native vector / matrix of dtype `target` (None: the array's).
     The one import path of `matrix` and `vector`."""
-    import numpy as np
-
     if target == "complex_float16":
         # No NumPy dtype: import as complex64, then the engine's one conversion (setting
         # element by element from Python takes 0.8 s for 10^6 elements). Double-precision input as
@@ -93,7 +107,6 @@ def from_array(data: Any, target: str | None, *, storage: Any = None,
             return out[0] if c.ndim == 1 else out
     if target is not None and data.dtype != np.dtype(_NUMPY_DTYPE[target]):
         data = data.astype(_NUMPY_DTYPE[target])
-    data = np.ascontiguousarray(data)
     with _placement(storage, max_in_ram_bytes, int(data.nbytes)):
         return _native._asarray(data)
 
@@ -102,8 +115,6 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
     """Build a dense matrix from a size, a NumPy array or nested sequences."""
     if _native is None:
         raise RuntimeError("pycauset matrix construction is not configured")
-    import numpy as np
-
     target = dtype_or_raise(dtype)
     max_in_ram_bytes = kwargs.pop("max_in_ram_bytes", None)
     storage = kwargs.pop("storage", None)
@@ -111,7 +122,7 @@ def Matrix(size_or_data: Any, dtype: Any = None, **kwargs: Any) -> Any:
     if "backing_file" in kwargs:
         raise TypeError(
             "matrix() does not accept 'backing_file'. For persistent storage use save()/load(); "
-            "for placement in a file use storage='disk' or set_memory_threshold()."
+            "for placement in a file use storage='disk'."
         )
     if kwargs:
         raise TypeError(f"matrix() got unexpected keyword arguments: {sorted(kwargs)}")

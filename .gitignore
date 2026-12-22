@@ -81,12 +81,16 @@ out/
 *~
 
 # --- Project Specific ---
-# benchmarks/: the scripts and the README are tracked; anything else there is local output.
+# benchmarks/: the scripts, the README and the benchmark database (db/, BENCHMARKS.md) are
+# tracked; anything else there is local output.
 benchmarks/*
 !benchmarks/*.py
+!benchmarks/*.cpp
 !benchmarks/README.md
+!benchmarks/db/
 .pycauset/
 *.pycauset
+!tests/files/**/*.pycauset
 storage/
 site/
 demos/output/
@@ -135,5 +139,5 @@ third_party/
 /pin2.log
 /pin7.log
 /*.pdf
-review/atlas/large_*.json
+documentation/dev/atlas/large_*.json
 .claude/worktrees/

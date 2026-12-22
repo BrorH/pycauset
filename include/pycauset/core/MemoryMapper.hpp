@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,16 +26,46 @@ struct UninitializedStorage {
     UninitializedStorage& operator=(const UninitializedStorage&) = delete;
     static bool active();
 };
+
+// While one of these is alive on a thread, an existing file opened as an object's storage
+// (PersistentObject's open of a file at an offset) is a section being written, not a saved
+// snapshot: mapped shared and writable, the file extended to the section's end first (with the
+// disk reserve's check), and its first bytes not read (save's staging container gets its header
+// last). Save computes a pending result straight into its payload section this way (530).
+struct SectionStorage {
+    SectionStorage();
+    ~SectionStorage();
+    SectionStorage(const SectionStorage&) = delete;
+    SectionStorage& operator=(const SectionStorage&) = delete;
+    static bool active();
+};
+
+// The disk reserve's check for a writer other than a new backing file (MemoryMapper checks its
+// own): writing `bytes` more into the open file `os_handle` (a file descriptor on POSIX, the OS
+// handle on Windows) must leave the disk reserve free on its disk (5% of the disk, at most
+// 10 GiB: a full system disk stops the whole machine). pycauset::storage_error otherwise
+// (MemoryError in Python), naming `what`; nothing when the free space cannot be read.
+void require_disk_room(int64_t os_handle, uint64_t bytes, const std::string& what);
 }  // namespace pycauset
+
+// Byte runs a write changes, for the write gate (PersistentObject::ensure_unique): `count` runs of
+// `bytes`, `stride` apart, from data byte `offset` (the storage's own layout, every view folded).
+struct WriteRun {
+    uint64_t offset = 0, bytes = 0, stride = 0, count = 1;
+};
 
 class MemoryMapper {
 public:
     // size is the size of the DATA section.
-    // private_writes: map an existing file copy-on-write (MAP_PRIVATE / FILE_MAP_COPY). Reads
-    // come from the file; a written page becomes private memory; the file never changes. Used
-    // for saved snapshots (pc.load). A private mapping cannot be remapped.
+    // private_writes: map an existing file copy-on-write. Reads come from the file; a written
+    // page becomes private memory; the file never changes. Used for saved snapshots (pc.load).
+    // The mapping is read-only until the write gate (bump_version) first opens it: Windows
+    // charges a copy-on-write view's every page to the commit limit when it is mapped, so a
+    // loaded file that is only read charges nothing (535; a 41.5 GB file took 41.5 GB of commit
+    // at each load). A private mapping cannot be remapped.
+    // section: bytes [offset, offset + data_size) of an existing file being written (SectionStorage).
     MemoryMapper(const std::string& filename, size_t data_size, size_t offset = 0, bool create_new = false,
-                 bool private_writes = false);
+                 bool private_writes = false, bool section = false);
     ~MemoryMapper();
 
     void* get_data();
@@ -44,6 +75,14 @@ public:
     size_t get_offset() const { ensure(); return offset_; }
     const std::string& get_filename() const { ensure(); return filename_; }
     bool is_private() const { ensure(); return private_; }
+    // The write gate of a copy-on-write (loaded) file (PersistentObject::ensure_unique): whether a
+    // write of `runs` may go to its private pages, which it then records as written. A write costs
+    // what it writes: the pages of the runs not written before must fit the memory budget (they
+    // are memory nothing releases; POSIX's MAP_NORESERVE takes a page when it is first written).
+    // Windows charges the whole view to the commit limit when it becomes writable (FILE_MAP_COPY),
+    // counted in the process's private memory from then on: its first write needs room for the
+    // whole view, as before. False: copy the storage first. True for a shared mapping or RAM storage.
+    bool admit_private_write(const std::vector<WriteRun>& runs);
     bool is_heap() const { ensure(); return heap_; }
 
     // Explicit reads (core/RangeReader.hpp; Windows). A file of at least
@@ -56,6 +95,16 @@ public:
     // Why there is no read handle: "small" (below the minimum when mapped, or RAM / POSIX),
     // "sector size" (a volume with sectors above 4 KiB), "reopen failed".
     const char* no_read_handle_reason() const { ensure(); return read_why_; }
+    // Explicit writes (core/RangeWriter.hpp): a handle for writing the data straight to the file
+    // (Windows: ReOpenFile of the mapping's own handle, overlapped, unbuffered and write-through;
+    // POSIX: a file descriptor kept from map time), for the one call that writes a fresh result.
+    // Given once: a fresh file (created here, shared, at least explicit_read_min_bytes()) that no
+    // write has gone through the write gate yet; null after that and for every other storage.
+    // The sink gives it back with release_write_handle when done.
+    void* take_write_handle();
+    void release_write_handle(void* handle);
+    // The storage is no longer fresh (a destination, a write through the mapping): no write handle.
+    void end_fresh() { fresh_.store(false, std::memory_order_release); }
     // Direct reads bypass the file cache, so the mapping's dirty pages are written to the file
     // first (a shared mapping: a fresh result, element writes; a copy-on-write file has none).
     // Once per version: a flush scans the whole view even when nothing is dirty (seconds for a
@@ -80,7 +129,20 @@ public:
     using Producer = std::function<std::shared_ptr<MemoryMapper>()>;
     static std::shared_ptr<MemoryMapper> pending(Producer producer, std::shared_ptr<const pycauset::LazyRecipe> recipe);
     bool is_pending() const { return pending_.load(std::memory_order_acquire); }
+    // Counts a read answered from the recipe instead of the storage (an element of a lazy
+    // product: a row times a column); false from read number `limit` + 1 on, when computing the
+    // storage once is the cheaper answer. The count belongs to this storage. (It was kept per
+    // thread by the storage's address: a new pending storage at a freed one's address inherited
+    // its count, and its first element read computed the whole product.)
+    bool count_recipe_read(int limit) const { return pending_reads_.fetch_add(1, std::memory_order_relaxed) < limit; }
     std::shared_ptr<const pycauset::LazyRecipe> recipe() const;
+    // The producer run on its own (the runner's way, as a realize runs it): the storage it builds,
+    // not adopted. The caller fulfils with it, or with the same values elsewhere (save's file:
+    // the product was computed into its section). Null once realized.
+    std::shared_ptr<MemoryMapper> produce() const;
+    // This pending storage takes `src` (its values, the storage `src`'s alone) as a realize does;
+    // nothing when it is realized already.
+    void fulfil(std::shared_ptr<MemoryMapper> src) const;
     void ensure() const {
         if (pending_.load(std::memory_order_acquire)) [[unlikely]] realize();
     }
@@ -106,7 +168,7 @@ public:
     // The names of this process's live temporary files (on POSIX no longer in the directory).
     static std::vector<std::string> live_temporary_files();
 
-    // Storage version and derived-value cache (review/features/DERIVED_CACHE.md). The storage
+    // Storage version and derived-value cache (documentation/dev/design/DERIVED_CACHE.md). The storage
     // is the owner: every view of the same payload shares it. `bump_version` runs before any
     // byte can change (PersistentObject::ensure_unique, the write gate of copy-on-write).
     // Each entry carries the version it was computed at and is returned only while that is
@@ -117,20 +179,25 @@ public:
     // fresh one, never the version its source had (a Python staleness pin compared versions of
     // different storages).
     uint64_t version() const { return version_.load(std::memory_order_acquire); }
+
     void bump_version() {
-        if (private_) written_.store(true, std::memory_order_release);
+        fresh_.store(false, std::memory_order_release);  // (take_write_handle: no longer fresh)
+        if (private_) {
+            if (!writable_.load(std::memory_order_acquire)) make_writable();
+            written_.store(true, std::memory_order_release);
+        }
         version_.store(next_version(), std::memory_order_release);
         if (has_cache_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(cache_mutex_);
-            cache_.clear();
+            cache_->clear();
             has_cache_.store(false, std::memory_order_release);
         }
     }
     bool cache_get(const std::string& key, std::any& out) const {
         if (!has_cache_.load(std::memory_order_acquire)) return false;
         std::lock_guard<std::mutex> lock(cache_mutex_);
-        const auto it = cache_.find(key);
-        if (it == cache_.end() || it->second.computed_at != version()) return false;
+        const auto it = cache_->find(key);
+        if (it == cache_->end() || it->second.computed_at != version()) return false;
         out = it->second.value;
         return true;
     }
@@ -138,8 +205,9 @@ public:
     std::map<std::string, std::any> cache_snapshot() const {
         std::lock_guard<std::mutex> lock(cache_mutex_);
         std::map<std::string, std::any> out;
+        if (!cache_) return out;
         const uint64_t now = version();
-        for (const auto& [key, entry] : cache_) {
+        for (const auto& [key, entry] : *cache_) {
             if (entry.computed_at == now) out.emplace(key, entry.value);
         }
         return out;
@@ -147,11 +215,17 @@ public:
     void cache_put(const std::string& key, uint64_t computed_at, std::any value) {
         if (version() != computed_at) return;  // changed meanwhile
         std::lock_guard<std::mutex> lock(cache_mutex_);
-        cache_[key] = CacheEntry{computed_at, std::move(value)};
+        if (!cache_) cache_.emplace();
+        (*cache_)[key] = CacheEntry{computed_at, std::move(value)};
         has_cache_.store(true, std::memory_order_release);
     }
 
+    // Bytes of new backing files made so far in the process (temporaries included), for the
+    // tests that check an operation writes no O(n^2) file (tests/scale/test_no_quadratic_ram.py).
+    static uint64_t files_created_bytes();
+
 private:
+    static std::atomic<uint64_t>& files_created_counter();
     // Out of line (MemoryMapper.cpp): one counter per process. An inline function's static is
     // one per DLL on Windows, and versions bumped in the bindings would repeat the core's.
     static uint64_t next_version();
@@ -162,7 +236,10 @@ private:
         uint64_t computed_at;
         std::any value;
     };
-    std::map<std::string, CacheEntry> cache_;
+    // Made by the first cache_put (has_cache_ is set only after it, so a reader that saw
+    // has_cache_ finds a map): most storages never hold a derived value, and an empty std::map
+    // allocates in its constructor with MSVC's library.
+    std::optional<std::map<std::string, CacheEntry>> cache_;
 
     struct FileHeader {
         char magic[8];      // "PYCAUSET"
@@ -185,9 +262,22 @@ private:
     const char* read_why_ = "small";  // no_read_handle_reason()
     mutable std::atomic<uint64_t> flushed_version_{0};  // flush_for_reads: the version last flushed (0: never)
     std::atomic<bool> written_{false};  // written_since_mapped()
+    // A private mapping: its pages written so far, a bit each from base_ptr_ (admit_private_write).
+    mutable std::mutex written_pages_mutex_;
+    std::vector<uint64_t> written_pages_;
+    std::atomic<bool> fresh_{false};  // take_write_handle: a new shared file, its handle not taken
+    int write_fd_ = -1;  // POSIX: take_write_handle's descriptor, kept from map time for fresh files
     // POSIX keeps no file descriptor: the mapping keeps the file alive (one
     // open fd per object hit the 1,024 limit).
     bool private_ = false;
+    bool section_ = false;  // a section of an existing file being written (SectionStorage)
+    // A private mapping's writes: open once the write gate has passed (make_writable). Windows
+    // then maps a second, copy-on-write view and keeps the read-only one (`ro_view_`) until the
+    // storage closes: a reader that took its pointer before the gate goes on reading it.
+    std::atomic<bool> writable_{true};
+    std::mutex writable_mutex_;
+    void* ro_view_ = nullptr;
+    void make_writable();
     bool unlink_on_close_ = false;
     long unlink_pid_ = 0;  // the process that deletes the file (set_temporary's)
     bool unlinked_ = false;  // POSIX: the name was removed by set_temporary
@@ -201,8 +291,11 @@ private:
     explicit MemoryMapper(PendingTag);
     void realize() const;
     void realize_now() const;
+    std::shared_ptr<MemoryMapper> run_producer() const;   // null when realized meanwhile
+    void take_produced(std::shared_ptr<MemoryMapper> src) const;
     void adopt(MemoryMapper& src);  // takes src's storage (src is left empty)
     mutable std::atomic<bool> pending_{false};
+    mutable std::atomic<int> pending_reads_{0};
     mutable std::once_flag realize_once_;
     mutable std::mutex pending_mutex_;  // producer_ and recipe_
     mutable Producer producer_;

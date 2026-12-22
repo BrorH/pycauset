@@ -8,9 +8,9 @@ progress line in a batch job, a trace of what the engine did. Each one is a func
 
 | setting | default | functions |
 |---|---|---|
-| memory threshold: objects above it live in files | 1 GiB | [`set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md), [`get_memory_threshold`](../docs/functions/pycauset.get_memory_threshold.md) |
-| backing directory: where those files go | `.pycauset` in the working directory at import | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) |
+| backing directory: where files of objects that do not fit in RAM go | `.pycauset` in the working directory at import | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) |
 | memory reserve: RAM left free for the machine | 10% of the RAM, at most 2 GiB | [`set_memory_reserve`](../docs/functions/pycauset.set_memory_reserve.md), [`get_memory_reserve`](../docs/functions/pycauset.get_memory_reserve.md) |
+| memory limit: the most memory PyCauset holds | none | [`set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md), [`get_memory_limit`](../docs/functions/pycauset.get_memory_limit.md) |
 | threads (PyCauset's pool and OpenBLAS) | the CPUs this process may use | [`set_num_threads`](../docs/functions/pycauset.set_num_threads.md), [`get_num_threads`](../docs/functions/pycauset.get_num_threads.md) |
 | progress line of long calls | on, after 5 seconds | [`set_progress`](../docs/functions/pycauset.set_progress.md) |
 | largest export to NumPy | none (only free RAM) | [`set_export_max_bytes`](../docs/functions/pycauset.set_export_max_bytes.md) |
@@ -18,16 +18,15 @@ progress line in a batch job, a trace of what the engine did. Each one is a func
 | IO trace of each call | off | [`set_io_trace`](../docs/functions/pycauset.set_io_trace.md), [`last_io_trace`](../docs/functions/pycauset.last_io_trace.md), [`clear_io_traces`](../docs/functions/pycauset.clear_io_traces.md) |
 | a log line per heavy call | off | [`pc.debug_mode = True`](../docs/parameters/pycauset.debug_mode.md) |
 
-## Memory threshold and backing directory
+## Backing directory
 
-A new object up to the memory threshold (1 GiB) lives in RAM. A larger one, or one that does
-not fit in free RAM, lives in a file in the backing directory, and works the same, so it can be
-larger than RAM. Its `backing_file` attribute names the file, and is `':memory:'` for an object
-in RAM.
+A new object lives in RAM while it fits: the free RAM less the memory reserve, less the working
+memory of running calls, and within the memory limit if one is set. One that does not fit lives
+in a file in the backing directory, and works the same, so it can be larger than RAM. Its
+`backing_file` attribute names the file, and is `':memory:'` for an object in RAM.
 
 Set the backing directory once, right after import and before you create anything large, to a
-folder on a disk with room. Here the threshold is also lowered to 1 MiB, so that a 2 MB matrix
-goes to a file:
+folder on a disk with room. Here `storage="disk"` sends a 2 MB matrix to a file:
 
 <!-- A temporary folder stands in for the disk with room. -->
 <!--
@@ -43,13 +42,9 @@ my_folder = tempfile.mkdtemp()
 
 ```pycon
 >>> folder = pc.set_backing_dir(my_folder)
->>> pc.set_memory_threshold(1024**2)
-1048576
->>> M = pc.zeros((500, 500))
+>>> M = pc.zeros((500, 500), storage="disk")
 >>> M.backing_file == ":memory:"
 False
->>> pc.set_memory_threshold(None)
-1073741824
 ```
 
 The file is deleted when the last object using it goes, and every backing directory is cleaned
@@ -78,8 +73,24 @@ programs. Results never depend on it.
 >>> default = pc.set_memory_reserve(None)
 ```
 
-[[guides/Storage and Memory|Storage and Memory]] explains how the threshold, the reserve and
-the operating system's memory pressure decide where an object lives.
+## Memory limit
+
+On a machine you share, the memory limit caps what PyCauset holds: new objects go to files once
+its private memory would pass the limit, and kernels take smaller working buffers. Objects
+already made stay where they are, and results never depend on it. There is none by default
+(`PYCAUSET_MEMORY_LIMIT`, in bytes or with K, M, G or T, sets one at import), and `None`
+restores the one in effect at import:
+
+```pycon
+>>> pc.set_memory_limit(8 * 1024**3)
+8589934592
+>>> pc.get_memory_limit()
+8589934592
+>>> pc.set_memory_limit(None)
+```
+
+[[guides/Storage and Memory|Storage and Memory]] explains how the reserve, the limit and the
+operating system's memory pressure decide where an object lives.
 
 ## Threads
 
@@ -98,10 +109,9 @@ from the environment, when it is set there:
 | environment variable | effect |
 |---|---|
 | `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` | the default thread count (one per rank in an MPI or Slurm job) |
-| `OPENBLAS_THREAD_TIMEOUT` | how long BLAS threads spin after a call; `import pycauset` sets it to 18 |
+| `OPENBLAS_THREAD_TIMEOUT` | how long BLAS threads spin after a call (NumPy's too); `import pycauset` sets it to 18 |
 
-[[guides/Performance Guide|Performance Guide]] says why `import pycauset` should come before
-`import numpy`.
+[[guides/Performance Guide|Performance Guide]], "Threads", says why.
 
 ### Using PyCauset from several Python threads
 
@@ -167,21 +177,21 @@ Here the matrix is the 0/1 matrix of a small causal set, `C[i, j]` is 1 when eve
 before event `j`:
 
 ```pycon
->>> C = pc.causet(6, seed=1).C
+>>> C = pc.spacetime.MinkowskiDiamond(2).sprinkle(6, seed=9).C
 >>> print(C)
-[[0 0 1 1 1 1]
+[[0 1 1 0 1 1]
  [0 0 1 0 1 1]
  [0 0 0 0 1 1]
  [0 0 0 0 0 1]
- [0 0 0 0 0 1]
+ [0 0 0 0 0 0]
  [0 0 0 0 0 0]]
 >>> previous = pc.set_bool_print("blocks", one="#", zero=".")
 >>> print(C)
-..####
+.##.##
 ..#.##
 ....##
 .....#
-.....#
+......
 ......
 ```
 
@@ -204,13 +214,11 @@ trace a product write [`pc.matmul(A, B)`](../docs/functions/pycauset.matmul.md),
 product as `A.dot(B)`.
 
 [`pc.last_io_trace("matmul")`](../docs/functions/pycauset.last_io_trace.md) returns the most
-recent record of that operation, [`pc.last_io_trace()`](../docs/functions/pycauset.last_io_trace.md) the most recent of any. Here the memory threshold is lowered so that a small matrix goes to a file, and the trace
+recent record of that operation, [`pc.last_io_trace()`](../docs/functions/pycauset.last_io_trace.md) the most recent of any. Here a small matrix is put in a file with `storage="disk"`, and the trace
 confirms that the product read it from there:
 
 ```pycon
->>> pc.set_memory_threshold(1024**2)
-1048576
->>> F = pc.zeros((500, 500))
+>>> F = pc.zeros((500, 500), storage="disk")
 >>> previous = pc.set_io_trace(True)
 >>> y = pc.matmul(F, pc.ones(500))
 >>> trace = pc.last_io_trace("matmul")
@@ -225,7 +233,6 @@ confirms that the product read it from there:
 pc.set_io_trace(previous)
 pc.clear_io_traces()
 del F, y
-pc.set_memory_threshold(None)
 ```
 -->
 
@@ -268,7 +275,7 @@ into errors, as one group or by kind:
 - [[guides/Storage and Memory|Storage and Memory]]
 - [[guides/Performance Guide|Performance Guide]]
 - [[guides/Lazy Evaluation|Lazy Evaluation]]
-- [[docs/functions/pycauset.set_memory_threshold.md|pycauset.set_memory_threshold]]
+- [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]]
 - [[docs/functions/pycauset.set_backing_dir.md|pycauset.set_backing_dir]]
 - [[docs/functions/pycauset.set_memory_reserve.md|pycauset.set_memory_reserve]]
 - [[docs/functions/pycauset.set_num_threads.md|pycauset.set_num_threads]]

@@ -13,7 +13,7 @@ PyCauset has one class per **storage structure**. The element type is an attribu
 | [[docs/classes/matrix/pycauset.SkewHermitianMatrix.md|SkewHermitianMatrix]] | the upper triangle, `A == -A.conj().T` | complex dtypes |
 | [[docs/classes/matrix/pycauset.DiagonalMatrix.md|DiagonalMatrix]] | the diagonal | all 15 |
 | [[docs/classes/matrix/pycauset.IdentityMatrix.md|IdentityMatrix]] | nothing (read-only) | all 15 |
-| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | a grid of other matrices (experimental) | the promotion of its blocks |
+| [[docs/classes/matrix/pycauset.BlockMatrix.md|BlockMatrix]] | a grid of other matrices | the promotion of its blocks |
 
 A complex `SymmetricMatrix` (`A == A.T`) and a `HermitianMatrix` (`A == A.conj().T`) are
 different structures. `complex_float16` stores interleaved float16 pairs (4 bytes per element)

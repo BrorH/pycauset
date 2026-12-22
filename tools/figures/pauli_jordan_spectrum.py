@@ -22,7 +22,7 @@ INK, MUTED = "#191919", "#666666"
 def main():
     fig, ax = plt.subplots(figsize=(7, 4.2), facecolor="white")
     for n, color in COLORS.items():
-        c = pc.causet(n=n, seed=1)
+        c = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1)
         w = np.asarray(pc.eigvalsh(pc.pauli_jordan(c)))
         pos = np.sort(w[w > 1e-9 * w.max()])[::-1]  # the rounding-level zeros left out
         k = np.arange(1, len(pos) + 1)

@@ -2,6 +2,7 @@
 
 #include "pycauset/matrix/MatrixBase.hpp"
 #include "pycauset/core/MatrixTraits.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/StorageUtils.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
@@ -21,7 +22,7 @@ public:
         : DiagonalMatrixBase(n, pycauset::Structure::DIAGONAL, MatrixTraits<T>::data_type) {
         uint64_t size_in_bytes = n * sizeof(T);
         initialize_storage(size_in_bytes, backing_file, 
-                         std::string("diagonal_") + MatrixTraits<T>::name, 
+                         std::string("diagonal_") + pycauset::dtype_name(MatrixTraits<T>::data_type), 
                          sizeof(T),
                          pycauset::Structure::DIAGONAL, 
                          MatrixTraits<T>::data_type,
@@ -84,7 +85,7 @@ public:
 
     // The view rule lives in math/ViewValue.hpp (one definition).
     double element_as_double(uint64_t i, uint64_t j) const override {
-        if constexpr (is_complex_storage_v<T>) {
+        if constexpr (rules::Rules<T>::kind == rules::Kind::Complex) {
             throw std::runtime_error("Complex matrix does not support get_element_as_double; use get_element_as_complex");
         } else {
             return element_as_complex(i, j).real();
@@ -92,7 +93,7 @@ public:
     }
 
     std::complex<double> element_as_complex(uint64_t i, uint64_t j) const override {
-        if (i != j && i < rows() && j < cols()) return structural_zero<T>(scalar_, is_conjugated());  // (ViewValue.hpp)
+        if (i != j && i < rows() && j < cols()) return {};  // (ViewValue.hpp)
         return view_value(get(i, j), scalar_, is_conjugated());
     }
 
@@ -103,23 +104,22 @@ public:
     T* data() { return static_cast<T*>(require_mapper()->get_data()); }
     const T* data() const { return static_cast<const T*>(require_mapper()->get_data()); }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override {
         return scaled_clone(factor);
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
         return scaled_clone(static_cast<double>(factor));
     }
 
-    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor, const std::string& = "") const override {
+    std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> factor) const override {
         return scaled_clone(factor);
     }
 
 
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override {
+    std::unique_ptr<MatrixBase> transpose() const override {
         // Shares storage (copy-on-write), O(1); the flag matters for windows.
-        (void)result_file;
         return transposed_clone();
     }
 };

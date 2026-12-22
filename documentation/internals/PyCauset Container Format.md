@@ -44,7 +44,7 @@ The file begins with a fixed header region:
 | Field | Type | Notes |
 |---|---:|---|
 | `magic` | 8 bytes | ASCII `PYCAUSET` |
-| `format_version` | u32 | current = 1 |
+| `format_version` | u32 | current = 2 (R2: block matrices as one grid of sections, the writer record, `attrs`); 1 = 0.8, read except block matrices |
 | `endian` | u8 | 1 = little-endian |
 | `header_bytes` | u16 | current = 4096 |
 | `reserved0` | u8[1] | must be 0 |
@@ -114,13 +114,28 @@ Reserved namespaces:
   `has_diagonal` (triangles), `seed`, `payload_uuid`, `payload_layout` (written, not checked
   on load)
 - `payload_checksum`: 16 hex digits, a 64-bit hash of the payload bytes (four multiply-rotate
-  lanes; `_payload_checksum` in `bind_core.cpp`), written by every save. Not a CRC of the
+  lanes; `_payload_checksum` in `bind_persistence.cpp`), written by every save. Not a CRC of the
   file: it covers exactly the `payload_length` bytes at `payload_offset`.
 - `view`: the saved view state (`scalar`, `is_transposed`, `is_conjugated`)
-- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime`, `seed`, `embedded` (the set
-  has coordinates) and `seed_kept` (the seed still describes the stored order; false after a
-  write into the causal matrix)
-- block matrices: `block_manifest` (partitions and child files with their `payload_uuid`)
+- provenance (revision 2, every file): `writer` (`pycauset` version, `git` commit in a source
+  checkout, `platform`, `machine`, `python`, `numpy`, `blas`, `sampler`: the shared sampler version,
+  `_SAMPLER_VERSION` in `spacetime.py`; one record with the benchmark database's, `_internal/provenance.py`),
+  `created` (UTC, ISO 8601 to the second) and `attrs` (the user's `save(..., attrs=)`: a map;
+  a complex number as `{"__complex__": [re, im]}`). `pc.info` reads them with the header alone.
+- causal sets: `object_type` (`"CausalSet"`), `n`, `spacetime` (`type` and `args`), `seed`,
+  `seed_kept` (the seed still describes the set: a sprinkle's, or a random synthetic order's
+  generator's; false after its points were moved) and, for a sprinkle, `representation`
+  (`"points"`: the payload is the n x d points; `"points+bits"`: the payload is the bits and the
+  points a section), and for a sprinkle whose seed is kept, `sampler` (the sampler version that
+  drew the points from the seed, `_SAMPLER_VERSION` in `spacetime.py`; a file without it is
+  version 1). A set made by `CausalSet.restrict` keeps its `density`. Labels: `label_names` (a
+  list, for names such as a poset string's) or `labels` (a section descriptor: an int64 section
+  after the payload and the points). A seed from another version loads as the points without the seed (`c.seed` is
+  `None`), with a `PyCausetStorageWarning`. A set without `representation` was built from a
+  matrix: no coordinates
+- block matrices: `matrix_type` (`"BLOCK"`: load branches on it; the identity keys are then the
+  grid's `rows`, `cols` and `dtype`, with no `structure`) and `block` (`row_partitions`, `col_partitions`, `dtype`, and `leaves`: a grid of
+  section descriptors, a nested grid as a nested `block`); each leaf is a section of the file
 - `derived`: computed values of the payload (determinant, slogdet, trace, sum, norms, rank),
   a list of `[key, kind, values...]` entries; the key names the quantity, its parameters, the
   dtype, structure and view it was computed for (`include/pycauset/math/DerivedCache.hpp`).
@@ -130,10 +145,14 @@ Reserved namespaces:
   `payload_checksum`, so a payload changed by another program drops them (with a
   `PyCausetStorageWarning`, under `verify=False`; verified, load raises first).
 - `derived_objects`: object-valued derived values (eigenvalue vectors, the inverse,
-  eigenvectors, factorizations), stored as sections after the payload, each at a 64-byte-aligned
+  eigenvectors, factorizations, a causal set's links), stored as sections after the payload, each at a 64-byte-aligned
   offset: a list of `{key, signature, parts}`, each part describing one stored object
   (`offset`, `length`, `checksum`, `structure`, `dtype`, `rows`, `cols`, `seed`,
-  `is_transposed`, `is_conjugated`, `scalar`, `has_diagonal` for triangles). Load maps a section
+  `is_transposed`, `is_conjugated`, `scalar`, `has_diagonal` for triangles). Signature `E` is
+  a relation held as lists (the links, key `links`): two parts, `ptr` (uint64, rows + 1
+  offsets) and `cols` (uint32, the columns row after row, at least one entry), the edges
+  relation's CSR lists (order/Edges.hpp), about 12 bytes a link where its bits take n / 16 bytes
+  a row. Load maps a section
   copy-on-write and keeps it only if its length and checksum match. `derived_for` records the
   shape, dtype, structure and view the derived values were computed for; load imports `derived`
   and `derived_objects` only when it matches the file's (with `derived_engine` and
@@ -141,10 +160,18 @@ Reserved namespaces:
 
 Readers ignore unknown keys.
 
+**When the revision goes up.** A key a reader may ignore with the file still loading right (an
+optional record: provenance, `derived`, `attrs`) is added without a bump, and listed above. Any
+change an older reader would load *wrong* by ignoring it bumps `_FORMAT_VERSION`: a new structure
+or payload kind, a new required key, a key whose absence changes the meaning (as `sampler`), or a
+new meaning for an existing key. Every key the writer writes is listed here: a new key is checked
+against this list for a collision before it is added.
+
 ## How a file is written
 
-Every save writes a whole new file: a uniquely named hidden sibling (`.<name>.XXXX.part`)
-with the header, payload, metadata block and both slots (identical but for the generation,
+Every save writes a whole new file: a uniquely named hidden sibling
+(`.<name>.<host>-<pid>.<random>.part`, created with mode 0666 less the umask, or the replaced
+file's mode and group) with the header, payload, metadata block and both slots (identical but for the generation,
 so a damaged slot has a CRC-checked backup), fsynced, then renamed over the target and the
 directory fsynced. The engine writes the payload at `payload_offset` first (derived-value
 sections after it), then Python writes the metadata block and the 4096-byte header, one write
@@ -155,6 +182,13 @@ staging file and the target share a directory. Missing directories are created w
 file cannot be (not looked for on every save). An object loaded from the old file keeps
 reading its mapping of it. No code appends metadata to an existing file or flips slots in place; the two-slot header
 leaves room for that (an O(1) metadata update) if it is ever needed.
+
+One other writer exists: the causal set builder page (`python/pycauset/_web/builder.html`,
+`PycausetFile`) writes two kinds of these files in JavaScript, since on the documentation site
+it has no engine: a causal matrix (strict triangular `bool`) and a causal set (that matrix, or
+its 2D points, with a labels section). `tests/engine/test_build.py` compares its files with
+`pc.save`'s (payload, sections, metadata) and loads them with `verify=True`, so a change to
+this format, the triangular bit layout or the checksum fails there until the page follows.
 
 Save computes `payload_checksum` from the object's storage right after writing it (one more
 read of the payload, from RAM or the page cache). A write into the object by another thread
@@ -187,7 +221,14 @@ mismatch they are dropped with a `PyCausetStorageWarning`.
 4) Compare the payload's hash with `payload_checksum` (`pc.load(path, verify=False)` opens a
    file that fails only this check, to inspect it).
 
-`load` checks all of this in one reader (`persistence._read_active_slot_and_typed_metadata`)
+`load` checks all of this in one reader (`container._read_active_slot_and_typed_metadata`)
 and raises `ValueError` naming the first check that failed (`invalid file: ...`,
-`unsupported format version: ...`); the message is the diagnosis.
+`this file has format revision N, written by a newer PyCauset`); the message is the diagnosis.
+
+Golden files: `tests/files/format<N>/` holds one file of each kind written by the build that
+introduced revision N (`tests/files/make_fixtures.py`, run once per revision, never rewritten);
+`tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
+the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
+still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
+reading code's tests, not by files a revision-1 build wrote.
 

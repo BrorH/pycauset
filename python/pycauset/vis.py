@@ -145,7 +145,8 @@ def plot_embedding(
     indices, note = _subset(n, max_points, force, "plot_embedding")
 
     st = causet._spacetime
-    coords = np.asarray(causet.coordinates(indices=indices, force=indices is None), dtype=float)
+    coords = causet.coordinates() if indices is None else causet.coordinates(indices=indices)
+    coords = np.asarray(coords, dtype=float)
     dim = full_dim = coords.shape[1]
     labels = _axis_labels(st, dim)
 
@@ -300,18 +301,18 @@ def plot_hasse(
     _check_causet(causet, "plot_hasse")
 
     indices, note = _subset(causet.n, max_points, force, "plot_hasse")
-    embedded = causet._embedded
+    embedded = causet._points is not None
 
     if indices is not None:  # the Hasse diagram of the induced sub-order (the docs say so)
         from . import causal_matrix
 
-        sub_set = CausalSet(n=len(indices), matrix=causal_matrix(_engine_subset(causet, indices)), validate=False)
+        sub_set = CausalSet(matrix=causal_matrix(_engine_subset(causet, indices)), validate=False)
         coords = causet.coordinates(indices=indices) if embedded else _layered(sub_set)
         L = sub_set.links()
         node_ids = indices
         note = f" of a {len(indices)}-element sub-order{note}"
     else:
-        coords = causet.coordinates(force=True) if embedded else _layered(causet)
+        coords = causet.coordinates() if embedded else _layered(causet)
         L = causet.links()  # the engine's transitive reduction
         node_ids = list(range(causet.n))
 

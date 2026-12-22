@@ -16,6 +16,8 @@
 
 namespace pycauset {
 
+class BitView;
+
 class MatrixBase : public PersistentObject {
 public:
     // Constructor for creating new matrix (square)
@@ -101,36 +103,55 @@ protected:
 
 public:
 
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(double scalar, const std::string& result_file = "") const = 0;
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(int64_t scalar, const std::string& result_file = "") const = 0;
-    virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar, const std::string& result_file = "") const {
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(double scalar) const = 0;
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(int64_t scalar) const = 0;
+    virtual std::unique_ptr<MatrixBase> multiply_scalar(std::complex<double> scalar) const {
         throw std::runtime_error("Complex scalar multiplication not implemented for this matrix type");
     }
 
-    // The three clone helpers below return O(1) views sharing this object's storage, with its
+    // The clone helpers below return O(1) views sharing this object's storage, with its
     // whole view state (window, offsets, transposition, conjugation, factor) kept: one
     // implementation for every class, so a hand-built copy cannot drop a flag.
     //
+    // view_clone: clone() as a MatrixBase (every class clones to its own class).
+    std::unique_ptr<MatrixBase> view_clone() const {
+        return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+    }
     // scaled_clone: clone() keeps every view flag, then the factor is scaled. value =
     // conj?(raw * s), so scaling the value by f scales s by conj(f) under a pending conjugation.
     std::unique_ptr<MatrixBase> scaled_clone(double f) const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_scalar(compose_factors(get_scalar(), f));
         return out;
     }
     std::unique_ptr<MatrixBase> scaled_clone(std::complex<double> f) const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_scalar(compose_factors(get_scalar(), is_conjugated() ? std::conj(f) : f));
         return out;
     }
     // transposed_clone: the same view with the transposition flipped.
     std::unique_ptr<MatrixBase> transposed_clone() const {
-        auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(clone().release()));
+        auto out = view_clone();
         out->set_transposed(!is_transposed());
         return out;
     }
 
-    virtual std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const = 0;
+    // windowed_clone: logical rows [r0, r0 + rows) and columns [c0, c0 + cols) of this view, as
+    // a view of the same storage (O(1)). Dense storage of a byte-addressed dtype is read through
+    // it by the typed readers; other classes' windows through the virtual accessor (block::cut
+    // copies those instead).
+    std::unique_ptr<MatrixBase> windowed_clone(uint64_t r0, uint64_t rows, uint64_t c0, uint64_t cols) const {
+        auto out = view_clone();
+        const bool t = is_transposed();
+        out->set_view(t ? cols : rows, t ? rows : cols, row_offset_ + (t ? c0 : r0), col_offset_ + (t ? r0 : c0));
+        return out;
+    }
+
+    virtual std::unique_ptr<MatrixBase> transpose() const = 0;
+
+    // The view over a causal matrix's bits this object is (BitClosureMatrix, BitScaledMatrix), or
+    // nullptr: with (structure, dtype) it names the class (core/ClassQuestions.hpp).
+    virtual const BitView* as_bit_view() const { return nullptr; }
 
 protected:
     // No in-object result caches; the derived-value cache (math/DerivedCache.hpp) lives on

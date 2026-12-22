@@ -64,18 +64,21 @@ the inverse: it is cheaper and more accurate
 
 ## Factorizations
 
-Each factorization returns its factors, and multiplying them back gives the matrix. (`P @ L` is
-the same product as `P.dot(L)`.) [`pc.lu`](../../docs/functions/pycauset.lu.md) gives `A = P L U`:
+Each factorization returns its factors, and multiplying them back gives the matrix. (`L @ U` is
+the same product as `L.dot(U)`.) [`pc.lu`](../../docs/functions/pycauset.lu.md) gives `A = L[p] U`:
+the rows of `L U` in the order of the row indices `p`:
 
 ```pycon
->>> P, L, U = pc.lu(A)
+>>> p, L, U = pc.lu(A)
+>>> p
+DenseVector([0, 1], dtype=int64)
 >>> L
-DenseMatrix([[1. , 0. ],
-             [0.5, 1. ]], dtype=float64)
+TriangularMatrix([[1. , 0. ],
+                  [0.5, 1. ]], dtype=float64)
 >>> U
-DenseMatrix([[4. , 7. ],
-             [0. , 2.5]], dtype=float64)
->>> P.dot(L).dot(U)
+TriangularMatrix([[4. , 7. ],
+                  [0. , 2.5]], dtype=float64)
+>>> L.dot(U)[p]
 DenseMatrix([[4., 7.],
              [2., 6.]], dtype=float64)
 ```
@@ -85,8 +88,8 @@ DenseMatrix([[4., 7.],
 ```pycon
 >>> Q, R = pc.qr(A)
 >>> R
-DenseMatrix([[-4.47213595, -8.94427191],
-             [ 0.        ,  2.23606798]], dtype=float64)
+TriangularMatrix([[-4.47213595, -8.94427191],
+                  [ 0.        ,  2.23606798]], dtype=float64)
 >>> Q.dot(R)
 DenseMatrix([[4., 7.],
              [2., 6.]], dtype=float64)
@@ -100,11 +103,11 @@ matrix, made here with [`pc.symmetric`](../../docs/functions/pycauset.symmetric.
 >>> S = pc.symmetric([ [4.0, 2.0], [2.0, 3.0] ])
 >>> L = pc.cholesky(S)
 >>> L
-DenseMatrix([[2.        , 0.        ],
-             [1.        , 1.41421356]], dtype=float64)
+TriangularMatrix([[2.        , 0.        ],
+                  [1.        , 1.41421356]], dtype=float64)
 >>> L.dot(L.T)
-DenseMatrix([[4., 2.],
-             [2., 3.]], dtype=float64)
+SymmetricMatrix([[4., 2.],
+                 [2., 3.]], dtype=float64)
 ```
 
 [`pc.svd`](../../docs/functions/pycauset.svd.md) gives `A = U diag(s) Vh`, where `Vh` is the
@@ -120,13 +123,16 @@ DenseMatrix([[4., 7.],
              [2., 6.]], dtype=float64)
 ```
 
-NumPy has no LU factorization; `pc.lu` matches `scipy.linalg.lu`. Eigenvalues have a page of
+NumPy has no LU factorization; `pc.lu` matches `scipy.linalg.lu(A, p_indices=True)` (SciPy's default
+returns the permutation as a dense matrix instead). Eigenvalues have a page of
 their own: [[guides/howto/Eigenvalues|Get the eigenvalues of a matrix]].
 
 ## Why
 
-These match NumPy's results, including the signs of `Q`, `R` and the singular vectors. The
-factors are dense matrices, as in NumPy, even where they are triangular.
+These match NumPy's results, including the signs of `Q`, `R` and the singular vectors. A square
+triangular factor (`L` and `U` of `pc.lu`, `R` of `pc.qr`, `L` of `pc.cholesky`) is a
+[[docs/classes/matrix/pycauset.TriangularMatrix.md|TriangularMatrix]], which stores half the
+numbers and keeps its class in later products; a rectangular one is dense.
 
 ## See also
 

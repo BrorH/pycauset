@@ -1,0 +1,594 @@
+# R2: one memory plan (design; approved 2026-12-18)
+
+The week's speed and memory hunt (bug catalog 468-502, 520-534; BUG_CATALOG.md, "The week's speed and
+memory hunt") and the residency audit (RESIDENCY_AUDIT.md, #173) found the same two root causes
+behind most of their entries. This page proposes the revamp that removes them: one memory budget
+that every placement and kernel draws from, a plan made at the operation's entry that knows the
+cost before any work starts, and a small set of shared out-of-core routines that every operation
+uses once its data is past the memory. Nothing in it is built yet; the rewrite starts after the
+maintainer's review (§9). **Approved 2026-12-18** (the maintainer: "I trust our design choices. You decide"): every §9 decision takes its recommended option, and the migration (§6) has started.
+
+## 1. Where we are (r2 at dc79a54)
+
+- **Correct, and safe for the machine.** MEMORY_SAFETY.md's pressure signal, write-behind,
+  dirty-data budget and pause hold on Linux and Windows (the 2,000,000-element run completed).
+  Values never depend on where data lives. This design keeps all of that.
+- **Nobody owns the decision "RAM or disk".** RESIDENCY_AUDIT.md lists the deciders: a fixed
+  1 GiB threshold (`placement_threshold`, StorageUtils.cpp:14) and its per-thread override (the
+  block layer's `storage=`, carried into watched threads by LongRun.cpp), the governor's
+  `can_fit_in_ram`, TempBudget for matrix-vector products (`matvec_temp_budget`: 2x operands, or
+  half the free memory), `require_lapack_ram` with its own table of copies, and seven kernels
+  that read the free memory and take a fraction of it for themselves: CausalMatrix.cpp (1/2,
+  twice), order/families/Products.cpp (1/4), CpuBlockKrylov.cpp (1/2), matrix_indexing.cpp
+  (1/2), RangeReader.cpp (size + reserve), the two NumPy export guards (all of it). None of them
+  sees the others' claims, and until #177's fix of 521 they disagreed about what PyCauset's own
+  files cost.
+- **Past the memory, the OS pager is the algorithm.** Kernels written for RAM run unchanged on
+  mappings. Where the access is one front-to-back pass this is fine; everywhere else it thrashes:
+  dense GEMM reads its inputs 60x (522), a transposed operand 30-48 passes (470, 494), thin
+  products 2-16 passes (496), top-k eigen one full read per single-vector product (528).
+- **Where a kernel was given explicit panels the cost drops to about one pass**, every time:
+  #163's 64 MB row panels for `?gemv` (468: 7.1 -> 1.03 passes), #157's tiled symmetry check (469:
+  10.8 -> 1.10), #137's integer k-panels (474), #176 / #178's storage-order axis sums (495, 527:
+  300 s -> 1 s). Each is a private loop with its own constant (64 MB, 64 x 64, `kPanelBytes`), in
+  its own kernel. The fix works; it is not shared.
+- **Save and load pass over the data twice.** `save` reads the payload once to copy it and once
+  for its checksum (502, 533); a result made to be saved is first written to its own temporary
+  file (530); `load_npy`, `convert_file` and `load_npz` copy what they could map (525, 532, 534);
+  `save_npy` exports the whole object to NumPy first (531).
+
+The catalog's two root causes, in the audit's words:
+
+1. **Residency is decided per object, by fixed or locally chosen numbers, before the use is
+   known** (520, 521, 529, 530, the per-kernel fractions).
+2. **Past RAM, kernels rely on OS paging instead of planned chunked or tiled passes** (468, 469,
+   470, 493, 494, 495, 496, 501, 522, 527, 528).
+
+## 2. The design in one paragraph
+
+The governor's reading becomes **one budget**: the memory PyCauset may still use, counted once,
+from which every placement and every kernel's working memory is **claimed** and returned. Every
+operation's entry (the shared step "memory for the result" of OPERATOR_LAYER.md §3.3) makes a
+**plan** before any byte is written: it declares the result's size, the working memory it needs
+(a minimum and a wanted size), and how many passes over each operand each of its routes costs;
+the planner picks the route, the panel size and the result's place from the budget, or refuses
+with the numbers before anything is allocated. Every route that is not one front-to-back pass
+over a file is one of **five shared out-of-core routines** built on one panel source (the value
+reader of OPERATOR_LAYER.md §3.1 at panel size, over RangeReader): storage-order streams,
+mirror tiles for transposed operands, a w-wide panel product (matvec is w = 1), a tiled GEMM, and
+a streaming writer into a destination (copies, save, export) that checksums in the same pass. A
+kernel's inner loop stays the RAM kernel it is today, applied to a panel.
+
+## 3. The pieces
+
+### 3.1 The budget (`include/pycauset/core/MemoryBudget.hpp`)
+```cpp
+// The memory PyCauset may still take: the governor's available figure (PyCauset's own file
+// pages counted once: only their part not yet resident, process_file_resident) less the
+// reserve, less every live claim. One process-wide ledger; pressure "rising" halves what new
+// claims may take, "high" grants only minimums.
+class Claim {                       // RAII: returned on destruction
+public:
+    uint64_t bytes() const;         // granted, in [min, want]
+    Claim sub(uint64_t min, uint64_t want, const char* what);  // a nested call draws from its caller
+};
+Claim claim(uint64_t min, uint64_t want, const char* what);  // throws storage_error below min
+uint64_t room();                    // diagnostics and the planner; never read by a kernel
+```
+- **One figure.** `get_available_system_ram()` is read in one place, the budget. The seven
+  kernels that take their own fraction take a claim instead (CausalMatrix's row bits, the order
+  layer's product panels, the block Krylov basis, an index gather, the export guards). A tool
+  check (`tools/check_memory.py`, as `check_dispatch.py`) counts direct reads of the governor's
+  figures outside core/; its baseline only goes down and ends at 0.
+- **Claims nest.** A call inside a call (a product inside a solve, a leaf inside a grid) draws
+  from its caller's claim, as TempBudget's outermost scope does today, but for every kind of
+  memory, not only matrix-vector temporaries.
+- **What is claimed.** RAM-backed storage (results and temporaries), panel buffers, LAPACK
+  workspace, the resident part of a mapping (Windows), the write-behind's dirty budget. Clean
+  mapped pages are not claimed (MEMORY_SAFETY.md §2.2: the OS reclaims them at once).
+- **The machine stays first.** The budget never grants below the reserve, and the pressure
+  signal shrinks it while the run is on (claims already granted are kept; the write-behind's
+  pause still applies). Values never depend on the budget, only routes and places do.
+
+### 3.2 The plan (`include/pycauset/core/MemoryPlan.hpp`)
+An operation declares its cost as data, next to its algebra and dtype rule:
+```cpp
+struct Route {
+    const char* name;           // "ram.gemm", "ooc.tiled_gemm", "ooc.panel_product", ...
+    uint64_t work_min, work_want;   // working memory, bytes
+    double passes(uint64_t work);   // reads of the operands' storage, given the working memory
+    bool single_scan;           // reads every file front to back once: safe on a mapping
+};
+struct Cost { uint64_t result_bytes; Route routes[4]; int n_routes; };
+Plan plan(const Cost&, Destination dest = {});  // the route, its claim, the result's place
+```
+- **Before any work.** The plan is made on the calling thread before the first allocation;
+  past every route's minimum it raises MemoryError naming the operation, the need and the room
+  (`require_lapack_ram`'s message, for everything). 471 and 472 become impossible by
+  construction, not by a check placed early enough.
+- **The route.** When every operand and the result fit beside the working memory: the RAM
+  route, unchanged. Otherwise the route with the fewest passes at the granted claim. A RAM
+  kernel never runs over a file that does not fit unless its route says `single_scan`.
+- **The result's place, with its use.** RAM when it fits the room left after the route's claim;
+  a file otherwise; the given destination when there is one (a save's section, an `out=`, the
+  operand of an in-place operator). Placement is still made once (kernels hold raw pointers,
+  F-120), but at the plan, when the use is known, not at an absolute threshold.
+- **Temporaries are part of the plan.** A write-out (a window copied for `?gemv`, an operand
+  converted for a product) is a declared temporary of its route, so its cost is compared with a
+  route without it, and it shows in the trace. No route may hold an undeclared n^2 temporary.
+- **Observable.** `pc.last_io_trace(op)` gains `plan`: the route, the claim, the declared
+  passes and the result's place. `benchmarks/residency.py` checks measured passes against the
+  declared ones (§7's gate).
+
+### 3.3 The panel source (`src/compute/ooc/Panels.hpp`)
+One way for every routine to read an operand past the memory: the value reader (Values.hpp),
+asked for panels instead of tiles, over the operand's RangeReader route.
+- A panel is a run of **stored** rows (or 64-row bit blocks, or packed rows), in storage order,
+  double-buffered (the next read in flight while the current panel is computed: RangeReader's
+  `prefetch`), sized from the routine's claim, delivered as a span in the compute type.
+- A view is read **as stored**: a transpose is a panel of stored rows that the routine uses as
+  columns (the rule #176 / #178 applied by hand to `sum_axis`); a window is a panel with the
+  base's stride (500); a scaled or conjugated view is its base's panel with the factor (501,
+  487); a reversal is a panel read backwards (501, once a negative-stride view exists, LAZY.md
+  L1).
+- **Producers.** An operand without storage of its own gives panels from what it is: a lazy sum
+  the sum of its terms' panels (524, 499), a grid its leaves' panels in their own dtype and class
+  (486; no `tile_of` conversion), a closure or a pending relation its rows from the order layer
+  (`build_for_rows_on_demand`, with a claim instead of half the free memory). A pending product
+  is realized under its consumer's plan (#176's rule), so it is a declared temporary.
+
+### 3.4 The shared out-of-core routines (`src/compute/ooc/`)
+Five routines, each templated on the family's functor like the family kernels (one code path per
+operation, the operation a template argument of the innermost loop only):
+
+1. **Stream** (`stream_rows`): one front-to-back pass over every operand's panels; the map, zip
+   and reduce families' out-of-core route (element-wise ops, copies, casts, sums, norms,
+   extremes, axis reductions read as stored). The reduce family's per-op transposed cases
+   (#176, #178) become this routine's rule.
+2. **Mirror tiles** (`mirror_tiles`): an operand read together with a transposed one (`A + A.T`,
+   `A.T.copy()`, `trace(A @ B)`'s `B^T`, the symmetry check): square tiles (i, j) and (j, i)
+   read in storage order of the panel source, the pair sized so both fit the claim (#157's
+   check, made the routine). Each file is read about once (469: 1.10 passes).
+3. **Panel product** (`panel_product`): `A @ X` with X of w columns (w = 1 is the matvec): X and
+   the result in RAM, A streamed once by row panels, one `?gemm` / `?gemv` / bit kernel per
+   panel (#163's loop, generalized). The top-k eigensolvers' block product of width 4 for every
+   stored structure (528: 4 products a read), thin products (496), windows and scaled views
+   (500, 501), integer k-panels (#137's `read_panel`, 474) and the order layer's w-column
+   products all run here.
+4. **Tiled GEMM** (`tiled_gemm`): `C = A B` past the memory: a row strip of A (b x K) held while
+   column strips of B (K x b) stream past it, each C tile one `?gemm` over the full K and written
+   once (no K split: the values are the RAM route's, rules below). A is read once and B about
+   m / b times, with b from the claim (b ~ claim / (2 K x element)): at n = 16,000 float64 and a
+   1 GB claim, b ~ 4,000, so about 5 reads of B and 1 of A (~10 GB), against 236 GB measured (522;
+   the catalog's square-tile estimate, ~3 reads each, needs a K split and is not bit-identical).
+   Integer and bit operands keep their exact inner products and may also split K.
+5. **Stream into** (`stream_into`): values computed or copied straight into a destination (a
+   save's section, a `.npy` payload after its header, an `out=`) with the container's checksum
+   folded in the same pass, the write accounted to the write-behind's dirty budget (one ledger
+   with 479's sprinkle accounting).
+
+Rules: every routine checks Ctrl-C and reports progress per panel (LongRun) and runs its panels
+in parallel through ParallelFor.
+
+**A route never changes a value.** The route and the panel size depend on the budget, which is
+machine state, so they must not decide a single bit (CLAUDE.md: estimates never decide a value;
+LAZY.md §3, tier A rule 1: never on machine state). Three rules keep every route bit-identical
+to the RAM route:
+- **A panel never splits a sum whose order the RAM route fixes.** Untransposed products split
+  their outputs only (each dot product is the one `?gemv` / `?gemm` computes, as #163 does);
+  the tiled GEMM splits C into tiles over full-K strips of A and B (A's row strip b x K, B's
+  column strip K x b; the minimum claim is two strips of 64), never K, for float and complex
+  dtypes. Integer and bit products are exact, so any split gives the same values.
+- **Where a sum must be split** (a transposed matvec's panels adding into y, an axis sum read
+  as stored, a stream's reduction tiles), the split points are a function of shape and dtype
+  only (today's 64 MB of stored rows, the reduce family's tiles), and the RAM route uses the
+  same split. The claim decides how many fixed panels are in flight and buffered, never where
+  their boundaries are. (Today #163 splits a transposed matvec only when the matrix is
+  file-backed, so its last bits depend on placement: this rule fixes that too.)
+- **The route tests compare bits**, not tolerances (§7).
+
+### 3.5 Save and load: one pass
+- **Save.** `save(x)` is a plan whose destination is the payload section: an existing object is
+  streamed into it with the checksum computed in the copy (502, 533: one read); a lazy or
+  pending result is computed into the section, never into a temporary first (530). The separate
+  `_payload_checksum` pass goes.
+- **NumPy formats.** `save_npy` / `save_npz` (stored) write the header, then `stream_into` the
+  payload: no `to_numpy`, no export guard (531). `load_npy` and `convert_file` map a C-ordered
+  `.npy` copy-on-write as `.pycauset` files are (525, 532; §9 decision 2 on the default).
+  `load_npz` maps an uncompressed member and streams a compressed one into one storage (534).
+- **The derived-value cache is unchanged**: sections are written by the same stream.
+
+### 3.6 In place and `out=`
+`A += x` (every augmented operator) and `pc.add(A, B, out=C)` give the plan a destination: the
+operand's own storage when it has one owner (copy-on-write's `use_count`, already there), else a
+new one (526). The map / zip families already write into a given result (`map::into`).
+
+### 3.7 The write-behind and the resident part
+MEMORY_SAFETY.md's mechanisms stay. Their inputs come from the budget: the dirty-data budget is a
+claim, the resident part of a mapping (Windows `resident_share`) is a claim sized from `room()`
+instead of its own reading, and `short_now` (WriteBehind.cpp) reads the one figure (521's fix
+becomes the budget's definition, not a special case).
+
+## 4. What stays, what goes
+
+| Stays | Goes (replaced by the budget, the plan and the routines) |
+|---|---|
+| MemoryGovernor's readings and the pressure level (MEMORY_SAFETY.md §3.1-3.2) | `placement_threshold`, `set_memory_threshold`, `PYCAUSET_MEMORY_THRESHOLD`, the per-thread override and its LongRun hand-over (a user's `storage="disk"` stays, as a request) |
+| WriteBehind's passes, dirty budget and pause | TempBudget.hpp / .cpp, `matvec_temp_budget`, `set_temp_budget_ram_fraction` |
+| RangeReader and the explicit-read route (under the panel source) | `require_lapack_ram` and its copies table (each LAPACK entry declares its cost) |
+| The value reader, ParallelFor, LongRun | the seven per-kernel fractions of the free memory; the export guards' own figure |
+| RAM kernels: BLAS, LAPACK, bit kernels, the order layer's families, the family loops | #163's private panel loop in CpuSolverMatvec.cpp, CpuProductPanels' `read_panel` / `kPanelBytes`, #157's tiled check loop, `sum_axis`'s transposed cases (all become routines) |
+| The container format and the derived-value cache | persistence.py's second checksum pass; io.py's `to_numpy` save and copying loads |
+| `storage=` / `set_backing_dir` | `matrix_block_width`'s closure-only rule (every stored structure is w-wide) |
+
+## 5. Every cataloged bug and what removes it
+
+"Removed by" names the piece of this design; "not this design" names the owner where the entry
+is not a memory question (it stays with its family, the lazy layer or the order layer). Fixed
+entries are listed with what their fix becomes, since the revamp must keep them fixed while it
+deletes their private code.
+
+| # | Status | Removed by |
+|---|---|---|
+| 468 | fixed #163 | §3.4.3: #163's panels become the panel product; every matvec route gets them |
+| 469 | fixed #157 | §3.4.2: the tiled check becomes the mirror-tile routine |
+| 470 | open | §3.4.2 mirror tiles for the transposed operand; §3.2 places the result with the strip's claim counted, so a RAM result no longer starves the pager |
+| 471 | fixed #157 | §3.2: refusal before any allocation for every operation; `require_lapack_ram` deleted |
+| 472 | open | §3.2: the block Krylov basis is a declared cost (refused with the numbers, or file-backed) and a claim instead of half the free memory |
+| 473 | open | not this design: `__array_function__` (ops B12). The export guard reads the budget |
+| 474 | fixed #137 | §3.4.3: the k-panels run in the panel product; `kPanelBytes` becomes a claim |
+| 475 | fixed #137 | not this design (map family) |
+| 476 | fixed #137 | §3.3: the lazy operator is a panel producer; no change in behaviour |
+| 477 | fixed #136 | not this design (import) |
+| 478 | fixed #136 | not this design (LU kernel) |
+| 479 | fixed #145 | §3.7: the sprinkle's accounting is the budget's dirty claim |
+| 480 | fixed #159 | not this design (sprinkler) |
+| 481, 482, 484 | fixed | not this design (CI) |
+| 483 | fixed #136 | not this design (BLAS arguments) |
+| 485 | fixed #174 | §3.2: a write-out in another dtype is a declared temporary, so a route that needs one shows in the plan and loses to one without |
+| 486 | open | §3.3: a grid is a panel producer of its leaves in their own class; `grid @ v` is the panel product (with blocks item 4) |
+| 487 | open | §3.3: a transposed scaled view is read as its base's panels with the factor; the write-out goes |
+| 488 | open | not this design: `matrix_power` consumed by a matvec (LAZY.md L3.3). The plan shows the n^3 integer temporary |
+| 489 | open | not this design for the algebra (the order layer's Gram of a transposed operand); §3.4 for Ctrl-C, per panel |
+| 490 | fixed #176 | not this design (threads) |
+| 491 | open | not this design: integer consumers of a pending product (LAZY.md L3.1) |
+| 492 | open | not this design: the diagonal / window consumers of a product (LAZY.md L3) |
+| 493 | fixed (step 7) | §3.4.2 + §3.4.1: `trace(A @ B)` as blocks of A against mirror tiles of B, summed; no `A * B.T` matrix |
+| 494 | open | §3.4.2: a transposed copy by mirror tiles |
+| 495 | fixed #176 | §3.4.1: storage-order streams are the reduce family's rule; the special case goes |
+| 496 | open | §3.4.3: X resident, A read once by row panels |
+| 497 | open | not this design: structure algebra (strict upper times strict upper; BinaryAlgebra) |
+| 498 | open | not this design: the order layer's consumers of a closure sum |
+| 499 | open | §3.3: a lazy sum is a panel producer, so `(C + 2C) @ v` streams its terms (LAZY.md L3.4 through the routine); no int8 triangle on disk |
+| 500 | open | §3.3: a window is a panel with the base's stride; no copy |
+| 501 | open | §3.3: the scaled view's panels with the factor (2 * A: one pass); the reversal once a negative-stride view exists (LAZY.md L1) |
+| 502 | fixed (step 8) | §3.5: one read, the checksum in the copy (as 533) |
+| 520 | open | §3.1-3.2: the threshold goes; RAM while the result fits the budget |
+| 521 | fixed | §3.7: the one figure is the budget's definition |
+| 522 | fixed (step 5) | §3.4.4: tiled GEMM past the memory |
+| 523 | open | §3.2 removes the file write while memory is free; the bits themselves go only with the order layer's row and column counts as a producer (§3.3) |
+| 524 | open | §3.3 producers (sums, windows) + §3.4.1 streams + 493's trace route |
+| 525 | fixed (step 8) | §3.5: `load_npy` maps by default (§9 decision 2) |
+| 526 | fixed (step 9) | §3.6: in-place operators write into the owner's storage |
+| 527 | fixed #178 | §3.4.1: as 495 |
+| 528 | open | §3.4.3: a w-wide block product for every stored structure |
+| 529 | open | §3.2 for the files (RAM while it fits); the dense `P` is a decision (§9 decision 4) |
+| 530 | first write gone (#183) | §3.5: the section is the plan's destination; a pending product computed into it waits for step 9's destinations |
+| 531 | fixed (step 8) | §3.5: header, then the payload streamed |
+| 532 | fixed (step 8) | §3.5: the source mapped |
+| 533 | fixed (step 8) | §3.5: checksum in the copy |
+| 534 | fixed (step 8) | §3.5: uncompressed members mapped, compressed ones streamed into one storage |
+
+Of the 50 entries: 29 are removed or kept removed by this design alone, 6 need it together with
+another layer's consumer (486, 489, 499, 501, 523, 524), 15 are not memory questions.
+
+## 6. Migration (PR-sized; each deletes what it replaces and reports its net line delta)
+
+Each step's gate: the atlas 0 wrong; the workloads (benchmarks/causal.py) no slower; the
+residency benchmark (benchmarks/residency.py, recorded in benchmarks/db) no worse on any
+pattern and better on the step's entries; `tools/check_memory.py`'s baseline lower or equal.
+
+1. **The budget, readings only.** MemoryBudget with claims; `check_memory.py` and its baseline.
+   The seven kernels' fractions and the two export guards take claims; RangeReader's
+   "fits in memory" asks `room()`. Deletes the direct reads. (472's half.)
+   *As built:* `budget::room()`, `fits(bytes, Margin)`, `derived_share()` (bits built only to
+   speed the passes after: half the room, one rule for the three sites that had it) and `Claim`
+   (the order layer's product waves, the one site that sizes working memory from the free
+   memory). The placement check (`can_fit_in_ram`) counts live claims. `check_memory.py` has no
+   baseline: it allows no direct read outside core/ and the governor's diagnostic bindings.
+   `require_lapack_ram` and `matvec_temp_budget` read `room()` until step 3 deletes them (it did).
+2. **Placement from the budget.** `place_in_ram` asks the budget; the threshold, its setter,
+   environment variable, per-thread override and LongRun's hand-over are deleted, the block
+   layer's `storage=` becomes a placement request. (520, 529's files, 530's first write while
+   memory is free.)
+   *As built:* `budget::place_in_ram(bytes)` is the one placement rule (the thread's request,
+   then below 1 MiB always RAM, then the room with the pressure rules that were
+   `MemoryGovernor::can_fit_in_ram`, which is deleted; its two other callers, the pre-fault of a
+   new file, ask `budget::fits`). `budget::set_limit` is decision 1's cap (`pc.set_memory_limit`,
+   `PYCAUSET_MEMORY_LIMIT`): the room is also at most the limit less `process_private` less the
+   claims. The per-thread override became `budget::set_thread_request` (`storage="disk"`,
+   `max_in_ram_bytes`, and the tests' way to force files: `_native._set_thread_placement`),
+   still handed to LongRun's watched thread.
+3. **The plan at the entry.** `Cost` / `Route` / `plan()`; the shared entries (ZipEntry.hpp, the
+   map and reduce entries, MatVec, the LAPACK entries) declare costs; TempBudget and
+   `require_lapack_ram` are deleted into it; `plan` in the trace. (471 kept, 472, 485 kept.)
+   *As built:* `core/MemoryPlan.hpp`: `Route` (work min / want, declared temporaries, passes,
+   `single_scan`; `passes` is a number for now, a function of the claim once step 4 has routes
+   that depend on it), `Cost` and `Plan`, an RAII object that picks the route, holds its claim and
+   governs the storage created on its thread: a new storage is drawn from the outermost plan's
+   claim first (so `budget::place_in_ram` puts it in RAM), and with `bound_storage` it is refused
+   past the larger of the declared result + temporaries and the room at the plan (TempBudget's
+   bound, the free-memory share now all of the room: decision 3). The matvec entries and the
+   LAPACK entries plan (`cpu::lapack_cost` keeps the copies table, as the routines' declared
+   cost); the zip, map and reduce entries plan with their out-of-core routes (steps 4-7), where a
+   second route exists to choose. 472 stays with step 4 (the block Krylov basis's claim).
+   `pc.last_io_trace(op)["plan"]`.
+4. **The panel source and the panel product.** Panels.hpp over the value reader and RangeReader;
+   #163's loop and CpuProductPanels' `read_panel` move onto it and are deleted; `matrix_block_width`
+   is w-wide for every stored structure. (468 kept, 474 kept, 496, 500, 501's scaled half, 528.)
+   *As built:* `src/compute/ooc/Panels.hpp` (`kPanelBytes`, `panel_rows`, `panel_starts` for rows
+   of varying length, `for_each_panel` with the next panel's `read_soon`, `read_block`: the
+   k-panel reader that was CpuProductPanels' `read_panel`) and `PanelProduct.cpp`: dense storage
+   of T read as stored (transpose, window with the base's stride, factor as alpha, conjugation)
+   by one `?gemv` (w = 1, `cpu::dense_gemv`: #163's loop, deleted from CpuSolverMatvec.cpp) or
+   `?gemm` a panel, the panels now on every placement (the transposed sum's split no longer
+   depends on the file); `cpu::block_product` for the eigensolver: dense float64 or integer
+   storage and the packed kernel (CpuMatvecPacked.cpp) w columns wide for a float64 triangle,
+   symmetric or antisymmetric class (the width a template argument of its inner loop, its rows a
+   panel at a time). `matrix_block_width` is 4 for those classes as for the closure (528);
+   `matrix_block_multiply`'s OneDigit sums take them, Exact stays single products. The matvec
+   Cost has `ram.matvec` (working memory: the file's bytes) and `ooc.panel_product` (none
+   required, two panels wanted, `single_scan`). The block Krylov basis (472) is a Cost:
+   `ram.block_krylov` (basis + scratch) and `ooc.krylov_basis_file` (the basis a budget-placed
+   file, its scratch claimed: 4 m^2 + n m doubles, counted past one panel); V and W are an
+   `Eigen::Map` over one DenseMatrix and a restart multiplies them in place. Not yet: thin
+   products through matmul (496, with step 5's tiled GEMM: the matmul entry's route), a packed
+   window, float32 operators (their products stay float32's single products).
+   *After step 4 (528's 1 GB cliff):* `for_each_panel` keeps the first `budget::keep_resident`
+   bytes of a file that does not stay in memory whole (the room plus its pages in memory, at most
+   the total less the private memory, other files' pages and the claims, less two panels in
+   flight) and lets each panel past them go after use (`core::read_done`: MADV_PAGEOUT;
+   MADV_COLD was not enough in a 512 MiB cgroup; Windows trims the working set), so each pass
+   reads only the rest. The packed kernel, whose values do not depend on the panels, reads a file
+   that stays in memory as one panel (`ooc::read_by_panels`); `?gemv` keeps its panels on every
+   placement, its last bits depending on the row count.
+5. **Tiled GEMM.** The out-of-core matmul route, dense and packed operands, real and complex;
+   integer and bit operands through their exact inner products. (522.)
+   *As built:* `src/compute/ooc/TiledGemm.cpp`, for dense float and complex operands (the R5
+   kernel's DenseMatrix operands: a packed operand is still written out first, a declared
+   temporary). The held strip is the operand whose strip is strided in its storage (op(A)
+   transposed or op(B) untransposed), copied once; the other streams by its stored rows straight
+   from the mapping (`for_each_panel`: read ahead, let go past the resident prefix), or copied
+   when it is strided too. The strips' widths come from the claim (the streamed strip at most a
+   panel and a quarter of it). Bits: K blocking alone was not enough. OpenBLAS's AVX2 kernels
+   partition a call among threads and edge kernels by its shape, so a tile of a larger call gives
+   other last bits (a split at the RAM panels and 64-column alignment held on AVX-512 and failed on
+   CI's CPU; `OPENBLAS_CORETYPE=Haswell` reproduces it). So both routes make the same calls:
+   `ooc::gemm_grid` (row panels as before, each in blocks of 2,048 columns; a Gram product's
+   panel squares, `?syrk` on the diagonal one), and the tiled route's strips are whole blocks;
+   its lower triangle is copied a strip
+   at a time. The matmul Cost: `ram.gemm` (working memory: the files and the copies; minimum 0,
+   so it still runs below the tiled minimum, passes one of B per RAM panel) and
+   `ooc.tiled_gemm` (minimum a held strip and two streamed ones a block wide, passes one of B per
+   held strip at the room). n = 16,000 in 3 GB: 59.9 s, 11.4 GB read, 2.8 GB written (was 388 s,
+   236 GB, 42.7 GB); in RAM 32.5 s (30.2 s in whole rows; 2,048 columns cost 4-8%, 512 cost 31%). Integer products keep their exact k-panels; bit products
+   their kernels.
+6. **Mirror tiles.** The routine; #157's check moves onto it and is deleted; the map / zip copy
+   of a transposed operand uses it. (469 kept, 470, 487, 494.)
+   *As built:* first `src/compute/ooc/MirrorTiles.hpp`, now the access planner
+   (`include/pycauset/math/Access.hpp`, ACCESS_PLANNER.md §3: `access::kTile` 512; a mirror piece
+   gathered from X's stored rows, a run of each, asked for first when X is a file); `values::Reader::tiles()` / `block()` for a transposed dense operand. The zip family's
+   two-operand and N-ary loops, the map family and the symmetry check (`mirrored_pair`, #157's
+   file branch deleted) read such an operand in square tiles, a band of rows at a time, in RAM
+   and in a file alike. `ReadAroundOff` is deleted: with read-around off the tiles read the
+   file once at a third of the disk's speed. Measured past the memory with no cap (a 17 GB file,
+   n = 46,000, on a 15 GB machine, against r2 at 918b3ac on the same file; runs 20261219T205531Z
+   and 20261219T201924Z; the check's tiles narrowed to 256 columns after, run 20261219T213650Z):
+   `A + A.T` 17.0 s against 27.0 s, the symmetry check 17.6 s against 43.4 s, `eigvalsh(A, k=4)`
+   33.8 s against 65.8 s (its symmetry check), `A.T.copy()` 40.6 s against 47.1 s (its 16 GB
+   write dominates). Not yet: 487.
+7. **Streams for the families.** The map, zip and reduce families' out-of-core route is
+   `stream_rows`; `sum_axis`'s transposed cases are deleted; `trace(A @ B)` as panels against
+   mirror tiles. (493, 495 / 527 kept, 524's trace.)
+   *As built:* the map, zip and reduce families already read a file front to back once past the
+   memory (a 17 GB file on a 15 GB machine: `sum(A)`, the axis sums, `sum(A.T, axis=0)` 16.9 GB
+   read each, `A + 1` 16.9 read and written; run 20261219T160141Z), and #178 made every axis
+   reduction read a transpose as stored, so no `stream_rows` routine was added beside their loops.
+   `trace(A @ B)` (Reductions.cpp `sum_of_product_blocks`) is sum(A * B^T) by blocks: one panel
+   (64 MB: RAM even while the pressure is high) of whole rows, or 512 rows by as many columns; each
+   block the zip of A's window against B^T's (mirror tiles) and the reduce family's sum, the blocks
+   in parallel, their sums added in order (shape and dtype only). No n^2 temporary. Past the
+   memory with no cap, against r2 at b4da79a on the same files: two 9.25 GB operands (n = 34,000,
+   18.5 GB together, 15 GB machine) 14.1 / 14.8 s against 15.7 / 16.4 s (r2 held A * B^T, 9.25 GB,
+   in RAM), runs 20261219T230222Z, 20261219T230317Z / 20261219T225811Z, 20261219T230259Z; two
+   17 GB ones (n = 46,000) 24.0 s against 64.4 s, 32.6 GB read against 48.5, nothing written
+   against 16.2 GB (runs 20261219T230534Z, 20261219T230600Z). Blocks one after another (each
+   block in parallel) read at about 1.0-1.1 GB/s: 19.5 s (512 rows), 19.8 s (2,048 rows), 22.4 s
+   (whole rows, 246); a block larger than 64 MB went to a file under pressure (24.3 s, 2.6 GB
+   written). In RAM n = 16,000: 0.30 s against 0.43 s.
+   *Then (550):* `trace(A @ A)` read A twice (as L and as R^T) and its block products went to
+   files at 3.3x the RAM (the balloon: high pressure, little room): 72.1 s, 48.6 GB read, 12.8 GB
+   written (run 20261220T012509Z; 43.3 s before #218). Now R^T over L's own storage takes square
+   8 MB tiles (I, J >= I), an off-diagonal one counted twice (each element read once), and every
+   block's product is written into a scratch matrix per thread made once in RAM under the call's
+   plan (a destination, step 9): 15.8 s, 19.7 GB read, nothing written (20261220T014018Z). In RAM
+   n = 12,000 0.083-0.088 s against 0.15-0.19; trace(A @ B) unchanged (two 9.25 GB files 14.4 s
+   against 14.7, 20261220T014121Z / 20261220T014105Z).
+8. **Save and load in one pass.** `stream_into` with the checksum; save of a lazy result into its
+   section; `save_npy` streamed; `load_npy` / `convert_file` mapped; `load_npz`. Deletes the second
+   checksum pass and io.py's export and copy routes. (502, 525, 530-534.)
+   *As built:* save's write (bind_persistence.cpp `write_payload`) hashes each 64 MB chunk as it
+   copies it (`PayloadHash`, the same checksum; the separate pass after the copy is gone) and
+   reads the storage through the shared reader (RangeReader: read-ahead, explicit reads on
+   Windows), the next chunk read and hashed while a worker writes this one. `save_npy` /
+   `save_npz` write NumPy's header, then the payload a 64 MB panel of rows at a time (each the
+   engine's export of a row window, any class, dtype and view; a transposed matrix as its stored
+   rows, in Fortran order), or a plain storage straight through `write_payload`; the file is
+   staged and renamed as `save`'s is (no export guard, no whole array; `allow_huge` is gone).
+   `load_npy` maps by default (§9 decision 2; `mmap_mode=None` copies), `convert_file` maps its
+   source, and `load_npz` maps a stored member whose data is aligned to its elements (`save_npz`
+   pads its member to 64 bytes) or streams the rest, a compressed member (and a bool or
+   byte-swapped `.npy`) into one storage a panel at a time. io.py's copy route
+   (`_array_to_pycauset`) is deleted. Past the memory with no cap, a 17 GB matrix (n = 46,000)
+   on a 15 GB machine, against r2 at b4da79a: `save` 15.4 s against 29.6, 16.2 GB read against
+   32.2 (runs 20261219T235600Z / 20261219T234014Z); `save_npy` 15.3 s, one read and one write,
+   against a MemoryError (20261219T235620Z / 20261219T234440Z); `load_npy` 1 ms against 21.8 s
+   and 16.1 GB written, `load_npy` + `sum` 8.2 s against 32.0, `convert_file(.npy)` 16.1 s and
+   16.1 GB written against 57.9 s and 32.3 GB (20261219T235638Z / 20261219T234122Z,
+   20261219T234223Z). With the memory free (a 1.95 GB file, n = 16,000): `save` 2.10 s against
+   2.35-2.45, `convert_file` 2.18 against 2.5-2.7, `save_npy` 1.83 against 1.56-1.68 at half the
+   peak memory (1.95 GB against 3.9): it now syncs the file before the rename, as `save` does
+   (1.39 s without the sync); `load_npz` of a 512 MB `np.savez` member (its data at byte 63, so
+   streamed) 0.34 s and +634 MB against 0.50 s and +978 MB (20261220T004546Z / 20261219T234503Z;
+   `save_npz` pads its member's local header so its data is aligned and maps)
+   (20261219T235138Z / 20261219T235146Z).
+   A pending product saved past the memory (530, after step 9): the payload section of the
+   staging file is mapped as a section being written (`SectionStorage`: shared, writable, its
+   header not read) and is the call's destination while the product's producer runs
+   (`MemoryMapper::produce`); the product's dense result takes it (`mm_dense_result`, through
+   `Destination::Aside`, so operand copies never do), the checksum is read back, and after the
+   rename the lazy object takes the saved file's payload, mapped copy-on-write as a load maps it.
+   A product the budget places in RAM is computed there and written once, as before (a file
+   mapping's first writes fault page by page: 2.9 s against 0.74 at n = 12,000, run 20261220T021226Z). A realize inside
+   another call sets the destination aside (`A += B @ C` computes B @ C into its own storage). The
+   17 GB `save(X @ Y)` on a 15 GB machine, no cap: 39.5 s, 17.0 GB written against 54.9 s and
+   33.3 GB (runs 20261220T021016Z old, 20261220T021517Z new); n = 12,000 in RAM 0.77 s against
+   0.74.
+9. **In place and `out=`.** `__iadd__` and the rest, `out=` on the ufunc entries. (526.)
+   *As built:* a destination (core/Destination.hpp) is the one rule, read where the two
+   element-wise families create their result (zip::run, map::run): the first result of exactly
+   the destination's class, dtype, shape and diagonal, written whole, is an object over the
+   destination's storage, which must hold its storage alone, not be a loaded snapshot, a window,
+   a transpose or a view over bits, and have no operand reading it at other positions (`A += A.T`
+   gets a new storage). Any other result is taken over: the destination adopts its storage and
+   view (`assign`, O(1): `A *= 2` stays a factor; a grid takes the result's grid). Python's
+   `inplace.py` holds the scope: `A op= x` (all but `@=`) and `out=` on `pc.add` / `subtract` /
+   `multiply` / `divide`, the element-wise math and binary functions and NumPy's ufuncs; the
+   result must have the output's class, dtype and shape (no casting; a dense output takes any
+   class), else TypeError / ValueError with the output unchanged. A route that wrote an
+   intermediate into the destination raises (a bug, not a fallback); the tests check `A op= x`
+   against `A op x` bit for bit on ~4,000 atlas cells. Against r2 + steps 7-8 (0c00dc4, the old
+   Python package on the same engine): n = 8,000 in RAM, `A += 1` 0.019 s and +0 MB against 0.043
+   s and +488 MB, `A *= B` 0.025 against 0.056, `A += A` 0.016 against 0.049 (runs
+   20261220T011006Z / 20261220T010957Z); a 17 GB computed matrix on a 15 GB machine, no cap,
+   `A += 1` 15.0 s, peak +0.8 GB, 6.4 GB read and no second file against 22.9 s, +6.8 GB, 15.7
+   GB read and a new 17 GB file; `A *= A` 18.2 s against 25.4 (20261220T011159Z /
+   20261220T011045Z). A loaded file still gets a new storage (its written pages would be
+   private memory). Net +207 lines in src and include, +134 in python/_internal (new code:
+   nothing was replaced).
+10. **Producers.** Lazy sums, grids and pending relations as panel producers (with the lazy and
+    block layers' owners). (486, 499, 523's file, 524.)
+    *As built:* a lazy sum (LAZY.md L3.4: now `ElementwiseRecipe`, `lazy_zip` in Elementwise.cpp, sharing
+    `pending_result` with the lazy product) is consumed by the matrix-vector products term by
+    term, each term on its own route (no n^2 sum formed; tier A rounding, as products), and the
+    axis sums go through them; a grid's leaf keeps its own class where the product's float
+    dtype is the same, and a 1-column product is the leaf's matrix-vector product; a pending
+    relation's axis sums take the product route (its row and column counts) and its extremes
+    the bit count. Two stored dense terms of the sum's dtype take the panel route
+    (then `cpu::sum_gemv`, now `cpu::rows_gemv`): the sum's stored row panels made from one read of both terms, then the
+    panel product's BLAS call, so the values are the eager sum's product bit for bit and each file
+    is read once. Cloud, 17 GB file with the balloon: `(A + A) @ v` 29.5 s, one pass and nothing
+    written, against 43.9 s and 16 GB (`A @ v` 28-29 s in the same session; runs
+    20261220T073138Z, 20261220T073618Z; the term-by-term route made two passes: 54-56 s on this
+    disk, PR 242); `(C + 2C) @ v` at 100,000 0.10 s against 10.5 s and 4.8 GB; `sum(C, axis=1)`
+    at 150,000 0.11 s against 1.46 s and +1.36 GB (runs 20261220T050922Z, 20261220T050954Z).
+    *Then (A22, catalog 574):* the producer generalized. `A * B` and `abs(A)` are deferred too,
+    and the symmetric family joins dense and triangles. A pending element-wise result whose
+    operands share its storage (`elementwise_rows`, LinearAlgebra.hpp) gives any byte range of
+    its storage from theirs (`make_rows`: one operation of its dtype an element; an operand of a
+    narrower dtype of its kind read converted, row by row in its own layout). Three panel
+    readers take it: the dense panel product (`cpu::rows_gemv`, replacing `sum_gemv`), the packed
+    kernel (`packed_t`) and the reduce family (`reduce::run_rows`: the stored result's parts and
+    calls, so the same value). A scaled view of packed storage measures its magnitudes on the
+    packed kernel's read (`cpu::packed_gemv`), as 501's dense one. 2 GB float64 packed file,
+    `--balloon 13` (runs 20261221T022333Z old, 20261221T025120Z new): `(S + S) @ v` 3.82 s and
+    2.0 GB written -> 1.92 s, nothing written; `sum(S * S)` 3.34 -> 1.98; `sum(abs(S))` 10.98 ->
+    1.72; `max(abs(S))` 9.30 -> 1.79; `abs(S) @ v` 7.81 -> 1.60; `(2 * S) @ v` 2.40 s, two passes
+    -> 1.54, one (`S @ v` 1.40). int8 file (`--balloon 12.5`, run 20261221T031041Z): `(S + S) @ v`
+    (int16) and `sum(S * S)` 4.1-4.9 s, nothing written; the old build ran out of memory. Open:
+    `sum(B & B)` of bool symmetric bytes (the result is dense bits: 1.3 GB written), integer
+    abs, complex abs, a dense integer sum times a float vector (term by term).
+    *Then (A24, catalog 576):* a conversion joins them. `A.astype(dt)` into a float / complex
+    dtype of a whole plain matrix is deferred (`lazy_cast`, Conversions.cpp: op `Cast`), its
+    operand of any dtype the conversion reads converted row by row into each panel
+    (`Rules<T>::cast`, the eager cast's one rounding). 2 GB packed files at `--balloon 12.5`
+    (runs 20261221T043321Z-043734Z old, 043813Z new): `S32.astype(f64) @ v` 24.4 s and 3.9 GB
+    written -> 1.7 s, nothing written; `I8.astype(f64) @ v` 56.2 s, 15.6 GB written -> 3.8 s;
+    `F16.astype(f64) @ v` 40.2 -> 2.6 s; `H64.astype(c128) @ z` 26.8 -> 1.8 s;
+    `save(S32.astype(f64))` 29.5 s, 7.8 GB written -> 6.3 s, the file only.
+11. **Write-behind on the budget.** Resident parts and the dirty budget as claims; `resident_share`'s
+    own reading deleted. (521 kept, 479 kept.) Windows measured by the maintainer's machine, as
+    MEMORY_SAFETY.md §5a.
+    *As built:* the budget's ledger holds two standing figures besides the calls' claims
+    (`budget::hold`, `Held::dirty` / `Held::resident`, counted in `claimed()` and so in `room()`):
+    the write-behind's unwritten reported bytes (at most its dirty budget; the whole budget held
+    while nothing was written took a small room from the tiled product's claim) and the views'
+    resident parts. The dirty budget is sized from `room_for_held()` (the room with those two
+    given back): two seconds of writing, at most a quarter of it, at least 256 MB, 64 MB under high
+    pressure (it was at most 1/16 of the RAM, whatever was free). `resident_share` (Windows) takes
+    three quarters of the same figure: its own reading of the governor (available less twice the
+    reserve) is deleted. The passes' `short_now` compares the files to come with
+    `room_for_files()`, the budget's available-less-reserve within the cap (`set_memory_limit`
+    now makes the passes run; the claims are not taken off, since what they allocated is already
+    out of the available figure: 521). Linux, the 17 GB matrix on 15 GB with the balloon, against
+    the build before the step (bb365cb): `A + 1` 23.6 s both, `A + A.T` 39.2 against 42.0, `save(A)`
+    16.1 both, `A += 1` 22.7 against 24.1 (runs 20261220T025657Z / 20261220T025456Z): the same, as
+    expected where the resident parts are Windows only. Not measured on Windows (the PC was off):
+    545 and 546 stay open for the PC run.
+    *A6 (Lane B's rows 5 and 12, BUG_CATALOG.md "Rows 5 and 12 explained"):* the eigensolver's block
+    width is 16 for a stored class of 8 GB stored or more (`matrix_block_width`), with a basis of 16
+    blocks (256), a fact of the matrix: the 8.5 GB packed n = 46,000 on 15 GB with the balloon
+    675 s and 761 GB read against 1,128 s and 1.68 TB (runs 20261220T040815Z / 20261219T223930Z).
+    The known price: such a matrix held in RAM pays about four times the work per pass (at n =
+    30,000, 3.6 GB, below the size: 60 s at w = 16 against 29 at 4). A product's grid makes a row
+    panel per 2 x 10^11 flops (was 2 x 10^10): n = 8,000 in RAM 20 BLAS calls instead of 124,
+    3.50-3.56 s against 3.97-4.19 (runs 20261220T031104Z-031137Z); past the RAM the products of
+    rows 3 and 6 already had 64 panels (the cap) and keep them.
+
+Steps 1-3 are the root cause 1 and go first, in order. Steps 4-8 are root cause 2 and depend on
+3 only; 4 before 5-7 (they reuse the panel source). 9-11 can go in any order after 3. Expected
+size: the engine loses its decision points and private panel loops (TempBudget, the threshold,
+`require_lapack_ram`, the seven fractions, three private panel loops, the save's checksum pass,
+io.py's copies) and gains the budget, the plan and five routines; I will measure the net delta
+per step rather than promise a number.
+
+## 7. How we know it worked
+
+- **The residency benchmark is the gate.** Each pattern of benchmarks/residency.py (the audit's,
+  plus one per entry above) records passes, bytes written and wall time; the target for every
+  out-of-core pattern is at most 1.5 passes per declared pass, and no file written for a result
+  that fits.
+- **The plan is tested, not trusted.** A test per route forces the out-of-core route (a budget
+  override, as `tests/engine/test_out_of_core.py` forces files today) and compares the values, bit for bit, with
+  the RAM route, for every family, dtype group and view the atlas covers.
+- **MEMORY_SAFETY.md's test** (`tests/scale/test_memory_safety.py`) still passes on Linux and
+  Windows, with the balloon and the cgroup limit.
+
+## 8. What this design does not do
+
+- Move a live object between RAM and disk (kernels hold raw pointers, F-120): places are chosen
+  later, at the plan, instead.
+- An out-of-core LU / Cholesky (blocks-ooc item 9, a maintainer decision): with the plan, `solve`
+  and `det` past the memory keep refusing, with exact numbers.
+- The lazy algebra of 488, 491, 492, 497, 498 and the GPU question.
+
+## 9. Decisions (maintainer, 2026-12-18: the recommended option of each)
+
+1. **`set_memory_threshold`.** (a) Delete it: the budget decides, `storage="disk"` and
+   `set_memory_reserve` remain the user's controls. (b) Keep it as a cap on the budget
+   (`set_memory_limit(bytes)`), for sharing a machine. **Decided: (b), renamed `set_memory_limit`**, since a cap
+   is a real need on shared machines and costs one line in the budget; the absolute placement
+   rule itself goes either way.
+2. **`load_npy`'s default.** Mapping is 700x faster and uses no disk, but a `np.save` over the
+   same file while it is mapped kills the process with SIGBUS (525). (a) Map by default, document
+   the hazard (NumPy's `mmap_mode` has the same one). (b) Keep the copy by default, streamed in one
+   pass. **Decided: (a)**, since out-of-core users load large `.npy` files and the copy doubles
+   their disk.
+3. **How much of the budget one call may take.** (a) All of the room (a top-level call claims what
+   it wants; nested calls share it). (b) A fixed share (e.g. 3/4), leaving room for the Python
+   side. **Decided: (a)** with the reserve as the margin, since the reserve already exists
+   for exactly that.
+4. **`lu`'s permutation (529).** (a) Keep a dense `P` (SciPy's default) but place it by the budget.
+   (b) Return the permutation as indices (a permutation class or `p_indices`, as SciPy's
+   `permute_l` / `p_indices`). **Decided: (b)**: 1.15 GB for 12,000 indices is not worth
+   keeping, and pre-alpha allows the change.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pycauset/core/Targets.hpp"
 #include <cstdint>
 #include <string>
 #include <memory>
@@ -28,8 +29,13 @@ public:
                      bool is_transposed,
                      bool has_diagonal = false);
 
-    // Constructor for loading from existing mapper
-    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false);
+    // Over existing storage; `layout`: the storage's layout, when an object over it has one.
+    TriangularMatrix(uint64_t n, std::shared_ptr<MemoryMapper> mapper, bool has_diagonal = false,
+                     std::shared_ptr<const TriangularLayout> layout = nullptr);
+
+    // The same view over the same storage and layout (has_diagonal kept: the factory's generic
+    // clone does not know it).
+    std::unique_ptr<PersistentObject> clone() const override;
 
     // First stored column of row i, and the number of stored bits in it.
     uint64_t first_col(uint64_t i) const { return has_diagonal_ ? i : i + 1; }
@@ -40,6 +46,10 @@ public:
 
     // Set bit at (i, j); only stored positions (j > i, or j >= i with a diagonal).
     void set(uint64_t i, uint64_t j, bool value);
+    // set() for every target, all or nothing: every position and value checked before the first
+    // write (a set bit outside the triangle throws set's error), the storage made unique once.
+    // Value k is values[k * step] (step 0: one for all).
+    void set_many(const Targets& targets, const bool* values, size_t step);
 
     // Get bit at (i, j); 0 outside the stored triangle.
     bool get(uint64_t i, uint64_t j) const;
@@ -53,14 +63,14 @@ public:
     }
 
     // Scalar multiplication
-    std::unique_ptr<MatrixBase> multiply_scalar(double factor, const std::string& result_file = "") const override;
+    std::unique_ptr<MatrixBase> multiply_scalar(double factor) const override;
 
-    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor, const std::string& result_file = "") const override {
-        return multiply_scalar(static_cast<double>(factor), result_file);
+    std::unique_ptr<MatrixBase> multiply_scalar(int64_t factor) const override {
+        return multiply_scalar(static_cast<double>(factor));
     }
 
 
-    std::unique_ptr<MatrixBase> transpose(const std::string& result_file = "") const override;
+    std::unique_ptr<MatrixBase> transpose() const override;
 
     // Get the raw data pointer (useful for bulk operations)
     const uint64_t* data() const { return static_cast<const uint64_t*>(require_mapper()->get_data()); }

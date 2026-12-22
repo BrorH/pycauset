@@ -18,7 +18,9 @@ bar, the share done (never going back within a stage), the time spent and the ti
 (`estimating time left...` until there is an estimate, `time left unknown` where there will
 be none), twice a second, erased when it ends (Storage and Memory, "Long calls"). On by
 default. Ctrl-C stops long calls either way (one LAPACK routine when it ends, with a notice at
-once; the line is not drawn after it).
+once; the line is not drawn after it). When the error output is not a terminal or a notebook
+(a batch job's log file), the same text is a plain line once a minute instead;
+`PYCAUSET_PROGRESS=off`, `bar` or `log` chooses at import.
 
 ## Parameters
 

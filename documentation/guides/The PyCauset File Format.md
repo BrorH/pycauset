@@ -26,7 +26,8 @@ tools, is in [[internals/PyCauset Container Format|PyCauset Container Format]].
 3. **Computed results** (when there are any). Results that are matrices or vectors, such as a
    saved inverse or a vector of eigenvalues, stored after the payload.
 4. **The metadata.** A small record of what the payload means: its class, dtype, view, seed and
-   the numbers computed from it.
+   the numbers computed from it; where the file comes from (the PyCauset version that wrote it,
+   the date, the platform); and your own `attrs`.
 
 The figure shows the parts of a saved 256 x 256 float64 matrix whose inverse was computed before
 the save.
@@ -48,7 +49,7 @@ keeps the values, class and dtype only.
     | lazy result (`C - C.T`, `A.dot(B)`) | read directly where it can be | stored | stored (the save computes it) |
     | seed | kept by views of the same storage (`C.T`); a computed result has none | dropped | kept |
     | computed results (determinant, inverse, ...) | answered for scaled and transposed views where the math allows (`det(2.5 * A)` from `det(A)`) | not carried | kept, for the same version and the same values |
-    | a write into the matrix | discards its computed results (and a causal set's seed and coordinates) | | the file is never changed by it |
+    | a write into the matrix | discards its computed results (a causal set's matrix is written through its source: the matrix of a set made from one, the coordinates of a sprinkled set, which drops its seed) | | the file is never changed by it |
 
 A copy is a new matrix that was never sprinkled, so it has no seed (shown as 0, as for a computed
 result). A causal matrix made by [`pc.causal_matrix`](../docs/functions/pycauset.causal_matrix.md) keeps
@@ -119,16 +120,32 @@ it, and that replaces it whole.
 | File | What it is |
 |---|---|
 | `name.pycauset` | a saved snapshot, written only by [`pc.save`](../docs/functions/pycauset.save.md) |
-| `name.pycauset.blocks.<token>/` | the blocks of a saved block matrix; copy it with the file |
-| a hidden `.name.pycauset.<random>.part` | a save in progress; if a save was killed, it can be deleted |
+| a hidden `.name.pycauset.<machine>-<process>.<random>.part` | a save in progress; one a killed save left is deleted by the next save into that directory on the same machine |
 
 A save writes a new file next to the target and renames it over the target when it is complete,
 so a reader sees the old file or the new one, not a mixture. The temporary files of large working
 matrices are a separate matter ([[guides/Storage and Memory|Storage and Memory]]).
 
+## Where a file comes from
+
+Every file records the PyCauset version that wrote it (with its git commit when PyCauset runs
+from a source checkout), the date, the platform, the NumPy and BLAS versions and the revision of
+the sampler that draws sprinkled points. [`pc.save(..., attrs=...)`](../docs/functions/pycauset.save.md)
+keeps your own record beside it, such as the run's parameters, so it cannot drift from the data
+the way a separate notes file can. [`pc.info`](../docs/functions/pycauset.info.md) reads all of it
+from the file's header, without loading the values:
+
+```pycon
+>>> pc.save(pc.identity(3), "eye.pycauset", attrs={"n": 3, "note": "test"})
+>>> meta = pc.info("eye.pycauset")
+>>> meta["shape"], meta["attrs"]
+((3, 3), {'n': 3, 'note': 'test'})
+```
+
 ## Versions and NumPy files
 
-PyCauset is in an early stage, and a file written by one version may not load in another. For
+PyCauset is in an early stage, and a file written by one version may not load in another
+(`pc.info` shows the format revision; a file from a newer revision says so when it is loaded). For
 data you want to keep or share with other tools, also save the values as NumPy's `.npy` or
 `.npz`, which carry the values alone
 ([[guides/Saving and Loading Data|Saving and Loading Data]]).

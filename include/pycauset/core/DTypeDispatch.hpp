@@ -16,7 +16,9 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/core/Types.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
@@ -37,28 +39,6 @@ struct type_tag {
     using type = T;
 };
 
-// Canonical dtype names (match python/pycauset/_internal/dtypes.py).
-inline const char* dtype_name(DataType dt) {
-    switch (dt) {
-        case DataType::BIT: return "bool";
-        case DataType::INT8: return "int8";
-        case DataType::INT16: return "int16";
-        case DataType::INT32: return "int32";
-        case DataType::INT64: return "int64";
-        case DataType::UINT8: return "uint8";
-        case DataType::UINT16: return "uint16";
-        case DataType::UINT32: return "uint32";
-        case DataType::UINT64: return "uint64";
-        case DataType::FLOAT16: return "float16";
-        case DataType::FLOAT32: return "float32";
-        case DataType::FLOAT64: return "float64";
-        case DataType::COMPLEX_FLOAT16: return "complex_float16";
-        case DataType::COMPLEX_FLOAT32: return "complex_float32";
-        case DataType::COMPLEX_FLOAT64: return "complex_float64";
-        default: return "unknown";
-    }
-}
-
 inline const char* structure_name(Structure s) {
     switch (s) {
         case Structure::DENSE: return "dense";
@@ -71,6 +51,7 @@ inline const char* structure_name(Structure s) {
         case Structure::UNIT_VECTOR: return "unit_vector";
         case Structure::HERMITIAN: return "hermitian";
         case Structure::SKEW_HERMITIAN: return "skew_hermitian";
+        case Structure::BLOCK: return "block";
         default: return "unknown";
     }
 }
@@ -86,6 +67,7 @@ inline Structure parse_structure(const std::string& s) {
     if (s == "unit_vector") return Structure::UNIT_VECTOR;
     if (s == "hermitian") return Structure::HERMITIAN;
     if (s == "skew_hermitian") return Structure::SKEW_HERMITIAN;
+    if (s == "block") return Structure::BLOCK;
     throw std::invalid_argument("unknown structure: " + s);
 }
 
@@ -122,12 +104,20 @@ decltype(auto) visit_dtype(DataType dt, F&& f) {
     }
 }
 
+// Calls f(type_tag<T>{}) when `dt` is the dtype of one of Ts; whether it did. For a kernel that
+// exists for a few dtypes only: it is instantiated for those, and the caller's other dtypes fall
+// through (no `if constexpr` per type in the caller).
+template <typename... Ts, typename F>
+bool visit_dtype_in(DataType dt, F&& f) {
+    return ((dt == MatrixTraits<Ts>::data_type ? (f(type_tag<Ts>{}), true) : false) || ...);
+}
+
 template <typename T>
 inline constexpr bool is_complex_element_v =
     std::is_same_v<T, complex_half> || std::is_same_v<T, std::complex<float>> ||
     std::is_same_v<T, std::complex<double>>;
 
-// Storage-tier element types (Types.hpp's is_storage_tier, review/features/TIERS.md): no typed
+// Storage-tier element types (Types.hpp's is_storage_tier, documentation/dev/design/TIERS.md): no typed
 // kernels; operations read them through the generic bulk readers.
 template <typename T>
 inline constexpr bool is_storage_tier_element_v =
@@ -155,12 +145,7 @@ template <typename T> struct DenseVectorOf { using type = DenseVector<T>; };
 namespace detail {
 template <typename Concrete, typename Base, typename F>
 decltype(auto) call_as(Base& obj, F&& f) {
-    using Target = std::conditional_t<std::is_const_v<Base>, const Concrete, Concrete>;
-    auto* typed = dynamic_cast<Target*>(&obj);
-    if (typed == nullptr) {
-        throw std::logic_error("object does not match its (structure, dtype) tag");
-    }
-    return f(*typed);
+    return f(cls::expect<Concrete>(obj));
 }
 }  // namespace detail
 
@@ -327,42 +312,24 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     static_assert(std::is_base_of_v<MatrixBase, std::remove_const_t<M>>);
     const Structure s = m.get_structure();
     const DataType dt = m.get_data_type();
-    // Closure views (LAZY.md L2b) are symmetric/antisymmetric int8 / int16 / int32, float64 or
-    // complex128 with bit storage. Cast views k * C are triangular int8 / int16 /
-    // int32 or float64 with bit storage.
-    if (s == Structure::TRIANGULAR) {
-        if (dt == DataType::INT8) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int8_t>, BitScaledMatrix<int8_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::INT16) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int16_t>, BitScaledMatrix<int16_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::INT32) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<int32_t>, BitScaledMatrix<int32_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::FLOAT64) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitScaledMatrix<double>, BitScaledMatrix<double>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        }
-    }
-    if (s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC) {
-        if (dt == DataType::INT8) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int8_t>, BitClosure<int8_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::INT16) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int16_t>, BitClosure<int16_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::INT32) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<int32_t>, BitClosure<int32_t>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::FLOAT64) {
-            using CT = std::conditional_t<std::is_const_v<M>, const BitClosure<double>, BitClosure<double>>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        } else if (dt == DataType::COMPLEX_FLOAT64) {
-            using CC = BitClosure<std::complex<double>>;
-            using CT = std::conditional_t<std::is_const_v<M>, const CC, CC>;
-            if (auto* c = dynamic_cast<CT*>(&m)) return f(*c);
-        }
+    // The views over a causal matrix's bits (LAZY.md L2b): closures C +- C^T, symmetric /
+    // antisymmetric int8 / int16 / int32, float64 or complex128, and cast views k * C,
+    // triangular int8 / int16 / int32 or float64.
+    if (m.as_bit_view() != nullptr) {
+        // (Every dtype's branch returns f's type; the dtypes no view has only throw.)
+        using R = decltype(f(std::declval<cls::detail::like_t<DenseMatrix<double>, M>&>()));
+        return visit_dtype(dt, [&](auto tag) -> R {
+            using T = typename decltype(tag)::type;
+            constexpr bool scaled = std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> ||
+                                    std::is_same_v<T, int32_t> || std::is_same_v<T, double>;
+            if constexpr (scaled) {
+                if (s == Structure::TRIANGULAR) return f(cls::expect<BitScaledMatrix<T>>(m));
+            }
+            if constexpr (scaled || std::is_same_v<T, std::complex<double>>) {
+                if (s == Structure::SYMMETRIC || s == Structure::ANTISYMMETRIC) return f(cls::expect<BitClosure<T>>(m));
+            }
+            throw std::logic_error("object does not match its (structure, dtype) tag");
+        });
     }
     return visit_dtype(dt, [&](auto tag) -> decltype(auto) {
         using T = typename decltype(tag)::type;
@@ -386,17 +353,90 @@ decltype(auto) visit_matrix(M& m, F&& f) {
     });
 }
 
-// Calls f(concrete&) for a vector.
+// Calls f(DenseVector<T>&) for a dense vector; std::logic_error for a unit vector (the caller
+// answers it first: it stores no elements).
 template <typename V, typename F>
-decltype(auto) visit_vector(V& v, F&& f) {
+decltype(auto) visit_dense_vector(V& v, F&& f) {
     static_assert(std::is_base_of_v<VectorBase, std::remove_const_t<V>>);
-    if (v.get_structure() == Structure::UNIT_VECTOR) {
-        return detail::call_as<UnitVector>(v, f);
-    }
     return visit_dtype(v.get_data_type(), [&](auto tag) -> decltype(auto) {
         using T = typename decltype(tag)::type;
         return detail::call_as<typename DenseVectorOf<T>::type>(v, f);
     });
+}
+
+// Calls f(concrete&) for a vector.
+template <typename V, typename F>
+decltype(auto) visit_vector(V& v, F&& f) {
+    if (v.get_structure() == Structure::UNIT_VECTOR) return detail::call_as<UnitVector>(v, f);
+    return visit_dense_vector(v, f);
+}
+
+// f(T* data) with the storage of a dense matrix or vector (`o`) whose dtype is a BLAS / LAPACK
+// type T (float32, float64, complex64, complex128): the results the solvers write. False, f not
+// called, for another dtype or class.
+template <typename B, typename F>
+bool with_blas_data(B& o, F&& f) {
+    if (o.get_structure() != Structure::DENSE && o.get_structure() != Structure::VECTOR) return false;
+    bool done = false;
+    visit_dtype(o.get_data_type(), [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        if constexpr (rules::is_blas_v<T>) {
+            if constexpr (std::is_base_of_v<VectorBase, B>) f(cls::expect<DenseVector<T>>(o).data());
+            else f(cls::expect<DenseMatrix<T>>(o).data());
+            done = true;
+        }
+    });
+    return done;
+}
+
+// Whether every class question (core/ClassQuestions.hpp) about `m` / `v` gets RTTI's answer, for
+// every class the catalogue offers, the bit views and the bases asked about. Tests only
+// (`_class_tags_agree`): the questions themselves never use RTTI.
+namespace detail {
+template <typename C, typename B>
+bool tag_agrees(B& o) {
+    return cls::as<C>(o) == dynamic_cast<cls::detail::like_t<C, B>*>(&o);
+}
+}  // namespace detail
+
+inline bool class_tags_agree(const MatrixBase& m) {
+    bool ok = detail::tag_agrees<BitClosureMatrix>(m) && detail::tag_agrees<TriangularMatrixBase>(m) &&
+              detail::tag_agrees<SymmetricMatrixBase>(m) && detail::tag_agrees<AntiSymmetricMatrixBase>(m) &&
+              detail::tag_agrees<HermitianMatrixBase>(m) && detail::tag_agrees<SkewHermitianMatrixBase>(m) &&
+              detail::tag_agrees<DenseMatrixBase>(m) && detail::tag_agrees<DiagonalMatrixBase>(m) &&
+              detail::tag_agrees<IdentityMatrixBase>(m) && (cls::bit_view(m) == dynamic_cast<const BitView*>(&m));
+    for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
+                        DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
+                        DataType::COMPLEX_FLOAT64}) {
+        visit_dtype(dt, [&](auto tag) {
+            using T = typename decltype(tag)::type;
+            ok = ok && detail::tag_agrees<typename DenseMatrixOf<T>::type>(m);
+            if constexpr (offered<Structure::TRIANGULAR, T>()) ok = ok && detail::tag_agrees<TriangularMatrix<T>>(m);
+            if constexpr (offered<Structure::DIAGONAL, T>()) ok = ok && detail::tag_agrees<DiagonalMatrix<T>>(m);
+            if constexpr (offered<Structure::IDENTITY, T>()) ok = ok && detail::tag_agrees<IdentityMatrix<T>>(m);
+            if constexpr (offered<Structure::SYMMETRIC, T>() || offered<Structure::HERMITIAN, T>())
+                ok = ok && detail::tag_agrees<SymmetricMatrix<T>>(m);
+            if constexpr (std::is_same_v<T, int8_t> || std::is_same_v<T, int16_t> || std::is_same_v<T, int32_t> ||
+                          std::is_same_v<T, double>)
+                ok = ok && detail::tag_agrees<BitScaledMatrix<T>>(m) && detail::tag_agrees<BitClosure<T>>(m);
+            if constexpr (std::is_same_v<T, std::complex<double>>) ok = ok && detail::tag_agrees<BitClosure<T>>(m);
+        });
+    }
+    return ok;
+}
+
+inline bool class_tags_agree(const VectorBase& v) {
+    bool ok = detail::tag_agrees<UnitVector>(v) && detail::tag_agrees<DenseVectorBase>(v);
+    for (DataType dt : {DataType::BIT, DataType::INT8, DataType::INT16, DataType::INT32, DataType::INT64,
+                        DataType::UINT8, DataType::UINT16, DataType::UINT32, DataType::UINT64, DataType::FLOAT16,
+                        DataType::FLOAT32, DataType::FLOAT64, DataType::COMPLEX_FLOAT16, DataType::COMPLEX_FLOAT32,
+                        DataType::COMPLEX_FLOAT64}) {
+        visit_dtype(dt, [&](auto tag) {
+            ok = ok && detail::tag_agrees<typename DenseVectorOf<typename decltype(tag)::type>::type>(v);
+        });
+    }
+    return ok;
 }
 
 }  // namespace pycauset

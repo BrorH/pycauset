@@ -6,8 +6,10 @@ want to keep are the subject of [[guides/Saving and Loading Data|Saving and Load
 
 ## RAM or file
 
-A new matrix or vector is placed once, when it is made. A matrix of up to 1 GiB goes to RAM, provided enough RAM is left for the rest of the machine. A larger one goes to a temporary file on disk,
-which it reads and writes as if it were memory. You do not have to do anything for this, and
+A new matrix or vector is placed once, when it is made. It goes to RAM while it fits the memory
+budget: the free RAM less the memory reserve kept for the rest of the machine, less the working
+memory of calls that are running. Otherwise it goes to a temporary file on disk, which it reads
+and writes as if it were memory. A matrix below 1 MiB always stays in RAM. You do not have to do anything for this, and
 every operation works the same either way, only slower from disk.
 
 A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says where it is:
@@ -19,24 +21,24 @@ A matrix's [`backing_file`](../docs/classes/matrix/pycauset.MatrixBase.md) says 
 ':memory:'
 ```
 
-This 1 GiB limit is called the memory threshold;
-[`pc.set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md) changes it.
-Lowered to 1 MB, it sends an 8 MB matrix to a file (the files go to the folder given to
+One object can be sent to a file when it is made: `storage="disk"` always puts it in a file,
+and `max_in_ram_bytes` puts it in a file when it is larger than that many bytes. Here an 8 MB
+matrix goes to a file (the files go to the folder given to
 [`pc.set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md), here the current one):
 
 ```pycon
 >>> folder = pc.set_backing_dir(".")
->>> pc.set_memory_threshold(1_000_000)
-1000000
->>> big = pc.zeros((1000, 1000))
+>>> big = pc.zeros((1000, 1000), max_in_ram_bytes=1_000_000)
 >>> big.backing_file == ":memory:"
 False
->>> pc.set_memory_threshold(None)
-1073741824
 ```
 
-`None` restores the default. The file-backed matrix gives the same results, bit for bit, as one
-in RAM.
+The file-backed matrix gives the same results, bit for bit, as one in RAM.
+
+On a machine shared with other work,
+[`pc.set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md) caps the memory PyCauset
+holds: past the limit, new results go to files. There is no limit by default, and `None`
+restores that.
 
 A matrix stays where it was placed: PyCauset never moves an existing matrix to disk to make room,
 so under memory pressure it is new results that go to files. A matrix opened with
@@ -47,7 +49,7 @@ so under memory pressure it is new results that go to files. A matrix opened wit
 
 | Setting | Default | Change it when |
 |---|---|---|
-| [`set_memory_threshold`](../docs/functions/pycauset.set_memory_threshold.md), [`get_memory_threshold`](../docs/functions/pycauset.get_memory_threshold.md) | 1 GiB | you want smaller (or larger) matrices in files. `None` restores the default |
+| [`set_memory_limit`](../docs/functions/pycauset.set_memory_limit.md), [`get_memory_limit`](../docs/functions/pycauset.get_memory_limit.md) | none (free RAM less the reserve decides) | the machine is shared and PyCauset should hold no more than a set amount. `None` restores the default |
 | [`set_backing_dir`](../docs/functions/pycauset.set_backing_dir.md) | `.pycauset/` in the working directory at import | the disk there has too little room. Call it right after import |
 | [`set_memory_reserve`](../docs/functions/pycauset.set_memory_reserve.md), [`get_memory_reserve`](../docs/functions/pycauset.get_memory_reserve.md) | 10% of RAM, at most 2 GiB | other programs need more RAM while PyCauset works; `0` uses everything |
 | [`set_memory_pool`](../docs/functions/pycauset.set_memory_pool.md), [`get_memory_pool`](../docs/functions/pycauset.get_memory_pool.md) | 256 MiB | a loop slows down on allocation (`0` turns the pool off) |
@@ -97,11 +99,11 @@ per pair of events, about n(n-1)/16 bytes, 250 KB for 2,000 events and 62.5 GB f
 At 2,000 events it is in RAM:
 
 ```pycon
->>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=1)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(2000, seed=1)
 >>> c.C.backing_file
 ':memory:'
 >>> len(c.longest_chain())
-13
+12
 ```
 
 At a million events the same lines put the matrix in a file, and each method reads the file
@@ -165,8 +167,10 @@ DenseMatrix([[4., 1.],
              [2., 3.]], dtype=float64)
 ```
 
-For a large structured matrix, [`pc.save`](../docs/functions/pycauset.save.md) to a file and
-loading it in the worker is smaller than a pickle. On Linux, workers started with `fork` share
+A pickle holds the storage as it is stored, the size of the saved file: a diagonal matrix
+pickles its diagonal, a causal matrix its bits, and the lazy Pauli-Jordan operator
+`c.pauli_jordan()` its causal matrix's bits. With pickle protocol 5 the storage is passed out of
+band, without a copy. On Linux, workers started with `fork` share
 the parent's file-backed matrices: in such a worker, write only into its own copies
 (`A.copy()`), or start the workers with `spawn`.
 

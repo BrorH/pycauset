@@ -16,7 +16,8 @@ current engine (it includes headers that no longer exist).
 | `CMakeLists.txt` | the plugin's build; the top-level `-DENABLE_CUDA=ON` stops with an error instead of adding this directory |
 
 ## The core's dispatch layer (removed)
-The core has no GPU hook. `ComputeContext` holds the `CpuSolver` directly. The following were
+The core has no GPU hook: the entry functions call the CPU kernels (`pycauset::cpu`) directly
+(`ComputeContext`, the singleton that held them, was removed too). The following were
 removed with that change, all recoverable from git history (the commit "Remove the forwarding
 device layers" on the review branch):
 - `ComputeDevice` (`include/pycauset/compute/ComputeDevice.hpp`): the device interface.
@@ -32,7 +33,7 @@ device layers" on the review branch):
 ## Bringing it back
 Re-add `bind_cuda_controls(m)` to `bind_core.cpp`, move `python/cuda.py` back to
 `python/pycauset/`, port to the current engine (structure classes, views per
-review/features/LAZY.md), and restore the tests and docs.
+documentation/dev/design/LAZY.md), and restore the tests and docs.
 
 The `pip install pycauset[gpu]` extra (NVIDIA runtime wheels `nvidia-cuda-runtime-cu12`,
 `nvidia-cublas-cu12`, `nvidia-cusolver-cu12`, all `>=12.6`) was removed from `pyproject.toml`

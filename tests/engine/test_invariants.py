@@ -68,10 +68,9 @@ def _tol(arr):
 @pytest.fixture(params=[False, True], ids=["ram", "disk"])
 def storage(request):
     if request.param:
-        previous = pc.get_memory_threshold()
-        pc.set_memory_threshold(1024)
+        previous = pc._native._set_thread_placement(1024)
         yield "disk"
-        pc.set_memory_threshold(previous if previous is not None else 8 * 1024**3)
+        pc._native._set_thread_placement(previous)
     else:
         yield "ram"
 

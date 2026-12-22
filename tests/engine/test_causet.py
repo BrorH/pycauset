@@ -21,7 +21,7 @@ def _minkowski_order(x: np.ndarray) -> np.ndarray:
 @pytest.mark.parametrize("d", [2, 3, 4, 5])
 def test_sprinkle_is_minkowski_in_every_dimension(d):
     """F-105: d > 2 used a coordinate-wise order on a cube (not Minkowski space)."""
-    c = pc.causet(n=300, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=11)
+    c = pc.spacetime.MinkowskiDiamond(d).sprinkle(300, seed=11)
     x = c.coordinates()
     assert x.shape == (300, d)
     r = np.linalg.norm(x[:, 1:], axis=1)
@@ -44,17 +44,17 @@ def _minkowski_rows(x: np.ndarray, rows: slice) -> np.ndarray:
 @pytest.mark.parametrize(("d", "n"), [(2, 8000), (3, 1500), (4, 1500), (5, 1500)])
 @pytest.mark.parametrize("threads", [1, 4])
 def test_sprinkle_kernel_matches_the_interval_bit_for_bit(d, n, threads):
-    """The sprinkler computes 64 pairs a word (AVX2 where the CPU has it), writes
-    packed rows, and runs rows across threads in rounds (n = 8000: two). Its bits are exactly
-    the interval's, for every row length mod 64 and any thread count."""
+    """The bits of a sprinkle's causal matrix, built from its points: 64 pairs a word (AVX2
+    where the CPU has it), packed rows, rows across threads in rounds (n = 8000: two). They are
+    exactly the interval's, for every row length mod 64 and any thread count."""
+    c = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=3)
     previous = pc.get_num_threads()
     try:
         pc.set_num_threads(threads)
-        c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=3)
+        got = np.asarray(c.C).astype(bool)
     finally:
         pc.set_num_threads(previous)
     x = c.coordinates()
-    got = np.asarray(c.C).astype(bool)
     for r0 in range(0, n, 500):
         rows = slice(r0, min(n, r0 + 500))
         want = _minkowski_rows(x, rows) & (np.arange(n)[None, :] > np.arange(rows.start, rows.stop)[:, None])
@@ -63,8 +63,8 @@ def test_sprinkle_kernel_matches_the_interval_bit_for_bit(d, n, threads):
 
 @pytest.mark.timed
 def test_sprinkle_releases_the_gil_and_stops_on_ctrl_c():
-    """The sprinkle runs without the GIL (another thread keeps going) and polls Ctrl-C between
-    rounds of rows, on the calling thread."""
+    """Building a sprinkle's bits runs without the GIL (another thread keeps going) and polls
+    Ctrl-C between rounds of rows, on the calling thread."""
     import _thread
     import threading
     import time
@@ -77,12 +77,13 @@ def test_sprinkle_releases_the_gil_and_stops_on_ctrl_c():
             ticks.append(1)
             time.sleep(0.001)
 
+    small, large = (pc.spacetime.MinkowskiDiamond(5).sprinkle(n, seed=1) for n in (25000, 60000))
     t = threading.Thread(target=count)
     t.start()
     try:
         time.sleep(0.01)
         before = len(ticks)
-        pc.causet(n=25000, spacetime=pc.spacetime.MinkowskiDiamond(5), seed=1)  # ~0.1 s on 4 cores
+        small.C.copy()  # ~0.1 s on 4 cores
         during = len(ticks) - before
     finally:
         done.set()
@@ -92,16 +93,16 @@ def test_sprinkle_releases_the_gil_and_stops_on_ctrl_c():
     timer = threading.Timer(0.05, _thread.interrupt_main)
     timer.start()
     start = time.perf_counter()
-    with pytest.raises(KeyboardInterrupt):
-        pc.causet(n=60000, spacetime=pc.spacetime.MinkowskiDiamond(5), seed=1)
+    with pytest.raises(KeyboardInterrupt), pytest.warns(pc.PyCausetPerformanceWarning, match="building the bits"):
+        large.C.copy()  # 225 MB of bits: the notice
         time.sleep(5)  # finished before the interrupt: it lands here instead (and fails the time bound)
     timer.cancel()
     assert time.perf_counter() - start < 2.0
 
 
 def test_sprinkle_is_seeded_and_a_valid_order():
-    a = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=5)
-    b = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=5)
+    a = pc.spacetime.MinkowskiDiamond(3).sprinkle(200, seed=5)
+    b = pc.spacetime.MinkowskiDiamond(3).sprinkle(200, seed=5)
     np.testing.assert_array_equal(np.asarray(a.C), np.asarray(b.C))
     assert type(a.C).__name__ == "TriangularMatrix" and a.C.dtype == "bool"
     a.validate()  # strict partial order
@@ -116,13 +117,13 @@ def test_diamond_volume(d):
 
 def test_density_sprinkle_draws_a_poisson_count():
     st = pc.spacetime.MinkowskiDiamond(2)
-    ns = [pc.causet(density=1000, spacetime=st, seed=s).n for s in range(20)]
+    ns = [st.sprinkle(density=1000, seed=s).n for s in range(20)]
     assert abs(np.mean(ns) - 500) < 30  # E[N] = rho * volume = 500
 
 
 @pytest.mark.parametrize("d", [2, 3, 4])
 def test_myrheim_meyer_recovers_the_dimension(d):
-    c = pc.causet(n=2000, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=3)
+    c = pc.spacetime.MinkowskiDiamond(d).sprinkle(2000, seed=3)
     assert abs(c.myrheim_meyer_dimension() - d) < 0.25
 
 
@@ -140,7 +141,7 @@ def test_order_methods_on_a_chain_and_an_antichain():
 
 
 def test_links_and_layers_of_a_sprinkle_match_the_definitions():
-    c = pc.causet(n=150, seed=8)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(150, seed=8)
     C = np.asarray(c.C).astype(bool)
     Ci = C.astype(np.int64)
     np.testing.assert_array_equal(c.links(), C & ~((Ci @ Ci) > 0))
@@ -190,7 +191,7 @@ def _old_longest_chain(C: np.ndarray) -> list[int]:
 def test_chain_ranks_and_layers_of_a_sprinkle_are_the_definitions(d, n):
     """longest_chain / layers run natively on the bits (they exported a dense NumPy
     copy and looped in Python), rows pushed on the pool; the old loop's chain is kept."""
-    c = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=4)
+    c = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=4)
     C = np.asarray(c.C).astype(bool)
     rank = _ranks_reference(C)
     layers = c.layers()
@@ -206,7 +207,7 @@ def test_an_order_in_another_labelling_is_refused():
     cycle) is refused when it is made, with validate=False too."""
     M = np.zeros((3, 3), bool)
     M[2, 1] = M[2, 0] = M[1, 0] = True
-    s = pc.causet(n=400, spacetime=pc.spacetime.MinkowskiDiamond(3), seed=9)
+    s = pc.spacetime.MinkowskiDiamond(3).sprinkle(400, seed=9)
     C = np.asarray(s.C).astype(bool)
     p = np.random.default_rng(0).permutation(400)
     cycle = np.zeros((3, 3), bool)
@@ -224,11 +225,11 @@ def test_synthetic_orders_are_valid():
 
 def test_validation_rejects_bad_orders():
     with pytest.warns(pc.PyCausetWarning, match="strict causal relation"):  # the diagonal is dropped
-        assert pc.causet(n=2, matrix=pc.matrix(np.eye(2, dtype=bool))).relation_fraction() == 0.0
+        assert pc.causet(matrix=pc.matrix(np.eye(2, dtype=bool))).relation_fraction() == 0.0
     with pytest.raises(ValueError, match="transitive"):
         bad = np.zeros((3, 3), dtype=bool)
         bad[0, 1] = bad[1, 2] = True  # 0 < 1 < 2 without 0 < 2
-        pc.causet(n=3, matrix=pc.causal_matrix(bad))
+        pc.causet(matrix=pc.causal_matrix(bad))
 
 
 def test_F107_validation_counts_paths_exactly():
@@ -238,11 +239,11 @@ def test_F107_validation_counts_paths_exactly():
     bad[0, 1:257] = True
     bad[1:257, 257] = True  # 256 paths 0 -> k -> 257, but no 0 < 257
     with pytest.raises(ValueError, match="transitive"):
-        pc.causet(n=n, matrix=pc.causal_matrix(bad))
+        pc.causet(matrix=pc.causal_matrix(bad))
 
 
 def test_causet_save_load_round_trip(tmp_path):
-    c = pc.causet(n=120, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=9)
+    c = pc.spacetime.MinkowskiDiamond(4).sprinkle(120, seed=9)
     path = tmp_path / "c.pycauset"
     c.save(str(path))
     back = pc.CausalSet.load(str(path))

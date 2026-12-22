@@ -11,10 +11,10 @@ import numpy as _np
 from ...causet import CausalSet
 from .. import coercion as _coercion
 from .. import dtypes as _dtypes
-from .. import factories as _factories
 from .. import matrix_api as _matrix_api
-from .. import ops as _ops
 from ..context import native as _native
+from ..warnings import PyCausetDTypeWarning, PyCausetWarning
+from ..warnings import warn as _warn
 
 TriangularMatrix = _native.TriangularMatrix
 IdentityMatrix = _native.IdentityMatrix
@@ -32,6 +32,8 @@ def _is_sequence_like(value: Any) -> bool:
     return _coercion.is_sequence_like(value)
 
 
+_SCALAR_INPUT = ("array(...) / matrix(...) construct from data; shape allocation uses zeros/ones/empty. "
+                 "Scalars/0D are not supported.")
 _PY_NUMBERS = frozenset((bool, int, float, complex))
 
 
@@ -72,7 +74,7 @@ def vector(
         array keeps its dtype and Python ints are int32 (NumPy: int64).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -134,13 +136,17 @@ def vector(
 
     if _is_sequence_like(source) and len(source) > 0 and _is_sequence_like(source[0]):
         raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
-    return _factories.vector_factory(
-        source,
-        dtype=dtype,
-        np_module=_np,
-        storage=storage,
-        max_in_ram_bytes=max_in_ram_bytes,
-    )
+    target = _matrix_api.dtype_or_raise(dtype)
+    _matrix_api.check_storage(storage)
+    if not isinstance(source, _np.ndarray):
+        values = list(source)
+        target = target or _dtypes.infer_sequence_dtype(values, np_module=_np)
+        # (complex_float16 through complex128: rounded once to half by from_array.)
+        wire = "complex128" if target == "complex_float16" else _matrix_api._NUMPY_DTYPE.get(target, "complex64")
+        source = _np.array(values, dtype=wire)
+        if source.ndim != 1:
+            raise TypeError("vector(...) expects 1D input; use matrix(...) for 2D")
+    return _matrix_api.from_array(source, target, storage=storage, max_in_ram_bytes=max_in_ram_bytes)
 
 
 def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
@@ -162,7 +168,7 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -210,6 +216,16 @@ def matrix(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_by
     return out
 
 
+def _refuse_sparse(source: Any) -> None:
+    """A SciPy sparse matrix, refused with the way to pass it (it iterates as 1 x n rows, and
+    failed with "expects 1-D or 2-D input" or a 0-D object array)."""
+    if type(source).__module__.startswith("scipy.sparse"):
+        raise TypeError(
+            f"a SciPy sparse matrix ({type(source).__name__}, {source.shape[0]} x {source.shape[1]}) is not "
+            "read directly: PyCauset has no sparse class, so pass its dense values, S.toarray() "
+            "(networkx: nx.to_numpy_array(G))")
+
+
 def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_bytes: int | None = None) -> Any:
     """A vector from 1-D data or a matrix from 2-D data (NumPy's `np.array`).
 
@@ -227,7 +243,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
         (NumPy: int64; DType System §3.2).
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -264,15 +280,15 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
     [[guides/Numpy Integration.md|Numpy Integration]]
     """
     kwargs = _placement(storage, max_in_ram_bytes)
-    if _is_scalar_0d(source):
-        raise TypeError(
-            "array(...) / matrix(...) construct from data; shape allocation uses zeros/ones/empty. "
-            "Scalars/0D are not supported."
-        )
-
-    source = _typed_buffer(source)
     # NumPy arrays first: the common case (2.9 us per call when checked last).
+    if not isinstance(source, _np.ndarray):
+        if _is_scalar_0d(source):
+            raise TypeError(_SCALAR_INPUT)
+        _refuse_sparse(source)
+        source = _typed_buffer(source)
     if isinstance(source, _np.ndarray):
+        if source.ndim == 0:
+            raise TypeError(_SCALAR_INPUT)
         if source.ndim == 2:
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)
@@ -281,13 +297,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             return vector(source, dtype=dtype, **kwargs)
         raise TypeError("array(...) expects 1-D or 2-D input")
 
-    # Already a matrix or vector (engine objects and the internal block / view / thunk
-    # matrices): returned as they are.
-    from ..blockmatrix import BlockMatrix
-    from ..submatrix_view import SubmatrixView
-    from ..thunks import ThunkBlock
-
-    if isinstance(source, (_native.MatrixBase, _native.VectorBase, BlockMatrix, SubmatrixView, ThunkBlock)):
+    # Already a matrix or vector (a block matrix too): returned as it is.
+    if isinstance(source, (_native.MatrixBase, _native.VectorBase)):
         if dtype is not None or kwargs:
             what = "vector" if isinstance(source, _native.VectorBase) else "matrix"
             raise TypeError(
@@ -332,18 +343,8 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             # - All elements are matrices -> BlockMatrix
             # - No elements are matrices -> dense data constructor
             # - Mixed matrices and scalars -> error
-            native_matrix_base = _native.MatrixBase
-
             def _is_matrix_obj(x: Any) -> bool:
-                if native_matrix_base is not None and isinstance(x, native_matrix_base):
-                    return True
-                if isinstance(x, BlockMatrix):
-                    return True
-                if isinstance(x, SubmatrixView):
-                    return True
-                if isinstance(x, ThunkBlock):
-                    return True
-                return False
+                return isinstance(x, _native.MatrixBase)
 
             any_matrix = False
             all_matrix = True
@@ -374,7 +375,7 @@ def array(source: Any, dtype: Any = None, *, storage: Any = None, max_in_ram_byt
             if all_matrix and any_matrix:  # (vacuously all for [ [] ], which is a 1 x 0 matrix)
                 if dtype is not None or kwargs:
                     raise TypeError("matrix(block_grid) does not accept dtype/kwargs")
-                return BlockMatrix(source)
+                return _native.BlockMatrix([list(row) for row in source])
 
             if dtype is None:
                 return _matrix_api.Matrix(source, **kwargs)
@@ -420,7 +421,7 @@ def zeros(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -474,7 +475,7 @@ def ones(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram_
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -526,7 +527,7 @@ def empty(shape: Any, *, dtype: Any = "float64", storage: Any = None, max_in_ram
         Python `int`, `float`, `bool` or NumPy dtypes.
     storage : str or None
         `"disk"` puts the object in a file whatever its size; `"ram"` (the default) keeps it in RAM
-        unless it is above the memory threshold or does not fit in free RAM.
+        unless the memory budget has no room for it (`set_memory_limit`, `set_memory_reserve`).
     max_in_ram_bytes : int or None
         An object larger than this goes to a file.
 
@@ -578,7 +579,7 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
         With a size: True fills each relation with probability 0.5, False leaves the matrix
         empty. Ignored for data. The random fill is not transitively closed, so it is not a
         partial order (`pc.causet(matrix=...)` refuses it): for a random causal set use
-        `pc.causet(n)` (sprinkling) or `pycauset.synthetic.transitive_percolation`.
+        `spacetime.sprinkle(n)` or `pycauset.synthetic.transitive_percolation`.
     seed : int, str or None
         The random fill's seed (with a size and `populate=True`): an integer 0 .. 2**64 - 1, or a
         string, hashed to one as `causet` does.
@@ -621,15 +622,31 @@ def causal_matrix(source: Any, populate: bool = True, *, seed: int | None = None
         from ...causet import _check_seed, _resolve_seed
 
         seed = _resolve_seed(_check_seed(seed))
-    return _factories.causal_matrix_factory(
-        source,
-        populate=populate,
-        np_module=_np,
-        TriangularMatrix=TriangularMatrix,
-        native=_native,
-        square_source=_square_source,
-        kwargs={} if seed is None else {"seed": seed},
-    )
+    kwargs = {} if seed is None else {"seed": seed}
+    # A size: an integer (Python or NumPy) or a float holding one (1e3; 4.5 raises).
+    if not isinstance(source, (bool, _np.bool_)) and isinstance(source, (int, float, _np.integer, _np.floating)):
+        n = _coercion.dimension(_coercion.as_count(source, "causal_matrix(n): the size"))
+        if populate:
+            return TriangularMatrix.random(n, p=0.5, **kwargs)
+        return TriangularMatrix(n, dtype="bool", **kwargs)
+
+    # 2-D data (NumPy arrays, nested lists, PyCauset matrices): its strict upper triangle,
+    # checked and packed in the engine (no NumPy export of PyCauset input).
+    if kwargs:
+        raise TypeError(f"causal_matrix(data): unexpected keyword arguments {sorted(kwargs)} (they apply to a size)")
+    try:
+        m = _square_source(source, name="causal_matrix")
+    except ValueError:
+        raise ValueError("causal_matrix: data must be a square 2-D array") from None
+    nonbinary, lower = _native._causal_input_check(m)
+    if nonbinary and m.dtype != "bool":
+        _warn("Input data contains non-binary values. They will be converted to boolean (True/False).",
+              PyCausetDTypeWarning)
+    if lower:
+        _warn("Input data contains non-zero values in the lower triangle or diagonal. "
+              "A causal matrix is strictly upper triangular; these values will be ignored.", PyCausetWarning)
+    bits = m if m.dtype == "bool" else (m != 0)
+    return _native._pack_as(bits, "triangular", False)
 
 
 causal_matrix.random = TriangularMatrix.random
@@ -679,7 +696,7 @@ def pauli_jordan(c: Any, d: int | None = None, density: float | None = None) -> 
     import numpy as np
     import pycauset as pc
 
-    c = pc.causet(n=200, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1)
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(200, seed=1)
     iD = pc.pauli_jordan(c)
     C = np.asarray(c.C).astype(int)    # NumPy has no bool subtraction
     assert np.allclose(np.asarray(iD), 0.5j * (C - C.T))
@@ -726,47 +743,43 @@ def _pauli_jordan_of(C: Any, d: int, density: float | None, links: Any) -> Any:
 
 
 def causet(
-    n: Any = None,
+    order: Any = None,
     *,
-    density: float | None = None,
-    spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
-    seed: int | str | None = None,
     matrix=None,
+    spacetime=None,  # noqa: F811 (the public keyword; shadows the submodule inside this function only)
     validate: bool = True,
+    labels=None,
 ) -> CausalSet:
-    """A causal set: sprinkled into a spacetime region, or built from a causal matrix.
+    """A causal set built from a causal matrix or a poset string.
 
-    The same as `pycauset.CausalSet(...)`. Sprinkling places `n` points (or a Poisson number at
-    `density`) uniformly in the region and relates them by the causal order. `pc.causet(C)` builds
-    the set from a causal matrix `C` instead (the same as `matrix=C`).
+    The same as `pycauset.CausalSet(...)`. `pc.causet(C)` builds the set from a causal matrix `C`
+    (the same as `matrix=C`), and `pc.causet("a < b, b < c")` from relations written by hand (a
+    poset string; the rules are in Notes). A sprinkled set is made by its spacetime:
+    `pc.spacetime.MinkowskiDiamond(4).sprinkle(n, seed=1)`.
 
     Parameters
     ----------
-    n : int, causal matrix or None
-        The number of elements (exactly n), or a causal matrix (see `matrix`).
-    density : float or None
-        The mean number of elements per unit volume (a Poisson number), instead of `n`.
-    spacetime : MinkowskiDiamond or None
-        The region; the 2-D causal diamond by default. With `matrix` and no `seed` it is only
-        recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the set has
-        no coordinates.
-    seed : int, str or None
-        The sprinkling's seed: an integer in [0, 2**64) (NumPy integers too) or a string (hashed).
-        With `matrix`, only together with the `spacetime` the matrix was sprinkled into.
+    order : causal matrix or str
+        A causal matrix (see `matrix`), or a poset string (Notes: a string with at least one
+        relation symbol), which sets the order and the labels.
     matrix : causal matrix or None
-        Build the set from this causal matrix instead (no coordinates): a square PyCauset matrix
-        or 2-D array (NumPy, nested lists) of 0 and 1, 1 where element i precedes element j.
-        It must be naturally labelled: relations above the diagonal only (relabelling comes in a
-        later release). PyCauset uses the strict relation (x < y): set diagonal entries (the
-        reflexive x <= x) are dropped with a `PyCausetWarning`. Its size is the set's; `density`
-        does not apply.
+        The order as a causal matrix: a square PyCauset matrix or 2-D array (NumPy, nested
+        lists) of 0 and 1, 1 where element i precedes element j. It must be naturally
+        labelled: relations above the diagonal only (`natural_labelling` relabels one that is
+        not). PyCauset uses the strict relation (x < y): set diagonal entries (the reflexive
+        x <= x) are dropped with a `PyCausetWarning`.
+    spacetime : a region from pycauset.spacetime, or None
+        Only recorded (`c.spacetime`, and the dimension `pauli_jordan` takes by default): the
+        set has no coordinates. The 2-D causal diamond by default.
     validate : bool
-        With `matrix`: check that it is a strict partial order (reflexive-free, antisymmetric,
-        transitive; O(n^3) bit operations), or with `spacetime` and `seed` that it is their
-        sprinkle (the coordinates are regenerated from them; O(n^2)). False trusts it: on a
-        matrix that is not an order the results are not defined (`longest_chain` and `layers`
-        assume transitivity and can return a chain `is_chain` rejects; `links` raises
-        ValueError), and on one that is not the sprinkle `coordinates()` contradicts it.
+        Check that the matrix is a strict partial order (reflexive-free, antisymmetric,
+        transitive; O(n^3) bit operations). False trusts it: on a matrix that is not an order
+        the results are not defined (`longest_chain` and `layers` assume transitivity and can
+        return a chain `is_chain` rejects; `links` raises ValueError).
+    labels : sequence of int or str, or None
+        With a matrix: the elements' labels by index (n distinct integers or n distinct
+        strings), kept as `c.labels`; for example the labels `natural_labelling` returns.
+        `range(n)` by default.
 
     Returns
     -------
@@ -776,23 +789,45 @@ def causet(
     Raises
     ------
     TypeError
-        `n`, `density`, `seed` or `spacetime` of another type; `matrix` not 2-D data.
+        An integer for `order` (a sprinkle is `spacetime.sprinkle(n)`), `spacetime` of another
+        type, `matrix` not 2-D data.
     ValueError
-        Neither `n` nor `density`, a negative `n`, `n` and `density` together, a density not
-        positive and finite, a seed out of range, `density` or a lone `seed` with `matrix`, an
-        `n` other than the matrix's size, a `matrix` that is not square or has values other
-        than 0 / 1, relations below the diagonal, or one that is not a partial order
-        (transitive: every relation of a relation's relation), or one given with a `spacetime`
-        and `seed` it is not the sprinkle of.
-    MemoryError
-        A sprinkle too large for the machine (the message gives the bytes it needs).
+        No order, the order given twice, a `matrix` that is not square or has values other than
+        0 / 1, relations below the diagonal, or one that is not a partial order (transitive:
+        every relation of a relation's relation). A poset string with a claim that is not
+        `A < B` (an empty claim, a missing name), with a cycle (`a < b, b < a` or `a < a`: the
+        message names it), or given with `labels`.
+
+    Notes
+    -----
+    A poset string writes a causal set by hand, one relation at a time, such as
+    `"a < b, b < c, a < d"` (the guide "Causal Sets from a Poset" has examples). The rules:
+
+    1. A claim is `A < B`, `A > B` or `A = B`: `A` and `B` name elements (any text without a
+       comma or a relation symbol; a name means the same element everywhere in the string).
+    2. A claim can be a chain, `A < B < C ...`: each pair of neighbours is a relation.
+    3. Commas separate claims.
+    4. Spaces are ignored.
+    5. Elements are numbered in the order their names first appear.
+    6. If every name is an integer, the integers are the indices, counted from 0: `"1 < 3"`
+       has 4 elements, and 0 and 2 have no relations.
+    7. `A = B` makes them one element, named by the one that appears first (or the lower
+       number).
+    8. The relation is strict: PyCauset uses `x < y` everywhere, and the causal matrix has a
+       zero diagonal. `<=`, `>=`, `≤` and `≥` are read as `<` and `>`, with a
+       `PyCausetWarning` saying so.
+    9. The relations that follow are added (`a < b, b < c` gives `a < c` too). A cycle
+       (`a < b, b < a`, or `a < a`) raises `ValueError`.
+
+    The set is relabelled naturally (earlier elements first, the order of appearance kept where
+    the relations allow it), and `c.labels[k]` is the name of the element at index `k`: a string,
+    or, for integer names, the integer (`range(n)` when the integers are already a natural
+    labelling). To name an element with no relations, write `x = x`. The string is read into an
+    n x n array first, so it is meant for sets of up to some thousands of elements.
 
     Examples
     --------
     import pycauset as pc
-
-    c = pc.causet(n=1000, seed=42)
-    assert len(c) == 1000
 
     # From a causal matrix: 0 < 1 < 2 and 0 < 3 (the strict relation: a zero diagonal)
     d = pc.causet([ [0, 1, 1, 1],
@@ -801,6 +836,10 @@ def causet(
                     [0, 0, 0, 0] ])
     assert pc.sum(d.C) == 4
 
+    # From a poset string: the relations that follow (a < c) are added
+    p = pc.causet("a < b, b < c, a < d")
+    assert list(p.labels) == ["a", "b", "c", "d"] and pc.sum(p.C) == 4
+
     See Also
     --------
     causal_matrix : a bit-packed strictly upper triangular matrix
@@ -808,8 +847,72 @@ def causet(
     plot : a causal set's Hasse diagram
     save : write a .pycauset file
     [[guides/Causal Sets.md|Causal Sets]]
+    [[guides/Causal Sets from a Poset.md|Causal Sets from a Poset]]
     """
-    return CausalSet(n=n, density=density, spacetime=spacetime, seed=seed, matrix=matrix, validate=validate)
+    return CausalSet(order, matrix=matrix, spacetime=spacetime, validate=validate, labels=labels)
+
+
+def natural_labelling(matrix: Any) -> tuple[Any, Any]:
+    """A causal matrix in natural labelling, and the labels that take it there.
+
+    A causal set's elements are labelled so that `i < j` whenever element `i` precedes element
+    `j` (natural labelling): its causal matrix has relations above the diagonal only. This
+    relabels any order to that form, for `pc.causet`, which takes naturally labelled matrices.
+
+    Parameters
+    ----------
+    matrix : square matrix or 2-D array of 0 / 1
+        An order in any labelling: 1 where element i precedes element j, as `pc.causet` takes
+        it (a PyCauset matrix, a NumPy array, nested lists). Set diagonal entries are dropped
+        with a `PyCausetWarning` (the strict relation).
+
+    Returns
+    -------
+    (TriangularMatrix, numpy.ndarray)
+        `C`, the causal matrix relabelled (a strictly upper triangular bool matrix), and
+        `labels`, int64: `labels[k]` is the index in `matrix` of the element at index `k` of `C`,
+        so `C[a, b] == matrix[labels[a], labels[b]]`. Among the elements free to come next the
+        one with the smallest index comes first: a matrix already in natural labelling comes
+        back unchanged, with `labels = 0 .. n - 1`.
+
+    Raises
+    ------
+    ValueError
+        The relation has a cycle (the message names it): it is not an order, and no labelling
+        is natural. Transitivity is not checked here; `pc.causet` checks it.
+
+    Notes
+    -----
+    O(n^2 / 64 + r) for r relations: one pass over the matrix's bits to count each element's
+    predecessors, then a topological sort (Kahn's algorithm) and one pass to write the result.
+
+    Examples
+    --------
+    import numpy as np
+    import pycauset as pc
+
+    # 2 < 0 < 1: element 2 comes first
+    M = np.array([ [0, 1, 0],
+                   [0, 0, 0],
+                   [1, 1, 0] ])
+    C, labels = pc.natural_labelling(M)
+    assert labels.tolist() == [2, 0, 1]
+    c = pc.causet(C, labels=labels)
+    assert c.future(0).tolist() == [1, 2] and c.labels.tolist() == [2, 0, 1]
+
+    See Also
+    --------
+    causet : a causal set from a naturally labelled matrix
+    causal_matrix : a bit-packed strictly upper triangular matrix
+    [[guides/Causal Sets.md|Causal Sets]]
+    """
+    from ...causet import _order_bits
+
+    B = _order_bits(matrix, "natural_labelling")
+    C, labels = _native._natural_labelling(B)
+    labels.flags.writeable = False
+    return C, labels
+
 
 
 def asarray(a: Any, dtype: Any = None) -> Any:
@@ -861,6 +964,7 @@ def asarray(a: Any, dtype: Any = None) -> Any:
     ):
         return a
     target = _matrix_api.dtype_or_raise(dtype)
+    _refuse_sparse(a)
     if isinstance(a, (list, tuple)) and target in _matrix_api._NUMPY_DTYPE:
         # Python values into the dtype as NumPy puts them: 300 into int8, nan into an integer or a
         # complex into a float raise, not wrapped or cast silently. An array's
@@ -955,8 +1059,6 @@ def _square_source(data: Any, *, name: str) -> Any:
     elif isinstance(data, _native.VectorBase):
         raise ValueError(f"{name}() expects a 2D array, got 1D")
     else:
-        if _ops._is_block(data):
-            raise TypeError(f"{name}() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(data)
         if arr.ndim != 2:
             raise ValueError(f"{name}() expects a 2D array, got {arr.ndim}D")
@@ -1182,7 +1284,7 @@ def diag(v: Any, k: int = 0) -> Any:
     if isinstance(v, _native.VectorBase):
         _diag_offset(k)
         return _native._diagonal_from_vector(v)
-    if isinstance(v, _native.MatrixBase) or _ops._is_block(v):
+    if isinstance(v, _native.MatrixBase):
         return diagonal(v, k)
     arr = _input_array(v)
     if arr.ndim == 1:
@@ -1227,8 +1329,6 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
     ------
     ValueError
         A vector, `axis1 == axis2`, or input that is not 2-D.
-    TypeError
-        A BlockMatrix.
 
     Examples
     --------
@@ -1254,8 +1354,6 @@ def diagonal(a: Any, offset: int = 0, axis1: int = 0, axis2: int = 1) -> Any:
             if getattr(a, "ndim", 1) != 2:
                 raise ValueError("diag requires an array of at least two dimensions")  # NumPy's message
             a = _native._row_matrix(a)  # v.T, shape (1, n): NumPy's 1 x n matrix
-        if _ops._is_block(a):
-            raise TypeError("diagonal() takes a matrix, not a BlockMatrix (it is not densified implicitly)")
         arr = _input_array(a)
         if arr.ndim < 2:
             raise ValueError("diag requires an array of at least two dimensions")

@@ -1,0 +1,113 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "bdcfa2a3a3b759451fa07941faa32a3ce8194dec",
+  "time": "2026-12-21T16:00:51Z",
+  "author_time": "2026-12-21T16:00:51Z",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Benchmark database: the access planner's runs (packed_lines in RAM, residency planner past the memory)"
+ },
+ "benchmarks": [
+  {
+   "group": "row4_A.T.copy()_PR323",
+   "name": "A.T.copy()[r2 de6a2607, profiled]",
+   "fullname": "windows_tcopy_profile::row4_A.T.copy()_PR323::A.T.copy()[r2 de6a2607, profiled]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": "base side (r2 + PR 322); a compile ran at the same time. Workers: 58% PrefetchVirtualMemory in mirror_tile, 35% waiting in RangeWriter::fill"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 80.1,
+    "max": 80.1,
+    "mean": 80.1,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 80.1,
+    "iqr": 0.0,
+    "q1": 80.1,
+    "q3": 80.1,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 80.1,
+    "hd15iqr": 80.1,
+    "ops": 0.012484394506866418,
+    "total": 80.1,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "row4_A.T.copy()_PR323",
+   "name": "A.T.copy()[PR 323 bdcfa2a3, profiled]",
+   "fullname": "windows_tcopy_profile::row4_A.T.copy()_PR323::A.T.copy()[PR 323 bdcfa2a3, profiled]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "note": "workers: 66-72% PrefetchVirtualMemory via access::read (read_soon_runs per piece), 13-14% waiting on RangeWriter::open's mutex, ~1% in fill, ~16% idle in the pool"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 92.0,
+    "max": 92.0,
+    "mean": 92.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 92.0,
+    "iqr": 0.0,
+    "q1": 92.0,
+    "q3": 92.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 92.0,
+    "hd15iqr": 92.0,
+    "ops": 0.010869565217391304,
+    "total": 92.0,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T17:25:56.682165+00:00",
+ "version": "5.1.0",
+ "suite": "windows_tcopy_profile",
+ "argv": [],
+ "profile": {
+  "name": "pc-past-ram",
+  "timer": "time.perf_counter",
+  "build": "/Zi Release MSVC 2022, profiled with tools/win_sampler.py on 7 threads",
+  "file": "a80k 51.2 GB n=80000 float64, 1.5x RAM",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.196
+}

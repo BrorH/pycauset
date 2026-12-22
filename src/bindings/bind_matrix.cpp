@@ -1,8 +1,10 @@
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
+#include "pycauset/core/Destination.hpp"
 #include <cmath>
 #include <limits>
 #include "bindings_common.hpp"
@@ -15,6 +17,7 @@
 
 #include "pycauset/core/PromotionResolver.hpp"
 #include "pycauset/math/Determinant.hpp"
+#include "pycauset/math/ElementwiseMath.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/core/Float16.hpp"
 #include "pycauset/matrix/DiagonalMatrix.hpp"
@@ -32,7 +35,6 @@
 #include "pycauset/vector/VectorBase.hpp"
 
 #include "numpy_export_guard.hpp"
-#include "pycauset/core/MemoryGovernor.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
 
 
@@ -52,18 +54,6 @@
 using namespace pycauset;
 using namespace pycauset_bindings::numpy_import;
 using pycauset_bindings::SizeArg;
-
-namespace pycauset_bindings::indexing {
-bool pending_product_read_allowed(const void* storage) {
-    thread_local const void* last = nullptr;
-    thread_local int reads = 0;
-    if (last != storage) {
-        last = storage;
-        reads = 0;
-    }
-    return ++reads <= 64;
-}
-}  // namespace pycauset_bindings::indexing
 
 namespace {
 
@@ -92,10 +82,9 @@ inline py::object matrix_bitwise(const MatrixBase& a, const py::object& other, p
 template <typename StructureBase>
 std::shared_ptr<StructureBase> make_structure(uint64_t rows, uint64_t cols, pycauset::Structure s, const py::object& dtype) {
     auto obj = pycauset::ObjectFactory::create_matrix(rows, cols, dtype_arg(dtype), s, "");
-    auto* typed = dynamic_cast<StructureBase*>(obj.get());
-    if (typed == nullptr) throw std::logic_error("factory returned the wrong structure");
+    auto& typed = pycauset::cls::expect<StructureBase>(*obj);  // the factory made structure s
     obj.release();
-    return std::shared_ptr<StructureBase>(typed);
+    return std::shared_ptr<StructureBase>(&typed);
 }
 
 inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::Structure kind) {
@@ -108,12 +97,18 @@ inline py::object symmetric_from_triangular(const MatrixBase& source, pycauset::
     return pycauset::visit_matrix(source, [&](const auto& tri) -> py::object {
         using M = std::decay_t<decltype(tri)>;
         using E = element_of_t<M>;
-        if constexpr (std::is_same_v<M, TriangularMatrix<E>> && !std::is_same_v<E, bool>) {
+        if constexpr (pycauset::cls::kind_v<M> == pycauset::cls::Kind::Triangle) {
             return py::cast(std::shared_ptr<MatrixBase>(SymmetricMatrix<E>::from_triangular(tri, kind, "").release()));
         } else {
             throw py::type_error("from_triangular is not supported for " + describe(source));
         }
     });
+}
+
+// A bit view's cell (stored exactly in complex128, BitView::cells) back in the view's dtype.
+template <typename T>
+T bit_cell(std::complex<double> z) {
+    return pycauset::rules::Rules<T>::from_complex(z);
 }
 
 // Re-open stored data: the constructors take the *storage* shape and the view flags. Which
@@ -141,7 +136,8 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
 // ---------------------------------------------------------------------------
 // NumPy export (to_numpy, np.asarray, __array__), one path for every class, dtype and view:
 // the logical values as plain dense storage of the matrix's dtype (the shared typed reader:
-// convert / write_out; no copy for plain dense storage), then one copy into the array.
+// convert / write_out; no copy for plain dense storage), then one copy into the array (none for
+// values written out here: the array owns that storage).
 // bool: packed bits unpacked to bytes; float16: the uint16 bits viewed as float16;
 // complex_float16: complex64 (NumPy has no complex32). Replaces three exporters (dense-only
 // typed, generic per-element, and __array__ with a float64 default for unknown classes).
@@ -163,8 +159,7 @@ py::object export_numpy(const MatrixBase& mat) {
     const double n_elements = static_cast<double>(mat.rows()) * static_cast<double>(mat.cols());
     const DataType dt = mat.get_data_type();
     const bool plain = mat.get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(mat) &&
-                       rows == mat.base_rows() && cols == mat.base_cols() &&
-                       dynamic_cast<const pycauset::BitClosureMatrix*>(&mat) == nullptr;
+                       rows == mat.base_rows() && cols == mat.base_cols();
     std::unique_ptr<MatrixBase> h;
     // Pin the storage across the GIL release: another thread's close() frees it otherwise.
     // The reads go through the pinned mapper's memory.
@@ -172,8 +167,8 @@ py::object export_numpy(const MatrixBase& mat) {
     const std::shared_ptr<MemoryMapper> keep = mat.shared_mapper();
     // A causal matrix: its rows unpacked straight from the triangle (zeros before each row's
     // first column), without the dense bit copy.
-    if (const auto* t = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&mat);
-        t && pycauset::is_plain(mat) && dynamic_cast<const pycauset::BitClosureMatrix*>(&mat) == nullptr) {
+    if (mat.get_structure() == pycauset::Structure::TRIANGULAR && dt == DataType::BIT && pycauset::is_plain(mat)) {
+        const auto* t = &cls::expect<pycauset::TriangularMatrix<bool>>(mat);
         py::array_t<bool> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
         bool* dst = out.mutable_data();
         const auto* base = reinterpret_cast<const char*>(t->data());
@@ -193,7 +188,7 @@ py::object export_numpy(const MatrixBase& mat) {
     if (!plain && dt == DataType::COMPLEX_FLOAT16 && mat.get_structure() != pycauset::Structure::DENSE &&
         mat.get_structure() != pycauset::Structure::IDENTITY && mat.get_structure() != pycauset::Structure::DIAGONAL &&
         mat.get_scalar() == std::complex<double>(1.0, 0.0) && !mat.is_conjugated() &&
-        dynamic_cast<const pycauset::BitView*>(&mat) == nullptr) {
+        cls::bit_view(mat) == nullptr) {
         std::unique_ptr<MatrixBase> w;
         released_and_watched(n_elements, [&] {
             // The packed cast (class kept), then the packed class written out in its own dtype.
@@ -238,6 +233,16 @@ py::object export_numpy(const MatrixBase& mat) {
     }
     const auto* np_dt = pycauset_bindings::numpy_dtype_of(dt);
     if (!np_dt) throw py::type_error(std::string("no NumPy dtype for ") + pycauset::dtype_name(dt));
+    // Values written out here are a storage of their own: the array is that storage (it owns the
+    // object), not a second copy (560: a window of a file exported took twice its size). Not a
+    // copy-on-write mapping (read-only until the write gate opens it) or storage shared with another object.
+    if (h && h->get_structure() == pycauset::Structure::DENSE && pycauset::is_plain(*h) && h->rows() == rows &&
+        h->cols() == cols && h->base_rows() == rows && h->base_cols() == cols && h->get_data_type() == dt &&
+        h->holds_storage_alone() && !h->require_mapper()->is_private()) {
+        void* data = h->require_mapper()->get_data();
+        py::capsule owner(h.release(), [](void* p) { delete static_cast<MatrixBase*>(p); });
+        return py::array(py::dtype(np_dt->name), shape, data, owner);
+    }
     py::array out(py::dtype(np_dt->name), shape);
     const void* data = src.require_mapper()->get_data();
     export_copy(out.mutable_data(), data, static_cast<size_t>(rows * cols) * static_cast<size_t>(out.itemsize()), rows * cols);
@@ -249,7 +254,7 @@ py::object export_numpy(const MatrixBase& mat) {
 inline std::shared_ptr<MatrixBase> matmul_mm(const MatrixBase& a, const MatrixBase& b) {
     pycauset::core::OperationName name("matrix product");
     maybe_warn_float_underpromotion("matmul", promotion::BinaryOp::Matmul, a, b);
-    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b, ""); }).release());
+    return std::shared_ptr<MatrixBase>(without_gil({&a, &b}, [&] { return pycauset::dispatch_matmul(a, b); }).release());
 }
 
 inline std::shared_ptr<VectorBase> matvec(const MatrixBase& a, const VectorBase& v) {
@@ -270,7 +275,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
                                  ? other_in[py::tuple()]
                                  : other_in;
-    if (py::isinstance<MatrixBase>(other)) {
+    if (is_matrix_object(other)) {
         b = other.cast<std::shared_ptr<MatrixBase>>();
     } else if (pycauset::ScalarArg s; to_scalar_arg(other, s)) {
         // A NumPy scalar of another float width (float64 M * np.float32(0.5) is float32): the same
@@ -282,7 +287,7 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
         return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     } else if (py::isinstance<py::array>(other)) {
         b = elementwise_operand_matrix_from_numpy(other.cast<py::array>());
-    } else if (py::isinstance<VectorBase>(other)) {
+    } else if (is_vector_object(other)) {
         // A 1-D operand broadcasts as a row, as in NumPy: the vector's 1 x n view.
         const auto& v = other.cast<const VectorBase&>();
         if (const uint64_t n = v.size(), c = a.cols(); n != c && n != 1 && c != 1) {
@@ -301,14 +306,29 @@ inline py::object matrix_arith(const MatrixBase& a, const py::object& other_in, 
     const uint64_t elements = std::max(x.rows() * x.cols(), y.rows() * y.cols());
     std::unique_ptr<MatrixBase> out = maybe_without_gil(elements, {&x, &y}, [&]() -> std::unique_ptr<MatrixBase> {
         switch (op) {
-            case Arith::Add: return pycauset::add(x, y, "");
-            case Arith::Sub: return pycauset::subtract(x, y, "");
-            case Arith::Mul: return pycauset::elementwise_multiply(x, y, "");
-            case Arith::Div: return pycauset::elementwise_divide(x, y, "");
+            case Arith::Add: return pycauset::add(x, y);
+            case Arith::Sub: return pycauset::subtract(x, y);
+            case Arith::Mul: return pycauset::elementwise_multiply(x, y);
+            case Arith::Div: return pycauset::elementwise_divide(x, y);
         }
         throw std::logic_error("unknown element-wise operation");
     });
     if (op == Arith::Div) maybe_warn_narrow_division(x.get_data_type(), pycauset::is_integer_or_bit(y.get_data_type()), out->get_data_type());
+    return py::cast(std::shared_ptr<MatrixBase>(out.release()));
+}
+
+// M ** s and s ** M (element-wise, NumPy's power) for a Python / NumPy scalar or a 0-d array.
+// Two matrices are not offered yet: NotImplemented, so Python raises its TypeError.
+inline py::object matrix_pow(const MatrixBase& a, const py::object& other_in, bool reflected, bool operator_form = true) {
+    pycauset::core::OperationName name("power");
+    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
+                                 ? other_in[py::tuple()]
+                                 : other_in;
+    pycauset::ScalarArg s;
+    if (!to_scalar_arg(other, s)) return py::reinterpret_borrow<py::object>(Py_NotImplemented);
+    // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
+    if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
+    auto out = maybe_without_gil(a.rows() * a.cols(), {&a}, [&] { return pycauset::scalar_power(a, s, reflected, operator_form); });
     return py::cast(std::shared_ptr<MatrixBase>(out.release()));
 }
 
@@ -354,7 +374,9 @@ int matrix_ass_subscript(PyObject* self, PyObject* key, PyObject* value) noexcep
             MatrixBase& mat = *typed;
             uint64_t i = 0, j = 0;
             switch (fast::element_key(key, mat.rows(), mat.cols(), slots, i, j)) {
-                case fast::Key::Index: element_set(mat, i, j, py::reinterpret_borrow<py::object>(value)); return 0;
+                case fast::Key::Index:
+                    ::pycauset_bindings::indexing::element_set_checked(mat, i, j, py::reinterpret_borrow<py::object>(value));
+                    return 0;
                 case fast::Key::Error: return -1;
                 case fast::Key::Other: break;
             }
@@ -403,7 +425,7 @@ void bind_matrix_classes(py::module_& m) {
         .def_property_readonly(
             "T",
             [](const MatrixBase& mat) {
-                auto out = mat.transpose("");
+                auto out = mat.transpose();
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def_property_readonly(
@@ -411,7 +433,7 @@ void bind_matrix_classes(py::module_& m) {
             [](const MatrixBase& mat) {
                 // A^H = conj(A^T): toggle the transposed result's flag (the transpose may
                 // already carry one), not `mat`'s.
-                auto out = mat.transpose("");
+                auto out = mat.transpose();
                 // (Conjugating real values changes nothing: no flag, so kernels read them plain.)
                 out->set_conjugated(is_complex_dtype(mat.get_data_type()) && !out->is_conjugated());
                 return std::shared_ptr<MatrixBase>(out.release());
@@ -444,28 +466,18 @@ void bind_matrix_classes(py::module_& m) {
                     if (ax[0] == ax[1]) throw py::value_error("repeated axis in transpose");
                     keep = ax[0] == 0;
                 }
-                if (keep) {
-                    auto out = mat.clone();
-                    auto* m = dynamic_cast<MatrixBase*>(out.get());
-                    if (!m) throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
-                    out.release();
-                    return std::shared_ptr<MatrixBase>(m);
-                }
-                auto out = mat.transpose("");
+                if (keep) return std::shared_ptr<MatrixBase>(mat.view_clone().release());
+                auto out = mat.transpose();
                 return std::shared_ptr<MatrixBase>(out.release());
             })
         .def(
             "conj",
             [](const MatrixBase& mat) {
-                auto out = mat.clone();
-                auto* m = dynamic_cast<MatrixBase*>(out.get());
-                if (!m) {
-                    throw std::runtime_error("Internal error: clone() did not return a MatrixBase");
-                }
+                auto m = mat.view_clone();
                 // Conjugating real values changes nothing: no flag (it sent every kernel down its
                 // view path: a bool vector's conj / itself 13.5 ms, plain 4.8).
                 m->set_conjugated(is_complex_dtype(mat.get_data_type()) && !mat.is_conjugated());
-                return std::shared_ptr<MatrixBase>(static_cast<MatrixBase*>(out.release()));
+                return std::shared_ptr<MatrixBase>(m.release());
             })
         .def_property_readonly("shape", [](const MatrixBase& mat) {
             return py::make_tuple(mat.rows(), mat.cols());
@@ -542,6 +554,12 @@ void bind_matrix_classes(py::module_& m) {
         .def("__mul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, false); }, py::arg("other"), py::is_operator())
         .def("__rmul__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Mul, true); }, py::arg("other"), py::is_operator())
         .def("__truediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, false); }, py::arg("other"), py::is_operator())
+        .def("__pow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, false); }, py::arg("other"), py::is_operator(),
+             "M ** s: s-th power of every element (np.power): NumPy's result dtype; an integer result is exact (value bounds).")
+        .def("__rpow__", [](const MatrixBase& a, const py::object& b) { return matrix_pow(a, b, true); }, py::arg("other"), py::is_operator(),
+             "s ** M: s to the power of every element (np.power).")
+        .def("_power", [](const MatrixBase& a, const py::object& b, bool reflected) { return matrix_pow(a, b, reflected, false); },
+             py::arg("other"), py::arg("reflected"), "The ufunc np.power(M, s) / np.power(s, M): `**` without its sqrt loop for 0.5.")
         .def("__rtruediv__", [](const MatrixBase& a, const py::object& b) { return matrix_arith(a, b, Arith::Div, true); }, py::arg("other"), py::is_operator())
         .def(
             "__neg__",
@@ -560,6 +578,30 @@ void bind_matrix_classes(py::module_& m) {
             py::is_operator());
 
 
+
+    // A += x and out= (python/pycauset/_internal/api/inplace.py; core/Destination.hpp): the scope
+    // in which the families write their result into a matrix's own storage, and the state of a
+    // result taken over by the matrix or vector given.
+    struct DestinationScope {
+        std::shared_ptr<MatrixBase> dest;
+        std::unique_ptr<pycauset::core::Destination> scope;
+        bool taken = false;
+    };
+    py::class_<DestinationScope>(m, "_Destination", "Internal: with _Destination(M) as d: results written into M.")
+        .def(py::init([](std::shared_ptr<MatrixBase> d) { return DestinationScope{std::move(d), nullptr, false}; }),
+             py::arg("matrix"))
+        .def("__enter__", [](DestinationScope& d) -> DestinationScope& { d.scope = std::make_unique<pycauset::core::Destination>(*d.dest); return d; },
+             py::return_value_policy::reference)
+        .def("__exit__", [](DestinationScope& d, py::args) {
+            d.taken = d.scope && d.scope->taken();
+            d.scope.reset();
+            return false;
+        })
+        .def_readonly("taken", &DestinationScope::taken);
+    m.def("_assign", [](MatrixBase& dest, const MatrixBase& r, bool taken) { return pycauset::core::assign(dest, r, taken); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"), "Internal: dest takes the result's storage and view (False: it cannot).");
+    m.def("_assign", [](VectorBase& dest, const VectorBase& r, bool) { return pycauset::core::assign(dest, r); },
+          py::arg("dest"), py::arg("result"), py::arg("taken"));
 
     // Native-side export ceiling so NumPy coercion paths (buffer protocol / native __array__)
     // honor the same policy as pycauset.to_numpy(...).
@@ -627,12 +669,33 @@ void bind_matrix_classes(py::module_& m) {
         .def("__xor__", [](const MatrixBase& a, const py::object& o) { return matrix_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def("__rxor__", [](const MatrixBase& a, const py::object& o) { return matrix_bitwise(a, o, pycauset::BitwiseOp::Xor); }, py::arg("other"), py::is_operator())
         .def_property_readonly("is_lazy", [](const MatrixBase& mat) {
-            if (auto* c = dynamic_cast<const pycauset::BitView*>(&mat)) {
+            if (auto* c = cls::bit_view(mat)) {
                 if (!c->is_materialized()) return true;
             }
             if (const auto mp = mat.shared_mapper(); mp && mp->is_pending()) return true;  // a lazy product
             return mat.get_scalar() != std::complex<double>(1.0, 0.0) || mat.is_transposed() || mat.is_conjugated();
         }, "True when the elements are computed on read (a view or closure) rather than stored.")
+        .def_property_readonly("writeable", [](const MatrixBase& mat) { return !mat.is_read_only(); },
+            "False for a read-only matrix (the causal matrix of a set made from a sprinkle or a generator): "
+            "writing raises. Its copies are writable.")
+        .def("_read_only_view", [](const MatrixBase& mat) {
+            auto c = mat.clone();  // shares the storage (copy on write)
+            std::shared_ptr<MatrixBase> out(static_cast<MatrixBase*>(c.release()));
+            out->set_write_policy(::PersistentObject::WritePolicy::ReadOnly);
+            return out;
+        }, "Internal: the same matrix as a read-only object (a sprinkled set's), storage shared.")
+        .def("_order_view", [](const MatrixBase& mat) {
+            auto c = mat.clone();
+            std::shared_ptr<MatrixBase> out(static_cast<MatrixBase*>(c.release()));
+            out->set_write_policy(::PersistentObject::WritePolicy::Order);
+            out->set_order_checked(true);
+            return out;
+        }, "Internal: the same matrix as the source of a causal set made from it (a valid order): element "
+           "writes are checked to keep it an order, other writes mark it for validation. Storage shared.")
+        .def_property_readonly("_order_checked", [](const MatrixBase& mat) { return mat.order_checked(); },
+            "Internal: every write since the set last validated its order kept it an order.")
+        .def("_set_order_checked", [](MatrixBase& mat, bool checked) { mat.set_order_checked(checked); },
+            py::arg("checked") = true, "Internal: the set validated its order (or a copy carries that it has not).")
         .def_property_readonly("_pending", [](const MatrixBase& mat) {
             const auto mp = mat.shared_mapper();
             return mp && mp->is_pending();
@@ -742,6 +805,8 @@ void bind_matrix_classes(py::module_& m) {
                         "complex dtypes).",
                         "Skew-Hermitian matrix whose upper triangle is `source`'s (its diagonal must be imaginary).", "complex_float64");
 
+    bind_block_matrix(m);
+
     // --- M[i, j] and M[i, j] = x without pybind11's dispatch (fast_subscript.hpp), on every
     // matrix class (all bound above) --------------------------------------------------------
     {
@@ -756,6 +821,7 @@ void bind_matrix_classes(py::module_& m) {
         install_matrix_slots<pycauset::AntiSymmetricMatrixBase>(getitem, setitem);
         install_matrix_slots<pycauset::HermitianMatrixBase>(getitem, setitem);
         install_matrix_slots<pycauset::SkewHermitianMatrixBase>(getitem, setitem);
+        install_matrix_slots<pycauset::BlockMatrix>(getitem, setitem);
     }
 
     // --- Re-open stored data (persistence.load) ---------------------------------------------
@@ -771,32 +837,147 @@ void bind_matrix_classes(py::module_& m) {
         py::arg("offset"), py::arg("seed"), py::arg("scalar"), py::arg("is_transposed"),
         py::arg("has_diagonal") = false,
         "Internal: map an existing data file as a matrix or vector (storage shape; the view flags are applied).");
+    // --- Pickling (methods.py `_reduce_ex`): the storage as stored, never the logical values ----
+    // The storage's bytes as a read-only uint8 array over the mapping (no copy; the array keeps
+    // the storage alive). A deferred product is computed first.
+    auto storage_buffer = [](const std::shared_ptr<MemoryMapper>& mp) -> py::object {
+        if (!mp) throw std::invalid_argument("operation on a closed matrix or vector (close() released its storage)");
+        if (mp->is_pending()) mp->ensure();
+        auto* keep = new std::shared_ptr<MemoryMapper>(mp);
+        py::capsule owner(keep, [](void* p) { delete static_cast<std::shared_ptr<MemoryMapper>*>(p); });
+        py::array_t<uint8_t> out({static_cast<py::ssize_t>(mp->get_data_size())}, {static_cast<py::ssize_t>(1)},
+                                 static_cast<const uint8_t*>(mp->get_data()), owner);
+        py::detail::array_proxy(out.ptr())->flags &= ~py::detail::npy_api::NPY_ARRAY_WRITEABLE_;
+        return out;
+    };
+    m.def("_storage_buffer", [storage_buffer](const MatrixBase& mat) { return storage_buffer(mat.shared_mapper()); },
+          py::arg("obj"));
+    m.def("_storage_buffer", [storage_buffer](const VectorBase& vec) { return storage_buffer(vec.shared_mapper()); },
+          py::arg("obj"));
+    // New storage of `structure` x `dtype` (the storage shape) holding `data`, with the view
+    // state restored: the inverse of `_storage_buffer` (and of `_open_storage`'s arguments).
+    m.def(
+        "_storage_from",
+        [](const std::string& structure, const std::string& dtype, uint64_t rows, uint64_t cols, const py::buffer& data,
+           uint64_t seed, std::complex<double> scalar, bool is_transposed, bool is_conjugated,
+           bool has_diagonal) -> py::object {
+            using S = pycauset::Structure;
+            const S s = pycauset::parse_structure(structure);
+            const DataType dt = pycauset::parse_dtype_name(dtype);
+            const py::buffer_info info = data.request();
+            const auto bytes = static_cast<uint64_t>(info.size * info.itemsize);
+            py::object out;
+            std::shared_ptr<MemoryMapper> mp;
+            if (s == S::VECTOR || s == S::UNIT_VECTOR) {
+                auto v = s == S::UNIT_VECTOR  // stores nothing: its index is the seed
+                    ? std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, "", dt))
+                    : pycauset::visit_dtype(dt, [&](auto tag) -> std::shared_ptr<VectorBase> {
+                          return std::make_shared<typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type>(rows, "");
+                      });
+                v->set_seed(seed);
+                v->set_scalar(scalar);
+                v->set_transposed(is_transposed);
+                mp = v->shared_mapper();
+                out = py::cast(v);
+            } else {
+                pycauset::MatrixOptions opts;
+                opts.has_diagonal = has_diagonal;
+                std::shared_ptr<MatrixBase> mat(pycauset::make_matrix(s, dt, rows, cols, "", opts).release());
+                mat->set_seed(seed);
+                mat->set_scalar(scalar);
+                mat->set_transposed(is_transposed);
+                mp = mat->shared_mapper();
+                out = py::cast(mat);
+            }
+            const uint64_t want = mp ? mp->get_data_size() : 0;
+            if (bytes != want) {
+                throw py::value_error("pickled " + structure + " " + dtype + " storage holds " + std::to_string(bytes) +
+                                      " bytes, " + std::to_string(want) + " expected");
+            }
+            if (mp && want) {
+                void* dst = mp->get_data();
+                const void* src = info.ptr;
+                released_and_watched(static_cast<double>(want) / 8.0, [&] { pycauset::ParallelCopy(dst, src, want); });
+            }
+            if (is_conjugated) {
+                if (is_vector_object(out)) out.cast<VectorBase&>().set_conjugated(true);
+                else out.cast<MatrixBase&>().set_conjugated(true);
+            }
+            return out;
+        },
+        py::arg("structure"), py::arg("dtype"), py::arg("rows"), py::arg("cols"), py::arg("data"), py::arg("seed"),
+        py::arg("scalar"), py::arg("is_transposed"), py::arg("is_conjugated"), py::arg("has_diagonal"));
+    // A view over a causal matrix's bits (C +- C^T, k * C) that has not been written: its bits
+    // (a causal matrix sharing the storage), the closure's sign (0 for a cast view) and its
+    // cells; None for anything else (a written view pickles its packed values).
+    m.def("_bit_view_parts", [](const MatrixBase& mat) -> py::object {
+        const auto* v = pycauset::cls::bit_view(mat);
+        if (!v || v->is_materialized()) return py::none();
+        const auto& b = v->bits();
+        auto bits = std::make_shared<pycauset::TriangularMatrix<bool>>(b.base_rows(), b.shared_mapper(), b.has_diagonal(),
+                                                                       b.layout());
+        const auto* c = pycauset::cls::closure(mat);
+        const auto cells = v->cells();
+        return py::make_tuple(std::shared_ptr<MatrixBase>(bits), c ? c->sign() : 0, cells.one, cells.zero,
+                              cells.diag ? py::cast(*cells.diag) : py::none());
+    }, py::arg("matrix"));
+    // The inverse of `_bit_view_parts`, with the view state.
+    m.def(
+        "_bit_view_from",
+        [](const MatrixBase& bits_obj, int sign, std::complex<double> one, std::complex<double> zero,
+           std::optional<std::complex<double>> diag, const std::string& dtype, std::complex<double> scalar,
+           bool is_transposed, bool is_conjugated) -> std::shared_ptr<MatrixBase> {
+            const auto& bits = pycauset::cls::expect<pycauset::TriangularMatrix<bool>>(bits_obj);
+            std::unique_ptr<MatrixBase> out = pycauset::visit_dtype(
+                pycauset::parse_dtype_name(dtype), [&](auto tag) -> std::unique_ptr<MatrixBase> {
+                    using T = typename decltype(tag)::type;
+                    if constexpr (pycauset::is_bit_closure_cell_v<T>) {
+                        if (sign != 0) return std::make_unique<pycauset::BitClosure<T>>(bits, sign, bit_cell<T>(one), bit_cell<T>(zero));
+                    }
+                    if constexpr (pycauset::is_bit_scaled_cell_v<T>) {
+                        if (sign == 0) {
+                            return std::make_unique<pycauset::BitScaledMatrix<T>>(
+                                bits, bit_cell<T>(one), bit_cell<T>(zero), diag ? std::optional<T>(bit_cell<T>(*diag)) : std::nullopt);
+                        }
+                    }
+                    throw py::value_error("no view over a causal matrix's bits has dtype " + dtype);
+                });
+            out->set_scalar(scalar);
+            out->set_transposed(is_transposed);
+            out->set_conjugated(is_conjugated);
+            return std::shared_ptr<MatrixBase>(out.release());
+        },
+        py::arg("bits"), py::arg("sign"), py::arg("one"), py::arg("zero"), py::arg("diag"), py::arg("dtype"),
+        py::arg("scalar"), py::arg("is_transposed"), py::arg("is_conjugated"));
     m.def("_materialize_for_save", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
         // Bit views read another object's storage layout; files store the packed result.
-        if (auto* c = dynamic_cast<const pycauset::BitView*>(mat.get())) {
+        if (const auto* c = pycauset::cls::bit_view(*mat)) {
             return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
         }
         // A window's file must hold the window, not the whole storage it looks into (the view
-        // record has no offsets): saving A[1:4, 1:4] stored all of A.
-        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::write_out(*mat).release());
+        // record has no offsets): saving A[1:4, 1:4] stored all of A. Deferred: save computes it
+        // into the file (_save_pending), one write.
+        if (mat->is_subview()) return std::shared_ptr<MatrixBase>(pycauset::deferred_write_out(*mat).release());
         return mat;
     }, py::arg("matrix").none(false));
     m.def("materialize", [](const std::shared_ptr<MatrixBase>& mat) -> std::shared_ptr<MatrixBase> {
-        if (auto* c = dynamic_cast<const pycauset::BitClosureMatrix*>(mat.get())) {
-            return std::shared_ptr<MatrixBase>(c->materialized_copy().release());
-        }
-        if (auto* c = dynamic_cast<const pycauset::BitView*>(mat.get())) {
-            // A cast view k * C: its packed result, then as a materialized triangular matrix.
+        if (const auto* c = pycauset::cls::bit_view(*mat)) {
+            // A closure's packed result; a cast view k * C's, then as a materialized triangular matrix.
             std::shared_ptr<MatrixBase> out(c->materialized_copy().release());
-            if (out->is_transposed())
+            if (!pycauset::cls::closure(*mat) && out->is_transposed())
                 out.reset(pycauset::convert(*out, out->get_data_type(), pycauset::Keep::Structure).release());
             return out;
         }
         if (mat->get_scalar() != std::complex<double>(1.0, 0.0) || mat->is_transposed() || mat->is_conjugated()) {
             return std::shared_ptr<MatrixBase>(pycauset::convert(*mat, mat->get_data_type(), pycauset::Keep::Structure).release());
         }
-        // A deferred product: compute its storage now (through the runner, which releases the GIL).
+        // A deferred product or sum: compute its storage now (through the runner, which releases
+        // the GIL); a grid's, each deferred leaf's (G @ G's leaves are deferred sums).
         if (const auto mp = mat->shared_mapper(); mp && mp->is_pending()) mp->ensure();
+        if (const auto* g = pycauset::block::grid_of(*mat))
+            for (uint64_t r = 0; r < g->block_rows(); ++r)
+                for (uint64_t c = 0; c < g->block_cols(); ++c)
+                    if (const auto mp = g->leaf(r, c)->shared_mapper(); mp && mp->is_pending()) mp->ensure();
         return mat;
     }, py::arg("matrix"), "The matrix with its elements stored (views, closures and deferred products evaluated).");
     m.def("_debug_fill", [](MatrixBase& mat, py::array_t<std::complex<double>, py::array::c_style | py::array::forcecast> arr) {
@@ -823,10 +1004,7 @@ void bind_matrix_classes(py::module_& m) {
                                           : st == Structure::DIAGONAL ? i == j : false;
                         const std::complex<double> z = a(static_cast<py::ssize_t>(i), static_cast<py::ssize_t>(j));
                         if (!stored || z == std::complex<double>(0.0, 0.0)) continue;
-                        if constexpr (std::is_same_v<T, bool>) typed.set(i, j, z.real() != 0.0);
-                        else if constexpr (pycauset::is_complex_element_v<T> || std::is_same_v<T, std::complex<double>>)
-                            typed.set(i, j, T(z));
-                        else typed.set(i, j, static_cast<T>(z.real()));
+                        typed.set(i, j, pycauset::rules::Rules<T>::from_complex(z));
                     }
                 }
             } else {
@@ -835,8 +1013,12 @@ void bind_matrix_classes(py::module_& m) {
         });
     }, py::arg("matrix"), py::arg("values"));
     m.def("_debug_is_closure", [](const MatrixBase& mat) {
-        return dynamic_cast<const pycauset::BitView*>(&mat) != nullptr;
+        return pycauset::cls::bit_view(mat) != nullptr;
     }, py::arg("matrix"), "True for a lazy view over a causal matrix's bits (C +- C.T, k * C).");
+    m.def("_class_tags_agree", [](const py::object& obj) {
+        if (py::isinstance<pycauset::VectorBase>(obj)) return pycauset::class_tags_agree(obj.cast<const pycauset::VectorBase&>());
+        return pycauset::class_tags_agree(obj.cast<const MatrixBase&>());
+    }, py::arg("obj"), "Tests only: whether every class question about obj gets RTTI's answer (core/ClassQuestions.hpp).");
     m.def("_pack_as", [](const MatrixBase& mat, const std::string& structure, bool has_diagonal) {
         return std::shared_ptr<MatrixBase>(
             pycauset::pack_as(mat, pycauset::parse_structure(structure), has_diagonal).release());
@@ -853,8 +1035,8 @@ void bind_matrix_classes(py::module_& m) {
         return std::shared_ptr<MatrixBase>(pycauset::diagonal_from_vector(v).release());
     }, py::arg("vector"), "Internal: a DiagonalMatrix with `vector` on its diagonal (same dtype).");
     m.def("_structure_of", [](const py::object& obj) -> std::string {
-        if (py::isinstance<MatrixBase>(obj)) return pycauset::structure_name(obj.cast<const MatrixBase&>().get_structure());
-        if (py::isinstance<VectorBase>(obj)) return pycauset::structure_name(obj.cast<const VectorBase&>().get_structure());
+        if (is_matrix_object(obj)) return pycauset::structure_name(obj.cast<const MatrixBase&>().get_structure());
+        if (is_vector_object(obj)) return pycauset::structure_name(obj.cast<const VectorBase&>().get_structure());
         throw py::type_error("not a pycauset matrix or vector");
     }, py::arg("obj"), "Internal: the storage structure name ('dense', 'triangular', ...).");
 
@@ -865,132 +1047,4 @@ void bind_matrix_classes(py::module_& m) {
         if (array.ndim() == 2) return py::cast(matrix_from_numpy(array));
         throw py::value_error("asarray only supports 1D or 2D arrays");
     }, py::arg("array"));
-
-
-    m.def(
-        "cholesky",
-        [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::cholesky(*a); });
-            return std::shared_ptr<MatrixBase>(out.release());
-        },
-        py::arg("a").none(false));
-
-    m.def(
-        "eig",
-        [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eig(*a); });
-            return std::make_pair(
-                std::shared_ptr<VectorBase>(out.first.release()),
-                std::shared_ptr<MatrixBase>(out.second.release())
-            );
-        },
-        py::arg("a").none(false));
-
-    m.def(
-        "eigvals",
-        [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals(*a); });
-            return std::shared_ptr<VectorBase>(out.release());
-        },
-        py::arg("a").none(false));
-
-    m.def(
-        "eigh",
-        [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigh(*a); });
-            return std::make_pair(
-                std::shared_ptr<VectorBase>(out.first.release()),
-                std::shared_ptr<MatrixBase>(out.second.release())
-            );
-        },
-        py::arg("a").none(false));
-
-    m.def(
-        "eigvalsh",
-        [](std::shared_ptr<MatrixBase> a) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvalsh(*a); });
-            return std::shared_ptr<VectorBase>(out.release());
-        },
-        py::arg("a").none(false));
-
-    // Internal (tests, benchmarks): the eigensolver's block product a @ x for an n x w float64
-    // array x, each column bit for bit a @ x[:, c] (math/LinearAlgebra.cpp).
-    m.def(
-        "_matrix_block_multiply",
-        [](std::shared_ptr<MatrixBase> a, py::array_t<double, py::array::c_style | py::array::forcecast> x) {
-            if (x.ndim() != 2 || static_cast<uint64_t>(x.shape(0)) != a->rows())
-                throw std::invalid_argument("_matrix_block_multiply: x must be n x w");
-            const uint64_t n = a->rows(), w = static_cast<uint64_t>(x.shape(1));
-            py::array_t<double> y(std::vector<py::ssize_t>{static_cast<py::ssize_t>(n), static_cast<py::ssize_t>(w)});
-            const double* xp = x.data();
-            double* yp = y.mutable_data();
-            without_gil({a.get()}, [&] { pycauset::matrix_block_multiply(*a, xp, w, yp); return 0; });
-            return y;
-        },
-        py::arg("a").none(false), py::arg("x"));
-    // Internal (A/B measurements): the eigensolver's block width where a one-pass block product
-    // applies; 0 restores the default. Returns the previous setting.
-    m.def("_set_eigen_block_width", [](uint64_t w) { return pycauset::set_block_width(w); }, py::arg("w"));
-    // Tests only: the eigensolver's fresh residual check multiplies by A + offset I (it must then
-    // raise). Returns the previous setting.
-    m.def("_set_eigen_check_offset", [](double offset) { return pycauset::set_eigen_check_offset(offset); },
-          py::arg("offset"));
-
-    m.def(
-        "eigvals_arnoldi",
-        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_arnoldi(*a, k, m, tol); });
-            return std::shared_ptr<VectorBase>(out.release());
-        },
-        py::arg("a").none(false),
-        py::arg("k"),
-        py::arg("m"),
-        py::arg("tol") = 1e-6);
-
-    // eigh / eigvalsh / eig / eigvals with k (the Python layer): (values, vectors or None).
-    m.def(
-        "_eig_topk",
-        [](std::shared_ptr<MatrixBase> a, int k, int m, double tol, bool vectors, bool hermitian) {
-            auto wv = without_gil({a.get()}, [&] { return pycauset::eig_topk(*a, k, m, tol, vectors, hermitian); });
-            py::object v = py::none();
-            if (wv.second) v = py::cast(std::shared_ptr<MatrixBase>(wv.second.release()));
-            return py::make_tuple(std::shared_ptr<VectorBase>(wv.first.release()), v);
-        },
-        py::arg("a").none(false), py::arg("k"), py::arg("m"), py::arg("tol"), py::arg("vectors"), py::arg("hermitian"),
-        "Internal: the k eigenpairs of largest magnitude (eigh / eig with k).");
-
-    m.def(
-        "eigvals_skew",
-        [](std::shared_ptr<MatrixBase> a, int k) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eigvals_skew(*a, k); });
-            return std::shared_ptr<VectorBase>(out.release());
-        },
-        py::arg("a").none(false),
-        py::arg("k"));
-
-    m.def(
-        "eig_skew",
-        [](std::shared_ptr<MatrixBase> a, int k) {
-            auto out = without_gil({a.get()}, [&] { return pycauset::eig_skew(*a, k); });
-            return std::make_pair(
-                std::shared_ptr<VectorBase>(out.first.release()),
-                std::shared_ptr<MatrixBase>(out.second.release())
-            );
-        },
-        py::arg("a").none(false),
-        py::arg("k"));
-
-    // The matrix inverse (pycauset.inv). NumPy's `invert` is bitwise NOT, so there is no
-    // .invert() / .inverse() method.
-    m.def("_inv", [](const MatrixBase& mat) { return std::shared_ptr<MatrixBase>(without_gil({&mat}, [&] { return pycauset::inverse(mat); }).release()); },
-          py::arg("a").none(false));  // one entry (LinearAlgebra.cpp)
-
-    m.def(
-        "_compute_k_matrix",
-        [](std::shared_ptr<MatrixBase> C, double a) {
-            return std::shared_ptr<MatrixBase>(::compute_k_matrix(*C, a).release());
-        },
-        py::arg("C").none(false),
-        py::arg("a").none(false));
-
 }

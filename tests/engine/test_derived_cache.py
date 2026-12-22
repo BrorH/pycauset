@@ -1,4 +1,4 @@
-"""Derived-value cache (review/features/DERIVED_CACHE.md, D.1-D.2): whole-matrix scalar
+"""Derived-value cache (documentation/dev/design/DERIVED_CACHE.md, D.1-D.2): whole-matrix scalar
 results are kept on the storage and dropped by any write. A cached answer must always equal
 what NumPy gives for the data as it is now."""
 from __future__ import annotations
@@ -261,7 +261,7 @@ def test_D4_factorizations_are_cached(m):
     q, r = pc.qr(mat)
     np.testing.assert_allclose(np.asarray(q) @ np.asarray(r), a, atol=1e-10)
     p, l, u = pc.lu(mat)
-    np.testing.assert_allclose(np.asarray(p) @ np.asarray(l) @ np.asarray(u), a, atol=1e-10)
+    np.testing.assert_allclose((np.asarray(l) @ np.asarray(u))[np.asarray(p)], a, atol=1e-10)
 
 
 def _to_np(x):
@@ -328,8 +328,8 @@ def test_D4_saved_sections_are_never_served_stale(tmp_path):
     a2[0, 0] = 1.0
     np.testing.assert_allclose(_to_np(pc.inv(loaded)), np.linalg.inv(a2), rtol=1e-12)
 
-    from pycauset._internal import persistence
-    meta = persistence._read_active_slot_and_typed_metadata(p)[2]
+    from pycauset._internal import container
+    meta = container._read_active_slot_and_typed_metadata(p)[2]
     inv_part = next(e for e in meta["derived_objects"] if e["key"].startswith("inv|"))["parts"][0]
     # Flip the first byte of the saved inverse in place: `loaded` maps the file, and Windows
     # refuses to truncate a mapped file (write_bytes: OSError EINVAL).
@@ -467,3 +467,43 @@ def test_L4_integer_closures_join_float64_and_det_beyond_double_range():
     before = _hits()
     assert complex(pc.determinant(A * 0.01)) == pytest.approx(np.linalg.det(0.01 * a), rel=1e-12)  # 0.01**200 = 0
     assert _hits() == before + 1
+
+
+@pytest.mark.parametrize("make", ["sprinkle", "bits", "antichain"])
+def test_saved_links_are_lists_served_after_load(tmp_path, make):
+    """A causal set's links (derived value `links`, an edges relation) are saved as their lists
+    (signature E: ptr and cols, about 12 bytes a link) and answer links() after load without the
+    walk; a tampered list section is dropped and the links recomputed."""
+    from pycauset._internal import container
+    from pycauset.spacetime import MinkowskiDiamond
+
+    if make == "antichain":
+        c = pc.synthetic.antichain(5)
+    else:
+        c = MinkowskiDiamond(4).sprinkle(600, seed=3)
+        if make == "bits":
+            c = pc.CausalSet(matrix=pc.causal_matrix(np.asarray(pc.to_numpy(c.C), dtype=bool)))
+    want = _to_np(c.links())
+    p = tmp_path / "c.pycauset"
+    pc.save(c, p)
+    meta = container._read_active_slot_and_typed_metadata(p)[2]
+    entry = next(e for e in meta["derived_objects"] if e["key"].startswith("links"))
+    assert entry["signature"] == "E"
+    assert [part["dtype"] for part in entry["parts"]] == ["uint64", "uint32"]
+
+    loaded = pc.load(p)
+    before = _hits()
+    np.testing.assert_array_equal(_to_np(loaded.links()), want)
+    assert _hits() == before + 1
+
+    if make == "sprinkle":
+        cols = entry["parts"][1]
+        with p.open("r+b") as f:
+            f.seek(cols["offset"])
+            b = f.read(1)[0]
+            f.seek(cols["offset"])
+            f.write(bytes([b ^ 0x01]))
+        tampered = pc.load(p)
+        before = _hits()
+        np.testing.assert_array_equal(_to_np(tampered.links()), want)  # recomputed
+        assert _hits() == before

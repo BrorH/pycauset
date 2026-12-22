@@ -1,153 +1,69 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/CausalMatrix.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <complex>
+#include <cstring>
+#include <functional>
+#include <string>
 #include <stdexcept>
 #include <vector>
 
+#include "pycauset/core/MemoryBudget.hpp"
 #include "pycauset/core/ParallelUtils.hpp"
+#include "pycauset/math/DerivedCache.hpp"
+#include "pycauset/order/Edges.hpp"
 #include "pycauset/core/WriteBehind.hpp"
-#include "pycauset/core/RangeReader.hpp"
 #include "pycauset/math/RawRows.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/matrix/DenseBitMatrix.hpp"
+#include "pycauset/order/Families.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 
 namespace pycauset {
 
-// Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C, on the bits.
-// Row i: walk future(i) in increasing order; j is a link iff it is not
-// yet covered by the futures of the links found so far (transitivity makes that equivalent to
-// "no k with i < k < j, C_ik and C_kj"). Cost per row ~ (#links) * n/64 word ORs instead of
-// an n^3 product; no n^2 integer counts. Rows start on 64-bit boundaries, so rows are
-// independent and processed in parallel.
-// A matrix that is not transitive (passed with validate=False, or written into) raises: the
-// walk gave neither the links nor C & ~(C @ C > 0) for it. The check is a by-product: the
-// futures of row i's links must lie inside future(i), n/64 words a row.
+// Link matrix (transitive reduction) of a TRANSITIVELY CLOSED causal matrix C: the order layer's
+// reduction family over its relation (order/Families.hpp, links; RelationMatrix.hpp: stored
+// bits, or the points of a causal matrix whose bits are not built), as an edges relation kept in
+// C's derived-value cache (computed once per storage version), behind a read-only bool triangle
+// with pending storage (relation_matrix): products, sums, ranks and the closures L +- L^T read the
+// lists; anything else builds L's bits, announced as for C.
 std::unique_ptr<MatrixBase> transitive_reduction(const TriangularMatrix<bool>& c) {
-    const uint64_t n = c.rows();
-    auto out = std::make_unique<TriangularMatrix<bool>>(n, "");
-    if (n < 2) return out;
-    std::atomic<bool> not_transitive{false};
-    const auto* base = static_cast<const char*>(c.require_mapper()->get_data());
-    auto* obase = static_cast<char*>(out->require_mapper()->get_data());
-    const uint64_t full_words = (n + 63) / 64 + 1;
-    pycauset::ParallelFor(0, n - 1, [&](size_t i) {
-        const auto* row = reinterpret_cast<const uint64_t*>(base + c.get_row_offset(i));
-        auto* orow = reinterpret_cast<uint64_t*>(obase + out->get_row_offset(i));
-        const uint64_t nbits = n - 1 - i;
-        std::vector<uint64_t> covered(full_words, 0);  // absolute column bitset
-        for (uint64_t q = 0; q * 64 < nbits; ++q) {
-            uint64_t bits = row[q];
-            const uint64_t rem = nbits - q * 64;
-            if (rem < 64) bits &= (uint64_t{1} << rem) - 1;
-            while (bits) {
-                const uint64_t t = static_cast<uint64_t>(std::countr_zero(bits));
-                bits &= bits - 1;
-                const uint64_t j = i + 1 + q * 64 + t;
-                if ((covered[j >> 6] >> (j & 63)) & 1ULL) continue;
-                orow[q] |= uint64_t{1} << t;  // (i, j) is a link
-                // covered |= future(j): row j bit b is column j + 1 + b.
-                const uint64_t jb = n - 1 - j;
-                if (jb == 0) continue;
-                const auto* rj = reinterpret_cast<const uint64_t*>(base + c.get_row_offset(j));
-                const uint64_t s = j + 1, sw = s >> 6, sh = s & 63;
-                for (uint64_t p = 0; p * 64 < jb; ++p) {
-                    uint64_t w = rj[p];
-                    const uint64_t r2 = jb - p * 64;
-                    if (r2 < 64) w &= (uint64_t{1} << r2) - 1;
-                    covered[sw + p] |= w << sh;
-                    if (sh != 0) covered[sw + p + 1] |= w >> (64 - sh);
-                }
-            }
+    using Held = std::shared_ptr<const order::Relation>;
+    Held links = cached<Held>(c, "links", "", [&] {
+        // Points: a dominance chart's sweep (2D) needs no rows. Otherwise the walk over bits built
+        // first when they fit, or, from kProbeLinksFrom elements or when they do not fit, the walk
+        // asking the pair test (no bits; Families.hpp has the measurements).
+        if (order::route() == order::Route::Auto && order::pending_relation(c)) {
+            const order::Relation& r = *order::relation_of(c);
+            if (auto e = order::links_without_rows(r)) return Held(std::move(e));
+            if (r.rows() >= order::kProbeLinksFrom)
+                if (auto e = order::links_by_probe(r)) return Held(std::move(e));
         }
-        // Transitivity: a column of `covered` outside future(i) is a path i -> l -> j without
-        // i -> j. Every non-transitive order shows one in some row: of the violations
-        // i -> k -> j (no i -> j) take one with k - i least; k is a link of i (so j is covered),
-        // or is covered by a link l of i with l -> k, and then l -> j (else l -> k -> j were a
-        // violation with k - l < k - i), so j is covered.
-        for (uint64_t q = 0; q * 64 < nbits; ++q) {
-            const uint64_t s = i + 1 + q * 64, sw = s >> 6, sh = s & 63;
-            uint64_t w = covered[sw] >> sh;
-            if (sh != 0) w |= covered[sw + 1] << (64 - sh);
-            const uint64_t rem = nbits - q * 64;
-            if (rem < 64) w &= (uint64_t{1} << rem) - 1;
-            if (w & ~row[q]) {
-                not_transitive.store(true, std::memory_order_relaxed);
-                return;
-            }
-        }
+        order::build_for_rows_on_demand(c, core::budget::derived_share());
+        return Held(order::links(*order::relation_of(c)));
     });
-    if (not_transitive.load(std::memory_order_relaxed)) {
-        throw std::invalid_argument(
-            "links: the causal matrix is not transitive (a relation i -> k -> j without i -> j: it was passed "
-            "with validate=False, or written into); CausalSet.validate() names one");
-    }
-    return out;
+    return order::relation_matrix(std::move(links));
+}
+
+// The intervals family over C's relation (order/Families.hpp): abundances up to kmax and the first
+// `layers` layer relations, kept in C's derived-value cache. Rows and columns on demand: rows from
+// points are built into bits first when they fit (the planner's rule, as for the links).
+std::pair<std::vector<uint64_t>, std::vector<std::unique_ptr<MatrixBase>>> interval_counts(
+    const TriangularMatrix<bool>& c, uint64_t kmax, uint64_t layers) {
+    const order::IntervalCounts r = cached<order::IntervalCounts>(
+        c, "intervals", std::to_string(kmax) + "|" + std::to_string(layers), [&] {
+            order::build_for_rows_on_demand(c, core::budget::derived_share());
+            return order::intervals(*order::relation_of(c), kmax, layers);
+        });
+    std::vector<std::unique_ptr<MatrixBase>> mats;
+    for (const auto& e : r.layers) mats.push_back(order::relation_matrix(e));
+    return {r.abundances, std::move(mats)};
 }
 
 namespace {
-
-// A plain causal matrix (strictly upper bit triangle, no view), or null.
-const TriangularMatrix<bool>* plain_causal(const MatrixBase& c) {
-    const auto* t = dynamic_cast<const TriangularMatrix<bool>*>(&c);
-    if (!t || t->has_diagonal() || c.is_transposed() || c.is_subview() || c.get_scalar() != std::complex<double>(1.0, 0.0))
-        return nullptr;
-    return t;
-}
-
-// A plain causal matrix (time-labelled: every relation i < j): pushed in index order, so a rank
-// is final before its element pushes. Blocks of 256 rows: within the block in order, then the
-// block's rows push to the columns after it, column ranges in parallel (each range's ranks
-// written by one task).
-std::vector<uint32_t> ranks_triangle(const TriangularMatrix<bool>& t) {
-    const uint64_t n = t.rows();
-    std::vector<uint32_t> r(n, 1);
-    // Each block of rows is one piece of a RangeReader (out of core: explicit reads,
-    // core/RangeReader.hpp), the next block read while this one is pushed; the column tasks read
-    // the piece, which stays valid until the next get() after them.
-    const pycauset::core::ReadRoute route = pycauset::core::choose_read_route(*t.require_mapper());
-    pycauset::core::RangeReader reader(route);
-    const char* piece = nullptr;
-    uint64_t origin = 0;
-    auto row = [&](uint64_t i) { return reinterpret_cast<const uint64_t*>(piece + (t.get_row_offset(i) - origin)); };
-    auto row_end = [&](uint64_t i) { return t.get_row_offset(i) + (t.row_bits(i) + 63) / 64 * 8; };
-    // Push row i's relations in columns [c0, c1) (c0 > i).
-    auto push = [&](uint64_t i, uint64_t c0, uint64_t c1) {
-        const uint64_t* w = row(i);
-        const uint64_t nw = (t.row_bits(i) + 63) / 64;
-        const uint32_t ri = r[i] + 1;
-        for (uint64_t c = c0; c < c1; c += 64) {
-            uint64_t v = bits64_at(w, nw, c - i - 1);
-            if (c1 - c < 64) v &= (uint64_t{1} << (c1 - c)) - 1;
-            while (v) {
-                const uint64_t j = c + static_cast<uint64_t>(std::countr_zero(v));
-                if (r[j] < ri) r[j] = ri;
-                v &= v - 1;
-            }
-        }
-    };
-    constexpr uint64_t kBlock = 256;
-    for (uint64_t i0 = 0; i0 < n; i0 += kBlock) {
-        const uint64_t i1 = std::min(n, i0 + kBlock);
-        origin = t.get_row_offset(i0);
-        piece = reader.get(origin, row_end(i1 - 1) - origin);  // (mapped: with read-ahead)
-        if (i1 < n) {
-            const uint64_t i2 = std::min(n, i1 + kBlock);
-            reader.prefetch(t.get_row_offset(i1), row_end(i2 - 1) - t.get_row_offset(i1));
-        }
-        for (uint64_t i = i0; i + 1 < i1; ++i) push(i, i + 1, i1);
-        if (i1 == n) break;
-        // ~64 column ranges of whole words (ParallelFor runs fewer than 32 items serially).
-        const uint64_t width = std::max<uint64_t>(64, ((n - i1) / 64 + 63) / 64 * 64);
-        ParallelFor(0, (n - i1 + width - 1) / width, [&](size_t k) {
-            const uint64_t c0 = i1 + k * width, c1 = std::min(n, c0 + width);
-            for (uint64_t i = i0; i < i1; ++i) push(i, c0, c1);
-        });
-    }
-    return r;
-}
 
 // Any labelling, on dense bits: R_1 = every element, R_{k+1} = the future of R_k (the OR of its
 // rows); j is in R_k iff a chain of length k ends at j. Parallel over the output's words.
@@ -192,7 +108,7 @@ std::vector<uint32_t> ranks_dense(const DenseMatrix<bool>& d) {
 std::vector<uint32_t> chain_ranks(const MatrixBase& c) {
     if (c.rows() != c.cols()) throw std::invalid_argument("chain ranks: the causal matrix must be square");
     if (c.get_data_type() != DataType::BIT) throw std::invalid_argument("chain ranks: the causal matrix must be bool");
-    if (const auto* t = plain_causal(c)) return ranks_triangle(*t);
+    if (const auto* t = cls::causal(c)) return order::chain_ranks(*order::relation_of(*t));  // label order
     const auto d = write_out(c);
     return ranks_dense(static_cast<const DenseMatrix<bool>&>(*d));
 }
@@ -201,10 +117,11 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     const std::vector<uint32_t> r = chain_ranks(c);
     if (r.empty()) return {};
     std::unique_ptr<MatrixBase> hold;
-    const auto* t = plain_causal(c);
+    const auto* t = cls::causal(c);
+    const auto rel = t ? order::relation_of(*t) : nullptr;  // (the relation's pair test: no bits built)
     if (!t && !(hold = write_out(c))) throw std::logic_error("longest_chain: write_out failed");
     const auto* d = static_cast<const DenseMatrix<bool>*>(hold.get());
-    auto related = [&](uint64_t i, uint64_t j) { return t ? (i < j && t->get(i, j)) : d->get(i, j); };
+    auto related = [&](uint64_t i, uint64_t j) { return rel ? (i < j && rel->pair(i, j)) : d->get(i, j); };
     // The first element of the largest rank, then at each step the first (by index) of its
     // predecessors one rank below (the Python loop's choices, kept).
     uint64_t j = static_cast<uint64_t>(std::max_element(r.begin(), r.end()) - r.begin());
@@ -217,6 +134,90 @@ std::vector<uint64_t> longest_chain(const MatrixBase& c) {
     }
     std::reverse(chain.begin(), chain.end());
     return chain;
+}
+
+NaturalLabelling natural_labelling(const MatrixBase& input) {
+    // A view (C.T, a window) is written out first: the relation is read from stored bits.
+    std::unique_ptr<MatrixBase> owned;
+    if (!is_plain(input)) owned = write_out(input);
+    const MatrixBase& b = owned ? *owned : input;
+    const bool bits = cls::plain_bits(b);
+    if (!bits || !is_plain(b) || b.rows() != b.cols())
+        throw std::invalid_argument("natural_labelling: a square bool matrix");
+    const auto r = order::relation_of(b);
+    const order::BitRows& L = r->layout();
+    const uint64_t n = b.rows();
+    const auto cur = r->cursor();
+    // Visits the successors of v (the set bits of row v): f(w).
+    auto successors = [&](uint64_t v, auto&& f) {
+        const uint64_t f0 = L.first(v), nb = L.nbits(v);
+        const uint64_t* w = cur->words(v);
+        for (uint64_t q = 0; q * 64 < nb; ++q) {
+            uint64_t x = w[q];
+            if ((q + 1) * 64 > nb) x &= (uint64_t{1} << (nb - q * 64)) - 1;
+            while (x) {
+                f(f0 + q * 64 + static_cast<uint64_t>(std::countr_zero(x)));
+                x &= x - 1;
+            }
+        }
+    };
+    std::vector<uint64_t> indeg(n, 0);
+    for (uint64_t v = 0; v < n; ++v)
+        successors(v, [&](uint64_t w) {
+            if (w == v) throw std::invalid_argument("natural_labelling: a set diagonal entry (the strict relation has none)");
+            ++indeg[w];
+        });
+    // Kahn's algorithm, the smallest free element first (a min-heap).
+    std::vector<uint64_t> heap;
+    for (uint64_t v = 0; v < n; ++v)
+        if (!indeg[v]) heap.push_back(v);
+    std::make_heap(heap.begin(), heap.end(), std::greater<>());
+    NaturalLabelling out;
+    out.labels.reserve(n);
+    while (!heap.empty()) {
+        std::pop_heap(heap.begin(), heap.end(), std::greater<>());
+        const uint64_t v = heap.back();
+        heap.pop_back();
+        out.labels.push_back(v);
+        successors(v, [&](uint64_t w) {
+            if (--indeg[w] == 0) {
+                heap.push_back(w);
+                std::push_heap(heap.begin(), heap.end(), std::greater<>());
+            }
+        });
+    }
+    if (out.labels.size() < n) {
+        // A cycle: every element left has a predecessor left; walk back until one repeats.
+        uint64_t u = 0;
+        while (!indeg[u]) ++u;
+        std::vector<uint64_t> seen(n, UINT64_MAX), path;
+        while (seen[u] == UINT64_MAX) {
+            seen[u] = path.size();
+            path.push_back(u);
+            uint64_t p = 0;
+            while (!(indeg[p] && r->pair(p, u))) ++p;  // a predecessor still left
+            u = p;
+        }
+        std::string text;
+        for (uint64_t k = path.size(); k-- > seen[u];) text += std::to_string(path[k]) + " < ";
+        text += std::to_string(path.back());  // path[k + 1] precedes path[k]; u = path[seen[u]] precedes the last
+        throw std::invalid_argument("natural_labelling: the relation has a cycle (" + text +
+                                    "), so it is not an order and no labelling is natural");
+    }
+    std::vector<uint64_t> pos(n);
+    for (uint64_t k = 0; k < n; ++k) pos[out.labels[k]] = k;
+    out.matrix = std::make_unique<TriangularMatrix<bool>>(n, "");
+    if (n < 2) return out;
+    char* base = reinterpret_cast<char*>(out.matrix->data());
+    std::memset(base, 0, out.matrix->get_row_offset(n - 1));  // row n - 1 is empty: the end of the bits
+    for (uint64_t a = 0; a < n; ++a) {
+        uint64_t* row = reinterpret_cast<uint64_t*>(base + out.matrix->get_row_offset(a));
+        successors(out.labels[a], [&](uint64_t w) {
+            const uint64_t c = pos[w] - a - 1;  // pos[w] > a: a topological order
+            row[c / 64] |= uint64_t{1} << (c % 64);
+        });
+    }
+    return out;
 }
 
 }  // namespace pycauset

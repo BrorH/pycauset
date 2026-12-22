@@ -1,3 +1,5 @@
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/VectorOps.hpp"
 
 #include <complex>
@@ -37,23 +39,11 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         const std::complex<double> z0 = u.element_as_complex(k == 0 ? (n > 1 ? 1 : 0) : 0);
         const bool signed_zero = n > 1 && (std::signbit(z0.real()) || std::signbit(z0.imag()));
         visit_matrix(*out, [&](auto& typed) {
-            using E = std::decay_t<decltype(typed.get(0, 0))>;
-            if constexpr (std::is_floating_point_v<E> || std::is_same_v<E, float16_t> ||
-                          std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>> ||
-                          std::is_same_v<E, complex_half>) {
-                if (signed_zero) {
-                    for (uint64_t i = 0; i < n; ++i) {
-                        if constexpr (std::is_same_v<E, std::complex<double>> || std::is_same_v<E, std::complex<float>> ||
-                                      std::is_same_v<E, complex_half>) typed.set(0, i, E(z0));
-                        else typed.set(0, i, static_cast<E>(z0.real()));
-                    }
-                }
-            }
-            if constexpr (std::is_same_v<E, bool>) typed.set(0, k, z.real() != 0.0);
-            else if constexpr (std::is_same_v<E, std::complex<double>>) typed.set(0, k, z);
-            else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, complex_half>) typed.set(0, k, E(z));
-            else if constexpr (std::is_integral_v<E>) typed.set(0, k, static_cast<E>(static_cast<int64_t>(z.real())));
-            else typed.set(0, k, static_cast<E>(z.real()));
+            using E = rules::Rules<std::decay_t<decltype(typed.get(0, 0))>>;
+            if constexpr (E::is_float)
+                if (signed_zero)
+                    for (uint64_t i = 0; i < n; ++i) typed.set(0, i, E::from_complex(z0));
+            typed.set(0, k, E::from_complex(z));
         });
         return out;
     }
@@ -62,7 +52,7 @@ std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v) {
         using M = typename DenseMatrixOf<T>::type;
         const auto& mapper = static_cast<const typename DenseVectorOf<T>::type&>(v).shared_mapper();
         std::unique_ptr<MatrixBase> out;
-        if constexpr (std::is_same_v<T, bool>) {
+        if constexpr (rules::Rules<T>::is_bool) {
             // A bit-matrix row is padded to 64 bytes; vectors are too (DenseVector<bool>), but
             // check, so a short buffer is copied instead of over-read.
             const uint64_t row_bytes = (((n + 63) / 64) * 8 + 63) & ~63ULL;
@@ -147,17 +137,16 @@ std::unique_ptr<VectorBase> spread(const VectorBase& rp, uint64_t n, uint64_t fi
     std::unique_ptr<VectorBase> out;
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
-        if constexpr (!std::is_same_v<T, bool>) {
+        if constexpr (!rules::Rules<T>::is_bool) {
             using V = typename DenseVectorOf<T>::type;
-            const auto* src = dynamic_cast<const V*>(&rp);
-            if (!src) return;
+            const T* p = cls::data<T>(rp);
+            if (!p) return;
             std::unique_ptr<V> o;
             {
                 UninitializedStorage u;  // every element is written below
                 o = std::make_unique<V>(n, std::string());
             }
             auto* d = o->data();
-            const auto* p = src->data();
             const auto f = p[fill];
             ParallelForRange(0, n, [&](size_t b, size_t e) { std::fill(d + b, d + e, f); });
             for (const auto& [pi, fi] : sets) d[fi] = p[pi];
@@ -270,28 +259,57 @@ std::unique_ptr<VectorBase> binary_op(const VectorBase& a, const VectorBase& b, 
 //               diagonal_length(rows, cols, offset)
 //   normaliser: the typed diagonal reader (ViewRead.hpp: the view rule, the antisymmetric +0
 //               diagonal) in a's wide kind (int64 for bool and integers: exact; float64;
-//               complex128; complex64 for complex64, its own values); a class it cannot read
-//               (windows of structured matrices, of bit matrices) is written out once in its
-//               own dtype first (O(window) work)
+//               complex128; complex64 for complex64, its own values)
 //   kernel:     the wide values converted to a's dtype (exact: they are a's values; float16 and
 //               complex_float16 round once from the double they came from)
+namespace {
+// a + i * d for i < n, in the compute type C (NumPy's fill: `start + i * delta`).
+template <typename C>
+std::unique_ptr<VectorBase> linear_of(const MatrixBase& seed, uint64_t n, bool difference) {
+    using R = rules::Rules<C>;
+    C ab[2];
+    read_rows(seed, 0, 1, ab);
+    const C a = ab[0], d = difference ? R::sub(ab[1], ab[0]) : ab[1];
+    std::unique_ptr<DenseVector<C>> out;
+    {
+        UninitializedStorage u;  // every element is written below
+        out = std::make_unique<DenseVector<C>>(n, std::string());
+    }
+    C* p = out->data();
+    ParallelBlocks(n, 1, [&](size_t i0, size_t i1) {
+        for (size_t i = i0; i < i1; ++i) p[i] = R::add(a, R::mul(static_cast<C>(i), d));
+    });
+    return out;
+}
+}  // namespace
+
+std::unique_ptr<VectorBase> linear_vector(const VectorBase& seed, uint64_t n, bool difference) {
+    const DataType dt = seed.get_data_type();
+    if (seed.size() != 2 || dt == DataType::BIT) throw std::invalid_argument("linear_vector: two values of a numeric dtype");
+    const DataType dc = rules::float_part_bits(dt) == 16 ? rules::compute_dtype(dt) : dt;
+    const auto row = as_row_matrix(seed);
+    std::unique_ptr<VectorBase> out;
+    debug_trace::set_last("linear_vector");
+    visit_dtype_in<int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, float, double,
+                   std::complex<float>, std::complex<double>>(dc, [&](auto tag) {
+        out = linear_of<typename decltype(tag)::type>(*row, n, difference);
+    });
+    if (dc != dt) out = as_vector(convert(*as_row_matrix(*out), dt), false);  // rounded once
+    return out;
+}
+
 std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
     const DataType dt = a.get_data_type();
     const uint64_t n = diagonal_length(a.rows(), a.cols(), offset);
     debug_trace::set_last("diagonal");
     auto row = ObjectFactory::create_matrix(1, n, dt, Structure::DENSE, std::string());
-    auto read = [&](auto* buf) {
-        if (read_diagonal(a, offset, buf)) return;
-        auto h = write_out(a);
-        if (!read_diagonal(*h, offset, buf)) throw std::logic_error("diagonal: the written-out matrix is not readable");
-    };
     visit_dtype(dt, [&](auto tag) {
         using T = typename decltype(tag)::type;
         using W = std::conditional_t<is_complex_storage_v<T>, std::complex<double>,
                                      std::conditional_t<std::is_integral_v<T>, int64_t, double>>;
         // The reader's type is the dtype (the wide types, and complex64): straight into the result.
         if constexpr (std::is_same_v<T, W> || std::is_same_v<T, std::complex<float>>) {
-            if (n) read(static_cast<DenseMatrix<T>&>(*row).data());
+            if (n) read_diagonal(a, offset, static_cast<DenseMatrix<T>&>(*row).data());
             return;
         }
         // The wide values: up to 2048 on the stack (a heap block of this size and its zeroing
@@ -301,8 +319,8 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
         alignas(W) unsigned char stack[kStack * sizeof(W)];
         std::unique_ptr<W[]> heap(n > kStack ? new W[n] : nullptr);
         W* const buf = heap ? heap.get() : reinterpret_cast<W*>(stack);
-        if (n) read(buf);
-        if constexpr (std::is_same_v<T, bool>) {
+        if (n) read_diagonal(a, offset, buf);
+        if constexpr (rules::Rules<T>::is_bool) {
             // Packed a word at a time (set() per bit was 25 ns each: 30 us at n = 1024).
             uint64_t* w = static_cast<DenseMatrix<bool>&>(*row).data();
             for (uint64_t j0 = 0; j0 < n; j0 += 64) {
@@ -323,11 +341,7 @@ std::unique_ptr<VectorBase> diagonal_of(const MatrixBase& a, int64_t offset) {
                 cpu_detail::floats_to_halves(f.data(), reinterpret_cast<uint16_t*>(p), n * kW);
                 return;
             }
-            for (uint64_t j = 0; j < n; ++j) {
-                if constexpr (std::is_integral_v<T>) p[j] = static_cast<T>(buf[j]);  // a's own values
-                else if constexpr (is_complex_storage_v<T>) p[j] = T(buf[j]);
-                else p[j] = static_cast<T>(buf[j]);
-            }
+            for (uint64_t j = 0; j < n; ++j) p[j] = static_cast<T>(buf[j]);  // (integers: a's own values)
         }
     });
     return as_vector(std::move(row), false);

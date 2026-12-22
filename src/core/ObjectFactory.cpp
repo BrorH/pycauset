@@ -60,12 +60,9 @@ std::unique_ptr<MatrixBase> ObjectFactory::clone_matrix(
     Structure mtype,
     uint64_t seed,
     std::complex<double> scalar,
-    bool is_transposed,
-    bool has_diagonal
+    bool is_transposed
 ) {
-    MatrixOptions opts;
-    opts.has_diagonal = has_diagonal;
-    auto mat = adopt_matrix(mtype, dtype, std::move(mapper), rows, cols, opts);
+    auto mat = adopt_matrix(mtype, dtype, std::move(mapper), rows, cols);
     mat->set_seed(seed);
     mat->set_scalar(scalar);
     mat->set_transposed(is_transposed);

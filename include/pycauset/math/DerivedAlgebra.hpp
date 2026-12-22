@@ -26,6 +26,8 @@
 // r^n out of range, falls back to computing. Records are not saved with files (only the
 // views' own entries).
 
+#include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/core/DTypeDispatch.hpp"
 #include <algorithm>
 #include <any>
 #include <cmath>
@@ -40,6 +42,7 @@
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/vector/DenseVector.hpp"
 
 namespace pycauset::derived_algebra {
@@ -73,19 +76,6 @@ struct Relation {
 
 inline bool exact_only(DataType dt) { return !is_real_float_dtype(dt) && !is_complex_dtype(dt); }
 
-// The largest value of an integer dtype (0 for the others).
-inline double int_max(DataType dt) {
-    switch (dt) {
-        case DataType::INT8: return 127.0;
-        case DataType::UINT8: return 255.0;
-        case DataType::INT16: return 32767.0;
-        case DataType::UINT16: return 65535.0;
-        case DataType::INT32: return 2147483647.0;
-        case DataType::UINT32: return 4294967295.0;
-        default: return 0.0;
-    }
-}
-
 inline std::string norm_of_transpose(const std::string& ord) {
     if (ord == "1") return "inf";
     if (ord == "inf") return "1";
@@ -96,28 +86,12 @@ inline std::string norm_of_transpose(const std::string& ord) {
 
 // The value of a set cell of a closure or cast view over causal bits whose other cells are 0
 // (no diagonal value): such a view is that value times a fixed 0 / +-1 pattern.
-template <typename T>
-bool pattern_unit_as(const MatrixBase& m, bool& found, std::complex<double>& one) {
-    if (const auto* c = dynamic_cast<const BitClosure<T>*>(&m)) {
-        found = c->zero() == T(0) && c->one() != T(0);
-        one = scalar::to_complex_double(c->one());
-        return true;
-    }
-    if constexpr (!std::is_same_v<T, std::complex<double>>) {  // (cast views are real)
-        if (const auto* b = dynamic_cast<const BitScaledMatrix<T>*>(&m)) {
-            found = !b->diag() && b->zero() == T(0) && b->one() != T(0);
-            one = scalar::to_complex_double(b->one());
-            return true;
-        }
-    }
-    return false;
-}
 inline bool pattern_unit(const MatrixBase& m, std::complex<double>& one) {
-    bool found = false;
-    pattern_unit_as<int8_t>(m, found, one) || pattern_unit_as<int16_t>(m, found, one) ||
-        pattern_unit_as<int32_t>(m, found, one) || pattern_unit_as<double>(m, found, one) ||
-        pattern_unit_as<std::complex<double>>(m, found, one);
-    return found;
+    const BitView* v = cls::bit_view(m);
+    if (v == nullptr) return false;
+    const BitView::Cells c = v->cells();
+    one = c.one;
+    return !c.diag && c.zero == 0.0 && c.one != 0.0;
 }
 
 inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char* quantity, const std::string& params) {
@@ -133,7 +107,7 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
     b.c = flag && is_complex_dtype(b.dt);
     b.t = m.is_transposed();
     std::string pattern;
-    if (const auto* v = dynamic_cast<const BitView*>(&m)) {
+    if (const auto* v = cls::bit_view(m)) {
         if (v->is_materialized()) return std::nullopt;
         std::complex<double> one;
         if (pattern_unit(m, one)) {
@@ -157,17 +131,16 @@ inline std::optional<Basis> basis_of(const MatrixBase& m, Rule rule, const char*
         const bool fits = pattern.empty()
                               ? b.k == std::complex<double>(1.0, 0.0)
                               : pattern == "|P" && b.k.imag() == 0.0 && std::trunc(b.k.real()) == b.k.real() &&
-                                    std::abs(b.k.real()) <= int_max(b.dt);
+                                    std::abs(b.k.real()) <= static_cast<double>(dtype_range(b.dt).hi);
         if (fits) b.exact = false;
     }
     std::string p = params;
     if (rule == Rule::Norm && b.t) p = norm_of_transpose(params);
     if (rule == Rule::Rank && (params.empty() || params[0] != '-')) return std::nullopt;  // an explicit tolerance
-    const auto* tri = dynamic_cast<const TriangularMatrixBase*>(&m);
     const DataType cls = b.exact ? b.dt
                                  : (b.dt == DataType::COMPLEX_FLOAT64 || exact_only(b.dt) ? DataType::FLOAT64 : b.dt);
     b.key = std::string("L4|") + quantity + "|" + p + "|" + dtype_name(cls) + "|" +
-            std::to_string(static_cast<int>(b.structure)) + "|" + (tri && tri->has_diagonal() ? "1" : "0") + pattern;
+            std::to_string(static_cast<int>(b.structure)) + "|" + (cls::stored_diagonal(m) ? "1" : "0") + pattern;
     return b;
 }
 
@@ -304,75 +277,80 @@ inline std::complex<double> times(std::complex<double> r, std::complex<double> z
     return r * z;
 }
 
-// The scalar answers.
-template <typename V>
-std::optional<V> derive_scalar(const V& v0, const Relation& rel, Rule rule, const MatrixBase& m) {
-    auto cj = [&](std::complex<double> z) { return rel.g ? std::conj(z) : z; };
-    if constexpr (std::is_same_v<V, ReductionValue>) {
-        if (v0.kind == ReductionValue::Kind::Int) {
-            if (rel.r != std::complex<double>(1.0, 0.0)) return std::nullopt;
-            return v0;
-        }
-        const std::complex<double> z0 = v0.kind == ReductionValue::Kind::Real ? std::complex<double>(v0.r, 0.0) : v0.c;
-        if (!finite(z0)) return std::nullopt;
-        const std::complex<double> z = times(rel.r, cj(z0));
-        ReductionValue out;
-        if (is_complex_dtype(m.get_data_type())) {
-            out.kind = ReductionValue::Kind::Complex;
-            out.c = z;
-        } else {
-            out.kind = ReductionValue::Kind::Real;
-            out.r = z.real();
-        }
-        return out;
-    } else if constexpr (std::is_same_v<V, std::complex<double>>) {  // det
-        if (!finite(v0)) return std::nullopt;
-        if (rel.r == std::complex<double>(1.0, 0.0)) return cj(v0);
-        // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
-        // 2^-2000), without the digits r^n would bring back (det(2.5 A) would be -0.0 where it
-        // is -6.6e193). Computed afresh then, unless
-        // |r| = 1 (a sign or a phase: exact).
-        if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
-            return std::nullopt;
-        if (const auto p = power(rel.r, m.rows())) {
-            const std::complex<double> d = times(*p, cj(v0));
-            if (finite(d) && d != std::complex<double>(0.0, 0.0)) return d;
-        }
-        // r^n or the product out of range: mantissa and exponent apart (the answer may be inf or
-        // 0, as the pivots' product would be).
-        const Scaled p = scaled_power(rel.r, m.rows());
-        return times_power_of_two(times(p.m, cj(v0)), p.e);
-    } else if constexpr (std::is_same_v<V, std::pair<std::complex<double>, double>>) {  // slogdet
-        if (!finite(v0.first) || std::isnan(v0.second) || v0.second == HUGE_VAL) return std::nullopt;
-        if (rel.r == std::complex<double>(1.0, 0.0)) return V(cj(v0.first), v0.second);
-        const double a = std::abs(rel.r);
-        const auto ph = power(rel.r / a, m.rows());
-        if (!ph) return std::nullopt;
-        return V(times(*ph, cj(v0.first)), static_cast<double>(m.rows()) * std::log(a) + v0.second);
-    } else if constexpr (std::is_same_v<V, double>) {  // norm
-        if (!std::isfinite(v0)) return std::nullopt;
-        return rel.r == std::complex<double>(1.0, 0.0) ? v0 : std::abs(rel.r) * v0;
-    } else {  // rank
-        (void)rule;
+// The scalar answers: one overload per cached value kind (sum / trace, det, slogdet, norm, rank).
+inline std::complex<double> conj_if(const Relation& rel, std::complex<double> z) { return rel.g ? std::conj(z) : z; }
+
+inline std::optional<ReductionValue> derive_scalar(const ReductionValue& v0, const Relation& rel, Rule, const MatrixBase& m) {
+    if (v0.kind == ReductionValue::Kind::Int) {
+        if (rel.r != std::complex<double>(1.0, 0.0)) return std::nullopt;
         return v0;
     }
+    const std::complex<double> z0 = v0.kind == ReductionValue::Kind::Real ? std::complex<double>(v0.r, 0.0) : v0.c;
+    if (!finite(z0)) return std::nullopt;
+    const std::complex<double> z = times(rel.r, conj_if(rel, z0));
+    ReductionValue out;
+    if (is_complex_dtype(m.get_data_type())) {
+        out.kind = ReductionValue::Kind::Complex;
+        out.c = z;
+    } else {
+        out.kind = ReductionValue::Kind::Real;
+        out.r = z.real();
+    }
+    return out;
 }
 
-// A new dense vector of `dt` holding `z` (real dtypes take the real parts); nullptr for a dtype
-// outside the LAPACK results' (float32 / float64 / complex64 / complex128).
-inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<std::complex<double>>& z) {
-    auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
-    if (auto* d = dynamic_cast<DenseVector<double>*>(out.get())) {
-        for (size_t i = 0; i < z.size(); ++i) d->set(i, z[i].real());
-    } else if (auto* f = dynamic_cast<DenseVector<float>*>(out.get())) {
-        for (size_t i = 0; i < z.size(); ++i) f->set(i, static_cast<float>(z[i].real()));
-    } else if (auto* cd = dynamic_cast<DenseVector<std::complex<double>>*>(out.get())) {
-        for (size_t i = 0; i < z.size(); ++i) cd->set(i, z[i]);
-    } else if (auto* cf = dynamic_cast<DenseVector<std::complex<float>>*>(out.get())) {
-        for (size_t i = 0; i < z.size(); ++i) cf->set(i, std::complex<float>(z[i]));
-    } else {
-        return nullptr;
+// det
+inline std::optional<std::complex<double>> derive_scalar(std::complex<double> v0, const Relation& rel, Rule, const MatrixBase& m) {
+    if (!finite(v0)) return std::nullopt;
+    if (rel.r == std::complex<double>(1.0, 0.0)) return conj_if(rel, v0);
+    // A zero or subnormal determinant may be one that underflowed (0.5 Q at n = 2000: -0.0, |det|
+    // 2^-2000), without the digits r^n would bring back (det(2.5 A) would be -0.0 where it
+    // is -6.6e193). Computed afresh then, unless
+    // |r| = 1 (a sign or a phase: exact).
+    if (std::abs(rel.r) != 1.0 && std::max(std::abs(v0.real()), std::abs(v0.imag())) < std::numeric_limits<double>::min())
+        return std::nullopt;
+    if (const auto p = power(rel.r, m.rows())) {
+        const std::complex<double> d = times(*p, conj_if(rel, v0));
+        if (finite(d) && d != std::complex<double>(0.0, 0.0)) return d;
     }
+    // r^n or the product out of range: mantissa and exponent apart (the answer may be inf or
+    // 0, as the pivots' product would be).
+    const Scaled p = scaled_power(rel.r, m.rows());
+    return times_power_of_two(times(p.m, conj_if(rel, v0)), p.e);
+}
+
+// slogdet
+inline std::optional<std::pair<std::complex<double>, double>> derive_scalar(const std::pair<std::complex<double>, double>& v0,
+                                                                            const Relation& rel, Rule, const MatrixBase& m) {
+    using V = std::pair<std::complex<double>, double>;
+    if (!finite(v0.first) || std::isnan(v0.second) || v0.second == HUGE_VAL) return std::nullopt;
+    if (rel.r == std::complex<double>(1.0, 0.0)) return V(conj_if(rel, v0.first), v0.second);
+    const double a = std::abs(rel.r);
+    const auto ph = power(rel.r / a, m.rows());
+    if (!ph) return std::nullopt;
+    return V(times(*ph, conj_if(rel, v0.first)), static_cast<double>(m.rows()) * std::log(a) + v0.second);
+}
+
+// norm
+inline std::optional<double> derive_scalar(double v0, const Relation& rel, Rule, const MatrixBase&) {
+    if (!std::isfinite(v0)) return std::nullopt;
+    return rel.r == std::complex<double>(1.0, 0.0) ? v0 : std::abs(rel.r) * v0;
+}
+
+// rank
+inline std::optional<int64_t> derive_scalar(int64_t v0, const Relation&, Rule, const MatrixBase&) { return v0; }
+
+// A new dense vector of `dt` holding `z` (doubles or complex128; real dtypes take the real
+// parts); nullptr for a dtype outside the LAPACK results' (float32 / float64 / complex64 /
+// complex128).
+template <typename V>
+inline std::unique_ptr<VectorBase> make_vector(DataType dt, const std::vector<V>& z) {
+    auto out = ObjectFactory::create_vector(z.size(), dt, Structure::VECTOR, "");
+    const bool ok = with_blas_data(*out, [&](auto* p) {
+        using T = std::remove_pointer_t<decltype(p)>;
+        for (size_t i = 0; i < z.size(); ++i) p[i] = rules::Rules<T>::from_complex(std::complex<double>(z[i]));
+    });
+    if (!ok) return nullptr;
     return out;
 }
 
@@ -399,7 +377,7 @@ inline std::unique_ptr<VectorBase> derive_vector(const VectorBase& v0, const Rel
 
 // inv: (1/r) * op'(inv(m0)), a view of the cached inverse.
 inline std::unique_ptr<MatrixBase> derive_inverse(const MatrixBase& r0, const Relation& rel) {
-    auto out = std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(r0.clone().release()));
+    auto out = r0.view_clone();
     if (rel.tau) out = out->transposed_clone();
     if (rel.g) out->set_conjugated(!out->is_conjugated());
     if (rel.r != std::complex<double>(1.0, 0.0)) {

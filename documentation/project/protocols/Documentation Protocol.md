@@ -94,7 +94,14 @@ Minimum expectation for internals:
 - How to extend it safely
 - Common failure modes and debugging tips
 
-### E) Developer pages (`documentation/internals/`, the "Developers" section), mandatory for process / contributor UX
+### E) Developer pages, mandatory for process / contributor UX
+
+Two places, by reader: the site's "Developers" section (`documentation/project/` and
+`documentation/internals/`: how the code works and how to change it, for anyone) and the
+repository's developer records (`documentation/dev/`, not on the site: plans, the bug log,
+design records, the atlas; `documentation/dev/README.md`). A rule a contributor must follow
+goes on a site page (a protocol, an internals page); a design record may explain it but is not
+where it is first stated.
 
 Use dev handbook pages when:
 
@@ -174,7 +181,7 @@ whether this reader, on this page, at this point, needs it. Four failures to loo
   the same operation, said once); print the object (its repr names its class), never
   `type(x).__name__`.
 - **Public, not private.** The site is read by users. No working notes: who decided what and
-  when ("maintainer, 2026-12-05"), review records (`review/`, VERIFY rows, sessions), release
+  when ("maintainer, 2026-12-05"), review records (`documentation/dev/`, bug catalog rows, sessions), release
   codenames (R1, R2). State the behaviour; the history is in git.
 - **Durability.** No "this release", "now", "currently", "new", "recently": they are false in
   four months. A statement that holds for some versions names them ("from 0.8 on").
@@ -201,6 +208,10 @@ Before marking a task complete:
 4. [ ] Cross-links added (minimum: 3 relevant links)
 5. [ ] Examples are correct and match the current API
 6. [ ] No “writer meta” at the top of the page
+7. [ ] A new page is in `mkdocs.yml`'s `nav` (`mkdocs build --strict` fails on a page missing from
+       it; function pages are reached from `docs/functions/index.md`)
+8. [ ] `python tools/check_docs_style.py PAGE ...` reports nothing new on the pages changed (the
+       mechanical part of §4)
 
 ---
 

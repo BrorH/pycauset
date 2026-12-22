@@ -1,0 +1,117 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Windows",
+  "release": "11",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+  "python_implementation": "CPython",
+  "python_version": "3.12.10",
+  "python_compiler": "MSC v.1943 64 bit (AMD64)",
+  "cpu": {
+   "brand_raw": "Intel(R) Core(TM) i9-10850K CPU @ 3.60GHz",
+   "count": 20,
+   "flags": []
+  },
+  "ram_bytes": 34202464256,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "f9c080a2dc8d6b84bd344ee8b5aa7d41e5c56f41",
+  "time": "2026-12-21T19:47:40+01:00",
+  "author_time": "2026-12-21T19:47:40+01:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Benchmark database: PR 331 on the PC past the RAM, A.T.copy() at 51 GB and K + 1 into 40 GB [skip ci] (#333)"
+ },
+ "benchmarks": [
+  {
+   "group": "clean_build[_pycauset]",
+   "name": "clean_build_wall[after 326]",
+   "fullname": "windows_build_profile::clean_build[_pycauset]::clean_build_wall[after 326]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": 4346,
+    "units": 106,
+    "longest_unit": "math/ElementwiseMath.cpp 195 s wall, 0.63 GB"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 235.0,
+    "max": 235.0,
+    "mean": 235.0,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 235.0,
+    "iqr": 0.0,
+    "q1": 235.0,
+    "q3": 235.0,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 235.0,
+    "hd15iqr": 235.0,
+    "ops": 0.00425531914893617,
+    "total": 235.0,
+    "iterations": 1
+   }
+  },
+  {
+   "group": "clean_build[_pycauset]",
+   "name": "clean_build_wall[before 326]",
+   "fullname": "windows_build_profile::clean_build[_pycauset]::clean_build_wall[before 326]",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "cpu_s": 4691,
+    "units": 105,
+    "longest_unit": "math/ElementwiseMath.cpp 253 s wall, 1.01 GB"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 267.7,
+    "max": 267.7,
+    "mean": 267.7,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 267.7,
+    "iqr": 0.0,
+    "q1": 267.7,
+    "q3": 267.7,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 267.7,
+    "hd15iqr": 267.7,
+    "ops": 0.0037355248412401943,
+    "total": 267.7,
+    "iterations": 1
+   }
+  }
+ ],
+ "datetime": "2026-12-21T18:57:37.550194+00:00",
+ "version": "5.1.0",
+ "suite": "windows_build_profile",
+ "argv": [],
+ "profile": {
+  "name": "pc-msvc-build",
+  "timer": "time.perf_counter",
+  "compiler": "MSVC 2022 (VS 17 BuildTools), Ninja, Release, -j 20",
+  "method": "clean build of _pycauset with tools/build_profile.py as the compiler launcher; after = r2 f9c080a2 (PR 326 in), before = 094202ca (PR 326's parent)",
+  "env": {}
+ },
+ "software": {
+  "python": "3.12.10"
+ },
+ "duration_s": 0.321
+}

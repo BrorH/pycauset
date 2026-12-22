@@ -2,7 +2,9 @@
 // Internal to src/compute/cpu: include after the solver headers, not part of the public API.
 #pragma once
 
+#include "pycauset/core/ClassQuestions.hpp"
 #include <algorithm>
+#include "pycauset/math/DtypeRules.hpp"
 #include <bit>
 #include <complex>
 #include <cstdint>
@@ -16,6 +18,7 @@
 
 #include "pycauset/core/ParallelUtils.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
+#include "Popcount.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/DenseMatrix.hpp"
 
@@ -30,7 +33,7 @@ namespace pycauset::cpu_detail {
 
     // The top-k eigenvalues of a real symmetric (skew = false) or antisymmetric operator by block
     // Krylov-Schur, by |value| descending, each checked by a fresh product (CpuBlockKrylov.cpp;
-    // CpuSolver::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
+    // cpu::eig_topk's path for that input). A pair +-i mu cut by k gives both: k + 1 values.
     // The eigenvectors of its values, when asked for: X (n x c, column-major) holds real columns;
     // value t's unit eigenvector is X[:, col[t]] (sign 0, symmetric), X[:, col[t]] + i X[:, col[t] + 1]
     // (sign +1, antisymmetric: A x = i mu x) or its conjugate (sign -1, the value -i mu). They are
@@ -48,12 +51,35 @@ namespace pycauset::cpu_detail {
     // dense solver is exact and needs less (eig_topk takes it there).
     uint64_t block_krylov_subspace(const MatrixBase& a, int k, int m);
 
-    // A dense LAPACK call works in RAM: its operand copied whole, and its workspace (`bytes` in
-    // all). Where that is more than the free RAM above the memory reserve, it is refused up front
-    // (pycauset::storage_error: MemoryError) instead of swapping the machine for hours or failing
-    // half-way; `eigen` adds the pointer to the top-k solvers, which work out of core
-    // (CpuLinalg.cpp).
-    void require_ram(const char* op, double bytes, bool eigen);
+    // C = op(A) op(B), row-major, as cpu::matmul runs a dense product (CpuMatmul.cpp): from 2 x
+    // 10^10 flops in row panels of C, Ctrl-C and the progress line between them. T is float,
+    // double, std::complex<float> or std::complex<double>; `ta` / `tb` are CBLAS_TRANSPOSE values
+    // (CblasConjNoTrans too).
+    template <typename T>
+    void gemm_panels(int ta, int tb, int64_t M, int64_t N, int64_t K, const T* a, int64_t lda, const T* b, int64_t ldb,
+                     T* c, int64_t ldc);
+
+    // cpu::matrix_vector_multiply's kernels in units of their own, each false where its
+    // contract does not hold (the caller goes on to the next route): a square triangular,
+    // diagonal or mirrored class in its stored float32 / float64 / complex64 / complex128 dtype,
+    // not a window or a view over bits (CpuMatvecPacked.cpp); float16 / complex32 storage times a
+    // bool, 8-bit or half-precision vector (CpuMatvecHalf.cpp).
+    // Integer storage under a MeasuredReads scope (math/Reductions.hpp): the logical values'
+    // range, measured on the same read (the integer product rule's optimistic pass, catalog 587).
+    bool packed_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
+    // The packed kernel w columns wide (Y = M X, X and Y n x w row-major in W; w 1, or 4, 8 or 16
+    // for real W): the block product's packed route (ooc/PanelProduct.cpp). False outside the
+    // contract above (a diagonal included).
+    template <typename W>
+    bool packed_product(const MatrixBase& m, const W* x, uint64_t w, W* y);
+    // The window rows [r0, r1), columns [c0, c1) of square packed storage (packed_matvec's
+    // classes but the diagonal) times x (c1 - c0 values) into y (r1 - r0 values): the packed kernel
+    // over the stored rows the window reaches (catalog 571). False outside the contract.
+    struct PackedWindow {
+        uint64_t r0 = 0, r1 = 0, c0 = 0, c1 = 0;
+    };
+    bool packed_window_matvec(const MatrixBase& m, const PackedWindow& w, const VectorBase& x, VectorBase& y);
+    bool half_matvec(const MatrixBase& m, const VectorBase& v, VectorBase& result);
 
     // BLAS is LP64 here (int lengths): a dimension of 2^31 or more became a negative length,
     // for which BLAS silently returns. The matmul and matrix-vector entries
@@ -123,40 +149,10 @@ namespace pycauset::cpu_detail {
     inline bool cpu_has_popcnt() { return false; }
 #endif
 
-    // Set bits in n words. The baseline build has no POPCNT (x86-64 v1): std::popcount is a libgcc
-    // call per word there; the target copy uses the instruction where the CPU has it.
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-    __attribute__((target("popcnt"))) inline uint64_t popcount_words_hw(const uint64_t* w, uint64_t n) {
-        uint64_t c = 0;
-        for (uint64_t k = 0; k < n; ++k) c += static_cast<uint64_t>(__builtin_popcountll(w[k]));
-        return c;
-    }
-#endif
-    inline uint64_t popcount_words(const uint64_t* w, uint64_t n) {
-#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
-        if (cpu_has_popcnt()) return popcount_words_hw(w, n);
-#endif
-        uint64_t c = 0;
-        for (uint64_t k = 0; k < n; ++k) c += static_cast<uint64_t>(std::popcount(w[k]));
-        return c;
-    }
-
-    // The element traits of the kernels (one definition: CpuLinalg and CpuSolver had their own).
+    // The element traits of the kernels (one definition: CpuLinalg.cpp and CpuSolver.cpp had their own).
     template <typename T> struct real_of { using type = T; };
     template <typename T> struct real_of<std::complex<T>> { using type = T; };
     template <typename T> using real_of_t = typename real_of<T>::type;
-
-    // `inline`: an explicit specialization is an ordinary variable with external linkage, defined
-    // in every file that includes this header. GCC emits it weak; the MSVC ABI (clang-cl) emits it
-    // strong and the link fails with duplicate symbols.
-    template <typename T>
-    inline constexpr bool is_std_complex_v = false;
-
-    template <>
-    inline constexpr bool is_std_complex_v<std::complex<float>> = true;
-
-    template <>
-    inline constexpr bool is_std_complex_v<std::complex<double>> = true;
 
     // Spans of IEEE halves (raw bits) to floats and back, round-to-nearest-even: F16C (eight per
     // instruction) where the CPU has it, else the branch-free scalar conversions (Float16.hpp),
@@ -194,16 +190,18 @@ namespace pycauset::cpu_detail {
         return (in_dim == out_dim) || (in_dim == 1);
     }
 
-    // Reads element (i, j) of a dense operand as the result type T, honouring the view
-    // (transpose, offsets, broadcasting, scale factor, conjugation). Built once per operation.
+    // Reads element (i, j) of a dense real operand as the result type T, a real float, honouring
+    // the view (transpose, offsets, broadcasting, scale factor). Built once per operation. (Its
+    // one user reads into double: int_matmul_via_dgemm, CpuMatmul.cpp.)
     template <typename T>
     struct StridedReader {
+        static_assert(std::is_floating_point_v<T>, "StridedReader: a real float result only");
         using RowFn = void (*)(const StridedReader&, uint64_t, uint64_t, uint64_t, T*);
         const void* data = nullptr;
         int64_t base = 0, si = 0, sj = 0;
         std::complex<double> scalar = 1.0;
         int64_t kf = 1;  // integer factor of an integer view (applied with wrapping in U)
-        bool scaled = false, conj = false;
+        bool scaled = false;
         RowFn row_fn = nullptr;
         // Fills out[0 .. j1-j0) with elements (i, j0) .. (i, j1-1).
         void row(uint64_t i, uint64_t j0, uint64_t j1, T* out) const { row_fn(*this, i, j0, j1, out); }
@@ -215,103 +213,59 @@ namespace pycauset::cpu_detail {
         const int64_t sj = r.sj;
         const uint64_t n = j1 - j0;
         src += static_cast<int64_t>(j0) * sj;
-        if constexpr (std::is_integral_v<U> && !std::is_same_v<U, bool>) {
+        if constexpr (rules::Rules<U>::is_int) {
             // Integer operand: the view's value is wrap(x * k) in U, then converted to T.
             if (r.scaled) {
                 const int64_t k = r.kf;
                 for (uint64_t q = 0; q < n; ++q) {
                     const U v = pycauset::scalar::wrap_scale(src[static_cast<int64_t>(q) * sj], k);
-                    if constexpr (is_std_complex_v<T>) out[q] = static_cast<T>(std::complex<double>(static_cast<double>(v), 0.0));
-                    else if constexpr (std::is_integral_v<T>) out[q] = static_cast<T>(v);
-                    else out[q] = static_cast<T>(static_cast<double>(v));
+                    out[q] = static_cast<T>(static_cast<double>(v));
                 }
                 return;
             }
         }
-        if constexpr (is_std_complex_v<T>) {
-            // The shared view rule (math/ViewValue.hpp): conj(raw * s), not conj(raw) * s.
-            const bool conj = r.conj;
-            const std::complex<double> s = r.scaled ? r.scalar : std::complex<double>(1.0, 0.0);
-            if constexpr (std::is_same_v<U, pycauset::complex_half>) {
-                // Contiguous complex32: the halves converted a span at a time (F16C where present),
-                // then the view rule on the same values (a conversion per element is far slower).
-                if (sj == 1) {
-                    constexpr uint64_t kChunk = 128;
-                    float f[2 * kChunk];
-                    const auto* h = reinterpret_cast<const uint16_t*>(src);
-                    for (uint64_t c0 = 0; c0 < n; c0 += kChunk) {
-                        const uint64_t len = std::min(kChunk, n - c0);
-                        halves_to_floats(h + 2 * c0, f, 2 * len);
-                        for (uint64_t q = 0; q < len; ++q)
-                            out[c0 + q] = static_cast<T>(pycauset::view_value(std::complex<double>(f[2 * q], f[2 * q + 1]), s, conj));
-                    }
-                    return;
-                }
-            }
-            pycauset::view_values(src, sj, n, s, conj, out);
-        } else if constexpr (std::is_integral_v<T>) {
-            // A contiguous row (sj == 1, a window or plain storage): a copy, or a converting loop
-            // that vectorizes (with a run-time stride it ran one element at a time).
+        if (r.scaled) {
+            const double s = r.scalar.real();
+            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
+        } else if constexpr (std::is_same_v<T, U>) {
             if (sj == 1) {
-                if constexpr (std::is_same_v<T, U>) {
-                    std::memcpy(out, src, n * sizeof(T));
-                } else {
-                    const U* __restrict s1 = src;
-                    T* __restrict o1 = out;
-                    for (uint64_t q = 0; q < n; ++q) o1[q] = static_cast<T>(s1[q]);
-                }
-                return;
-            }
-            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(src[static_cast<int64_t>(q) * sj]);
-        } else {
-            if (r.scaled) {
-                const double s = r.scalar.real();
-                for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]) * s);
-            } else if constexpr (std::is_same_v<T, U>) {
-                if (sj == 1) {
-                    std::memcpy(out, src, n * sizeof(T));
-                } else {
-                    for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
-                }
+                std::memcpy(out, src, n * sizeof(T));
             } else {
-                for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
+                for (uint64_t q = 0; q < n; ++q) out[q] = src[static_cast<int64_t>(q) * sj];
             }
+        } else {
+            for (uint64_t q = 0; q < n; ++q) out[q] = static_cast<T>(static_cast<double>(src[static_cast<int64_t>(q) * sj]));
         }
     }
 
-    // Which (result T, operand U) pairs the strided path handles: any operand into a complex
-    // result; real operands into a real float result; integer operands into an integer result.
+    // Which operands U the strided path handles: real ones (the result is a real float).
     template <typename T, typename U>
-    constexpr bool strided_supported_v =
-        is_std_complex_v<T> || (!pycauset::is_complex_storage_v<U> && (!std::is_integral_v<T> || std::is_integral_v<U>));
+    constexpr bool strided_supported_v = !pycauset::is_complex_storage_v<U>;
 
     template <typename T, typename U>
     bool try_strided(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
         if constexpr (!strided_supported_v<T, U>) {
             return false;
         } else {
-            const auto* d = dynamic_cast<const DenseMatrix<U>*>(&m);
-            if (d == nullptr) return false;
-            if constexpr (std::is_integral_v<U> && !std::is_same_v<U, bool>) {
+            const auto* data = cls::data<U>(m);
+            if (data == nullptr) return false;
+            if constexpr (rules::Rules<U>::is_int) {
                 // Integer operands carry only exact integer factors (integer views).
                 if (!pycauset::scalar::is_exact_int_factor(m.get_scalar())) return false;
                 r.kf = static_cast<int64_t>(m.get_scalar().real());
             }
-            if constexpr (!is_std_complex_v<T>) {
-                if (m.get_scalar().imag() != 0.0) return false;
-            }
-            const int64_t bc = static_cast<int64_t>(d->base_cols());
-            const bool tr = d->is_transposed();
+            if (m.get_scalar().imag() != 0.0) return false;
+            const int64_t bc = static_cast<int64_t>(m.base_cols());
+            const bool tr = m.is_transposed();
             int64_t si = tr ? 1 : bc, sj = tr ? bc : 1;
-            if (d->rows() == 1 && rows != 1) si = 0;  // broadcasting
-            if (d->cols() == 1 && cols != 1) sj = 0;
-            r.data = d->data();
-            r.base = static_cast<int64_t>(d->row_offset()) * bc + static_cast<int64_t>(d->col_offset());
+            if (m.rows() == 1 && rows != 1) si = 0;  // broadcasting
+            if (m.cols() == 1 && cols != 1) sj = 0;
+            r.data = data;
+            r.base = static_cast<int64_t>(m.row_offset()) * bc + static_cast<int64_t>(m.col_offset());
             r.si = si;
             r.sj = sj;
             r.scalar = m.get_scalar();
             r.scaled = r.scalar != std::complex<double>(1.0, 0.0);
-            r.conj = m.is_conjugated();
             r.row_fn = &strided_row<T, U>;
             return true;
         }
@@ -320,23 +274,12 @@ namespace pycauset::cpu_detail {
     template <typename T>
     bool make_strided_reader(const MatrixBase& m, uint64_t rows, uint64_t cols, StridedReader<T>& r) {
         if (m.get_structure() != Structure::DENSE) return false;
-        switch (m.get_data_type()) {
-            case DataType::INT8: return try_strided<T, int8_t>(m, rows, cols, r);
-            case DataType::INT16: return try_strided<T, int16_t>(m, rows, cols, r);
-            case DataType::INT32: return try_strided<T, int32_t>(m, rows, cols, r);
-            case DataType::INT64: return try_strided<T, int64_t>(m, rows, cols, r);
-            case DataType::UINT8: return try_strided<T, uint8_t>(m, rows, cols, r);
-            case DataType::UINT16: return try_strided<T, uint16_t>(m, rows, cols, r);
-            case DataType::UINT32: return try_strided<T, uint32_t>(m, rows, cols, r);
-            case DataType::UINT64: return try_strided<T, uint64_t>(m, rows, cols, r);
-            case DataType::FLOAT32: return try_strided<T, float>(m, rows, cols, r);
-            case DataType::FLOAT64: return try_strided<T, double>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT32: return try_strided<T, std::complex<float>>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT64: return try_strided<T, std::complex<double>>(m, rows, cols, r);
-            case DataType::FLOAT16: return try_strided<T, pycauset::float16_t>(m, rows, cols, r);
-            case DataType::COMPLEX_FLOAT16: return try_strided<T, pycauset::complex_half>(m, rows, cols, r);
-            default: return false;  // bits: the row readers
-        }
+        bool ok = false;  // bits: the row readers
+        visit_dtype(m.get_data_type(), [&](auto tag) {
+            using U = typename decltype(tag)::type;
+            if constexpr (!rules::Rules<U>::is_bool) ok = try_strided<T, U>(m, rows, cols, r);
+        });
+        return ok;
     }
 
     // fn(i0, i1, j0, j1) over row tiles x column spans of a rows x cols result, in parallel. A

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 // Reductions with NumPy's result kinds.
@@ -14,12 +17,16 @@
 
 #include <complex>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include "pycauset/core/Int128.hpp"
 
 namespace pycauset {
 
 class MatrixBase;
 class VectorBase;
+
+struct Extremes;
 
 struct ReductionValue {
     enum class Kind { Int, Real, Complex };
@@ -30,17 +37,41 @@ struct ReductionValue {
 };
 
 ReductionValue sum(const MatrixBase& m);
-// NumPy's a.sum(axis) of a float or complex matrix (axis 0: column sums, 1: row sums), in its
-// dtype: additions only, in double / complex128, in an order fixed by the shape (any thread
-// count, the same bits). nullptr for a real class the row reader does not read (a closure over
-// bits: its product route counts bits).
-std::unique_ptr<VectorBase> sum_axis_float(const MatrixBase& m, int axis);
-// The column sums (axis 0) of a plain dense matrix of 8- to 32-bit integers: int64 (signed) or
-// uint64 (unsigned) as NumPy's, exact (no sum of fewer than 2^31 rows passes 64 bits). nullptr
-// for any other matrix (the product route reads it).
-std::unique_ptr<VectorBase> sum_axis0_small_int(const MatrixBase& m);
-// The Frobenius norm of an unmaterialized closure C +- C^T from its value counts (nullopt otherwise).
-std::optional<double> closure_frobenius_norm(const MatrixBase& m);
+// NumPy's reduction `op` along an axis (0: each column, 1: each row) on the reduce family:
+// "sum", "nansum", "prod" (integers exact, as int64 (bool and signed) or uint64 (unsigned),
+// uint64 for a signed matrix whose results pass int64 but are not negative, else
+// std::overflow_error; floats in double / complex128, rounded once to the dtype, in an order fixed
+// by the shape), "max", "min", "nanmax", "nanmin", "ptp" (in the compute type; integer ptp exact,
+// std::overflow_error past the dtype), "any", "all" (bool), "argmax", "argmin", "count_nonzero",
+// "count_notnan" (int64), "sqdev" (the sum of |x - mean|^2 of each line, float64).
+// std::invalid_argument for an empty line where the reduction has no identity. nullptr for the
+// sums of a pending product, the column sums of bits (and the views over them) and the sums of
+// bits read with explicit reads: the caller's product route (ones @ A) reads those.
+std::unique_ptr<VectorBase> reduce_axis(const MatrixBase& m, const std::string& op, int axis);
+// The product of every element (NumPy's prod): integers exact (std::overflow_error past int64
+// for signed and bool, uint64 for unsigned: PyCauset does not wrap), floats in double, complex in
+// complex128; 1 when empty.
+ReductionValue prod(const MatrixBase& m);
+ReductionValue prod(const VectorBase& v);
+// How many elements are non-zero (count_nonzero), or with `not_nan` are not nan.
+uint64_t count(const MatrixBase& m, bool not_nan);
+uint64_t count(const VectorBase& v, bool not_nan);
+// The sum with nan as 0 (NumPy's nansum; integers: sum).
+ReductionValue nansum(const MatrixBase& m);
+ReductionValue nansum(const VectorBase& v);
+// The extremes with nan passed over (nanmin / nanmax): nan where every element is nan.
+// std::invalid_argument when empty.
+Extremes nanextremes(const MatrixBase& m);
+Extremes nanextremes(const VectorBase& v);
+// The sum of |x - mean|^2 over every element, in double (var and std divide it by n - ddof).
+double sq_deviations(const MatrixBase& m);
+double sq_deviations(const VectorBase& v);
+// The flat (C order) position of the first largest (max) or least element, the first nan if any
+// (NumPy's argmax / argmin; complex in lexicographic order). std::invalid_argument when empty.
+uint64_t arg_extreme(const MatrixBase& m, bool max);
+uint64_t arg_extreme(const VectorBase& v, bool max);
+// The Frobenius norm of the view's values (NumPy's norm), summed in double on the reduce family.
+double frobenius_norm(const MatrixBase& m);
 ReductionValue trace(const MatrixBase& m);  // sum of the main diagonal, same result kinds
 ReductionValue sum(const VectorBase& v);
 
@@ -53,10 +84,87 @@ struct Extremes {
 };
 Extremes extremes(const MatrixBase& m);
 Extremes extremes(const VectorBase& v);
+// Whether some logical value is non-zero (NumPy's a.any()) or, with `zero`, is zero (not a.all()):
+// on the reduce family, stopping at the first decisive value (bits a word at a time). False for
+// an empty operand.
+bool contains(const MatrixBase& m, bool zero);
+bool contains(const VectorBase& v, bool zero);
 // Keep known extremes with m (a writer that knows them: a conversion keeps its source's values).
 void record_extremes(const MatrixBase& m, const Extremes& e);
 // m's extremes if they are kept (no scan).
 std::optional<Extremes> kept_extremes(const MatrixBase& m);
+
+// The value-bounds rule without a scan first (bug catalog 557 / 558 / 562): an integer op whose
+// dtype needs an operand's range, where that range would take a scan of its storage (a file
+// read once for it, then again for the op), computes in NumPy's dtype (the rule never narrows
+// it) while the value readers measure the operands on the op's own read; the rule's int_range
+// then reads what they measured, and the caller computes again wider only where the rule picks
+// another dtype (values near the dtype's edge).
+//
+// measured(operands, compute, packed): compute() under a MeasuredReads scope, where one of the
+// operands would take a scan (measures_extremes: an integer operand of at most 32 bits, exact in
+// double, dense or with `packed` a square packed class, whose extremes are not kept); null,
+// compute not run, otherwise. Not into a destination (A += B: a wrapped value written there could
+// not be taken back).
+//
+// The scope: every values::Reader built on this thread over one of the operands' storage (no
+// window, the operand's factor; in a compute type that holds its values exactly) adds the values
+// it hands a kernel to the storage's probe, and the packed matrix-vector kernel the logical range
+// of the stored rows it read (add_range: a triangle's zeros, an antisymmetric mirror). When the
+// scope ends, a storage whose readers handed out at least as many values as it holds keeps their
+// extremes (at the version read before), so int_range reads them, not the storage. (A kernel
+// reads each value it needs once, or all of a broadcast operand each time; one storage read as a
+// pair of transposes, A + A.T into a symmetric result, is its two halves.)
+struct ReadProbe {
+    std::atomic<int64_t> lo{std::numeric_limits<int64_t>::max()}, hi{std::numeric_limits<int64_t>::min()};
+    std::atomic<uint64_t> count{0};
+    template <typename C>
+    void add(const C* p, uint64_t len) {
+        if (len == 0) return;
+        C l = p[0], h = p[0];
+        for (uint64_t k = 1; k < len; ++k) {
+            l = p[k] < l ? p[k] : l;
+            h = h < p[k] ? p[k] : h;
+        }
+        add_range(static_cast<int64_t>(l), static_cast<int64_t>(h), len);
+    }
+    // `count` logical values in [l, h].
+    void add_range(int64_t l, int64_t h, uint64_t n) {
+        for (int64_t v = lo.load(std::memory_order_relaxed); l < v && !lo.compare_exchange_weak(v, l, std::memory_order_relaxed);) {}
+        for (int64_t v = hi.load(std::memory_order_relaxed); h > v && !hi.compare_exchange_weak(v, h, std::memory_order_relaxed);) {}
+        count.fetch_add(n, std::memory_order_relaxed);
+    }
+};
+class MeasuredReads {
+public:
+    explicit MeasuredReads(std::initializer_list<const MatrixBase*> operands, bool packed = false);
+    ~MeasuredReads();
+    MeasuredReads(const MeasuredReads&) = delete;
+    MeasuredReads& operator=(const MeasuredReads&) = delete;
+    bool any() const { return count_ > 0; }
+    // The probe a reader of m on this thread adds m's values to (m no window, with the measured
+    // operand's factor, not conjugated), or null.
+    static ReadProbe* of(const MatrixBase& m);
+
+private:
+    struct Entry {
+        const MatrixBase* m;
+        uint64_t version;
+        ReadProbe probe;
+    };
+    Entry entries_[2];
+    int count_ = 0;
+    MeasuredReads* outer_;
+};
+// `packed`: a square triangle or the real symmetric family too (factor 1 or -1: the packed
+// matrix-vector kernel measures its stored rows).
+bool measures_extremes(const MatrixBase& m, bool packed = false);
+template <typename F>
+auto measured(std::initializer_list<const MatrixBase*> operands, F&& compute, bool packed = false) -> decltype(compute()) {
+    MeasuredReads scope(operands, packed);
+    if (!scope.any()) return nullptr;
+    return compute();
+}
 
 // The magnitudes of m's stored values, without its view (whether a factor takes them
 // past the double range): the smallest non-zero and the largest |real| or |imaginary| part, and
@@ -77,5 +185,20 @@ std::optional<StoredMagnitudes> stored_magnitudes(const MatrixBase& m, bool scan
 // values -inf + inf give nan; (0 * M) @ (0 * M) nan for M of 1e300). Such an operand
 // is written out first. From stored_magnitudes (a scan a version); false where it has no answer.
 bool view_leaves_range(const MatrixBase& m);
+// The same test against magnitudes the caller measured (a kernel that read the storage anyway).
+bool view_leaves_range(const MatrixBase& m, const StoredMagnitudes& s);
+
+// Whether view_leaves_range(m) would scan the storage: a factor not 1 or -1 over whole float /
+// complex storage whose magnitudes are not kept. A kernel that reads the storage then measures
+// them on its way (span_magnitudes; the product as it stands is kept only if the range holds)
+// and keeps them (remember_magnitudes, at the storage version read before): one pass, not two
+// (bug catalog 501: (2 * A) @ v of a file read it twice).
+bool view_range_unknown(const MatrixBase& m);
+template <typename T>
+void span_magnitudes(StoredMagnitudes& acc, const T* p, uint64_t len);  // T float / double / complex
+inline void merge_magnitudes(StoredMagnitudes& acc, const StoredMagnitudes& o) {
+    acc = {std::min(acc.lo, o.lo), std::max(acc.hi, o.hi), acc.nonfinite || o.nonfinite};
+}
+void remember_magnitudes(const MatrixBase& m, uint64_t version, const StoredMagnitudes& s);
 
 }  // namespace pycauset

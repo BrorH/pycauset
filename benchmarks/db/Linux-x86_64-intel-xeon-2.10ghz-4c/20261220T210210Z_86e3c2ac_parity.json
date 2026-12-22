@@ -1,0 +1,2590 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v3140",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868478976,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "86e3c2ac9bfea16775169d93505b25ba05308f97",
+  "time": "2026-12-20T20:00:33+00:00",
+  "author_time": "2026-12-20T20:00:33+00:00",
+  "dirty": false,
+  "project": "pycauset",
+  "branch": "HEAD",
+  "subject": "Materialise: indentation (-Werror=misleading-indentation); ruff: the test's import order"
+ },
+ "benchmarks": [
+  {
+   "group": "parity",
+   "name": "matmul[impl=numpy]",
+   "fullname": "parity::parity::matmul[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0065994480000881595,
+    "max": 0.008829761000015424,
+    "mean": 0.007278058000085568,
+    "stddev": 0.000856300708846294,
+    "rounds": 9,
+    "median": 0.006898118000208342,
+    "iqr": 0.00021571100023720646,
+    "q1": 0.006866618000003655,
+    "q3": 0.007082329000240861,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0065994480000881595,
+    "hd15iqr": 0.007082329000240861,
+    "ops": 137.39928975397598,
+    "total": 0.06550252200077011,
+    "iterations": 1,
+    "data": [
+     0.008703495999725419,
+     0.007082329000240861,
+     0.006866618000003655,
+     0.006898118000208342,
+     0.0069586909999088675,
+     0.006682504000309564,
+     0.0065994480000881595,
+     0.008829761000015424,
+     0.006881557000269822
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "matmul[impl=pycauset]",
+   "fullname": "parity::parity::matmul[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.006616680000206543,
+    "max": 0.008022580000215385,
+    "mean": 0.007219279333437751,
+    "stddev": 0.0005420820830486967,
+    "rounds": 9,
+    "median": 0.007305585000267456,
+    "iqr": 0.0007739630000287434,
+    "q1": 0.006747421999989456,
+    "q3": 0.007521385000018199,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.006616680000206543,
+    "hd15iqr": 0.008022580000215385,
+    "ops": 138.5179813403632,
+    "total": 0.06497351400093976,
+    "iterations": 1,
+    "data": [
+     0.00792906500009849,
+     0.0073808030001600855,
+     0.008022580000215385,
+     0.007521385000018199,
+     0.006747421999989456,
+     0.006616680000206543,
+     0.007305585000267456,
+     0.0066894689998662216,
+     0.006760525000117923
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "solve[impl=numpy]",
+   "fullname": "parity::parity::solve[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010163048999856983,
+    "max": 0.015557956000066042,
+    "mean": 0.011374842222267034,
+    "stddev": 0.001714217571885165,
+    "rounds": 9,
+    "median": 0.01083511799970438,
+    "iqr": 0.000382493999950384,
+    "q1": 0.010515832000237424,
+    "q3": 0.010898326000187808,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.010163048999856983,
+    "hd15iqr": 0.010898326000187808,
+    "ops": 87.91330731976497,
+    "total": 0.10237358000040331,
+    "iterations": 1,
+    "data": [
+     0.015557956000066042,
+     0.012571296999794868,
+     0.010850812000171572,
+     0.010578016000181378,
+     0.010403174000202853,
+     0.010163048999856983,
+     0.01083511799970438,
+     0.010515832000237424,
+     0.010898326000187808
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "solve[impl=pycauset]",
+   "fullname": "parity::parity::solve[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00969566699995994,
+    "max": 0.03300940200006153,
+    "mean": 0.012915375777791067,
+    "stddev": 0.007579386190732297,
+    "rounds": 9,
+    "median": 0.010140762999981234,
+    "iqr": 0.0012754219997077598,
+    "q1": 0.00988674100017306,
+    "q3": 0.01116216299988082,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00969566699995994,
+    "hd15iqr": 0.012254251000285876,
+    "ops": 77.42709288564201,
+    "total": 0.1162383820001196,
+    "iterations": 1,
+    "data": [
+     0.03300940200006153,
+     0.012254251000285876,
+     0.009846674999607785,
+     0.00988674100017306,
+     0.010002139000334864,
+     0.010140762999981234,
+     0.010240580999834492,
+     0.00969566699995994,
+     0.01116216299988082
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "inv[impl=numpy]",
+   "fullname": "parity::parity::inv[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.03141383899992434,
+    "max": 0.04530427800000325,
+    "mean": 0.034521176333328185,
+    "stddev": 0.004349600445423096,
+    "rounds": 9,
+    "median": 0.03280497500009005,
+    "iqr": 0.0021198310005274834,
+    "q1": 0.032054750999577664,
+    "q3": 0.03417458200010515,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.03141383899992434,
+    "hd15iqr": 0.036710699000195746,
+    "ops": 28.96772665984033,
+    "total": 0.31069058699995367,
+    "iterations": 1,
+    "data": [
+     0.04530427800000325,
+     0.036710699000195746,
+     0.03417458200010515,
+     0.032609634999971604,
+     0.03379910400008157,
+     0.031818724000004295,
+     0.03280497500009005,
+     0.032054750999577664,
+     0.03141383899992434
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "inv[impl=pycauset]",
+   "fullname": "parity::parity::inv[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.021436815000015486,
+    "max": 0.02657156900022528,
+    "mean": 0.024159410444452887,
+    "stddev": 0.0016139830301726014,
+    "rounds": 9,
+    "median": 0.02403981699990254,
+    "iqr": 0.0010173270002269419,
+    "q1": 0.023442301999693882,
+    "q3": 0.024459628999920824,
+    "iqr_outliers": 3,
+    "stddev_outliers": 3,
+    "outliers": "3;3",
+    "ld15iqr": 0.022848711000278854,
+    "hd15iqr": 0.024459628999920824,
+    "ops": 41.39173852355344,
+    "total": 0.21743469400007598,
+    "iterations": 1,
+    "data": [
+     0.026447511999776907,
+     0.024459628999920824,
+     0.024212411000007705,
+     0.023442301999693882,
+     0.021436815000015486,
+     0.022848711000278854,
+     0.02403981699990254,
+     0.0239759280002545,
+     0.02657156900022528
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "dot[impl=numpy]",
+   "fullname": "parity::parity::dot[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 4.4609999804379186e-05,
+    "max": 0.00025646199992479524,
+    "mean": 7.681244450294698e-05,
+    "stddev": 6.796259128880503e-05,
+    "rounds": 9,
+    "median": 5.085700013296446e-05,
+    "iqr": 1.3016999673709506e-05,
+    "q1": 4.904500019620173e-05,
+    "q3": 6.206199986991123e-05,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 4.4609999804379186e-05,
+    "hd15iqr": 7.230200026242528e-05,
+    "ops": 13018.723807984448,
+    "total": 0.0006913120005265228,
+    "iterations": 1,
+    "data": [
+     0.00025646199992479524,
+     7.230200026242528e-05,
+     4.904500019620173e-05,
+     4.5791000047756825e-05,
+     6.206199986991123e-05,
+     6.01800002186792e-05,
+     4.4609999804379186e-05,
+     5.000300006940961e-05,
+     5.085700013296446e-05
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "dot[impl=pycauset]",
+   "fullname": "parity::parity::dot[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 9.351200014862115e-05,
+    "max": 0.0007808609998392058,
+    "mean": 0.0003449952221975157,
+    "stddev": 0.00028072703443278565,
+    "rounds": 9,
+    "median": 0.00015896400009296485,
+    "iqr": 0.0005057349999333383,
+    "q1": 0.0001063839999915217,
+    "q3": 0.00061211899992486,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 9.351200014862115e-05,
+    "hd15iqr": 0.0007808609998392058,
+    "ops": 2898.5908663612818,
+    "total": 0.0031049569997776416,
+    "iterations": 1,
+    "data": [
+     0.0007808609998392058,
+     0.0006199949998517695,
+     0.0005129199998918921,
+     0.00015896400009296485,
+     0.00061211899992486,
+     0.0001063839999915217,
+     9.351200014862115e-05,
+     0.00010098200027641724,
+     0.00011921999976038933
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "add[impl=numpy]",
+   "fullname": "parity::parity::add[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009114690001297276,
+    "max": 0.0016377439997086185,
+    "mean": 0.001050181111067003,
+    "stddev": 0.00024273001850271678,
+    "rounds": 9,
+    "median": 0.0009388210000906838,
+    "iqr": 2.7625000257103238e-05,
+    "q1": 0.0009333479997621907,
+    "q3": 0.000960973000019294,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.0009114690001297276,
+    "hd15iqr": 0.000960973000019294,
+    "ops": 952.2167076343449,
+    "total": 0.009451629999603028,
+    "iterations": 1,
+    "data": [
+     0.0016377439997086185,
+     0.001243462999809708,
+     0.0009388210000906838,
+     0.0009114690001297276,
+     0.000960973000019294,
+     0.0009318570000687032,
+     0.00093692500013276,
+     0.0009333479997621907,
+     0.0009570299998813425
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "add[impl=pycauset]",
+   "fullname": "parity::parity::add[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002609610000945395,
+    "max": 0.0007612340000378026,
+    "mean": 0.00042276433335549274,
+    "stddev": 0.00017685993394125248,
+    "rounds": 9,
+    "median": 0.0003328230000079202,
+    "iqr": 0.00023674600015510805,
+    "q1": 0.00030285899993032217,
+    "q3": 0.0005396050000854302,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0002609610000945395,
+    "hd15iqr": 0.0007612340000378026,
+    "ops": 2365.3840239146266,
+    "total": 0.003804879000199435,
+    "iterations": 1,
+    "data": [
+     0.0007612340000378026,
+     0.0005396050000854302,
+     0.0003328230000079202,
+     0.0002824469997904089,
+     0.0003282150000813999,
+     0.0006274309998843819,
+     0.00036930400028722943,
+     0.00030285899993032217,
+     0.0002609610000945395
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "multiply[impl=numpy]",
+   "fullname": "parity::parity::multiply[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009167110001726542,
+    "max": 0.0009665010002208874,
+    "mean": 0.0009347156667192596,
+    "stddev": 1.708004382656432e-05,
+    "rounds": 9,
+    "median": 0.0009261429995603976,
+    "iqr": 2.7039000087825116e-05,
+    "q1": 0.0009211199999299424,
+    "q3": 0.0009481590000177675,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.0009167110001726542,
+    "hd15iqr": 0.0009665010002208874,
+    "ops": 1069.8440559040598,
+    "total": 0.008412441000473336,
+    "iterations": 1,
+    "data": [
+     0.0009481590000177675,
+     0.0009261429995603976,
+     0.0009194849999403232,
+     0.0009500860001026012,
+     0.0009383860001435096,
+     0.0009211199999299424,
+     0.0009258500003852532,
+     0.0009665010002208874,
+     0.0009167110001726542
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "multiply[impl=pycauset]",
+   "fullname": "parity::parity::multiply[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00024597099991297,
+    "max": 0.001226065000082599,
+    "mean": 0.0005422046665949489,
+    "stddev": 0.0003995921126714956,
+    "rounds": 9,
+    "median": 0.00032554600011280854,
+    "iqr": 0.0004479940002966032,
+    "q1": 0.0002691619997676753,
+    "q3": 0.0007171560000642785,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.00024597099991297,
+    "hd15iqr": 0.001226065000082599,
+    "ops": 1844.3220090302998,
+    "total": 0.0048798419993545394,
+    "iterations": 1,
+    "data": [
+     0.0003684009998323745,
+     0.001226065000082599,
+     0.0002691619997676753,
+     0.0007171560000642785,
+     0.0003029129998139979,
+     0.0011730349997378653,
+     0.0002515930000299704,
+     0.00024597099991297,
+     0.00032554600011280854
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "determinant[impl=numpy]",
+   "fullname": "parity::parity::determinant[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.010189509999690927,
+    "max": 0.012110883999866928,
+    "mean": 0.01076468166663997,
+    "stddev": 0.0006457008790015252,
+    "rounds": 9,
+    "median": 0.01048082900024383,
+    "iqr": 0.0004719779994957207,
+    "q1": 0.010436797000238585,
+    "q3": 0.010908774999734305,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.010189509999690927,
+    "hd15iqr": 0.011509261000355764,
+    "ops": 92.89638383817945,
+    "total": 0.09688213499975973,
+    "iterations": 1,
+    "data": [
+     0.011509261000355764,
+     0.010908774999734305,
+     0.010218477999842435,
+     0.010436797000238585,
+     0.012110883999866928,
+     0.01048082900024383,
+     0.010464349999892875,
+     0.010189509999690927,
+     0.01056325099989408
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "determinant[impl=pycauset]",
+   "fullname": "parity::parity::determinant[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007864215000154218,
+    "max": 0.00925938699992912,
+    "mean": 0.00833907022221562,
+    "stddev": 0.0005189039164371507,
+    "rounds": 9,
+    "median": 0.008106137000140734,
+    "iqr": 0.0006434480001189513,
+    "q1": 0.007968331000029139,
+    "q3": 0.00861177900014809,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.007864215000154218,
+    "hd15iqr": 0.00925938699992912,
+    "ops": 119.91744563272289,
+    "total": 0.07505163199994058,
+    "iterations": 1,
+    "data": [
+     0.00925938699992912,
+     0.008305448000101023,
+     0.00861177900014809,
+     0.008106137000140734,
+     0.007864215000154218,
+     0.007968331000029139,
+     0.00800392799965266,
+     0.007887511999797425,
+     0.009044894999988173
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eigh[impl=numpy]",
+   "fullname": "parity::parity::eigh[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.084307138999975,
+    "max": 0.11227818399993339,
+    "mean": 0.09912849100000029,
+    "stddev": 0.0072197441410572485,
+    "rounds": 9,
+    "median": 0.09982720799962408,
+    "iqr": 0.0023347350006588385,
+    "q1": 0.098264215999734,
+    "q3": 0.10059895100039284,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.09555248800006666,
+    "hd15iqr": 0.10160854000014297,
+    "ops": 10.087917105486827,
+    "total": 0.8921564190000026,
+    "iterations": 1,
+    "data": [
+     0.09555248800006666,
+     0.084307138999975,
+     0.10059895100039284,
+     0.10056875800000853,
+     0.11227818399993339,
+     0.10160854000014297,
+     0.098264215999734,
+     0.09982720799962408,
+     0.09915093500012517
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eigh[impl=pycauset]",
+   "fullname": "parity::parity::eigh[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.08424986199997875,
+    "max": 0.09503929699985747,
+    "mean": 0.08983509844448337,
+    "stddev": 0.0034055929973338716,
+    "rounds": 9,
+    "median": 0.08945151500029169,
+    "iqr": 0.003995245000169234,
+    "q1": 0.08760550599981798,
+    "q3": 0.09160075099998721,
+    "iqr_outliers": 0,
+    "stddev_outliers": 3,
+    "outliers": "3;0",
+    "ld15iqr": 0.08424986199997875,
+    "hd15iqr": 0.09503929699985747,
+    "ops": 11.131506697440575,
+    "total": 0.8085158860003503,
+    "iterations": 1,
+    "data": [
+     0.09503929699985747,
+     0.09160075099998721,
+     0.08424986199997875,
+     0.08945151500029169,
+     0.0886273229998551,
+     0.09377874600022551,
+     0.08706610900026135,
+     0.09109677700007524,
+     0.08760550599981798
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "solve general[impl=numpy]",
+   "fullname": "parity::parity::solve general[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.038701998999840725,
+    "max": 0.04033755899990865,
+    "mean": 0.039663208599904465,
+    "stddev": 0.0006183507425962065,
+    "rounds": 5,
+    "median": 0.03984932299999855,
+    "iqr": 0.00047126400022534654,
+    "q1": 0.039477948999774526,
+    "q3": 0.03994921299999987,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.039477948999774526,
+    "hd15iqr": 0.04033755899990865,
+    "ops": 25.212281993807448,
+    "total": 0.19831604299952232,
+    "iterations": 1,
+    "data": [
+     0.04033755899990865,
+     0.039477948999774526,
+     0.03984932299999855,
+     0.038701998999840725,
+     0.03994921299999987
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "solve general[impl=pycauset]",
+   "fullname": "parity::parity::solve general[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.025348812000174803,
+    "max": 0.028925954999976966,
+    "mean": 0.02683115200006796,
+    "stddev": 0.0014522734850110285,
+    "rounds": 5,
+    "median": 0.026299578999896767,
+    "iqr": 0.0017691920002107508,
+    "q1": 0.025906111000040255,
+    "q3": 0.027675303000251006,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.025348812000174803,
+    "hd15iqr": 0.028925954999976966,
+    "ops": 37.27011050429244,
+    "total": 0.1341557600003398,
+    "iterations": 1,
+    "data": [
+     0.028925954999976966,
+     0.025906111000040255,
+     0.026299578999896767,
+     0.025348812000174803,
+     0.027675303000251006
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "det general[impl=numpy]",
+   "fullname": "parity::parity::det general[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.011049501999877975,
+    "max": 0.012375975999930233,
+    "mean": 0.011619117600002938,
+    "stddev": 0.0005835657695313651,
+    "rounds": 5,
+    "median": 0.01152830000000904,
+    "iqr": 0.0009507920003670733,
+    "q1": 0.011095508999915182,
+    "q3": 0.012046301000282256,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.011049501999877975,
+    "hd15iqr": 0.012375975999930233,
+    "ops": 86.06505540487404,
+    "total": 0.058095588000014686,
+    "iterations": 1,
+    "data": [
+     0.012375975999930233,
+     0.012046301000282256,
+     0.01152830000000904,
+     0.011095508999915182,
+     0.011049501999877975
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "det general[impl=pycauset]",
+   "fullname": "parity::parity::det general[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.008874295000168786,
+    "max": 0.009492406999925151,
+    "mean": 0.009020764399974724,
+    "stddev": 0.00026449548733507795,
+    "rounds": 5,
+    "median": 0.008917705999920145,
+    "iqr": 3.585800004657358e-05,
+    "q1": 0.00889177799990648,
+    "q3": 0.008927635999953054,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.008874295000168786,
+    "hd15iqr": 0.008927635999953054,
+    "ops": 110.85535057348378,
+    "total": 0.04510382199987362,
+    "iterations": 1,
+    "data": [
+     0.009492406999925151,
+     0.008927635999953054,
+     0.008917705999920145,
+     0.00889177799990648,
+     0.008874295000168786
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "cholesky[impl=numpy]",
+   "fullname": "parity::parity::cholesky[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.014730452000094374,
+    "max": 0.017005985000196233,
+    "mean": 0.01567652600006113,
+    "stddev": 0.0009027945653352324,
+    "rounds": 5,
+    "median": 0.015355116000137059,
+    "iqr": 0.0009923809993779287,
+    "q1": 0.01514934800025003,
+    "q3": 0.016141728999627958,
+    "iqr_outliers": 0,
+    "stddev_outliers": 2,
+    "outliers": "2;0",
+    "ld15iqr": 0.014730452000094374,
+    "hd15iqr": 0.017005985000196233,
+    "ops": 63.78964318983048,
+    "total": 0.07838263000030565,
+    "iterations": 1,
+    "data": [
+     0.017005985000196233,
+     0.015355116000137059,
+     0.016141728999627958,
+     0.01514934800025003,
+     0.014730452000094374
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "cholesky[impl=pycauset]",
+   "fullname": "parity::parity::cholesky[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.007176331999744434,
+    "max": 0.01030645100036054,
+    "mean": 0.008192108399998687,
+    "stddev": 0.00128202232041789,
+    "rounds": 5,
+    "median": 0.007551219000106357,
+    "iqr": 0.001055087999702664,
+    "q1": 0.007435726000039722,
+    "q3": 0.008490813999742386,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.007176331999744434,
+    "hd15iqr": 0.008490813999742386,
+    "ops": 122.06869723552002,
+    "total": 0.04096054199999344,
+    "iterations": 1,
+    "data": [
+     0.008490813999742386,
+     0.007551219000106357,
+     0.007176331999744434,
+     0.007435726000039722,
+     0.01030645100036054
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eigvalsh[impl=numpy]",
+   "fullname": "parity::parity::eigvalsh[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04242352300025232,
+    "max": 0.04330412399986017,
+    "mean": 0.04284085600011167,
+    "stddev": 0.00044209393604605996,
+    "rounds": 3,
+    "median": 0.04279492100022253,
+    "iqr": 0.00044030049980392505,
+    "q1": 0.04260922200023742,
+    "q3": 0.04304952250004135,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.04242352300025232,
+    "hd15iqr": 0.04330412399986017,
+    "ops": 23.34220399324872,
+    "total": 0.128522568000335,
+    "iterations": 1,
+    "data": [
+     0.04242352300025232,
+     0.04279492100022253,
+     0.04330412399986017
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eigvalsh[impl=pycauset]",
+   "fullname": "parity::parity::eigvalsh[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.040231666999716253,
+    "max": 0.04450826299989785,
+    "mean": 0.04173242533321778,
+    "stddev": 0.0024065927816347686,
+    "rounds": 3,
+    "median": 0.04045734600003925,
+    "iqr": 0.002138298000090799,
+    "q1": 0.04034450649987775,
+    "q3": 0.04248280449996855,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.040231666999716253,
+    "hd15iqr": 0.04450826299989785,
+    "ops": 23.962182691645037,
+    "total": 0.12519727599965336,
+    "iterations": 1,
+    "data": [
+     0.040231666999716253,
+     0.04045734600003925,
+     0.04450826299989785
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "qr[impl=numpy]",
+   "fullname": "parity::parity::qr[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.09421197500023482,
+    "max": 0.09562782700004391,
+    "mean": 0.09471458600000915,
+    "stddev": 0.0007922259584084956,
+    "rounds": 3,
+    "median": 0.09430395599974872,
+    "iqr": 0.0007079259999045462,
+    "q1": 0.09425796549999177,
+    "q3": 0.09496589149989632,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.09421197500023482,
+    "hd15iqr": 0.09562782700004391,
+    "ops": 10.5580359080058,
+    "total": 0.28414375800002745,
+    "iterations": 1,
+    "data": [
+     0.09562782700004391,
+     0.09430395599974872,
+     0.09421197500023482
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "qr[impl=pycauset]",
+   "fullname": "parity::parity::qr[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0604380550003043,
+    "max": 0.0686647070001527,
+    "mean": 0.06348417233357395,
+    "stddev": 0.00450957357143668,
+    "rounds": 3,
+    "median": 0.06134975500026485,
+    "iqr": 0.0041133259999242,
+    "q1": 0.060893905000284576,
+    "q3": 0.06500723100020878,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.0604380550003043,
+    "hd15iqr": 0.0686647070001527,
+    "ops": 15.751957743822464,
+    "total": 0.19045251700072185,
+    "iterations": 1,
+    "data": [
+     0.0686647070001527,
+     0.06134975500026485,
+     0.0604380550003043
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "svd[impl=numpy]",
+   "fullname": "parity::parity::svd[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3235991700003069,
+    "max": 0.3336176070001784,
+    "mean": 0.32810729333353567,
+    "stddev": 0.005083852778984629,
+    "rounds": 3,
+    "median": 0.32710510300012174,
+    "iqr": 0.005009218499935741,
+    "q1": 0.32535213650021433,
+    "q3": 0.33036135500015007,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.3235991700003069,
+    "hd15iqr": 0.3336176070001784,
+    "ops": 3.047783515691178,
+    "total": 0.984321880000607,
+    "iterations": 1,
+    "data": [
+     0.3336176070001784,
+     0.3235991700003069,
+     0.32710510300012174
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "svd[impl=pycauset]",
+   "fullname": "parity::parity::svd[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.30353151300005266,
+    "max": 0.3173527739995734,
+    "mean": 0.30998284066648313,
+    "stddev": 0.006956269918737546,
+    "rounds": 3,
+    "median": 0.3090642349998234,
+    "iqr": 0.006910630499760373,
+    "q1": 0.306297873999938,
+    "q3": 0.3132085044996984,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.30353151300005266,
+    "hd15iqr": 0.3173527739995734,
+    "ops": 3.225985018557593,
+    "total": 0.9299485219994494,
+    "iterations": 1,
+    "data": [
+     0.3173527739995734,
+     0.30353151300005266,
+     0.3090642349998234
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "svdvals[impl=numpy]",
+   "fullname": "parity::parity::svdvals[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.18398305799973969,
+    "max": 0.19552969300002587,
+    "mean": 0.19141229600002893,
+    "stddev": 0.00644650394135234,
+    "rounds": 3,
+    "median": 0.1947241370003212,
+    "iqr": 0.005773317500143094,
+    "q1": 0.18935359750003045,
+    "q3": 0.19512691500017354,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.18398305799973969,
+    "hd15iqr": 0.19552969300002587,
+    "ops": 5.224324773784903,
+    "total": 0.5742368880000868,
+    "iterations": 1,
+    "data": [
+     0.1947241370003212,
+     0.19552969300002587,
+     0.18398305799973969
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "svdvals[impl=pycauset]",
+   "fullname": "parity::parity::svdvals[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17667128900029638,
+    "max": 0.23376060800001142,
+    "mean": 0.20111737000009575,
+    "stddev": 0.029414156848807056,
+    "rounds": 3,
+    "median": 0.1929202129999794,
+    "iqr": 0.028544659499857516,
+    "q1": 0.1847957510001379,
+    "q3": 0.21334041049999541,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17667128900029638,
+    "hd15iqr": 0.23376060800001142,
+    "ops": 4.972220947397651,
+    "total": 0.6033521100002872,
+    "iterations": 1,
+    "data": [
+     0.1929202129999794,
+     0.23376060800001142,
+     0.17667128900029638
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "pinv[impl=numpy]",
+   "fullname": "parity::parity::pinv[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3315805540000838,
+    "max": 0.3604125719998592,
+    "mean": 0.35043655800003154,
+    "stddev": 0.016338971273813976,
+    "rounds": 3,
+    "median": 0.35931654800015167,
+    "iqr": 0.014416008999887708,
+    "q1": 0.34544855100011773,
+    "q3": 0.35986456000000544,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.3315805540000838,
+    "hd15iqr": 0.3604125719998592,
+    "ops": 2.8535835579115294,
+    "total": 1.0513096740000947,
+    "iterations": 1,
+    "data": [
+     0.3315805540000838,
+     0.35931654800015167,
+     0.3604125719998592
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "pinv[impl=pycauset]",
+   "fullname": "parity::parity::pinv[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3094367680000687,
+    "max": 0.3295692560000134,
+    "mean": 0.3185637606666205,
+    "stddev": 0.010196854783166048,
+    "rounds": 3,
+    "median": 0.3166852579997794,
+    "iqr": 0.010066243999972357,
+    "q1": 0.31306101299992406,
+    "q3": 0.3231272569998964,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.3094367680000687,
+    "hd15iqr": 0.3295692560000134,
+    "ops": 3.139089009708508,
+    "total": 0.9556912819998615,
+    "iterations": 1,
+    "data": [
+     0.3166852579997794,
+     0.3295692560000134,
+     0.3094367680000687
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "matrix_rank[impl=numpy]",
+   "fullname": "parity::parity::matrix_rank[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.17729001199995764,
+    "max": 0.1795081380000738,
+    "mean": 0.17819512733331067,
+    "stddev": 0.001163960776985702,
+    "rounds": 3,
+    "median": 0.17778723199990054,
+    "iqr": 0.0011090630000580859,
+    "q1": 0.1775386219999291,
+    "q3": 0.17864768499998718,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.17729001199995764,
+    "hd15iqr": 0.1795081380000738,
+    "ops": 5.611825727027421,
+    "total": 0.534585381999932,
+    "iterations": 1,
+    "data": [
+     0.17778723199990054,
+     0.17729001199995764,
+     0.1795081380000738
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "matrix_rank[impl=pycauset]",
+   "fullname": "parity::parity::matrix_rank[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.1772545439998794,
+    "max": 0.18228831800024636,
+    "mean": 0.18047610833324748,
+    "stddev": 0.002797218368916731,
+    "rounds": 3,
+    "median": 0.18188546299961672,
+    "iqr": 0.0025168870001834875,
+    "q1": 0.17957000349974805,
+    "q3": 0.18208689049993154,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.1772545439998794,
+    "hd15iqr": 0.18228831800024636,
+    "ops": 5.54089961954138,
+    "total": 0.5414283249997425,
+    "iterations": 1,
+    "data": [
+     0.18188546299961672,
+     0.18228831800024636,
+     0.1772545439998794
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eig (n/2)[impl=numpy]",
+   "fullname": "parity::parity::eig (n/2)[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.21806115999970643,
+    "max": 0.2317914320001364,
+    "mean": 0.22294172299992474,
+    "stddev": 0.0076776091511873345,
+    "rounds": 3,
+    "median": 0.21897257699993133,
+    "iqr": 0.006865136000214989,
+    "q1": 0.21851686849981888,
+    "q3": 0.22538200450003387,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.21806115999970643,
+    "hd15iqr": 0.2317914320001364,
+    "ops": 4.485477130722353,
+    "total": 0.6688251689997742,
+    "iterations": 1,
+    "data": [
+     0.21806115999970643,
+     0.2317914320001364,
+     0.21897257699993133
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "eig (n/2)[impl=pycauset]",
+   "fullname": "parity::parity::eig (n/2)[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2083691570001065,
+    "max": 0.22711119500036148,
+    "mean": 0.2180781196667946,
+    "stddev": 0.009389281914292261,
+    "rounds": 3,
+    "median": 0.21875400699991587,
+    "iqr": 0.00937101900012749,
+    "q1": 0.21356158200001119,
+    "q3": 0.22293260100013867,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2083691570001065,
+    "hd15iqr": 0.22711119500036148,
+    "ops": 4.585512758125013,
+    "total": 0.6542343590003838,
+    "iterations": 1,
+    "data": [
+     0.21875400699991587,
+     0.2083691570001065,
+     0.22711119500036148
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "lstsq[impl=numpy]",
+   "fullname": "parity::parity::lstsq[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.20956999700001688,
+    "max": 0.21838097499994547,
+    "mean": 0.21446930799993424,
+    "stddev": 0.004487751534089128,
+    "rounds": 3,
+    "median": 0.21545695199984038,
+    "iqr": 0.004405488999964291,
+    "q1": 0.21251347449992863,
+    "q3": 0.21691896349989293,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.20956999700001688,
+    "hd15iqr": 0.21838097499994547,
+    "ops": 4.6626718262191,
+    "total": 0.6434079239998027,
+    "iterations": 1,
+    "data": [
+     0.21545695199984038,
+     0.21838097499994547,
+     0.20956999700001688
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "lstsq[impl=pycauset]",
+   "fullname": "parity::parity::lstsq[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2126927730000716,
+    "max": 0.2165563089997704,
+    "mean": 0.21432660566658038,
+    "stddev": 0.001999505937425671,
+    "rounds": 3,
+    "median": 0.21373073499989914,
+    "iqr": 0.0019317679998493986,
+    "q1": 0.21321175399998538,
+    "q3": 0.21514352199983477,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2126927730000716,
+    "hd15iqr": 0.2165563089997704,
+    "ops": 4.665776313164131,
+    "total": 0.6429798169997412,
+    "iterations": 1,
+    "data": [
+     0.21373073499989914,
+     0.2165563089997704,
+     0.2126927730000716
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "export[impl=numpy]",
+   "fullname": "parity::parity::export[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005543980000766169,
+    "max": 0.0009602759996596433,
+    "mean": 0.0006544698888117435,
+    "stddev": 0.0001377867066367596,
+    "rounds": 9,
+    "median": 0.000593639999806328,
+    "iqr": 0.00010547500005486654,
+    "q1": 0.0005660319998241903,
+    "q3": 0.0006715069998790568,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0005543980000766169,
+    "hd15iqr": 0.0007923680000203603,
+    "ops": 1527.954176494814,
+    "total": 0.005890228999305691,
+    "iterations": 1,
+    "data": [
+     0.0009602759996596433,
+     0.0007923680000203603,
+     0.0005707069999516534,
+     0.0005562999999710883,
+     0.0005543980000766169,
+     0.0006715069998790568,
+     0.0006250010001167539,
+     0.0005660319998241903,
+     0.000593639999806328
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "export[impl=pycauset]",
+   "fullname": "parity::parity::export[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00025690899974506465,
+    "max": 0.0008245209996857739,
+    "mean": 0.00037431666659257543,
+    "stddev": 0.00017080221649711736,
+    "rounds": 9,
+    "median": 0.0003326209998704144,
+    "iqr": 2.1754999579570722e-05,
+    "q1": 0.0003155930003231333,
+    "q3": 0.00033734799990270403,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.00030713399974047206,
+    "hd15iqr": 0.0003434899999774643,
+    "ops": 2671.534797269524,
+    "total": 0.003368849999333179,
+    "iterations": 1,
+    "data": [
+     0.0008245209996857739,
+     0.0003434899999774643,
+     0.0003326209998704144,
+     0.00025690899974506465,
+     0.00033734799990270403,
+     0.00033450199998696917,
+     0.00030713399974047206,
+     0.0003155930003231333,
+     0.0003167320001011831
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import[impl=numpy]",
+   "fullname": "parity::parity::import[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005625369999506802,
+    "max": 0.0006076419999772043,
+    "mean": 0.000578700666614572,
+    "stddev": 1.4759173409100153e-05,
+    "rounds": 9,
+    "median": 0.0005772350000370352,
+    "iqr": 1.3773999853583518e-05,
+    "q1": 0.0005657589999827906,
+    "q3": 0.0005795329998363741,
+    "iqr_outliers": 1,
+    "stddev_outliers": 3,
+    "outliers": "3;1",
+    "ld15iqr": 0.0005625369999506802,
+    "hd15iqr": 0.0005958799997642927,
+    "ops": 1728.0090687471472,
+    "total": 0.005208305999531149,
+    "iterations": 1,
+    "data": [
+     0.0005763999997725477,
+     0.0005958799997642927,
+     0.0005625369999506802,
+     0.0006076419999772043,
+     0.0005795329998363741,
+     0.0005655810000462225,
+     0.0005772350000370352,
+     0.0005657589999827906,
+     0.0005777390001640015
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import[impl=pycauset]",
+   "fullname": "parity::parity::import[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00019476699981169077,
+    "max": 0.00045857100030843867,
+    "mean": 0.00026261466675552784,
+    "stddev": 8.395598845555603e-05,
+    "rounds": 9,
+    "median": 0.00023111000018616323,
+    "iqr": 3.663699999378878e-05,
+    "q1": 0.00021572900004684925,
+    "q3": 0.00025236600004063803,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.00019476699981169077,
+    "hd15iqr": 0.00025236600004063803,
+    "ops": 3807.8604380878537,
+    "total": 0.0023635320007997507,
+    "iterations": 1,
+    "data": [
+     0.00045857100030843867,
+     0.00033604600002945517,
+     0.00020862400015175808,
+     0.00023111000018616323,
+     0.00019476699981169077,
+     0.00025236600004063803,
+     0.00021572900004684925,
+     0.00022823700010121684,
+     0.00023808200012354064
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import A.T[impl=numpy]",
+   "fullname": "parity::parity::import A.T[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.003847545000098762,
+    "max": 0.004159489999892685,
+    "mean": 0.003941434999938388,
+    "stddev": 0.0001047199285763245,
+    "rounds": 9,
+    "median": 0.0038852170000609476,
+    "iqr": 0.0001019010001073184,
+    "q1": 0.0038720139996257785,
+    "q3": 0.003973914999733097,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.003847545000098762,
+    "hd15iqr": 0.004045273999963683,
+    "ops": 253.71470036056206,
+    "total": 0.03547291499944549,
+    "iterations": 1,
+    "data": [
+     0.003847545000098762,
+     0.0038570880001316254,
+     0.004159489999892685,
+     0.0038720139996257785,
+     0.003973914999733097,
+     0.0038852170000609476,
+     0.003955935999783833,
+     0.004045273999963683,
+     0.0038764360001550813
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import A.T[impl=pycauset]",
+   "fullname": "parity::parity::import A.T[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008394450001105724,
+    "max": 0.0015083009998306807,
+    "mean": 0.0009768805555520682,
+    "stddev": 0.0002323309413454658,
+    "rounds": 9,
+    "median": 0.000866223000230093,
+    "iqr": 7.492999975511339e-05,
+    "q1": 0.0008487270001751313,
+    "q3": 0.0009236569999302446,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0008394450001105724,
+    "hd15iqr": 0.0009236569999302446,
+    "ops": 1023.6666031650781,
+    "total": 0.008791924999968614,
+    "iterations": 1,
+    "data": [
+     0.0012191450000500481,
+     0.0015083009998306807,
+     0.0008394450001105724,
+     0.0008487270001751313,
+     0.0008855359997141932,
+     0.0008475820000057865,
+     0.0009236569999302446,
+     0.000866223000230093,
+     0.0008533089999218646
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import v[::-1][impl=numpy]",
+   "fullname": "parity::parity::import v[::-1][impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005412360001173511,
+    "max": 0.0014822309999544814,
+    "mean": 0.0007608003333088062,
+    "stddev": 0.00035949229623583436,
+    "rounds": 9,
+    "median": 0.0005647900002259121,
+    "iqr": 0.00013452399980451446,
+    "q1": 0.0005620590000035008,
+    "q3": 0.0006965829998080153,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0005412360001173511,
+    "hd15iqr": 0.0006965829998080153,
+    "ops": 1314.4053126933943,
+    "total": 0.006847202999779256,
+    "iterations": 1,
+    "data": [
+     0.0014822309999544814,
+     0.0012847320003857021,
+     0.0006031419998180354,
+     0.0005620590000035008,
+     0.0005647900002259121,
+     0.0005412360001173511,
+     0.0005493559997375996,
+     0.0006965829998080153,
+     0.0005630739997286582
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "import v[::-1][impl=pycauset]",
+   "fullname": "parity::parity::import v[::-1][impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00016074299992396845,
+    "max": 0.000614997999946354,
+    "mean": 0.0002649208888417181,
+    "stddev": 0.00014210620790008048,
+    "rounds": 9,
+    "median": 0.00021102799973959918,
+    "iqr": 3.4465999760868726e-05,
+    "q1": 0.00020262099997125915,
+    "q3": 0.00023708699973212788,
+    "iqr_outliers": 2,
+    "stddev_outliers": 1,
+    "outliers": "1;2",
+    "ld15iqr": 0.00016074299992396845,
+    "hd15iqr": 0.00023708699973212788,
+    "ops": 3774.711780457103,
+    "total": 0.002384287999575463,
+    "iterations": 1,
+    "data": [
+     0.00035437899987300625,
+     0.000614997999946354,
+     0.00021282800025801407,
+     0.00021102799973959918,
+     0.00023708699973212788,
+     0.00020262099997125915,
+     0.00016074299992396845,
+     0.00018592300011732732,
+     0.00020468100001380662
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "M[i, j] x1e4[impl=numpy]",
+   "fullname": "parity::parity::M[i, j] x1e4[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008006129996829259,
+    "max": 0.000969239999903948,
+    "mean": 0.0008491973998388857,
+    "stddev": 6.840462973065071e-05,
+    "rounds": 5,
+    "median": 0.0008270829998764384,
+    "iqr": 2.1892999939154834e-05,
+    "q1": 0.0008135789998959808,
+    "q3": 0.0008354719998351356,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0008006129996829259,
+    "hd15iqr": 0.0008354719998351356,
+    "ops": 1177.582503419965,
+    "total": 0.004245986999194429,
+    "iterations": 1,
+    "data": [
+     0.000969239999903948,
+     0.0008006129996829259,
+     0.0008354719998351356,
+     0.0008270829998764384,
+     0.0008135789998959808
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "M[i, j] x1e4[impl=pycauset]",
+   "fullname": "parity::parity::M[i, j] x1e4[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0005926270000600198,
+    "max": 0.0010307459997420665,
+    "mean": 0.000702626399925066,
+    "stddev": 0.00018668402302051519,
+    "rounds": 5,
+    "median": 0.0006060549999347131,
+    "iqr": 7.65279996812751e-05,
+    "q1": 0.0006035880001036276,
+    "q3": 0.0006801159997849027,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0005926270000600198,
+    "hd15iqr": 0.0006801159997849027,
+    "ops": 1423.2314642698432,
+    "total": 0.0035131319996253296,
+    "iterations": 1,
+    "data": [
+     0.0010307459997420665,
+     0.0006060549999347131,
+     0.0006801159997849027,
+     0.0006035880001036276,
+     0.0005926270000600198
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "M[i, j]= x1e4[impl=numpy]",
+   "fullname": "parity::parity::M[i, j]= x1e4[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0006832860003669339,
+    "max": 0.0009256960001948755,
+    "mean": 0.0007580956001220329,
+    "stddev": 9.710169093285661e-05,
+    "rounds": 5,
+    "median": 0.0007316400001400325,
+    "iqr": 4.750800007968792e-05,
+    "q1": 0.0007011739999143174,
+    "q3": 0.0007486819999940053,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0006832860003669339,
+    "hd15iqr": 0.0007486819999940053,
+    "ops": 1319.0948474559502,
+    "total": 0.0037904780006101646,
+    "iterations": 1,
+    "data": [
+     0.0007486819999940053,
+     0.0006832860003669339,
+     0.0009256960001948755,
+     0.0007316400001400325,
+     0.0007011739999143174
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "M[i, j]= x1e4[impl=pycauset]",
+   "fullname": "parity::parity::M[i, j]= x1e4[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0008139490000758087,
+    "max": 0.0009358599995721306,
+    "mean": 0.0008603801999015559,
+    "stddev": 4.55475207185097e-05,
+    "rounds": 5,
+    "median": 0.0008487209997838363,
+    "iqr": 1.7782999748305883e-05,
+    "q1": 0.000842794000163849,
+    "q3": 0.0008605769999121549,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.000842794000163849,
+    "hd15iqr": 0.0008605769999121549,
+    "ops": 1162.276863315101,
+    "total": 0.0043019009995077795,
+    "iterations": 1,
+    "data": [
+     0.0009358599995721306,
+     0.0008487209997838363,
+     0.000842794000163849,
+     0.0008605769999121549,
+     0.0008139490000758087
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "for x in v[impl=numpy]",
+   "fullname": "parity::parity::for x in v[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.04315547299984246,
+    "max": 0.0467673329999343,
+    "mean": 0.04487308166668905,
+    "stddev": 0.0018123976215941604,
+    "rounds": 3,
+    "median": 0.04469643900029041,
+    "iqr": 0.0018059300000459189,
+    "q1": 0.043925956000066435,
+    "q3": 0.045731886000112354,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.04315547299984246,
+    "hd15iqr": 0.0467673329999343,
+    "ops": 22.28507521341769,
+    "total": 0.13461924500006717,
+    "iterations": 1,
+    "data": [
+     0.0467673329999343,
+     0.04469643900029041,
+     0.04315547299984246
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "for x in v[impl=pycauset]",
+   "fullname": "parity::parity::for x in v[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.06412657999999283,
+    "max": 0.06666095700029473,
+    "mean": 0.0653072490000947,
+    "stddev": 0.0012760186388062857,
+    "rounds": 3,
+    "median": 0.06513420999999653,
+    "iqr": 0.0012671885001509509,
+    "q1": 0.06463039499999468,
+    "q3": 0.06589758350014563,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.06412657999999283,
+    "hd15iqr": 0.06666095700029473,
+    "ops": 15.312235859124153,
+    "total": 0.19592174700028409,
+    "iterations": 1,
+    "data": [
+     0.06513420999999653,
+     0.06666095700029473,
+     0.06412657999999283
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "fancy A[ix][:, ix][impl=numpy]",
+   "fullname": "parity::parity::fancy A[ix][:, ix][impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.00045551799985332764,
+    "max": 0.0007311180002034234,
+    "mean": 0.0005186066000533174,
+    "stddev": 0.00011930532264424124,
+    "rounds": 5,
+    "median": 0.00046558599979107385,
+    "iqr": 2.5918999654095387e-05,
+    "q1": 0.0004574460003823333,
+    "q3": 0.0004833650000364287,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.00045551799985332764,
+    "hd15iqr": 0.0004833650000364287,
+    "ops": 1928.2438748315026,
+    "total": 0.002593033000266587,
+    "iterations": 1,
+    "data": [
+     0.0007311180002034234,
+     0.0004833650000364287,
+     0.00045551799985332764,
+     0.00046558599979107385,
+     0.0004574460003823333
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "fancy A[ix][:, ix][impl=pycauset]",
+   "fullname": "parity::parity::fancy A[ix][:, ix][impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0002521929995964456,
+    "max": 0.0020916210000905266,
+    "mean": 0.0007126417997824319,
+    "stddev": 0.0007828321067020744,
+    "rounds": 5,
+    "median": 0.0003355559997544333,
+    "iqr": 0.00031283499993151054,
+    "q1": 0.00028550199976962176,
+    "q3": 0.0005983369997011323,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0002521929995964456,
+    "hd15iqr": 0.0005983369997011323,
+    "ops": 1403.2295050687428,
+    "total": 0.0035632089989121596,
+    "iterations": 1,
+    "data": [
+     0.0005983369997011323,
+     0.0003355559997544333,
+     0.0020916210000905266,
+     0.00028550199976962176,
+     0.0002521929995964456
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "save[impl=numpy]",
+   "fullname": "parity::parity::save[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.004695446999903652,
+    "max": 0.006658997000158706,
+    "mean": 0.005331061666664836,
+    "stddev": 0.0006223644891176878,
+    "rounds": 9,
+    "median": 0.005207605000123294,
+    "iqr": 0.0005873219997738488,
+    "q1": 0.004906918999949994,
+    "q3": 0.005494240999723843,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.004695446999903652,
+    "hd15iqr": 0.005863971000053425,
+    "ops": 187.57989731257595,
+    "total": 0.04797955499998352,
+    "iterations": 1,
+    "data": [
+     0.006658997000158706,
+     0.005863971000053425,
+     0.005051221000030637,
+     0.004906918999949994,
+     0.0047424620001947915,
+     0.004695446999903652,
+     0.005207605000123294,
+     0.005494240999723843,
+     0.005358691999845178
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "save[impl=pycauset]",
+   "fullname": "parity::parity::save[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0077803260001019225,
+    "max": 0.0620491760000732,
+    "mean": 0.014968909222261573,
+    "stddev": 0.017706161156466876,
+    "rounds": 9,
+    "median": 0.008923263000269799,
+    "iqr": 0.00284885100018073,
+    "q1": 0.008024793000004138,
+    "q3": 0.010873644000184868,
+    "iqr_outliers": 1,
+    "stddev_outliers": 1,
+    "outliers": "1;1",
+    "ld15iqr": 0.0077803260001019225,
+    "hd15iqr": 0.011648730000160867,
+    "ops": 66.80513490674475,
+    "total": 0.13472018300035415,
+    "iterations": 1,
+    "data": [
+     0.0620491760000732,
+     0.010873644000184868,
+     0.011648730000160867,
+     0.008923263000269799,
+     0.00787973799970132,
+     0.008479069999793865,
+     0.008024793000004138,
+     0.0077803260001019225,
+     0.009061443000064173
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "load+sum[impl=numpy]",
+   "fullname": "parity::parity::load+sum[impl=numpy]",
+   "params": {
+    "impl": "numpy"
+   },
+   "param": "numpy",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0009554600001138169,
+    "max": 0.0027309860001878405,
+    "mean": 0.001320623222252632,
+    "stddev": 0.0006280933355366752,
+    "rounds": 9,
+    "median": 0.0009959170001820894,
+    "iqr": 0.0002928200001406367,
+    "q1": 0.0009672490000411926,
+    "q3": 0.0012600690001818293,
+    "iqr_outliers": 2,
+    "stddev_outliers": 2,
+    "outliers": "2;2",
+    "ld15iqr": 0.0009554600001138169,
+    "hd15iqr": 0.0012600690001818293,
+    "ops": 757.2182460143824,
+    "total": 0.01188560900027369,
+    "iterations": 1,
+    "data": [
+     0.0027309860001878405,
+     0.002006258000164962,
+     0.0012600690001818293,
+     0.0009880709999379178,
+     0.0010164399996028806,
+     0.0009672490000411926,
+     0.0009959170001820894,
+     0.0009554600001138169,
+     0.0009651589998611598
+    ]
+   }
+  },
+  {
+   "group": "parity",
+   "name": "load+sum[impl=pycauset]",
+   "fullname": "parity::parity::load+sum[impl=pycauset]",
+   "params": {
+    "impl": "pycauset"
+   },
+   "param": "pycauset",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.0003017869998984679,
+    "max": 0.0009484769998380216,
+    "mean": 0.0004734325554838708,
+    "stddev": 0.00021759321005799756,
+    "rounds": 9,
+    "median": 0.00041103299963651807,
+    "iqr": 0.00018908500032921438,
+    "q1": 0.000309131999983947,
+    "q3": 0.0004982170003131614,
+    "iqr_outliers": 1,
+    "stddev_outliers": 2,
+    "outliers": "2;1",
+    "ld15iqr": 0.0003017869998984679,
+    "hd15iqr": 0.000697877999755292,
+    "ops": 2112.2332809959635,
+    "total": 0.004260892999354837,
+    "iterations": 1,
+    "data": [
+     0.000697877999755292,
+     0.0004982170003131614,
+     0.00041815600025074673,
+     0.00041103299963651807,
+     0.0009484769998380216,
+     0.0003017869998984679,
+     0.0003703929996845545,
+     0.000305819999994128,
+     0.000309131999983947
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-20T21:02:10.011426+00:00",
+ "version": "5.1.0",
+ "suite": "parity",
+ "argv": [
+  "--db",
+  "/home/user/pycauset/benchmarks/db"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "n": 1024,
+  "dtype": "float64",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "review-archive-397-g86e3c2ac9bfe"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 13.912
+}

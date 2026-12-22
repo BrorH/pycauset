@@ -7,27 +7,52 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 
 ## Read before changing code
 - `documentation/internals/Architecture.md`: the architecture map (keep it true).
-- `review/R1.md`: **what R1 is, its definition of done and the work queue** (it governs).
-- `review/NEXT.md`: the current handoff (state, gates, working rules); `review/README.md`
-  for the rest of the review workspace.
+- `documentation/dev/FINISH_R2_WEEK.md`: **the plan of record until 2026-12-24 22:00 Paris** (one goal:
+  memory and disk as one system; the scorecard, the lanes' queues, how new issues are slotted). Live
+  state: issue #216. Work not in it waits until after the week.
+- `documentation/dev/R2.md`: **the R2 plan: its scope in order (§0) and decisions** (it governs).
+- `documentation/dev/README.md`: the developer records (the bug catalog `BUG_CATALOG.md`, the R1 record
+  and its decisions, the design records in `design/`, the operation atlas) and where the history is.
 - `documentation/project/protocols/Adding Operations.md`: **the procedure for adding or
-  changing an operation** (entry function + structure rules + normaliser + kernels with
-  contracts; atlas and timing gates). Follow it.
+  changing an operation** (check it does not exist; a functor in a family; §1b, the systems every
+  entry touches: grids, memory plan, stored-order reads, disk routes, `out=`, lazy operands, writes,
+  derived values; the gates, and which of them CI does not run). Follow it.
 - `documentation/project/protocols/Adding Types.md`: the procedure for adding a structure or
   dtype.
+- `documentation/internals/Order Layer.md`: **how causal sets hold and answer their order**
+  (representations produce tiles, one family kernel per question consumes them, exact sums so
+  every route agrees) and, in "Extending it", the procedure for adding a spacetime, a question,
+  a representation or a faster route. Any causal-set code follows it; the work is GitHub issues
+  labelled `order layer`.
 - `documentation/project/protocols/Pre-alpha Policy.md`.
+- The R2 board: one issue per group of R2.md §0 (#74-#83). A PR's description names its group
+  with `Part of #N` (e.g. `Part of #74` for the layers); that moves the card to In progress
+  (`.github/workflows/board-status.yml`), and closing the issue moves it to Done.
 
 ## Rules that are easy to break
 - One definition of view semantics: `include/pycauset/math/ViewValue.hpp`. Never re-derive it.
 - No silent fallbacks, no NumPy behind a PyCauset call, no result caching outside the
-  derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `review/features/DERIVED_CACHE.md`). Structure is the
-  class (there is no assertion/flag store). Guesses (sampling, heuristics) may warn, never decide.
+  derived-value cache (`include/pycauset/math/DerivedCache.hpp`; spec `documentation/dev/design/DERIVED_CACHE.md`). Structure is the
+  class (there is no assertion/flag store). Guesses (sampling, heuristics, cost estimates) may
+  warn, never decide a value. The order layer's planner may choose a route by cost only because
+  every route gives the same answer there (exact families: Order Layer.md).
 - One code path per operation; one templated kernel per family, not per dtype. An operator or
   mode that would multiply a whole kernel is a template argument of the innermost loop's
-  function only, picked once per call (CompareKernels.hpp's row functions; Build System.md).
-- A header compiled into several units with different settings (CompareKernels.hpp: one
-  kind of right-hand side per unit) keeps every function in it static or in an anonymous namespace: an
-  external template instantiation is shared by all the units, with one unit's settings.
+  function only, picked once per call (the zip family's functors; Build System.md).
+- Order layer: a relation has one scalar definition per representation (a space's pair test, a
+  bit, an edge); every faster form equals it bit for bit. Families compute exactly (count, bits
+  or fixed-point domains; never float accumulation) and never see a dtype: inputs are lifted and
+  results lowered once at the edge. No kernel per representation x question: add a producer, a
+  family or a capability.
+- Every benchmark run is kept: the benchmark scripts (benchmarks/*.py, `tests.atlas.timing`,
+  `tools/speed_gate.py`) record to `benchmarks/db/` by default, and the runs are committed with
+  the PR they measure. A number quoted in BENCHMARKS.md, TIMING*.md, a PR or a handoff comes from a
+  committed run; `--no-record` only for a run whose numbers go nowhere. The database is
+  append-only. Test-suite runs are not benchmarks and are not kept. `tools/check_pr_rules.py`
+  enforces it (BENCHMARKS.md, "The database").
+- A header compiled into several units with different settings keeps every function in it
+  static or in an anonymous namespace: an external template instantiation is shared by all the
+  units, with one unit's settings.
 
 ## Build and test
 ```
@@ -37,14 +62,14 @@ tools/build.sh                                        # all cores; copies the .s
 tools/build.sh all                                    # every target (ctest's binaries too, once
                                                       # configured with -DBUILD_TESTS=ON: off by default)
 # Editing sources during a build is fine: build.sh rebuilds anything changed after it started.
-# No translation unit should need more than ~2.5 GB to compile (split heavy template files, as
-# ScalarKernels*.cpp / CompareKernels.hpp; documentation/internals/Build System.md).
+# No translation unit should need more than ~2.5 GB to compile (split heavy template files;
+# documentation/internals/Build System.md).
 PYTHONPATH=python python -m pytest tests/engine tests/blockmatrix -q -p no:cacheprovider
 PYTHONPATH=python python tools/pytest_shards.py 4 -q -p no:cacheprovider   # the same, as four processes
 PYCAUSET_LAZY=0 PYTHONPATH=python python -m pytest tests/engine -q -p no:cacheprovider
 PYTHONPATH=python python -m pytest tests/atlas -q        # every op x dtype x structure x view
-PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate review/atlas/ATLAS.md
-PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, review/atlas/TIMING.md
+PYTHONPATH=python python -m tests.atlas.report [op ...]  # regenerate documentation/dev/atlas/ATLAS.md
+PYTHONPATH=python python -m tests.atlas.timing [op ...]  # speed vs NumPy, documentation/dev/atlas/TIMING.md
 PYTHONPATH=python python -m tests.atlas.cell op structures dtypes views  # chosen cells + their kernels
 PYTHONPATH=python python tools/gen_stub.py               # after a binding change: the stub's classes
 PYTHONPATH=python python tools/gen_api_docs.py           # after a docstring change: the function pages
@@ -55,11 +80,11 @@ cmake -S . -B build/win_msvc -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/win_msvc
 copy build\win_msvc\_pycauset.pyd into python\pycauset\   (one module: the core is linked into it)
 ```
-Windows rules (review/WINDOWS_RUN.md): `pycauset::int128` (core/Int128.hpp), never `__int128`;
+Windows rules (the first Windows run: `git show cdc4319:review/WINDOWS_RUN.md`): `pycauset::int128` (core/Int128.hpp), never `__int128`;
 no identifiers `small`, `near`, `far` (Windows SDK macros); no process-wide state in inline
 header functions (define it in a .cpp); `target("avx2")` loops are compiled out under MSVC (a loop it
 leaves scalar and that matters is written over SSE2 / AVX lanes, chosen at run time, without
-fused multiply-add: `minmax_lanes` in Reductions.cpp, `fused_lanes` in CpuSolverMatvec.cpp). A lambda
+fused multiply-add: `minmax_lanes` in ReduceAccumulators.hpp, `fused_lanes` in CpuMatvecPacked.cpp). A lambda
 nested in generic lambdas must not use their type aliases (`T`, `using U = ...`) for its parameters
 or arithmetic: MSVC resolves them from another instantiation (a compile error, or wrong values:
 session 11; an internal compiler error, C1001, in the VS 18 compilers). Take `auto` parameters, or

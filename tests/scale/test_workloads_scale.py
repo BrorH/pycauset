@@ -34,7 +34,7 @@ def _ranks(Cb):
 @pytest.fixture(scope="module", params=[(d, n) for d in (2, 4) for n in ORDER_N], ids=lambda p: f"{p[0]}D-n{p[1]}")
 def order(request):
     d, n = request.param
-    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(d), seed=1234)
+    cs = pc.spacetime.MinkowskiDiamond(d).sprinkle(n, seed=1234)
     Cb = to_np(cs.C).astype(bool)
     return d, n, cs, Cb
 
@@ -49,7 +49,7 @@ def test_causal_matrix_is_a_strict_partial_order(order):
 
 def test_causal_matrix_matches_the_coordinates(order):
     d, n, cs, Cb = order
-    pts = np.asarray(cs.coordinates(force=True))
+    pts = np.asarray(cs.coordinates())
     assert pts.shape == (n, d)
     ref = np.zeros((n, n), dtype=bool)
     for i0 in range(0, n, 512):
@@ -118,7 +118,7 @@ def test_save_and_load(order, tmp_path):
     cs.save(str(path))
     back = pc.CausalSet.load(str(path))
     assert np.array_equal(to_np(back.C).astype(bool), Cb)
-    assert np.array_equal(np.asarray(back.coordinates(force=True)), np.asarray(cs.coordinates(force=True)))
+    assert np.array_equal(np.asarray(back.coordinates()), np.asarray(cs.coordinates()))
 
 
 # --- Pauli-Jordan ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ def test_save_and_load(order, tmp_path):
 @pytest.fixture(scope="module", params=PJ_N, ids=lambda n: f"n{n}")
 def pj(request):
     n = request.param
-    cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(2), seed=1234)
+    cs = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=1234)
     C = cs.C
     Cd = to_np(C).astype(np.float64)
     iD_np = 0.5j * (Cd - Cd.T)

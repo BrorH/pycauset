@@ -10,6 +10,7 @@ import os
 import struct
 
 import pycauset as pc
+from pycauset._internal import container as C
 from pycauset._internal import persistence as P
 
 import numpy as np
@@ -19,7 +20,7 @@ from tests.conftest import to_np
 
 
 def _active(path) -> str:
-    return P._read_active_slot_and_typed_metadata(path)[1]
+    return C._read_active_slot_and_typed_metadata(path)[1]
 
 
 def _flip_byte(path, offset: int) -> None:
@@ -41,15 +42,15 @@ def saved(tmp_path):
 def test_corrupt_slot_a_falls_back_to_b(saved):
     path, data = saved
     assert _active(path) == "A"
-    _flip_byte(path, P._SLOT_A_OFFSET)
+    _flip_byte(path, C._SLOT_A_OFFSET)
     assert _active(path) == "B"
     np.testing.assert_array_equal(to_np(pc.load(str(path))), data)
 
 
 def test_both_slots_corrupt_fails(saved):
     path, _ = saved
-    _flip_byte(path, P._SLOT_A_OFFSET)
-    _flip_byte(path, P._SLOT_B_OFFSET)
+    _flip_byte(path, C._SLOT_A_OFFSET)
+    _flip_byte(path, C._SLOT_B_OFFSET)
     with pytest.raises(ValueError, match="no valid header slot"):
         pc.load(str(path))
 
@@ -65,18 +66,18 @@ def test_newer_slot_over_a_corrupt_metadata_block_fails_loudly(saved):
     """The writer writes metadata before the header (Container Format), so a valid newer
     header over a bad metadata block is corruption, not a crash: load raises."""
     path, _ = saved
-    active, name, _ = P._read_active_slot_and_typed_metadata(path)
+    active, name, _ = C._read_active_slot_and_typed_metadata(path)
     with open(path, "rb+") as f:
         f.seek(active["metadata_offset"])
         block = f.read(active["metadata_length"])
         payload = block[32:]
-        bad = P._METADATA_BLOCK_MAGIC + struct.pack("<III", P._METADATA_BLOCK_VERSION, P._METADATA_ENCODING_VERSION, 0)
+        bad = C._METADATA_BLOCK_MAGIC + struct.pack("<III", C._METADATA_BLOCK_VERSION, C._METADATA_ENCODING_VERSION, 0)
         bad += struct.pack("<QII", len(payload), 0x12345678, 0) + payload  # wrong CRC
         f.seek(0, os.SEEK_END)
-        offset = P._align_up(f.tell(), 16)
+        offset = C._align_up(f.tell(), 16)
         f.write(b"\0" * (offset - f.tell()) + bad)
-        f.seek(P._SLOT_B_OFFSET if name == "A" else P._SLOT_A_OFFSET)
-        f.write(P._pack_slot(generation=active["generation"] + 1, payload_offset=active["payload_offset"],
+        f.seek(C._SLOT_B_OFFSET if name == "A" else C._SLOT_A_OFFSET)
+        f.write(C._pack_slot(generation=active["generation"] + 1, payload_offset=active["payload_offset"],
                              payload_length=active["payload_length"], metadata_offset=offset,
                              metadata_length=len(bad), hot_offset=active.get("hot_offset", 0),
                              hot_length=active.get("hot_length", 0)))
@@ -97,6 +98,76 @@ def test_npy_and_npz_round_trip(tmp_path, dtype):
     np.testing.assert_array_equal(to_np(pc.load_npz(str(npz))), x)
 
 
+def test_npy_and_npz_stream_every_view_by_panels_and_map_back(tmp_path, monkeypatch):
+    # save_npy / save_npz write a panel of rows at a time (never the whole object in NumPy; a
+    # transposed matrix in Fortran order, as stored); load_npz maps an uncompressed member and
+    # streams a compressed one (bug catalog 531, 534).
+    from pycauset._internal.api import io as pio
+
+    monkeypatch.setattr(pio, "_PANEL_BYTES", 64)  # panels of 2 rows of 4 float64
+    rng = np.random.default_rng(3)
+    a = rng.standard_normal((7, 4))
+    A = pc.matrix(a)
+    s, c = a[:4] + a[:4].T, np.triu(a[:4] > 0, 1)
+    cases = [(A, a), (A.T, a.T), (2.5 * A, 2.5 * a), (pc.vector(a[:, 0]), a[:, 0]),
+             (pc.vector(a[:, 0]).T, a[None, :, 0]), (pc.matrix(a > 0), a > 0), (pc.symmetric(s), s),
+             (pc.causal_matrix(c), c), (pc.causal_matrix(c).T, c.T)]
+    for obj, ref in cases:
+        npy, npz, comp = tmp_path / "x.npy", tmp_path / "x.npz", tmp_path / "c.npz"
+        pc.save_npy(obj, npy)
+        pc.save_npz(obj, npz, key="k")
+        np.savez_compressed(comp, k=ref)
+        np.testing.assert_array_equal(np.load(npy), ref)
+        np.testing.assert_array_equal(np.load(npz)["k"], ref)
+        for loaded in (pc.load_npy(npy), pc.load_npz(npz), pc.load_npz(comp)):
+            np.testing.assert_array_equal(np.asarray(loaded), ref)
+        if ref.dtype != bool:
+            assert pc.load_npz(npz).backing_file == str(npz.resolve())  # mapped from the archive
+    # np.savez puts a member's data after its zip header at any byte: mapped only where its
+    # elements are aligned (a misaligned double is undefined behaviour), else read once.
+    for name in ("k", "kk", "kkk", "kkkk", "kkkkkkk"):
+        np.savez(tmp_path / "n.npz", **{name: a})
+        np.testing.assert_array_equal(np.asarray(pc.load_npz(tmp_path / "n.npz")), a)
+    pc.save_npy(A.T, tmp_path / "t.npy")
+    with open(tmp_path / "t.npy", "rb") as f:
+        np.lib.format.read_magic(f)
+        assert np.lib.format.read_array_header_1_0(f)[1]  # Fortran order: A's rows as stored
+    pc.save_npy(A, tmp_path / "f.npy", dtype=np.float32)
+    np.testing.assert_array_equal(np.load(tmp_path / "f.npy"), a.astype(np.float32))
+    # The file is replaced, not rewritten in place: a mapping of the old one keeps its values.
+    old = pc.load_npy(tmp_path / "x.npy")
+    pc.save_npy(pc.zeros((3, 3)), tmp_path / "x.npy")
+    np.testing.assert_array_equal(np.asarray(old), cases[-1][1])
+
+
+def test_save_npy_past_the_budget_writes_the_values_straight_into_the_payload(tmp_path, monkeypatch):
+    # A matrix the budget sends to a file is written out dense by the engine into the .npy's payload
+    # (each value once); a panel of rows was a new storage first, a file of its own (catalog 600).
+    from pycauset._internal.context import native as _native
+
+    taken = []
+    write = _native._write_dense_section
+    monkeypatch.setattr(_native, "_write_dense_section", lambda *a: taken.append(write(*a)) or taken[-1])
+    rng = np.random.default_rng(6)
+    old = pc.get_memory_limit()
+    for dt in ("float32", "float64", "int8", "float16", "complex64"):
+        a = (rng.standard_normal((1100, 1100)) * 50).astype(dt)  # over 1 MB (below it, RAM)
+        T, S = pc.triu(pc.matrix(a)), pc.symmetric(pc.matrix(a + a.T))
+        for obj in (T, T.T, T * 3, S, S.T * 2):
+            ref = pc.to_numpy(obj)
+            pc.set_memory_limit(1 << 20)
+            try:
+                pc.save_npy(obj, tmp_path / "x.npy")
+            finally:
+                pc.set_memory_limit(old)
+            got = np.load(tmp_path / "x.npy")
+            assert got.dtype == ref.dtype
+            np.testing.assert_array_equal(got, ref)
+            assert taken.pop() is True
+    pc.save_npy(T, tmp_path / "x.npy")  # in the budget: the export's panels
+    assert taken.pop() is False
+
+
 def test_convert_file_between_formats(tmp_path):
     x = np.arange(9.0).reshape(3, 3)
     src = tmp_path / "x.npy"
@@ -113,7 +184,7 @@ def test_convert_file_between_formats(tmp_path):
 
 def test_corrupt_metadata_magic_fails(saved):
     path, _ = saved
-    active, _, _ = P._read_active_slot_and_typed_metadata(path)
+    active, _, _ = C._read_active_slot_and_typed_metadata(path)
     _flip_byte(path, active["metadata_offset"])  # first byte of the block magic
     with pytest.raises(ValueError, match="metadata block magic mismatch|no valid header slot"):
         pc.load(str(path))
@@ -191,18 +262,18 @@ def test_F129_payload_shorter_than_the_shape_raises(tmp_path):
 
     src = tmp_path / "s.pycauset"
     pc.save(pc.matrix(np.arange(64.0).reshape(8, 8)), src)
-    active, _, meta = P._read_active_slot_and_typed_metadata(Path(src))
+    active, _, meta = C._read_active_slot_and_typed_metadata(Path(src))
     m = dict(meta)
     m.update(rows=9, cols=9)
-    payload = P._encode_metadata_top_map(m)
-    block = (P._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
-             + struct.pack("<QII", len(payload), P._crc32(payload), 0) + payload)
+    payload = C._encode_metadata_top_map(m)
+    block = (C._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
+             + struct.pack("<QII", len(payload), C._crc32(payload), 0) + payload)
     with open(src, "r+b") as f:  # a newer slot pointing at the rewritten metadata
         f.seek(0, 2)
-        off = P._align_up(f.tell(), 16)
+        off = C._align_up(f.tell(), 16)
         f.write(b"\0" * (off - f.tell()) + block)
-        f.seek(P._SLOT_B_OFFSET)
-        f.write(P._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
+        f.seek(C._SLOT_B_OFFSET)
+        f.write(C._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
                              metadata_offset=off, metadata_length=len(block), hot_offset=0, hot_length=0))
     with pytest.raises(ValueError, match="payload is 512 bytes"):
         pc.load(src)
@@ -230,12 +301,12 @@ def _rewrite_metadata(src, in_place=False, **changes):
     `in_place`: over the old block, the file cut after it (as small as such a file can be)."""
     from pathlib import Path
 
-    active, _, meta = P._read_active_slot_and_typed_metadata(Path(src))
+    active, _, meta = C._read_active_slot_and_typed_metadata(Path(src))
     m = dict(meta)
     m.update(changes)
-    payload = P._encode_metadata_top_map(m)
-    block = (P._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
-             + struct.pack("<QII", len(payload), P._crc32(payload), 0) + payload)
+    payload = C._encode_metadata_top_map(m)
+    block = (C._METADATA_BLOCK_MAGIC + struct.pack("<III", 1, 1, 0)
+             + struct.pack("<QII", len(payload), C._crc32(payload), 0) + payload)
     with open(src, "r+b") as f:
         if in_place:
             off = active["metadata_offset"]
@@ -244,10 +315,10 @@ def _rewrite_metadata(src, in_place=False, **changes):
             f.truncate(off + len(block))
         else:
             f.seek(0, 2)
-            off = P._align_up(f.tell(), 16)
+            off = C._align_up(f.tell(), 16)
             f.write(b"\0" * (off - f.tell()) + block)
-        f.seek(P._SLOT_B_OFFSET)
-        f.write(P._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
+        f.seek(C._SLOT_B_OFFSET)
+        f.write(C._pack_slot(generation=5, payload_offset=4096, payload_length=active["payload_length"],
                              metadata_offset=off, metadata_length=len(block), hot_offset=0, hot_length=0))
 
 
@@ -283,3 +354,39 @@ def test_a_dense_bool_file_with_a_short_payload_raises_value_error(tmp_path):
     _rewrite_metadata(src, in_place=True, structure="dense", payload_layout={"kind": "raw_dense", "params": {}})
     with pytest.raises(ValueError, match="invalid file"):
         pc.load(src)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32", "float16", "complex128", "complex64", "int8", "int64",
+                                   "uint16", "uint64", "bool"])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_load_npy_mmap_mode_c_maps_the_file_copy_on_write(tmp_path, dtype, order):
+    # Bug catalog 525: the import copied the whole file. mmap_mode="c" maps it (bool: packed
+    # bits, still copied); writes go to private pages, never to the file.
+    a = (np.arange(35).reshape(5, 7) * 1.5 % 4).astype(dtype)
+    a = np.asfortranarray(a) if order == "F" else np.ascontiguousarray(a)
+    path = tmp_path / "a.npy"
+    np.save(path, a)
+    m = pc.load_npy(path, mmap_mode="c")
+    assert m.dtype == a.dtype
+    np.testing.assert_array_equal(np.asarray(m), a)
+    mapped = dtype != "bool"
+    assert (m.backing_file == str(path.resolve())) == mapped
+    m[0, 0] = 1
+    assert np.asarray(m)[0, 0] == 1
+    np.testing.assert_array_equal(np.load(path), a)  # the file is unchanged
+    v = pc.load_npy(path, mmap_mode="c")
+    np.testing.assert_array_equal(np.asarray(v), a)  # a second mapping sees the file, not m's write
+
+
+def test_load_npy_mmap_mode_c_vectors_byte_order_and_refusals(tmp_path):
+    np.save(tmp_path / "v.npy", np.arange(5.0))
+    v = pc.load_npy(tmp_path / "v.npy", mmap_mode="c")
+    assert isinstance(v, pc.DenseVector)
+    np.testing.assert_array_equal(np.asarray(v), np.arange(5.0))
+    big_endian = np.arange(6.0).reshape(2, 3).astype(">f8")
+    np.save(tmp_path / "b.npy", big_endian)
+    np.testing.assert_array_equal(np.asarray(pc.load_npy(tmp_path / "b.npy", mmap_mode="c")), big_endian)  # copied
+    assert pc.load_npy(tmp_path / "v.npy").backing_file == str((tmp_path / "v.npy").resolve())  # the default maps
+    assert pc.load_npy(tmp_path / "v.npy", mmap_mode=None).backing_file != str((tmp_path / "v.npy").resolve())
+    with pytest.raises(ValueError, match="mmap_mode"):
+        pc.load_npy(tmp_path / "v.npy", mmap_mode="r+")

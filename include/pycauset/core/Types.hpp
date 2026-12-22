@@ -17,7 +17,8 @@ enum class Structure : uint32_t {
     VECTOR = 7,
     UNIT_VECTOR = 8,
     HERMITIAN = 9,       // packed upper triangle, A == A^H (complex dtypes)
-    SKEW_HERMITIAN = 10  // packed upper triangle, A == -A^H (complex dtypes)
+    SKEW_HERMITIAN = 10, // packed upper triangle, A == -A^H (complex dtypes)
+    BLOCK = 11           // a grid of other matrices (matrix/BlockMatrix.hpp)
 };
 
 enum class DataType : uint32_t {
@@ -40,6 +41,17 @@ enum class DataType : uint32_t {
     UINT64 = 15
 };
 
+// Canonical dtype names (match python/pycauset/_internal/dtypes.py), indexed by DataType's value:
+// the one name table (file prefixes, messages, parse_dtype_name).
+constexpr const char* dtype_name(DataType dt) {
+    constexpr const char* names[] = {"unknown",         "bool",            "int32",           "float64",
+                                     "float16",         "float32",         "int16",           "complex_float16",
+                                     "complex_float32", "complex_float64", "int8",            "int64",
+                                     "uint8",           "uint16",          "uint32",          "uint64"};
+    const auto i = static_cast<uint32_t>(dt);
+    return i < sizeof(names) / sizeof(names[0]) ? names[i] : "unknown";
+}
+
 // Kind predicates: the one definition (six files had their own copies).
 constexpr bool is_complex_dtype(DataType d) {
     return d == DataType::COMPLEX_FLOAT16 || d == DataType::COMPLEX_FLOAT32 || d == DataType::COMPLEX_FLOAT64;
@@ -53,26 +65,20 @@ constexpr bool is_signed_int_dtype(DataType d) {
 constexpr bool is_unsigned_int_dtype(DataType d) {
     return d == DataType::UINT8 || d == DataType::UINT16 || d == DataType::UINT32 || d == DataType::UINT64;
 }
+// The dtypes BLAS computes in (?gemm and friends): single and double precision, real and complex.
+constexpr bool is_blas_dtype(DataType d) {
+    return d == DataType::FLOAT32 || d == DataType::FLOAT64 || d == DataType::COMPLEX_FLOAT32 ||
+           d == DataType::COMPLEX_FLOAT64;
+}
 constexpr bool is_int_dtype(DataType d) { return is_signed_int_dtype(d) || is_unsigned_int_dtype(d); }  // not bool
 constexpr bool is_integer_or_bit(DataType d) { return d == DataType::BIT || is_int_dtype(d); }
 
-// The two dtype tiers (review/features/TIERS.md). Fast-tier dtypes have kernels. A storage-tier
+// The two dtype tiers (documentation/dev/design/TIERS.md). Fast-tier dtypes have kernels. A storage-tier
 // dtype is stored, read, converted, exported and saved like any other, but an operation converts
 // it to its compute dtype first (exact: the compute dtype holds every value, uint64 only below
-// 2^63) and narrows a storage-tier result at the end.
+// 2^63; rules::compute_dtype, DtypeRules.hpp) and narrows a storage-tier result at the end.
 constexpr bool is_storage_tier(DataType d) {
     return is_unsigned_int_dtype(d) || d == DataType::FLOAT16 || d == DataType::COMPLEX_FLOAT16;
-}
-constexpr DataType compute_dtype(DataType d) {
-    switch (d) {
-        case DataType::UINT8: return DataType::INT16;
-        case DataType::UINT16: return DataType::INT32;
-        case DataType::UINT32: return DataType::INT64;
-        case DataType::UINT64: return DataType::INT64;
-        case DataType::FLOAT16: return DataType::FLOAT32;
-        case DataType::COMPLEX_FLOAT16: return DataType::COMPLEX_FLOAT32;
-        default: return d;
-    }
 }
 
 }

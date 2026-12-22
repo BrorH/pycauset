@@ -1,7 +1,9 @@
 // Factorisations, solvers, eigen problems, matrix norms and rank, pinv and compute_k: the LAPACK
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
+#include "pycauset/math/DtypeRules.hpp"
 #include "pycauset/math/DerivedCache.hpp"
 #include <cstdio>
 #include "pycauset/math/ScalarOps.hpp"
@@ -11,6 +13,7 @@
 #include "pycauset/matrix/TriangularMatrix.hpp"
 #include "pycauset/matrix/TriangularBitMatrix.hpp"
 #include "pycauset/matrix/BitClosureMatrix.hpp"
+#include "pycauset/order/RelationMatrix.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/core/DTypeDispatch.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -35,7 +38,7 @@
 #include "pycauset/math/ValueBounds.hpp"
 #include "pycauset/compute/cpu/Blas.hpp"  // scipy-openblas64; never <cblas.h>
 #include "pycauset/math/Reductions.hpp"
-#include "pycauset/compute/ComputeContext.hpp"
+#include "pycauset/compute/cpu/CpuSolver.hpp"
 #include <stdexcept>
 #include <bit>
 #include <vector>
@@ -50,6 +53,7 @@
 #include <algorithm>
 #include <numeric>
 #include "pycauset/core/Int128.hpp"
+#include "Pattern.hpp"
 
 namespace pycauset {
 
@@ -66,10 +70,16 @@ DataType lapack_dtype(DataType a, DataType b) {
 }
 
 // The LAPACK kernels (compute/cpu/CpuLinalg.cpp) read a plain dense matrix in a LAPACK dtype;
-// every other dtype, structure and view is written out with the shared typed reader first.
-static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt) {
+// every other dtype, structure and view is written out with the shared typed reader first,
+// after the plan of routine `w` (core/MemoryPlan.hpp: its RAM claimed for the call, held by
+// `plan`; past RAM the call is refused before anything is written).
+static std::unique_ptr<MatrixBase> lapack_input(const MatrixBase& a, DataType& dt, cpu::LapackWork w, core::Plan& plan) {
     dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    plan = core::Plan(cpu::lapack_cost(w, a.rows(), a.cols(), 0, dt));
     if (a.get_structure() == Structure::DENSE && a.get_data_type() == dt && is_plain(a)) return nullptr;
+    // A causal matrix of points (or a closure over one) builds its bits here as planned, on this
+    // thread: the dense copy LAPACK reads takes 64 or 128 times their memory (RelationMatrix.hpp).
+    order::build_planned(a);
     return convert(a, dt);
 }
 
@@ -101,6 +111,35 @@ static R lapy3(R x, R y) {
     const R a = x / w, b = y / w;
     return w * std::sqrt(a * a + b * b);
 }
+
+// A row of b divided by a real pivot (NumPy's values exactly), or by a complex one as the complex
+// triangular solve does: times the pivot's reciprocal, formed by the ratio method (NumPy's values
+// exactly; a complex division differed in the last bit in 2 of 3 cases).
+template <typename E>
+static void divide_by_pivot(E* row, uint64_t k, std::complex<double> d) {
+    const E di = static_cast<E>(d.real());
+    for (uint64_t j = 0; j < k; ++j) row[j] = row[j] / di;
+}
+template <typename V>
+static void divide_by_pivot(std::complex<V>* row, uint64_t k, std::complex<double> d) {
+    const std::complex<V> di(d);
+    const V ar = di.real(), ai = di.imag();
+    V ir, ii;
+    if (std::abs(ai) <= std::abs(ar)) {
+        const V ratio = ai / ar, den = V(1) / (ar * (V(1) + ratio * ratio));
+        ir = den;
+        ii = -ratio * den;
+    } else {
+        const V ratio = ar / ai, den = V(1) / (ai * (V(1) + ratio * ratio));
+        ir = ratio * den;
+        ii = -den;
+    }
+    for (uint64_t j = 0; j < k; ++j) {
+        const V br = row[j].real(), bi = row[j].imag();
+        row[j] = std::complex<V>(br * ir - bi * ii, br * ii + bi * ir);
+    }
+}
+
 static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const MatrixBase& b, bool least_squares);
 static std::unique_ptr<MatrixBase> diagonal_matrix_of(DataType dt, const std::vector<std::complex<double>>& d);
 static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z);
@@ -112,59 +151,93 @@ static void require_square(const MatrixBase& a, const char* op) {
     if (a.rows() != a.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
 }
 
-// Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
-// structure and view in the LAPACK dtype. Not positive definite: std::domain_error.
-std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a, const std::string& result_file) {
-    require_square(a, "cholesky");
-    auto compute = [&]() -> std::unique_ptr<MatrixBase> {
-    if (result_file.empty())
-        if (const auto r = diagonal_rule(a)) {
-            // ?potrf: the real part of each pivot, which must be positive; L = diag(sqrt(d)).
-            std::vector<std::complex<double>> l(r->d.size());
-            for (size_t i = 0; i < l.size(); ++i) {
-                const double x = r->d[i].real();
-                if (!(x > 0.0)) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
-                l[i] = r->single ? static_cast<double>(std::sqrt(static_cast<float>(x))) : std::sqrt(x);
-            }
-            debug_trace::set_last("cholesky.diagonal");
-            return diagonal_matrix_of(r->dt, l);
-        }
-    DataType dt;
-    auto h = lapack_input(a, dt);
-    auto out = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::DENSE, result_file);
-    ComputeContext::instance().get_device()->cholesky(h ? *h : a, *out);
-    return out;
-    };
-    // A named result file is the caller's: computed into it, not kept.
-    return result_file.empty() ? cached_matrix(a, "cholesky", compute) : compute();
+// ?potrf of a diagonal: the real part of each pivot, which must be positive; L = diag(sqrt(d)).
+static std::unique_ptr<MatrixBase> diagonal_cholesky(const DiagonalRule& r) {
+    std::vector<std::complex<double>> l(r.d.size());
+    for (size_t i = 0; i < l.size(); ++i) {
+        const double x = r.d[i].real();
+        if (!(x > 0.0)) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
+        l[i] = r.single ? static_cast<double>(std::sqrt(static_cast<float>(x))) : std::sqrt(x);
+    }
+    debug_trace::set_last("cholesky.diagonal");
+    return diagonal_matrix_of(r.dt, l);
 }
 
-// LU with partial pivoting, SciPy's lu (NumPy has none): A = P L U with P (m, m) real,
-// L (m, k) unit lower, U (k, n); any dtype, structure and view in the LAPACK dtype.
-std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
+// A square triangular factor stored as its class: an upper triangle, or a lower one as the
+// transposed view of an upper triangle (its diagonal stored: L's unit diagonal too). A rectangular
+// factor (lu's L of a wide matrix, qr's R of a tall one) stays dense.
+static std::unique_ptr<MatrixBase> as_triangle(std::unique_ptr<MatrixBase> f, bool lower) {
+    if (f->rows() != f->cols()) return f;
+    if (!lower) return pack_as(*f, Structure::TRIANGULAR, true);
+    return pack_as(*f->transpose(), Structure::TRIANGULAR, true)->transpose();
+}
+
+// Cholesky, NumPy's cholesky: lower L with A = L L^H, reading the lower triangle; any dtype,
+// structure and view in the LAPACK dtype; L a lower triangle. Not positive definite: std::domain_error.
+std::unique_ptr<MatrixBase> cholesky(const MatrixBase& a) {
+    require_square(a, "cholesky");
+    auto compute = [&]() -> std::unique_ptr<MatrixBase> {
+        if (const auto r = diagonal_rule(a)) return diagonal_cholesky(*r);
+        DataType dt;
+        core::Plan plan;
+        auto h = lapack_input(a, dt, cpu::LapackWork::Cholesky, plan);
+        auto lt = ObjectFactory::create_matrix(a.rows(), a.cols(), dt, Structure::TRIANGULAR, "", MatrixOptions{true});
+        cpu::cholesky(h ? *h : a, *lt);  // L^T
+        return lt->transpose();
+    };
+    return cached_matrix(a, "cholesky", compute);
+}
+
+// LU with partial pivoting, SciPy's lu_factor: (LU, piv). LU (m x n) holds L below the diagonal
+// (its unit diagonal implied) and U on and above it; piv (int32) the 0-based row interchanges.
+// LU is the transposed view of the factor's column-major storage (what ?getrf and the solves
+// work on: no copy either way). A derived value, so solve / det / inv / lu / lu_solve of the same
+// matrix factor it once.
+std::pair<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>> lu_factor(const MatrixBase& a) {
+    auto t = cached_tuple<MatrixBase, VectorBase>(a, "lu_factor", "", [&] {
+        DataType dt;
+        core::Plan plan;
+        auto h = lapack_input(a, dt, cpu::LapackWork::LuFactor, plan);
+        const uint64_t m = a.rows(), n = a.cols();
+        auto f = ObjectFactory::create_matrix(n, m, dt, Structure::DENSE, "");
+        auto piv = ObjectFactory::create_vector(std::min(m, n), DataType::INT32, Structure::VECTOR, "");
+        cpu::lu_factor(h ? *h : a, *f, *piv);
+        return std::make_tuple(f->transpose(), std::move(piv));
+    });
+    return {std::move(std::get<0>(t)), std::move(std::get<1>(t))};
+}
+
+// LU with partial pivoting, SciPy's lu with p_indices=True (NumPy has none): A = L[p] @ U with p
+// the m row indices (int64; a dense m x m permutation was 1.15 GB at m = 12,000), L (m, k) unit
+// lower, U (k, n); any dtype, structure and view in the LAPACK dtype; a square L or U a triangle.
+// Unpacked from lu_factor's (cached) factor.
+std::tuple<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> lu(const MatrixBase& a)
 {
-    return cached_tuple<MatrixBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
+    return cached_tuple<VectorBase, MatrixBase, MatrixBase>(a, "lu", "", [&] {
+    const uint64_t m = a.rows();
+    auto p = ObjectFactory::create_vector(m, DataType::INT64, Structure::VECTOR, "");
     if (const auto r = diagonal_rule(a)) {
         // ?getrf pivots on the diagonal (each column's only nonzero; a zero column swaps nothing):
-        // P = L = I, U = A.
-        const uint64_t n = a.rows();
+        // p = 0..n-1, L = I, U = A.
+        auto* pv = &cls::expect<DenseVector<int64_t>>(*p);
+        for (uint64_t i = 0; i < m; ++i) pv->data()[i] = static_cast<int64_t>(i);
         debug_trace::set_last("lu.diagonal");
-        return std::make_tuple(make_matrix(Structure::IDENTITY, real_dtype(r->dt), n, n),
-                               make_matrix(Structure::IDENTITY, r->dt, n, n), diagonal_matrix_of(r->dt, r->d));
+        return std::make_tuple(std::move(p), make_matrix(Structure::IDENTITY, r->dt, m, m),
+                               diagonal_matrix_of(r->dt, r->d));
     }
-    DataType dt;
-    auto h = lapack_input(a, dt);
-    const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
-    auto p = ObjectFactory::create_matrix(m, m, real_dtype(dt), Structure::DENSE, "");
+    const uint64_t n = a.cols(), k = std::min(m, n);
+    const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lu, m, n, 0, dt));  // (the factor's plan nests in it)
+    auto [f, piv] = lu_factor(a);
     auto l = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto u = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->lu(h ? *h : a, *p, *l, *u);
-    return std::make_tuple(std::move(p), std::move(l), std::move(u));
+    cpu::lu_unpack(*f->transpose(), *piv, *p, *l, *u);
+    return std::make_tuple(std::move(p), as_triangle(std::move(l), true), as_triangle(std::move(u), false));
     });
 }
 
 // QR, NumPy's qr: reduced Q (m, k) and R (k, n), or complete Q (m, m) and R (m, n); any dtype,
-// structure and view in the LAPACK dtype.
+// structure and view in the LAPACK dtype; a square R an upper triangle.
 std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const MatrixBase& a, bool complete) {
     return cached_tuple<MatrixBase, MatrixBase>(a, "qr", complete ? "complete" : "reduced", [&] {
     if (const auto r = diagonal_rule(a)) {
@@ -194,12 +267,13 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<MatrixBase>> qr(const Ma
                                diagonal_matrix_of(r->dt, rr));
     }
     DataType dt;
-    auto h = lapack_input(a, dt);
+    core::Plan plan;
+    auto h = lapack_input(a, dt, cpu::LapackWork::Qr, plan);
     const uint64_t m = a.rows(), n = a.cols(), k = complete ? m : std::min(m, n);
     auto q = ObjectFactory::create_matrix(m, k, dt, Structure::DENSE, "");
     auto r = ObjectFactory::create_matrix(k, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->qr(h ? *h : a, *q, *r);
-    return std::make_tuple(std::move(q), std::move(r));
+    cpu::qr(h ? *h : a, *q, *r);
+    return std::make_tuple(std::move(q), as_triangle(std::move(r), false));
     });
 }
 
@@ -225,11 +299,7 @@ std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std::unique
 
 // A float32 / float64 vector of the given values (the real results of the diagonal rules).
 static std::unique_ptr<VectorBase> real_vector(const std::vector<double>& v, bool single) {
-    auto out = ObjectFactory::create_vector(v.size(), single ? DataType::FLOAT32 : DataType::FLOAT64, Structure::VECTOR, "");
-    if (auto* od = dynamic_cast<DenseVector<double>*>(out.get())) std::copy(v.begin(), v.end(), od->data());
-    else if (auto* of = dynamic_cast<DenseVector<float>*>(out.get())) std::transform(v.begin(), v.end(), of->data(), [](double x) { return static_cast<float>(x); });
-    else throw std::logic_error("real_vector: unexpected vector class");
-    return out;
+    return derived_algebra::make_vector(single ? DataType::FLOAT32 : DataType::FLOAT64, v);
 }
 
 // Structure rule for the spectral functions of a diagonal or identity matrix (the dense route is
@@ -244,7 +314,8 @@ static std::vector<std::complex<double>> lapack_diagonal(const MatrixBase& a, bo
     const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
     single = dt == DataType::FLOAT32 || dt == DataType::COMPLEX_FLOAT32;
     std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-    if (d.empty() || !read_diagonal(a, d.data())) return {};
+    if (d.empty()) return {};
+    read_diagonal(a, d.data());
     for (auto& z : d) {
         if (single) z = std::complex<double>(std::complex<float>(z));
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) return {};
@@ -305,38 +376,10 @@ static std::unique_ptr<MatrixBase> diagonal_solve(const DiagonalRule& r, const M
                 std::fill(row, row + k, E(0));
                 continue;
             }
-            if constexpr (std::is_floating_point_v<E>) {
-                const E di = static_cast<E>(r.d[i].real());
-                for (uint64_t j = 0; j < k; ++j) row[j] = row[j] / di;  // NumPy's values exactly
-            } else {
-                // The complex triangular solve multiplies by the pivot's reciprocal, formed by
-                // the ratio method (NumPy's values exactly; a complex division differed in the
-                // last bit in 2 of 3 cases).
-                using V = typename E::value_type;
-                const E di(r.d[i]);
-                const V ar = di.real(), ai = di.imag();
-                V ir, ii;
-                if (std::abs(ai) <= std::abs(ar)) {
-                    const V ratio = ai / ar, den = V(1) / (ar * (V(1) + ratio * ratio));
-                    ir = den;
-                    ii = -ratio * den;
-                } else {
-                    const V ratio = ar / ai, den = V(1) / (ai * (V(1) + ratio * ratio));
-                    ir = ratio * den;
-                    ii = -den;
-                }
-                for (uint64_t j = 0; j < k; ++j) {
-                    const V br = row[j].real(), bi = row[j].imag();
-                    row[j] = E(br * ir - bi * ii, br * ii + bi * ir);
-                }
-            }
+            divide_by_pivot(row, k, r.d[i]);
         }
     };
-    if (auto* m = dynamic_cast<DenseMatrix<double>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<float>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<std::complex<double>>*>(x.get())) run(m->data());
-    else if (auto* m = dynamic_cast<DenseMatrix<std::complex<float>>*>(x.get())) run(m->data());
-    else return nullptr;
+    if (!with_blas_data(*x, run)) return nullptr;
     if (!finite) return nullptr;
     debug_trace::set_last(least_squares ? "lstsq.diagonal" : "solve.diagonal");
     return x;
@@ -407,13 +450,11 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     // The LAPACK kernel reads dense storage in a LAPACK dtype: integers/bit in float64,
     // float16 in float32, complex32 in complex64 (NumPy's rule); any structure or view is
     // written out first.
-    {
-        const DataType in = a.get_data_type();
-        const DataType want = lapack_dtype(in, in);
-        if (a.get_structure() != Structure::DENSE || in != want || !is_plain(a)) {
-            return svd_compute(*convert(a, want), full_matrices, compute_uv);
-        }
-    }
+    const DataType want = lapack_dtype(a.get_data_type(), a.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(compute_uv ? cpu::LapackWork::Svd : cpu::LapackWork::Svdvals, a.rows(),
+                                           a.cols(), 0, want));
+    if (a.get_structure() != Structure::DENSE || a.get_data_type() != want || !is_plain(a))
+        return svd_compute(*convert(a, want), full_matrices, compute_uv);
     const uint64_t m = a.rows(), n = a.cols(), k = std::min(m, n);
     const DataType dtype = a.get_data_type();
     const DataType s_dtype = dtype == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32
@@ -423,11 +464,70 @@ static std::tuple<std::unique_ptr<MatrixBase>, std::unique_ptr<VectorBase>, std:
     auto u = ObjectFactory::create_matrix(m, !compute_uv ? 0 : full_matrices ? m : k, dtype, Structure::DENSE, "");
     auto s = ObjectFactory::create_vector(k, s_dtype, Structure::VECTOR, "");
     auto vt = ObjectFactory::create_matrix(!compute_uv ? 0 : full_matrices ? n : k, n, dtype, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->svd(a, *u, *s, *vt);
+    cpu::svd(a, *u, *s, *vt);
     return std::make_tuple(std::move(u), std::move(s), std::move(vt));
 }
 
-std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, const std::string& result_file)
+// The widest right-hand side a triangular solve takes by substitution over the stored rows.
+constexpr uint64_t kThinRhs = 64;
+
+// The LAPACK kernels read dense storage of one dtype: any structure, view or other dtype is
+// written out first (O(n^2) in front of O(n^3)); nullptr when m is ready as it is.
+static std::unique_ptr<MatrixBase> ready_input(const MatrixBase& m, DataType dt) {
+    if (m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m)) return nullptr;
+    return convert(m, dt);
+}
+
+// X = op(A)^-1 B from an LU factor (lu_factor's or SciPy's (lu, piv)): the factor's column-major
+// storage is lu's transpose, read in place when lu is lu_factor's view, else written out.
+static std::unique_ptr<MatrixBase> lu_solve_with(const MatrixBase& lu, const std::vector<int64_t>& piv,
+                                                 const MatrixBase& b, int trans, bool singular_raises) {
+    const DataType dt = lapack_dtype(lu.get_data_type(), b.get_data_type());
+    const auto lt = lu.transpose();
+    const auto pf = ready_input(*lt, dt), pb = ready_input(b, dt);
+    auto x = ObjectFactory::create_matrix(b.rows(), b.cols(), dt, Structure::DENSE);
+    cpu::lu_solve(pf ? *pf : *lt, piv, pb ? *pb : b, *x, trans, singular_raises);
+    return x;
+}
+
+std::unique_ptr<MatrixBase> lu_solve(const MatrixBase& lu, const VectorBase& piv, const MatrixBase& b, int trans) {
+    const uint64_t n = lu.rows();
+    if (lu.cols() != n) throw std::invalid_argument("lu_solve: the LU factor must be square");
+    if (piv.size() != n) throw std::invalid_argument("lu_solve: piv must have one entry per row of the factor");
+    if (b.rows() != n) throw std::invalid_argument("lu_solve: 'b' must have the same number of rows as the factor");
+    if (trans < 0 || trans > 2) throw std::invalid_argument("lu_solve: trans must be 0, 1 or 2");
+    if (!is_integer_or_bit(piv.get_data_type()))
+        throw std::invalid_argument("lu_solve: piv must hold integers (lu_factor's row interchanges)");
+    const DataType dt = lapack_dtype(lu.get_data_type(), b.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
+    // The positions through the shared reader (any integer dtype and view), as int64.
+    const auto row = convert(*as_row_matrix(piv), DataType::INT64);
+    const int64_t* pv = cls::expect<DenseMatrix<int64_t>>(*row).data();
+    std::vector<int64_t> p(pv, pv + n);
+    for (uint64_t i = 0; i < n; ++i)
+        if (p[i] < static_cast<int64_t>(i) || p[i] >= static_cast<int64_t>(n))
+            throw std::invalid_argument("lu_solve: piv[" + std::to_string(i) + "] = " + std::to_string(p[i]) +
+                                        " is not a row interchange of lu_factor's (an integer from " + std::to_string(i) +
+                                        " to n - 1)");
+    return lu_solve_with(lu, p, b, trans, false);
+}
+
+std::unique_ptr<MatrixBase> cho_solve(const MatrixBase& c, bool lower, const MatrixBase& b) {
+    const uint64_t n = c.rows();
+    if (c.cols() != n) throw std::invalid_argument("cho_solve: the Cholesky factor must be square");
+    if (b.rows() != n) throw std::invalid_argument("cho_solve: 'b' must have the same number of rows as the factor");
+    const DataType dt = lapack_dtype(c.get_data_type(), b.get_data_type());
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, b.cols(), dt));  // (before anything is written)
+    const auto pc = ready_input(c, dt), pb = ready_input(b, dt);
+    auto x = ObjectFactory::create_matrix(n, b.cols(), dt, Structure::DENSE);
+    cpu::cho_solve(pc ? *pc : c, lower, pb ? *pb : b, *x);
+    return x;
+}
+
+// NumPy's solve: LU with partial pivoting (lu_factor, a derived value: a second solve with the
+// same matrix, or one after lu / lu_factor / det, reuses the factor), then the two triangular
+// solves.
+std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
 {
     if (a.rows() != a.cols()) {
         throw linalg_error("Last 2 dimensions of the array must be square");  // NumPy's
@@ -435,33 +535,39 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b, cons
     if (a.rows() != b.rows()) {
         throw std::invalid_argument("solve: 'b' must have the same number of rows as 'a'");
     }
-    // The LAPACK kernel reads dense storage of one dtype: any structure, view or other dtype
-    // is written out first (O(n^2) in front of O(n^3)).
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
-    if (result_file.empty())
-        if (const auto r = diagonal_rule(a))
-            if (auto x = diagonal_solve(*r, b, false)) return x;
-    auto ready = [dt](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
-    };
-    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
-    std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
-    const MatrixBase& A = pa ? *pa : a;
-    const MatrixBase& B = pb ? *pb : b;
-
-    auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE, result_file);
+    if (const auto r = diagonal_rule(a))
+        if (auto x = diagonal_solve(*r, b, false)) return x;
     // Structure rule: a triangular or diagonal A is one triangular solve on its dense form, not an
-    // LU. A strictly triangular A (no diagonal) is singular.
+    // LU (?trsm on the mapped storage: no RAM check). A strictly triangular A (no diagonal) is singular.
     const Structure sa = a.get_structure();
-    if (sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL) {
-        if (sa == Structure::TRIANGULAR && !dynamic_cast<const TriangularMatrixBase&>(a).has_diagonal() && a.rows() > 0) {
-            throw pycauset::linalg_error("Singular matrix");
-        }
-        const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
-        ComputeContext::instance().get_device()->solve_triangular(A, B, *x, upper);
-        return x;
+    const bool triangular = sa == Structure::TRIANGULAR || sa == Structure::DIAGONAL;
+    if (!triangular) {
+        const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, a.rows(), a.cols(), b.cols(), dt));
+        // A complex B with a real A: A's factor in the complex dtype (NumPy's), of a copy (not kept).
+        const auto pa = lapack_dtype(a.get_data_type(), a.get_data_type()) == dt ? nullptr : convert(a, dt);
+        const auto [f, piv] = lu_factor(pa ? *pa : a);
+        std::vector<int64_t> p(piv->size());
+        const int32_t* ip = cls::expect<DenseVector<int32_t>>(*piv).data();
+        std::copy(ip, ip + p.size(), p.begin());
+        return lu_solve_with(*f, p, b, 0, true);
     }
-    ComputeContext::instance().get_device()->solve(A, B, *x);
+    if (sa == Structure::TRIANGULAR && !cls::expect<TriangularMatrixBase>(a).has_diagonal() && a.rows() > 0) {
+        throw pycauset::linalg_error("Singular matrix");
+    }
+    const auto pb = ready_input(b, dt);
+    const MatrixBase& B = pb ? *pb : b;
+    auto x = ObjectFactory::create_matrix(B.rows(), B.cols(), dt, Structure::DENSE);
+    // A thin right-hand side (a vector, a few columns): substitution over the triangle's stored
+    // rows, read once (catalog 593); another dtype or a view of it first as a packed triangle in dt.
+    // A wide one is ?trsm's (compute-bound) on the dense form.
+    if (sa == Structure::TRIANGULAR && !a.is_subview() && a.rows() > 0 && B.cols() <= kThinRhs) {
+        if (cpu::solve_triangular_packed(a, B, *x)) return x;
+        if (cpu::solve_triangular_packed(*convert(a, dt, Keep::Structure), B, *x)) return x;
+    }
+    const auto pa = ready_input(a, dt);
+    const bool upper = sa == Structure::DIAGONAL || !a.is_transposed();
+    cpu::solve_triangular(pa ? *pa : a, B, *x, upper);
     return x;
 }
 
@@ -474,15 +580,12 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
         if (auto x = diagonal_solve(*r, b, true)) return x;
     // As solve: the kernel reads dense storage of one LAPACK dtype; anything else is written out.
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
-    auto ready = [dt](const MatrixBase& m) {
-        return m.get_structure() == Structure::DENSE && m.get_data_type() == dt && is_plain(m);
-    };
-    std::unique_ptr<MatrixBase> pa = ready(a) ? nullptr : convert(a, dt);
-    std::unique_ptr<MatrixBase> pb = ready(b) ? nullptr : convert(b, dt);
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Lstsq, a.rows(), a.cols(), b.cols(), dt));
+    const auto pa = ready_input(a, dt), pb = ready_input(b, dt);
     const MatrixBase& A = pa ? *pa : a;
     const MatrixBase& B = pb ? *pb : b;
     auto x = ObjectFactory::create_matrix(A.cols(), B.cols(), dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->lstsq(A, B, *x);
+    cpu::lstsq(A, B, *x);
     return x;
 }
 
@@ -493,16 +596,16 @@ std::unique_ptr<MatrixBase> lstsq(const MatrixBase& a, const MatrixBase& b)
 //   diagonal:            reciprocal diagonal, O(n)
 //   strictly triangular: singular by structure (zero diagonal)
 //   upper triangular:    LAPACK ?trtri on a dense copy; the result is upper triangular and packed
-//                        as such (?trtri is about three times faster than solving against I)
+//                        as such (?trtri is about three times faster than solving against I);
+//                        a lower one through its transpose
+//   symmetric family:    solve(A, I), stored as A's class (S^-1 symmetric, H^-1 Hermitian, ...)
 static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a);
 
 // Entry (i, j) of a matrix in a LAPACK dtype from a complex value (its real part for a real one).
 static void set_complex(MatrixBase& m, uint64_t i, uint64_t j, std::complex<double> z) {
     visit_matrix(m, [&](auto& typed) {
         using E = std::decay_t<decltype(typed.get(0, 0))>;
-        if constexpr (std::is_same_v<E, float> || std::is_same_v<E, double>) typed.set(i, j, static_cast<E>(z.real()));
-        else if constexpr (std::is_same_v<E, std::complex<float>> || std::is_same_v<E, std::complex<double>>)
-            typed.set(i, j, E(z));
+        if constexpr (rules::is_blas_v<E>) typed.set(i, j, rules::Rules<E>::from_complex(z));
         else throw std::logic_error("set_complex: the matrix is not in a LAPACK dtype");
     });
 }
@@ -528,66 +631,59 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
         return out;
     }
     if (st == Structure::TRIANGULAR && !static_cast<const TriangularMatrixBase&>(a).has_diagonal()) return singular();
-    if (st == Structure::DIAGONAL) {
+    if (st == Structure::DIAGONAL && !a.is_subview()) {  // (a window of a diagonal need not be diagonal)
         std::vector<std::complex<double>> d(n);
-        if (read_diagonal(a, d.data())) {  // typed (windows of a diagonal read the general path)
-            auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
-            for (uint64_t i = 0; i < n; ++i) {
-                if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
-                set_complex(*out, i, i, scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]));
-            }
-            return out;
+        read_diagonal(a, d.data());
+        auto out = make_matrix(Structure::DIAGONAL, dt, n, n);
+        for (uint64_t i = 0; i < n; ++i) {
+            if (d[i] == std::complex<double>(0.0, 0.0)) return singular();
+            set_complex(*out, i, i, scalar::true_divide(std::complex<double>(1.0, 0.0), d[i]));
         }
+        return out;
     }
 
     // An upper triangle with its diagonal: LAPACK ?trtri on a dense copy of its logical values (in
     // the LAPACK dtype), the upper part packed. Singular when a diagonal entry is zero.
     if (st == Structure::TRIANGULAR && !a.is_transposed() && !a.is_subview()) {
         auto d = convert(a, dt);
-        ComputeContext::instance().get_device()->triangular_inverse(*d);
+        cpu::triangular_inverse(*d);
         return pack_as(*d, Structure::TRIANGULAR, /*has_diagonal=*/true);
     }
+    // A lower triangle: the transpose of its transpose's inverse.
+    if (st == Structure::TRIANGULAR && a.is_transposed() && !a.is_subview()) return inverse_compute(*a.transpose())->transpose();
+    // The rest: solved against I, stored as the class an odd matrix function gives a's (Pattern.hpp):
+    // the symmetric family keeps its class. The solve's rounding asymmetry is dropped as pack_as
+    // drops it (the lower half; a Hermitian diagonal's imaginary part, an antisymmetric diagonal).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Solve, n, n, n, dt));  // (before the identity is written)
     auto eye = make_matrix(Structure::DENSE, dt, n, n);
     for (uint64_t i = 0; i < n; ++i) set_complex(*eye, i, i, 1.0);
-    auto x = solve(a, *eye, "");
-    return x;
+    auto x = solve(a, *eye);
+    const Structure rs = pattern::unary_result(a, pattern::Algebra{true, 1, 1, false}, x->get_data_type());
+    if (rs == Structure::DENSE) return x;
+    if (rs == Structure::ANTISYMMETRIC)
+        for (uint64_t i = 0; i < n; ++i) set_complex(*x, i, i, 0.0);
+    return pack_as(*x, rs, false);
 }
 
 // Exact symmetry test for real matrices (no tolerance: a "nearly symmetric" matrix is
-// treated as general, which is always correct, just slower).
+// treated as general, which is always correct, just slower): the class, else every element
+// (has_exact_structure: in tiles, a grid from its tiles).
 static bool is_exactly_symmetric(const MatrixBase& a) {
-    if (a.rows() != a.cols()) return false;
-    const DataType dt = a.get_data_type();
-    if (is_complex_dtype(dt)) {
-        return false;
-    }
-    if (a.get_structure() == Structure::SYMMETRIC || a.get_structure() == Structure::IDENTITY ||
-        a.get_structure() == Structure::DIAGONAL) {
-        return true;
-    }
-    const uint64_t n = a.rows();
-    for (uint64_t i = 0; i < n; ++i) {
-        for (uint64_t j = i + 1; j < n; ++j) {
-            if (a.get_element_as_double(i, j) != a.get_element_as_double(j, i)) return false;
-        }
-    }
-    return true;
+    if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
+    const Structure st = a.get_structure();
+    if (st == Structure::SYMMETRIC || st == Structure::IDENTITY || st == Structure::DIAGONAL) return true;
+    return has_exact_structure(a, Structure::SYMMETRIC);
 }
 
 // Exact antisymmetry test for real matrices (A == -A^T, the diagonal 0): the class
-// (AntiSymmetricMatrix, a lazy C - C^T), or every element of a dense one. No tolerance.
+// (AntiSymmetricMatrix, a lazy C - C^T), or every element of a dense matrix, a grid or a
+// window (has_exact_structure). No tolerance.
 static bool is_exactly_antisymmetric(const MatrixBase& a) {
     if (a.rows() != a.cols() || is_complex_dtype(a.get_data_type())) return false;
-    if (a.get_structure() == Structure::ANTISYMMETRIC && !a.is_subview()) return true;
-    if (a.get_structure() != Structure::DENSE && !a.is_subview()) return false;
-    const uint64_t n = a.rows();
-    for (uint64_t i = 0; i < n; ++i) {
-        if (a.get_element_as_double(i, i) != 0.0) return false;
-        for (uint64_t j = i + 1; j < n; ++j)
-            if (a.get_element_as_double(i, j) != -a.get_element_as_double(j, i)) return false;
-    }
-    // Integers past 2**53 compare equal as doubles (2**62 + 1 against -2**62): the exact check.
-    return !is_signed_int_dtype(a.get_data_type()) || has_structure(a, Structure::ANTISYMMETRIC, 0.0, 0.0);
+    const Structure st = a.get_structure();
+    if (st == Structure::ANTISYMMETRIC && !a.is_subview()) return true;
+    if (st != Structure::DENSE && st != Structure::BLOCK && !a.is_subview()) return false;
+    return has_exact_structure(a, Structure::ANTISYMMETRIC);
 }
 
 // The iterative eigen entries take real input only: their kernels read stored values as
@@ -603,38 +699,13 @@ static void require_real(const MatrixBase& a, const char* op) {
 // algorithm's answer is returned). The skew kernels read one triangle, so a symmetric input
 // gave imaginary eigenvalues for a real spectrum.
 static void require_skew(const MatrixBase& a, const char* op) {
-    const uint64_t n = a.rows();
-    // nan is not a skew-symmetry failure (nan != -nan): say what it is.
-    auto no_nan = [&](uint64_t i, uint64_t j, double x) {
-        if (std::isnan(x))
-            throw std::invalid_argument(std::string(op) + ": the matrix holds nan (A[" + std::to_string(i) + ", " +
-                                        std::to_string(j) + "]); its eigenvalues are undefined");
-    };
-    for (uint64_t i = 0; i < n; ++i) {
-        no_nan(i, i, a.get_element_as_double(i, i));
-        for (uint64_t j = i + 1; j < n; ++j) {
-            no_nan(i, j, a.get_element_as_double(i, j));
-            no_nan(j, i, a.get_element_as_double(j, i));
-        }
-    }
-    for (uint64_t i = 0; i < n; ++i) {
-        if (a.get_element_as_double(i, i) != 0.0) {
-            throw std::invalid_argument(std::string(op) + ": the matrix is not skew-symmetric (A[" +
-                                        std::to_string(i) + ", " + std::to_string(i) + "] != 0)");
-        }
-        for (uint64_t j = i + 1; j < n; ++j) {
-            if (a.get_element_as_double(i, j) != -a.get_element_as_double(j, i)) {
-                throw std::invalid_argument(std::string(op) + ": the matrix is not skew-symmetric (A[" +
-                                            std::to_string(i) + ", " + std::to_string(j) + "] != -A[" +
-                                            std::to_string(j) + ", " + std::to_string(i) + "])");
-            }
-        }
-    }
-    // Integers past 2**53 compare equal as doubles (2**62 + 1 against -2**62): the exact check.
-    if (is_signed_int_dtype(a.get_data_type()) && !has_structure(a, Structure::ANTISYMMETRIC, 0.0, 0.0))
-        throw std::invalid_argument(std::string(op) +
-                                    ": the matrix is not skew-symmetric (A[i, j] != -A[j, i] for integer values that "
-                                    "differ past 2**53, where float64 rounds them equal)");
+    if (has_exact_structure(a, Structure::ANTISYMMETRIC)) return;
+    // nan is not a skew-symmetry failure (nan != -nan): said as what it is where the pairs match
+    // once nan is taken to match nan (has_structure's isclose, equal_nan).
+    const DataType dt = a.get_data_type();
+    if (!is_int_dtype(dt) && dt != DataType::BIT && has_structure(a, Structure::ANTISYMMETRIC, 0.0, 0.0))
+        throw std::invalid_argument(std::string(op) + ": the matrix holds nan; its eigenvalues are undefined");
+    throw std::invalid_argument(std::string(op) + ": the matrix is not skew-symmetric (A != -A.T, exactly)");
 }
 
 // The Pauli-Jordan operator iD = i a (C - C^T) is complex but i times a real matrix, which the
@@ -644,8 +715,8 @@ static void require_skew(const MatrixBase& a, const char* op) {
 // are B's with the eigenvalues times i (so top-k works on iD).
 static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a) {
     if (a.is_subview() || a.rows() != a.cols()) return nullptr;
-    const auto* c = dynamic_cast<const BitClosure<std::complex<double>>*>(&a);
-    if (!c || c->is_materialized()) {
+    const BitClosureMatrix* c = a.get_data_type() == DataType::COMPLEX_FLOAT64 ? cls::lazy_closure(a) : nullptr;
+    if (!c) {
         // A stored complex antisymmetric matrix (iD computed, or built from values) whose every
         // real part is exactly 0: its imaginary parts as a real antisymmetric matrix (read once).
         // Its storage placed as any result's (RAM, or a temporary file when large); read a row at a
@@ -657,8 +728,7 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         char* base = reinterpret_cast<char*>(b->data());
         std::vector<std::complex<double>> row(n);
         for (uint64_t i = 0; i < n; ++i) {
-            if (!read_rows(a, i, i + 1, row.data()))
-                for (uint64_t j = i; j < n; ++j) row[j] = a.get_element_as_complex(i, j);
+            read_rows(a, i, i + 1, row.data());
             double* dst = reinterpret_cast<double*>(base + b->get_row_offset(i));  // dst[j - i] is (i, j)
             dst[0] = 0.0;
             for (uint64_t j = i + 1; j < n; ++j) {
@@ -669,27 +739,27 @@ static std::unique_ptr<MatrixBase> imaginary_closure_as_real(const MatrixBase& a
         }
         return b;
     }
-    const std::complex<double> one = view_value(c->one(), a.get_scalar(), a.is_conjugated());
-    const std::complex<double> zero = view_value(c->zero(), a.get_scalar(), a.is_conjugated());
+    const BitView::Cells cells = c->cells();  // complex128 cells: the stored values
+    const std::complex<double> one = view_value(cells.one, a.get_scalar(), a.is_conjugated());
+    const std::complex<double> zero = view_value(cells.zero, a.get_scalar(), a.is_conjugated());
     if (one.real() != 0.0 || zero != std::complex<double>(0.0, 0.0) || !std::isfinite(one.imag())) return nullptr;
     // A transposed antisymmetric closure is its negative (C - C^T)^T = -(C - C^T).
     const double unit = (a.is_transposed() && c->sign() < 0) ? -one.imag() : one.imag();
-    return std::make_unique<BitClosure<double>>(a.rows(), c->bits().shared_mapper(), c->sign(), unit, 0.0);
+    return std::make_unique<BitClosure<double>>(c->bits(), c->sign(), unit, 0.0);
 }
 
 // i w as a complex128 vector (the eigenvalues of iD = i B from B's).
-static std::unique_ptr<VectorBase> times_i(const VectorBase& w, const std::string& result_file) {
+static std::unique_ptr<VectorBase> times_i(const VectorBase& w) {
     const uint64_t k = w.size();
     std::vector<std::complex<double>> x(k);
-    if (k && !read_rows(*as_row_matrix(w), 0, 1, x.data()))
-        for (uint64_t i = 0; i < k; ++i) x[i] = w.get_element_as_complex(i);
-    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
-    auto& d = dynamic_cast<DenseVector<std::complex<double>>&>(*out);
+    if (k) read_rows(*as_row_matrix(w), 0, 1, x.data());
+    auto out = ObjectFactory::create_vector(k, DataType::COMPLEX_FLOAT64, Structure::VECTOR);
+    auto& d = cls::expect<DenseVector<std::complex<double>>>(*out);
     for (uint64_t i = 0; i < k; ++i) d.data()[i] = std::complex<double>(0.0, 1.0) * x[i];
     return out;
 }
 
-// The k eigenvalues of largest magnitude, through matrix-vector products only (CpuSolver::
+// The k eigenvalues of largest magnitude, through matrix-vector products only (cpu::
 // eigvals_arnoldi). Structure rule there, next to the result order it shares: a triangular,
 // diagonal or identity matrix (no window, every element finite) gives its diagonal entries,
 // exactly, with no iteration. The zero matrix gives zeros (its Krylov start is 0 / 0).
@@ -697,8 +767,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     const MatrixBase& a,
     int k,
     int m,
-    double tol,
-    const std::string& result_file
+    double tol
 ) {
     // (m = 0 is the engine's default; the Python layer passes it for m=None and refuses m=0.)
     if (k <= 0) throw std::invalid_argument("eigvals_arnoldi: k must be positive, got " + std::to_string(k));
@@ -710,7 +779,7 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     if (a.rows() != a.cols()) {
         throw std::invalid_argument("eigvals_arnoldi: matrix must be square");
     }
-    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol, ""), result_file);
+    if (const auto b = imaginary_closure_as_real(a)) return times_i(*eigvals_arnoldi(*b, k, m, tol));
     require_real(a, "eigvals_arnoldi");
 
     // Symmetric input -> real eigenvalues (float64 output); otherwise complex128. Symmetric and
@@ -720,8 +789,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     const bool skew = !symmetric && is_exactly_antisymmetric(a);
     auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
                                             symmetric ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64,
-                                            Structure::VECTOR, result_file);
-    ComputeContext::instance().get_device()->eigvals_arnoldi(a, *out, k, m, tol, skew);
+                                            Structure::VECTOR);
+    cpu::eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
 
@@ -732,12 +801,11 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
 static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::complex<double>& factor) {
     const uint64_t n = a.rows(), m = a.cols();
     auto out = ObjectFactory::create_matrix(n, m, DataType::FLOAT64, Structure::DENSE, "");
-    auto& d = dynamic_cast<DenseMatrix<double>&>(*out);
+    auto& d = cls::expect<DenseMatrix<double>>(*out);
     std::vector<std::complex<double>> row(m);
     bool real = true, imag = true;
     for (uint64_t i = 0; i < n && (real || imag); ++i) {
-        if (!read_rows(a, i, i + 1, row.data()))
-            for (uint64_t j = 0; j < m; ++j) row[j] = a.get_element_as_complex(i, j);
+        read_rows(a, i, i + 1, row.data());
         double* r = d.data() + i * m;
         for (uint64_t j = 0; j < m; ++j) {
             const std::complex<double> z = row[j];
@@ -760,7 +828,7 @@ static std::unique_ptr<MatrixBase> complex_as_real(const MatrixBase& a, std::com
 }
 
 // The k eigenpairs of largest magnitude through matrix-vector products only: eigh / eigvalsh
-// (`hermitian`) and eig / eigvals with k. The same solvers as eigvals_arnoldi (CpuSolver::
+// (`hermitian`) and eig / eigvals with k. The same solvers as eigvals_arnoldi (cpu::
 // eig_topk): the matrix is never copied, so it can be file-backed or a lazy closure over the
 // causal bits; the memory is the solver's basis (about 2k vectors of length n) and the n x k
 // result. Hermitian: a real matrix that is exactly symmetric, or iD = i B with B real
@@ -773,8 +841,7 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
     int m,
     double tol,
     bool vectors,
-    bool hermitian,
-    const std::string& result_file
+    bool hermitian
 ) {
     const char* op = hermitian ? (vectors ? "eigh" : "eigvalsh") : (vectors ? "eig" : "eigvals");
     if (k <= 0) throw std::invalid_argument(std::string(op) + ": k must be positive, got " + std::to_string(k));
@@ -813,25 +880,22 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
             (times_i ? "Hermitian (it is i times a real matrix that is not antisymmetric)"
                      : b ? "Hermitian (its values are real, and it is not exactly symmetric)" : "exactly symmetric") +
             "; the top-k solver reads the whole matrix, not one triangle (eig / eigvals with k for a general one)");
-    const auto kind = symmetric ? CpuSolver::TopkKind::Symmetric
-                      : skew    ? CpuSolver::TopkKind::Antisymmetric
-                                : CpuSolver::TopkKind::General;
+    const auto kind = symmetric ? cpu::TopkKind::Symmetric
+                      : skew    ? cpu::TopkKind::Antisymmetric
+                                : cpu::TopkKind::General;
     const DataType vdt = hermitian ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
     const DataType edt = hermitian && !times_i ? DataType::FLOAT64 : DataType::COMPLEX_FLOAT64;
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR,
-                                          result_file.empty() || !vectors ? result_file : result_file + "_vals");
+    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR);
     std::unique_ptr<MatrixBase> v;
     if (vectors)
-        v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE,
-                                         result_file.empty() ? "" : result_file + "_vecs");
-    ComputeContext::instance().get_device()->eig_topk(src, *w, v.get(), k, m, tol, kind, factor, op);
+        v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(k), edt, Structure::DENSE);
+    cpu::eig_topk(src, *w, v.get(), k, m, tol, kind, factor, op);
     return std::make_pair(std::move(w), std::move(v));
 }
 
 std::unique_ptr<VectorBase> eigvals_skew(
     const MatrixBase& a,
-    int k,
-    const std::string& result_file
+    int k
 ) {
     if (k <= 0) {
         throw std::invalid_argument("eigvals_skew: k must be positive");
@@ -840,21 +904,23 @@ std::unique_ptr<VectorBase> eigvals_skew(
         throw std::invalid_argument("eigvals_skew: matrix must be square");
     }
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC)
-        return times_i(*eigvals_skew(*b, k, ""), result_file);
+        return times_i(*eigvals_skew(*b, k));
     require_real(a, "eigvals_skew");
-    require_skew(a, "eigvals_skew");
-
     const uint64_t n = a.rows();
+    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
+    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
+    // allocated or read, the skew check's pass over the matrix too (539).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigvalsh, n, n, 0, DataType::COMPLEX_FLOAT64));
+    require_skew(a, "eigvals_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file);
-    if (kk > 0) ComputeContext::instance().get_device()->eigvals_skew(a, *out, kk);  // 0 x 0: empty
+    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
+    if (kk > 0) cpu::eigvals_skew(a, *out, kk);  // 0 x 0: empty
     return out;
 }
 
 std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
     const MatrixBase& a,
-    int k,
-    const std::string& result_file
+    int k
 ) {
     if (k <= 0) {
         throw std::invalid_argument("eig_skew: k must be positive");
@@ -863,18 +929,21 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_skew(
         throw std::invalid_argument("eig_skew: matrix must be square");
     }
     if (const auto b = imaginary_closure_as_real(a); b && b->get_structure() == Structure::ANTISYMMETRIC) {
-        auto wv = eig_skew(*b, k, result_file);
-        return std::make_pair(times_i(*wv.first, result_file.empty() ? "" : result_file + "_vals"), std::move(wv.second));
+        auto wv = eig_skew(*b, k);
+        return std::make_pair(times_i(*wv.first), std::move(wv.second));
     }
     require_real(a, "eig_skew");
-    require_skew(a, "eig_skew");
-
     const uint64_t n = a.rows();
+    // The Hermitian solve of -iA (skew_hermitian_solve: an n x n complex copy and ?heevd's
+    // workspace), planned as every LAPACK entry: past RAM it is refused before anything is
+    // allocated or read, the skew check's pass over the matrix too (539).
+    const core::Plan plan(cpu::lapack_cost(cpu::LapackWork::Eigh, n, n, 0, DataType::COMPLEX_FLOAT64));
+    require_skew(a, "eig_skew");
     const int kk = static_cast<int>(std::min<uint64_t>(static_cast<uint64_t>(k), n));
-    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR, result_file.empty() ? "" : result_file + "_vals");
-    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE, result_file.empty() ? "" : result_file + "_vecs");
+    auto w = ObjectFactory::create_vector(static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::VECTOR);
+    auto v = ObjectFactory::create_matrix(n, static_cast<uint64_t>(kk), DataType::COMPLEX_FLOAT64, Structure::DENSE);
 
-    if (kk > 0) ComputeContext::instance().get_device()->eig_skew(a, *w, *v, kk);  // 0 x 0: empty
+    if (kk > 0) cpu::eig_skew(a, *w, *v, kk);  // 0 x 0: empty
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -908,19 +977,6 @@ static std::vector<double> singular_values(const MatrixBase& a) {
     return out;
 }
 
-// Rows [i0, i1) of a's logical values into buf (cols wide): the row reader, else the element
-// accessor (windows of structured classes, lazy closures).
-template <typename V>
-static void read_logical_rows(const MatrixBase& a, bool readable, uint64_t i0, uint64_t i1, V* buf) {
-    if (readable && read_rows(a, i0, i1, buf)) return;
-    const uint64_t n = a.cols();
-    for (uint64_t i = i0; i < i1; ++i)
-        for (uint64_t j = 0; j < n; ++j) {
-            if constexpr (std::is_same_v<V, double>) buf[(i - i0) * n + j] = a.get_element_as_double(i, j);
-            else buf[(i - i0) * n + j] = a.get_element_as_complex(i, j);
-        }
-}
-
 // The sums of |a_ij| along each row (cols false: the inf norms) or each column (the 1 norms),
 // in double precision, every sum taken in index order (row sums over j, column sums over i):
 // the values of the serial loop over a dense float64 / complex128 copy it replaces (n = 4097:
@@ -929,7 +985,6 @@ static void read_logical_rows(const MatrixBase& a, bool readable, uint64_t i0, u
 template <typename V>
 static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
     const uint64_t m = a.rows(), n = a.cols();
-    const bool readable = rows_readable(a);
     std::vector<double> sums(cols ? n : m, 0.0);
     // 2^19 values a block (8 MB complex): the rows of a block, read on the pool in tiles.
     const uint64_t block = std::clamp<uint64_t>((uint64_t{1} << 19) / n, 1, m);
@@ -943,7 +998,7 @@ static std::vector<double> abs_line_sums(const MatrixBase& a, bool cols) {
         ParallelFor(0, tiles, [&](size_t t) {
             const uint64_t i0 = b0 + t * tile_rows, i1 = std::min(b1, i0 + tile_rows);
             V* rows = buf.get() + (i0 - b0) * n;
-            read_logical_rows(a, readable, i0, i1, rows);
+            read_rows(a, i0, i1, rows);
             if (cols) return;
             for (uint64_t i = i0; i < i1; ++i) {
                 const V* row = rows + (i - i0) * n;
@@ -974,8 +1029,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     if ((a.get_structure() == Structure::DIAGONAL || a.get_structure() == Structure::IDENTITY) && !a.is_subview() &&
         (ord == "fro" || ord == "nuc" || ord == "2" || ord == "-2")) {
         std::vector<std::complex<double>> d(std::min(a.rows(), a.cols()));
-        if (!read_diagonal(a, d.data()))
-            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        read_diagonal(a, d.data());
         // (Single-precision input is decomposed in single precision, as NumPy's: |d_i| rounded to
         // float32, as LAPACK's complex64 SVD gives it.)
         const DataType ddt = a.get_data_type();
@@ -1028,8 +1082,7 @@ static double matrix_norm_compute(const MatrixBase& a, const std::string& ord) {
     if ((st == Structure::DIAGONAL || st == Structure::IDENTITY) && !a.is_subview()) {
         sums.assign(cols ? n : m, 0.0);
         std::vector<std::complex<double>> d(std::min(m, n));
-        if (!read_diagonal(a, d.data()))
-            for (uint64_t i = 0; i < d.size(); ++i) d[i] = a.get_element_as_complex(i, i);
+        read_diagonal(a, d.data());
         for (uint64_t i = 0; i < d.size(); ++i)
             sums[i] = is_complex_dtype(a.get_data_type()) ? std::abs(d[i]) : std::abs(d[i].real());
         debug_trace::set_last("norm.diagonal");
@@ -1144,20 +1197,18 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
         // ?geev: the diagonal in its order, unit eigenvectors (diagonal_rule).
         const uint64_t n = in.rows();
         const DataType cdt = complex_dtype(r->dt);
-        auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-        if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) std::copy(r->d.begin(), r->d.end(), wd->data());
-        else if (auto* wf = dynamic_cast<DenseVector<std::complex<float>>*>(w.get()))
-            for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(r->d[i]);
-        else throw std::logic_error("eig: unexpected eigenvalue vector");
+        auto w = derived_algebra::make_vector(cdt, r->d);
+        if (!w) throw std::logic_error("eig: unexpected eigenvalue vector");
         debug_trace::set_last("eig.diagonal");
         return std::make_pair(std::move(w), make_matrix(Structure::IDENTITY, cdt, n, n));
     }
     DataType dt;
-    auto h = lapack_input(in, dt);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eig, plan);
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, complex_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, complex_dtype(dt), Structure::DENSE, "");
-    ComputeContext::instance().get_device()->eig(h ? *h : in, *w, *v);
+    cpu::eig(h ? *h : in, *w, *v);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1184,7 +1235,7 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             const uint64_t rows = in.rows(), cols = in.cols();
             std::vector<std::complex<double>> buf(cols);
             for (uint64_t i = 0; i < rows; ++i) {
-                if (!read_rows(in, i, i + 1, buf.data())) return false;
+                read_rows(in, i, i + 1, buf.data());
                 for (const auto& z : buf)
                     if (!finite(z)) return false;
             }
@@ -1197,16 +1248,10 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
             all_finite()) {
             const uint64_t n = in.rows();
             std::vector<std::complex<double>> d(n);
-            if (n == 0 || (read_diagonal(in, d.data()) && diagonal_finite(d))) {
+            read_diagonal(in, d.data());
+            if (diagonal_finite(d)) {
                 const DataType cdt = complex_dtype(lapack_dtype(in.get_data_type(), in.get_data_type()));
-                auto w = ObjectFactory::create_vector(n, cdt, Structure::VECTOR, "");
-                if (auto* wd = dynamic_cast<DenseVector<std::complex<double>>*>(w.get())) {
-                    std::copy(d.begin(), d.end(), wd->data());
-                    debug_trace::set_last("eigvals.diagonal");
-                    return w;
-                }
-                if (auto* wf = dynamic_cast<DenseVector<std::complex<float>>*>(w.get())) {
-                    for (uint64_t i = 0; i < n; ++i) wf->data()[i] = std::complex<float>(d[i]);
+                if (auto w = derived_algebra::make_vector(cdt, d)) {
                     debug_trace::set_last("eigvals.diagonal");
                     return w;
                 }
@@ -1214,9 +1259,10 @@ static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
         }
     }
     DataType dt;
-    auto h = lapack_input(in, dt);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvals, plan);
     auto w = ObjectFactory::create_vector(in.rows(), complex_dtype(dt), Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->eigvals(h ? *h : in, *w);
+    cpu::eigvals(h ? *h : in, *w);
     return w;
 }
 
@@ -1257,11 +1303,12 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eigh_
         return std::make_pair(std::move(wv), std::move(v));
     }
     DataType dt;
-    auto h = lapack_input(in, dt);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigh, plan);
     const uint64_t n = in.rows();
     auto w = ObjectFactory::create_vector(n, real_dtype(dt), Structure::VECTOR, "");
     auto v = ObjectFactory::create_matrix(n, n, dt, Structure::DENSE, "");
-    ComputeContext::instance().get_device()->eigh(h ? *h : in, *w, *v);
+    cpu::eigh(h ? *h : in, *w, *v);
     return std::make_pair(std::move(w), std::move(v));
 }
 
@@ -1282,9 +1329,10 @@ static std::unique_ptr<VectorBase> eigvalsh_compute(const MatrixBase& in) {
         }
     }
     DataType dt;
-    auto h = lapack_input(in, dt);
+    core::Plan plan;
+    auto h = lapack_input(in, dt, cpu::LapackWork::Eigvalsh, plan);
     auto w = ObjectFactory::create_vector(in.rows(), real_dtype(dt), Structure::VECTOR, "");
-    ComputeContext::instance().get_device()->eigvalsh(h ? *h : in, *w);
+    cpu::eigvalsh(h ? *h : in, *w);
     return w;
 }
 
@@ -1327,17 +1375,13 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
     const DataType dt = u->get_data_type();
     return visit_dtype(dt, [&](auto tag) -> std::unique_ptr<MatrixBase> {
         using T = typename decltype(tag)::type;
-        if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double> || std::is_same_v<T, std::complex<float>> ||
-                      std::is_same_v<T, std::complex<double>>) {
-            using R = std::conditional_t<std::is_same_v<T, float> || std::is_same_v<T, std::complex<float>>, float, double>;
+        if constexpr (rules::is_blas_v<T>) {
+            using R = typename rules::Rules<T>::Real;
             const R* sp = static_cast<const DenseVector<R>&>(*s).data();
             R smax = 0;
             for (uint64_t l = 0; l < k; ++l) smax = std::max(smax, sp[l]);
             const R cutoff = static_cast<R>(std::max(m, n)) * std::numeric_limits<R>::epsilon() * smax;
-            auto conj = [](T x) {
-                if constexpr (std::is_same_v<T, R>) return x;
-                else return std::conj(x);
-            };
+            auto conj = [](auto x) { return rules::Rules<decltype(x)>::conj(x); };
             // VS: n x k, VS[i][l] = conj(VT[l][i]) / s_l (0 for s_l <= cutoff). UH: k x m.
             const T* up = static_cast<const DenseMatrix<T>&>(*u).data();
             const T* vp = static_cast<const DenseMatrix<T>&>(*vt).data();
@@ -1364,7 +1408,7 @@ std::unique_ptr<MatrixBase> pinv(const MatrixBase& a) {
 std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBase& c, double a) {
     // The kernel reads the stored bits by rows, so a transposed C is passed as its base and the
     // result transposed (K of C.T is K of C, transposed); a = 0 makes aI + C singular.
-    const auto* C = dynamic_cast<const pycauset::TriangularMatrix<bool>*>(&c);
+    const auto* C = pycauset::cls::bit_triangle(c);
     if (C == nullptr) {
         // The class is named when the dtype is right: "expects ... dtype bool, got bool" for a
         // dense bool matrix or a window of C.
@@ -1382,10 +1426,9 @@ std::unique_ptr<pycauset::MatrixBase> compute_k_matrix(const pycauset::MatrixBas
         throw std::invalid_argument("compute_k: expects a whole causal matrix (not a window or scaled view)");
     }
     if (a == 0.0) throw pycauset::linalg_error("compute_k: aI + C is singular for a = 0");
-    auto& device = *pycauset::ComputeContext::instance().get_device();
     if (c.is_transposed()) {
         const auto base = c.transpose();
-        return device.compute_k_matrix(static_cast<const pycauset::TriangularMatrix<bool>&>(*base), a, "")->transpose();
+        return pycauset::cpu::compute_k_matrix(static_cast<const pycauset::TriangularMatrix<bool>&>(*base), a, "")->transpose();
     }
-    return device.compute_k_matrix(*C, a, "");
+    return pycauset::cpu::compute_k_matrix(*C, a, "");
 }

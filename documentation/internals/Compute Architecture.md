@@ -9,29 +9,48 @@ cost model, a plugin loader, a hardware profile). The core has none of it.
 ```mermaid
 flowchart LR
     Py["public function<br/>(pycauset/_internal/api/), or an operator"] --> Bind["binding<br/>(src/bindings)"]
-    Bind --> Entry["engine entry function<br/>(structure rules, normaliser)"]
-    Entry --> Ctx["ComputeContext::get_device()"]
-    Ctx --> Solver["CpuSolver kernels<br/>(on RAM or mapped storage)"]
+    Bind --> Entry["engine entry function<br/>(result dtype and class)"]
+    Entry --> Solver["cpu:: kernels<br/>(on RAM or mapped storage)"]
 ```
 
-- **Entry function.** Each operation has one: it applies the structure rules (which class
-  the result is), the normaliser (views read in place) and allocates the result. The
+- **Entry function.** Each operation has one: it resolves the result's dtype and class (the
+  class from the operation's algebra) and allocates the result; the family reads views in
+  place. The
   procedure is [[project/protocols/Adding Operations|Adding Operations]].
-- **`ComputeContext`** (`src/compute/ComputeContext.cpp`): a singleton holding the device, a
-  `CpuSolver`.
-- **`CpuSolver`**: the kernels, on RAM or mapped storage alike, split by family:
+- **The kernels** (`pycauset::cpu`, declared in `include/pycauset/compute/cpu/CpuSolver.hpp`):
+  free functions the entry function calls directly (there is one device, the CPU), on RAM or
+  mapped storage alike, split by family:
 
 | File | Kernels |
 |---|---|
 | `CpuMatmul.cpp` | dense GEMM (BLAS; a call of more than 2 x 10^10 flops and 512 rows runs as row panels, `gemm_watched`, for Ctrl-C and progress), structured and bit matmul (`popcount`) |
-| `CpuElementwiseKernels.hpp`, `CpuElementwise*.cpp` | `+ - * /`, packed structured element-wise (the kernels in the header; the entry in CpuElementwise.cpp, one unit per operator and kind of result dtype, for build time) |
-| `CpuLinalg.cpp` | LAPACK factorizations and eigensolvers (`eigh`, `eig`, `cholesky`, `lu`, `qr`) |
-| `CpuSolver.cpp` | dot, norms, `compute_k`, `svd`, `solve`, `solve_triangular`, `lstsq`, the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
-| `CpuSolverMatvec.cpp` | matrix-vector products (dense: BLAS gemv; bits; structured: over the packed storage, see below) |
-| `CpuIterative.cpp` | `CpuSolver::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
+| `CpuLinalg.cpp` | every dense LAPACK kernel, behind one contract check (`with_lapack_input`): eigensolvers (`eigh`, `eig`), `cholesky`, `lu`, `qr`, `svd`, `solve`, `solve_triangular`, `lstsq` and the blocked triangular inverse (`triangular_inverse`: `?trtri` / `?trmm` panels) |
+| `CpuSolver.cpp` | `dot`, `compute_k` |
+| `CpuSolverMatvec.cpp` | matrix-vector products: the dispatch, dense BLAS gemv, bits (the rules, then the order layer's products and counts families), lazy closures, diagonals, the blocked row reader |
+| `CpuMatvecPacked.cpp` | the packed matrix-vector kernel: triangular, diagonal and mirrored storage, gather and scatter in one pass (see below) |
+| `CpuMatvecHalf.cpp` | float16 / complex32 storage times a narrow vector, rows converted to float in L1-sized pieces |
+| `CpuIterative.cpp` | `cpu::eig_topk` (`eigh` / `eig` / `eigvalsh` / `eigvals` with `k`: the structure rules, the dense route, the call of the block solver, Spectra's Arnoldi for general input), `eigvals_arnoldi` and the dense skew eigensolvers (`eigvals_skew`, `eig_skew`) |
 | `CpuBlockKrylov.cpp` | the block Krylov-Schur solver for symmetric and antisymmetric input, which `eig_topk` calls, with the Ritz vectors it checks |
 | `WorkEstimate.cpp` | the time estimates of single LAPACK calls for the progress line (factors learned per routine) |
 | `CpuKernelsCommon.hpp` | shared helpers |
+
+Bit matrices (a causal matrix, its links, any `DenseMatrix<bool>`) are read through the order
+layer (`include/pycauset/order`, `src/order`; `documentation/internals/Order Layer.md`): a
+`Relation` hands out row blocks of its bits (`StoredBits`: pointers into the storage, no copy;
+out of core through a `RangeReader`, the next block read ahead; `EmbeddedPoints`: n sorted
+points and their space, each block made by the space's row test, `CausalSpacetime::row_test`,
+into a buffer of its own), and each family is one kernel over those blocks, whatever produced
+them:
+
+| File | Family |
+|---|---|
+| `order/families/Products.cpp` | bits times real or integer vectors and blocks, and the lazy closures `C +- C^T`, summed exactly on int64 digit lanes (`math/ExactSum.hpp`): the row pass, byte tables and a serial loop, chosen by size (Algorithms: "Bit matrix times a vector") |
+| `order/families/Counts.cpp` | bits times a bool vector (popcounts; bit-sliced column counters) and the relation count |
+| `order/families/Ranks.cpp` | chain ranks of a naturally labelled order, row blocks in label order |
+| `order/families/Materialise.cpp` | a relation written out as stored bits (`TriangularMatrix<bool>`), ranges of rows in parallel: the bits of a points-backed set, built once when a family reads rows many times |
+| `order/families/Sweeps.cpp` | the dominance shortcuts: for a relation with a dominance chart (2D Minkowski points), products and counts as two sweeps with a Fenwick tree, O(n w log n), plus a pair test for each pair near the light cone; the chart's margin makes its decisions the pair test's (`MinkowskiDiamond::dominance_chart`) |
+| `order/families/Reduction.cpp` | the links (transitive reduction), rows on demand, with the transitivity check |
+| `order/families/Closure.cpp` | the transitive closure of direct relations (the synthetic orders, poset strings) and transitive percolation's draws, rows back to front |
 
 Kernels that need a structured, transposed, windowed or bit operand as rows read it through
 the bulk reader (`math/RawRows.hpp`: stored values a tile of rows at a time, transposes
@@ -68,7 +87,7 @@ F-108). Each routine is chosen so that `A^T` gives `A`'s answer:
 | `eigh`, `eigvalsh` | `?syevd` / `?heevd` on `A^T`'s upper triangle (= `A`'s lower, NumPy's `UPLO`); vectors transposed (and conjugated) once |
 | `svd` | `?gesdd` on `A^T` (job `N` without vectors): its `U` and `V^H` are `A`'s `V^H` and `U` |
 | `solve`, `inv` | the LU on `A^T`, then two right-sided `?trsm` and the row interchanges on `B`'s buffer (the algorithm of `?gesv`; `inv` solves `A X = I`, as NumPy does) |
-| `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuSolver.cpp) |
+| `solve` with a triangular or diagonal `A` | one right-sided `?trsm` on `B`'s buffer, no LU (`solve_triangular` in CpuLinalg.cpp) |
 | `inv` of an upper triangle (not transposed, no window) | `?trtri` on a dense copy, blocked above n = 1024 into `?trmm` panels with Ctrl-C between them (`triangular_inverse`) |
 | `determinant`, `slogdet` | the LU on `A^T` (`det(A^T) = det(A)`) |
 | `lu` | the LU on a column-major copy (the factors of `A` itself are returned) |
@@ -107,6 +126,16 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   thread stalled on a page fault does not hold the others. `pc.set_num_threads` caps it. An
   idle worker spins for 0.2 ms before it sleeps on the pool's condition variable (waking one
   takes ~30 us, the length of a whole parallel loop at n = 1024).
+- **OpenBLAS spin** (`compute/cpu/BlasSpin.cpp`): an OpenBLAS worker spins
+  `thread_timeout` cycles after a call (2^28 by default), read from `OPENBLAS_THREAD_TIMEOUT`
+  once, when the library loads; `import pycauset` sets the variable to 18 first. When the
+  extension loads, every OpenBLAS already in the process (a library exporting
+  `openblas_get_config` under one of its four names) gets that value too: its static
+  `thread_timeout` is found in its ELF symbol table and set, so NumPy's OpenBLAS, imported
+  first, no longer spins ~0.1 s next to PyCauset's calls (documentation/dev/R2.md 1e). OpenBLAS has no
+  public setter; its threads callback was tried and dropped (LU bypasses it). Linux only (the
+  Windows server waits on events). `pc._native._blas_info()["spin"]` lists the libraries and
+  their timeouts (0: the symbol was not found, the library keeps its value).
 - **BLAS calls, fork and exit** (`compute/cpu/BlasGuard.cpp`, which also holds `set_num_threads` and `init_thread_budget`): OpenBLAS stops its worker
   threads before every `fork` and in its destructor at exit, and a call in flight in another
   thread then waited forever (NumPy's OpenBLAS does the same after a fork). Every
@@ -126,7 +155,7 @@ need only matrix-vector products, so they work on file-backed matrices that do n
   intrinsics (which MSVC compiles without an `/arch` switch), chosen at run time, without
   fused multiply-add: `minmax_lanes` in `Reductions.cpp` (float `min` / `max`: `MINPS` /
   `MAXPS` are the scalar loop's selects, nan handling included) and `fused_lanes` in
-  `CpuSolverMatvec.cpp` (the complex packed matrix-vector product, the parts left
+  `CpuMatvecPacked.cpp` (the complex packed matrix-vector product, the parts left
   interleaved; the scalar loop's values bit for bit). Neither is compiled by GCC or Clang:
   a change to them is checked by the Windows CI job.
 - **Scratch buffers:** a kernel's per-tile buffer (a tile of rows read out of a structured

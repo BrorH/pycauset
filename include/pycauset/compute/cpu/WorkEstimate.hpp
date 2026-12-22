@@ -25,7 +25,8 @@ enum class Work : int {
     EigValues,
     EigVectors,
     Lstsq,
-    Triangular,    // a triangular inverse or solve
+    Triangular,    // a triangular inverse or solve (and a triangular Sylvester equation)
+    Schur,         // a Schur decomposition (?gees, with its vectors)
     Count
 };
 
@@ -45,19 +46,19 @@ decltype(auto) blocking_step(Work kind, double work, double seconds, F&& f) {
     return std::forward<F>(f)();
 }
 
-// The same; outside a watched operation (a binding that does not watch its call) a step of a
-// second or more starts one, so no long BLAS / LAPACK call runs without Ctrl-C's notice and the
-// progress line.
+// The same as a step of the running operation (one starts outside one): a step estimated at half
+// a second or more runs on a thread of its own while this one watches it (core::run_step_watched),
+// so no long BLAS / LAPACK call runs without Ctrl-C's notice and the progress line.
 template <typename F>
 auto blocking(Work kind, double work, F&& f) {
     const double seconds = estimate_seconds(kind, work);
     using R = decltype(f());
-    if (core::in_watched_operation() || seconds < 1.0) return blocking_step(kind, work, seconds, std::forward<F>(f));
+    if (seconds < 0.5) return blocking_step(kind, work, seconds, std::forward<F>(f));
     if constexpr (std::is_void_v<R>) {
-        core::run_watched([&] { blocking_step(kind, work, seconds, std::forward<F>(f)); });
+        core::run_watched([&] { core::run_step_watched([&] { blocking_step(kind, work, seconds, f); }); });
     } else {
         R out{};
-        core::run_watched([&] { out = blocking_step(kind, work, seconds, std::forward<F>(f)); });
+        core::run_watched([&] { core::run_step_watched([&] { out = blocking_step(kind, work, seconds, f); }); });
         return out;
     }
 }

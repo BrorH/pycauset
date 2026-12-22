@@ -16,21 +16,34 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 - **Bit matrices** (`bool`): a causal product `C @ C` (strict triangles) adds, for each set bit
   of row i of the left operand, the right operand's bit row into row i of the result
   (`cpu.matmul.bit_triangular`). A dense bit product is a popcount of `row_i AND column_j` over
-  64-bit words per entry: AVX-512 `VPOPCNTDQ` when the CPU has it (checked at run time), else the
-  `POPCNT` instruction (a target copy; the baseline build would call libgcc per word). Each
+  64-bit words per entry. Every bit count in the engine goes through one set of span helpers
+  (`src/compute/cpu/Popcount.hpp`: AVX-512 `VPOPCNTDQ`, else the `POPCNT` instruction, else a
+  portable copy, picked once per process; single words inline without a library call), so no
+  kernel calls libgcc's software popcount (`tools/check_isa.py`, run in CI, reads the built
+  module for it and for the dispatched kernel copies). Each
   dot product reads only the overlap of the two rows' set-word ranges (a causal triangle's
   rows and columns are empty on one side of the diagonal), and `M @ M.T` / `M.T @ M` of one
   stored bit matrix compute the symmetric half over one set of packed rows. The result counts
   paths: int32 for dense bit operands, int8 / int16 / int32 by n for `C @ C` (a count is at
   most n - 2; DType System §5.1).
-- **Bit matrix times a vector:** from 32,768 columns (in parallel), one pass over the rows in
-  storage order, tiled by columns, for either orientation (`bit_rows_pass`,
-  `CpuSolverMatvec.cpp`): a file-backed matrix is read once, through explicit reads out of core
-  ([[internals/Out of Core|Out of Core]]). Below that, above ~5% set bits, byte tables (the "four Russians" method):
-  `C @ x` looks up, per row byte, the sum of x over that byte's set bits (a 256-entry table
-  per 8 columns); `x @ C` adds x_i into the bucket of each row byte, per 64-column chunk, then
-  each bucket into its columns. Sparser matrices visit the set bits one by one. Integer vectors
-  sum exactly (int64, raising when the result dtype cannot hold it).
+- **Bit matrix times a vector:** every output is the exact sum of the selected values, rounded
+  once to the result dtype (`order/families/Products.cpp`; `math/ExactSum.hpp`). Each vector is lifted onto
+  int64 digit lanes: the fewest digits (at most 3) of `62 - bit_width(n)` bits that hold every
+  value exactly, so n digit adds never overflow and integer adds in any order give the same sums.
+  A float vector whose magnitudes span more than about 2^73 to 2^82 is cut below its third
+  digit (deterministic, an absolute error below n times the last digit's unit). So the value
+  never depends on the route, the thread count or the block width, and the routes are chosen
+  for speed alone: from 32,768 columns (in parallel), one pass over the rows in storage order,
+  tiled by columns, for either orientation (the row pass): a file-backed matrix is read once,
+  through explicit reads out of core ([[internals/Out of Core|Out of Core]]). Below that, above
+  ~5% set bits, byte tables (the "four Russians" method): `C @ x` looks up, per row byte, the
+  sum of x over that byte's set bits (a 256-entry table per 8 columns); `x @ C` adds x_i into
+  the bucket of each row byte, per 64-column chunk, then each bucket into its columns. Sparser
+  matrices take the row pass too; under 2^20 bits, one thread visits the set bits one by one.
+  Integer vectors use the same lanes and raise when the result dtype cannot hold a sum; a bool
+  vector counts with popcounts. The lazy closures `k (C +- C^T)` add both directions' digits
+  from one pass, round once and then scale by k. The iterative eigensolver's own products take
+  one digit a value instead (below).
 - **Structured operands:** identity and diagonal products are O(N²) scalings; triangular
   products skip the zero triangle and keep the class when the result has it (float and complex
   triangles: `?gemm` by block rows of the product, `A[I, Ib:] @ B[Ib:, Ib:]` with the operands
@@ -48,12 +61,12 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   the result is complex, as NumPy's), in the operand's precision. `eigvals` of a triangular,
   diagonal or identity matrix is its diagonal.
 - **Top-k: `eigh` / `eig` / `eigvalsh` / `eigvals` with `k`, and `eigvals_arnoldi(a, k, m, tol)`:**
-  one engine path, `CpuSolver::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
+  one engine path, `cpu::eig_topk` (CpuIterative.cpp): the top-k eigenvalues by magnitude,
   and with them the unit eigenvectors, from products with vectors only, so `a` may be
   file-backed: the number of passes over it is the cost (one read of the file each). The Pauli-Jordan
   iD = i B (a closure, or a complex matrix whose values are all imaginary) is solved as B, the
   values times i. Symmetric and antisymmetric input (the class, else every element) take a
-  block Krylov-Schur solver (`CpuBlockKrylov.cpp`, design in review/features/BLOCK_EIGENSOLVER.md):
+  block Krylov-Schur solver (`CpuBlockKrylov.cpp`, design in documentation/dev/design/BLOCK_EIGENSOLVER.md):
   it keeps the basis V and its products W = A V, takes Ritz pairs from the projection (for
   antisymmetric input from the Hermitian -iH, each pair kept as the real plane of its vector, so
   the values are exactly imaginary and come in exact pairs), restarts by plain algebra, and
@@ -61,8 +74,13 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
   raises); those checked vectors are the eigenvectors returned (`BlockVectors`: no extra pass).
   Values tied at the cut (a +- pair) are all returned, and the caller's order (ties positive
   first) picks which are kept. Its block width is 4 where one pass multiplies several vectors (the lazy closures
-  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one `bit_rows_pass` for all, each
-  product bit for bit the single one), 1 elsewhere; m = max(64, 2k + 16) and max(2k + 1, 30),
+  `k (C +- C^T)` from 32,768 rows: `matrix_block_multiply`, one row pass for all), 1 elsewhere.
+  Its products of a lazy closure, and the fresh check, round each vector value to one digit of
+  its column before summing exactly (`BlockSums::OneDigit`: about 13 significant digits of the
+  column's largest value at n = 10^5, 11 at 10^7; as fast as double sums, where exact sums made
+  eigenvalue calls 1.5-1.7x slower; the top Pauli-Jordan eigenvalues agree with today's and with
+  dense LAPACK to ~14 digits: PR 15). `pc._native._matrix_block_multiply(a, x, exact=True)` gives
+  the exact products, each column bit for bit the single one; m = max(64, 2k + 16) and max(2k + 1, 30),
   raised to 2k + 2 x the width. Its start block and the directions it adds after an invariant
   subspace come from SplitMix64 (the same vectors on every platform); Gram matrices and residual
   norms whose sums of squares would underflow or overflow are rescaled by a power of two.
@@ -87,14 +105,17 @@ The algorithms behind the operations, as they run in R1 (CPU only; see
 `inv` is NumPy's algorithm: `solve(A, I)` by LU with partial pivoting (the recursive LU of `LuFactor.hpp`, `?getrf`'s result, and two
 triangular solves, column-major on the row-major buffers; a large triangular solve is block
 substitution along the triangle, a `?trsm` on each 512-wide diagonal block and `?gemm` updates
-with Ctrl-C between them, `trsm_right` in CpuSolver.cpp: panels of right-hand sides starved
+with Ctrl-C between them, `trsm_right` in CpuLinalg.cpp: panels of right-hand sides starved
 OpenBLAS's right-sided `?trsm`, 3.2x NumPy at n = 9,000; see
 [[internals/Compute Architecture|Compute Architecture]]). An
 upper triangular matrix's inverse is upper triangular (the class is kept), a diagonal's is
 elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is
 inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
-(`triangular_inverse` in CpuSolver.cpp). `solve` with a triangular or diagonal `A` is one
-triangular solve, no LU. `solve_triangular` checks that `A` is triangular, diagonal or identity
+(`triangular_inverse` in CpuLinalg.cpp). `solve` with a triangular or diagonal `A` is one
+triangular solve, no LU. With a thin right-hand side (up to 64 columns) a `TriangularMatrix` is
+solved by substitution over its stored rows, read once (`solve_triangular_packed`, CpuMatvecPacked.cpp:
+blocks of 256 rows, an upper triangle bottom-up, its transpose top-down); a wide one by `?trsm` on
+the dense form. `solve_triangular` checks that `A` is triangular, diagonal or identity
 by class and then runs `solve`.
 
 ## Structure-aware shortcuts
@@ -107,34 +128,49 @@ operation's entry function lists its structure rules
 
 ## Sprinkling
 
-`pc.causet(n=..., spacetime=MinkowskiDiamond(d), seed=...)` (keyword arguments; `src/causet/Sprinkler.cpp`):
+`st.sprinkle(n, seed=...)` for a region `st` of `pycauset.spacetime` (`src/causet/Sprinkler.cpp`,
+bound as `_sprinkle_points`):
 
-1. Points are drawn in blocks of 10,000; block `b` has its own generator seeded by a hash
-   of `(seed, b)` (SplitMix64), so the points depend only on `(spacetime, n, seed)`.
-   Each point is drawn uniformly in the diamond by rejection from its bounding box.
-2. The points are sorted by time (stable), which labels the elements so that every
+1. The user's seed (an integer, or a string hashed to one) becomes the stream's 64-bit seed
+   (`_stream_seed` in `causet.py`): the first 8 bytes, little-endian, of the SHA-256 of the
+   text `pycauset sprinkle v{version}|{seed}|{n}|{class}|{args}`, with the sampler version
+   (`_SAMPLER_VERSION` in `spacetime.py`), `n`, the space's class name and its constructor
+   arguments as sorted JSON. So sprinkles of different sizes, or into different spaces, are
+   independent: `sprinkle(1000, seed=1)` is not the first 1000 points of
+   `sprinkle(4000, seed=1)`, and one seed serves every `n` of a finite-size scaling run.
+   `density=` first draws `n` from a Poisson distribution with mean density times volume
+   (NumPy's `default_rng(seed)`, from the user's seed).
+2. Points are drawn in blocks of 10,000; block `b` has its own `std::mt19937_64` seeded by
+   SplitMix64 of the stream's seed and `b` (`block_seed` in `Sprinkler.cpp`). Each point is
+   drawn uniformly in the region by rejection from its bounding box, except
+   `MinkowskiDiamond` from d = 7 (acceptance 1% there, 4e-9 at d = 20): there the slice's
+   radius h = min(t, 1 - t) is drawn from its density h^(d-1) (h = u^(1/d) / 2, either side of
+   t = 1/2), then a point of that (d-1)-ball (radius h v^(1/(d-1)), a Box-Muller direction),
+   O(d) a point. A uniform is the top 53
+   bits of one draw times 2^-53 (`uniform01` in `Spacetime.hpp`), not
+   `std::uniform_real_distribution`, whose mapping is the standard library's own: the same
+   `(space, n, seed)` gives the same points with every standard library and platform. The
+   exceptions call the C library: the conformal spaces (`DeSitter`, `FLRW`), whose rejection
+   test compares with `std::pow`, so a last-bit difference can move a point accepted within an
+   ulp of the bound, and the direct diamond sampler (`pow`, `log`, `cos`), whose points can
+   differ in their last bits. The volume is `log_volume()` in log space where it leaves the
+   double range (past d ~ 400), and the density and a density sprinkle use it there.
+3. The points are sorted by time (stable), which labels the elements so that every
    relation lands in the upper triangle.
-3. For every pair `i < j` the spacetime's causality test (Minkowski: `dt > 0` and
-   `dt² > |dx|²`) gives bit `(i, j)` of a `TriangularMatrix<bool>`. The bulk form
-   `CausalSpacetime::causal_row` writes a whole packed row; the Minkowski one
-   (`src/causet/Spacetime.cpp`) reads the sorted points coordinate-major, tests 64 pairs a
-   word in loops the compiler vectorises (an AVX2 build chosen at run time), and packs the
-   results eight bytes per multiply. It does each pair's arithmetic exactly as `causality()`
-   does (`-ffp-contract=off`), so the bits are the same.
-4. Rows run on the thread pool in rounds of max(256, 2^25 / n) rows (about 2^24 pairs),
-   visited `0, n-1, 1, n-2, ...` so every chunk has about the same work (row `i` has
-   `n - i - 1` pairs). The sprinkle runs without the GIL; from n = 512 (n^2 >= 2^18) it is a
-   watched call: it runs on a worker thread while the Python thread polls Ctrl-C and draws the
-   progress line, and the loops stop at their next piece ([[internals/Out of Core|Out of Core]],
-   "Ctrl-C and progress"). A smaller sprinkle runs on the calling thread, which checks Python's
-   signals between rounds.
+4. The set stores the sorted points, coordinate-major, as embedded points
+   (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
+   points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
+   2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
+   Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
-Speed (4 cores, AVX2): about 1.5 billion pairs a second per core in 4D and 2.5 in 2D; a
-20,000-point 4D sprinkle takes 0.05 s (it took 1.4 s with the serial pair loop).
+`coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.
 
-The `CausalSet` keeps only the seed: `coordinates()` regenerates the points (all `n` of
-them, then picks the requested indices). Sprinkling holds all `n·d` coordinates in RAM while
-it runs.
+Any change to the points a seed gives raises `_SAMPLER_VERSION` (version 1, to 2026-12: one
+stream for every `n`, `std::uniform_real_distribution`; version 2: the above), and
+`tests/engine/test_sampler.py` holds version 2's points. A saved sprinkle whose seed is kept
+records the version in its metadata (`sampler`; absent means 1). Loading a file whose seed was
+drawn by another version keeps its points but not its seed (`c.seed` is `None`), with a
+`PyCausetStorageWarning`, since this version's `sprinkle(n, seed)` would give other points.
 
 ## Chain ranks, layers and a longest chain
 
@@ -177,7 +213,7 @@ The term in the brackets, $X = C(\alpha_{eff}I + C)^{-1}$, is exactly the form s
 $C$ commutes with $\alpha I + C$, so $X = C(\alpha I + C)^{-1} = I - \alpha(\alpha I + C)^{-1}$:
 the strict upper part of $X$ is $-\alpha$ times that of the inverse. `compute_k` writes
 $\alpha I + C$ dense (from the bits), inverts it with LAPACK `?trtri` and stores $-\alpha$
-times its strict upper triangle in a `TriangularMatrix` (`CpuSolver::compute_k_matrix`; n = 2000
+times its strict upper triangle in a `TriangularMatrix` (`cpu::compute_k_matrix`; n = 2000
 in ~35 ms). The `?trtri` is one unblocked call (n <= 16,384, the 2 GiB scratch bound), which runs
 to its end after Ctrl-C. Below n = 64, and where the dense scratch would pass 2 GiB, it solves
 $X(\alpha I + C) = C$ column by column instead: back

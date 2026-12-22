@@ -10,6 +10,7 @@ that each route really ran.
 from __future__ import annotations
 
 import sys
+import warnings
 
 import pycauset as pc
 
@@ -30,9 +31,9 @@ class _Explicit:
     relation count would not read the file again)."""
 
     def __enter__(self):
-        self.threshold = pc.get_memory_threshold()
+        self.threshold = pc._native._set_thread_placement(-1)
         self.explicit = native._explicit_reads()
-        pc.set_memory_threshold(0)
+        pc._native._set_thread_placement(0)
         native._set_explicit_reads(2, 0)
         native._set_io_hints(True, True, False)
         native._set_derived_cache(False)
@@ -41,7 +42,7 @@ class _Explicit:
     def __exit__(self, *exc):
         native._set_explicit_reads(*self.explicit)
         native._set_io_hints(True, True, True)  # (the defaults; no getter)
-        pc.set_memory_threshold(self.threshold)
+        pc._native._set_thread_placement(self.threshold)
         native._set_derived_cache(True)  # (on by default; no getter)
         return False
 
@@ -55,7 +56,7 @@ def _scans(C, v):
 
 
 def _routes(fn, reads_expected=True):
-    """fn() with explicit reads on (mode 2) and off: (on, off, io entries of the kernel log on, off).
+    """fn() with explicit reads on (mode 2) and off: (on, off, read entries of the kernel log on, off).
     On the explicit run the file must really be read with direct reads (the read counter moves),
     unless it holds nothing to read (a 1-element causal matrix has no bits)."""
     out = []
@@ -64,12 +65,23 @@ def _routes(fn, reads_expected=True):
         reads = native._explicit_reads_issued()
         native._debug_kernel_log_start()
         vals = fn()
-        log = sorted({k for k in native._debug_kernel_log_stop() if k.startswith("io.")})
+        # The read routes' entries (the write sink logs its own, io.write.*: a result's route).
+        entries = native._debug_kernel_log_stop()
+        log = sorted({k for k in entries if k.startswith("io.") and not k.startswith("io.write.")})
         if mode == 2 and "io.explicit" in log and reads_expected:
             assert native._explicit_reads_issued() > reads, "the explicit route read nothing from the file"
         out.append((vals, log))
     native._set_explicit_reads(2, 0)
     return out[0][0], out[1][0], out[0][1], out[1][1]
+
+
+def _stored(n, seed):
+    """A causal set of stored bits (a sprinkle's, copied into a matrix): the explicit reads are
+    reads of bits, and a sprinkle answers chains, layers and products from its points."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pc.PyCausetPerformanceWarning)
+        bits = pc.spacetime.MinkowskiDiamond(2).sprinkle(n, seed=seed).C.copy()
+    return pc.causet(bits, validate=False)
 
 
 def _same(a, b):
@@ -79,7 +91,7 @@ def _same(a, b):
 @pytest.mark.parametrize("n", [1, 2, 65, 4097, 33001])
 def test_explicit_and_mapped_routes_give_the_same_values(n):
     with _Explicit():
-        c = pc.causet(n, seed=n)
+        c = _stored(n, seed=n)
         C = c.C
         assert C.backing_file not in ("", ":memory:")
         v = pc.vector(np.random.default_rng(n).standard_normal(n))
@@ -97,7 +109,7 @@ def test_chains_and_layers_are_the_same_on_both_routes(n):
     # The chain-rank walk reads 256-row blocks through a RangeReader on the calling thread, the
     # next block read while the column tasks push the current one.
     with _Explicit():
-        c = pc.causet(n, seed=n + 1)
+        c = _stored(n, seed=n + 1)
 
         def order():
             return [np.asarray(c.longest_chain()), np.array([len(c.layers())]),
@@ -113,7 +125,7 @@ def test_the_closure_product_is_the_same_on_both_routes():
     # 0.5 * (C - C.T) @ v: the Pauli-Jordan product of eigvals_arnoldi, gather and scatter in one
     # pass over C's bits.
     with _Explicit():
-        C = pc.causet(33001, seed=3).C
+        C = _stored(33001, seed=3).C
         v = pc.vector(np.random.default_rng(3).standard_normal(33001))
         D = 0.5 * (C - C.T)
         on, off, log_on, _ = _routes(lambda: [np.asarray(D @ v), np.asarray(v @ D)])
@@ -143,7 +155,7 @@ def test_a_fresh_result_is_read_explicitly_right_after_it_was_written():
     # the mapping's dirty pages to the file (flush_for_reads) before its direct reads.
     with _Explicit():
         for seed in range(3):
-            c = pc.causet(33001, seed=seed)
+            c = _stored(33001, seed=seed)
             on, off, log_on, _ = _routes(lambda c=c: [np.asarray(pc.sum(c.C, axis=1)), np.array([int(pc.sum(c.C))])])
             assert _same(on, off) and log_on == ["io.explicit"]
 
@@ -174,7 +186,7 @@ def test_a_write_after_an_explicit_scan_is_seen_by_the_next_one():
 
 def test_a_loaded_file_is_read_explicitly_until_it_is_written(tmp_path):
     with _Explicit():
-        c = pc.causet(33001, seed=11)
+        c = _stored(33001, seed=11)
         path = tmp_path / "c.pycauset"
         pc.save(c.C, path)
         L = pc.load(path)
@@ -201,6 +213,25 @@ def test_a_save_over_a_loaded_file_before_its_first_scan(tmp_path):
         got = int(pc.sum(L))
         assert "io.explicit" in native._debug_kernel_log_stop()
         assert got == want
+
+
+@pytest.mark.parametrize("view", ["plain", "T"])
+def test_every_axis_reduction_of_bits_read_explicitly(tmp_path, view):
+    # A causal file read with explicit reads: sums take the bit product kernels (explicit reads),
+    # the other reductions read their lines through the mapping; every one of them answers (they
+    # raised 'no route' before) with NumPy's values.
+    with _Explicit():
+        rng = np.random.default_rng(7)
+        a = np.triu(rng.random((1500, 1500)) < 0.3, 1)
+        path = tmp_path / "c.pycauset"
+        pc.save(pc.causal_matrix(a), path)
+        L = pc.load(path)
+        X, ref = (L, a) if view == "plain" else (L.T, a.T)
+        for op in ("max", "min", "argmax", "argmin", "mean", "count_nonzero", "prod", "var", "std", "nanmax"):
+            for axis in (0, 1):
+                got = np.asarray(getattr(pc, op)(X, axis=axis)).astype(np.float64)
+                want = getattr(np, op)(ref, axis=axis).astype(np.float64)
+                np.testing.assert_allclose(got, want, err_msg=f"{op} {axis}")
 
 
 def test_dense_bool_rows_and_the_automatic_rule():

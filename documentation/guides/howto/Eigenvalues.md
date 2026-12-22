@@ -65,10 +65,10 @@ Pauli-Jordan matrix ([[guides/Pauli-Jordan|Pauli-Jordan]]); any symmetric or Her
 works the same way:
 
 ```pycon
->>> P = pc.causet(2000, seed=1).pauli_jordan()
+>>> P = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1).pauli_jordan()
 >>> w, V = pc.eigh(P, k=4)
 >>> w
-DenseVector([ 421.50414755, -421.50414755,  162.60099343, -162.60099343], dtype=float64)
+DenseVector([ 425.53939006, -425.53939006,  160.31390785, -160.31390785], dtype=float64)
 >>> V.shape
 (2000, 4)
 ```

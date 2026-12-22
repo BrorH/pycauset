@@ -25,11 +25,26 @@ there. Now one catalogue decides.
 | `throw_unsupported(s, dt)` | the error for a pair that does not exist, with the reason |
 
 `ObjectFactory`, persistence (`open_storage`), the constructor bindings, `visit_matrix`, the
-typed readers (`math/ViewReadKernels.hpp`; a new storage layout also wants a bulk reader in
-`math/RawRows.hpp`, or whole-matrix kernels fall back to per-element reads) and the
+typed readers (`src/math/ViewReadKernels.hpp`; a new storage layout also wants a bulk reader in
+`include/pycauset/math/RawRows.hpp`, or whole-matrix kernels fall back to per-element reads) and the
 result-structure resolver
 (`core/StructureResolver.cpp`) all go through it. **Never add a `switch (dtype)` that lists
 classes elsewhere.**
+
+The catalogue decides which pairs *exist*. What a structure *means* to the operations lives in a
+few more shared places, which a new structure must also teach (a dtype mostly need not):
+- `src/math/Pattern.hpp` (`class_under`, `keeps_class`): the class a map gives the structure;
+- `core/StructureResolver.hpp` (`ResultStructure`, `BinaryAlgebra`): the class of a zip's result
+  (it carries the structure's options, today `has_diagonal`; a structure with a parameter, such as
+  a bandwidth, must carry it there too);
+- `src/math/Values.hpp`: the reader's pattern for the stored part (which cells are stored, how
+  many are structural zeros, the mirrored half);
+- `include/pycauset/math/DerivedAlgebra.hpp`: what a derived value (determinant, eigenvalues) of
+  the structure follows from;
+- `core/ClassQuestions.hpp`: the class's tag;
+- the remaining `case Structure::` switches (`grep -rn "case Structure::" src include`: gathers,
+  structure checks, matrix functions, axis reductions): each says what it does with a structure it
+  does not list. Read every one.
 
 ## 2. Adding a dtype to an existing structure
 
@@ -42,9 +57,27 @@ classes elsewhere.**
 4. Update `tests/engine/test_catalogue.py` (`offered` there is the catalogue as data) and the
    class's API page (dtype list).
 5. A new dtype also goes into `dtypes.NUMPY_EXPORT` in `python/pycauset/_internal/dtypes.py`
-   (`ALL_DTYPES`, `FLOAT_DTYPES` and `INTEGER_DTYPES` derive from it) and into
-   `persistence._ELEMENT_BITS` (the on-disk element sizes);
+   (`ALL_DTYPES`, `FLOAT_DTYPES` and `INTEGER_DTYPES` derive from it, by the name's prefix:
+   `float...`, `complex...`) and into `container._ELEMENT_BITS`
+   (`python/pycauset/_internal/container.py`, the on-disk element sizes);
    `tests/engine/test_api_surface.py::test_the_dtype_tables_agree` checks that they agree.
+6. The C++ tables of dtypes, which no test compares (read each; a `default:` there is the
+   case a new dtype silently takes):
+   - `core/Types.hpp`: the enum, `dtype_name` (the persistence and Python key) and the kind
+     predicates (`is_float_dtype`, `is_storage_tier`, ...);
+   - `math/DtypeRules.hpp` (`rules::Rules<T>`, `compute_dtype`, `held_as`) and
+     `src/core/PromotionResolver.cpp` (the promotion rows; [[internals/DType System|DType System]]);
+   - `core/DTypeDispatch.hpp` (`visit_dtype` and the element type of each dtype),
+     `core/MatrixTraits.hpp`;
+   - `src/core/PersistentObject.cpp`'s element size for the size check (a dtype it does not list
+     counts as 64 bits);
+   - the bindings: `src/bindings/numpy_dtypes.hpp` (the one table between engine and NumPy dtypes),
+     `numpy_import.hpp`, `scalar_args.hpp`;
+   - `tools/check_dispatch.py`'s `TRAIT` pattern: a new element type (e.g. `bfloat16_t`) is added
+     there, or an `if constexpr` on it is not counted;
+   - the atlas: `DTYPES`, the NumPy dtype and the tolerances (`TOL`, `LINALG_TOL`) in
+     `tests/atlas/atlas.py`; a dtype NumPy lacks needs a reference rule (complex32: computed in
+     complex64, rounded).
 
 ## 3. Adding a structure
 
@@ -63,11 +96,11 @@ classes elsewhere.**
    (a dropped `has_diagonal` read shifted values twice: F-064, F-076).
 5. Python: a `py::class_` for the structure's base (`bind_matrix.cpp`), its case in
    `structure_class_of` (`bindings_common.hpp`), the export in `pycauset/__init__.py`.
-6. Persistence: the payload layout name in `persistence.py` (`_PAYLOAD_LAYOUT`).
+6. Persistence: the payload layout name in `container.py` (`_PAYLOAD_LAYOUT`).
 7. Atlas: the structure in `STRUCTURES`, its NumPy reference in `reference()` and its
    construction in `build()` (`tests/atlas/atlas.py`); the timing harness's `_build_fast`.
 8. Structure rules in operations (e.g. Hermitian + Hermitian stays Hermitian) are optional,
-   per operation: see Adding Operations §3. Without them results are correct and dense.
+   per operation: see Adding Operations §5. Without them results are correct and dense.
 9. Docs: class page in `documentation/docs/classes/matrix/`, the class index table,
    `CHANGELOG.md`.
 
@@ -87,6 +120,8 @@ classes elsewhere.**
 |---|---|
 | `pytest tests/atlas` | 0 ✗ over every operation × view × storage for the new combinations |
 | `pytest tests/engine/test_catalogue.py` | the new pairs construct, save/load as themselves; rules hold |
+| `python -m tests.atlas.reads` (local, Linux) | the new structure's cells at <= 1.5 reads per stored page: its layout is read in stored order (`documentation/dev/design/ACCESS_PLANNER.md`; the access planner's `Layout` is where stored offsets are computed once it exists) |
+| Past the memory | a file-backed operand under [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] (`tests/engine/test_out_of_core.py`): the atlas's files are small and never leave RAM |
 | Both suites (`PYCAUSET_LAZY=0` too) | pass |
 
 Bugs the new combinations expose in existing code are fixed at the root, never worked around
@@ -98,4 +133,4 @@ division by a signed zero → NumPy's algorithm in `scalar::true_divide`).
 
 - [[project/protocols/Adding Operations|Adding Operations]]
 - `include/pycauset/math/ViewValue.hpp`: the view rule
-- `review/features/ATLAS.md`: the atlas
+- `documentation/dev/design/ATLAS.md`: the atlas

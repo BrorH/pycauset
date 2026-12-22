@@ -29,7 +29,6 @@ method `A.diagonal(offset)`.
 ## Raises
 
 * **ValueError**: A vector, `axis1 == axis2`, or input that is not 2-D.
-* **TypeError**: A BlockMatrix.
 
 ## Examples
 

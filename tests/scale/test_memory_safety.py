@@ -1,4 +1,4 @@
-"""The machine stays usable while PyCauset works on data larger than RAM (review/features/MEMORY_SAFETY.md).
+"""The machine stays usable while PyCauset works on data larger than RAM (documentation/dev/design/MEMORY_SAFETY.md).
 
 PyCauset itself must keep the machine usable: no external tool, a headroom that adapts to the
 machine and to what else runs on it. This test is the proof. Each case runs a worker process
@@ -173,7 +173,8 @@ def _worker(args: list[str]) -> None:
     try:
         phase["name"] = "sprinkle"
         t = time.perf_counter()
-        cs = pc.causet(n=n, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=7)
+        cs = pc.spacetime.MinkowskiDiamond(4).sprinkle(n, seed=7)
+        native._build_bits(cs.C)  # the file: the set stores points, its bits are written here
         result["t_sprinkle"] = time.perf_counter() - t
         C = cs.C
         phase["name"] = "sum"
@@ -336,6 +337,52 @@ def test_cgroup_limit_is_respected(tmp_path, balloon):
         _check(r)
     finally:
         remove()
+
+
+_COMMIT_BALLOON = r"""
+import ctypes, sys
+k = ctypes.windll.kernel32
+k.VirtualAlloc.restype = ctypes.c_void_p
+p = k.VirtualAlloc(None, ctypes.c_size_t(int(sys.argv[1])), 0x1000, 0x04)  # MEM_COMMIT: charged, untouched
+print("READY" if p else "FAILED", flush=True)
+sys.stdin.readline()
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' commit limit")
+def test_a_short_commit_room_sends_new_objects_to_files(tmp_path):
+    # Another program commits memory it does not touch: the physical memory stays free, the
+    # commit room runs short. A new 2 GiB object then goes to a file (the budget counts the
+    # commit room, MemoryGovernor); in RAM it would make Windows grow the page file.
+    import ctypes
+
+    import pycauset as pc
+
+    class MS(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (k, ctypes.c_ulonglong) for k in ("phys", "aphys", "page", "apage", "virt", "avirt", "aext")]
+
+    def commit_room() -> int:
+        m = MS()
+        m.len = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return int(m.apage)
+
+    pc.set_backing_dir(tmp_path)
+    take = commit_room() - (3 << 30)  # leaves 3 GiB: less than 2 GiB above the reserve
+    if take < (1 << 30):
+        pytest.skip("the commit room is already short")
+    b = subprocess.Popen([sys.executable, "-c", _COMMIT_BALLOON, str(take)], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True)
+    try:
+        assert b.stdout.readline().strip() == "READY"
+        M = pc.zeros((16384, 16384))  # 2 GiB
+        assert M.backing_file not in ("", ":memory:"), "placed in RAM with 3 GiB of commit room"
+        del M
+    finally:
+        b.stdin.write("\n")
+        b.stdin.close()
+        b.wait()
 
 
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "worker":

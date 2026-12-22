@@ -1,3 +1,4 @@
+#include "pycauset/core/ClassQuestions.hpp"
 #include "pycauset/math/ValueBounds.hpp"
 
 #include <algorithm>
@@ -108,6 +109,47 @@ IntRange range_scale(IntRange a, uint64_t k) {
     return range_mul(a, IntRange{kk, kk});  // k terms each in [lo, hi]: [k lo, k hi]
 }
 
+namespace {
+
+int128 ipow_sat(int128 b, uint64_t k) {
+    int128 r = 1;
+    while (k) {
+        if (k & 1) r = range_mul({r, r}, {b, b}).lo;
+        k >>= 1;
+        if (k) b = range_mul({b, b}, {b, b}).lo;
+    }
+    return r;
+}
+
+// The exact range of x^k for x in r (k >= 0), saturated.
+IntRange pow_range(IntRange r, uint64_t k) {
+    if (k == 0) return {1, 1};
+    if (k & 1) return {ipow_sat(r.lo, k), ipow_sat(r.hi, k)};
+    const int128 alo = r.lo < 0 ? -r.lo : r.lo, ahi = r.hi < 0 ? -r.hi : r.hi;
+    const int128 small_mag = (r.lo <= 0 && r.hi >= 0) ? int128(0) : std::min(alo, ahi);
+    return {ipow_sat(small_mag, k), ipow_sat(std::max(alo, ahi), k)};
+}
+
+}  // namespace
+
+IntRange range_power(IntRange base, IntRange exponent) {
+    IntRange out{};
+    bool first = true;
+    const int128 es[4] = {exponent.lo, exponent.lo + 1, exponent.hi - 1, exponent.hi};
+    for (const int128 e : es) {
+        if (e < exponent.lo || e > exponent.hi) continue;
+        const IntRange v = pow_range(base, static_cast<uint64_t>(e));
+        out = first ? v : IntRange{std::min(out.lo, v.lo), std::max(out.hi, v.hi)};
+        first = false;
+    }
+    return out;
+}
+
+IntRange dtype_range(DataType dt) {
+    const IntType* t = type_of(dt);
+    return t ? IntRange{t->lo, t->hi} : IntRange{};
+}
+
 std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     const IntType* f = type_of(floor);
     if (!f) return std::nullopt;
@@ -122,43 +164,47 @@ std::optional<DataType> bounded_int_dtype(IntRange r, DataType floor) {
     return std::nullopt;
 }
 
+DataType uint64_with_signed_dtype(IntRange a, IntRange b, IntRange bound) {
+    const auto in64 = [](IntRange x) { return bounded_int_dtype(x, DataType::INT64).has_value(); };
+    if (in64(a) && in64(b) && in64(bound)) return DataType::INT64;
+    return bound.lo >= 0 ? DataType::UINT64 : DataType::UNKNOWN;
+}
+
 namespace {
-template <typename U, typename V>
-std::unique_ptr<MatrixBase> widened_bit_view(const V* v) {
-    using T = std::decay_t<decltype(v->one())>;
-    const std::complex<double> f = v->get_scalar();
-    const int64_t k = static_cast<int64_t>(f.real());
-    auto cell = [&](T x) { return static_cast<U>(scalar::wrap_scale<T>(x, k)); };  // the logical value (fits T)
-    if constexpr (std::is_same_v<V, BitClosure<T>>) {
-        return std::make_unique<BitClosure<U>>(v->rows(), v->shared_mapper(), v->sign(), cell(v->one()), cell(v->zero()));
-    } else {
-        std::optional<U> d;
-        if (v->diag()) d = cell(*v->diag());
-        auto out = std::make_unique<BitScaledMatrix<U>>(v->rows(), v->shared_mapper(), v->bits().has_diagonal(), cell(v->one()),
-                                                        cell(v->zero()), d);
-        out->set_transposed(v->is_transposed());
-        return out;
-    }
+// A bit view's value read as U (the logical value: fits T).
+template <typename U, typename T>
+U widened_cell(const MatrixBase& v, T x) {
+    return static_cast<U>(scalar::wrap_scale<T>(x, static_cast<int64_t>(v.get_scalar().real())));
+}
+template <typename U, typename T>
+std::unique_ptr<MatrixBase> widened_bit_view(const BitClosure<T>& v) {
+    return std::make_unique<BitClosure<U>>(v.bits(), v.sign(), widened_cell<U>(v, v.one()), widened_cell<U>(v, v.zero()));
+}
+template <typename U, typename T>
+std::unique_ptr<MatrixBase> widened_bit_view(const BitScaledMatrix<T>& v) {
+    std::optional<U> d;
+    if (v.diag()) d = widened_cell<U>(v, *v.diag());
+    auto out = std::make_unique<BitScaledMatrix<U>>(v.bits(), widened_cell<U>(v, v.one()), widened_cell<U>(v, v.zero()), d);
+    out->set_transposed(v.is_transposed());
+    return out;
 }
 
 template <typename U>
 std::unique_ptr<MatrixBase> widen_bit_view_to(const MatrixBase& m) {
-    auto go = [&](const auto* v) -> std::unique_ptr<MatrixBase> {
-        if (!v || v->is_materialized()) return nullptr;
-        using T = std::decay_t<decltype(v->one())>;
-        if constexpr (sizeof(T) >= sizeof(U)) {
-            return nullptr;
-        } else {
-            return widened_bit_view<U>(v);
+    std::unique_ptr<MatrixBase> r;
+    auto go = [&](const auto& v) {
+        using T = std::decay_t<decltype(v.one())>;
+        if constexpr (sizeof(T) < sizeof(U)) {
+            if (!v.is_materialized()) r = widened_bit_view<U>(v);
         }
     };
-    if (auto r = with_int_cells<BitClosure>(m, go)) return r;
-    return with_int_cells<BitScaledMatrix>(m, go);
+    if (!cls::with_view<BitClosure>(m, go)) cls::with_view<BitScaledMatrix>(m, go);
+    return r;
 }
 
 std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {
     const std::complex<double> f = m.get_scalar();
-    if (m.is_subview() || f.imag() != 0.0 || !scalar::is_exact_int_factor(f) || dynamic_cast<const BitView*>(&m) == nullptr)
+    if (m.is_subview() || f.imag() != 0.0 || !scalar::is_exact_int_factor(f) || cls::bit_view(m) == nullptr)
         return nullptr;
     if (dt == DataType::INT16) return widen_bit_view_to<int16_t>(m);
     if (dt == DataType::INT32) return widen_bit_view_to<int32_t>(m);
@@ -175,7 +221,8 @@ std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
         // An identity stays one: the same factor on an identity of the wider dtype (exact up to
         // 2^53, the factor is a double).
         std::vector<int64_t> row(m.cols());
-        if (read_rows(m, 0, 1, row.data()) && row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
+        read_rows(m, 0, 1, row.data());
+        if (row[0] >= -(int64_t{1} << 53) && row[0] <= (int64_t{1} << 53)) {
             auto id = ObjectFactory::create_matrix(m.rows(), m.cols(), dt, Structure::IDENTITY, "");
             id->set_scalar(static_cast<double>(row[0]));
             return id;

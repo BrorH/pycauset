@@ -13,10 +13,11 @@ Public API is anything a user is expected to import and rely on.
 ### Public (stable entrypoints)
 
 - `pycauset.*` symbols that are documented in the API reference under `documentation/docs/`.
-- Public submodules in Release 1: `pycauset.spacetime` (the Minkowski diamond),
+- Public submodules in Release 1: `pycauset.spacetime` (the Minkowski diamond; on `r2` also
+  de Sitter, FLRW and k-orders),
   `pycauset.synthetic` (poset generators) and `pycauset.vis` (lightweight plots; imported
   explicitly, `import pycauset.vis`, while its functions and `pycauset.plot` are top-level
-  names too). The rest of the physics layer (fields, other spacetimes) is not in the package
+  names too). The rest of the physics layer (fields) is not in the package
   (`experimental/physics` in the repository).
 
 Rule of thumb:

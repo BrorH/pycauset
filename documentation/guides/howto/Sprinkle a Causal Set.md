@@ -5,20 +5,19 @@ and count relations, links and chains, up to the Myrheim-Meyer estimate of the d
 
 ## Sprinkle
 
-[`pc.causet`](../../docs/functions/pycauset.causet.md) sprinkles `n` points into a region of
-spacetime and orders them by causality. The region is chosen with `spacetime=`, here a
-four-dimensional
-[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md);
-without it the region is the two-dimensional diamond.
+The `sprinkle` method of a region of
+[`pc.spacetime`](../../docs/classes/spacetime/pycauset.spacetime.md) places `n` points at random
+in it and orders them by causality. Here the region is a four-dimensional
+[`MinkowskiDiamond`](../../docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md).
 
 ```pycon
 >>> import pycauset as pc
->>> c = pc.causet(2000, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=42)
+>>> c = pc.spacetime.MinkowskiDiamond(4).sprinkle(2000, seed=42)
 >>> c
-<CausalSet n=2000 spacetime=MinkowskiDiamond(dimension=4) seed=42>
+<CausalSet n=2000 points in MinkowskiDiamond(dimension=4) seed=42>
 ```
 
-The seed makes the set reproducible: the same `n`, `spacetime` and `seed` give the same set
+The seed makes the set reproducible: the same region, `n` and `seed` give the same set
 again. Leave `seed` out and a random one is drawn and kept in
 [`c.seed`](../../docs/classes/spacetime/pycauset.CausalSet.md#seed). The number of points is
 [`c.n`](../../docs/classes/spacetime/pycauset.CausalSet.md#properties) and their
@@ -37,12 +36,18 @@ Poisson distribution whose mean is the density times the volume. The two-dimensi
 volume 1/2, so a density of 500 gives about 250 points:
 
 ```pycon
->>> d = pc.causet(density=500.0, seed=1)
+>>> d = pc.spacetime.MinkowskiDiamond(2).sprinkle(density=500.0, seed=1)
 >>> d.n
 250
 ```
 
 Another seed gives another count near 250.
+
+The same region, `n` and seed give the same points on every platform. One seed with different
+`n` gives independent sprinkles, not one set grown point by point, so a fixed seed is fine for a
+finite-size scaling study. A saved set records the version of the sampler that drew its points,
+so a later PyCauset that samples differently loads the points without claiming the seed makes
+them again.
 
 ## The causal matrix
 
@@ -52,11 +57,11 @@ The causal matrix [`c.C`](../../docs/classes/spacetime/pycauset.CausalSet.md#pro
 strictly upper triangular. Its entries are `bool`, stored one bit each. On a set of five:
 
 ```pycon
->>> c5 = pc.causet(5, seed=3)
+>>> c5 = pc.spacetime.MinkowskiDiamond(2).sprinkle(5, seed=3)
 >>> c5.C
 TriangularMatrix([[0, 0, 1, 1, 1],
-                  [0, 0, 0, 1, 1],
-                  [0, 0, 0, 0, 0],
+                  [0, 0, 1, 0, 1],
+                  [0, 0, 0, 0, 1],
                   [0, 0, 0, 0, 1],
                   [0, 0, 0, 0, 0]], dtype=bool)
 ```
@@ -66,9 +71,9 @@ future, and the column sums its past:
 
 ```pycon
 >>> c5.C.sum(axis=1)
-DenseVector([3, 2, 0, 1, 0], dtype=int64)
+DenseVector([3, 2, 1, 1, 0], dtype=int64)
 >>> c5.C.sum(axis=0)
-DenseVector([0, 0, 1, 2, 3], dtype=int64)
+DenseVector([0, 0, 2, 1, 4], dtype=int64)
 ```
 
 ## Count
@@ -82,11 +87,11 @@ turns it into a dimension:
 ```pycon
 >>> C = c.C
 >>> C.sum()
-205314
+203260
 >>> round(c.relation_fraction(), 4)
-0.1027
+0.1017
 >>> round(c.myrheim_meyer_dimension(), 2)
-3.97
+3.98
 ```
 
 The estimate inverts the expected relation fraction of a sprinkle into a d-dimensional diamond,
@@ -100,7 +105,7 @@ ordered pairs with nothing in between, as a bool matrix like `C`:
 
 ```pycon
 >>> c.links().sum()
-55068
+54795
 ```
 
 ## Count chains
@@ -112,12 +117,12 @@ elements:
 
 ```pycon
 >>> C.dot(C).sum()
-4286832
+3918229
 ```
 
 ## See also
 
-- [[docs/functions/pycauset.causet.md|pycauset.causet]],
+- [[docs/classes/spacetime/pycauset.spacetime.md|pycauset.spacetime]],
   [[docs/classes/spacetime/pycauset.CausalSet.md|pycauset.CausalSet]],
   [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]]
 - [[docs/functions/pycauset.causal_matrix.md|pycauset.causal_matrix]],

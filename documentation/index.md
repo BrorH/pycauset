@@ -63,13 +63,13 @@ result some questions:
 <CausalSet n=500 points in MinkowskiDiamond(dimension=2) seed=1>
 >>> C = c.C                      # the causal matrix: C[i, j] = 1 when i precedes j
 >>> C.sum()                      # related pairs
-64054
+62047
 >>> len(c.longest_chain())       # the longest sequence of events, each before the next
-42
+39
 >>> len(c.interval(10, 450))     # events between event 10 and event 450
-251
+220
 >>> (C @ C)[10, 450]             # the same count, as linear algebra
-251
+220
 ```
 
 PyCauset also draws what it computes. [`pc.plot`](docs/functions/pycauset.plot.md) shows a

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The batch benchmark (batch-bench.yml) runs the whole of CI on r2 every 5 merged PRs.
+  workflow_call:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
 # four-hour sanitizer runs were queued at once).
@@ -13,8 +15,8 @@ concurrency:
 
 jobs:
   lint:
-    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset before
-    # NumPy, pyupgrade UP): the codebase is clean for all of it.
+    # The rule set in pyproject (pycodestyle E, pyflakes F, import order I with pycauset in
+    # its own section, pyupgrade UP): the codebase is clean for all of it.
     name: ruff
     runs-on: ubuntu-latest
     steps:
@@ -28,10 +30,13 @@ jobs:
       - run: ruff check python tests benchmarks tools
       # Dead code: names nothing references (Skylos, pinned).
       - run: python tools/check_dead_code.py
+      # No new hand-written dtype switch or class question (dynamic_cast, cls::as) in src/ (the operator rework); the
+      # baseline only goes down.
+      - run: python tools/check_dispatch.py
 
   docs:
     # The site builds with every link resolved (--strict): a renamed or removed page breaks a
-    # PR here instead of the deployed site (docs.yml deploys from main only).
+    # PR here instead of the deployed site (docs.yml deploys only from release tags).
     name: docs (mkdocs --strict)
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +50,7 @@ jobs:
   test:
     name: ${{ matrix.os }} · py${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
-    # No macOS job: macOS is not supported in R1 (review/R1.md section 8, 2026-12-05).
+    # No macOS job: macOS is not supported in R1 (documentation/dev/R1.md section 8, 2026-12-05).
     strategy:
       fail-fast: false
       matrix:
@@ -101,8 +106,14 @@ jobs:
       - name: Compiler cache statistics
         run: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} --show-stats
 
+      - name: Instruction-set lint (no software popcount; dispatched kernel copies present)
+        if: runner.os == 'Linux'
+        run: python tools/check_isa.py build/ci/_pycauset*.so  # the unstripped build copy
+
       - name: Run tests
-        timeout-minutes: 10
+        # The suite takes ~10 minutes on the Windows runner (9,227 tests in 600 s on PR 220): 10 cut it
+        # at random; 15 leaves room while a hang still ends the job early.
+        timeout-minutes: 15
         # Against the installed package (`-o pythonpath=` drops pyproject's `python/`, which is
         # for source-tree development): CI tests what pip built, without copying the extension
         # into the source tree. testpaths: tests/engine and tests/blockmatrix.
@@ -112,6 +123,47 @@ jobs:
         # definition); on the shared runners they failed by turns (a save's fixed cost, the
         # bool count, the 1 / inf norms). The local gates run them, alone.
         run: python -m pytest -o pythonpath= -o faulthandler_timeout=240 -q --tb=short -rfEs -m "not timed"
+
+      - name: No operation needs quadratic RAM past the memory (Linux, ~10 s)
+        if: runner.os == 'Linux'
+        run: python -m pytest -o pythonpath= -q --tb=short -rfEsxX tests/scale/test_no_quadratic_ram.py
+
+      # The atlas and the read gate were local gates (Adding Operations.md section 6) until
+      # 2026-12-21: under merge-on-green nobody ran them. The atlas is every operation x dtype x
+      # structure x view in RAM and in a file (~70 s on 4 cores); its test fails on a wrong cell, a
+      # correct cell on the generic or NumPy path outside KNOWN_SLOW, or a regression against
+      # documentation/dev/atlas/atlas.json.gz.
+      - name: Atlas (every operation x dtype x structure x view; Linux, ~2 min)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: python tools/pytest_shards.py 4 -o pythonpath= -q --tb=short -rfE tests/atlas
+
+      # The read gate (ACCESS_PLANNER.md section 2): pages read per page stored, under page
+      # protection (Linux). Its committed snapshot still lists the cells the access planner will
+      # fix, so CI fails only on a cell that passed there (or is new) and now reads past the fail
+      # line, or on a cell it can no longer measure (--against; tests/atlas/reads.py,
+      # `regressions`, says why smaller steps do not count). One engine thread (the default: on
+      # several, the counts follow the threads' timing). One dtype per element size class here
+      # (bits, 1 byte, 8 bytes: ~8 min on 4 cores); the full gate is local. Nothing else may run
+      # beside it (memory pressure puts operands in mapped files, which the gate cannot measure).
+      # A PR that improves cells regenerates the snapshot (python -m tests.atlas.reads, 4 shards
+      # and --merge; Adding Operations section 6) so the next one is held to it.
+      - name: Read gate (no passing cell reads past the line; Linux, ~8 min)
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          cp documentation/dev/atlas/reads.json.gz "$RUNNER_TEMP/reads_snapshot.json.gz"
+          pids=""
+          for k in 0 1 2 3; do
+            python -m tests.atlas.reads --dtypes bool,int8,float64 --shard $k/4 > "$RUNNER_TEMP/reads$k.log" 2>&1 &
+            pids="$pids $!"
+          done
+          ok=1
+          for p in $pids; do wait $p || ok=0; done
+          for k in 0 1 2 3; do tail -n 3 "$RUNNER_TEMP/reads$k.log"; done
+          [ $ok = 1 ] || { echo "a read-gate shard failed"; cat "$RUNNER_TEMP"/reads*.log; exit 1; }
+          python -m tests.atlas.reads --merge --against "$RUNNER_TEMP/reads_snapshot.json.gz"
 
       - name: Engine suite with lazy results disabled (lazy == eager oracle, LAZY.md section 10)
         env:
@@ -123,7 +175,7 @@ jobs:
         # ratio per op (>= 0.90x = "at parity"). It is intentionally report-only,
         # not a hard gate: shared CI runners are noisy and timing thresholds are
         # enforced locally/on a dedicated machine, not on the CI matrix.
-        run: python benchmarks/parity.py
+        run: python benchmarks/parity.py --no-record  # (the batch benchmark records its runs)
 
   cpp-tests:
     # C++ unit tests (gtest): ParallelUtils, MemoryGovernor, IOAccelerator, CoW,
@@ -140,7 +192,8 @@ jobs:
 
       - name: Install toolchain and BLAS
         run: |
-          sudo apt-get update
+          # A third-party source on the runner image can fail; the Ubuntu archive is what we need.
+          sudo apt-get update || echo "::warning::apt-get update failed for a source (packages.microsoft.com answered 403 on 2026-12-16); installing from the others"
           sudo apt-get install -y ninja-build
           # The engine links scipy-openblas64 (pinned as in pyproject.toml; ONE_OPENBLAS.md).
           python -m pip install "pybind11==2.12.0" "scipy-openblas64==0.3.34.481.3"

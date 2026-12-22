@@ -1,255 +1,339 @@
 # Protocol: Adding or Changing an Operation
 
-**Status:** authoritative. PyCauset runs on the CPU only.
+**Status:** authoritative (R2 operator layer). PyCauset runs on the CPU only.
 
 **Objective:** an operation that is correct for *every* dtype × structure × view × storage
-combination by construction, fast where it matters, and provably so: measured, not hoped.
+combination by construction, as fast as NumPy or faster, and that adds no code per dtype or per
+class. Most operations are a few lines: a functor and an entry function.
 
-Why this protocol exists: the code base grew operation by operation, each with branches for
-the combinations its author thought of, private copies of the view rules, silent NumPy
-fallbacks and result caches. Every unplanned combination was its own unplanned path, so the
-same classes of bug kept appearing in new places (review FINDINGS F-064…F-086). The procedure
-below makes new combinations correct by construction, and the atlas proves it.
+## 0. Before you start
 
-## 1. The shape of every operation
+1. **Does it exist already?** Many NumPy names are in: look in `__all__`
+   (`python/pycauset/__init__.py`), the map functions (`FUNCTIONS` in
+   `python/pycauset/_internal/api/ufuncs.py`), the two-operand functions (`FUNCTIONS` in
+   `_internal/api/binary.py`), the atlas's `OPS` (`tests/atlas/atlas.py`) and
+   [[guides/Differences from NumPy|Differences from NumPy]]. Changing an operation that exists
+   follows this page too: its entry, its gates and its rows in §1b.
+2. **Is it in scope now?** The plan of record (`documentation/dev/FINISH_R2_WEEK.md` until
+   2026-12-24, then `documentation/dev/R2.md` §0) decides what is built when. New functions wait
+   unless it lists them.
+3. **Read §1b** before you design anything: the systems listed there are the ones an operation
+   breaks without an error at its own tests.
+
+## 1. How an operation runs
 
 ```
-Python operator / pycauset.f()        thin binding: no logic, no NumPy
+Python function / operator             thin: arguments, no loop over values, no NumPy
         │
-entry function (one per operation)    src/math/*.cpp   e.g. elementwise_entry, dispatch_matmul
-   1. validate shapes
-   2. result dtype = promotion::resolve(op, dtype_a, dtype_b)     (the NumPy rule)
-   3. structure rules (declared list, see §3)
-   4. normaliser: bring each operand to a kernel contract         (math/Normaliser.hpp, §4)
+entry function                         src/math/*.cpp: one per operation
+   result dtype   promotion::resolve*  (the NumPy rule, widened by value bounds for integers)
+   result class   the family, from the operation's algebra (Pattern.hpp), or a structure rule
+   compute dtype  promotion::compute_dtype_for
         │
-kernel(s) with a written contract     src/compute/cpu/ (CpuMatmul.cpp, CpuElementwiseKernels.hpp, ...)
-   accept exactly what the contract says; throw on anything else
+a family                               src/math/{Map,Zip,Reduce}Family.hpp: one loop each
+   reads every operand through the value reader (src/math/Values.hpp: every class, view,
+   window, transpose, bit matrix), runs the operation's functor on the stored part of the
+   result only, in parallel, with Ctrl-C and progress, in RAM or on disk
+        │
+the dtype rulebook                     include/pycauset/math/DtypeRules.hpp
+   everything that differs by dtype (NaN tests, complex order, widening, wrapping arithmetic)
 ```
 
-Worked examples: `dispatch_matmul` (`src/math/LinearAlgebra.cpp`) and `CpuSolver::matmul`
-(`src/compute/cpu/CpuMatmul.cpp`), review F-080: five rules and four kernel contracts replaced
-~25 front-end branches and 9 device fallbacks. `elementwise_entry` and `binary_op_impl`
-(`src/compute/cpu/CpuElementwiseKernels.hpp`), review N.1b: the entry normalises both operands once
-(`rows_operand`), and the device lists its eight kernels with their contracts at the top of the
-function; no kernel reads element by element.
+**What the Python layer may do** (`_internal/api/`): check and normalise arguments, choose which
+engine call answers (an integer `nanvar` is `var`), compose engine calls the way NumPy defines the
+function (`var` = the engine's sum of squared deviations / (n - ddof); `nanmean` = `nansum` /
+the count), and issue the warnings NumPy issues at that level. It never touches values: no loop
+over elements, rows or lines, no NumPy array of the operand's size, no per-dtype branch. A
+composition that reads the operand twice where one engine pass would do belongs in the engine (a
+reduction's accumulator). (Maintainer decision, 2026-12-21.)
 
-## 2. Step by step
+What you do **not** write: a loop per dtype, a branch per structure, view handling (factors,
+conjugation, transposes, windows), bit-matrix handling, threading, Ctrl-C, out-of-core. The
+family and the reader do all of it, once.
 
-### Step 1: write down the semantics (NumPy is the oracle)
+## 1b. Everything an operation touches besides its functor
 
-- What NumPy returns for the same logical arrays: values, result dtype, and where it raises.
-  PyCauset matches NumPy unless a documented PyCauset rule says otherwise (bit operands
-  counting: `bool + bool` is int8, `bool @ bool` an integer count, `C @ C` of a causal matrix
-  int8 / int16 / int32 by its size; integer results widening by their value bounds instead of
-  wrapping, `OverflowError` only past 64 bits); such rules live in
-  [[internals/DType System|DType System]].
-- The result dtype comes from `promotion::resolve` (`core/PromotionResolver`). If the op
-  needs a new rule, add it there, not in the op.
-- `bit`: state whether the op is bitwise (stays packed), numeric (widens) or an error.
+In the first five rows the entry states something (a dtype rule, an algebra) and the family
+and the reader do the rest. From **Grids** on, the entry does the work itself unless it says otherwise.
+Each row is a system that was added for a reason (the bug it names) and that an operation
+can miss with every one of its own tests passing. The last column says what notices a miss.
+If nothing notices it, your PR description must say how you checked it.
 
-### Step 2: add it to the atlas first
+| System | What the operation does | Described in | What catches a miss |
+|---|---|---|---|
+| Dtypes | result dtype from `promotion::resolve*`, compute dtype from `compute_dtype_for`, every dtype difference asked of `rules::Rules<C>` (§4) | [[internals/DType System]], `documentation/dev/Dtype Exceptions.md` (the branches that stay) | atlas; `check_dispatch` |
+| Structure | the result class from the algebra (§5), never a flag or a rule for one operation | §5; `src/math/Pattern.hpp`, `core/StructureResolver.hpp` | atlas |
+| Views | read through the value reader; never re-derive the view rule | `include/pycauset/math/ViewValue.hpp` | atlas (views `T`, scaled, conj, windows) |
+| Threads, Ctrl-C, progress | loops through `ParallelFor` (the families do); a long BLAS call in panels; one LAPACK call through `cpu::blocking` (`include/pycauset/compute/cpu/WorkEstimate.hpp`) | [[internals/Out of Core]], "Ctrl-C and progress" | nothing in CI: try Ctrl-C on a 10 s call |
+| Bit matrices | the reader hands out bits and counts (`repeat`): never unpack a causal matrix to bytes or to dense | ReduceFamily.hpp's header; [[internals/Order Layer]] for questions about the order | atlas `path` column (`written-out`, `generic`); speed gate's bit cases |
+| **Grids** (`BlockMatrix`) | the entry's first line: `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return op(x, ...); })) return g;` | [[internals/Block Matrices]], "Operations that return grids" | atlas structure `block` |
+| **Memory plan** | an entry that allocates more than its result (temporaries, a copy, LAPACK workspace, a basis) declares a `Cost` and makes a `core::Plan` before its first allocation. Working memory is claimed (`budget::Claim`), and fit is asked of the budget (`budget::fits`); no code reads the machine's free memory | [[internals/Memory and Data]], "The plan at the entry"; `documentation/dev/design/MEMORY_PLAN.md` §3.1-3.2 | `tools/check_memory.py` (CI) for reading memory figures; `tests/scale/test_no_quadratic_ram.py` (CI, Linux) only for the operations it lists: add yours |
+| **Reads in stored order** | an operand is read front to back in its storage order: a transposed or mirrored half by tiles, never one element per stored row. A measurement the operation needs (an integer range, NaN or inf, a checksum) is taken on that same read, never by a pass before it. Stored offsets are computed only where the access planner computes them (`ACCESS_PLANNER.md` §3, being built) | `documentation/dev/design/ACCESS_PLANNER.md`; catalog 470, 501, 533, 557 | the read gate `python -m tests.atlas.reads` (≤ 1.5 reads per stored page): CI (Linux) on bool, int8 and float64 against the committed snapshot; every dtype locally |
+| **Disk routes** | the values never depend on where an operand lives, on the route the plan chose or on the thread count: panels, tiles and split points are a function of the shape only. A kernel that scans large storage front to back reads it through `core::RangeReader` (explicit reads, Windows, 64 MiB and up); a result loop written by hand writes through the families' sink (`core/RangeWriter.hpp`, `choose_write_route`) | [[internals/Out of Core]], "Execution", "Explicit reads", "Explicit writes" | nothing at test sizes: the atlas's files are small, so they never leave RAM and never take the explicit route. Test past the memory with [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] (`tests/engine/test_out_of_core.py`) |
+| `out=` and in place | the families write into a `core::Destination` when one is open; an entry that makes its result itself gets `out=` only as a copy | `include/pycauset/core/Destination.hpp`; MEMORY_PLAN.md §3.6 | engine tests of `out=` |
+| Lazy results | an operand may be pending (a lazy product or sum, LAZY.md L3, L5): reading its storage realizes it, so nothing is needed unless the operation can use the recipe instead. Realizing the user's lazy object is outside the call's plan (`Plan::Outside`) | `documentation/dev/design/LAZY.md` §2, L3 | CI's `PYCAUSET_LAZY=0` run (lazy against eager) |
+| Writes | an operation that writes into an existing object calls `ensure_unique(runs)` with the byte runs it writes, which copies a shared storage, charges a loaded file's written pages and bumps the version (dropping its derived values); it honours the object's write policy (`PersistentObject::WritePolicy`; a causal set's matrix goes through `order::edit_violation`) | [[internals/Memory and Data]], "Snapshot immutability" | `tests/engine/test_derived_cache.py`, the in-place and aliasing regressions |
+| Derived values | a result worth keeping (an eigenvalue list, a determinant) goes through the derived cache only, keyed on the storage it depends on | `documentation/dev/design/DERIVED_CACHE.md`; `math/DerivedCache.hpp` | review |
+| Kernel log | each route names itself: the family's tag argument (`"map.taylor_cos"`), or `debug_trace::set_last("...")` in a route of your own. The atlas classifies cells from it, and [[docs/functions/pycauset.last_io_trace.md|pycauset.last_io_trace]]`(op)` shows it with the plan | [[internals/Architecture]] ("DebugTrace"); `python -m tests.atlas.cell` | the atlas `path` column |
+| Warnings and errors | a C++ exception type per error class (MemoryError from `storage_error`, OverflowError, ...); Python warnings through `_internal/warnings.warn(message, category)` with a PyCauset category; the engine never prints | [[internals/Warnings & Exceptions]] | `tests/engine/test_warnings.py` (the engine never prints) |
+| GIL | the binding runs the call through `maybe_without_gil` (bindings_common.hpp), which releases the GIL and watches the call (Ctrl-C, progress) past a size. Writes into objects Python can see keep the GIL | [[internals/Bindings & Dispatch]] | nothing: review |
+| Python surface | the public function in `_internal/api/<area>.py`, its import and `__all__` in `__init__.py`, its signature in `__init__.pyi` (written by hand for functions; `gen_stub.py` writes only the classes), a doc page (`gen_api_docs.py` from the docstring). The progress line is named after the function automatically; add a `LABELS` entry in `_internal/operation_names.py` where the name does not read well. A NumPy ufunc reaches it through `ufuncs.py` / `binary.py`'s `FUNCTIONS` | [[internals/Python Internals]], "How to add a new top-level function" | `test_api_surface.py` (doc page, stub), `test_typing.py`, `test_api_docs.py` |
+| Vectors | a vector is a 1 x n matrix to the families (`as_row_matrix`); state what NumPy gives for 1-D operands | §8 | atlas structures `vector`, `unit_vector` |
+| Windows | the MSVC rules in `CLAUDE.md` (no `__int128`, no `small` / `near` / `far`, lambdas in generic lambdas, `PoolScratch` for tile buffers) | `CLAUDE.md`, "Windows rules" | CI's Windows build |
 
-Add one `Op(...)` line to `OPS` in `tests/atlas/atlas.py` with its NumPy reference. Then:
+## 2. Which family?
 
+Pick by the *shape of the computation*, not by the subject:
+
+| The computation | Family | The operation is | Examples |
+|---|---|---|---|
+| one value in, one value out, per element (any parameters fixed for the call) | **map** (`MapFamily.hpp`) | a functor `f(x)` + its algebra | `exp`, `sqrt`, `abs`, `A + s`, `astype`, `A ** k`, a Taylor polynomial of order n |
+| two operands, per element (NumPy broadcasting) | **zip** (`ZipFamily.hpp`) | a functor `f(x, y)` | `+ - * /`, `== < ...`, `& \| ^`, `maximum`, `hypot`, `arctan2` |
+| many values to one (or one per row / column) | **reduce** (`ReduceFamily.hpp`) | an accumulator | `sum`, `min` / `max`, norms, `any` / `all`, `count_nonzero`, `mean` |
+| matrix products, solves, factorisations, eigenproblems | linear-algebra routes (BLAS / LAPACK, the bit products) | a route in `LinearAlgebra.cpp`, `Decompositions.cpp` | `@`, `solve`, `eigvalsh`, `det` |
+| a question about the causal order (relations, intervals, chains, links) | the order layer's families | a question on a family ([[internals/Order Layer|Order Layer]], "Extending it") | `C @ C` counts, interval sizes |
+
+Nearly every NumPy function is in the first three rows. Things that look different usually
+are not:
+- **Extra arguments** (a base, an order n, a tolerance) are fields of the functor: `M ** k` is
+  the map of `IntPow{k}` (ElementwiseMath.cpp). The family never sees them.
+- **Different input and output dtypes** (`isnan` gives bool, `abs` of complex gives a real) are
+  the functor's return type and the entry's result dtype.
+- **A function of a matrix and a scalar** (`A + s`, `clip(A, lo, hi)`) is a map: the scalar is a
+  field.
+
+### No family fits
+
+Some shapes have no family yet: running scans (`cumsum`), sorts, index results (`argmax`
+with positions, `where`), gathers by data. For those:
+
+1. **Stop.** Do not write a private loop or a new family for one operation.
+2. Write a one-page design note in `documentation/dev/design/`: the shape of the computation, at
+   least three NumPy operations that would use the family, why no existing family can express
+   them, and its accumulator or functor contract.
+3. The maintainer approves it. Then the family is added and its file name goes into
+   `FAMILIES` in `tools/check_dispatch.py`. CI fails on any `src/math/*Family.hpp` not on that
+   list.
+
+A family is shared infrastructure for dozens of operations. "My operation is special" is
+almost never a reason for one.
+
+## 3. Adding a map operation, worked example
+
+A hypothetical `pc.taylor_cos(M, n)`: the Taylor polynomial of cos of order n, element-wise.
+
+**1. Semantics.** Result dtype as for `np.cos` (`promotion::resolve_float`: bool / int8 →
+float16, int16 → float32, larger ints → float64, floats keep theirs). Values: the polynomial,
+evaluated by Horner's rule.
+
+**2. The functor** (next to its relatives, e.g. `src/math/ElementwiseMath.cpp`):
+
+```cpp
+// The Taylor polynomial of cos of order n: sum over k <= n / 2 of (-1)^k x^(2k) / (2k)!.
+struct TaylorCos {
+    int n;
+    template <typename C>
+    static constexpr bool accepts = std::is_floating_point_v<C> || values::is_complex_v<C>;
+    template <typename C>
+    C operator()(C x) const {
+        const C x2 = x * x;
+        C sum(1);
+        for (int k = n / 2; k >= 1; --k) sum = C(1) - x2 / C((2 * k - 1) * (2 * k)) * sum;
+        return sum;
+    }
+};
 ```
-PYTHONPATH=python python -m tests.atlas.report <op>   # every cell of the op
+
+`accepts` lists the compute types it has a loop for. Anything a dtype changes beyond that
+goes through the rulebook (`rules::Rules<C>`), never an `if constexpr` on the type (CI counts
+those: `tools/check_dispatch.py`).
+
+**3. Its algebra** (`pattern::Algebra`, Pattern.hpp): what it does to zero and to signs. This
+picks the result's class for every structure, so state it exactly.
+- `zero`: is f(0) = 0? Here f(0) = 1: **false**, so a triangle or diagonal gives a dense result.
+- `parity`: 1 odd, 2 even, 0 neither. Here a polynomial in x²: **2**, so an antisymmetric
+  matrix gives a symmetric one.
+- `conj` (an int): +1 when f(conj z) = conj f(z) and reals map to reals, -1 when
+  f(conj z) = -conj f(z) (Hermitian <-> skew-Hermitian, as z -> 1j z), 0 otherwise. Real
+  coefficients: **+1**, so a Hermitian matrix stays Hermitian.
+- `branch_cut`: false (no cut).
+
+**4. The entry function:**
+
+```cpp
+std::unique_ptr<MatrixBase> taylor_cos(const MatrixBase& a, int n) {
+    if (n < 0) throw std::invalid_argument("taylor_cos: the order must be >= 0");
+    const DataType result = promotion::resolve_float(a.get_data_type());
+    const DataType compute = promotion::compute_dtype_for(result, a.get_data_type(), promotion::Compute::Math);
+    return map::unary(a, pattern::Algebra{false, 2, 1, false}, compute, result, TaylorCos{n}, "map.taylor_cos");
+}
 ```
 
-The atlas runs the op in every dtype × structure × view × storage cell (and dtype/structure
-pairs for binary ops) and classifies each: ✓ fast kernel, ○ generic (per-element virtual
-reads), N NumPy round trip, ✗ wrong, — raises where NumPy answers. Before the op exists,
-every cell is —: that is the work list.
+**5. The grid line:** a `BlockMatrix` operand is answered leaf by leaf. Add, as the entry's
+first line, `if (auto g = block::tilewise(a, [&](const MatrixBase& x) { return taylor_cos(x, n); })) return g;`
+(BlockOps.hpp; every entry in ElementwiseMath.cpp has it).
 
-### Step 3: the entry function
+**6. The binding:** one `m.def` through `maybe_without_gil` (bindings_common.hpp), in the file
+of its area ([[internals/Bindings & Dispatch|Bindings & Dispatch]]: element-wise math and linear
+algebra in `bind_math.cpp`, reductions in `bind_core.cpp`), and the Python function with its
+docstring in `_internal/api/<area>.py`, exported from `__init__.py` (import and `__all__`), its
+signature written in `__init__.pyi` (by hand: `gen_stub.py` writes only the classes).
 
-One function per operation (`src/math/`). In order:
+**7. The atlas:** one `Op(...)` line in `tests/atlas/atlas.py` with the NumPy reference
+(here a NumPy loop over the same polynomial). It runs every dtype × structure × view cell, in RAM
+and in a small file (see "What the atlas does not see" in §6).
 
-1. Shape checks. Raise `std::invalid_argument` with the NumPy-style message.
-2. `const DataType r = promotion::resolve(...)`.
-3. Structure rules (§3), each a few lines.
-4. The normaliser (§4): convert each operand once to what the kernel accepts, then call it.
+A function with **no parameters** that NumPy has (`np.sinc`, `np.log` in a new base) is less
+still: a `MathFn` enum value, a row in `kFns` (its name, zero, parity, conj: the catalogue of
+math functions), its `real_fn` / `complex_fn` case, and its name in `ufuncs.py`'s `FUNCTIONS`.
+The entry, binding and dtype rule are shared.
 
-The entry function does not cache, does not call NumPy, and has no
-`try { fast } catch { fallback }`.
+A **two-operand** NumPy function (`np.hypot`, `np.logaddexp`, `np.fmax`) has the same
+catalogue: a `BinaryFn` value (`include/pycauset/math/BinaryFunctions.hpp`), a row in
+`BinaryFunctions.cpp`'s `kFns` (its name, its dtype `Rule`, its `BinaryAlgebra`, the zip that
+runs it), its case in the zip that runs it (e.g. `ZipFloatFunctions.cpp`), and its name in
+`_internal/api/binary.py`'s `FUNCTIONS`. The entry (`binary_function`, which has the grid line),
+binding, `out=` and NumPy ufunc hook are shared.
 
-### Step 4: the kernels and their contracts
+### Zip and reduce operations
 
-The normaliser (`include/pycauset/math/Normaliser.hpp`, design in
-`review/features/NORMALISER.md`) runs in the entry, once per operand, before any kernel:
+- **Zip:** a functor `f(x, y)` with `accepts` (ZipFamily.hpp's header), and `kPredicate` for a
+  bool result (comparisons: ZipCompare.cpp), and its algebra (`structure::BinaryAlgebra`,
+  StructureResolver.hpp): is f(0, 0) = 0, does a zero operand give 0, does f commute or
+  anticommute, what does it do to signs and conjugates. The entry resolves the result dtype with
+  `promotion::resolve`, then takes ZipEntry.hpp's steps: `runs_transposed` (the orientation
+  rule), `result_class` (the class from the algebra) and `run` (the result created, the family
+  run). `Bitwise.cpp` is the shortest pattern.
+- **Reduce:** an accumulator (the contract is in ReduceFamily.hpp's header: `values`,
+  `repeat`, `merge`, ...). The family hands it spans of values, counts of a repeated value
+  (bits, structural zeros: an O(n²/64) sum of a causal matrix) and mirrored halves.
+  `SumOf` / `ExtremesOf` (`src/math/ReduceAccumulators.hpp`, entries in `Reductions.cpp`,
+  along an axis `ReductionsAxis.cpp`) are the pattern. Exact integer sums; float sums in
+  fixed parts merged in order, so results do not depend on the thread count.
 
-- `rows_operand(m)`: what row-reading kernels take (element-wise ops, comparisons). A view over
-  causal bits (`k * C`, `C ± C.T`) is packed (one parallel pass); an operand no row reader
-  reads (a window of a structured class) is written out; everything else stays as it is,
-  because the readers apply transposition, factors and conjugation themselves. Pass
-  `keep_bit_views` when a kernel reads the bits directly (two closures).
-- A dtype step where the operation compares or combines in a common dtype: convert only the
-  operand whose every value the other dtype holds (`widens_exactly` in `CompareKernels.hpp`), keeping
-  its structure; never widen both to 64 bits.
+## 4. Dtypes
 
-A kernel then states its contract and declines (returns false / falls through) outside it.
-The last kernel of a family is the bulk row kernel, which takes every normalised operand, so
-there is no element-by-element path; a contract violation there is a `std::logic_error`.
+The result dtype comes from `promotion::resolve*` (core/PromotionResolver): NumPy's rule, with
+PyCauset's documented differences ([[internals/DType System|DType System]]: bit counting,
+integer results widened by value bounds instead of wrapping). A new rule goes there, not in
+the operation.
 
-- One kernel per *family*, templated on the element type: `dense_kernel<T>` for every
-  float, complex and integer T, not one hand-written loop per dtype pair.
-- A comment above each kernel states its contract: which classes and dtypes, which view
-  flags it reads natively (typically transposition and a real scale factor), what it
-  writes. Anything else is a contract violation: throw, never guess.
-- Kernels read storage through typed pointers or the shared readers (§4), never through
-  the virtual `get_element_as_double/complex` in a loop (the atlas counts those calls as ○ generic).
-- Linear algebra (factorisations, eigen problems, det): the entry normalises with
-  `convert(a, lapack_dtype(...))`; the kernel is one LAPACK template over float, double,
-  complex<float>, complex<double> whose contract is "plain dense in the LAPACK dtype"
-  (`compute/cpu/CpuLinalg.cpp` is the pattern: `?syevd`/`?heevd`, `?geev`, `?potrf`,
-  `?geqrf`; the LU is `LuFactor.hpp`). Single precision stays single precision, as in NumPy.
-- Integer arithmetic: element-wise `+ - *` and products (`@`, `dot`) do not wrap: when a result
-  could leave NumPy's dtype (judged from the operands' value bounds, `math/ValueBounds.hpp`;
-  DType System §5.1) it gets the smallest wider integer dtype that holds it, and past 64 bits
-  `OverflowError`.
-- Determinism: parallel reductions sum fixed blocks in a fixed order (see `block_sum` in
-  CpuSolver.cpp), so results do not depend on the thread count.
-- Long calls (Ctrl-C and the progress line; `core/LongRun.hpp`, guide: Storage and Memory,
-  "Long calls"). Every call can take long at some size, so every kernel lets the user stop it:
-  a loop runs through `ParallelFor` (its pieces read the stop flag) or calls
-  `core::long_run_tick(fraction)` / `core::long_run_check_interrupt()` at least every ~0.5 s;
-  a BLAS call that can pass ~1 s goes in panels (`gemm_watched` in CpuMatmul.cpp; the LU's
-  column panels; `trsm_right`'s row panels); a single LAPACK routine that cannot be split goes
-  through `cpu::blocking(Work::..., flops, ...)` (`compute/cpu/WorkEstimate.hpp`), which
-  gives the line its estimate and the Ctrl-C notice its "stops in about N s".
+The compute dtype comes from `promotion::compute_dtype_for`: float16 computes in float32, as
+NumPy does, and an integer result that fits uint8/16/32 computes in it. A functor is written once
+over its compute type C. Anything that differs by type (is it complex? its real part type? NaN?
+an order for complex numbers? a wider accumulator?) is asked of `rules::Rules<C>`.
 
-### Step 5: the binding
+## 5. Structure rules
 
-`src/bindings/bind_*.cpp`: convert arguments, call the entry function, return. No second
-entry point for the same operation (one path for `+` and `+=`, F-086); no NumPy; no
-result caching. The engine call goes through `without_gil_sized(elements, ...)` (or
-`released_and_watched`; `bindings_common.hpp`): past 2^18 operand elements it runs on a worker
-thread the calling thread watches, which is what makes Ctrl-C and the progress line work. Its
-name: a public Python function, CausalSet method and heavy matrix method is named
-automatically (`_internal/operation_names.py`; add a `LABELS` entry when the function's own name
-does not read well, "eigvalsh" -> "eigenvalues"); an operator or method bound directly in C++
-holds a `core::OperationName` for the call.
+The class comes from the operation's algebra (map: `pattern::Algebra`; zip:
+`structure::BinaryAlgebra`), never from a rule written for one operation. A structure
+rule beyond that exists only when the *result* has a structure the algebra does not give
+(triangular @ triangular is triangular), or when the structure changes the cost (diagonal @
+diagonal is O(n)). Each rule covers every dtype, states when it applies (no window, square) and
+otherwise falls through, and states any deviation from NumPy (skipping structural zeros differs
+only where `0 * inf` would be nan). The structure comes from the operand's **class**, never from
+a flag.
 
-### Step 6: the gates (all must pass before the commit)
+## 6. The gates (all must pass before the merge)
 
-| Gate | Command | Requirement |
-|---|---|---|
-| Correctness | `pytest tests/atlas` | 0 ✗ cells, no regression against `review/atlas/atlas.json.gz` |
-| Paths | `python -m tests.atlas.report` | ○ generic only where a finding explains it |
-| Speed | `python -m tests.atlas.timing <op>` | the operation's median over its fast-tier cells ≥ 0.9× NumPy, and no fast-tier cell below 0.5× outside the written exceptions (`GATE_EXCEPTIONS`; the report's gate section says PASS or FAIL) |
-| Suites | `pytest` (testpaths: engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
-| Regressions | `tests/engine/test_regressions.py` | a test per bug fixed, grouped by subject; an F-id in its name where the bug has one |
+PRs merge when CI is green, so the column "CI" matters: a gate marked **local** is checked by
+nobody unless the PR's author runs it and quotes the result in the PR description.
 
-Commit the regenerated `review/atlas/ATLAS.md`, `atlas.json.gz` and `TIMING.md` with the op.
+| Gate | CI | Command | Requirement |
+|---|---|---|---|
+| Correctness | CI (Linux) | `pytest tests/atlas` | 0 ✗ cells, no correct cell on the `generic` or `numpy` path outside `KNOWN_SLOW`, no regression against `documentation/dev/atlas/atlas.json.gz` |
+| Reads | CI (Linux): bool, int8, float64 at one engine thread, against the snapshot; **local**: every dtype | `python -m tests.atlas.reads [op ...]` | every O(n²) cell at ≤ 1.5 reads per stored page, or a `KNOWN` budget with its reason (`documentation/dev/atlas/READS.md`). CI fails a cell that passed in the committed snapshot (`reads.json.gz`) and now reads past 2.5, or one it can no longer measure; a PR that improves cells regenerates it, so the next PR is held to the new level |
+| Memory | CI (Linux) | `pytest tests/scale/test_no_quadratic_ram.py`; `python tools/check_memory.py` (PR rules) | the operation's case added to the first; no memory figure read outside the budget |
+| Speed | **local**; the batch benchmark every ~5 PRs | `python tools/speed_gate.py BASE_PYTHONPATH NEW_PYTHONPATH` (instructions per call under callgrind, single thread, repeatable to 0.01%; add the changed operation's cases to its list, bit matrices included); interleaved wall-clock timing for threaded and memory-bound cases; the NumPy ratio | no case above 1.02x of r2, none slower than NumPy; anything called noise goes on the re-check list; the runs are committed to `benchmarks/db/` with the PR (BENCHMARKS.md, "The database") |
+| Suites | CI | `pytest` (engine, blockmatrix) and `PYCAUSET_LAZY=0 pytest tests/engine` | pass |
+| Dispatch | CI | `python tools/check_dispatch.py` | no new dtype switch, class question (`dynamic_cast`, `cls::as`), type branch or family |
+| PR rules | CI | `python tools/check_pr_rules.py BASE HEAD` | benchmark runs added, never changed; a migration's net engine line delta not positive |
+| Lint, stub, docs | CI | `ruff check python tests benchmarks tools`; `python tools/check_dead_code.py`; `python tools/gen_stub.py --check` (in `test_typing.py`); `mkdocs build --strict` | pass |
+| Regressions | CI | `tests/engine/test_regress_<subject>.py` | a test per bug fixed |
+| Docs dogfooding | **once per release**, before it | a fresh agent builds one new thing from the documents alone ([[project/protocols/Docs Dogfooding]]) | every guess logged under "What the docs missed" in the PR and fixed there; an entry in `documentation/dev/DOGFOOD_LOG.md` |
 
-### Step 7: documentation
+### What the atlas does not see
 
-- The function's docstring (semantics, result dtype, result structure, raises), then
-  `python tools/gen_api_docs.py`: the page in `documentation/docs/functions/` is generated
-  from it. A method is described on its class page, by hand.
-- `CHANGELOG.md` for user-visible behaviour.
-- If the op needed a new structure rule or kernel family, say so in the entry function's
-  comment block (it is the operation's specification).
+The atlas is the correctness gate, but its cells are narrower than "every combination". Cover the
+rest with engine tests, or say in the PR why it does not apply:
+- **Files**: the `file` cells run the plain view only, on operands of a few KB. They never pass
+  the memory (no out-of-core route, no panels) and never take the explicit read or write route
+  (Windows, 64 MiB and up). Past the memory: [[docs/functions/pycauset.set_memory_limit.md|pycauset.set_memory_limit]] in `tests/engine/test_out_of_core.py`.
+- **Values**: random finite values. NaN, infinities, signed zeros and the extremes of a dtype
+  are engine tests (`tools/extreme_sweep.py`, `tools/int_sweep.py` sweep them by hand).
+- **Mixed operands**: mixed dtypes and mixed structures run only for the names listed in
+  `enumerate_cells` (atlas.py). Add a new two-operand operation's name to both lists.
+- **Warnings** are silenced while cells run: warning behaviour is an engine test
+  (`tests/engine/test_warnings.py`).
+- **The `written-out` path** (a whole-operand copy before the kernel) is reported in ATLAS.md, not
+  failed: read your op's row.
 
-## 3. Structure rules
+## 7. Forbidden
 
-A structure rule exists when the *result* has a structure (triangular @ triangular is
-triangular) or when the structure changes the algorithm's cost (diagonal @ diagonal is O(n),
-a bit matrix stays packed). Each rule:
+- NumPy as a backend. NumPy is the oracle.
+- Silent fallbacks (`try { fast } catch { slow }`). Errors surface.
+- A loop per dtype or per class where a functor in a family works; a new family for one operation.
+- `if constexpr` on a type outside the rulebook, the reader and dtype dispatch (CI counts them).
+- `dynamic_cast`: a class question is asked through `core/ClassQuestions.hpp`, by the class's
+  tag (structure, dtype, bit view), and a question a ladder of casts keeps asking gets a name there.
+- A private copy of the view rule (`include/pycauset/math/ViewValue.hpp` is the one).
+- `get_element_as_*` loops in kernels: read through the value reader or `read_rows`.
+- Caching results outside the derived-value cache (`math/DerivedCache.hpp`); guesses
+  (sampling, heuristics) deciding a value. Only the order layer's planner chooses a route by
+  cost, because every route there gives the same answer.
+- A loop or BLAS call that Ctrl-C cannot stop: loops run through `ParallelFor` (the families
+  do), a BLAS call that can pass ~1 s goes in panels, a single LAPACK call through
+  `cpu::blocking` (`include/pycauset/compute/cpu/WorkEstimate.hpp`).
+- `warnings.warn(..., stacklevel=N)` in Python: use `_internal/warnings.warn(message, category)`.
 
-- covers every dtype the structure's class exists for, not one or two (the old matmul had
-  "triangular" for float64 and int32 only);
-- states when it applies (e.g. both upper triangular, no window) and otherwise falls
-  through to the dense rule;
-- states any deviation from NumPy. Skipping structural zeros differs from NumPy only where
-  a skipped `0 * inf` would be `nan`; say so.
-
-The structure comes from the operand's **class** (`TriangularMatrix`, `DiagonalMatrix`, …),
-never from a flag or assertion (the old `properties` store is removed, F-092).
-
-## 4. Shared tools: use these, never re-derive them
+## 8. Shared tools
 
 | Need | Tool | Where |
 |---|---|---|
-| The value of an element through its view | `view_value(raw, factor, conj)` | `include/pycauset/math/ViewValue.hpp` |
-| An operand as plain dense of dtype T (every class, every view, typed) | `convert(a, dtype)` (the one normaliser; `Keep::Dense` is the default) | `math/ScalarOps.hpp` (uses `read_wide`, `math/ViewRead.hpp`) |
-| Same dtype, view folded into storage (bit stays bit) | `write_out(a)` (= `convert(a, a's dtype)`) | `math/ScalarOps.hpp` |
-| Logical rows / the diagonal, typed, O(rows) memory (reductions, element-wise, streaming) | `read_rows(a, i0, i1, out)` / `read_diagonal(a, out)` (int64, double or complex128 buffers; the diagonal at an offset into complex64 too) | `math/ViewRead.hpp` |
-| Stored values of rows in bulk, the class's own element type (no view applied; for kernels that apply the factor themselves) | `raw_rows<T>(typed, i0, i1, out)` | `math/RawRows.hpp` |
-| A structured matrix from another matrix's stored region (same dtype, exact) | `pack_as(a, structure)` | `math/ScalarOps.hpp` |
-| NumPy's LAPACK dtype (linalg entries) | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
-| Dtype conversion keeping structure | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
-| Does the operand carry any view? | `is_plain(a)` | `math/ScalarOps.hpp` |
-| The operand as the row kernels read it (bit views packed, unreadable ones written out) | `rows_operand(a)` | `math/Normaliser.hpp` |
-| Can the row reader read it? | `rows_readable(a)` | `math/ViewRead.hpp` |
-| Bulk reads in the operand's own type, a tile of rows (or in place when plain dense) | `tile::bulk_readable<T>`, `tile::read_tile<T>` | `math/TileRead.hpp` |
-| Rows and a column range of any operand as a new dense matrix (bits shifted by words) | `window_copy(a, rows, c0, width)` | `math/ScalarOps.hpp` |
-| Positions of a dense matrix gathered (a grid, or 1-D) or written, a mask's positions, rows x columns of any row-readable class | `gather_dense`, `gather_dense_points`, `scatter_dense`, `mask_positions`, `gather_rows` | `math/Gather.hpp` |
-| Scheduling a copy loop: on the calling thread below 2^17 elementary steps, else in blocks sized so the pool really goes parallel (`ParallelFor` runs inline below 32 items) | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
-| Bit helpers: 64 bits from any offset, 8 bits to bytes, one of two values per 0 / 1 byte without a branch (a `?:` or a bit times a value per element is a branch on random bits), 64 x 64 transposes, mirror the upper triangle | `bits64_at`, `unpack_bits`, `select_by_bytes`, `transpose_bits64`, `mirror_upper_bits` | `math/RawRows.hpp` |
-| Typed traversal of any class (one dispatch, then typed `get`) | `visit_matrix(m, f)` / `visit_vector` | `core/DTypeDispatch.hpp` |
-| A vector as a 1 × n matrix (one implementation for both) | `as_row_matrix(v)` | `math/VectorOps.hpp` |
-| Result dtype | `promotion::resolve(op, a, b)` | `core/PromotionResolver.hpp` |
+| Read any operand's values in a compute type (every class, view, window, bits) | `values::Reader<C>` | `src/math/Values.hpp` |
+| Logical rows / the diagonal of any matrix into a buffer of any compute type | `read_rows`, `read_diagonal` | `math/ViewRead.hpp` |
+| The value of one element through its view | `view_value(raw, factor, conj)` | `math/ViewValue.hpp` |
+| An operand as plain dense of a dtype; the same with the view folded in | `convert(a, dtype)`, `write_out(a)` | `math/ScalarOps.hpp` |
+| Dtype conversion keeping the class | `convert(a, dtype, Keep::Structure)` | `math/ScalarOps.hpp` |
+| Value bounds of an integer operand; the dtype a range needs; the range a dtype holds | `int_range`, `bounded_int_dtype`, `dtype_range` | `math/ValueBounds.hpp` |
+| What the rulebook says of a dtype held at run time (never a `switch (DataType)` of one's own): part widths, the integer dtype of a width, the float dtype holding an integer dtype, a storage-tier dtype's compute dtype, a scalar rounded as a dtype holds it | `rules::float_part_bits`, `int_bits`, `int_dtype`, `float_dtype`, `float_bits_holding`, `compute_dtype`, `held_as` | `math/DtypeRules.hpp` |
+| NumPy's LAPACK dtype | `lapack_dtype(a, b)` | `math/LinearAlgebra.hpp` |
+| Typed traversal of any class | `visit_matrix(m, f)` / `visit_dtype` | `core/DTypeDispatch.hpp` |
+| Which class an operand is (never `dynamic_cast`): `cls::as<C>(m)` (a question, counted), `cls::expect<C>(m)` (the class the caller made or dispatched on; throws otherwise), and the named questions `bit_view`, `closure`, `lazy_closure`, `causal` (a causal matrix as the order layer reads it), `view_bits`, `plain_bits`, `stored_diagonal`, `data<T>`; `cls::with_view<V>(m, f)`: a view over bits as its typed class, whatever its cell type | `cls::` | `core/ClassQuestions.hpp` |
+| A kernel that exists for a few dtypes only: `visit_dtype_in<Ts...>(dtype, f)` (whether `dtype` is one of them) | `visit_dtype_in` | `core/DTypeDispatch.hpp` |
+| A vector as a 1 × n matrix | `as_row_matrix(v)` | `math/VectorOps.hpp` |
+| Gathers, scatters, masks, index results (nonzero, argwhere, A[mask]) | `gather_rows`, `gather_dense`, `scatter_dense`, `index_positions` | `math/Gather.hpp` |
+| Bit helpers (64 bits at an offset, bytes from bits, 64 × 64 transposes) | `bits64_at`, `unpack_bits`, `transpose_bits64`, ... | `math/RawRows.hpp` |
+| Scheduling a copy loop | `ParallelBlocks(n, work_per_item, f)` | `core/ParallelUtils.hpp` |
 
-The view rule is `value = conj?(raw · factor)`, with integer factors wrapping, real storage
-times a real factor in real arithmetic, and a +0.0 antisymmetric diagonal. It is written once,
-in `ViewValue.hpp`. Four hand-written copies of it existed and two were wrong (F-086): do not
-write a fifth.
+## 9. Performance notes
 
-## 5. Forbidden
-
-- NumPy as a backend (`np.linalg.*` behind a PyCauset call). NumPy is the oracle.
-- Silent fallbacks: `try { fast } catch { slow / NumPy }`. Errors surface.
-- Choosing a path or a result from anything but the class, the dtype, the view and the values;
-  caching results outside the derived-value cache (`math/DerivedCache.hpp`) (F-081, `review/features/DERIVED_CACHE.md`).
-- Per-dtype or per-class copy-paste branches where a template over the element type works.
-- A private copy of the view rule.
-- Guesses deciding results: sampling or heuristics may only produce warnings.
-- `get_element_as_*` loops in kernels.
-- `warnings.warn(..., stacklevel=N)` in the Python layer: a fixed level breaks when a call
-  goes through one more pycauset frame. `_internal/warnings.warn(message, category)` points at
-  the user's line.
-- A loop or BLAS call that cannot be stopped by Ctrl-C (Step 4, "Long calls").
-
-## 6. Performance notes
-
-- A vector is one long row: a kernel that splits work by rows runs on one thread for it. Split
-  long rows into spans (a bool vector times 2.5 ran 8x slower than NumPy that way).
-- Every operand-sized scratch buffer is storage (a temporary matrix, §7), even inside a kernel.
-- Read operands where they are, through the view, rather than copying them first: a fresh
-  operand-sized buffer pays its first-touch page faults (8 MB: ~3 ms, several NumPy passes over
-  the same data; a scaled float64 vector's dot took 8 ms in its two copies,
-  read in place, 0.5 ms). Dense operands: the strided reader (`StridedReader`), `view_value` per element.
-- An O(n²) conversion in front of an O(n³) kernel is acceptable only if it is typed. A
-  virtual-call conversion costs ~100× a BLAS flop and dominates up to n in the thousands
-  (F-083).
-- For O(n²) operations a conversion doubles the cost: read the common views (transposition,
-  real factor) natively in the kernel.
-- Parallelise over flat blocks, not rows: a vector is one row.
-- Per-call overhead of the Python layers is measured in `TIMING.md` (per-call table).
-
-## 7. Out of core
-
-There is no separate out-of-core path: kernels run on the operands' storage, which may be a
-mapped file, and write a result placed like any new object (RAM or file). A kernel must not
-copy a whole operand into heap memory; if it needs a work buffer of operand size, allocate it
-as storage (a temporary matrix), so it is placed like one. See
-[[internals/Out of Core.md|Out of Core]].
+- A vector is one long row: the families split long rows into spans. A hand-written loop must
+  too.
+- Read operands where they are, through the reader; an operand-sized copy pays its page faults
+  (8 MB: ~3 ms).
+- Scratch buffers of a tile are `core::PoolScratch<T>` (the Windows heap returns pages of freed
+  blocks of 128 KiB and more).
+- An operand-sized work buffer is storage (a temporary matrix), so it is placed in RAM or on
+  disk like any object ([[internals/Out of Core.md|Out of Core]]).
 
 ## Definition of done
 
-- [ ] Semantics written down (NumPy reference; any deviation documented).
-- [ ] Atlas entry; `pytest tests/atlas` passes (0 ✗, no regression).
-- [ ] Generic cells explained by findings; the timing gate passes for the op (median ≥ 0.9× NumPy, no fast-tier cell below 0.5×).
-- [ ] Entry function with structure rules + normaliser; kernels with written contracts.
-- [ ] No forbidden pattern (§5).
-- [ ] Suites pass in both lazy modes; regression tests for bugs found.
-- [ ] API docs and CHANGELOG updated; atlas reports committed.
-- [ ] A new or changed binding: the stub regenerated (`PYTHONPATH=python python tools/gen_stub.py`;
-      `tests/engine/test_typing.py` fails while it is stale).
+- [ ] Semantics written down (the NumPy reference; any deviation documented).
+- [ ] The family chosen by §2; a functor or accumulator, its algebra stated.
+- [ ] Every row of §1b answered (in the PR description where nothing in CI checks it).
+- [ ] Atlas entry (and the mixed-pair lists for two operands); `pytest tests/atlas` and
+      `python -m tests.atlas.reads <op>` (every dtype: CI runs three) pass.
+- [ ] Engine tests for what the atlas does not see (§6): NaN / inf / extremes, past the memory, `out=`.
+- [ ] Benchmarks in the PR: no case slower than r2 or NumPy, bit matrices included; the runs in `benchmarks/db/`.
+- [ ] Suites pass in both lazy modes; `check_dispatch` passes.
+- [ ] Docstring, then `python tools/gen_api_docs.py`; the signature in `__init__.pyi`; `CHANGELOG.md`;
+      the guide of its area and, for a deviation, [[guides/Differences from NumPy|Differences from NumPy]];
+      a changed class binding: `python tools/gen_stub.py`.
 
 ## See also
 
+- `documentation/dev/design/OPERATOR_LAYER.md`: the design of the reader, the families and the rulebook
 - [[project/protocols/Adding Types|Adding Types]]: new structures and dtypes
+- [[internals/Order Layer|Order Layer]]: causal-set code
 - [[internals/DType System|DType System]]: promotion, overflow, bit rules
-- [[project/protocols/NumPy Alignment Protocol|NumPy Alignment Protocol]]
-- `review/features/ATLAS.md`: the atlas design

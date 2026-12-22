@@ -1,20 +1,82 @@
 # PyCauset Benchmarks
 
 PyCauset against NumPy, measured. Every table names its machine, its date and the command
-that produced it.
+that produced it. Every run, of every script below, is also kept whole in the benchmark
+database (next section); the tables here are summaries of chosen runs.
+
+## The database
+
+`benchmarks/db/` keeps every benchmark run, appended to and never rewritten: one JSON file per
+run, `benchmarks/db/<machine>/<UTC time>_<commit>[-dirty]_<suite>.json`, in
+[pytest-benchmark](https://pytest-benchmark.readthedocs.io/)'s run format (its
+`machine_info`, `commit_info`, `datetime` and per-benchmark `stats` with every sample), so its
+own `py.test-benchmark --storage benchmarks/db list` / `compare` read the database too. Each
+run adds its `profile` (the conditions: a name such as `ci-batch`, threads, timer, the
+environment variables that change the engine), `software` (Python, NumPy, SciPy, PyCauset and
+its BLAS), the script (`suite`) and its arguments. The machine is named by its hardware and OS
+(`Windows-AMD64-intel-core-i9-10850k-3.60ghz-20c`), never by host name.
+
+- **Recording is the default.** Every script in `benchmarks/`, `python -m tests.atlas.timing`
+  and `tools/speed_gate.py` save their run when they
+  finish; `--no-record` skips it, `--db DIR` (or `PYCAUSET_BENCH_DB`) puts it elsewhere,
+  `--profile NAME` (or `PYCAUSET_BENCH_PROFILE`) names the conditions. Commit the files with the
+  work they measure. A new script records through `benchmarks/benchdb.py` (`Run.time` /
+  `Run.add`, then `Run.save`).
+- **The batch benchmark records itself.** Every 5 PRs merged into r2,
+  `.github/workflows/batch-bench.yml` runs the speed gate (instruction counts, compared with the
+  last `ci-batch` run in the database), then `parity.py`, `causal.py` and `bit_products.py`,
+  and commits the runs to r2 (`[skip ci]`).
+- **Reading it:** `python benchmarks/benchdb.py list | show RUN | compare OLD NEW | history NAME`
+  (RUN: a file, or a unique part of its name such as a commit). Compare runs of one machine and
+  profile; `extra_info.unit` says what a number is (`s`, `instructions`, `ratio`).
+- **What is kept, and the rule.** Every run of a benchmark script is kept, including the quick
+  and the exploratory ones: a script run is deliberate, seconds to minutes long, and a few kilobytes
+  once git compresses it, and the runs nobody thought mattered are the history a later regression
+  is traced through. Commit the runs with the PR they measure (a run made on uncommitted work is
+  named `-dirty` and is kept too). `--no-record` is for a run whose numbers are quoted nowhere
+  (a smoke test of a script); a number in this page, in TIMING*.md, in a PR description or a
+  handoff comes from a committed run. Test-suite runs (pytest, ctest) are not benchmarks: their
+  timings are not kept, and CI's per-PR `parity.py` on shared runners is report-only
+  (`--no-record`; the batch benchmark records). `tools/check_pr_rules.py` (every PR) enforces
+  what a diff can show: the database is append-only, every added run is valid, a PR that changes
+  the numbers of this page or TIMING*.md adds runs (label `no-benchmark-run` for a wording
+  change), and every benchmark script records through `benchdb.py`.
+- **Backfilled runs** (made before the database, reconstructed on 2026-12-18) carry a `backfill`
+  field naming their source: the six speed-gate counts that were still kept as CI artifacts
+  (2026-12-16 to 12-18), the Windows atlas timing of 2026-12-08 (14,356 cells), and the tables
+  of this page dated 2026-12-04 to 12-11 (ratios only where the table gave only ratios). Their
+  `commit_info` is the commit that holds the record, not necessarily the build measured.
 
 ## How to measure
 
 | Command | What it measures |
 |---|---|
-| `python benchmarks/parity.py` | headline dense float64 ops at N = 1024 (CI runs it, report-only) |
-| `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `review/atlas/TIMING.md` |
+| `python benchmarks/parity.py` | headline dense float64 ops at N = 1024 (CI runs it, report-only; the batch benchmark records it) |
+| `python -m tests.atlas.timing [op ...]` | every op x dtype x structure x view against NumPy; writes `documentation/dev/atlas/TIMING.md` |
 | `python benchmarks/parity.py` I/O rows | import from / export to NumPy, `save`, `load` + a full read |
 | `python benchmarks/bench_ram.py` | a matrix larger than the RAM budget, file-backed (measures anonymous and file memory) |
 | `python benchmarks/causal.py [--n N ...] [--eig-n N ...]` | the R1 causal-set workloads (order and counting, the Pauli-Jordan matrix and its spectrum) against the best NumPy / SciPy route |
+| `python benchmarks/bit_products.py [--n N ...]` | bit-matrix products with float vectors (`C @ x`, `(C - C.T) @ x`, the block product) |
+| `python benchmarks/out_of_core.py --dir D [--n N]` | causal sets bigger than RAM: wall time, peak memory, file sizes |
+| `python benchmarks/overhead.py [--label L]` | the machine-headroom checks in normal use (element writes, a loaded file's first write, products, save, export, the skew eigensolver): run once per build, compare the medians |
+| `python benchmarks/headroom.py [--causal-n N ...] [--dense-n N ...]` | heavy calls: wall time and the memory they leave the machine (lowest available, peak working set, disk writes) |
+| `python tools/speed_gate.py --base-run latest ""` | instructions per call under callgrind (every dtype, bit matrices, structures, BLAS / LAPACK) against the last batch run |
+| `python benchmarks/benchdb.py list` | the database: every run recorded (above) |
 
 Every script imports pycauset before NumPy (NumPy's own timings are otherwise skewed by its
 spinning BLAS threads, Performance Guide); `parity.py` and `causal.py` refuse to run otherwise.
+
+**Every run is guarded** (`benchmarks/guard.py`). The machine may slow down and stutter; it
+must not freeze. A watcher process pauses (suspends) the run when the available memory or
+(Windows) the commit room is under half the engine's memory reserve for 1 s, or a local disk
+falls under half the disk reserve, and resumes it once there is twice that room again; only a
+pause of 2 minutes (`--give-up`) ends the run. The run runs below normal priority, so the
+desktop, the mouse and the audio keep their time. On Windows the run's committed memory is
+also capped at the RAM less twice the reserve (the last line: an allocation past it fails
+instead of paging the machine to a stop). Scripts that record into the database are guarded by `benchdb`;
+any other heavy or past-the-memory run goes through `python benchmarks/guard.py -- <command>`.
+(2026-12-19: a before/after comparison script that ran an old build at n = 200,000 wrote a
+~320 GB temporary and froze the PC for minutes; its own watchdog waited for 30 s under 400 MB.)
 
 Ratios are `numpy_time / pycauset_time`: above 1 means PyCauset is faster. Compare runs on
 the same machine only; BLAS timings differ a lot between machines and OpenBLAS builds.
@@ -198,14 +260,18 @@ i9-10850K, 2026-12-11; one run):
 | `A[i, j] = x`, 10,000 writes | 0.9 ms | 1.0 ms | 0.9x |
 | `for x in v` (10^6 elements) | 54 ms | 53 ms | 1.0x |
 | `A[ix][:, ix]` (every third row and column) | 1.0 ms | 0.4 ms | 2.8x |
-| import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy) |
+| import of `A.T` / of `v[::-1]` | 1.2 / 1.6 ms | 3.7 / 2.5 ms | 0.33x / 0.65x (a strided copy; NumPy's side was `np.array(x, copy=True)`, which keeps `A.T`'s Fortran order: a plain copy) |
 
-Across the whole operation atlas (`review/atlas/TIMING.md`: every op x dtype x structure x
+Against the same C-contiguous copy (`np.ascontiguousarray`, `parity.py` from 2026-12-18), on the
+4-vCPU Linux VM (run `20261218T134705Z_874b553b_parity` in the database): `A.T` 9.1 / 10.0 ms,
+0.91x; `v[::-1]` 0.6 / 1.2 ms, 0.51x, a real gap.
+
+Across the whole operation atlas (`documentation/dev/atlas/TIMING.md`: every op x dtype x structure x
 view on the same machine; 14,356 cells timed) 2,191 cells are below 0.9x. Every fast-tier
 operation's median is at or above 0.9x, and no fast-tier cell is below 0.5x except the 67
 listed there that meet NumPy's AVX-512 loops (PyCauset's kernels stop at AVX2 in Release 1:
 matrix-vector products of the packed classes, norms, and a few int8 / bool operations; the
-Windows table, `review/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
+Windows table, `documentation/dev/atlas/TIMING_WIN.md`, has none). Of the cells below 0.9x, 1,246 are
 storage-tier dtypes (unsigned integers, float16, complex32: computed through a wider type, as
 NumPy's float16 is); the 945 fast-tier ones are mostly products (`matmul`, `matrix_power`,
 matrix-vector) and factorizations (`eig`, `solve`) of complex and of packed (symmetric-family,

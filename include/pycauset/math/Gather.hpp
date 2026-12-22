@@ -11,9 +11,10 @@
 // (window and transposition applied, its factor and conjugation kept on the result: a copy of
 // stored values is still a view of them). Other classes are read by the typed row reader
 // (math/ViewRead.hpp), the view folded in. A function returns null (false) for a class it does
-// not read; the caller then reads element by element.
+// not read: the binding then reads the selection in chunks through the row reader (a route chosen
+// by class, named in the kernel log, not a recovery from an error).
 //
-// Threads and the GIL. Every engine object is touched on the calling thread: the dynamic casts,
+// Threads and the GIL. Every engine object is touched on the calling thread: the class questions (core/ClassQuestions.hpp),
 // the new result, ensure_unique (the write gate, which can replace the storage), the storage
 // pins (shared_mapper) and the data pointers. Only a gather's loop over those raw pointers goes
 // through `run` (LoopRunner), which the bindings use to release the GIL around a large loop, so
@@ -23,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
 
@@ -36,6 +38,14 @@ class VectorBase;
 using LoopRunner = void (*)(uint64_t work, void (*loop)(const void* ctx), const void* ctx);
 
 using Positions = std::span<const uint64_t>;
+
+// A slice of one axis: positions first + q step for q < count (step nonzero, negative allowed).
+struct StepAxis {
+    uint64_t first = 0;
+    int64_t step = 1;
+    uint64_t count = 0;
+};
+
 
 // A DenseMatrix's elements at rows x cols as a new dense matrix (rows.size() x cols.size()) of
 // its dtype, a's factor and conjugation kept. A row-major source is copied a row at a time
@@ -59,37 +69,76 @@ std::unique_ptr<VectorBase> gather_dense_points(const MatrixBase& a, Positions r
 std::unique_ptr<VectorBase> gather_dense_line(const MatrixBase& a, bool row_fixed, uint64_t fixed, int64_t start,
                                               int64_t step, uint64_t count, LoopRunner run = nullptr);
 
-// Any class the typed row reader reads (rows_readable): the logical values (view folded in) at
+// Any class: the logical values (view folded in) at
 // rows x cols, each selected row read once. As a dense matrix (rows.size() x cols.size()), or with
 // `flat` a vector of rows.size() * cols.size() values (A[i, cols]). The row reader works on the
 // engine objects, so this runs on the calling thread's terms (no LoopRunner: the GIL stays held).
-// Null when the reader cannot read `a`.
 std::unique_ptr<MatrixBase> gather_rows(const MatrixBase& a, Positions rows, Positions cols);
 std::unique_ptr<VectorBase> gather_rows_flat(const MatrixBase& a, Positions rows, Positions cols);
+// Any class: the logical values at the paired positions (rows[k], cols[k]) as a vector of a's
+// dtype, each run of equal rows read once by the row reader (A[mask] of a structured class).
+std::unique_ptr<VectorBase> gather_rows_points(const MatrixBase& a, Positions rows, Positions cols);
 
-// A 2-D boolean mask, rows x cols, row-major: bit-packed rows (`words`, `word_stride` words a
-// row: a plain DenseMatrix<bool>'s storage) or one byte per element (`bytes`, `byte_stride`
-// bytes a row: a NumPy bool array). Exactly one of the two is set. The caller keeps it alive.
+// Shapes (NumPy's ravel, reshape, triu / tril, flip), any class, the view folded in, through the
+// row reader: new dense results of a's dtype, placed in RAM or on disk like any new object.
+// gather_flat: a's values in C order (row after row) as a vector. gather_reshaped: the same values
+// as a rows x cols matrix (rows * cols elements, as a's). gather_band: a's values where
+// lo <= j - i <= hi, zero elsewhere (triu(a, k): lo = k, hi = cols; tril(a, k): lo = -rows,
+// hi = k). gather_flipped: the rows (`rows`) and / or the columns (`cols`) in reverse order.
+std::unique_ptr<VectorBase> gather_flat(const MatrixBase& a);
+std::unique_ptr<MatrixBase> gather_reshaped(const MatrixBase& a, uint64_t rows, uint64_t cols);
+std::unique_ptr<MatrixBase> gather_band(const MatrixBase& a, int64_t lo, int64_t hi);
+std::unique_ptr<MatrixBase> gather_flipped(const MatrixBase& a, bool rows, bool cols);
+
+// Rows `rows` (any order, repeats allowed) and columns [c0, c0 + width) of a, logical values, as a
+// new dense matrix of a's dtype (gather_rows: bits as words, values::bit_words; other dtypes read
+// a row at a time in their own type); rows in parallel. Null where a factor or conjugation must
+// apply (the caller's gather then).
+std::unique_ptr<MatrixBase> window_copy(const MatrixBase& a, const std::vector<uint64_t>& rows, uint64_t c0,
+                                        uint64_t width);
+
+// The principal window [a, a + len) x [a, a + len) of packed storage (a triangle, not transposed,
+// or a symmetric-family class; not bits nor a view over them) in its own class: each stored row's
+// first stored values, copied through the result's sink, the view kept (catalog 571: the window
+// was gathered as dense logical rows, its lower part from the stored columns, then packed). Null
+// for anything else.
+std::unique_ptr<MatrixBase> packed_principal_window(const MatrixBase& m, uint64_t a, uint64_t len);
+
+// A NumPy bool array as a 2-D mask: one byte per element, rows x cols, `byte_stride` bytes a row.
+// The caller keeps it alive.
 struct MaskRows {
-    const uint64_t* words = nullptr;
-    uint64_t word_stride = 0;
     const uint8_t* bytes = nullptr;
     uint64_t byte_stride = 0;
     uint64_t rows = 0;
     uint64_t cols = 0;
 };
 
-// The set positions of a mask in row-major order (NumPy's a[mask] order): a byte mask packed into
-// words without a branch, a popcount per row, then each row's positions by count-trailing-zeros
-// into its slice (rows in parallel for a large mask). Uninitialised pooled storage, 16 bytes a
-// position: no zero fill of what is written next.
-struct MaskPositions {
-    std::unique_ptr<core::PoolScratch<uint64_t>> row_buf, col_buf;
-    uint64_t count = 0;
-    Positions rows() const { return {row_buf->get(), count}; }
-    Positions cols() const { return {col_buf->get(), count}; }
+// Index results: the positions of the non-zero logical values of a matrix (view folded in), in
+// row-major order (NumPy's nonzero / argwhere / flatnonzero order, and A[mask]'s). The one tool for
+// every index result: a bool operand of any class or view is read as bit words (a plain dense
+// or causal matrix in its own storage, any other through values::bit_words, a band of rows at a
+// time), any other dtype as `!= 0` of its logical rows (read_rows, a band at a time: no n^2
+// temporary mask), a NumPy mask's bytes packed a band at a time. Two passes: a popcount per row,
+// the prefix sum, then each row writes its slice (rows in parallel); a band is read once per pass
+// (once for both when the whole mask fits one band). The results are int64 engine objects made by
+// ObjectFactory, so a large one is file-backed like any object.
+enum class IndexForm {
+    Count,      // the count alone
+    Pairs,      // rows and cols: two int64 vectors (nonzero, A[mask])
+    Flat,       // flat: one int64 vector of i * cols + j (flatnonzero)
+    FlatColumn, // matrix: count x 1 of i * cols + j (argwhere of a vector)
+    Argwhere,   // matrix: count x 2, row k = (i, j)
 };
-MaskPositions mask_positions(const MaskRows& mask, LoopRunner run = nullptr);
+struct IndexResult {
+    uint64_t count = 0;
+    std::unique_ptr<VectorBase> rows, cols, flat;
+    std::unique_ptr<MatrixBase> matrix;
+    // The Pairs form's positions as the gathers and scatters take them.
+    Positions row_positions() const;
+    Positions col_positions() const;
+};
+IndexResult index_positions(const MatrixBase& a, IndexForm form);
+IndexResult index_positions(const MaskRows& mask, IndexForm form);
 
 // The right-hand side of a scatter: a plain DenseMatrix of the target's dtype (broadcast as
 // NumPy: an axis of length 1 repeats; `as_column`: a 1 x n value runs down a column target,

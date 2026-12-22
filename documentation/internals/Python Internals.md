@@ -19,21 +19,20 @@ Nothing in `_internal/` should be treated as a public API.
 
 | Module | Owns |
 |---|---|
-| `api/` | the public functions, by area (`settings`, `construct`, `compute`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
-| `context.py` | loading the extension once and the shared objects (`OpsDeps`, the IO observer) |
+| `api/` | the public functions, by area (`settings`, `construct`, `arithmetic`, `reductions` (with the reduction methods), `linalg`, `eigen`, `io`, `plots`; `methods` installs the ndarray-style methods, pickling and the export hook on the engine classes) |
+| `context.py` | loading the extension once (Windows DLL paths) and the shared objects (the IO observer, `io_observer`); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `debug.py` | `pc.debug_mode` lines (read at each call) |
-| `native.py` | importing the extension (Windows DLL paths); the thread budget is the engine's (`ParallelUtils`, `init_thread_budget`) |
 | `fs.py` | replacing a file that is memory-mapped (Windows: a rename with POSIX semantics) |
-| `runtime.py` | backing-directory roots and temporary-file cleanup at exit |
+| `storage.py` | backing files: the engine's temporary-file names, the sweep of a root, the process's storage roots and their cleanup at exit (`Runtime`) |
 | `ops.py` | the glue of the linear algebra entry points (`solve`, `lstsq`, `pinv`, `norm`, ...), each traced for `last_io_trace` (`solve_triangular` as the `solve` it calls) |
-| `matrix_api.py`, `factories.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data, dtype tokens |
+| `matrix_api.py`, `coercion.py`, `dtypes.py` | constructing matrices and vectors from data and placing them (RAM or file, per thread), argument coercion (sizes, byte counts), dtype tokens |
 | `formatting.py` | `repr` / `str` added to the native classes |
-| `export_guard.py`, `native_threshold.py` | export to NumPy and its size guard; scoped memory-threshold changes |
-| `persistence.py` | the `.pycauset` container: save, load, metadata |
+| `export_guard.py` | export to NumPy and its size guard |
+| `persistence.py` | save and load: the payload, derived values, points and labels |
+| `container.py` | the `.pycauset` format: header slots, the metadata block and its encoding |
 | `io_observability.py` | IO traces (`last_io_trace`) |
-| `blockmatrix.py`, `submatrix_view.py`, `thunks.py` | block matrices: blocks, windows into them, lazy block products |
 | `warnings.py` | the warning categories and `warn`, which attributes a warning to the user's line (the first frame outside the package) |
-| `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them in `_native._Operation(name)`; `LABELS` holds the readable names) |
+| `operation_names.py` | the name of each public function, causal-set method and heavy matrix method on the progress line of a long call (`install`, called at the end of `__init__.py`, wraps them between `_native._operation_enter(name)` and `_operation_exit()`; `LABELS` holds the readable names) |
 
 If you’re unsure where a new helper belongs, prefer `_internal/` first.
 
@@ -41,7 +40,8 @@ If you’re unsure where a new helper belongs, prefer `_internal/` first.
 
 1. Implement the logic in an `_internal/` module.
 2. Add the thin public function in the `_internal/api/` module of its area and re-export it in
-   `python/pycauset/__init__.py` (the import and `_extra_exports`). Its progress line is named
+   `python/pycauset/__init__.py` (the import and its name in `__all__`), and write its signature in
+   `__init__.pyi` (by hand: `tools/gen_stub.py` writes only the classes' section). Its progress line is named
    after it automatically; add an entry to `LABELS` in `operation_names.py` where the function's
    own name does not read well.
 3. Add or update a test under `tests/engine/` (usually `test_api_surface.py`) that uses the symbol through `pycauset.*`.

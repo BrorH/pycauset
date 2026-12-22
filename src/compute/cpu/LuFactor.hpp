@@ -3,14 +3,14 @@
 // Internal to src/compute/cpu. Everything here is static: the header is compiled into several
 // units.
 //
-// The recursive algorithm of LAPACK's ?getrf2 on OpenBLAS's level-3 kernels, in place of
-// OpenBLAS's own ?getrf: that one runs its threaded driver on every matrix above n = 100 with
-// the whole thread budget, and the driver loses to the serial one on small matrices (float64
-// on a 10-core CPU, ms on 1 / 4 / 10 threads: n = 384 1.4 / 1.7 / 4.4; n = 768 8.0 / 4.8 /
-// 8.3; `solve` at n = 384 ran at 0.3x NumPy, whose OpenBLAS factors serially there). The
-// thread count is process-wide and is not changed around a call (another Python thread may be
-// inside OpenBLAS), so the factorization is split here instead: the triangular solves and the
-// products of the two halves go to ?trsm and ?gemm, which choose their threads by size.
+// The recursive algorithm of LAPACK's ?getrf2 on OpenBLAS's level-3 kernels, down to blocks of
+// kLeafWork (m n min(m, n) <= 2e9: about n = 1260, tens of milliseconds), which go to
+// OpenBLAS's ?getrf whole. The recursion is there for Ctrl-C between its calls; below it, it
+// only added calls: its 16-column panels factored element by element made det 1.4x and solve
+// 1.7x NumPy's time at n = 1024 (4-vCPU Sapphire Rapids, 2026-12-18), and ?getrf leaves are at
+// or below NumPy's time from n = 32 to 2048 there. (An earlier note, a 10-core CPU on 2026-12-08:
+// OpenBLAS's threaded ?getrf lost to its serial one at n = 384, 4.4 ms on 10 threads against
+// 1.4 on one. Re-measure there before shrinking kLeafWork.)
 // The result is ?getrf's: the same pivots (the first largest |a|, |re| + |im| for complex),
 // unit lower L and U in place, 1-based row interchanges, the 1-based index of the first zero
 // pivot or 0; the last digits may differ from another LAPACK's, as between any two.
@@ -34,20 +34,9 @@ struct is_complex : std::false_type {};
 template <typename R>
 struct is_complex<std::complex<R>> : std::true_type {};
 
-// The pivot measure of i?amax.
+// x * y: the rulebook's plain product (std::complex's operator may call a library routine per element).
 template <typename T>
-static inline auto magnitude(const T& v) {
-    if constexpr (is_complex<T>::value) return std::abs(v.real()) + std::abs(v.imag());
-    else return std::abs(v);
-}
-
-// x * y by the plain formula (std::complex's operator may call a library routine per element).
-template <typename T>
-static inline T times(const T& x, const T& y) {
-    if constexpr (is_complex<T>::value)
-        return T(x.real() * y.real() - x.imag() * y.imag(), x.real() * y.imag() + x.imag() * y.real());
-    else return x * y;
-}
+static PYCAUSET_SCALAR_INLINE T times(const T& x, const T& y) { return scalar::multiply(x, y); }
 
 // Triangles up to this order are solved by the loop below: OpenBLAS's ?trsm hands every
 // triangle of order 8 or more to its threads, and waking them costs more than the solve (a
@@ -87,13 +76,7 @@ static void solve_unit_lower(blas_int n1, blas_int n2, const T* a, blas_int lda,
         if (c0) core::long_run_check_interrupt();
         const blas_int w = std::min(step, n2 - c0);
         T* bp = b + static_cast<size_t>(c0) * lda;
-        if constexpr (std::is_same_v<T, double>) cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0, a, lda, bp, lda);
-        else if constexpr (std::is_same_v<T, float>) cblas_strsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, 1.0f, a, lda, bp, lda);
-        else {
-            const T one(1);
-            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_ztrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
-            else cblas_ctrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, &one, a, lda, bp, lda);
-        }
+        blas::trsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans, CblasUnit, n1, w, T(1), a, lda, bp, lda);
     }
 }
 
@@ -108,13 +91,7 @@ static void subtract_product(blas_int m, blas_int n, blas_int k, const T* a, con
         const blas_int w = std::min(step, n - c0);
         const T* bp = b + static_cast<size_t>(c0) * ld;
         T* cp = c + static_cast<size_t>(c0) * ld;
-        if constexpr (std::is_same_v<T, double>) cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0, a, ld, bp, ld, 1.0, cp, ld);
-        else if constexpr (std::is_same_v<T, float>) cblas_sgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, -1.0f, a, ld, bp, ld, 1.0f, cp, ld);
-        else {
-            const T minus(-1), one(1);
-            if constexpr (std::is_same_v<T, std::complex<double>>) cblas_zgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
-            else cblas_cgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, &minus, a, ld, bp, ld, &one, cp, ld);
-        }
+        blas::gemm(CblasColMajor, CblasNoTrans, CblasNoTrans, m, w, k, T(-1), a, ld, bp, ld, T(1), cp, ld);
     }
 }
 
@@ -133,10 +110,7 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
     if (cols * (k1 - k0) >= kSmallSwap) {
         const lapack_int n = static_cast<lapack_int>(cols), ld = static_cast<lapack_int>(lda);
         const lapack_int first = static_cast<lapack_int>(k0 + 1), last = static_cast<lapack_int>(k1);  // 1-based, inclusive
-        if constexpr (std::is_same_v<T, double>) LAPACKE_dlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else if constexpr (std::is_same_v<T, float>) LAPACKE_slaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else if constexpr (std::is_same_v<T, std::complex<double>>) LAPACKE_zlaswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
-        else LAPACKE_claswp_work(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
+        blas::laswp(LAPACK_COL_MAJOR, n, a, ld, first, last, ipiv, 1);
         return;
     }
     for (int64_t c = 0; c < cols; ++c) {
@@ -148,56 +122,13 @@ static void swap_rows(T* a, int64_t lda, int64_t cols, const lapack_int* ipiv, i
     }
 }
 
-// Panels this narrow are factored column by column (the recursion's calls cost more than the
-// arithmetic below it).
-constexpr int64_t kPanel = 16;
-
-template <typename T>
-static lapack_int factor_panel(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
-    lapack_int info = 0;
-    const int64_t k = std::min(m, n);
-    for (int64_t j = 0; j < k; ++j) {
-        T* cj = a + j * lda;
-        int64_t p = j;
-        auto best = magnitude(cj[j]);
-        for (int64_t i = j + 1; i < m; ++i) {
-            const auto v = magnitude(cj[i]);
-            if (v > best) {
-                best = v;
-                p = i;
-            }
-        }
-        ipiv[j] = static_cast<lapack_int>(p + 1);
-        if (cj[p] != T(0)) {
-            if (p != j)
-                for (int64_t c = 0; c < n; ++c) std::swap(a[c * lda + j], a[c * lda + p]);
-            // The column below the pivot times its reciprocal, or divided where the reciprocal
-            // would overflow (?getrf2's rule).
-            using R = decltype(best);
-            if (magnitude(cj[j]) >= std::numeric_limits<R>::min()) {
-                const T inv = scalar::true_divide(T(1), cj[j]);
-                for (int64_t i = j + 1; i < m; ++i) cj[i] = times(cj[i], inv);
-            } else {
-                const T piv = cj[j];
-                for (int64_t i = j + 1; i < m; ++i) cj[i] = scalar::true_divide(cj[i], piv);
-            }
-        } else if (info == 0) {
-            info = static_cast<lapack_int>(j + 1);
-        }
-        const T* __restrict l = cj;
-        for (int64_t c = j + 1; c < n; ++c) {
-            T* __restrict cc = a + c * lda;
-            const T f = cc[j];
-            if (f == T(0)) continue;
-            for (int64_t i = j + 1; i < m; ++i) cc[i] -= times(l[i], f);
-        }
-    }
-    return info;
-}
+// Blocks up to this m n min(m, n) are one ?getrf call.
+constexpr double kLeafWork = 2e9;
 
 template <typename T>
 static lapack_int factor(int64_t m, int64_t n, T* a, int64_t lda, lapack_int* ipiv) {
-    if (n <= kPanel || m <= kPanel) return factor_panel(m, n, a, lda, ipiv);
+    if (double(m) * double(n) * double(std::min(m, n)) <= kLeafWork)
+        return blas::getrf(LAPACK_COL_MAJOR, static_cast<lapack_int>(m), static_cast<lapack_int>(n), a, static_cast<lapack_int>(lda), ipiv);
     core::long_run_check_interrupt();  // Ctrl-C between the recursion's BLAS calls
     const int64_t k = std::min(m, n), n1 = k / 2, n2 = n - n1;
     lapack_int info = factor(m, n1, a, lda, ipiv);  // the left n1 columns

@@ -92,19 +92,17 @@ everything needs both time and memory. Every unit measured alone before the spli
 
 45 minutes of compiling, one unit at a time (two of these at once ran out of 15 GB). Each is now
 a header of templates compiled by small units, split along the dimension that multiplies the
-work: `ScalarKernels.hpp` (`ScalarKernels*.cpp`: one integer result dtype per unit, a float or
-complex one in two; below), `CompareKernels.hpp` (one kind of right-hand side per unit: `ComparePair.cpp`,
-`CompareScalar.cpp`, `CompareScalarInt.cpp`; "An operator in the row function" below),
-`CpuElementwiseKernels.hpp` (one operator and kind of result dtype per `CpuElementwise*.cpp`;
-integer division has no kernel at all), `ViewReadKernels.hpp` (one wide type per
-`ViewRead*.cpp`). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
+work: `ScalarKernels.hpp` (since replaced by the map family, `MapFamily.hpp`, in
+`ScalarOps.cpp`: 1.45 GB), `CompareKernels.hpp` (one kind of right-hand side per unit; since
+replaced by the zip family's comparisons, `ZipCompare.cpp`; "An operator in the row function" below),
+`CpuElementwiseKernels.hpp` (since replaced by the zip family, `ZipFamily.hpp`, in
+`ZipArithmetic.cpp`), `ViewReadKernels.hpp` (one wide type per unit; since
+compiled for every compute type with the value reader, `Values*.cpp`: 1.35 GB). At that step every unit needed at most 2.35 GB. Measured after the split (4 jobs):
 
 | change | rebuild before | after |
 |---|---|---|
 | clean build | ~45 min | 10.8 min (peak 9.4 GB for the machine) |
 | `math/ScalarOps.cpp` (the scalar-op rules) | ~18 min | 9 s |
-| `math/ScalarKernels.hpp` | ~18 min | 3.4 min |
-| `compute/cpu/CpuElementwiseKernels.hpp` | ~6 min | 2.0 min |
 | `math/CompareKernels.hpp` | ~6.5 min | 2.6 min |
 
 A clean build is CPU-bound now (about 2,400 s of compiling on 4 cores). Rule: keep every unit
@@ -113,35 +111,23 @@ known at compile time instantiates only its kernels).
 
 New kernels later grew two of them past the rule (the integer element-wise units to
 3.6 GB, the compare units to 3.7 GB; four at once lost a 16 GB CI runner). Split again:
-`CpuElementwise{Add,Subtract,Multiply}IntWide.cpp` take the 32 / 64-bit integer results
-(`kIntegerWidth`; the `*Int.cpp` units keep 8 / 16-bit), and the comparisons are three kinds of
-unit, for two matrices, for a matrix against a float or complex 1 x 1 operand and against an
-integer or bool one (`kCompareUnit`; the matrix-pair unit forwards the scalar cases, and the
-kernels of the other kinds are templates on the unit compiled out by `if constexpr`). Measured:
-integer element-wise 1.9 / 2.1 GB. The scalar-op kernels likewise (3.4-3.7 GB per unit): one integer
-result type per `ScalarKernels{Int,Uint}{8,16,32,64}.cpp`, and the float / complex result types in
-two units each, dense sources (`ScalarKernels{Float32,Float64,Complex64,Complex128}.cpp`) and
-structured ones (`*Structured.cpp`; `run_for_result<R, Part>`, `run_exact` routes by the
-source's structure): 2.1 GB, 1.2 / 2.6 GB. `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
-products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB. That step left one unit at
+the integer element-wise units by result width and the comparisons by kind of right-hand side
+(both since replaced by the zip family). (The sixteen scalar-op kernel units of that time are gone:
+the scalar ops are one functor per operator on the map family.) `CpuSolver.cpp` (3.3 GB) gave its matrix-vector
+products and their kernels to `CpuSolverMatvec.cpp`: 2.4 / 0.9 GB (since split by family: the packed and half-precision kernels in units of their own, the dense LAPACK solvers all in `CpuLinalg.cpp`). That step left one unit at
 2.64 GB, above the rule. Measured since on Linux (GCC 13, Release, each unit compiled alone,
 2026-12-07): 84 units, 987 CPU-seconds, every unit under the rule; the largest are
-`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB; the scalar
-kernel units take 0.42-0.64 GB.
+`CpuIterative.cpp` (Eigen and Spectra) at 1.75 GB and `bind_matrix.cpp` at 1.30 GB.
 
-**An operator in the row function.** The comparisons were those three kinds of unit once per
+**An operator in the row function.** The comparisons were once three kinds of unit per
 operator (18 units, each compiling every reader, tile loop and structure rule for its own
-operator: 33 / 71 / 90 CPU-seconds and 1.2 / 2.2 / 3.3 GB with GCC 13, about 1,160 CPU-seconds
-and 160 MB of object files for the six). Now the operator is a template argument only of the row
-functions (`scalar_row`, `pair_row`, `view_pair_row`, `bits_row`, `sym_pair_upper_row` in
-`CompareKernels.hpp`: a few lines around one loop), a kernel picks its row function once per
-call by the runtime operator and calls it per row or tile through the pointer, and everything
-around it is compiled once per dtype: `ComparePair.cpp`, `CompareScalar.cpp`,
-`CompareScalarInt.cpp`, 38 / 55 / 60 CPU-seconds, 1.3 / 1.9 / 2.0 GB, 16.5 MB of object files;
-a change to `CompareKernels.hpp` rebuilds in 1.1 minutes on 4 cores, and the stripped core
-library (then a file of its own; see "One module" below) went from 113 to 69 MB. The atlas timing of `eq`, `lt` and `ge_scalar` did not move.
-Do the same where an operator or mode multiplies a whole kernel: keep it out of everything but
-the innermost loop's function.
+operator: about 1,160 CPU-seconds and 160 MB of object files for the six). Moving the operator
+into the row functions alone cut that to three units, 16.5 MB of object files. The zip family
+(`ZipFamily.hpp`) keeps the rule: an operator is a small functor, the readers and tile loop are
+compiled once per compute dtype around it, and a bool result's bits are written a word at a
+time from 64 results (`zip_bits`) or from the operands' words (`whole_words`). Do the same where
+an operator or mode multiplies a whole kernel: keep it out of everything but the innermost
+loop's function.
 
 **A parallel loop compiled once.** `ParallelFor` (core/ParallelUtils.hpp) is called from some
 4,600 template instantiations of the kernels. It was a template in whole: every call site
@@ -160,6 +146,26 @@ instantiates holds only what depends on its argument; a type-erased wrapper
 (`std::function`, `std::packaged_task`) built from a template argument is one class per
 instantiation. To look for the next one: the sizes of the library's sections
 (`dumpbin /headers`) and the strings in `.data` (type names start with `.?AV`).
+
+**A stored type for each compute type, not every one.** The map family (`MapFamily.hpp`) once
+compiled each integer operation's whole kernel for every stored integer dtype under every
+integer compute type: 8 x 8 kernels for abs, sign, the integer powers, the scalar ops, clip,
+round and the rest, of which promotion::compute_dtype_for gives 12 (each type into itself, and
+uint8 in int16 / int32, uint16 in int32, uint32 in int64). That grew with uint8/16/32 becoming
+compute types (R2), and it was 37-53% of the three heaviest units (clang `-ftime-trace`: 93% of
+their time was optimizing and emitting code, the parsing a few seconds). `stored_as` now names
+those pairs only, as the zip family's does; any other pair is a logic_error, never a silent
+path. Measured on Linux (GCC 13, Release, 4 jobs, 2026-12-21): `ElementwiseMath.cpp` 557 ->
+298 CPU-s and 4.0 -> 2.8 GB, `ScalarOps.cpp` 339 -> 140 s, `ElementwiseParams.cpp` 212 -> 101 s;
+the clean build 3,478 -> 2,812 CPU-s, 890 -> 723 s wall, its longest unit 514 -> 299 s.
+That left `ElementwiseMath.cpp` the longest unit and over the 2.5 GB rule (about 40 functors over
+every compute type): its nineteen transcendental functions (exp ... arctanh, no integer loops and
+nothing shared with the rest) are a unit of their own, `ElementwiseTranscendental.cpp`, as the
+predicates are. `ElementwiseMath.cpp` 296 -> 143 CPU-s and 2.76 -> 2.42 GB, the new unit 94 s and
+1.6 GB; the clean build 2,812 -> 2,495 CPU-s, 723 -> 643 s wall, its longest unit 299 -> 144 s
+(`ElementwiseMath.cpp`, then `ValuesInt.cpp` at 136 s). To profile a build: `tools/build_profile.py` (a compiler launcher that
+records every unit's time and peak memory, and their ranking); for the templates inside a unit,
+compile it with clang's `-ftime-trace`.
 
 **One module, no export tables.** The core was a shared library of its own, and on Windows
 both it and the extension exported every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`): 28,521 names in

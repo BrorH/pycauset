@@ -9,8 +9,8 @@ from __future__ import annotations
 import os
 
 import pycauset as pc
+from pycauset import BlockMatrix
 from pycauset._internal import fs
-from pycauset._internal.blockmatrix import BlockMatrix
 
 import numpy as np
 import pytest
@@ -35,12 +35,12 @@ def test_save_over_a_loaded_block_matrix(tmp_path):
     blk = lambda v: pc.matrix(np.full((300, 300), float(v)))  # noqa: E731
     pc.save(BlockMatrix([[blk(1), blk(2)], [blk(3), blk(4)]]), f)
     first = pc.load(f)
-    assert first.get(0, 0) == 1.0
+    assert first[0, 0] == 1.0
     pc.save(BlockMatrix([[blk(5), blk(6)], [blk(7), blk(8)]]), f)
-    assert first.get(299, 299) == 1.0 and first.get(300, 300) == 4.0
-    assert pc.load(f).get(300, 300) == 8.0
-    # One parent and one tree: the previous tree was deleted although `first` maps its files.
-    assert len([p for p in tmp_path.iterdir() if p.name.startswith("b.pycauset.blocks.")]) == 1
+    assert first[299, 299] == 1.0 and first[300, 300] == 4.0
+    assert pc.load(f)[300, 300] == 8.0
+    # One file: the blocks are its sections (no sidecar tree), and no staging file is left.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["b.pycauset"]
 
 
 def test_replace_raises_for_a_missing_source(tmp_path):

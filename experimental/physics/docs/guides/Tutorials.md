@@ -121,7 +121,7 @@ print(anti.is_antichain(list(range(50))))      # True
 print(tp.n, grid.n)
 ```
 
-Note the argument order on `transitive_percolation` and `random_dag_order`: the
+Note the argument order on `transitive_percolation`: the
 probability `p` comes first, then `n`.
 
 ## 6. Linear algebra without the physics

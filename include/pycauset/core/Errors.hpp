@@ -45,14 +45,16 @@ struct io_error : std::runtime_error {
 // LAPACK's ?gebal / ?lascl reject NaN through xerbla, which prints to stderr and returns an
 // "illegal argument": the kernels that call them check first and raise with
 // NumPy's message.
+inline bool finite_value(double x) { return std::isfinite(x); }
+inline bool finite_value(float x) { return std::isfinite(x); }
+template <typename R>
+bool finite_value(const std::complex<R>& z) {
+    return std::isfinite(z.real()) && std::isfinite(z.imag());
+}
 template <typename T>
 void require_finite(const T* p, std::size_t n, const char* numpy_message) {
-    for (std::size_t i = 0; i < n; ++i) {
-        bool ok;
-        if constexpr (std::is_arithmetic_v<T>) ok = std::isfinite(p[i]);
-        else ok = std::isfinite(p[i].real()) && std::isfinite(p[i].imag());
-        if (!ok) throw linalg_error(numpy_message);
-    }
+    for (std::size_t i = 0; i < n; ++i)
+        if (!finite_value(p[i])) throw linalg_error(numpy_message);
 }
 
 }  // namespace pycauset

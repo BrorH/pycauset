@@ -13,7 +13,7 @@ pytest.importorskip("plotly")
 
 @pytest.fixture
 def c():
-    return pc.causet(n=300, seed=1)
+    return pc.spacetime.MinkowskiDiamond(2).sprinkle(300, seed=1)
 
 
 def test_hasse_edges_are_the_links(c):
@@ -38,7 +38,7 @@ def test_embedding_coordinates_and_relations(c):
 
 def test_matrix_built_causets_have_no_embedding(tmp_path):
     """C-1: plotted at coordinates from a random seed and the default diamond."""
-    m = CausalSet(n=30, matrix=pc.causal_matrix(np.triu(np.ones((30, 30), bool), 1)))
+    m = CausalSet(matrix=pc.causal_matrix(np.triu(np.ones((30, 30), bool), 1)))
     with pytest.raises(ValueError, match="no coordinates"):
         pc.plot_embedding(m)
     pc.plot_hasse(m)  # drawn in layers (no coordinates)
@@ -51,7 +51,7 @@ def test_matrix_built_causets_have_no_embedding(tmp_path):
 
 def test_subsets_are_selected_in_the_engine(c):
     """C-2: the whole matrix was exported (as int64) before subsampling."""
-    big = pc.causet(n=3000, seed=2)
+    big = pc.spacetime.MinkowskiDiamond(2).sprinkle(3000, seed=2)
     old = pc._internal.export_guard.get_max_bytes()
     try:
         pc.set_export_max_bytes(4 * 500 * 500)  # far below the full 3000^2 export
@@ -72,7 +72,7 @@ def test_subsets_titles_dimensions_warnings_and_random(c):
     assert "sub-order" in fig.layout.title.text and all(r.filename == __file__ for r in rec)
     with pytest.warns(pc.PyCausetPerformanceWarning):
         assert "subsample" in pc.plot_causal_matrix(c, max_points=100).layout.title.text
-    c4 = pc.causet(n=40, spacetime=pc.spacetime.MinkowskiDiamond(4), seed=3)
+    c4 = pc.spacetime.MinkowskiDiamond(4).sprinkle(40, seed=3)
     with pytest.warns(pc.PyCausetWarning) as rec:
         assert pc.plot_embedding(c4).layout.title.text.startswith("4D")
     assert all(r.filename == __file__ for r in rec)
@@ -84,18 +84,8 @@ def test_subsets_titles_dimensions_warnings_and_random(c):
     assert random.random() == a
 
 
-def test_force_renders_everything_above_the_coordinate_guard(c, monkeypatch):
-    """C-3: force=True raised above 100,000 elements (the guard raised UserWarning)."""
-    seen = {}
-    real = CausalSet.coordinates
-
-    def coordinates(self, indices=None, force=False):
-        seen["force"] = force
-        return real(self, indices=indices, force=force)
-
-    monkeypatch.setattr(CausalSet, "coordinates", coordinates)
-    pc.plot_embedding(c, force=True)
-    assert seen["force"] is True
-    c._n = 200_000
-    with pytest.raises(ValueError):
-        real(c)  # the guard is a ValueError now
+def test_force_renders_every_element(c):
+    """C-3: force=True raised above 100,000 elements (a guard in coordinates(), since removed:
+    coordinates() is live and reads nothing until used)."""
+    fig = pc.plot_embedding(c, force=True)
+    assert fig is not None

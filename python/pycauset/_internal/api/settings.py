@@ -1,19 +1,23 @@
-"""Settings: the backing directory, the RAM / file threshold and the IO traces."""
+"""Settings: the backing directory, the memory limit and reserve, and the IO traces."""
 from __future__ import annotations
 
+import os
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
-from ..._storage import cleanup_storage
-from .. import runtime as _runtime_mod
-from ..context import IO_OBS, OPS_DEPS, native
+from .. import coercion as _coercion
+from .. import context as _context
+from .. import storage as _storage
+from ..context import IO_OBS, native
 from ..debug import debug
 from ..warnings import PyCausetStorageWarning
 from ..warnings import warn as _warn
 
-_runtime = _runtime_mod.Runtime(cleanup_storage=cleanup_storage)
+_runtime = _storage.Runtime()
 
-_DEFAULT_MEMORY_THRESHOLD = native.get_memory_threshold()
+_DEFAULT_MEMORY_LIMIT = 0  # none; PYCAUSET_MEMORY_LIMIT's, when set (_from_env)
 _DEFAULT_MEMORY_RESERVE = native._get_ram_safety_margin()
 
 
@@ -21,10 +25,70 @@ def init() -> None:
     """At import: one default backing directory for Python and the engine (the engine took the
     working directory at its first file-backed object, so after os.chdir the two disagreed).
     Not created until a file-backed object needs it. Leftovers of crashed runs are swept if it
-    exists; this process's files are swept at exit."""
+    exists; this process's files are swept at exit. Then the environment's settings (`_from_env`)."""
+    _from_env(os.environ)
     native._set_storage_root(str(_runtime.storage_root()))
     _runtime.initial_cleanup()
     _runtime.register_cleanup()
+
+
+_UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+
+
+def _env_bytes(name: str, text: str) -> int:
+    """`PYCAUSET_MEMORY_LIMIT`'s value: bytes, or a number with K, M, G or T (powers of 1024;
+    `8G`, `512MiB`, `1.5G`, `4e9`), under set_memory_limit's rule: a whole number of bytes, not 0
+    (the variable unset is no limit). The two disagreed: `4e9` was refused here and `0` meant no
+    limit, against set_memory_limit(4e9) accepted and set_memory_limit(0) refused."""
+    m = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]*)?(?:e[+]?[0-9]+)?)\s*([KMGT]?)(?:I?B)?\s*", text, re.IGNORECASE)
+    if not m:
+        raise ValueError(f"{name}={text!r}: expected a number of bytes, optionally with K, M, G or T (e.g. 8G)")
+    number, unit = m.group(1), _UNITS[m.group(2).upper()]
+    value = float(number) * unit if any(c in number for c in ".eE") else int(number) * unit
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"{name}={text!r}: not a whole number of bytes")
+        value = int(value)
+    if value == 0:
+        raise ValueError(f"{name}={text!r}: a limit of 0 bytes; leave it unset for no limit")
+    return _coercion.byte_count(value, name)
+
+
+def _progress_log_default() -> bool:
+    """Whether progress goes to a log (plain lines a minute) rather than a terminal (the bar
+    rewritten in place): stderr is not a terminal, and not a notebook's (which draws `\r`)."""
+    if "ipykernel" in sys.modules:
+        return False
+    try:
+        return not sys.stderr.isatty()
+    except (AttributeError, ValueError):  # no stderr (pythonw), or a closed one
+        return True
+
+
+def _from_env(env: Any) -> None:
+    """The settings a batch job gives through its environment, read once at import (a bad value
+    raises, naming the variable: a job that ignored it would run with the wrong setting):
+    `PYCAUSET_BACKING_DIR` (set_backing_dir; not created until needed),
+    `PYCAUSET_MEMORY_LIMIT` (set_memory_limit; `8G`), `PYCAUSET_PROGRESS` (`off`, `bar`:
+    rewritten in place, `log`: a plain line a minute; by default `bar` on a terminal or in a
+    notebook, `log` when stderr is a file)."""
+    root = env.get("PYCAUSET_BACKING_DIR", "").strip()
+    if root:
+        _runtime.set_default_root(Path(os.path.expandvars(root)))
+    global _DEFAULT_MEMORY_LIMIT
+    limit = env.get("PYCAUSET_MEMORY_LIMIT", "").strip()
+    if limit:
+        _DEFAULT_MEMORY_LIMIT = _env_bytes("PYCAUSET_MEMORY_LIMIT", limit)
+        native._set_memory_limit(_DEFAULT_MEMORY_LIMIT)
+    progress = env.get("PYCAUSET_PROGRESS", "").strip().lower()
+    styles = {"off": (False, False), "0": (False, False), "bar": (True, False), "log": (True, True),
+              "": (True, _progress_log_default()), "on": (True, _progress_log_default()),
+              "1": (True, _progress_log_default())}
+    if progress not in styles:
+        raise ValueError(f"PYCAUSET_PROGRESS={progress!r}: expected off, bar or log")
+    on, log = styles[progress]
+    native._set_progress(on)
+    native._set_progress_log(log)
 
 
 def storage_root() -> Path:
@@ -34,8 +98,9 @@ def storage_root() -> Path:
 def set_backing_dir(path: str | Path) -> Path:
     """Set the directory of the files behind large matrices and vectors.
 
-    Objects above the memory threshold live in automatically named files in this directory
-    (default: `.pycauset` in the working directory at import). They are deleted with their
+    Objects the memory budget has no room for live in automatically named files in this directory
+    (default: `PYCAUSET_BACKING_DIR` when set, otherwise `.pycauset` in the working directory at
+    import). They are deleted with their
     objects, and leftovers of crashed runs are swept at import.
 
     Parameters
@@ -68,7 +133,7 @@ def set_backing_dir(path: str | Path) -> Path:
 
     See Also
     --------
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     set_memory_reserve : RAM left free for the rest of the machine
     save : write a .pycauset file
     [[guides/Storage and Memory.md|Storage and Memory]]
@@ -99,43 +164,29 @@ def set_backing_dir(path: str | Path) -> Path:
     return new_root
 
 
-def get_memory_threshold() -> int:
-    """The memory threshold: objects up to this many bytes live in RAM, larger ones in files.
+def get_memory_limit() -> int | None:
+    """The memory limit: the most memory PyCauset may hold, or None when there is none.
 
     Returns
     -------
-    int
-        The threshold in bytes (1 GiB unless set).
+    int or None
+        The limit in bytes; None (the default, unless `PYCAUSET_MEMORY_LIMIT` is set): the
+        free memory less the reserve is the only bound.
 
     Examples
     --------
     import pycauset as pc
 
-    assert pc.get_memory_threshold() > 0
+    assert pc.get_memory_limit() is None
 
     See Also
     --------
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     get_memory_reserve : the current memory reserve
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    return int(native.get_memory_threshold())
-
-
-def byte_count(limit: Any, what: str) -> int:
-    """A non-negative integer number of bytes; anything else raises before a setting changes
-    (a float is not truncated, a string and a bool are refused)."""
-    from ..coercion import as_count
-
-    try:
-        n = as_count(limit, what)  # 4e9 is 4,000,000,000 bytes
-    except TypeError:
-        raise TypeError(f"{what}: expected an integer number of bytes or None, got {limit!r}") from None
-    if n < 0:
-        raise ValueError(f"{what}: must be >= 0, got {n}")
-    if n >= 2**64:
-        raise ValueError(f"{what}: must be below 2**64, got {n}")
-    return n
+    limit = int(native._memory_limit())
+    return limit or None
 
 
 def set_num_threads(n: int) -> None:
@@ -263,10 +314,10 @@ def set_memory_pool(limit: int | None) -> int:
     --------
     get_memory_pool : the memory pool's limit and contents
     set_memory_reserve : RAM left free for the rest of the machine
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_POOL if limit is None else byte_count(limit, "set_memory_pool")
+    target = _DEFAULT_MEMORY_POOL if limit is None else _coercion.byte_count(limit, "set_memory_pool")
     before = int(native._set_memory_pool(target))
     debug(f"set_memory_pool -> {target} bytes")
     return before
@@ -307,7 +358,9 @@ def set_progress(enabled: bool) -> bool:
     (`estimating time left...` until there is an estimate, `time left unknown` where there will
     be none), twice a second, erased when it ends (Storage and Memory, "Long calls"). On by
     default. Ctrl-C stops long calls either way (one LAPACK routine when it ends, with a notice at
-    once; the line is not drawn after it).
+    once; the line is not drawn after it). When the error output is not a terminal or a notebook
+    (a batch job's log file), the same text is a plain line once a minute instead;
+    `PYCAUSET_PROGRESS=off`, `bar` or `log` chooses at import.
 
     Parameters
     ----------
@@ -385,7 +438,7 @@ def set_bool_print(style: str | None = None, *, one: str | None = None, zero: st
     import pycauset as pc
 
     previous = pc.set_bool_print("blocks")
-    print(pc.causet(12, seed=1).C)        # a grid of blocks and dots
+    print(pc.spacetime.MinkowskiDiamond(2).sprinkle(12, seed=1).C)        # a grid of blocks and dots
     pc.set_bool_print("blocks", one="#", zero=".")
     pc.set_bool_print(**previous)          # back to 1 / 0
 
@@ -484,11 +537,11 @@ def set_memory_reserve(limit: int | None) -> int:
     See Also
     --------
     get_memory_reserve : the current memory reserve
-    set_memory_threshold : the size from which objects live in files
+    set_memory_limit : a cap on the memory PyCauset may hold
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_RESERVE if limit is None else byte_count(limit, "set_memory_reserve")
+    target = _DEFAULT_MEMORY_RESERVE if limit is None else _coercion.byte_count(limit, "set_memory_reserve")
     native._set_ram_safety_margin(target)
     debug(f"set_memory_reserve -> {target} bytes")
     return int(native._get_ram_safety_margin())
@@ -512,27 +565,32 @@ def get_memory_reserve() -> int:
     See Also
     --------
     set_memory_reserve : RAM left free for the rest of the machine
-    get_memory_threshold : the current memory threshold
+    get_memory_limit : the current memory limit
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
     return int(native._get_ram_safety_margin())
 
 
-def set_memory_threshold(limit: int | None) -> int:
-    """Set the memory threshold: new objects up to `limit` bytes live in RAM, larger ones in files.
+def set_memory_limit(limit: int | None) -> int | None:
+    """Cap the memory PyCauset may hold, for sharing a machine with other work.
 
-    A file-backed object is memory-mapped: the operating system pages it in and out, so it
-    can be larger than RAM. An object also goes to a file when it does not fit in free RAM.
+    New objects live in RAM while they fit in the memory budget: the free memory less the
+    reserve (`set_memory_reserve`), less the working memory of running calls. A limit caps that
+    budget further: at most `limit` bytes less what PyCauset's process already holds (its private
+    memory; mapped file pages, which the OS reclaims, are not counted). Past it new objects go to
+    memory-mapped files and kernels take smaller working buffers. Objects already created stay
+    where they are. Objects below 1 MiB stay in RAM whatever the limit.
 
     Parameters
     ----------
     limit : int or None
-        The threshold in bytes; `None` restores the one in effect at import (1 GiB).
+        The cap in bytes; `None` restores the one in effect at import (none, or
+        `PYCAUSET_MEMORY_LIMIT`).
 
     Returns
     -------
-    int
-        The threshold now in effect.
+    int or None
+        The limit now in effect (None: none).
 
     Raises
     ------
@@ -545,22 +603,24 @@ def set_memory_threshold(limit: int | None) -> int:
     --------
     import pycauset as pc
 
-    pc.set_memory_threshold(100 * 1024 * 1024)  # 100 MiB
-    m = pc.zeros((5000, 5000))                   # 200 MB of float64: a file
-    pc.set_memory_threshold(None)
+    pc.set_memory_limit(8 * 1024**3)  # hold at most 8 GiB; larger results go to files
+    m = pc.zeros((5000, 5000))
+    pc.set_memory_limit(None)
 
     See Also
     --------
-    get_memory_threshold : the current memory threshold
-    set_backing_dir : where large objects' files go
+    get_memory_limit : the current memory limit
     set_memory_reserve : RAM left free for the rest of the machine
+    set_backing_dir : where the files go
     set_memory_pool : how much freed storage is kept for reuse
     [[guides/Storage and Memory.md|Storage and Memory]]
     """
-    target = _DEFAULT_MEMORY_THRESHOLD if limit is None else byte_count(limit, "set_memory_threshold")
-    native.set_memory_threshold(target)
-    debug(f"set_memory_threshold -> {target} bytes")
-    return int(native.get_memory_threshold())
+    target = _DEFAULT_MEMORY_LIMIT if limit is None else _coercion.byte_count(limit, "set_memory_limit")
+    if limit is not None and target == 0:
+        raise ValueError("set_memory_limit(0): a limit of 0 bytes; use None for no limit")
+    native._set_memory_limit(target)
+    debug(f"set_memory_limit -> {target or None} bytes")
+    return get_memory_limit()
 
 
 def set_io_trace(enabled: bool) -> bool:
@@ -598,8 +658,8 @@ def set_io_trace(enabled: bool) -> bool:
     """
     if not isinstance(enabled, bool):  # as set_progress (any object was taken as its truth value)
         raise TypeError(f"set_io_trace: expected a bool, got {type(enabled).__name__}")
-    was = OPS_DEPS.io_observer is not None
-    OPS_DEPS.io_observer = IO_OBS if enabled else None
+    was = _context.io_observer is not None
+    _context.io_observer = IO_OBS if enabled else None
     return was
 
 
@@ -630,6 +690,7 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     | `op` | the operation name |
     | `operands` | one dict per input: `shape`, `dtype`, `storage`, `backing_file` |
     | `kernels` | every kernel the engine ran for the call, in order (`"cpu.matmul.f64"`, ...) |
+    | `plan` | the call's memory plan (`route`, `claim` bytes, `result_bytes`, `passes`), or `None` |
     | `timestamp` | `time.time()` at the start of the call |
 
     `storage` is `"memory"`, `"file"`, `"temp"` (an automatically named file) or `"pending"` (a
@@ -655,6 +716,58 @@ def last_io_trace(op: str | None = None) -> dict[str, Any] | None:
     if op is not None and not isinstance(op, str):  # 2.5 or object() returned None, as "no record"
         raise TypeError(f"last_io_trace: op must be a str or None, got {type(op).__name__}")
     return IO_OBS.last(op)
+
+
+def set_order_route(route: str) -> str:
+    """Force the route causal sets of stored points take, or give the choice back to the planner.
+
+    A set of stored points (`spacetime.sprinkle`) answers order questions from its points, and
+    the planner builds the causal matrix's bits where they pay (the iterative eigensolvers in 3D
+    and 4D, readers with no route over points). This switch overrides that, for tests and
+    benchmarks. It is process-wide, and returns the previous route, to restore it.
+
+    Parameters
+    ----------
+    route : str
+        `"auto"` (default): the planner decides. `"points"`: never build the bits by choice (a
+        reader with no route over points, such as `np.asarray(c.C)` or a dense eigensolver,
+        still builds them). `"points-rows"`: as `"points"`, without the 2D dominance chart (rows
+        made from the points). `"bits"`: build the bits (no notice) the first time an order
+        operation reads the set, and read them.
+
+    Returns
+    -------
+    str
+        The previous route.
+
+    Notes
+    -----
+    The decisions are in the IO trace (`set_io_trace(True)`): `last_io_trace()["kernels"]`
+    lists `"order.route: points, dominance chart"`, `"order.route: points, rows"` or a forced
+    route where a call read a set's points, `"order.plan: ..."` where the planner chose to
+    build the bits, and `"order.build: bits, planned"` or `"order.build: bits, on read"` where
+    they were built (on the calling thread; a build on a worker thread is not listed).
+
+    Every route gives the same values, bit for bit; only the time and memory differ.
+
+    Examples
+    --------
+    import pycauset as pc
+
+    c = pc.spacetime.MinkowskiDiamond(2).sprinkle(2000, seed=1)
+    before = pc.set_order_route("points-rows")
+    s = pc.sum(c.C)
+    pc.set_order_route(before)
+    assert s == pc.sum(c.C)
+
+    See Also
+    --------
+    set_io_trace : record the route each call took
+    [[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]] : sets of stored points and their routes
+    """
+    if not isinstance(route, str):
+        raise TypeError(f"set_order_route: expected a str, got {type(route).__name__}")
+    return native._set_order_route(route)
 
 
 def clear_io_traces() -> None:
