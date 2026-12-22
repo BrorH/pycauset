@@ -68,6 +68,9 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- `np.array_equal(A, A)` and `np.array_equiv(A, A)` returned False whenever the NumPy export was refused (past
+  the free RAM, or `set_export_max_bytes`): NumPy turns the error into False. PyCauset answers those two
+  itself (`__array_function__`); every other NumPy function is unchanged.
 - The signed minimum divided by -1: `remainder`, `fmod`, `%` and `divmod` of int32 / int64 killed
   the process (SIGFPE, the hardware division traps); they give NumPy's 0 (floor division: `-x`, or
   OverflowError past int64).
