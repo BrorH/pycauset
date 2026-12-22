@@ -8,6 +8,15 @@ All notable changes to PyCauset are documented in this file. The project follows
 Built on the `r2` branch (Release 2).
 
 ### Added
+- Running sums and products: `pc.cumsum`, `pc.cumprod`, `pc.nancumsum`, `pc.nancumprod` and the
+  methods `A.cumsum(axis)` / `A.cumprod(axis)` (so `np.cumsum(A)` stays in PyCauset), with `axis`
+  (0, 1 or None: a vector in C order), `dtype=` (a safe cast) and `out=`. The first operation of the
+  scan family (`src/math/ScanFamily.hpp`, design note `documentation/dev/design/SCAN_FAMILY.md`):
+  one loop per axis for every step, every class and view read in stored order through the value
+  reader, the result written through the families' sink (in RAM, on disk, explicit writes). NumPy's
+  dtypes (int64 / uint64 for integers); integers exact (`OverflowError` where NumPy wraps); floats
+  in NumPy's order, every prefix rounded to the result dtype; an upper triangle along its rows stays
+  triangular.
 - Shapes and construction (NumPy's names): `pc.reshape` / `A.reshape` (`-1` inferred), `pc.ravel` /
   `A.ravel()` (a vector is itself), `A.flatten()`, `A.item(...)`, and `float(A)` / `int(A)` /
   `complex(A)` of a one-element matrix or vector (copies through the row reader: every class,

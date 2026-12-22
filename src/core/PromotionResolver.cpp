@@ -230,6 +230,11 @@ DataType resolve_float(DataType d) {
     return is_integer_or_bit(d) ? rules::float_dtype(rules::float_bits_holding(d), false) : d;
 }
 
+DataType resolve_accumulate(DataType d) {
+    if (is_unsigned_int_dtype(d)) return DataType::UINT64;
+    return is_integer_or_bit(d) ? DataType::INT64 : d;
+}
+
 DataType compute_dtype_for(DataType result, DataType operand, Compute kind) {
     if ((result == DataType::UINT8 || result == DataType::UINT16) && (is_real_float_dtype(operand) || is_complex_dtype(operand)))
         return DataType::INT32;
