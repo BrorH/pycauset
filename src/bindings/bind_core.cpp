@@ -139,7 +139,7 @@ void bind_core(py::module_& m) {
         const auto o = scan_op(op);
         const auto dt = scan_dtype(dtype);
         auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); });
-        if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out), false).release()));
+        if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out)).release()));
         return py::cast(std::shared_ptr<pycauset::MatrixBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none(),
           "Internal: the running sum or product `op` of a matrix along axis 0, 1 or -1 (the flattening: a vector).");
@@ -233,7 +233,7 @@ void bind_core(py::module_& m) {
         // Through the vector's row (the one conversion), back to a vector of the same orientation.
         auto row = pycauset::as_row_matrix(v);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(pycauset::convert(*row, dt), v.is_transposed()).release());
+            pycauset::as_vector(pycauset::convert(*row, dt)).release());
     }, py::arg("a"), py::arg("dtype"));
 
     m.def("_row_matrix", [](const pycauset::VectorBase& v) {
@@ -255,7 +255,7 @@ void bind_core(py::module_& m) {
     m.def("_flip", [](const pycauset::VectorBase& v) {
         auto row = pycauset::as_row_matrix(v);
         return std::shared_ptr<pycauset::VectorBase>(
-            pycauset::as_vector(pycauset::gather_flipped(*row, false, true), v.is_transposed()).release());
+            pycauset::as_vector(pycauset::gather_flipped(*row, false, true)).release());
     }, py::arg("v"), "Internal: v reversed, its orientation kept.");
     m.def("_linear_vector", [](const pycauset::VectorBase& seed, uint64_t n, bool difference) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::linear_vector(seed, n, difference).release());

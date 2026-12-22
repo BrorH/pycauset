@@ -21,8 +21,7 @@ DenseVector<bool>::DenseVector(uint64_t n,
                                const std::string& backing_file,
                                size_t offset,
                                uint64_t seed,
-                               std::complex<double> scalar,
-                               bool is_transposed)
+                               std::complex<double> scalar)
     : DenseVectorBase(n) {
     // Padded to 64 bytes like a bit-matrix row, so the vector is also a 1 x n bit matrix
     // over the same storage (math/VectorOps.hpp).
@@ -36,7 +35,6 @@ DenseVector<bool>::DenseVector(uint64_t n,
                       
     set_seed(seed);
     set_scalar(scalar);
-    set_transposed(is_transposed);
 }
 
 DenseVector<bool>::DenseVector(uint64_t n, std::shared_ptr<MemoryMapper> mapper)

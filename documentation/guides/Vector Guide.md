@@ -135,7 +135,7 @@ Bounds]]).
 
 ## Rows and `v.T`
 
-A vector has no orientation, as NumPy's 1-D arrays: `v.T` is `v` itself (and `v.H` is
+A vector has no orientation, as NumPy's 1-D arrays: `v.T` is a view of `v` (and `v.H` is
 `v.conj()`). A row or a column is a matrix, made with `reshape`, and an outer product is
 [`pc.outer`](../docs/functions/pycauset.outer.md).
 

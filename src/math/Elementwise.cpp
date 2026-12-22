@@ -316,7 +316,7 @@ static std::unique_ptr<MatrixBase> checked_int64_structured(Ew op, const MatrixB
         const auto ra = diag_row(a), rb = diag_row(b);
         if (ra && rb) {
             auto r = checked_int64_elementwise(op, *ra, *rb, to_signed, {1, n}, range);
-            return diagonal_from_vector(*as_vector(std::move(r), false));
+            return diagonal_from_vector(*as_vector(std::move(r)));
         }
     }
     return rule_structure(op, a, b, checked_int64_elementwise(op, a, b, to_signed, zip::broadcast_shape(a, b, name), range));
@@ -408,7 +408,7 @@ std::unique_ptr<MatrixBase> elementwise_entry(Ew op, const MatrixBase& a, const 
                 if (r && r->rows() == 1 &&
                     structure::resolve_result_structure(algebra[static_cast<int>(op)], a, b, r->get_data_type()).structure ==
                         Structure::DIAGONAL)
-                    return diagonal_from_vector(*as_vector(std::move(r), false));
+                    return diagonal_from_vector(*as_vector(std::move(r)));
             }
     if (op != Ew::Div && bounded == DataType::UNKNOWN)
         if (auto r = bounded_elementwise(op, bop, a, b, name)) return r;

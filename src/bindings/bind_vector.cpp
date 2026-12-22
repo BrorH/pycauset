@@ -221,7 +221,6 @@ inline bool vector_setitem_as_row(VectorBase& v, const py::object& key, const py
     auto row = pycauset::as_row_matrix(v);
     if (row->shared_mapper() != v.shared_mapper()) return false;
     if (alone) row->hold_storage_uncounted();  // written in place, v the only holder
-    row->set_transposed(false);
     matrixbase_setitem_dispatch(*row, k, value);
     if (row->shared_mapper() != v.shared_mapper()) v.adopt_storage(row->shared_mapper());
     return true;
@@ -325,7 +324,7 @@ inline void check_vector_broadcast(const VectorBase& a, const py::object& other,
     } catch (const std::exception&) {  // not a shape tuple of sizes: the operation's own checks
         return;
     }
-    const std::vector<uint64_t> sa = a.is_transposed() ? std::vector<uint64_t>{1, a.size()} : std::vector<uint64_t>{a.size()};
+    const std::vector<uint64_t> sa{a.size()};
     if (sb.empty()) return;  // a 0-d array: a scalar
     bool ok = true;
     for (size_t k = 1; k <= std::min(sa.size(), sb.size()); ++k) {
@@ -340,12 +339,6 @@ inline void check_vector_broadcast(const VectorBase& a, const py::object& other,
     };
     const std::string l = text(reflected ? sb : sa), r = text(reflected ? sa : sb);
     throw py::value_error("operands could not be broadcast together with shapes " + l + " " + r);
-}
-
-// Whether `other` is a transposed vector (NumPy's (1, n)): (n,) with (1, n) gives (1, n), so the
-// result of a vector with it is a row (`v < w.T`, `v & w.T`).
-inline bool other_is_row(const py::object& other) {
-    return is_vector_object(other) && other.cast<const VectorBase&>().is_transposed();
 }
 
 // v & other (| ^), or ~v when `invert`: as a row against the operand (bitwise_operand), a vector
@@ -370,7 +363,7 @@ inline py::object vector_bitwise(const VectorBase& a, const py::object& other, p
     // as the comparisons).
     if (out->rows() != 1 || (!invert && operand_is_2d(other))) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(
-        pycauset::as_vector(std::move(out), a.is_transposed() || (!invert && other_is_row(other))).release()));
+        pycauset::as_vector(std::move(out)).release()));
 }
 
 // Vector arithmetic: `a op other` (or `other op a` when reflected) for another vector, a 1-D
@@ -428,7 +421,7 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bo
     // A NumPy scalar of another float width: the notice `*` gives (the same dtype rule).
     if (s.strong) maybe_warn_float_underpromotion("power", promotion::BinaryOp::ElementwiseMultiply, a.get_data_type(), s.strong_dtype);
     auto out = maybe_without_gil(a.size(), {&a}, [&] {
-        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form), a.is_transposed());
+        return pycauset::as_vector(pycauset::scalar_power(*pycauset::as_row_matrix(a), s, reflected, operator_form));
     });
     return py::cast(std::shared_ptr<VectorBase>(out.release()));
 }
@@ -468,7 +461,7 @@ inline py::object vector_compare(const VectorBase& v, const py::object& other, p
     // A 2-D right side keeps a 2-D result, as NumPy's (n,) with (1, n) gives (1, n).
     if (out->rows() != 1 || operand_is_2d(other)) return py::cast(std::shared_ptr<MatrixBase>(out.release()));
     return py::cast(std::shared_ptr<VectorBase>(
-        pycauset::as_vector(std::move(out), v.is_transposed() || other_is_row(other)).release()));
+        pycauset::as_vector(std::move(out)).release()));
 }
 
 // v[i], v[i] = x and `for x in v` through CPython's mapping and sequence slots
@@ -569,9 +562,8 @@ void bind_vector_classes(py::module_& m) {
         .def_property_readonly("seed", &VectorBase::get_seed)
         // The view flags are read-only (set_scalar(0.5) on an int32 matrix gave five
         // readers five answers); persistence restores conjugation through `_restore_conjugated`
-        // (the factor and transpose come with the storage, `_open_storage`).
+        // (the factor comes with the storage, `_open_storage`).
         .def_property_readonly("scalar", &VectorBase::get_scalar)
-        .def("is_transposed", &VectorBase::is_transposed)
         .def("is_conjugated", &VectorBase::is_conjugated)
         // Internal (persistence): the saved conjugation flag (`conj()` sets it on every dtype).
         .def("_restore_conjugated", [](VectorBase& o) { o.set_conjugated(true); })
@@ -591,7 +583,6 @@ void bind_vector_classes(py::module_& m) {
             if (v.get_structure() == pycauset::Structure::VECTOR && v.size() > 0) {
                 auto row = pycauset::as_row_matrix(v);
                 if (row->shared_mapper() == v.shared_mapper()) {
-                    row->set_transposed(false);
                     bool done = false;
                     pycauset::visit_matrix(*row, [&](auto& typed) {
                         using M = std::remove_reference_t<decltype(typed)>;
@@ -752,6 +743,6 @@ void bind_vector_classes(py::module_& m) {
             (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()))
             return v;
         auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
-        return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row), false).release());
+        return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row)).release());
     }, py::arg("vector").none(false), "The vector with its elements stored (a view written out).");
 }

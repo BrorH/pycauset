@@ -122,11 +122,15 @@ inline py::object open_storage(pycauset::Structure s, DataType dt, uint64_t rows
     if (s == S::VECTOR) {
         return pycauset::visit_dtype(dt, [&](auto tag) -> py::object {
             using V = typename pycauset::DenseVectorOf<typename decltype(tag)::type>::type;
-            return py::cast(std::shared_ptr<VectorBase>(std::make_shared<V>(rows, path, offset, seed, scalar, is_transposed)));
+            auto v = std::make_shared<V>(rows, path, offset, seed, scalar);
+            v->set_transposed(is_transposed);  // refuses a transposed vector (VectorBase.hpp)
+            return py::cast(std::shared_ptr<VectorBase>(std::move(v)));
         });
     }
     if (s == S::UNIT_VECTOR) {
-        return py::cast(std::shared_ptr<VectorBase>(std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, is_transposed, dt)));
+        auto u = std::make_shared<UnitVector>(rows, seed, path, offset, seed, scalar, dt);
+        u->set_transposed(is_transposed);
+        return py::cast(std::shared_ptr<VectorBase>(std::move(u)));
     }
     pycauset::MatrixOptions opts;
     opts.has_diagonal = has_diagonal;

@@ -1089,9 +1089,6 @@ class VectorBase:
     def is_conjugated(self) -> builtins.bool:
         ...
 
-    def is_transposed(self) -> builtins.bool:
-        ...
-
     def item(self, *args: typing.Any) -> typing.Any:
         """
         One element as a Python scalar (NumPy's ndarray.item): no argument for a one-element
