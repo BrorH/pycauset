@@ -40,8 +40,11 @@ To build PyCauset from source, you will need:
 
 3.  **Install from source** (this builds the native extension via `scikit-build-core`):
     ```bash
-    pip install -e .
+    pip install -e ".[dev]"
     ```
+    The `dev` extra brings the test tools the gates below need (pytest, psutil, mypy,
+    pybind11-stubgen at the stub's pinned version, ruff); plain `pip install -e .` builds
+    the package alone.
 
 ## Building the Project
 

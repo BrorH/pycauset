@@ -57,7 +57,8 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
 ## Build and test
 ```
 pip install scipy-openblas64==0.3.34.481.3              # the engine's BLAS (pinned in pyproject.toml)
-cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3)
+cmake -S . -B build/cpp -DCMAKE_BUILD_TYPE=Release   # once; wheels are Release (-O3). Behind a proxy that
+                                                      # refuses GitHub archives: Build System.md, "In-tree development build"
 tools/build.sh                                        # all cores; copies the .so files into python/pycauset
 tools/build.sh all                                    # every target (ctest's binaries too, once
                                                       # configured with -DBUILD_TESTS=ON: off by default)
