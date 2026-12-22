@@ -6,6 +6,7 @@ from __future__ import annotations
 import _thread
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -188,8 +189,23 @@ def test_new_objects_go_to_files_while_memory_is_short():
     assert not _in_file(m2)  # RAM
 
 
+def _dirty(grow):
+    """The machine's unwritten data grows by 96 MB (a file written, not synced): what a pause lets
+    the disk catch up on (growth of private memory alone, which a pause cannot give back, does
+    not pause: the A + A.T rule in WriteBehind.cpp)."""
+    fd, path = tempfile.mkstemp(prefix="pycauset_dirty_")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(b"\1" * (96 * MIB))
+    grow.append(path)
+
+
+def _clean(grow):
+    for path in grow:
+        os.remove(path)
+
+
 def _start_pause():
-    """A file view registered, memory "short", and PyCauset growing: the write-behind pauses."""
+    """A file view registered, memory "short", and unwritten data growing: the write-behind pauses."""
     with _NoRam():
         f = pc.zeros((512, 512), dtype=pc.float64)  # a file view keeps the write-behind running
     assert _in_file(f)
@@ -201,8 +217,8 @@ def _start_pause():
     native._set_pressure_override(2)
     grow = []
     ok = False
-    for _ in range(10):  # PyCauset's process grows (private memory) while memory is short
-        grow.append(np.ones(96 * MIB // 8))
+    for _ in range(10):  # unwritten data grows while memory is short
+        _dirty(grow)
         if _wait_for(native._write_behind_throttled, 0.6):
             ok = True
             break
@@ -217,7 +233,7 @@ def test_writers_pause_while_memory_is_short_and_pycauset_grows():
         # Memory comes back: the pause ends.
         native._set_pressure_override(0)
         assert _wait_for(lambda: not native._write_behind_throttled(), 2.0)
-        del grow
+        _clean(grow)
         np.testing.assert_array_equal(to_np(f), np.zeros((512, 512)))
     finally:
         native._set_pressure_override(-1)
@@ -235,7 +251,8 @@ def test_a_pause_lasts_while_pycauset_has_memory_to_give_back():
         assert _wait_for(lambda: not native._write_behind_throttled(), 6.0)
         held = time.monotonic() - t0
         assert held >= 1.5, held  # not an instant release: it held while the passes gave back
-        del grow, f
+        _clean(grow)
+        del f
     finally:
         native._set_pressure_override(-1)
 
@@ -256,14 +273,15 @@ def test_ctrl_c_ends_a_pause():
                     pc.materialize(a + 1.0)
                     if not native._write_behind_throttled():
                         native._set_pressure_override(2)
-                        grow.append(np.ones(96 * MIB // 8))
+                        _dirty(grow)
                         _wait_for(native._write_behind_throttled, 0.6)
         finally:
             timer.cancel()
         assert time.perf_counter() - t0 < 5.0
     finally:
         native._set_pressure_override(-1)
-    del grow, f
+    _clean(grow)
+    del f
     assert _wait_for(lambda: not native._write_behind_throttled(), 3.0)
     np.testing.assert_array_equal(to_np(pc.matrix(np.ones((4, 4))) + 1.0), np.full((4, 4), 2.0))
 
