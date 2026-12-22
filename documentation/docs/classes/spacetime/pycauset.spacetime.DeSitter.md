@@ -33,6 +33,7 @@ towards $\eta_1$.
     [[docs/classes/spacetime/pycauset.spacetime.MinkowskiDiamond.md|MinkowskiDiamond]], in the
     conformal chart.
 *   **volume()** → *float*: the integral of $(\ell / |\eta|)^d$ over the conformal diamond.
+*   **log_volume()** → *float*: the natural log of the volume, finite in every dimension.
 *   **conformal_factor(eta)**: $\Omega(\eta) = \ell / |\eta|$ (NumPy arrays too).
 
 The 4D `pauli_jordan` uses the flat-space link formula with the set's density; whether it
