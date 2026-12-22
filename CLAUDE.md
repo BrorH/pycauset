@@ -57,8 +57,9 @@ backend. Pre-alpha: no backwards compatibility; removed things are removed with 
   extends (or why none fits) and carries the `net-positive-ok` label. Memory and disk decisions
   (budget questions, read hints, raw writes) outside core/ are ratcheted per file by
   `tools/check_dispatch.py`: route new ones through the plan, the stored-rows source or the sink.
-  A PR that adds an engine file or grows the engine past 60 lines changes its page under documentation/ (Architecture.md, its design note) or carries
-  `docs-unchanged`. `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
+  A PR that adds an engine file or grows the engine past 60 lines changes its page under
+  documentation/ (Architecture.md, its design note) or carries `docs-unchanged`.
+  `tools/check_pr_rules.py` checks both. Restore points and the week's changes:
   documentation/dev/WHAT_CHANGED.md.
 - A header compiled into several units with different settings keeps every function in it
   static or in an anonymous namespace: an external template instantiation is shared by all the
