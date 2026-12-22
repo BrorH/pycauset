@@ -36,6 +36,10 @@ std::unique_ptr<MatrixBase> negate(const MatrixBase& a);
 // Half-precision targets are always dense. A bool target only from bool input (raises otherwise).
 enum class Keep { Dense, Structure };
 std::unique_ptr<MatrixBase> convert(const MatrixBase& a, DataType dt, Keep keep = Keep::Dense);
+// convert(a, dt, keep) of an operand, prepared for the call's own kernel: never the call's result,
+// so it never takes the call's destination (in place or out=; Destination.hpp). Through convert a
+// refused x -= D wrote 2 M into x = M * 2 first, and a cast operand took the out= (slot 13's hunt).
+std::unique_ptr<MatrixBase> convert_operand(const MatrixBase& a, DataType dt, Keep keep = Keep::Dense);
 
 // No view metadata a kernel could ignore: not transposed, not a window, factor 1, and not a
 // conjugated complex matrix. (Structure may be anything.)

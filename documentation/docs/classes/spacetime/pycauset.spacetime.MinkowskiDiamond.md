@@ -48,7 +48,7 @@ import pycauset as pc
 st = pc.spacetime.MinkowskiDiamond(4)
 print(st.dimension(), round(st.volume(), 4))   # 4 0.1309
 c = st.sprinkle(2000, seed=1)
-print(round(c.myrheim_meyer_dimension(), 1))   # 4.1, the dimension read back from the order
+print(round(c.myrheim_meyer_dimension(), 1))   # 4.0, the dimension read back from the order
 p = st.sprinkle(2000, seed=1)                  # the same seed: the same points
 print(p.relation_fraction() == c.relation_fraction())  # True
 d2 = pc.spacetime.MinkowskiDiamond(2)

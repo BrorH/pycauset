@@ -22,7 +22,7 @@ products, sums, ranks and the eigensolvers through the same dominance sweeps as 
 ## Methods
 
 *   **dimension()** → *int*: $k$.
-*   **volume()** → *float*: 1.
+*   **volume()** → *float*: 1; **log_volume()**: 0.
 *   **is_causal(u, v)** → *bool*: whether every coordinate of `v` is larger than `u`'s.
 *   **sprinkle(n, seed=None)** → *[[docs/classes/spacetime/pycauset.CausalSet.md|CausalSet]]*: `n`
     points drawn uniformly in the cube, labelled in order of their first coordinate, stored as
