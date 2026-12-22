@@ -1,8 +1,9 @@
 # The read gate and the access planner (design, 2026-12-21)
 
-Status: §2 built (the gate, PR 311); §3 built in part (PR 1 of §4: `Layout`, `plan`, the `Any` pieces
-and `band_rows`, in `include/pycauset/math/Access.hpp`; `Rows` bands and side measurements not yet);
-§4 steps 2-5 the plan for the rest of the week. Decision of record:
+Status: §2 built (the gate, PR 311); §3 built in part (`Layout` for dense, packed and bit storage,
+`plan` / `read` over dense, the symmetric family and byte triangles, `band_rows`, in
+`include/pycauset/math/Access.hpp`); §4 steps 1-3 and step 4 part 1 built (the "As built"
+sections below), step 5 the plan for the rest of the week. Decision of record:
 Bror, 2026-12-21 09:24 UTC: pause the memory/disk bug hunt and build these two pieces. Review that led
 to it: the project's `handoff/access-planner-review.md`.
 
@@ -115,7 +116,7 @@ place) before the mirror piece over the same rows; mirror pieces of stored rows 
 region's own rows are 128 stored rows wide, gathered 8 at a time in sub-bands of about 256 KB.
 `band_rows`: a band's mirror runs are 32 KB of each stored row (8 pages), at least 512 rows, the
 band's result under 256 MB. `values::Reader::block` (the zip family's square tiles, the symmetry
-check, gathers' `read_tile`) and the map family's dense-result route read through it; Values.hpp's
+check, then gathers' `read_tile`: step 3 replaced it) and the map family's dense-result route read through it; Values.hpp's
 `block_typed` / `block_symmetric` / `mirrored_part` and `ooc/MirrorTiles.hpp` are deleted. The
 mirror's value rule stays `SymmetricMatrix::mirror_as`, the view's ViewValue.hpp's.
 
@@ -133,8 +134,8 @@ stored row r holds columns `[r + skip, n)`; the symmetric family; bit rows with 
 `layout_of(TriangularMatrix<T>)` joins the dense and symmetric ones. `Layout::first(r)`,
 `offset(r)` (stored row r's byte offset, `offset(stored_rows())` the storage's size: the panels'
 boundaries), `stored_row(r)` and `rebased(p, r0)` (rows made into scratch, a pending element-wise
-result's) are the only offset arithmetic a product or solve uses. `plan()` / `read()` still take
-dense and symmetric-family layouts (a triangle's structural zeros are the caller's).
+result's) are the only offset arithmetic a product or solve uses. (`plan()` / `read()` took dense
+and symmetric-family layouts here; step 3 added byte triangles.)
 
 On it: the packed product (`CpuMatvecPacked.cpp` `packed_t`: every packed class, integers, half
 precision and bool bytes converted as their rows are read), the packed substitution
@@ -193,3 +194,51 @@ made rows (`ReduceFamily.hpp`), and the bindings' bit triangle export and order 
 `tools/check_dispatch.py`'s `packed_offsets`: 61 -> 39. Left: Gather.cpp (step 3's), MapFamily,
 Values.hpp, ViewReadKernels, RawRows, Elementwise's made rows, BitClosureMatrix and the order
 layer's BitRows (its own table of the same offsets).
+`packed_layout()` sets `zeros` for every triangle (`Structure::TRIANGULAR`: byte and bit
+triangles alike, whoever builds the layout), so no triangle is read as the folded symmetric family
+(its unstored half as a mirror instead of zeros). `tests/test_access_layout.cpp` checks every
+packed layout's elements against the classes' `get()` and fails without that rule.
+
+### As built: step 3 (2026-12-21)
+
+Every caller that read a matrix whose rows are not its stored rows by 512-square tiles now reads it
+in the planner's pieces, a band of `band_rows` rows at a time. The 512-square tiles were the
+common cause of the remaining gather, comparison and `where` cells: a tile's mirror runs are 512
+values of each stored row (512 bytes of int8, 2 KB of float32), so the next band's tiles read
+the same pages again (3-8 reads through the gate, 16 and more where whole rows were read).
+
+- **Gathers** (`flip`, `ravel`, `reshape`, `S[p]`, `S[:, p]`; Gather.cpp's `rows_into`): selected
+  rows sorted into bands, columns into spans, each band x span read by
+  `read_pieces` / `for_each_piece_row` (ViewRead.hpp: the planner's pieces of a region, in
+  parallel, each logical element once), its values scattered to their places. `read_tile` and
+  `tile_chunks` are deleted.
+- **Index results** (`nonzero`, `argwhere`, `flatnonzero`, `where(x)`; MaskBits'
+  `nonzero_words`): a band's `!= 0` bits from the pieces, the words two pieces share OR-ed.
+- **Mask selection** (`A[mask]`; `points_pieces`): many points (at least 1/64 of the matrix)
+  sorted by row and column, read band by band; fewer points are still read one by one. Row
+  gathers and points share one band walk (`row_bands`: bands of `band_rows`, a gap rule, each
+  row's entries); only the scatter differs (a grid of rows x columns, or points).
+- **The zip family's square route** (comparisons, `where`, every binary or n-ary op with a
+  transposed or mirrored operand): `piece_tasks` / `by_pieces` (ZipFamily.hpp) list every band's
+  pieces of the first such operand's layout in stored order; each piece's box is read from every
+  operand by `Reader::block` and computed row by row. A packed mirror piece's box starts at its
+  first stored row (from the band's first row it read every other piece's direct runs again: eq
+  of two antisymmetric int8 matrices 16 reads). A bool result stored as bits is computed into a
+  band of bytes and packed once the band is read (pieces share words at their edges). The
+  512-square `Tiling` and `stored_in` are deleted.
+- **Triangles**: `Layout::zeros` (a byte triangle, from the step 4 lane's `layout_of`): `plan()`
+  takes it as a dense storage of its transposition and `read()` hands its structural zeros over
+  (null direct runs, zeros in a mirror piece's scratch; Values.hpp writes the structural zero,
+  +0 whatever the view). A triangle's transpose under a dense result is read by the planner
+  (`Reader::tiles`) like a transposed dense matrix.
+- **Integer add / subtract** of packed kinds: their extremes are measured on the operation's own
+  read (`measured(..., packed = true)`), not by a scan first. `MeasuredReads` asks the layout,
+  not the structure: a storage counts as read once its readers handed out `Layout::stored()`
+  values, its logical extremes are theirs with the zeros a triangle's layout does not store
+  (`Layout::zeros`) and their mirror by the class's rule (`Reader::mirror`, SymmetricMatrix's
+  `mirror_as`; the same `mirror_run` the pieces apply).
+  The gate now keeps value ranges as by default (`timing.keep_ranges`): it had measured every
+  integer operation with ranges off, a scan per operand that real use does once.
+- **Axis-0 reductions of a file** (`max(A, axis=0)`, every accumulator without lanes;
+  `each_column`): one panel of whole rows per part. Page-wide panels still shared the pages at
+  their edges: `max(A, axis=0)` of a 51 GB float32 file on Windows read 124-202 GB.

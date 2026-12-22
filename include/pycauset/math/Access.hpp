@@ -55,12 +55,22 @@ struct Layout {
     uint64_t origin = 0;                // the byte offset at `base` (rows made into scratch: rebased())
     bool transposed = false;            // (i, j) is stored (j, i) (a dense or triangle's view; the
                                         // symmetric family keeps it in the view's factor)
+    bool zeros = false;                 // packed: a triangle (no mirror: what is not stored is a
+                                        // structural zero, handed over as a null run by read())
     bool file = false;
 
     bool packed() const { return offsets != nullptr; }
+    // The symmetric family's packed rows: (i, j) below the diagonal is stored at (j, i).
+    bool folded() const { return packed() && !zeros; }
     // Stored rows: a packed storage's rows are its logical rows' (a triangle's transposition is a
     // reading of the same rows); a transposed dense storage has cols of them.
     uint64_t stored_rows() const { return packed() || !transposed ? rows : cols; }
+    // Stored values (packed: square, row r holds [first(r), cols)).
+    uint64_t stored() const {
+        if (!packed()) return rows * cols;
+        const uint64_t w = cols > skip ? cols - skip : 0;  // (row 0's)
+        return w * (w + 1) / 2;
+    }
     // The first stored column of stored row r.
     uint64_t first(uint64_t r) const { return packed() ? r + skip : 0; }
     // Stored row r's byte offset from the storage's start, offset(stored_rows()) its size: the
@@ -85,7 +95,7 @@ struct Layout {
     // Stored row r of a storage the caller writes (a result it made, a scratch copy).
     char* writable_row(uint64_t r) const { return const_cast<char*>(base) + (offset(r) - origin); }
     // Whether logical (i, j) is stored at (j, i).
-    bool mirrored(uint64_t i, uint64_t j) const { return packed() ? (transposed || j < i) : transposed; }
+    bool mirrored(uint64_t i, uint64_t j) const { return folded() ? (transposed || j < i) : transposed; }
     // This layout with its stored rows from stored row r0 on at p (a panel of them made into
     // scratch: a pending element-wise result's rows, elementwise_rows).
     Layout rebased(const char* p, uint64_t r0) const {
@@ -104,6 +114,7 @@ inline Layout packed_layout(const TriangularMatrixBase& m, uint64_t elem, const 
     L.base = static_cast<const char*>(base), L.bytes = bytes;
     L.offsets = m.row_offsets_data(), L.skip = m.has_diagonal() ? 0 : 1;
     L.transposed = transposed, L.file = base && m.is_file_backed();  // (never asked of a pending result: it would compute it)
+    L.zeros = m.get_structure() == Structure::TRIANGULAR;  // (a triangle, bits too: not the symmetric family)
     return L;
 }
 
@@ -171,12 +182,14 @@ inline uint64_t band_rows(const Layout& L, uint64_t out_bytes) {
 // (plan() and read() take dense layouts and the symmetric family's; a triangle's rows are read by
 // stored_row(), its structural zeros the caller's.)
 // The pieces of region g in stored order (stored rows ascending; a row's direct run before the
-// mirror piece over it). Each logical element of g is in exactly one piece.
+// mirror piece over it). Each logical element of g is in exactly one piece. A triangle (`zeros`) is
+// planned as a dense storage of its transposition: direct rows, or mirror pieces of a transpose
+// (its structural zeros handed over by read()).
 inline std::vector<Piece> plan(const Layout& L, const Region& g, uint64_t rows_per_piece = kStrip) {
     std::vector<Piece> out;
     if (g.i0 >= g.i1 || g.j0 >= g.j1) return out;
     uint64_t d0 = g.i0, d1 = g.i1, m0 = 0, m1 = 0;  // direct stored rows, mirror stored rows
-    if (L.packed()) {
+    if (L.folded()) {
         d1 = std::min(g.i1, g.j1);                   // row i stores columns [i, cols)
         m0 = g.j0, m1 = std::min(g.j1, g.i1 - 1);    // (i, j) for j < i at stored (j, i)
     } else if (L.transposed) {
@@ -210,25 +223,27 @@ inline uint64_t scratch_values(const Layout& L, const Region& g, const Piece& p)
 }
 
 // Piece p of g: f(i, j0, j1, run, mirrored) for each logical row i with values in it, run[j - j0]
-// the stored value of (i, j) (mirrored: of (j, i)). A direct run is the storage itself; a mirror
+// the stored value of (i, j) (mirrored: of (j, i)); a triangle's structural zeros as null runs
+// (direct) or In{} in the scratch (mirror: its rows over the piece's stored rows whole). A direct run is the storage itself; a mirror
 // piece is gathered into scratch (scratch_values() of them; `whole`: every row of g, as the region is laid out). A file's runs are asked for first.
 template <typename In, typename F>
 void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, bool whole = false) {
     if (!p.mirror) {
-        if (L.file && L.packed() && std::max(g.j0, p.r1 - 1) < g.j1) {  // (packed rows: one range)
-            const char* a = L.at(p.r0, std::max(g.j0, p.r0));
+        if (L.file && L.packed() && std::max(g.j0, L.first(p.r1 - 1)) < g.j1) {  // (packed rows: one range)
+            const char* a = L.at(p.r0, std::max(g.j0, L.first(p.r0)));
             core::read_soon(a, static_cast<size_t>(L.at(p.r1 - 1, g.j1 - 1) - a) + L.elem);
         } else if (L.file && !L.packed()) {  // (a window's runs only: catalog 551)
             core::read_soon_runs(L.at(p.r0, g.j0), static_cast<int64_t>(L.stride), (g.j1 - g.j0) * L.elem, p.r1 - p.r0);
         }
         for (uint64_t r = p.r0; r < p.r1; ++r) {
-            const uint64_t lo = L.packed() ? std::max(g.j0, r) : g.j0;
+            const uint64_t lo = L.packed() ? std::max(g.j0, L.first(r)) : g.j0;
+            if (L.zeros && g.j0 < lo) f(r, g.j0, std::min(lo, g.j1), static_cast<const In*>(nullptr), false);
             if (lo < g.j1) f(r, lo, g.j1, reinterpret_cast<const In*>(L.at(r, lo)), false);
         }
         return;
     }
     // Stored row r holds (i, r) for i in [first(r), g.i1): a run at at(r, first(r)).
-    const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + 1) : g.i0; };
+    const auto first = [&](uint64_t r) { return L.packed() ? std::max(g.i0, r + (L.zeros ? L.skip : 1)) : g.i0; };
     const uint64_t w = p.r1 - p.r0;
     if (L.file) {
         const char* starts[kWide];
@@ -257,6 +272,8 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
                 src[q] = from[q] < a1 ? reinterpret_cast<const In*>(L.at(p.r0 + q0 + q, from[q])) : nullptr;
                 lo = std::min(lo, from[q]);
             }
+            if (L.zeros)  // (a triangle's rows above its stored ones: structural zeros)
+                for (uint64_t i = a0; i < lo; ++i) std::fill(t + (i - a0) * w + q0, t + (i - a0) * w + q0 + qn, In{});
             if (qn == B && from[B - 1] == lo) {  // (every run from the same row: a branch-free transpose)
                 for (uint64_t i = lo; i < a1; ++i) {
                     In* __restrict o = t + (i - a0) * w + q0;
@@ -268,10 +285,11 @@ void read(const Layout& L, const Region& g, const Piece& p, In* scratch, F&& f, 
                 In* __restrict o = t + (i - a0) * w + q0;
                 for (uint64_t q = 0; q < qn; ++q)
                     if (i >= from[q]) o[q] = src[q][i - from[q]];
+                    else if (L.zeros) o[q] = In{};
             }
         }
         for (uint64_t i = a0; i < a1; ++i) {
-            const uint64_t e = L.packed() ? std::min(p.r1, i) : p.r1;
+            const uint64_t e = L.folded() ? std::min(p.r1, i) : p.r1;
             if (p.r0 < e) f(i, p.r0, e, t + (i - a0) * w, true);
         }
     }

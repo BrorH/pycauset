@@ -422,27 +422,15 @@ const C* diagonal_of(const Side<C>& s, uint64_t i0, uint64_t i1, C* span, Lazy<C
     return span;
 }
 
-// Whether rows [i0, i1) store any column in [jb, je) (cols(i): the row's stored columns): a
-// square tile wholly outside a triangle's stored part is skipped.
-template <typename Cols>
-bool stored_in(const Cols& cols, uint64_t i0, uint64_t i1, uint64_t jb, uint64_t je) {
-    for (uint64_t i = i0; i < i1; ++i)
-        if (const auto c = cols(i); std::max(c.j0, jb) < std::min(c.j1, je)) return true;
-    return false;
-}
-
 // How the general loop splits a result: tiles of `tile` rows, each row in `spans` column spans of
 // `span` columns. Tiles of rows (about 128 KB of values, at most 32 rows, at least 64 tiles where
 // there are rows for them) or, for a few long rows (a vector), column spans. A dense result reads
 // an operand read row by row anyway (transposed, closures) a tile of rows at a time (`bulk`).
-// `square`: an operand is read by mirror tiles (a transposed dense one: math/Access.hpp), so
-// the tiles are access::kTile square, a band of rows at a time.
 struct Tiling {
     uint64_t tile, spans, span;
 };
 template <typename C, typename Out>
-Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span, bool square = false) {
-    if (square) return {std::min(rows, access::kTile), (n + access::kTile - 1) / access::kTile, access::kTile};
+Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span) {
     uint64_t tile, spans;
     if (rows < 32 && rows * n >= (uint64_t{1} << 15)) {
         tile = 1;
@@ -464,6 +452,78 @@ Tiling tiling(uint64_t rows, uint64_t n, bool bulk, bool one_span, bool square =
     uint64_t span = (n + spans - 1) / spans;
     if constexpr (rules::Rules<Out>::is_bool) span = (span + 63) / 64 * 64;  // (tasks own whole words)
     return {tile, (n + span - 1) / span, span};
+}
+
+// The square route's pieces (an operand read by mirror tiles: a transposed dense one, the symmetric
+// family under a dense result; math/Access.hpp): bands of rows whose stored pages are read about
+// once a band (access::band_rows; `out_bytes` a result value's bytes), each band's region (its rows
+// x the result's stored columns from its first row's) in the planner's pieces of the first such
+// operand's layout L, every band's pieces in one list in stored order. 512-square tiles read runs
+// of 512 values of each stored row: the next band's tiles read their pages again (eq(K, K) of an
+// antisymmetric int8 operand 8 reads through the read gate, flip(S) float32 5.6).
+struct PieceTask {
+    access::Region g;  // the piece's band
+    access::Piece p;
+    size_t band;       // the band's index
+};
+template <typename Cols>
+std::vector<PieceTask> piece_tasks(const access::Layout& L, uint64_t rows, uint64_t n, uint64_t out_bytes, const Cols& row_cols) {
+    const uint64_t h = access::band_rows(L, out_bytes);
+    std::vector<PieceTask> out;
+    for (uint64_t i0 = 0, b = 0; i0 < rows; i0 += h, ++b) {
+        const access::Region g{i0, std::min(rows, i0 + h), row_cols(i0).j0, n};
+        for (const access::Piece& p : access::plan(L, g)) out.push_back({g, p, b});
+    }
+    return out;
+}
+// The box of logical rows x columns piece k's values lie in (a mirror piece: its band's rows x its
+// stored rows, from the first of them where folded; a direct one: its rows x the band's columns
+// from its first row's stored ones), and its columns of row i in it (each element of the band in
+// one piece).
+inline access::Region piece_box(const access::Layout& L, const PieceTask& k) {
+    // (A packed mirror piece holds rows below its stored rows' first: the rows above are other
+    // pieces' direct runs, read again a run of each stored row a piece.)
+    if (k.p.mirror) return {L.folded() ? std::max(k.g.i0, k.p.r0) : k.g.i0, k.g.i1, k.p.r0, k.p.r1};
+    return {k.p.r0, k.p.r1, L.folded() ? std::max(k.g.j0, k.p.r0) : k.g.j0, k.g.j1};
+}
+inline pattern::Columns piece_cols(const access::Layout& L, const PieceTask& k, uint64_t i) {
+    if (k.p.mirror) return {k.p.r0, L.folded() ? std::min(k.p.r1, i) : k.p.r1};
+    return {L.folded() ? std::max(k.g.j0, i) : k.g.j0, k.g.j1};
+}
+// The tasks in order, one at a time (an atomic counter: the workers go on into the next band while
+// the sink writes the last one's rows; MapFamily.hpp's dense-result route), task(t, k, bytes): a
+// bool result stored as bits (`bits`) computed as bytes into its band's rows (`bytes`, n a row:
+// pieces share the words at their edges), packed into the result's words once the band is read.
+template <typename Cols, typename Task>
+void by_pieces(const std::vector<PieceTask>& tasks, MatrixBase& out, uint64_t n, bool bits, const Cols& row_cols, const Task& task) {
+    if (!bits) {
+        std::atomic<size_t> next{0};
+        ParallelFor(0, tasks.size(), [&](size_t) {
+            const size_t t = next.fetch_add(1, std::memory_order_relaxed);
+            task(t, tasks[t], static_cast<bool*>(nullptr));
+        });
+        return;
+    }
+    const core::PoolScratch<bool> band(tasks.empty() ? 0 : (tasks[0].g.i1 - tasks[0].g.i0) * n);
+    for (size_t b0 = 0; b0 < tasks.size();) {
+        size_t b1 = b0;
+        while (b1 < tasks.size() && tasks[b1].band == tasks[b0].band) ++b1;
+        const access::Region g = tasks[b0].g;
+        ParallelFor(b0, b1, [&](size_t t) { task(t, tasks[t], band.get()); });
+        ParallelFor(0, g.i1 - g.i0, [&](size_t r) {
+            const uint64_t i = g.i0 + r;
+            const auto c = row_cols(i);
+            if (c.j0 >= c.j1) return;
+            const bool* x = band.get() + r * n + c.j0;
+            uint64_t* w = map::out_bits(out, i);
+            const uint64_t len = c.j1 - c.j0;
+            uint64_t q = 0;
+            for (; 64 * q < len; ++q) w[q] = pack_bytes(x + 64 * q, std::min<uint64_t>(64, len - 64 * q));
+            if (out.get_structure() == Structure::DENSE)
+                std::fill(w + q, w + static_cast<DenseMatrix<bool>&>(out).stride_bytes() / 8, uint64_t{0});
+        });
+        b0 = b1;
+    }
 }
 
 // A bool result's row: column j is bit j - c0 of `words`.
@@ -718,19 +778,56 @@ void run(const MatrixBase& a, const MatrixBase& b, MatrixBase& out, const F& f) 
     // Under square tiles every dense operand is read by the same blocks (catalog 567).
     const auto blocked = [&](const Side<C>& s) { return !s.row_bc && !s.col_bc && s.r.blocks(); };
     const bool read_a = square ? blocked(A) : bulk_a, read_b = square ? blocked(B) : bulk_b;
-    const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror, square);
+    if (square) {
+        const access::Layout& L = (tiled_a ? A : B).r.layout();
+        const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
+        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
+        by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            const access::Region x = piece_box(L, k);
+            const uint64_t w = x.j1 - x.j0;
+            Scratch<C> sc(w, A.r.segments_cheap() ? w : a.cols(), B.r.segments_cheap() ? w : b.cols());
+            const core::PoolScratch<C> blk_a(read_a ? (x.i1 - x.i0) * w : 0), blk_b(read_b ? (x.i1 - x.i0) * w : 0);
+            if (read_a) A.r.block(x.i0, x.i1, x.j0, x.j1, blk_a.get());
+            if (read_b) B.r.block(x.i0, x.i1, x.j0, x.j1, blk_b.get());
+            for (uint64_t i = x.i0; i < x.i1; ++i) {
+                const auto c = row_cols(i), pc = piece_cols(L, k, i);
+                const uint64_t j0 = std::max(c.j0, pc.j0), j1 = std::min(c.j1, pc.j1);
+                if (j0 >= j1) continue;
+                const C* ba = read_a ? blk_a.get() + (i - x.i0) * w : nullptr;
+                const C* bb = read_b ? blk_b.get() + (i - x.i0) * w : nullptr;
+                if constexpr (rules::Rules<Out>::is_bool) {
+                    if (bits) {
+                        zip_row(A, B, i, j0, j1, band + (i - k.g.i0) * n, f, sc, ba, bb, x.j0);
+                    } else {  // (a bool symmetric result: bytes)
+                        Out* o = dst.get(i, j0, j1, c.j0);
+                        zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, x.j0);
+                        dst.put(o, i, j0, j1, c.j0);
+                    }
+                } else {
+                    Out* o = dst.get(i, j0, j1, c.j0);
+                    if (zip_row(A, B, i, j0, j1, o, f, sc, ba, bb, x.j0)) bounds.add(t, o + j0, j1 - j0);
+                    else bounds.drop();
+                    dst.put(o, i, j0, j1, c.j0);
+                }
+            }
+        });
+        dst.finish();
+        bounds.record(out);
+        return;
+    }
+    const Tiling tl = tiling<C, Out>(rows, n, bulk_a || bulk_b, mirror);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span;
     const uint64_t row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
-        const uint64_t w = square ? je - jb : n, bj = square ? jb : 0;  // a block's rows: columns [bj, bj + w)
-        if (square && !stored_in(row_cols, i0, i1, jb, je)) return;
+        const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
         Scratch<C> sc(je - jb, A.r.segments_cheap() ? je - jb : a.cols(), B.r.segments_cheap() ? je - jb : b.cols());
         const core::PoolScratch<C> blk_a(read_a ? (i1 - i0) * w : 0), blk_b(read_b ? (i1 - i0) * w : 0);
-        if (read_a) square ? A.r.block(i0, i1, jb, je, blk_a.get()) : (void)A.r.rows(i0, i1, blk_a.get());
-        if (read_b) square ? B.r.block(i0, i1, jb, je, blk_b.get()) : (void)B.r.rows(i0, i1, blk_b.get());
+        if (read_a) A.r.rows(i0, i1, blk_a.get());
+        if (read_b) B.r.rows(i0, i1, blk_b.get());
         for (uint64_t i = i0; i < i1; ++i) {
             const auto c = row_cols(i);
             const uint64_t j0 = std::max(mirror ? i : c.j0, jb), j1 = std::min(c.j1, je);
@@ -1028,14 +1125,64 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
     square = square && any_tiled;
     for (size_t q = 0; q < N; ++q) read[q] = square ? read[q] : bulk[q];
     const auto row_cols = [&](uint64_t i) { return pattern::stored_columns(st, has_diagonal, i, n); };
-    const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false, square);
+    if (square) {
+        size_t ref = 0;  // the first operand read by mirror tiles: its layout plans the pieces
+        while (!(!S[ref].row_bc && !S[ref].col_bc && S[ref].r.tiles(st))) ++ref;
+        const access::Layout& L = S[ref].r.layout();
+        const bool bits = rules::Rules<Out>::is_bool && (dense || st == Structure::TRIANGULAR);
+        const auto tasks = piece_tasks(L, rows, n, bits ? 1 : sizeof(Out), row_cols);
+        Bounds<Out> bounds(dense && kKeepBounds<F> ? tasks.size() : 0);
+        by_pieces(tasks, out, n, bits, row_cols, [&](size_t t, const PieceTask& k, bool* band) {
+            const access::Region x = piece_box(L, k);
+            const uint64_t w = x.j1 - x.j0, h = x.i1 - x.i0;
+            ScratchN<C, N> sc;
+            uint64_t held = 0;
+            for (size_t q = 0; q < N; ++q) {
+                sc.row[q].resize(S[q].r.segments_cheap() ? w : in[q]->cols());
+                sc.span[q].resize(w);
+                held += read[q] ? h * w : 0;
+            }
+            sc.bytes.resize(w);
+            const core::PoolScratch<C> blk(held);
+            std::array<const C*, N> box{};
+            for (size_t q = 0, at = 0; q < N; ++q) {
+                if (!read[q]) continue;
+                S[q].r.block(x.i0, x.i1, x.j0, x.j1, blk.get() + at);
+                box[q] = blk.get() + at, at += h * w;
+            }
+            for (uint64_t i = x.i0; i < x.i1; ++i) {
+                const auto c = row_cols(i), pc = piece_cols(L, k, i);
+                const uint64_t j0 = std::max(c.j0, pc.j0), j1 = std::min(c.j1, pc.j1);
+                if (j0 >= j1) continue;
+                std::array<const C*, N> blocks;
+                for (size_t q = 0; q < N; ++q) blocks[q] = box[q] ? box[q] + (i - x.i0) * w : nullptr;
+                if constexpr (rules::Rules<Out>::is_bool) {
+                    if (bits) {
+                        nary_row(S, i, j0, j1, band + (i - k.g.i0) * n, f, sc, blocks, x.j0, nullptr);
+                    } else {  // (a bool symmetric result: bytes)
+                        Out* o = dst.get(i, j0, j1, c.j0);
+                        nary_row(S, i, j0, j1, o, f, sc, blocks, x.j0, nullptr);
+                        dst.put(o, i, j0, j1, c.j0);
+                    }
+                } else {
+                    Out* o = dst.get(i, j0, j1, c.j0);
+                    if (nary_row(S, i, j0, j1, o, f, sc, blocks, x.j0, nullptr)) bounds.add(t, o + j0, j1 - j0);
+                    else bounds.drop();
+                    dst.put(o, i, j0, j1, c.j0);
+                }
+            }
+        });
+        dst.finish();
+        bounds.record(out);
+        return;
+    }
+    const Tiling tl = tiling<C, Out>(rows, n, any_bulk, false);
     const uint64_t tile = tl.tile, spans = tl.spans, span = tl.span, row_tiles = (rows + tile - 1) / tile;
     Bounds<Out> bounds(dense && kKeepBounds<F> ? row_tiles * spans : 0);
     ParallelFor(0, row_tiles * spans, [&](size_t t) {
         const uint64_t i0 = (t / spans) * tile, i1 = std::min(rows, i0 + tile);
         const uint64_t jb = (t % spans) * span, je = std::min(n, jb + span);
-        const uint64_t w = square ? je - jb : n, bj = square ? jb : 0;  // a block's rows: columns [bj, bj + w)
-        if (square && !stored_in(row_cols, i0, i1, jb, je)) return;
+        const uint64_t w = n, bj = 0;  // a block's rows: columns [bj, bj + w)
         ScratchN<C, N> sc;
         uint64_t held = 0;
         for (size_t q = 0; q < N; ++q) {
@@ -1048,8 +1195,7 @@ void run_n(const std::array<const MatrixBase*, N>& in, MatrixBase& out, const F&
         std::array<const C*, N> tile_rows{};
         for (size_t q = 0, at = 0; q < N; ++q) {
             if (!read[q]) continue;
-            if (square) S[q].r.block(i0, i1, jb, je, blk.get() + at);
-            else S[q].r.rows(i0, i1, blk.get() + at);
+            S[q].r.rows(i0, i1, blk.get() + at);
             tile_rows[q] = blk.get() + at, at += (i1 - i0) * w;
         }
         for (uint64_t i = i0; i < i1; ++i) {
