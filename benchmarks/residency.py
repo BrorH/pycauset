@@ -208,7 +208,8 @@ def evict(setup: str, workdir: Path) -> None:
 
 # The cases that need the past-RAM files.
 BIG_CASES = ("past_ram", "past_ram_linalg", "past_ram_io", "scorecard", "scorecard_pc", "eig_width", "hunt4_fixes",
-             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows")
+             "hunt4", "strided", "mixed_matvec", "past_ram_writes", "selections", "unsigned_file", "packed_windows",
+             "file_bands")
 PYTHON_DIR = ROOT / "python"  # --python: another build's package (an older commit's worktree)
 
 
@@ -315,16 +316,17 @@ def _balloon_alive(balloon: subprocess.Popen | None) -> None:
         raise SystemExit(f"the balloon died (exit {balloon.returncode}): the measurements since are not under pressure")
 
 
-def make_pycauset(work: Path, name: str, n: int, seed: int) -> None:
-    """A random float64 n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
-    make_npy(work / f"{name}.npy", n, seed)
+def make_pycauset(work: Path, name: str, n: int, seed: int, int8: bool = False) -> None:
+    """A random float64 (or int8) n x n matrix saved as `name.pycauset` (by way of a .npy deleted after)."""
+    make_npy(work / f"{name}.npy", n, seed, int8)
     save = f"import pycauset as pc; pc.save(pc.load_npy('{name}.npy', mmap_mode='c'), '{name}.pycauset')"
     subprocess.run([sys.executable, "-c", save], cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)),
                    check=True)
     (work / f"{name}.npy").unlink()
 
 
-def make_npy(path: Path, n: int, seed: int) -> None:
+def make_npy(path: Path, n: int, seed: int, int8: bool = False) -> None:
+    """Random float64 values in [0, 1), or int8 values in [-100, 100]."""
     if path.exists():
         return
     import numpy as np
@@ -332,9 +334,11 @@ def make_npy(path: Path, n: int, seed: int) -> None:
     # Plain writes, not a writable mapping: past the RAM, a mapping's dirty pages crowd the memory
     # (Windows keeps them on its modified list) while a write goes out as it is made.
     with open(path, "wb") as f:
-        np.lib.format.write_array_header_1_0(f, {"descr": "<f8", "fortran_order": False, "shape": (n, n)})
+        np.lib.format.write_array_header_1_0(f, {"descr": "|i1" if int8 else "<f8", "fortran_order": False,
+                                                 "shape": (n, n)})
         for i in range(0, n, 1000):
-            rng.random((min(1000, n - i), n)).tofile(f)
+            rows = (min(1000, n - i), n)
+            (rng.integers(-100, 100, rows, dtype=np.int8, endpoint=True) if int8 else rng.random(rows)).tofile(f)
 
 
 def cases(work: Path, big_n: int = 46000) -> dict:
@@ -1276,6 +1280,18 @@ def cases(work: Path, big_n: int = 46000) -> dict:
         "K+1": (k32, "C = K + 1; C[0, 0]", None),
         "sqrt(K)": (k32, "C = pc.sqrt(K); C[0, 0]", None),
     }, 1)
+    # The prover (PR 377: a file's bands as tall as its runs ask): a dense int8 file (n = 80,000,
+    # 6.4 GB) read transposed past the memory (--balloon 10 on a 15 GB machine). One value a band
+    # row of each stored row: bands of 512-838 rows are runs under a page, every band reading every
+    # page. File: a80k_i8 in --dir. With the scorecard's row 4 for the 8-byte runs.
+    i8 = "A = pc.load('a80k_i8.pycauset'); A[0, 0]; N = A.shape[0]\n"
+    out["file_bands"] = ({
+        "I8.T.copy()[80k]": (i8, "C = A.T.copy(); C[0, 0]", None),
+        "I8.T.astype(int16)[80k]": (i8, "C = A.T.astype(pc.int16); C[0, 0]", None),
+        "max(I8.T,axis=1)[80k]": (i8, "s = pc.max(A.T, axis=1)", None),
+        "4:A.T.copy()": (big, "C = A.T.copy(); C[0, 0]", None),
+        "4:A+A.T": (big, "C = A + A.T; C[0, 0]", None),
+    }, 1)
     out["dense_mirror"] = ({
         "C64+C64.T": (c64, "B = A + A.T; B[0, 0]", None),
         "C64+C64.H": (c64, "B = A + A.H; B[0, 0]", None),
@@ -1347,7 +1363,8 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     allc = cases(work, a.n)
     an, sn = _big_names(a.n)
-    optional = ("matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
+    optional = ("file_bands",
+                "matmul_ooc", "eig_below_ram", "hunt4_fixes", "past_ram_pair", "past_ram_pair_46k", "past_ram_inplace",
                 "hunt4", "strided", "gram_thin", "mixed_matvec", "int_file", "hunt5_packed", "hunt5_c64", "hunt5_f32",
                 "hunt6", "hunt7", "hunt7b", "hunt7_compare", "hunt8", "hunt9", "hunt9b", "hunt10", "hunt11", "hunt12",
                 "hunt13", "hunt13b",
@@ -1380,6 +1397,8 @@ def main(argv=None) -> int:
                        cwd=work, env=dict(os.environ, PYTHONPATH=str(PYTHON_DIR)), check=True)
     if "a30k.pycauset" in setups and not (work / "a30k.pycauset").exists():
         make_pycauset(work, "a30k", 30000, 6)
+    if "a80k_i8.pycauset" in setups and not (work / "a80k_i8.pycauset").exists():
+        make_pycauset(work, "a80k_i8", 80000, 8, int8=True)
     for case, tag, n in (("past_ram_pair", "34k", 34000), ("past_ram_pair_46k", "46k", 46000)):
         if case not in chosen:
             continue
