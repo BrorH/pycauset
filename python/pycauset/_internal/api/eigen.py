@@ -6,7 +6,9 @@ from typing import Any
 from .. import ops as _ops
 
 
-def eigh(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None) -> tuple[Any, Any]:
+def eigh(
+    a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None
+) -> tuple[Any, Any]:
     """The eigenvalues and eigenvectors of a real symmetric or complex Hermitian matrix (NumPy's `linalg.eigh`).
 
     Only the lower triangle is read (NumPy's default `UPLO='L'`). Every dtype, structure and
@@ -339,7 +341,9 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
     return _ops.eigvals_arnoldi(a, k, m, tol, dtype)
 
 
-def eig(a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None) -> tuple[Any, Any]:
+def eig(
+    a: Any, *, k: int | None = None, m: int | None = None, tol: float | None = None, dtype: Any = None
+) -> tuple[Any, Any]:
     """The eigenvalues and right eigenvectors of a general square matrix (NumPy's `linalg.eig`).
 
     Every dtype, structure and view, computed with integers and bool in

@@ -252,7 +252,9 @@ def _linalg_matrix(a: Any, dtype: Any = None) -> Any:
 
         name = normalize_dtype(dtype, np_module=np)
         if name not in FLOAT_DTYPES:
-            raise TypeError(f"dtype={dtype!r}: a solver works in a floating dtype (float32, float64, complex64, complex128)")
+            raise TypeError(
+                f"dtype={dtype!r}: a solver works in a floating dtype (float32, float64, complex64, complex128)"
+            )
         m = _linalg_matrix(a)
         return m if m.dtype == name else m.astype(name)
     if isinstance(a, _ctx.native.VectorBase) and getattr(a, "ndim", 1) == 2:
