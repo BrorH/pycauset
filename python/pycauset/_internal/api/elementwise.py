@@ -15,7 +15,6 @@ import numpy as np
 
 from .. import ops as _ops
 from ..context import native as _ctx_native
-from . import binary as _binary
 
 
 def _on_rows(x: Any, run: Any) -> Any:
@@ -70,7 +69,7 @@ around = round
 
 
 def _is_bound(v: Any) -> bool:
-    return v is None or _binary._is_scalar(v)
+    return v is None or _ops._is_scalar(v)
 
 
 def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: Any = None, max: Any = None) -> Any:  # noqa: A002
@@ -114,8 +113,8 @@ def clip(a: Any, a_min: Any = None, a_max: Any = None, out: Any = None, *, min: 
     lo = a_min if min is None else min
     hi = a_max if max is None else max
     if _is_bound(lo) and _is_bound(hi):
-        lo = None if lo is None else _binary._scalar(lo)
-        hi = None if hi is None else _binary._scalar(hi)
+        lo = None if lo is None else _ops._scalar(lo)
+        hi = None if hi is None else _ops._scalar(hi)
         return _on_rows(a, lambda m: _ctx_native._elementwise_params("clip", m, (lo, hi)))
     return _ternary("clip", a, lo, hi)
 
@@ -126,8 +125,8 @@ def _ternary(name: str, *operands: Any) -> Any:
     native = _ctx_native
     rows, vector, row_vector = [], True, False
     for v in operands:
-        if v is None or _binary._is_scalar(v):
-            rows.append(None if v is None else _binary._scalar(v))
+        if v is None or _ops._is_scalar(v):
+            rows.append(None if v is None else _ops._scalar(v))
             continue
         v = _ops._import_operand(v)
         if isinstance(v, native.VectorBase):
@@ -145,10 +144,10 @@ def _ternary(name: str, *operands: Any) -> Any:
 def where3(condition: Any, x: Any, y: Any) -> Any:
     """`where(condition, x, y)`, NumPy's three-argument form (indexing.where documents it): one
     pass of the zip family's N operands (math/Select.cpp)."""
-    if _binary._is_scalar(x) and _binary._is_scalar(y):
+    if _ops._is_scalar(x) and _ops._is_scalar(y):
         # Two scalars: NumPy's dtype of the strong one (a NumPy scalar's own, else x's default
         # array dtype), the other one weak against it.
-        if isinstance(_binary._scalar(y), np.generic) and not isinstance(_binary._scalar(x), np.generic):
+        if isinstance(_ops._scalar(y), np.generic) and not isinstance(_ops._scalar(x), np.generic):
             y = _ops._import_operand(np.asarray(y).reshape(1, 1))
         else:
             x = _ops._import_operand(np.asarray(x).reshape(1, 1))
