@@ -1597,7 +1597,8 @@ def _numpy_rejects(op: Op, cell: Cell) -> bool:
         return True
     if op.name in ("eigvalsh", "eigh", "cholesky") and not _hermitian_input(cell.structure, cell.dtype):
         return True  # not Hermitian/positive definite: no defined answer
-    if op.name in ("power", "pow_matrix", "prod", "cumprod", "nancumprod") and cell.error.startswith("OverflowError"):
+    if (op.name.split("_axis")[0] in ("power", "pow_matrix", "prod", "cumprod", "nancumprod")
+            and cell.error.startswith("OverflowError")):
         return True  # an integer power or product past 64 bits: NumPy wraps, PyCauset raises (Value Bounds)
     return False
 
