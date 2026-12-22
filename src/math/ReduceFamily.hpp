@@ -744,8 +744,12 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // fewer, taller blocks 3x slower), and the stored triangle is at most 302 MB: in RAM (the read
     // gate's 16 reads there are its budget, tests/atlas/reads.py).
     // A file (placed there by its size or the memory limit: it can page) takes the stored rows at
-    // every size.
-    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (n >= mirrored_from<Acc>() || a.is_file_backed()))
+    // every size, and so does a float accumulator that counts (a product, a sum of squares, squared
+    // deviations): its last bits depend on how its sums are grouped, and the route must not
+    // depend on where the operand lives (MEMORY_PLAN.md §3.4; var(S, axis=1) differed between RAM
+    // and a file below kMirroredRows).
+    constexpr bool kGrouped = Acc::kCounts && rules::Rules<C>::is_float && !mirror_blind_v<Acc>;  // (a count is exact)
+    if (const Mirror m = line_mirror(a, S); m != Mirror::None && (kGrouped || n >= mirrored_from<Acc>() || a.is_file_backed()))
         return mirrored_lines<C, Acc>(S, n, init, m, true);
     // A transposed dense operand (whole rows read its storage's columns; a file of any size):
     // bands of rows in the planner's pieces (math/Access.hpp), each stored page read about once a
@@ -868,49 +872,65 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
     // apart, so a row's scattered writes do not share cache sets).
     constexpr uint64_t kH = 256, kW = 64, kS = kH + 64 / sizeof(C);
     constexpr uint64_t kTile = uint64_t{1} << 18;  // values a tile reads at most
-    // Parts: panels of whole 64-column blocks first (a column's per-part costs, its merge and its
-    // counts' flush, are paid once a part), then blocks of rows, about 64
-    // parts in all; readers of whole rows (bulk, segments that are not cheap) and lanes (a row's
-    // values read as stored: panels of a long row cost twice the time at n = 4096) one panel.
-    // Their accumulators within 64 MB.
+    // The split (panels, blocks of rows, tiles: the spans an accumulator takes and the order its
+    // parts merge in) is the shape's alone, for RAM and a file alike: a float product or squared
+    // deviation groups its sums by it (var(A, axis=0) of a dense n = 4096 float64 differed in the
+    // last bits of 3,263 of its columns between RAM and a file, MEMORY_PLAN.md §3.4). Panels of
+    // whole 64-column blocks first (a column's per-part costs, its merge and its counts' flush, are
+    // paid once a part), then blocks of rows, about 64 parts in all; readers of whole rows (bulk,
+    // segments that are not cheap) and lanes (a row's values read as stored: panels of a long row
+    // cost twice the time at n = 4096) one panel. Their accumulators within 64 MB.
     const bool panels = !lanes_v<Acc> && !bulk && (flat || S.bits || S.r.segments_cheap());
-    // A file: one panel, every part a block of whole rows (one range of the file). Panels shared
-    // the stored pages at their edges, which every part over them read again in turn, and how often
-    // depended on which parts ran at once (argmax(A, axis=0) of a dense n = 1448 float64 read 1.35
-    // times its pages through the read gate on 1 thread, 4.7 on 20); page-wide panels still read
-    // a 51 GB float32 file 2.4-4 times on Windows (max(A, axis=0): 124-202 GB, sum(A, axis=0)'s
-    // whole rows one pass). (In memory 64-column panels balance better: argmax(A, axis=0) at
-    // n = 1448 1.6x faster than page-wide ones.)
-    uint64_t np = panels && !a.is_file_backed() ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
-    const uint64_t width = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;
-    np = (n + width - 1) / width;
+    uint64_t np = panels ? std::clamp<uint64_t>(n / 64, 1, 64) : 1;
+    const uint64_t pw = np == 1 ? n : ((n + np - 1) / np + 63) / 64 * 64;  // a panel's width
+    np = (n + pw - 1) / pw;
     // (Blocks of at least 32 rows (64 for bits): one panel of 1024 rows is 32 parts, which
     // ParallelFor spreads over the threads; 16 ran on the calling thread.)
     uint64_t nb = std::clamp<uint64_t>((64 + np - 1) / np, 1, std::max<uint64_t>(1, rows / (S.bits ? 64 : 32)));
-    nb = std::min<uint64_t>(nb, std::max<uint64_t>(1, rows * width >> (lanes_v<Acc> ? 15 : 12)));  // (lanes: 32K values a block)
+    nb = std::min<uint64_t>(nb, std::max<uint64_t>(1, rows * pw >> (lanes_v<Acc> ? 15 : 12)));  // (lanes: 32K values a block)
     nb = std::clamp<uint64_t>(nb, 1, std::max<uint64_t>(1, (uint64_t{64} << 20) / (n * sizeof(Acc))));
     const uint64_t per = (rows + nb - 1) / nb;
     nb = (rows + per - 1) / per;
-    // Tile height: 256 rows, fewer for wide rows (a multiple of 64 for bits).
-    const uint64_t th = std::max<uint64_t>(S.bits ? 64 : 1, std::min<uint64_t>(kH, kTile / width) / 64 * 64);
+    // A file reads the same split by parts of whole panels 8-32 KB of a row wide (as many as make
+    // 32 parts; a part's range of each row, neighbouring parts sharing a page at most at their
+    // edges), its panels taken in turn within each tile, so a tile's pages are read about once,
+    // and fewer than 32 parts still on the pool (ParallelForFew). Panels
+    // as parts share the stored pages at their edges, which every part over them reads again in
+    // turn, and how often depends on which parts run at once (argmax(A, axis=0) of a dense
+    // n = 1448 float64 read 1.35 times its pages through the read gate on 1 thread, 4.7 on 20);
+    // page-wide panels still read a 51 GB float32 file 2.4-4 times on Windows (max(A, axis=0):
+    // 124-202 GB, sum(A, axis=0)'s whole rows one pass). In memory a part is a block of rows by a
+    // panel: the read gate's 16 reads of a panel under a page there are its budget
+    // (tests/atlas/reads.py); blocks of a tile's rows read once but were 1.8x slower
+    // (argmax(A, axis=0) of float32 at n = 4000, benchmarks/packed_lines.py argF0).
+    uint64_t gp = 1;  // panels a part
+    if (a.is_file_backed()) {
+        const uint64_t bytes = S.bits ? pw / 8 : pw * sizeof(C);  // a panel's of a row
+        const uint64_t lo = (8192 + bytes - 1) / bytes, hi = (access::kRunBytes + bytes - 1) / bytes;
+        gp = std::clamp<uint64_t>(std::clamp<uint64_t>(np * nb / 32, lo, hi), 1, np);
+        debug_trace::log_only("reduce.columns: a file's runs");
+    }
+    const uint64_t width = gp * pw, pp = (n + width - 1) / width;  // a part's columns; parts a block
+    // Tile height: 256 rows, fewer for wide panels (a multiple of 64 for bits).
+    const uint64_t th = std::max<uint64_t>(S.bits ? 64 : 1, std::min<uint64_t>(kH, kTile / pw) / 64 * 64);
     // A block's lanes (lanes: each block's own, absorbed into its columns' accumulators at the
     // end, in block order), and the accumulators of blocks 1.. (block 0: out) where a part adds
     // to them (bit counts, values without lanes, lanes absorbed within a part): made by their
     // part when it is the block's only one.
     using Lane = typename LaneOf<Acc, C>::type;
-    std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(lanes_v<Acc> ? nb : 0);  // (made by its part: np is 1)
+    std::vector<std::unique_ptr<core::PoolScratch<Lane>>> lanes(lanes_v<Acc> ? nb : 0);  // (made by its part: one panel)
     const bool accs = !lanes_v<Acc> || S.bits || per >= kLaneRows;
     std::vector<std::vector<Acc>> later(accs ? nb - 1 : 0);
-    if (np > 1)
+    if (pp > 1)
         for (auto& l : later) l = line_accumulators<Acc>(n, init);
-    ParallelFor(0, nb * np, [&](size_t t) {
-        const uint64_t b = t / np, i0 = b * per, i1 = std::min(rows, i0 + per);
-        const uint64_t j0 = (t % np) * width, j1 = std::min(n, j0 + width), w = j1 - j0;
-        if (accs && np == 1 && b > 0) later[b - 1] = line_accumulators<Acc>(n, init);
+    ParallelForFew(nb * pp, [&](size_t t) {
+        const uint64_t b = t / pp, i0 = b * per, i1 = std::min(rows, i0 + per);
+        const uint64_t j0 = (t % pp) * width, j1 = std::min(n, j0 + width), w = j1 - j0;
+        if (accs && pp == 1 && b > 0) later[b - 1] = line_accumulators<Acc>(n, init);
         Acc* acc = b == 0 ? out.data() : accs ? later[b - 1].data() : nullptr;
         zip::Scratch<C> sc(w, S.r.segments_cheap() ? w : n, 1);
         const uint64_t hmax = std::min(th, i1 - i0);
-        const core::PoolScratch<C> blk(bulk ? hmax * n : 0), rowbuf(!flat && !bulk ? hmax * w : 0);
+        const core::PoolScratch<C> blk(bulk ? hmax * n : 0), rowbuf(!flat && !bulk ? hmax * std::min(w, pw) : 0);
         const core::PoolScratch<C> tile(lanes_v<Acc> ? 0 : kS * std::min(w, kW));
         const core::PoolScratch<const C*> rowp(hmax);
         if constexpr (lanes_v<Acc>) lanes[b] = std::make_unique<core::PoolScratch<Lane>>(n);
@@ -934,7 +954,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
                 } else if (bulk) {
                     rp[i - ra] = blk.get() + (i - ra) * n + ca;
                 } else {
-                    C* dst = rowbuf.get() + (i - ra) * w;
+                    C* dst = rowbuf.get() + (i - ra) * std::min(w, pw);
                     for (uint64_t j = ca; j < cb;) {
                         const zip::Piece<C> p = zip::piece_of(S, i, j, cb, sc.a);
                         const uint64_t e = std::min(p.end, cb);
@@ -986,7 +1006,7 @@ std::vector<Acc> each_column(const MatrixBase& a, const Init& init) {
             for (uint64_t c = 0; c < w && all_done; ++c) all_done = acc[j0 + c].done();
             if (all_done) break;
             if (!S.bits) {
-                values(r0, r1, j0, j1);
+                for (uint64_t c0 = j0; c0 < j1; c0 += pw) values(r0, r1, c0, std::min(j1, c0 + pw));
                 continue;
             }
             for (uint64_t b0 = r0; b0 < r1; b0 += 64) {

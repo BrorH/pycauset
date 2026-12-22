@@ -355,10 +355,8 @@ What the reductions still read past 2.5 times through the gate after the budgets
   bit storage, so their lines are whole logical rows at every size. A mirrored bit pass (the bit
   blocks' transpose, as `each_column` does for bits) is the fix.
 - **Dense axis 0 without lanes** (`argmax`, `argmin`, `var`, `std`, `prod`; plain and scaled
-  views, and the `T` views' axis 1, which is the same pass): in RAM `each_column` cuts the columns
-  into 64-wide panels (1.6x faster than page-wide ones at n = 1,448); a file takes one panel of
-  whole rows. The gate's operands are in RAM, so it sees the panels; it cannot map a file, so the
-  file route is not gated yet.
+  views, and the `T` views' axis 1, which is the same pass): budgeted in RAM (below, "As built: one
+  split for RAM and a file"); a file reads them in runs.
 - **Whole `argmax` / `argmin` of a transposed dense or triangular view** (and complex `max` / `min`
   of them, whose first nan is positional): `run` reads the view's rows. The fix is `run`'s mirror
   route for positions: the stored rows with `at(s, step = n)`; `reduce_row`'s bit path and `covers`
@@ -366,6 +364,33 @@ What the reductions still read past 2.5 times through the gate after the budgets
 - **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
   5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
   of tiles.
+
+### As built: one split for RAM and a file, a file's columns in runs (2026-12-22)
+
+`var`, `std` and `prod` along an axis gave different last bits for the same data in RAM and in a
+file (the memory and disk analysis, finding F1: 3,263 of 4,096 `var(A, axis=0)` columns of a dense
+float64 at n = 4,096): `each_column` cut a file into one panel of whole rows and RAM into 64-column
+panels, and the panel count set the row blocks and the tile height, so a float product or squared
+deviation grouped its sums differently (MEMORY_PLAN.md §3.4: split points are the shape's). And
+`each_row` read a symmetric-family file by its stored rows below `kMirroredRows`, RAM by whole rows.
+- **One split**: `each_column`'s panels, row blocks and tiles come from the shape alone; a file
+  reads that split in parts of whole panels 8-32 KB of a row wide (as many as make 32 parts,
+  `ParallelForFew` below 32), its panels in turn within each tile, so a tile's pages are read about
+  once (logged `reduce.columns: a file's runs`). `each_row` takes the stored rows at every size for
+  a float accumulator that counts (`kGrouped`: a product, a sum of squares, squared deviations).
+  tests/engine/test_reduce_placement_bits.py: every line reduction bit for bit in RAM and a file
+  (16 cells differed before).
+- **Speed** (benchmarks/packed_lines.py, recorded, old = 377's head): a file's `argmax(D, axis=0)`
+  float64 at n = 8,000 236 -> 46 ms (the old file route's 64 blocks of whole rows took tiles of 32
+  rows), `var` 64 -> 49; RAM unchanged within the machine's noise (argF0, argD0, varD0). The
+  symmetric family's `var` / `prod` along an axis below 6,144 now take the stored rows in RAM too:
+  1.2-1.6x slower at n = 1,024-2,048 (0.29 -> 0.43 ms at 1,024), 1.3-1.7x faster at 4,000
+  (run 20261222T103938Z: varS0, varS1, prodS1, varA1); the stored rows' pass is the one a file
+  needs, and one route keeps the bits.
+- **RAM keeps the panels**: blocks of a tile's rows read each page once through the gate (168
+  cells) but `argmax(A, axis=0)` of float32 at n = 4,000 took 1.8x its time (run
+  20261222T102137Z, argF0 7.5 vs 4.0 ms); the gate budgets the RAM cells (RULES: a line
+  reduction down the stored columns without lanes).
 
 ### As built: a file's bands, and odd sides in the gate (2026-12-22)
 
