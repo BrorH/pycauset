@@ -111,7 +111,14 @@ OpenBLAS's right-sided `?trsm`, 3.2x NumPy at n = 9,000; see
 upper triangular matrix's inverse is upper triangular (the class is kept), a diagonal's is
 elementwise, an identity's is `1/scale`: an upper triangular `A` (not transposed, no window) is
 inverted by a blocked `?trtri` with `?trmm` panels and Ctrl-C between them
-(`triangular_inverse` in CpuLinalg.cpp). `solve` with a triangular or diagonal `A` is one
+(`triangular_inverse` in CpuLinalg.cpp). The symmetric family keeps its class: a symmetric,
+Hermitian or skew-Hermitian `A` (complex symmetric too) is inverted by LAPACK's Bunch-Kaufman
+`?sytrf` / `?sytri` (`?hetrf` / `?hetri`; skew-Hermitian through the Hermitian iA), symmetric by
+construction with a residual small on both sides (`symmetric_inverse` in CpuLinalg.cpp; keeping
+one half of the LU inverse was kappa eps: bug catalog 622). An antisymmetric `A` takes the LU
+inverse's antisymmetric part (no LAPACK routine), and an odd one raises "Singular matrix" (singular
+by its class). An inf or nan element takes the LU solve in every class (NumPy's values).
+`solve` with a triangular or diagonal `A` is one
 triangular solve, no LU. With a thin right-hand side (up to 64 columns) a `TriangularMatrix` is
 solved by substitution over its stored rows, read once (`solve_triangular_packed`, CpuMatvecPacked.cpp:
 blocks of 256 rows, an upper triangle bottom-up, its transpose top-down); a wide one by `?trsm` on
@@ -160,7 +167,7 @@ bound as `_sprinkle_points`):
 4. The set stores the sorted points, coordinate-major, as embedded points
    (`order::EmbeddedPoints`); `c.C` is their relation matrix, whose bits are built from the
    points only when an operation needs them ([[internals/Order Layer|Order Layer]]). From
-   2^18 points the call runs without the GIL as a watched call (`released_and_watched`:
+   2^18 points the call runs without the GIL as a watched call (`without_gil`:
    Ctrl-C and the progress line, [[internals/Out of Core|Out of Core]]).
 
 `coordinates()` reads the stored points. Sprinkling holds all `n·d` coordinates in RAM.

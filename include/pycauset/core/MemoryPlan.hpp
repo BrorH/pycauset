@@ -28,6 +28,10 @@ struct Route {
     uint64_t temp_bytes = 0;               // storage the route writes out beside its result
     double passes = 1.0;                   // reads of the operands' storage
     bool single_scan = false;              // one front-to-back pass over every file: safe on a mapping
+    // The mapped operand whose pages the working memory is (a RAM route over a file), named on the
+    // claim so that keeping those pages (budget::keep_resident) does not count it against them.
+    const void* pages = nullptr;
+    uint64_t pages_bytes = 0;
 };
 
 struct Cost {

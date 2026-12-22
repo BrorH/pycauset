@@ -89,3 +89,21 @@ def test_force_renders_every_element(c):
     coordinates() is live and reads nothing until used)."""
     fig = pc.plot_embedding(c, force=True)
     assert fig is not None
+
+
+def test_a_one_dimensional_set_is_drawn_on_one_line():
+    """KOrder(1) sprinkles have one coordinate (time): plot_embedding, plot_hasse and pc.plot
+    raised IndexError (they read a second column). The points are drawn on one vertical line."""
+    c1 = pc.spacetime.KOrder(1).sprinkle(20, seed=1)
+    t = c1.coordinates()[:, 0]
+    fig = pc.plot_embedding(c1, show_relations=True)
+    events = [d for d in fig.data if d.name == "Events"][0]
+    np.testing.assert_allclose(events.y, t)
+    np.testing.assert_array_equal(events.x, np.zeros(20))
+    assert fig.layout.title.text.startswith("1D")
+    rel = [d for d in fig.data if d.name == "Causal relations"][0]
+    assert sum(x is None for x in rel.x) == int(np.asarray(c1.C).sum())
+    hasse = pc.plot_hasse(c1)
+    assert sum(x is None for x in hasse.data[0].x) == int(np.asarray(c1.links()).sum())
+    np.testing.assert_allclose(hasse.data[1].y, t)
+    pc.plot(c1)
