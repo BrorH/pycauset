@@ -1551,3 +1551,60 @@ What it says:
 - `A += 1` on a loaded file still writes a second file: 48.8 GiB written to a new temporary
   (`temp_files_peak` 1) and the loaded file's modification time unchanged. Faster than before
   (83.9 s against 179.5 s) but the copy catalog 559 names is still made at this size.
+
+### The scorecard on Windows again: af0fdf8 against r2 9203afb (2026-12-22, 15:25-17:39 UTC; the PC)
+
+The run above repeated with the planned old side, by two jobs of the PC's queue, no step cut:
+old = af0fdf8 (r2 before PR 331, the sprint's start), new = r2 9203afb (with PRs 348 and 377).
+Same machine, files and settings. Runs `20261222T152951Z` (old, 54,000), `154855Z` (old,
+`pc_queue`, 80,000), `160227Z` (old, scorecard rows at 80,000), `161359Z` / `163333Z`
+(`scorecard_pc`: `A @ A` at 54,000 on r2 5ee3a67 / on old), `170214Z` (new, 54,000), `172048Z`
+(new, `pc_queue`), `172719Z` (new, rows at 80,000). `170044Z` and `173821Z` are the `disk_raw` case
+failing in its own setup (a wrong variable in the benchmark script, fixed since): no speed in them.
+
+| Row | n | af0fdf8 | r2 9203afb | device read, old / new (file = 1) |
+|---|---|---|---|---|
+| `A @ v`, `A.T @ v` | 54,000 | 9.6, 9.7 s | 9.5, 9.6 s | 1.0 / 1.0 |
+| `sum(A)`, `sum(A, axis=0)` | 54,000 | 14.3, 15.3 s | 14.4, 15.3 s | 1.0 / 1.0 |
+| `sum(A.T, axis=0)` | 54,000 | 15.8 s | 11.8 s | 1.0 / 1.0 |
+| `A + 1` | 54,000 | 32.1 s | 27.9 s | 1.0 / 1.0 |
+| `A @ X` (4 and 64 columns) | 54,000 | 9.9, 11.4 s | 9.7, 11.4 s | 1.0 / 1.0 |
+| `A @ A` (30,000) | 30,000 | 169.3 s | 169.2 s | 1.0 / 1.0 |
+| `A + A.T` | 54,000 | 20.7 s | 20.6 s | 1.0 / 1.0 |
+| `A.T.copy()` | 54,000 | 34.6 s | 32.0 s | 1.0 / 1.0 |
+| `eigvalsh(S, k=4)` | 54,000 | 90.0 s | 84.7 s | 1.0 / 1.0 |
+| `trace(A @ A)` | 54,000 | 13.8 s | 14.0 s | 1.0 / 1.0 |
+| `save(A)`, `save_npy(A)` | 54,000 | 29.2, 33.1 s | 29.5, 30.8 s | 1.0 / 1.0 |
+| `A += 1` | 54,000 | 37.7 s | 33.2 s | 1.0 / 1.0 |
+| `(A + A) @ v` | 54,000 | 19.3 s | 19.5 s | 1.0 / 1.0 |
+| `A @ B` in RAM (8,000) | 8,000 | 2.99 s | 3.00 s | - |
+| `max(A, axis=0)` | 80,000 | 172.6 s | 43.7 s | 4.2 / 1.0 |
+| `argmax(A, axis=0)` | 80,000 | 185.8 s | 75.8 s | 4.5 / 1.0 |
+| `sum(A, axis=0)` | 80,000 | 33.0 s | 33.7 s | 1.0 / 1.0 |
+| `max(A.T, axis=1)` | 80,000 | 179.1 s | 45.7 s | 4.4 / 1.0 |
+| `A += 1` on the loaded file (`pc_queue`) | 80,000 | 100.1 s | 66.9 s | 1.0 / 1.0 |
+| `A @ v`, `A.T @ v` | 80,000 | 21.6, 21.9 s | 21.4, 21.7 s | 1.0 / 1.0 |
+| `sum(A)`, `sum(A, axis=0)` | 80,000 | 30.2, 33.0 s | 30.7, 33.5 s | 1.0 / 1.0 |
+| `A + 1` | 80,000 | 85.5 s | 65.4 s | 1.0 / 1.0 |
+| `A + A.T` | 80,000 | 66.9 s | 55.3 s | 1.0 / 1.0 |
+| `A.T.copy()` | 80,000 | 94.0 s | stopped by the guard | 1.0 / - |
+| `A += 1` | 80,000 | 131.6 s | 66.6 s | 1.0 / 1.0 |
+| `A @ A` (`scorecard_pc`) | 54,000 | 1,135.6 s | 1,135.2 s (r2 5ee3a67) | 6.6 / 7.2 |
+
+What it says:
+- The sprint's gain on this machine is in the reductions down the stored columns (3.9x, 2.5x and
+  3.9x: one read of the file where there were 4.2-4.5) and in the writes past the memory at
+  80,000 (`A += 1` 2.0x and 1.5x, `A + 1` 1.3x, `A + A.T` 1.2x). Where the file fits the page cache
+  (54,000) the two builds are within 15% on every row but `sum(A.T, axis=0)` (1.3x).
+- The 6x and 2.7x of the first table (`A + A.T`, `A.T.copy()` at 54,000) were made before
+  af0fdf8: that build already writes its results explicitly (the routes of its rows are the new
+  build's).
+- `A @ A` at 54,000 is unchanged at 19 minutes: 7 reads of its 22 GiB operand and 4 result sizes
+  written by the device.
+- `A.T.copy()` at 80,000 on r2 9203afb was stopped by the run's guard after a 120 s pause (the
+  machine's commit room 1.91 GiB, under the 2 GiB floor); it ran in 74.5 s on r2 5ee3a67 and
+  94.0 s on af0fdf8 under the same guard. One run, not repeated yet: either PR 377's bands (the
+  only change to that route between the two r2 commits) commit more on Windows, or another
+  process held the room.
+- Reads through the mapping are 2.2-2.4 GiB/s on every build (`A @ v`). The drive's own speed is
+  still not measured (the failed `disk_raw` rows).
