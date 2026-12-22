@@ -68,6 +68,11 @@ Built on the `r2` branch (Release 2).
   `pycauset._numpy_imported_first` is gone).
 
 ### Fixed
+- out= and in place gave wrong values or changed an operand: `M ^= True` on a bool matrix, `logical_and/or/xor` with out=,
+  `np.not_equal(X, C, out=C)` with a float triangle X, a refused `x -= D` that still wrote into the scaled view x,
+  and an operand's cast taking the out= (`subtract(S, np.uint64(3), out=)`). An operand's preparation (its cast,
+  its truth values) never takes the call's destination now (`convert_operand`), and a packed bool result is
+  written word for word only from bit operands in its own layout.
 - In place and `out=` where the destination is also an operand: bool `&=`, `|=`, `^=`, `*=` with a
   transposed or structured (causal) operand wrote a packed word before reading all of it (all False,
   or the destination unchanged); such a bool result now goes to new storage, which the destination
