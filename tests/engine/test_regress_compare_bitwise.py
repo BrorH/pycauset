@@ -1176,7 +1176,8 @@ def test_a_list_operand_is_an_array_for_every_operator():
              (lambda a: a == [[1, 2], [3, 4]], M, M_np), (lambda a: [1.0, 5.0, 3.0] == a, v, v_np),
              (lambda a: a < [[1, 2], [3, 5]], M, M_np), (lambda a: a + [1, 2], M, M_np),
              (lambda a: [10, 20] - a, M, M_np), (lambda a: a * (2, 3), M, M_np), (lambda a: a / [[1], [2]], M, M_np),
-             (lambda a: a & [1, 0], M, M_np), (lambda a: a // [1, 2], M, M_np), (lambda a: a + [1.0, 2.0, 3.0], v, v_np)]
+             (lambda a: a & [1, 0], M, M_np), (lambda a: a // [1, 2], M, M_np),
+             (lambda a: a + [1.0, 2.0, 3.0], v, v_np)]
     for f, a, a_np in cases:
         got, want = np.asarray(f(a)), f(a_np)
         assert got.dtype == want.dtype and got.shape == want.shape, (got, want)
@@ -1418,6 +1419,7 @@ def test_an_int_past_float64_still_compares_with_integers_as_numpy():
             np.testing.assert_array_equal(to_np(op(M, k)), op(a, k))
             np.testing.assert_array_equal(to_np(op(v, k)), op(a[0], k))
     F = pc.matrix(a.astype(np.float64))
-    for f in (lambda: F == 10**400, lambda: M + 10**400, lambda: v * 10**400, lambda: M ** 10**400, lambda: M & 10**400):
+    k = 10**400
+    for f in (lambda: F == k, lambda: M + k, lambda: v * k, lambda: M**k, lambda: M & k):
         with pytest.raises(OverflowError):
             f()
