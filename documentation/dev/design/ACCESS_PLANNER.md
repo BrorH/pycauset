@@ -284,4 +284,25 @@ did, and the others read whole logical rows (the lower half a value of every sto
   blocks were 3x slower). From the order the stored rows are read once:
   `tests/engine/test_reduce_mirrored_reads.py` gates that route at n = 6,144 (1.0 reads for max,
   argmax, var, count_nonzero of S and A, plain and T).
-- Read gate, the reductions of every dtype: 1,022 -> 228 cells over 2.5 (765 budgeted), none worse.
+- Read gate, every cell (this PR, against step 3's snapshot): 1,602 -> 536 cells over 2.5, 744 of
+  them budgeted, none worse.
+
+### Remaining reduction cells and their causes (2026-12-22)
+
+What the reductions still read past 2.5 times through the gate after the budgets above, by cause
+(the next items of §4; READS.md has every cell):
+- **Bit-stored symmetric matrices** (bool symmetric, every line reduction): `line_mirror` takes no
+  bit storage, so their lines are whole logical rows at every size. A mirrored bit pass (the bit
+  blocks' transpose, as `each_column` does for bits) is the fix.
+- **Dense axis 0 without lanes** (`argmax`, `argmin`, `var`, `std`, `prod`; plain and scaled
+  views, and the `T` views' axis 1, which is the same pass): in RAM `each_column` cuts the columns
+  into 64-wide panels (1.6x faster than page-wide ones at n = 1,448); a file takes one panel of
+  whole rows. The gate's operands are in RAM, so it sees the panels; it cannot map a file, so the
+  file route is not gated yet.
+- **Whole `argmax` / `argmin` of a transposed dense or triangular view** (and complex `max` / `min`
+  of them, whose first nan is positional): `run` reads the view's rows. The fix is `run`'s mirror
+  route for positions: the stored rows with `at(s, step = n)`; `reduce_row`'s bit path and `covers`
+  assume positions grow within a part and must treat ties strictly there.
+- **Bit triangles and causal matrices along axis 0** (and their `T` views' axis 1) without lanes,
+  5-8 reads: the bit blocks (64 x 64) of `each_column`, one pass of 64 stored rows per block row
+  of tiles.
