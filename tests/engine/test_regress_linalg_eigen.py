@@ -1880,7 +1880,7 @@ def test_top_k_eigenvectors_with_k():
     assert w.dtype == "float64" and V.dtype == "float64"
     np.testing.assert_allclose(np.asarray(w), _topk_reference(S, 6, True), rtol=1e-6)
     _assert_eigenpairs(S, w, V, 6)
-    # (eigvalsh's default tol is 1e-6, eigh's 1e-10: the values agree to about 1e-12.)
+    # (eigvalsh's default tol is 1e-6, eigh's 1e-8: the values agree to about 1e-12.)
     np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.matrix(S), k=6)), np.asarray(w), rtol=1e-10)
     K = rng.standard_normal((n, n))
     K = K - K.T
@@ -2247,7 +2247,7 @@ def test_topk_finds_more_copies_than_its_block_sees():
 def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
     # Bror (2026-12-22): float32 in, float32 work (no silent promotion); dtype= asks for more,
     # and a single-precision top-k solve says so once (a PyCausetWarning naming dtype=). The
-    # default tol: 1e-10 with eigenvectors in double precision, else 1e-6.
+    # default tol: 1e-8 with eigenvectors in double precision, else 1e-6 (Bror, 2026-12-22).
     import warnings
 
     rng = np.random.default_rng(0)
@@ -2277,9 +2277,9 @@ def test_top_k_works_in_the_dtype_given_and_warns_for_single_precision():
         warnings.simplefilter("error")
         double = np.asarray(pc.eigvalsh(pc.matrix(x32), k=3, dtype="float64"))
         np.testing.assert_allclose(double, ref, rtol=1e-12)
-        W, V = pc.eigh(pc.matrix(x), k=2)  # float64: tol 1e-10, no warning
+        W, V = pc.eigh(pc.matrix(x), k=2)  # float64: tol 1e-8, no warning
         W, V = np.asarray(W), np.asarray(V)
-        assert np.abs(x @ V - V * W).max() <= 1e-10 * np.abs(W).max()
+        assert np.abs(x @ V - V * W).max() <= 1e-8 * np.abs(W).max()
         np.testing.assert_allclose(np.asarray(pc.eigvals_arnoldi(pc.matrix(x32), 3, dtype="float64")), ref, rtol=1e-12)
         np.testing.assert_allclose(np.asarray(pc.eigvalsh(pc.matrix(x32), dtype="float64")), w, rtol=1e-12, atol=1e-12)
     with pytest.raises(TypeError, match="floating dtype"):

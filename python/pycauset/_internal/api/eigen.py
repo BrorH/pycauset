@@ -67,8 +67,8 @@ def eigh(
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision,
-        1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
@@ -150,8 +150,8 @@ def eigvalsh(a: Any, *, k: int | None = None, m: int | None = None, tol: float |
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision,
-        1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
@@ -272,7 +272,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None = None, tol: float | None = No
         and the default, is raised to at least 2k + 2b for symmetric and antisymmetric `a` with
         blocks of b, to k + 2 and 2k + 1 for Arnoldi, and lowered to at most n.
     tol : float or None
-        (None: 1e-10, 1e-6 in single precision.)
+        (None: 1e-6, as for every values-only call.)
         The relative residual each eigenvalue w must reach for its unit Ritz vector x:
         symmetric and antisymmetric `a`, `||a x - w x|| <= tol * max(|w|, 3.7e-11 |w_1|)` (w_1
         the largest), or `<= 64 eps sqrt(n) |w_1|`, the rounding level of a product, which a
@@ -388,8 +388,8 @@ def eig(
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision,
-        1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None
@@ -471,8 +471,8 @@ def eigvals(a: Any, *, k: int | None = None, m: int | None = None, tol: float | 
         With `k`: the Krylov subspace size (None: the solver's default, at least 2k). A larger
         `m` can converge in fewer passes and needs more memory.
     tol : float or None
-        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for eigvalsh and in single precision,
-        1e-10 otherwise: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
+        With `k`: the residual tolerance, in (0, 1) (None: 1e-6 for values alone and in single precision,
+        1e-8 with vectors: "Dtypes and precision" in Linear Algebra Operations): every returned pair has
         ||a x - w x|| <= tol * |w| for its unit vector x, checked with a fresh product (below
         rounding level, about 64 eps sqrt(n) of the largest |w|, that level instead).
     dtype : dtype or None

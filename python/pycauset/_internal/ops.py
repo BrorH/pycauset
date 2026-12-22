@@ -273,7 +273,7 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
     k = _eigen_count(k)
     a = _linalg_matrix(a, dtype)
     if tol is None:
-        tol = default_tol(a, hermitian and not vectors)
+        tol = default_tol(a, not vectors)
         _warn_single_precision(name, a)
     if k < 1:
         raise ValueError(f"{name}: k must be positive, got {operator.index(k_given)}")
@@ -292,16 +292,17 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
     return (w, v) if vectors else w
 
 
-def default_tol(a: Any, normal_values: bool) -> float:
+def default_tol(a: Any, values_only: bool) -> float:
     """The iterative eigensolvers' default residual tolerance, the one rule (documented in
-    "Linear Algebra Operations", "Dtypes and precision"): 1e-6 in single precision (7 digits
-    cannot reach 1e-10) and for the values alone of a symmetric / Hermitian matrix (eigvalsh:
-    their error is about residual^2 / gap, 4e-13 at n = 6,000), where 1e-10 cost 1.6x the passes;
-    1e-10 otherwise: eigenvectors (error about residual / gap: off by up to 0.2% at 1e-6) and a
-    general matrix's values (error about residual times the value's condition number)."""
+    "Linear Algebra Operations", "Dtypes and precision"; measured: benchmarks/eig_tolerance.py):
+    1e-6 in single precision (7 digits cannot reach 1e-8) and for values alone (eigvalsh: error
+    about residual^2 / gap, at most 4e-12 of the largest measured; a general matrix's eigvals,
+    error about the residual times the value's condition number: 5e-8 on a random n = 2,000);
+    1e-8 for eigenvectors (error about residual / gap: up to 2.2e-5 at 1e-6, 2.4e-7 at 1e-8;
+    1e-8 costs 1.05-1.3x for symmetric and Pauli-Jordan matrices, 1.3-1.7x through Arnoldi)."""
     from .dtypes import SINGLE_DTYPES
 
-    return 1e-6 if normal_values or str(a.dtype) in SINGLE_DTYPES else 1e-10
+    return 1e-6 if values_only or str(a.dtype) in SINGLE_DTYPES else 1e-8
 
 
 def _warn_single_precision(name: str, a: Any) -> None:
@@ -390,7 +391,7 @@ def eigvals_arnoldi(a: Any, k: int, m: int | None, tol: float | None, dtype: Any
     k = _eigen_count(k)
     a = _linalg_matrix(a, dtype)
     if tol is None:
-        tol = default_tol(a, False)
+        tol = default_tol(a, True)
         _warn_single_precision("eigvals_arnoldi", a)
     if k > a.rows():  # before the subspace is sized from k (2**70: 32 GB of Krylov vectors)
         # (the k given: the binding's int clamps 2**31 to 2**31 - 1)
