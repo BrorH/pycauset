@@ -302,14 +302,15 @@ def _top_k(a: Any, k: Any, m: Any, tol: Any, *, vectors: bool, hermitian: bool, 
 
 def default_tol(a: Any, normal_values: bool) -> float:
     """The iterative eigensolvers' default residual tolerance, the one rule (documented in
-    "Linear Algebra Operations", "Dtypes and precision"): 1e-6 in single precision (7 digits
-    cannot reach 1e-10) and for the values alone of a symmetric / Hermitian matrix (eigvalsh:
-    their error is about residual^2 / gap, 4e-13 at n = 6,000), where 1e-10 cost 1.6x the passes;
-    1e-10 otherwise: eigenvectors (error about residual / gap: off by up to 0.2% at 1e-6) and a
-    general matrix's values (error about residual times the value's condition number)."""
+    "Linear Algebra Operations", "Dtypes and precision"; measured: benchmarks/eig_tolerance.py):
+    1e-6 in single precision (7 digits cannot reach 1e-8) and for the values alone of a symmetric
+    / Hermitian matrix (eigvalsh: their error is about residual^2 / gap, at most 4e-12 of the
+    largest measured); 1e-8 otherwise: eigenvectors (error about residual / gap: up to 2.2e-5 at
+    1e-6, 2.4e-7 at 1e-8; 1e-8 costs 1.05-1.3x) and a general matrix's values (error about the
+    residual times the value's condition number)."""
     from .dtypes import SINGLE_DTYPES
 
-    return 1e-6 if normal_values or str(a.dtype) in SINGLE_DTYPES else 1e-10
+    return 1e-6 if normal_values or str(a.dtype) in SINGLE_DTYPES else 1e-8
 
 
 def _warn_single_precision(name: str, a: Any) -> None:

@@ -488,7 +488,7 @@ whole spectrum against the time for the top 10, as the matrix grows.
 | Option | Meaning |
 |---|---|
 | `k` | how many eigenvalues to return, ordered by descending magnitude |
-| `tol` | the accuracy asked for (default: `1e-6` for `eigvalsh` and single precision, else `1e-10`; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
+| `tol` | the accuracy asked for (default: `1e-6` for `eigvalsh` and single precision, else `1e-8`; see "Dtypes and precision"); a result that does not reach it raises `RuntimeError` |
 
 The same call works for a matrix stored in a file; the timings are in the
 [[guides/Performance Guide.md|Performance Guide]]. For a general (non-symmetric) matrix,
@@ -597,12 +597,22 @@ Their default tolerance `tol` is one rule:
 
 | call | default `tol` | why |
 |---|---|---|
-| `eigvalsh(A, k=...)` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then already good to about `tol` squared (4e-13 at n = 6,000); `1e-10` took 1.6x the time there |
-| `eigh`, `eig` and `eigvals` with `k`, and `eigvals_arnoldi` | `1e-10` | an eigenvector's error is about its residual over the gap to the next eigenvalue (off by up to 0.2% at `1e-6`), and a general matrix's eigenvalue's error is about the residual times its condition number |
-| any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-10` |
+| `eigvalsh(A, k=...)` | `1e-6` | a symmetric or Hermitian matrix's eigenvalues are then already good to about `tol` squared: at most 4e-12 of the largest, measured |
+| `eigh`, `eig` and `eigvals` with `k`, and `eigvals_arnoldi` | `1e-8` | an eigenvector's error is about its residual over the gap to the next eigenvalue, and a general matrix's eigenvalue's error is about the residual times its condition number |
+| any of them on single-precision input | `1e-6` | 7 digits cannot reach `1e-8` |
 
-The 1.6x is from random symmetric matrices, the worst case; on the Pauli-Jordan matrix of a
-sprinkle the stricter default costs almost nothing. Pass `tol=` to choose for yourself.
+Measured (float64, `benchmarks/eig_tolerance.py`; the largest error of the k eigenvectors, the
+sine of its angle to the exact one):
+
+| matrix | `tol=1e-6` | `1e-8` (the default) | `1e-10` |
+|---|---|---|---|
+| Pauli-Jordan, 4D sprinkle, n = 20,000, k = 200 (3 seeds) | 24-33 s, error up to 1.0e-6 | 1.05-1.2x the time, 8.7e-9 | 1.1-1.25x, 5.7e-11 |
+| random symmetric, n = 20,000, k = 10 | 45.7 s, 2.2e-5 | 1.29x, 2.4e-7 | 1.49x, 2.2e-9 |
+| random symmetric, n = 6,000, k = 10 | 2.6 s, 1.1e-5 | 1.30x, 9.0e-8 | 1.70x, 9.1e-10 |
+
+The bound tol |w| / gap is far more pessimistic (2e-3 at `1e-6` for the 4D sprinkle). From
+about k = n / 115 (values) or n / 90 (vectors) below n = 8,192 the call takes the dense solve,
+exact to rounding, where `tol` changes nothing. Pass `tol=` to choose for yourself.
 
 `eig` and `eigvals` of float32 input are computed in single precision too
 ([[guides/Differences from NumPy.md|Differences from NumPy]] has the comparison).
