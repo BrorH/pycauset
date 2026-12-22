@@ -220,3 +220,19 @@ def test_norm_axis_arguments():
     v = pc.vector([3.0, 4.0])
     assert pc.norm(v, axis=0) == pytest.approx(5.0)
     assert pc.norm(v, 1, axis=-1) == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("signed", ["int8", "int64"])
+def test_uint64_with_signed_past_uint64_raises_not_wraps(signed):
+    # (The prover's repro: the uint64-with-signed rule chose uint64 for a product past 2^64.)
+    big = np.array([13612120284010546921, 5], np.uint64)
+    small = np.array([2, 2], signed)
+    with pytest.raises(OverflowError):
+        pc.outer(pc.vector(small), pc.vector(big))
+    with pytest.raises(OverflowError):
+        pc.outer(pc.vector(big), pc.vector(small))
+    with pytest.raises(OverflowError):
+        pc.kron(pc.matrix(big.reshape(1, 2)), pc.matrix(np.array([[3]], signed)))
+    ok = np.array([2**63, 5], np.uint64)  # products that fit uint64 stay exact
+    r = pc.outer(pc.vector(np.array([1, 0], signed)), pc.vector(ok))
+    np.testing.assert_array_equal(np.asarray(r), np.array([[2**63, 5], [0, 0]], np.uint64))

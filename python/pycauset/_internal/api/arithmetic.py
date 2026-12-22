@@ -870,7 +870,8 @@ def outer(a: Any, b: Any) -> Any:
     Returns
     -------
     DenseMatrix
-        Of shape `(len(a), len(b))`, in NumPy's multiply dtype or a wider integer.
+        Of shape `(len(a), len(b))`, in the dtype of `a * b`
+        (PyCauset's: float32 with float64 is float32), integers wider where a product needs it.
 
     Raises
     ------
@@ -923,7 +924,8 @@ def kron(a: Any, b: Any) -> Any:
     Returns
     -------
     DenseMatrix or DenseVector
-        Of shape `(m*p, n*q)`, in NumPy's multiply dtype or a wider integer.
+        Of shape `(m*p, n*q)`, in the dtype of `a * b`
+        (PyCauset's: float32 with float64 is float32), integers wider where a product needs it.
 
     Raises
     ------

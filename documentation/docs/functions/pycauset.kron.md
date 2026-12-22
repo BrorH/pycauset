@@ -25,7 +25,7 @@ scales the other.
 
 ## Returns
 
-* **DenseMatrix or DenseVector**: Of shape `(m*p, n*q)`, in NumPy's multiply dtype or a wider integer.
+* **DenseMatrix or DenseVector**: Of shape `(m*p, n*q)`, in the dtype of `a * b` (PyCauset's: float32 with float64 is float32), integers wider where a product needs it.
 
 ## Raises
 

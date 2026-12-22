@@ -50,8 +50,12 @@ DataType kron_dtype(const MatrixBase& a, const MatrixBase& b) {
     const char* past = "kron: a product does not fit int64 / uint64 (PyCauset does not wrap)";
     if (uint64_with_signed(da, db)) {
         if (!ra || !rb) return DataType::INT64;
-        const DataType dt = uint64_with_signed_dtype(*ra, *rb, range_mul(*ra, *rb));
-        if (dt == DataType::UNKNOWN) throw std::overflow_error(past);
+        const IntRange r = range_mul(*ra, *rb);
+        const DataType dt = uint64_with_signed_dtype(*ra, *rb, r);
+        // (The rule's uint64 holds a non-negative bound only up to 2^64 - 1: a product past it
+        // would wrap.)
+        if (dt == DataType::UNKNOWN || (dt == DataType::UINT64 && r.hi > dtype_range(DataType::UINT64).hi))
+            throw std::overflow_error(past);
         return dt;
     }
     const DataType floor = promotion::resolve(promotion::BinaryOp::ElementwiseMultiply, da, db).result_dtype;
