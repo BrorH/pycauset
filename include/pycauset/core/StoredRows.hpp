@@ -31,15 +31,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "pycauset/core/BufferPool.hpp"
+#include "pycauset/core/ReadRoute.hpp"
 #include "pycauset/math/Access.hpp"
-
-namespace pycauset::core {
-struct ReadRoute;
-}
 
 namespace pycauset::io {
 
@@ -96,15 +95,31 @@ Pieces pieces_by_bytes(const access::Layout& L, uint64_t r0, uint64_t r1, uint64
 struct MadeInput {
     access::Layout bytes;
     std::vector<uint64_t> starts;
+    core::ReadRoute route;  // (choose_read_route of the storage; the explicit route: its pieces read)
 };
 
+// Bytes of an input in hand while a made piece is made: the storage's bytes [begin, end) (the
+// storage whose data starts at base) are at data. held_at: where the bytes [lo, hi) of the storage
+// at base are, held or (not held) in its mapping.
+struct HeldBytes {
+    const char* base;
+    uint64_t begin, end;
+    const char* data;
+};
+inline const char* held_at(const std::vector<HeldBytes>& held, const char* base, uint64_t lo, uint64_t hi) {
+    for (const HeldBytes& h : held)
+        if (h.base == base && h.begin <= lo && hi <= h.end) return h.data + (lo - h.begin);
+    return base + lo;
+}
+
 // Rows that no storage holds yet, made a piece at a time (a pending element-wise result's:
-// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out) writes the made bytes
-// [from, to) into out; inputs(ctx, at) the stored storages read for the made bytes between the
-// boundaries `at`. The source walks each input beside the made rows: their next piece asked for,
-// the used ones let go, as for stored rows.
+// make_rows, math/LinearAlgebra.hpp's made_rows): make(ctx, from, to, out, held) writes the made
+// bytes [from, to) into out, its stored bytes taken where held_at says; inputs(ctx, at) the stored
+// storages read for the made bytes between the boundaries `at`. The source walks each input beside
+// the made rows: on the explicit route its piece read (and the next one while this is made), else
+// its next piece asked for and the used ones let go, as for stored rows.
 struct MadeRows {
-    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out) = nullptr;
+    void (*make)(const void* ctx, uint64_t from, uint64_t to, void* out, const std::vector<HeldBytes>& held) = nullptr;
     std::vector<MadeInput> (*inputs)(const void* ctx, const std::vector<uint64_t>& at) = nullptr;
     const void* ctx = nullptr;
 };
@@ -132,7 +147,7 @@ public:
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
         if (explicit_walk()) {  // (the cursor's two buffers: the next piece read while f runs)
-            Cursor c(*this, *route_);
+            Cursor c(*this, *route_);  // (route_: this walk's, held by value)
             for (size_t k = 0; k < np; ++k) {
                 const size_t p = pieces_.backward ? np - 1 - k : k;
                 const RowPiece q = c.get(p);
@@ -143,14 +158,31 @@ public:
         }
         if (made_.make) {
             const core::PoolScratch<char> buf(widest());
+            const size_t ni = inputs_.size();
             std::vector<uint64_t> keep;
-            for (const StoredRows& in : inputs_) keep.push_back(in.keep_from());
+            std::vector<std::unique_ptr<Cursor>> read(ni);  // (an input on the explicit route)
+            for (size_t k = 0; k < ni; ++k) {
+                keep.push_back(inputs_[k].keep_from());
+                if (inputs_[k].explicit_walk()) read[k] = std::make_unique<Cursor>(inputs_[k], *inputs_[k].route_);
+            }
+            std::vector<HeldBytes> held;
             for (size_t p = 0; p < np; ++p) {
                 const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-                for (const StoredRows& in : inputs_) in.reached(p);
-                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get());
+                held.clear();
+                for (size_t k = 0; k < ni; ++k) {
+                    const StoredRows& in = inputs_[k];
+                    if (!read[k]) {
+                        in.reached(p);
+                        continue;
+                    }
+                    const RowPiece q = read[k]->get(p);
+                    if (p + 1 < np) read[k]->prefetch(p + 1);
+                    held.push_back({in.layout_.base, in.begin_of(q.r0), in.end_of(q.r0, q.r1), q.data});
+                }
+                made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get(), held);
                 const bool more = go(RowPiece{p, r0, r1, buf.get()});
-                for (size_t k = 0; k < inputs_.size(); ++k) inputs_[k].let_go(p, keep[k]);
+                for (size_t k = 0; k < ni; ++k)
+                    if (!read[k]) inputs_[k].let_go(p, keep[k]);
                 if (!more) return;
             }
             return;
@@ -221,7 +253,7 @@ public:
     };
 
 private:
-    bool explicit_walk() const;    // for_each reads on the explicit route
+    bool explicit_walk() const { return route_ && route_->explicit_route(); }  // for_each reads on it
     uint64_t widest() const;       // the widest piece's bytes
     uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
@@ -232,7 +264,7 @@ private:
     Passes passes_;
     MadeRows made_;
     std::vector<StoredRows> inputs_;  // (made rows: the storages they are read from)
-    const core::ReadRoute* route_ = nullptr;
+    std::optional<core::ReadRoute> route_;
 };
 
 }  // namespace pycauset::io

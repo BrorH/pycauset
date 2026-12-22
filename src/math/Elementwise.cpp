@@ -704,11 +704,11 @@ static void inputs_of(const ElementwiseRows& s, const std::vector<uint64_t>& at,
         const auto* base = static_cast<const char*>(m->get_data());
         if (!x->is_file_backed() || std::any_of(out.begin(), out.end(), [&](const io::MadeInput& i) { return i.bytes.base == base; }))
             continue;  // (one storage twice, S + S: walked once)
-        out.push_back({io::pitched_rows(base, m->get_data_size(), 1, true), std::move(in)});
+        out.push_back({io::pitched_rows(base, m->get_data_size(), 1, true), std::move(in), core::choose_read_route(*m)});
     }
 }
 
-void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out) {
+void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out, const std::vector<io::HeldBytes>& held) {
     if (to <= from) return;
     visit_dtype(s.dtype, [&](auto tag) {
         using T = typename decltype(tag)::type;
@@ -724,10 +724,10 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out) 
                 const char* src = nullptr;
                 if (const auto inner = x.shared_mapper()->is_pending() ? elementwise_rows(x) : std::nullopt) {
                     raw.emplace(scratch_bytes(hi - lo));
-                    make_rows(*inner, lo, hi, raw->get());
+                    make_rows(*inner, lo, hi, raw->get(), held);
                     src = raw->get();
                 } else {
-                    src = static_cast<const char*>(x.require_mapper()->get_data()) + lo;
+                    src = io::held_at(held, static_cast<const char*>(x.require_mapper()->get_data()), lo, hi);
                 }
                 if (as_is) return reinterpret_cast<const T*>(src);
                 T* d = dest;
@@ -786,7 +786,9 @@ void make_rows(const ElementwiseRows& s, uint64_t from, uint64_t to, void* out) 
 }
 
 io::MadeRows made_rows(const ElementwiseRows& s) {
-    return {[](const void* c, uint64_t from, uint64_t to, void* out) { make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out); },
+    return {[](const void* c, uint64_t from, uint64_t to, void* out, const std::vector<io::HeldBytes>& held) {
+                make_rows(*static_cast<const ElementwiseRows*>(c), from, to, out, held);
+            },
             [](const void* c, const std::vector<uint64_t>& at) {
                 std::vector<io::MadeInput> out;
                 inputs_of(*static_cast<const ElementwiseRows*>(c), at, out);

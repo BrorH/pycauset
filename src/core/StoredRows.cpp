@@ -21,7 +21,8 @@ constexpr uint64_t kInFlight = 2 * kPieceBytes;
 
 StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passes, MadeRows made,
                        const core::ReadRoute* route)
-    : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made), route_(route) {
+    : layout_(layout), pieces_(std::move(pieces)), passes_(passes), made_(made) {
+    if (route) route_ = *route;
     const auto& s = pieces_.starts;
     if (s.empty()) throw std::logic_error("StoredRows: a walk has at least one start (one start: no pieces)");
     if (!std::is_sorted(s.begin(), s.end()) || s.back() > layout_.stored_rows())
@@ -31,11 +32,10 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
     if (made_.inputs) {
         std::vector<uint64_t> at{begin_of(s.front())};
         for (size_t p = 0; p + 1 < s.size(); ++p) at.push_back(end_of(s[p], s[p + 1]));
-        for (MadeInput& in : made_.inputs(made_.ctx, at)) inputs_.emplace_back(in.bytes, Pieces{std::move(in.starts)}, Passes::again);
+        for (MadeInput& in : made_.inputs(made_.ctx, at))
+            inputs_.emplace_back(in.bytes, Pieces{std::move(in.starts)}, Passes::again, MadeRows{}, &in.route);
     }
 }
-
-bool StoredRows::explicit_walk() const { return route_ && route_->explicit_route(); }
 
 uint64_t StoredRows::widest() const {
     uint64_t most = 0;
