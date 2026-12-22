@@ -53,7 +53,20 @@ uint64_t claimed() {
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
-uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + claimed()); }
+namespace {
+// What the available figure is still to lose to the claims and the held memory: the held resident
+// parts (Windows) less what of them is in memory already, which is outside the figure. The one
+// rule of room(), the export check and keep_resident. Counted twice, writing a 28.8 GB operand left 0.8 GB of room with 13 GB free
+// (its 10.5 GB of resident pages taken off again) and every call past RAM after it was refused.
+// The cap still counts them in full: they are pages PyCauset holds.
+uint64_t kept_back() {
+    const uint64_t in_memory =
+        std::min(held(Held::resident), MemoryGovernor::instance().read_pressure().process_file_resident);
+    return less(claimed(), in_memory);
+}
+}  // namespace
+
+uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + kept_back()); }
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
@@ -68,7 +81,7 @@ namespace {
 // The memory kept back: the reserve, or for an export (Margin::half) half of it, at most half the
 // default one (10% of the RAM, at most 2 GiB): a larger reserve set for PyCauset's own objects
 // does not refuse a small export (157).
-uint64_t kept_back(Margin margin) {
+uint64_t margin_of(Margin margin) {
     const MemoryGovernor& g = MemoryGovernor::instance();
     if (margin == Margin::reserve) return g.get_safety_margin();
     return std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
@@ -77,7 +90,7 @@ uint64_t kept_back(Margin margin) {
 
 bool fits(uint64_t bytes, Margin margin) {
     if (margin == Margin::half && bytes < kSmallBytes) return true;  // a small export: as a small object's placement
-    return bytes < free_less(kept_back(margin) + claimed());
+    return bytes < free_less(margin_of(margin) + kept_back());
 }
 
 std::string human(double b) {
@@ -90,11 +103,11 @@ std::string human(double b) {
 
 void refuse(const std::string& what, uint64_t need, const char* why, const char* hint, Margin margin, uint64_t extra) {
     const MemoryGovernor& g = MemoryGovernor::instance();
-    const uint64_t keep = kept_back(margin), ours = claimed();
+    const uint64_t keep = margin_of(margin), ours = kept_back();
     const uint64_t free_now = g.get_commit_room();
     const uint64_t machine = less(free_now, keep + ours);
     const uint64_t cap = limit();
-    const uint64_t holds = g.read_pressure().process_private + ours;
+    const uint64_t holds = g.read_pressure().process_private + claimed();
     const uint64_t under_cap = less(cap, holds);
     const bool by_limit = cap != 0 && under_cap < machine;
     const uint64_t room_now = (by_limit ? under_cap : machine) + extra;
@@ -161,13 +174,14 @@ uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight) {
     const uint64_t mine = resident_bytes(p, bytes);
     // The write-behind's resident part of the range (Windows) is held for it in the ledger: a
     // claim of this range, not against it (counted against it, an 11.7 GB file with 24 GB free
-    // was let go at every pass of eigvalsh: 501 s against 170).
+    // was let go at every pass of eigvalsh: 501 s against 170). Its part in memory is in `mine`
+    // and, as every held page in memory, not kept back (kept_back): only the rest is given back.
     // So is a claim for the range's own pages (a plan's RAM route over the file).
-    const uint64_t held_for_it =
-        std::min<uint64_t>(resident_part(p, bytes), held(Held::resident)) + std::min(claimed_for(p, bytes), claimed());
+    const uint64_t held_for_it = less(std::min<uint64_t>(resident_part(p, bytes), held(Held::resident)), mine) +
+                                 std::min(claimed_for(p, bytes), claimed());
     const uint64_t others = less(r.process_file_resident, mine);
-    const uint64_t cap = less(r.total, r.process_private + others + less(claimed(), held_for_it));
-    const uint64_t room_for_pages = free_less(MemoryGovernor::instance().get_safety_margin() + claimed(), For::clean_pages);
+    const uint64_t cap = less(r.total, r.process_private + others + less(kept_back(), held_for_it));
+    const uint64_t room_for_pages = free_less(MemoryGovernor::instance().get_safety_margin() + kept_back(), For::clean_pages);
     // A range that fits whole stays whole: the pages in flight are its own. Only a range kept in
     // part needs room for the panels read past the kept part (a 144 MB file fully resident in a
     // 367 MB container was kept at 9 MB, its 128 MB in flight taken from its own pages).
