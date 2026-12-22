@@ -65,7 +65,7 @@ Base class of every matrix. Not constructed directly; its methods are available 
 * `A.seed`: the seed a random matrix was drawn with (`causal_matrix(n, seed=7).seed == 7`; 0
   otherwise).
 * `A.close()`: drop this object's hold on the storage now (other views keep it). Its
-  elements are not read afterwards (`ValueError`); an identity matrix or a unit vector, which
+  elements are not read afterwards (`ValueError`); an identity matrix, which
   stores nothing, still takes part in operations.
 * `A.save(path)`: [[docs/functions/pycauset.save.md|pycauset.save]].
 * `A.ndim`: 2 (NumPy's attribute).

@@ -1229,7 +1229,6 @@ def test_pickling_an_identity_keeps_its_factor_not_its_rounded_value():
     cases = (1e40 * pc.identity(2, dtype="complex_float32"),
              (pc.identity(3, dtype="complex_float32") * (1 + 2j)).conj(),
              pc.identity([2, 3]) * 2.5, pc.identity(2, dtype="float16") * 1e10,
-             pc.UnitVector(4, 2, dtype="complex_float64").conj(),
              pc.identity(2, dtype="complex_float64") * float("inf"))
     for X in cases:
         for Y in (pickle.loads(pickle.dumps(X)), copy.deepcopy(X)):
