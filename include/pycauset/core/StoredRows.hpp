@@ -19,7 +19,7 @@
 //    one is asked for while the one before it is computed on.
 // 4. Nothing below the source asks the memory budget about the walk: the source asks it, once
 //    per walk (budget::keep_resident for Passes::again).
-// 5. The piece contract: Piece::data has the same address modulo 4096 as the file offset of
+// 5. The piece contract: RowPiece::data has the same address modulo 4096 as the file offset of
 //    row r0 (on the mapped route: it is the mapping). The explicit route (E2) also guarantees 64
 //    readable bytes after the piece; on the mapped route they are there when the mapping has
 //    them (no caller relies on them yet).
@@ -65,7 +65,7 @@ struct Pieces {
 // One piece as the routine sees it: stored rows [r0, r1), row r0 at `data` (the rows after it
 // where the layout puts them: layout.offset(r) - layout.offset(r0) further on). Valid until the
 // walk's next piece.
-struct Piece {
+struct RowPiece {
     size_t index;
     uint64_t r0, r1;
     const char* data;
@@ -127,7 +127,7 @@ public:
     void for_each(F&& f) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
-        auto go = [&f](const Piece& q) {
+        auto go = [&f](const RowPiece& q) {
             if constexpr (std::is_same_v<decltype(f(q)), bool>) return f(q);
             else return f(q), true;
         };
@@ -135,7 +135,7 @@ public:
             Cursor c(*this, *route_);
             for (size_t k = 0; k < np; ++k) {
                 const size_t p = pieces_.backward ? np - 1 - k : k;
-                const Piece q = c.get(p);
+                const RowPiece q = c.get(p);
                 if (k + 1 < np) c.prefetch(pieces_.backward ? p - 1 : p + 1);
                 if (!go(q)) return;
             }
@@ -149,7 +149,7 @@ public:
                 const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
                 for (const StoredRows& in : inputs_) in.reached(p);
                 made_.make(made_.ctx, begin_of(r0), end_of(r0, r1), buf.get());
-                const bool more = go(Piece{p, r0, r1, buf.get()});
+                const bool more = go(RowPiece{p, r0, r1, buf.get()});
                 for (size_t k = 0; k < inputs_.size(); ++k) inputs_[k].let_go(p, keep[k]);
                 if (!more) return;
             }
@@ -160,7 +160,7 @@ public:
             const size_t p = pieces_.backward ? np - 1 - k : k;
             reached(p);
             const uint64_t r0 = pieces_.starts[p], r1 = pieces_.starts[p + 1];
-            const bool more = go(Piece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
+            const bool more = go(RowPiece{p, r0, r1, layout_.base ? layout_.base + (layout_.offset(r0) - layout_.origin) : nullptr});
             let_go(p, keep);
             if (!more) return;
         }
@@ -193,7 +193,7 @@ public:
         ~Cursor();
         Cursor(const Cursor&) = delete;
         Cursor& operator=(const Cursor&) = delete;
-        Piece get(size_t p);
+        RowPiece get(size_t p);
         void prefetch(size_t q);
 
     private:

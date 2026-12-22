@@ -298,7 +298,7 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
     std::atomic<bool> stop{false};
     io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file), std::move(pieces), io::Passes::once, made,
                    route ? &*route : nullptr)
-        .for_each([&](const io::Piece& q) {
+        .for_each([&](const io::RowPiece& q) {
             const C* x = reinterpret_cast<const C*>(q.data);
             ParallelFor(q.r0 / chunk, (q.r1 + chunk - 1) / chunk, [&](size_t c) {
                 if (stop.load(std::memory_order_relaxed)) return;
@@ -367,7 +367,7 @@ std::optional<Acc> run_rows(const ElementwiseRows& src, const MatrixBase& a, con
         if (offset(t * pt.tile) - offset(pieces.starts.back()) >= panel) pieces.starts.push_back(t * pt.tile);
     pieces.starts.push_back(rows);
     std::vector<Acc> part(pt.tiles, init);
-    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::Piece& q) {
+    io::StoredRows(L, std::move(pieces), io::Passes::once, made_rows(src)).for_each([&](const io::RowPiece& q) {
         const uint64_t r0 = q.r0;
         ParallelFor(r0 / pt.tile, (q.r1 + pt.tile - 1) / pt.tile, [&](size_t t) {
             Acc acc = init;
