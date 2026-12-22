@@ -85,29 +85,41 @@ bool place_in_ram(uint64_t bytes, bool claimed = false);
 uint64_t derived_share();
 
 // Of a mapped file range of `bytes` at `p` that a routine reads front to back, pass after pass,
-// the bytes from its start that can stay in memory between passes, with `in_flight` more of it
-// in memory while a pass runs (the panel computed on and the next one asked for): the room plus
+// the bytes from its start that can stay in memory between passes (all of them, `bytes`, when
+// the range fits whole), with `in_flight` more of it in memory while a pass runs when it is kept
+// in part (the panel computed on and the next one asked for): the room plus
 // what of the range is in memory now (the room counts it as used) and the write-behind's resident
 // part of it (held for it in the ledger, so not a claim against it), at most the machine's or
 // cgroup's total less PyCauset's private memory, its other mapped files' pages and the claims.
 // Pages past it are let go first after their use (ooc::for_each_panel), so a pass reads only
 // the range less what stays, where the LRU would evict every page before its next use (528: a
-// 1.02 GB file in 1 GiB read 130 GB in 155 passes). An estimate: it moves reads, never values.
+// 1.02 GB file in 1 GiB read 130 GB in 155 passes). A claim made for the range's own pages (a
+// plan's RAM route whose working memory is the operand's file: Claim's `pages`) is left out of
+// the claims, as the write-behind's resident part is (counted against it, a 128 MB file in a
+// 346 MB container was let go at every pass: 117 ms against 19). An estimate: it moves reads,
+// never values.
 uint64_t keep_resident(const void* p, uint64_t bytes, uint64_t in_flight);
 
 // Working memory for the length of a call. Granted: `want` when it fits the room, else what fits
 // (halved while the pressure is rising, `min` only while it is high), never below `min`; below
 // `min` the claim throws pycauset::storage_error naming `what` before anything is allocated.
+// `pages`, when given, is the mapped range whose pages the claim is for (keep_resident).
+struct Pages {
+    const void* p = nullptr;
+    uint64_t bytes = 0;
+};
 class Claim {
 public:
-    Claim(uint64_t min, uint64_t want, const char* what);
+    Claim(uint64_t min, uint64_t want, const char* what, Pages pages = {});
     ~Claim();
     Claim(const Claim&) = delete;
     Claim& operator=(const Claim&) = delete;
     uint64_t bytes() const { return bytes_; }
+    Pages pages() const { return pages_; }
 
 private:
     uint64_t bytes_;
+    Pages pages_;
 };
 
 }  // namespace pycauset::core::budget

@@ -130,7 +130,7 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
     switch (w) {
         case LapackWork::Eigh: copies = 3.0; break;
         case LapackWork::Eig: copies = 2.2; break;
-        case LapackWork::Qr: case LapackWork::Lu: copies = 2.0; break;
+        case LapackWork::Qr: copies = 2.0; break;
         case LapackWork::Svd: copies = 4.0; break;
         // expm: A, its powers, U, V, the solution, |A| and a scratch matrix. sqrtm / logm: the
         // input, Z, their complex forms, the product's scratch and the result, in complex (a
@@ -147,18 +147,16 @@ core::Cost cpu::lapack_cost(LapackWork w, uint64_t m, uint64_t n, uint64_t nrhs,
             dt, [&](auto t) { width = sizeof(typename decltype(t)::type); }))
         throw std::logic_error("lapack_cost: not a LAPACK dtype");
     bytes *= width;
-    static constexpr const char* kName[] = {"lu_factor", "eigvalsh", "eigh", "eigvals", "eig", "cholesky", "qr", "lu",
-                                            "svdvals", "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
+    static constexpr const char* kName[] = {"eigvalsh", "eigh", "eigvals", "eig", "qr", "svdvals",
+                                            "svd", "solve", "lstsq", "expm", "sqrtm", "logm"};
     const bool eigen = w == LapackWork::Eigvalsh || w == LapackWork::Eigh || w == LapackWork::Eigvals ||
                        w == LapackWork::Eig;
     const uint64_t need = bytes >= 1.8e19 ? UINT64_MAX : static_cast<uint64_t>(bytes);
     core::Cost c;
     c.op = kName[static_cast<int>(w)];
     // The outputs (placed in RAM from the claim while they fit): about one copy of the operand;
-    // values only, a vector; a solve, n x nrhs. lu_factor's factor is its working copy (counted
-    // in the claim, which places it in RAM).
+    // values only, a vector; a solve, n x nrhs.
     double out = mn;
-    if (w == LapackWork::LuFactor) out = 0;
     if (w == LapackWork::Eigvals || w == LapackWork::Eigvalsh || w == LapackWork::Svdvals) out = 2.0 * static_cast<double>(std::min(m, n));
     if (w == LapackWork::Solve || w == LapackWork::Lstsq) out = static_cast<double>(n) * static_cast<double>(nrhs);
     c.result_bytes = static_cast<uint64_t>(std::min(out * width, 1.8e19));
@@ -273,38 +271,6 @@ void eig_t(const MatrixBase& in, VectorBase& w, MatrixBase* v) {
     if (info < 0) throw std::runtime_error("eig: illegal argument to ?geev");
 }
 
-// --- Cholesky (?potrf), lower: A = L L^H.
-template <typename T>
-void cholesky_t(const MatrixBase& in, MatrixBase& out) {
-    std::vector<T> a;
-    copy_input<T>(in, a);
-    const lapack_int n = static_cast<lapack_int>(in.rows());
-    lapack_int info = 0;
-    debug_trace::set_last("cpu.cholesky.potrf");
-    // NumPy's route: ?potrf('L') on A in column-major order (umath_linalg copies A to Fortran
-    // order). The 'U' form on the row-major buffer (A^T) gives the same factor in exact arithmetic
-    // but other nan / inf parts: inf + nan j for a complex infinite off-diagonal, NumPy inf + 0j
-    // (catalog 191). The buffer is transposed in place; L comes back column-major.
-    auto transpose_row = [&](size_t i) {
-        for (size_t j = 0; j < i; ++j) std::swap(a[i * n + j], a[j * n + i]);
-    };
-    if (n < 512) for (lapack_int i = 0; i < n; ++i) transpose_row(static_cast<size_t>(i));
-    else ParallelFor(0, static_cast<size_t>(n), transpose_row);
-    info = cpu::blocking(cpu::Work::Cholesky, cube_work<T>(n), [&] {
-        return blas::potrf(LAPACK_COL_MAJOR, 'L', n, a.data(), std::max<lapack_int>(1, n));
-    });
-    if (info > 0) throw pycauset::linalg_error("cholesky: matrix is not positive definite");
-    if (info < 0) throw std::runtime_error("cholesky: illegal argument to ?potrf");
-    // Into an upper triangle with its diagonal, L^T (the caller's L is its transposed view): row j
-    // of L^T is column j of L from the diagonal down, contiguous in the column-major buffer. (L
-    // written dense, read across columns, then packed: float32 n = 128 cost 28% more than ?potrf.)
-    auto& o = cls::expect<TriangularMatrix<T>>(out);
-    if (o.is_transposed() || !o.has_diagonal()) contract("cholesky");
-    const access::Layout L = access::layout_of(o);
-    for (lapack_int j = 0; j < n; ++j)
-        std::copy_n(a.data() + static_cast<size_t>(j) * n + j, n - j, reinterpret_cast<T*>(L.writable_row(j)));
-}
-
 // --- QR, k = min(m, n) reflectors. Reduced: Q m x k, R k x n. Complete: Q m x m, R m x n (the
 // shapes of the outputs say which). NumPy's routine on NumPy's layout: ?geqrf + ?orgqr / ?ungqr
 // on a column-major copy. (The LQ of the row-major buffer, A^T, has the same reflectors in exact
@@ -359,7 +325,8 @@ void qr_t(const MatrixBase& in, MatrixBase& qm, MatrixBase& rm) {
 // itself, as NumPy's: the LU of the row-major buffer (A^T) has the same determinant in exact
 // arithmetic but other roundings (an exactly singular integer matrix gives -5.3e-15 where NumPy
 // gives 0.0, and solve a huge "inverse" where NumPy raises). A singular A still factors (U has a
-// zero pivot), as SciPy's. Its RAM was claimed by the entry's plan (lapack_cost).
+// zero pivot), as SciPy's. For cpu::solve (a kernel's own matrix, in RAM); pc.lu_factor factors
+// by slabs with the same kernel (compute/ooc/SlabLu.hpp).
 template <typename T>
 void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
     const T* a = cls::expect<DenseMatrix<T>>(in).data();
@@ -372,30 +339,6 @@ void lu_factor_t(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
     if (k > 0) (void)lu_factor<T>(m, n, c, m, ipiv.data());  // a zero pivot: singular, still factored
     int32_t* p = out_vector<int32_t>(piv).data();
     for (lapack_int i = 0; i < k; ++i) p[i] = static_cast<int32_t>(ipiv[i] - 1);
-}
-
-// SciPy's lu with p_indices from the factor: A = L[p] U, p the m row indices, L m x k unit
-// lower, U k x n.
-template <typename T>
-void lu_unpack_t(const MatrixBase& f, const VectorBase& piv, VectorBase& pv, MatrixBase& lm, MatrixBase& um) {
-    const T* c = cls::expect<DenseMatrix<T>>(f).data();
-    const lapack_int m = static_cast<lapack_int>(f.cols()), n = static_cast<lapack_int>(f.rows());
-    const lapack_int k = std::min(m, n);
-    auto at = [&](lapack_int i, lapack_int j) { return c[static_cast<size_t>(j) * m + i]; };
-    T* u = out_matrix<T>(um).data();
-    for (lapack_int i = 0; i < k; ++i)
-        for (lapack_int j = 0; j < n; ++j) u[static_cast<size_t>(i) * n + j] = j >= i ? at(i, j) : T(0);
-    T* l = out_matrix<T>(lm).data();
-    for (lapack_int i = 0; i < m; ++i)
-        for (lapack_int j = 0; j < k; ++j) l[static_cast<size_t>(i) * k + j] = j < i ? at(i, j) : (j == i ? T(1) : T(0));
-    // Row i of L U is row perm[i] of A (the swaps applied in order), so A = L[p] U with p the
-    // inverse permutation.
-    const int32_t* ip = cls::expect<DenseVector<int32_t>>(piv).data();
-    std::vector<lapack_int> perm(m);
-    for (lapack_int i = 0; i < m; ++i) perm[i] = i;
-    for (lapack_int i = 0; i < k; ++i) std::swap(perm[i], perm[ip[i]]);
-    int64_t* p = out_vector<int64_t>(pv).data();
-    for (lapack_int i = 0; i < m; ++i) p[perm[i]] = i;
 }
 
 }  // namespace
@@ -420,19 +363,6 @@ void cpu::eig(const MatrixBase& in, VectorBase& w, MatrixBase& v) {
 void cpu::eigvals(const MatrixBase& in, VectorBase& w) {
     if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
     with_lapack_input("eigvals", {&in}, [&](auto t) { eig_t<typename decltype(t)::type>(in, w, nullptr); });
-}
-
-void cpu::cholesky(const MatrixBase& in, MatrixBase& out) {
-    if (in.rows() != in.cols()) throw linalg_error("Last 2 dimensions of the array must be square");
-    with_lapack_input("cholesky", {&in}, [&](auto t) { cholesky_t<typename decltype(t)::type>(in, out); });
-}
-
-void cpu::lu_factor(const MatrixBase& in, MatrixBase& f, VectorBase& piv) {
-    with_lapack_input("lu_factor", {&in}, [&](auto t) { lu_factor_t<typename decltype(t)::type>(in, f, piv); });
-}
-
-void cpu::lu_unpack(const MatrixBase& f, const VectorBase& piv, VectorBase& p, MatrixBase& l, MatrixBase& u) {
-    with_lapack_input("lu", {&f}, [&](auto t) { lu_unpack_t<typename decltype(t)::type>(f, piv, p, l, u); });
 }
 
 void cpu::qr(const MatrixBase& in, MatrixBase& q, MatrixBase& r) {
