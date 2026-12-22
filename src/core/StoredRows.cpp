@@ -29,10 +29,13 @@ StoredRows::StoredRows(const access::Layout& layout, Pieces pieces, Passes passe
 uint64_t StoredRows::keep_from() const {
     const auto& s = pieces_.starts;
     if (!layout_.file || s.size() <= 2) return UINT64_MAX;  // (one piece: nothing to let go before its use)
-    const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.back());
+    const uint64_t b0 = begin_of(s.front()), b1 = end_of(s.front(), s.back());
     const uint64_t k = core::budget::keep_resident(layout_.base + (b0 - layout_.origin), b1 - b0, kInFlight);
     if (k >= b1 - b0) return UINT64_MAX;  // the walk's rows stay in memory whole
-    return passes_ == Passes::again ? b0 + k : b0;  // one pass: nothing is read again, all let go
+    // The kept bytes are those the next walk reads first: the first rows, or a backward walk's
+    // last ones. One pass: nothing is read again, all let go.
+    if (passes_ == Passes::once) return pieces_.backward ? b1 : b0;
+    return pieces_.backward ? b1 - k : b0 + k;
 }
 
 void StoredRows::ask(size_t p) const {
@@ -47,13 +50,14 @@ void StoredRows::ask(size_t p) const {
 
 void StoredRows::ask_first(size_t p) const {
     if (!layout_.file) return;
-    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p + 1]);
+    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p], pieces_.starts[p + 1]);
     if (core::resident_bytes(layout_.base + (b0 - layout_.origin), b1 - b0) + kPieceBytes < b1 - b0) ask(p);
 }
 
 void StoredRows::let_go(size_t p, uint64_t keep) const {
     if (!layout_.file || keep == UINT64_MAX) return;
-    const uint64_t from = std::max(begin_of(pieces_.starts[p]), keep), to = end_of(pieces_.starts[p + 1]);
+    const uint64_t b0 = begin_of(pieces_.starts[p]), b1 = end_of(pieces_.starts[p], pieces_.starts[p + 1]);
+    const uint64_t from = pieces_.backward ? b0 : std::max(b0, keep), to = pieces_.backward ? std::min(b1, keep) : b1;
     if (to > from) core::read_done(layout_.base + (from - layout_.origin), to - from);
 }
 

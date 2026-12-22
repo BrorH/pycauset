@@ -45,7 +45,8 @@ enum class Passes { once, again };
 // starts.back() the end.
 struct Pieces {
     std::vector<uint64_t> starts;
-    uint64_t run = 0;       // bytes used of each stored row, when less than its stride (a window)
+    uint64_t run = 0;       // bytes used of each stored row, when less than its stride (a window:
+                            // a dense layout's, one stride for every row)
     bool backward = false;  // pieces last to first (a back substitution; a negative row step)
 };
 
@@ -88,15 +89,15 @@ public:
         }
     }
 
-    // Byte offsets of the walk's rows (Layout::offset; with a run, the end of rows [.., r1) is
-    // the last row's run, not a stride past it: past the mapping's end for a negative step).
+    // Byte offsets of rows [r0, r1) (Layout::offset; with a run, their end is the last row's run,
+    // not a stride past it: past the mapping's end for a negative step; no rows: begin = end).
     uint64_t begin_of(uint64_t r0) const { return layout_.offset(r0); }
-    uint64_t end_of(uint64_t r1) const {
-        return pieces_.run && r1 > pieces_.starts.front() ? layout_.offset(r1 - 1) + pieces_.run : layout_.offset(r1);
+    uint64_t end_of(uint64_t r0, uint64_t r1) const {
+        return pieces_.run && r1 > r0 ? layout_.offset(r1 - 1) + pieces_.run : layout_.offset(r1);
     }
 
 private:
-    uint64_t keep_from() const;    // the byte offset past which a used piece is let go
+    uint64_t keep_from() const;    // the kept bytes' edge: they end there (forward) or begin there (backward)
     void ask_first(size_t p) const;
     void ask(size_t p) const;      // piece p's bytes asked for (a file only)
     void let_go(size_t p, uint64_t keep) const;
