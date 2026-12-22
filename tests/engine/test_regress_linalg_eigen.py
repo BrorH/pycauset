@@ -2245,6 +2245,23 @@ def test_topk_finds_more_copies_than_its_block_sees():
         a = (q * d) @ q.T
         got = np.asarray(to_np(pc.eigvalsh(pc.matrix((a + a.T) / 2), k=len(top))), float)
         np.testing.assert_allclose(np.sort(got), np.sort(top), rtol=0, atol=1e-6)
+    # A cluster wider than the block next to other clusters (the review of PR 425): 5 or 9 copies
+    # of -10 with a repeated +-9 filling the cut gave four -10s and 9 for k = 5, until a probe
+    # had to grow as deep as the first solve before the cut counted as complete.
+    for n2, copies, near, k in ((300, 5, 2, 5), (300, 9, 5, 5), (300, 9, 5, 9), (120, 6, 3, 7)):
+        for seed in range(3):
+            r2 = np.random.default_rng(seed)
+            lam = r2.uniform(-5, 5, n2)
+            lam[:copies] = -10
+            lam[copies:copies + near] = 9
+            lam[copies + near:copies + 2 * near] = -9
+            q2, _ = np.linalg.qr(r2.standard_normal((n2, n2)))
+            b = (q2 * lam) @ q2.T
+            for dt in ("float64", "float32"):
+                got = np.sort(np.asarray(to_np(pc.eigvalsh(pc.matrix(((b + b.T) / 2).astype(dt)), k=k)), float))
+                want = np.sort(lam[np.argsort(-np.abs(lam), kind="stable")][:k])
+                assert np.sum(np.isclose(got, -10, atol=1e-3)) == min(k, copies), (n2, copies, near, k, seed, dt, got)
+                np.testing.assert_allclose(np.sort(np.abs(got)), np.sort(np.abs(want)), atol=1e-3)
     C = pc.synthetic.product_order([12, 12, 12]).C
     D = 0.5 * (C - C.T)
     ref = np.linalg.eigvalsh(0.5j * (to_np(C).astype(float) - to_np(C).astype(float).T))

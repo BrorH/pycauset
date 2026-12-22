@@ -468,6 +468,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
 
     // The next block from Z (its part outside the basis), or fresh directions after an
     // invariant subspace; its product appended.
+    uint64_t expansions = 0;  // blocks appended after the start (the probe's depth below)
     auto grow = [&](Mat Z, int64_t values) {
         const Eigen::Index room = static_cast<Eigen::Index>(std::min<uint64_t>(w, n - bk.cols_));
         Mat Qn = bk.orth(std::move(Z), room);
@@ -484,6 +485,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
         if (bk.cols_ + static_cast<uint64_t>(Qn.cols()) > mcap && values < kk)
             throw std::runtime_error(op + ": m is too small for k (increase m)");
         bk.last_ = bk.cols_;
+        ++expansions;
         const Mat AQn = bk.apply(Qn, w);
         bk.append(Qn, AQn);
     };
@@ -499,8 +501,11 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
     // direction of each eigenspace a start vector). A converged value with w (or, after p probes,
     // w (p + 1)) copies among the wanted ones may have more: a probe appends w fresh random
     // directions, which bring up to w more, and the solve goes on (catalog 641: 5 copies of 10
-    // came back as 4 and the next value).
-    uint64_t probes = 0;
+    // came back as 4 and the next value). A fresh direction's part along a missing copy grows as
+    // the start block's did, so the cut is complete only once the probe has had the Krylov depth
+    // at which the start block first converged: until then the solve goes on (a copy that has not
+    // grown yet is below the cut; with a repeated 9 filling it, 5 copies of -10 gave 4 and 9).
+    uint64_t probes = 0, first_depth = 0, hold_until = 0;
     bool probe = false;
     int restarts = 0;
     double first_worst = 0.0, progress = 0.0;
@@ -561,6 +566,8 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 done = done && res[t] <= target;
                 worst = std::max(worst, res[t] / target);
             }
+            if (done && first_depth == 0) first_depth = std::max<uint64_t>(expansions, 1);
+            if (expansions < hold_until && bk.cols_ < n) done = false;  // a probe not yet grown (above)
             // The progress line: residuals fall about geometrically with the passes, so the share
             // of the way (in log) from the first worst ratio to 1 (never backwards).
             if (worst > 0.0 && std::isfinite(worst)) {
@@ -609,6 +616,7 @@ std::vector<std::complex<double>> block_krylov_schur(const MatrixBase& a, bool s
                 probe = copies >= w * (probes + 1) && bk.cols_ + w <= n;
                 if (probe) {
                     ++probes;
+                    hold_until = expansions + first_depth;
                 } else {
                     if (!skew) snap_ties(r, nitems, chk, tie);
                     std::vector<std::complex<double>> vals;
