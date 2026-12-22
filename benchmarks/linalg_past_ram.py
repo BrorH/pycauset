@@ -87,8 +87,9 @@ def main() -> int:
               settings={"n": n, "nrhs": a.nrhs, "memory_limit_bytes": limit, "ram_bytes": vm.total,
                         "slab_bytes": a.slab_bytes or "default", "engine_limit": a.engine_limit,
                         "backing_dir_free_bytes": shutil.disk_usage(d).free})
-    print(f"n = {n:,}: {gb(8 * n * n)} GB a matrix; memory limit {gb(limit) if limit else 'none'} GB, "
-          f"RAM {gb(vm.total)} GB; {d} ({gb(shutil.disk_usage(d).free)} GB free)")
+    print(f"n = {n:,}: {gb(8 * n * n)} GB a matrix; job memory limit {gb(limit) if limit else 'none'} GB, "
+          f"RAM {gb(vm.total)} GB; engine limit {gb(pc.get_memory_limit()) if pc.get_memory_limit() else 'none'} GB; "
+          f"{d} ({gb(shutil.disk_usage(d).free)} GB free)")
     print(f"{'operation':<24} {'seconds':>9} {'private GB':>11} {'files GB':>9} {'read GB':>9} "
           f"{'written GB':>11} {'passes':>7}  check")
 

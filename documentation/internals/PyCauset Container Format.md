@@ -198,7 +198,7 @@ Load: pick the valid slot with the highest generation, check its pointers and CR
 metadata, map the payload at `payload_offset` copy-on-write, then (with `verify=True`; the
 default is `verify=False`) read the payload once and compare its hash with `payload_checksum`: a mismatch, or a file
 without one, raises `ValueError` (one flipped bit of a causal matrix loaded as another order,
-silently, when only the header and metadata had CRCs). Identity matrices and unit vectors have
+silently, when only the header and metadata had CRCs). Identity matrices have
 no payload and nothing to verify. `verify=False` skips the read: the load is O(1), for a file
 larger than RAM (a causal matrix of 10^6 elements is 62.5 GB) of which only a part will be
 read. Under `verify=False` a file that carries derived values (a saved determinant, norms,
@@ -230,5 +230,9 @@ introduced revision N (`tests/files/make_fixtures.py`, run once per revision, ne
 `tests/engine/test_file_fixtures.py` loads every revision's files in every build. A change to
 the format bumps `_FORMAT_VERSION` (container.py) and adds that revision's folder. Revision 1 is
 still readable (`_READABLE_VERSIONS`) but has no folder: its files are covered only by the
-reading code's tests, not by files a revision-1 build wrote.
+reading code's tests, not by files a revision-1 build wrote. The causal set
+builder (`python/pycauset/_web/builder.html`, opened by `pc.build` and served by the docs site)
+has its own JavaScript reader and writer of the format and changes with it:
+`tests/engine/test_build.py` sends files both ways between the page and the engine in a headless
+browser (CI's Linux job installs Playwright for it).
 
