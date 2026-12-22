@@ -618,6 +618,54 @@ def test_tile_buffers_come_from_the_memory_pool():
         pc.set_memory_pool(before)
 
 
+def test_memory_pool_keeps_at_most_the_room():
+    # Bug 644: the pool kept up to its 256 MiB limit whatever the memory budget, and held 225 MB
+    # of a 300 MB set_memory_limit (every new object then went to a file). It keeps at most the
+    # room, which already counts what it holds: here a 40 MB room, 24 freed results of 2-4 MB.
+    import gc
+
+    before = pc.set_memory_pool(0)
+    try:
+        pc.set_memory_pool(256 * 2**20)
+        with pinned_room(40 * 10**6):
+            for n in range(500, 740, 10):  # a size class each (64 KiB), 2.0-4.3 MB
+                r = pc.materialize(pc.matrix(np.ones((n, n))) + 1.0)
+                del r
+                gc.collect()
+            held = pc.get_memory_pool()["held"]
+            assert 0 < held <= 40 * 10**6
+        r = pc.materialize(pc.matrix(np.ones((900, 900))) + 1.0)  # more room: kept again
+        del r
+        gc.collect()
+        assert pc.get_memory_pool()["held"] > held
+    finally:
+        pc.set_memory_pool(before)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="glibc's heaps")
+def test_freed_ram_storage_goes_back_to_the_system():
+    # Bug 644: RAM storage came from the C library, and glibc kept freed blocks in its heaps once
+    # its mmap threshold had grown (to the largest block freed): an hour's session held 280 MB of
+    # freed memory against 10 MB live. The storage is the system's pages, unmapped when freed.
+    import gc
+
+    psutil = pytest.importorskip("psutil")
+    before = pc.set_memory_pool(0)  # nothing kept by the pool
+    try:
+        big = pc.materialize(pc.zeros((2000, 2000)) + 1.0)  # 32 MB: raised glibc's threshold
+        a = pc.zeros((1600, 1600))
+        del big
+        gc.collect()
+        rss = psutil.Process().memory_info().rss
+        for k in range(3):  # 20 MB results, under the raised threshold
+            r = pc.materialize(a + float(k))
+            del r
+            gc.collect()
+        assert psutil.Process().memory_info().rss - rss < 4 * 2**20
+    finally:
+        pc.set_memory_pool(before)
+
+
 @pytest.mark.parametrize("threads", [9, 12, 20])
 def test_a_large_copy_on_several_threads_keeps_its_last_bytes(threads):
     # The threaded memcpy cut `bytes` into one slice a worker, each bytes / workers rounded up
