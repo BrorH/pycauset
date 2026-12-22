@@ -978,14 +978,6 @@ inline std::optional<MaskKey> mask_key(const py::object& key, uint64_t rows, uin
     // of A[i, j] (0.4 us).
     PyObject* k = key.ptr();
     if (PyTuple_Check(k) || PyLong_Check(k) || PySlice_Check(k)) return std::nullopt;
-    // A transposed bool vector is a (1, n) mask, as NumPy's: v.T[v.T > 0].
-    if (is_vector_object(key)) {
-        const auto& kv = key.cast<const VectorBase&>();
-        if (kv.is_transposed() && kv.get_data_type() == DataType::BIT) {
-            std::shared_ptr<MatrixBase> row(pycauset::as_row_matrix(kv).release());
-            return mask_key(py::cast(row), rows, cols);
-        }
-    }
     const auto shape_error = [&](uint64_t r, uint64_t c) {
         return py::index_error("boolean index of shape (" + std::to_string(r) + ", " + std::to_string(c) +
                                ") does not match the matrix's (" + std::to_string(rows) + ", " + std::to_string(cols) + ")");
@@ -1016,22 +1008,6 @@ pycauset::IndexResult mask_positions(const MaskKey& m, pycauset::IndexForm form)
     if (m.matrix) return without_gil({m.matrix.get()}, [&] { return pycauset::index_positions(*m.matrix, form); });
     return without_gil(static_cast<double>(m.bytes.rows) * static_cast<double>(m.bytes.cols),
                                 [&] { return pycauset::index_positions(m.bytes, form); });
-}
-
-inline py::array_t<int64_t> positions_array(pycauset::Positions p) {
-    py::array_t<int64_t> out(static_cast<py::ssize_t>(p.size()));
-    if (!p.empty()) std::memcpy(out.mutable_data(), p.data(), p.size() * sizeof(int64_t));
-    return out;
-}
-
-// A 2-D boolean mask selects its True positions in row-major order, as NumPy's A[mask]: for the
-// vector bindings (a transposed vector's (1, n) key) it becomes the pair of index arrays of those
-// positions. Any other key is returned as is.
-py::object normalize_mask_key(const py::object& key, uint64_t rows, uint64_t cols) {
-    auto m = mask_key(key, rows, cols);
-    if (!m) return key;
-    const auto pos = mask_positions(*m, pycauset::IndexForm::Pairs);
-    return py::make_tuple(positions_array(pos.row_positions()), positions_array(pos.col_positions()));
 }
 
 // The selected positions of a parsed key: paired index arrays pick elements (1-D); otherwise

@@ -80,7 +80,7 @@ std::unique_ptr<MatrixBase> diagonal_fn(const MatrixBase& a, Fn f) {
     read_diagonal(a, d.data());
     const bool cplx = needs_complex(f, real, d);
     auto row = convert(*as_row_matrix(*diagonal_of(a, 0)), cplx ? complex_of(cd) : cd);
-    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    auto out = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     debug_trace::set_last("matfn.diagonal");
     return out;
 }
@@ -107,7 +107,7 @@ std::unique_ptr<MatrixBase> symmetric_fn(const MatrixBase& a, Fn f) {
     const bool cplx = needs_complex(f, true, ev);
     auto row = as_row_matrix(*w);
     if (cplx) row = convert(*row, complex_of(w->get_data_type()));
-    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f)), false));
+    auto d = diagonal_from_vector(*as_vector(unary_math(*row, map_of(f))));
     auto vd = dispatch_matmul(*v, *d);
     auto vh = v->transposed_clone();
     if (is_complex_dtype(vh->get_data_type())) vh->set_conjugated(!vh->is_conjugated());

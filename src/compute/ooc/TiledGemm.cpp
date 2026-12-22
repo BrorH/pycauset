@@ -28,17 +28,17 @@ struct Side {
 
     const T* at(blas_int s0) const { return contiguous ? p + static_cast<size_t>(s0) * ld : p + s0; }
     // The strip [s0, s1) copied into `buf` in its stored layout, packed; its leading dimension.
-    // A file's stored rows are let go after the copy unless they are read again.
-    blas_int copy(blas_int s0, blas_int s1, blas_int K, T* buf, bool let_go) const {
+    blas_int copy(blas_int s0, blas_int s1, blas_int K, T* buf) const {
         const blas_int w = s1 - s0;
         const blas_int rows = contiguous ? w : K, len = contiguous ? K : w;
         const T* src = at(s0);
         ParallelFor(0, static_cast<size_t>(rows), [&](size_t r) {
             std::copy_n(src + r * static_cast<size_t>(ld), len, buf + r * static_cast<size_t>(len));
         });
-        if (let_go && file && contiguous) core::read_done(src, static_cast<size_t>(w) * ld * sizeof(T));
         return len;
     }
+    // A strip's stored rows by panels (ooc::for_each_panel): the bytes before strip s.
+    uint64_t offset(uint64_t s) const { return s * static_cast<uint64_t>(ld) * sizeof(T); }
 };
 
 // A strip in memory: positions from `base`, `ld` its leading dimension.
@@ -84,10 +84,15 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
     const size_t total = static_cast<size_t>((DH + wh - 1) / wh) * static_cast<size_t>((DS + ws - 1) / ws);
     size_t done = 0;
     const bool tracked = core::write_behind_tracks(out.base());  // C is a file: its panels are reported
-    for (blas_int h0 = 0; h0 < DH; h0 += wh) {
-        const blas_int h1 = std::min(DH, h0 + wh);
-        // (A Gram strip's rows are streamed next: not let go.)
-        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get(), !gram), h0, H.contiguous};
+    // The held strips by panels: a contiguous file's next strip asked for, a used one let go past
+    // what stays resident (a Gram product's held rows are streamed next: kept).
+    std::vector<uint64_t> hstarts;
+    for (blas_int h = 0; h < DH; h += wh) hstarts.push_back(static_cast<uint64_t>(h));
+    hstarts.push_back(static_cast<uint64_t>(DH));
+    for_each_panel(hstarts, reinterpret_cast<const char*>(H.p), H.file && H.contiguous && !gram,
+                   [&](uint64_t s) { return H.offset(s); }, [&](size_t, uint64_t g0, uint64_t g1) {
+        const blas_int h0 = static_cast<blas_int>(g0), h1 = static_cast<blas_int>(g1);
+        const Strip<T> held{hbuf.get(), H.copy(h0, h1, K, hbuf.get()), h0, H.contiguous};
         // The streamed strips: all of them, or from the held rows' first column block when only the
         // upper triangle is computed (a Gram product, a packed result).
         std::vector<uint64_t> starts;
@@ -96,10 +101,10 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
         starts.push_back(static_cast<uint64_t>(DS));
         for_each_panel(
             starts, reinterpret_cast<const char*>(S.p), S.file && S.contiguous,
-            [&](uint64_t i) { return i * static_cast<uint64_t>(S.ld) * sizeof(T); },
+            [&](uint64_t i) { return S.offset(i); },
             [&](size_t, uint64_t u0, uint64_t u1) {
                 const blas_int s0 = static_cast<blas_int>(u0), s1 = static_cast<blas_int>(u1);
-                const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get(), false);
+                const blas_int sld = S.contiguous ? S.ld : S.copy(s0, s1, K, sbuf.get());
                 const Strip<T> streamed{S.contiguous ? S.at(s0) : sbuf.get(), sld, s0, S.contiguous};
                 const Strip<T>& rs = hold_a ? held : streamed;  // op(A)'s rows
                 const Strip<T>& cs = hold_a ? streamed : held;  // op(B)'s columns
@@ -114,7 +119,7 @@ void tiled_gemm(CBLAS_TRANSPOSE ta, CBLAS_TRANSPOSE tb, blas_int M, blas_int N, 
             });
         if (gram && !out.packed)  // rows [h0, h1) left of the diagonal: the upper triangle's, as the RAM route copies it
             mirror_lower(out.c, static_cast<size_t>(out.ldc), static_cast<size_t>(h0), static_cast<size_t>(h1));
-    }
+    });
     if (reported) core::long_run_finish(started);
 }
 

@@ -34,7 +34,6 @@ public:
                size_t offset,
                uint64_t seed,
                std::complex<double> scalar,
-               bool is_transposed,
                pycauset::Structure structure, 
                pycauset::DataType data_type);
 
@@ -43,6 +42,15 @@ public:
     std::unique_ptr<PersistentObject> clone() const override;
 
     uint64_t size() const { return n_; }
+
+    // A vector has no orientation, as NumPy's 1-d arrays (v.T is v; a row is a 1 x n matrix).
+    // Hides PersistentObject's setter: every vector is made through it, so a transposed one (from
+    // a file or pickle saved before, or a kernel that would make one) is refused, not read.
+    void set_transposed(bool transposed) {
+        if (transposed)
+            throw std::invalid_argument("a vector has no orientation (v.T is v, as NumPy's): a transposed vector, "
+                                        "saved before this change, is not read; a row is a 1 x n matrix");
+    }
 
     // Generic per-element access; see MatrixBase (counted wrappers over element_* virtuals).
     double get_element_as_double(uint64_t i) const {
@@ -59,11 +67,6 @@ protected:
     virtual std::complex<double> element_as_complex(uint64_t i) const {
         return std::complex<double>(element_as_double(i), 0.0);
     }
-
-public:
-
-    virtual std::unique_ptr<VectorBase> transpose() const = 0;
-
 
 protected:
     uint64_t n_;
