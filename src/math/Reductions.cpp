@@ -56,6 +56,18 @@
 
 namespace pycauset {
 namespace {
+// The entry of a whole-matrix reduction: f(a, C{}) with `a` the matrix as the reduce family reads
+// it (as_stored: a transpose by its storage's rows; Read::as_is: as it is, for a result that
+// depends on the logical order) and C the compute type of m's reduction of kind k; then the
+// kernel's name for the trace (none: a scan inside another entry, which names its own).
+enum class Read { stored, as_is };
+template <typename F>
+void reduce_entry(const MatrixBase& m, ReductionValue::Kind k, const char* name, F&& f, Read read = Read::stored) {
+    std::unique_ptr<MatrixBase> keep;
+    const MatrixBase& a = read == Read::as_is ? m : as_stored(m, keep);
+    with_reduce_compute(m, k, [&](auto c) { f(a, c); });
+    if (name) debug_trace::set_last(name);
+}
 
 // Number of set bits of a bit triangle (strict or with diagonal): the order layer's counts family
 // over its relation (order/Families.hpp, relation_count; stored bits out of core: explicit
@@ -342,19 +354,15 @@ void set_bounded(E& e, bool bounded) {
 
 Extremes reduce_extremes(const MatrixBase& m) {
     const ReductionValue::Kind k = value_kind(m);
-    std::unique_ptr<MatrixBase> keep;
-    // (Complex: a nan result is the first in row-major order, so a transpose is read as it is.)
-    const MatrixBase& a = k == ReductionValue::Kind::Complex ? m : as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
     const bool bits = m.get_data_type() == DataType::BIT;
-    with_reduce_compute(m, k, [&](auto c) {
+    reduce_entry(m, k, "reduce.extremes", [&](const MatrixBase& a, auto c) {
         using C = decltype(c);
         ExtremesOf<C> init;
         set_bounded(init, bits);
         reduce::run<C>(a, init).store(lo, hi);
-    });
-    debug_trace::set_last("reduce.extremes");
+    }, k == ReductionValue::Kind::Complex ? Read::as_is : Read::stored);  // (complex: a nan result is the first in row-major order)
     return {lo, hi};
 }
 
@@ -371,13 +379,9 @@ static ReductionValue sum_compute(const MatrixBase& m) {
         out.i = count_ones(cls::expect<TriangularMatrix<bool>>(m));
         return out;
     }
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
-    with_reduce_compute(m, out.kind, [&](auto c) {
-        using C = decltype(c);
-        reduce::run<C>(a, SumOf<C>{}).store(out);
+    reduce_entry(m, out.kind, "reduce.sum", [&](const MatrixBase& a, auto c) {
+        reduce::run<decltype(c)>(a, SumOf<decltype(c)>{}).store(out);
     });
-    debug_trace::set_last("reduce.sum");
     return out;
 }
 
@@ -389,15 +393,10 @@ static ReductionValue sum_compute(const MatrixBase& m) {
 //            diagonal by its n values; transposition is read as stored
 double frobenius_norm(const MatrixBase& m) {
     if (m.rows() == 0 || m.cols() == 0) return 0.0;
-    const ReductionValue::Kind k = value_kind(m);
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
     double s = 0.0;
-    with_reduce_compute(m, k, [&](auto c) {
-        using C = decltype(c);
-        s = reduce::run<C>(a, SquareSum<C>{}).s;
+    reduce_entry(m, value_kind(m), "reduce.norm", [&](const MatrixBase& a, auto c) {
+        s = reduce::run<decltype(c)>(a, SquareSum<decltype(c)>{}).s;
     });
-    debug_trace::set_last("reduce.norm");
     return std::sqrt(s);
 }
 
@@ -667,11 +666,11 @@ StoredMagnitudes scan_magnitudes(const MatrixBase& m) {
     auto* plain = static_cast<MatrixBase*>(c.get());
     plain->set_scalar(1.0);
     plain->set_conjugated(false);
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(*plain, keep);
     const auto k = is_complex_dtype(m.get_data_type()) ? ReductionValue::Kind::Complex : ReductionValue::Kind::Real;
     StoredMagnitudes out;
-    with_reduce_compute(*plain, k, [&](auto ct) { out = reduce::run<decltype(ct)>(a, Magnitudes<decltype(ct)>{}).m; });
+    reduce_entry(*plain, k, nullptr, [&](const MatrixBase& a, auto c) {
+        out = reduce::run<decltype(c)>(a, Magnitudes<decltype(c)>{}).m;
+    });
     return out;
 }
 }  // namespace
@@ -789,14 +788,10 @@ Extremes extremes(const VectorBase& v) {
 //            comparison and its popcount: 3.4 ms)
 bool contains(const MatrixBase& m, bool zero) {
     if (m.rows() == 0 || m.cols() == 0) return false;
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
     bool hit = false;
-    with_reduce_compute(m, value_kind(m), [&](auto c) {
-        using C = decltype(c);
-        hit = reduce::run<C>(a, Seen<C>{.zero = zero}).hit;
+    reduce_entry(m, value_kind(m), "reduce.contains", [&](const MatrixBase& a, auto c) {
+        hit = reduce::run<decltype(c)>(a, Seen<decltype(c)>{.zero = zero}).hit;
     });
-    debug_trace::set_last("reduce.contains");
     return hit;
 }
 
@@ -818,11 +813,8 @@ ReductionValue prod(const MatrixBase& m) {
     out.kind = value_kind(m);
     out.i = 1, out.r = 1.0, out.c = 1.0;
     if (m.rows() == 0 || m.cols() == 0) return out;
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
-    with_reduce_compute(m, out.kind, [&](auto c) {
-        using C = decltype(c);
-        reduce::run<C>(a, ProdOf<C>{}).store(out);
+    reduce_entry(m, out.kind, "reduce.prod", [&](const MatrixBase& a, auto c) {
+        reduce::run<decltype(c)>(a, ProdOf<decltype(c)>{}).store(out);
     });
     if (out.kind == ReductionValue::Kind::Int) {
         const bool is_signed = m.get_data_type() == DataType::BIT || !is_unsigned_int_dtype(m.get_data_type());
@@ -832,20 +824,16 @@ ReductionValue prod(const MatrixBase& m) {
             throw std::overflow_error(std::string("prod: the product does not fit ") + (is_signed ? "int64" : "uint64") +
                                       " (PyCauset does not wrap; NumPy would)");
     }
-    debug_trace::set_last("reduce.prod");
     return out;
 }
 
 uint64_t count(const MatrixBase& m, bool not_nan) {
     if (m.rows() == 0 || m.cols() == 0) return 0;
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
     uint64_t c = 0;
-    with_reduce_compute(m, value_kind(m), [&](auto ct) {
+    reduce_entry(m, value_kind(m), "reduce.count", [&](const MatrixBase& a, auto ct) {
         using C = decltype(ct);
         c = not_nan ? reduce::run<C>(a, Count<C, true>{}).c : reduce::run<C>(a, Count<C>{}).c;
     });
-    debug_trace::set_last("reduce.count");
     return c;
 }
 
@@ -855,13 +843,9 @@ ReductionValue nansum(const MatrixBase& m) {
     ReductionValue out;
     out.kind = k;
     if (m.rows() == 0 || m.cols() == 0) return out;
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
-    with_reduce_compute(m, k, [&](auto c) {
-        using C = decltype(c);
-        reduce::run<C>(a, SumOf<C, true>{}).store(out);
+    reduce_entry(m, k, "reduce.nansum", [&](const MatrixBase& a, auto c) {
+        reduce::run<decltype(c)>(a, SumOf<decltype(c), true>{}).store(out);
     });
-    debug_trace::set_last("reduce.nansum");
     return out;
 }
 
@@ -870,15 +854,11 @@ Extremes nanextremes(const MatrixBase& m) {
         throw std::invalid_argument("zero-size array to reduction operation fmax which has no identity");
     const ReductionValue::Kind k = value_kind(m);
     if (k == ReductionValue::Kind::Int) return extremes(m);  // (no nan)
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
     ReductionValue lo, hi;
     lo.kind = hi.kind = k;
-    with_reduce_compute(m, k, [&](auto c) {
-        using C = decltype(c);
-        reduce::run<C>(a, ExtremesOf<C, true>{}).store(lo, hi);
+    reduce_entry(m, k, "reduce.nanextremes", [&](const MatrixBase& a, auto c) {
+        reduce::run<decltype(c)>(a, ExtremesOf<decltype(c), true>{}).store(lo, hi);
     });
-    debug_trace::set_last("reduce.nanextremes");
     return {lo, hi};
 }
 
@@ -886,11 +866,10 @@ Extremes nanextremes(const MatrixBase& m) {
 double sq_deviations(const MatrixBase& m) {
     const uint64_t n = m.rows() * m.cols();
     if (n == 0) return 0.0;
-    std::unique_ptr<MatrixBase> keep;
-    const MatrixBase& a = as_stored(m, keep);
     double s = 0.0;
-    with_reduce_compute(m, value_kind(m), [&](auto c) { s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s; });
-    debug_trace::set_last("reduce.var");
+    reduce_entry(m, value_kind(m), "reduce.var", [&](const MatrixBase& a, auto c) {
+        s = reduce::run<decltype(c)>(a, SqDev<decltype(c)>{}).s;
+    });
     return s;
 }
 
@@ -898,11 +877,10 @@ uint64_t arg_extreme(const MatrixBase& m, bool max) {
     if (m.rows() == 0 || m.cols() == 0)
         throw std::invalid_argument(std::string("attempt to get ") + (max ? "argmax" : "argmin") + " of an empty sequence");
     uint64_t pos = 0;
-    with_reduce_compute(m, value_kind(m), [&](auto c) {
+    reduce_entry(m, value_kind(m), "reduce.arg", [&](const MatrixBase& a, auto c) {  // (the first position: as it is)
         using C = decltype(c);
-        pos = max ? reduce::run<C>(m, ArgOf<C, true>{}).pos : reduce::run<C>(m, ArgOf<C, false>{}).pos;
-    });
-    debug_trace::set_last("reduce.arg");
+        pos = max ? reduce::run<C>(a, ArgOf<C, true>{}).pos : reduce::run<C>(a, ArgOf<C, false>{}).pos;
+    }, Read::as_is);
     return pos;
 }
 

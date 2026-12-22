@@ -60,11 +60,13 @@ std::unique_ptr<MatrixBase> Destination::take(uint64_t rows, uint64_t cols, Data
     // (prover 6, W1). There the result takes no storage an operand reads (a new one, which the
     // destination then takes: n^2 / 8 bytes).
     const bool packed = dtype == DataType::BIT && (structure == Structure::DENSE || structure == Structure::TRIANGULAR);
+    // Word for word: every operand bits in the result's own layout (no broadcast operand, none of
+    // another dtype: M ^= True and C != X of a float triangle X took the other routes and gave
+    // wrong bits, slot 13).
     const bool word_for_word = std::all_of(operands.begin(), operands.end(), [&](const MatrixBase* m) {
-        return (m->rows() == 1 && m->cols() == 1) ||
-               (!m->is_transposed() && !m->is_subview() && !cls::bit_view(*m) && m->get_structure() == structure &&
-                m->rows() == rows && m->cols() == cols &&
-                (structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == has_diagonal));
+        return m->get_data_type() == DataType::BIT && !m->is_transposed() && !m->is_subview() && !cls::bit_view(*m) &&
+               m->get_structure() == structure && m->rows() == rows && m->cols() == cols &&
+               (structure != Structure::TRIANGULAR || cls::stored_diagonal(*m) == has_diagonal);
     });
     for (const MatrixBase* m : operands) {
         // An operand over the same storage reads it where the result writes, or not at all.

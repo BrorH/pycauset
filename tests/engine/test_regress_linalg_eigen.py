@@ -845,6 +845,23 @@ def test_det_beyond_double_range_is_not_nan():
     assert np.isnan(pc.det(pc.matrix(np.array([[np.nan, 1.0], [2.0, 3.0]]))))
 
 
+@pytest.mark.parametrize("route", ["dense", "diagonal", "triangular", "complex"])
+def test_det_through_subnormal_partial_products_keeps_its_digits(route):
+    # The running product passed through 1e-320 (a subnormal, 5 digits) and ended finite, so it
+    # was kept: det(diag(1e-200, 1e-120, 1e200, 1e120)) gave 0.99998887. Now a scaled product.
+    d = np.array([1e-200, 1e-120, 1e200, 1e120])
+    if route == "dense":
+        m = pc.matrix(np.diag(d) + np.diag([1e-300, 1e-300, 1e-300], 1))
+    elif route == "diagonal":
+        m = pc.diag(d)
+    elif route == "triangular":
+        m = pc.TriangularMatrix(4, dtype="float64", has_diagonal=True)
+        pc._native._debug_fill(m, np.diag(d))
+    else:
+        m = pc.matrix(np.diag(d.astype(complex) * np.array([1j, 1, 1, -1j])))
+    assert complex(pc.det(m)) == pytest.approx(1.0, rel=1e-14)
+
+
 @pytest.mark.parametrize("dtype", ["float32", "complex64"])
 @pytest.mark.parametrize("n", [31, 32, 64, 1000, 20000])
 def test_single_precision_norm_is_computed_in_double(dtype, n):
@@ -1937,6 +1954,23 @@ def test_top_k_findings_of_the_first_sweep():
     w = np.asarray(pc.eigh(pc.matrix((S + S.T) / 2), k=4)[0])
     np.testing.assert_allclose(w, [5, 5, -5, -5])
     assert list(np.sign(w)) == [1, 1, -1, -1]
+
+
+def test_top_k_a_tie_at_the_cut_at_the_default_tol_is_positive_first():
+    # +-10, +-9, +-8 and 40 smaller: at tol = 1e-6 the Ritz values are good to about 2.5e-11,
+    # past the 1e-12 tie test, and the partner at the cut was never made to converge: k = 1
+    # gave [-10], k = 5 ended with -8 (numerics analysis). Ties are judged by error bounds now.
+    vals = np.concatenate([[10, -10, 9, -9, 8, -8], np.linspace(5, 0.1, 40)])
+    for n in (1000, 2000):
+        Q = np.linalg.qr(np.random.default_rng(3).standard_normal((n, len(vals))))[0]
+        S = (Q * vals) @ Q.T
+        M = pc.matrix(0.5 * (S + S.T))
+        for k, want in ((1, [10]), (3, [10, -10, 9]), (5, [10, -10, 9, -9, 8])):
+            for tol in (1e-6, 1e-10):
+                w = np.asarray(pc.eigvalsh(M, k=k, tol=tol))
+                np.testing.assert_allclose(w, want, rtol=1e-9)
+                assert list(np.sign(w)) == list(np.sign(want))
+                assert list(np.sign(np.asarray(pc.eigh(M, k=k, tol=tol)[0]))) == list(np.sign(want))
 
 
 def test_top_k_findings_of_the_independent_tester():

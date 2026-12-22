@@ -756,7 +756,8 @@ std::vector<Acc> each_row(const MatrixBase& a, const Init& init) {
     // slower at n = 1448.)
     if (!S.bits && S.r.tiles() && a.get_structure() == Structure::DENSE) {
         const access::Layout& L = S.r.layout();
-        const uint64_t h = access::band_rows(L, sizeof(C)), parts = 64;
+        const access::Bands bands = access::bands(L, sizeof(C));  // (held for the loop)
+        const uint64_t h = bands.rows, parts = 64;
         const core::PoolScratch<C> band(std::min(rows, h) * n);
         for (uint64_t i0 = 0; i0 < rows; i0 += h) {
             const access::Region g{i0, std::min(rows, i0 + h), 0, n};

@@ -23,12 +23,18 @@ on:
       - ".github/workflows/wheels.yml"
       - ".github/workflows/publish.yml"
       - ".github/workflows/docs.yml"
+  # Pull requests do not run it (Bror, 2026-12-22: it held 30 runner-minutes of every PR push while
+  # the runners were full); the batch benchmark (batch-bench.yml) calls it on r2 every 5 merged
+  # PRs, next to CI. A PR that changes this workflow still runs it, to show it works.
   pull_request:
+    paths: [.github/workflows/asan.yml]
+  workflow_call:
 
 # A newer push to the same branch cancels the run in progress (each push started its own; five
 # four-hour sanitizer runs were queued at once).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Its own name: called from the batch benchmark, github.workflow is the caller's (CI's too).
+  group: asan-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

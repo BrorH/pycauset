@@ -19,19 +19,19 @@
 
 void bind_math_ops(py::module_& m) {
     // Link matrix of a transitively closed causal matrix (bit kernel, math/CausalMatrix.cpp).
-    m.def("_transitive_reduction", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
+    m.def("_transitive_reduction", watched([](const std::shared_ptr<pycauset::MatrixBase>& c) {
         const auto* tri = pycauset::cls::causal(*c);
         if (tri == nullptr) {
             throw py::type_error("_transitive_reduction expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::transitive_reduction(*tri).release());
-    }, py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
+    }), py::arg("C").none(false), "Internal: link matrix of a transitively closed causal matrix (bit kernel).");
     m.def("_interval_counts", [](const std::shared_ptr<pycauset::MatrixBase>& c, uint64_t kmax, uint64_t layers) {
         const auto* tri = pycauset::cls::causal(*c);
         if (tri == nullptr) {
             throw py::type_error("_interval_counts expects a plain causal matrix (TriangularMatrix of dtype 'bool')");
         }
-        auto r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+        auto r = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
                                       [&] { return pycauset::interval_counts(*tri, kmax, layers); });
         py::array_t<int64_t> counts(static_cast<py::ssize_t>(r.first.size()));
         for (size_t k = 0; k < r.first.size(); ++k) counts.mutable_data()[k] = static_cast<int64_t>(r.first[k]);
@@ -42,7 +42,7 @@ void bind_math_ops(py::module_& m) {
        "Internal: interval abundances up to kmax and the first `layers` layer relations of a causal matrix.");
     m.def("_chain_ranks", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint32_t> r;
-        r = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+        r = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
                                  [&] { return pycauset::chain_ranks(*c); });
         py::array_t<int64_t> out(static_cast<py::ssize_t>(r.size()));
         auto* p = out.mutable_data();
@@ -51,7 +51,7 @@ void bind_math_ops(py::module_& m) {
     }, py::arg("C").none(false), "Internal: the length of the longest chain ending at each element (bool causal matrix).");
     m.def("_longest_chain", [](const std::shared_ptr<pycauset::MatrixBase>& c) {
         std::vector<uint64_t> chain;
-        chain = released_and_watched(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
+        chain = without_gil(static_cast<double>(c->rows()) * static_cast<double>(c->cols()),
                                      [&] { return pycauset::longest_chain(*c); });
         py::array_t<int64_t> out(static_cast<py::ssize_t>(chain.size()));
         auto* p = out.mutable_data();
@@ -64,7 +64,7 @@ void bind_math_ops(py::module_& m) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
         pycauset::core::OperationName op(pycauset::math_fn_name(*f));
-        auto r = released_and_watched(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
+        auto r = without_gil(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
                                       [&] { return pycauset::unary_math(*a, *f); });
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("a").none(false), py::arg("name"), "Internal: an element-wise math function of a matrix (NumPy's name).");
@@ -72,7 +72,7 @@ void bind_math_ops(py::module_& m) {
         const auto f = pycauset::math_fn_by_name(name);
         if (!f) throw py::type_error("ufunc '" + name + "' is not supported by PyCauset");
         pycauset::core::OperationName op(pycauset::math_fn_name(*f));
-        auto r = released_and_watched(static_cast<double>(v->size()), [&] {
+        auto r = without_gil(static_cast<double>(v->size()), [&] {
             return pycauset::as_vector(pycauset::unary_math(*pycauset::as_row_matrix(*v), *f));
         });
         return std::shared_ptr<pycauset::VectorBase>(r.release());
@@ -100,7 +100,7 @@ void bind_math_ops(py::module_& m) {
         if (!b) b = scalar(y, *a);
         const double work = std::max(static_cast<double>(a->rows()) * static_cast<double>(a->cols()),
                                      static_cast<double>(b->rows()) * static_cast<double>(b->cols()));
-        auto r = released_and_watched(work, [&] { return pycauset::binary_function(*a, *b, *f); });
+        auto r = without_gil(work, [&] { return pycauset::binary_function(*a, *b, *f); });
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x"), py::arg("y"), "Internal: an element-wise function of two operands (NumPy's name).");
     // Element-wise functions with parameters (math/ElementwiseMath.hpp): np.round(M, d),
@@ -135,7 +135,7 @@ void bind_math_ops(py::module_& m) {
         } else {
             throw py::type_error("'" + name + "' is not an element-wise function with parameters");
         }
-        auto r = released_and_watched(static_cast<double>(a->rows()) * static_cast<double>(a->cols()), run);
+        auto r = without_gil(static_cast<double>(a->rows()) * static_cast<double>(a->cols()), run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("a").none(false), py::arg("params"), "Internal: round, clip, nan_to_num, angle of a matrix.");
     // Element-wise functions of three operands (math/Select.cpp): np.where(c, x, y) and np.clip
@@ -174,7 +174,7 @@ void bind_math_ops(py::module_& m) {
         if (name == "where") run = [&] { return pycauset::where(*m[0], *m[1], *m[2]); };
         else if (name == "clip") run = [&] { return pycauset::clip(*m[0], m[1].get(), m[2].get()); };
         else throw py::type_error("'" + name + "' is not an element-wise function of three operands");
-        auto r = released_and_watched(work, run);
+        auto r = without_gil(work, run);
         return std::shared_ptr<pycauset::MatrixBase>(r.release());
     }, py::arg("name"), py::arg("x0"), py::arg("x1"), py::arg("x2"), "Internal: where(c, x, y) or clip(a, lo, hi) with matrix operands.");
     m.def("_vector_of_row", [](const std::shared_ptr<pycauset::MatrixBase>& m) {
@@ -184,13 +184,13 @@ void bind_math_ops(py::module_& m) {
     // Bind generic math functions exposed as module-level functions
     // (e.g. _native.norm(x))
 
-    m.def("norm", [](const pycauset::MatrixBase& m) {
+    m.def("norm", watched([](const pycauset::MatrixBase& m) {
         return pycauset::norm(m);
-    }, py::arg("x"), "Compute the Frobenius norm of a matrix");
+    }), py::arg("x"), "Compute the Frobenius norm of a matrix");
 
-    m.def("norm", [](const pycauset::VectorBase& v) {
+    m.def("norm", watched([](const pycauset::VectorBase& v) {
         return pycauset::norm(v);
-    }, py::arg("x"), "Compute the L2 norm of a vector");
+    }), py::arg("x"), "Compute the L2 norm of a vector");
 
     m.def("qr", [](const pycauset::MatrixBase& a, bool complete) {
         auto [q, r] = without_gil({&a}, [&] { return pycauset::qr(a, complete); });
@@ -247,13 +247,13 @@ void bind_math_ops(py::module_& m) {
        "Internal: matrix_power of a non-negative integer or bool matrix past the 64-bit value bound "
        "(None when the bound fits: matmul squaring is exact then).");
 
-    m.def("outer", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
+    m.def("outer", watched([](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::MatrixBase>(pycauset::outer_product(a, b).release());
-    }, py::arg("a"), py::arg("b"), "Outer product a[i] * b[j] (NumPy's multiply dtype)");
+    }), py::arg("a"), py::arg("b"), "Outer product a[i] * b[j] (NumPy's multiply dtype)");
 
-    m.def("cross", [](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
+    m.def("cross", watched([](const pycauset::VectorBase& a, const pycauset::VectorBase& b) {
         return std::shared_ptr<pycauset::VectorBase>(pycauset::cross_product(a, b).release());
-    }, py::arg("a"), py::arg("b"), "Cross product of two 3-vectors (NumPy's multiply dtype)");
+    }), py::arg("a"), py::arg("b"), "Cross product of two 3-vectors (NumPy's multiply dtype)");
 
     m.def("lu", [](const pycauset::MatrixBase& a) {
         auto [p, l, u] = without_gil({&a}, [&] { return pycauset::lu(a); });

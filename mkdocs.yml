@@ -335,3 +335,7 @@ not_in_nav: |
 validation:
   nav:
     omitted_files: warn
+  # A link to a heading that does not exist fails --strict too (one stayed in the Quickstart
+  # unnoticed: it was only an INFO line).
+  links:
+    anchors: warn

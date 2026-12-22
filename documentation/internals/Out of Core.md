@@ -212,8 +212,8 @@ Values never depend on any of it.
 `core/LongRun.hpp`. **Operations.** A call from Python is named on its thread
 (`core::OperationName`: the Python layer wraps every public function, causal-set method and heavy
 matrix method between `_native._operation_enter(name)` and `_operation_exit()`, `operation_names.py`; the bindings name the
-operators, the export and lazy computations). **Watched calls.** The bindings' `without_gil`
-(and `released_and_watched`, `maybe_without_gil`) run an engine call of 2^18 operand elements or
+operators, the export and lazy computations). **Watched calls.** The bindings' one adapter,
+`without_gil` (and `watched`, its form for a whole binding), runs an engine call of 2^18 operand elements or
 more through `core::run_watched`: the work on a thread of its own, the Python thread watching.
 Every 100 ms the watcher asks the registered poll function (Python's signals) for Ctrl-C; on one
 it raises the operation's stop flag and shows a notice. **Checks.** `long_run_tick` (ParallelFor
