@@ -11,7 +11,8 @@
 //
 // The route is chosen once per operand per call, on the calling thread, from the storage alone
 // (choose_read_route), and recorded in the kernel log for file-backed storage ("io.explicit",
-// "io.mapped: <reason>"; pc.last_io_trace). Windows only in R1: elsewhere the mapped route.
+// "io.mapped: <reason>"; pc.last_io_trace). One rule on every system; the lowest read differs:
+// Windows overlapped direct ReadFile, POSIX pread through the page cache (posix_fadvise for a prefetch).
 
 #include <cstddef>
 #include <cstdint>
@@ -73,7 +74,7 @@ private:
     };
     void ahead(uint64_t pos);  // read-ahead of the mapped bytes from pos (64 MB, renewed at half)
     void reserve(Buffer& b, uint64_t len);
-    void start(Buffer& b, uint64_t pos, uint64_t len);  // issue the read(s) of [pos, pos + len)
+    void start(Buffer& b, uint64_t pos, uint64_t len, bool ahead);  // issue the read(s) of [pos, pos + len)
     void finish(Buffer& b);  // wait for them; throw on failure or a short read
     void cancel();           // a pending read: cancel it and wait (before its buffer is freed)
     const ReadRoute& r_;

@@ -71,6 +71,17 @@ void watch(OpState& st, Clock::time_point now);  // below
 }  // namespace
 
 void set_interrupt_poll(InterruptPoll poll) { g_poll.store(poll); }
+
+namespace {
+std::atomic<GilProbe> g_gil_probe{nullptr};
+std::atomic<bool> g_gil_audit{false};
+}  // namespace
+void set_gil_probe(GilProbe probe) { g_gil_probe.store(probe); }
+void set_gil_audit(bool on) { g_gil_audit.store(on, std::memory_order_relaxed); }
+void gil_audit_point(const char* where) {
+    if (!g_gil_audit.load(std::memory_order_relaxed)) return;
+    if (const GilProbe probe = g_gil_probe.load()) probe(where);
+}
 void set_progress_report(ProgressReport report) { g_report.store(report); }
 void set_notice_report(NoticeReport report) { g_notice.store(report); }
 void set_progress_after(double seconds) { g_report_after.store(seconds); }
@@ -292,6 +303,7 @@ void run_watched(const std::function<void()>& work) {
 void run_step_watched(const std::function<void()>& step) {
     OpState* op = t_op;
     if (!op || !t_watching) {
+        gil_audit_point("blocking step");
         step();
         return;
     }
