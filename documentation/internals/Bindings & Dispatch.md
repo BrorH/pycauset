@@ -47,8 +47,8 @@ kernel) is [[internals/Compute Architecture]].
 - **Element access skips pybind11's call.** A pybind11 call costs 0.3-0.45 us (NumPy reads an
   element in 0.03-0.07 us), so each matrix and vector class also has CPython mapping slots, and
   each vector class the sequence slot iteration uses (`fast_subscript.hpp`, installed at the end
-  of `bind_matrix_classes` / `bind_vector_classes`): a key of two integers in range (one for an
-  untransposed vector; an exact `int` or one of NumPy's own integer scalars, nothing that runs
+  of `bind_matrix_classes` / `bind_vector_classes`): a key of two integers in range (one for a
+  vector; an exact `int` or one of NumPy's own integer scalars, nothing that runs
   Python code) goes straight to the element reader or writer the bound `__getitem__` /
   `__setitem__` call for it (`element_get` / `element_set`, `vector_element_get` /
   `vector_element_set`). Every other call (other keys, out of range, `del`, rows of a matrix)
