@@ -531,7 +531,7 @@ logarithm (expm(L) = A), with SciPy's algorithms and values. They are not the el
 | identity `s I` | `f(s) I` |
 | real symmetric, complex Hermitian | `V f(w) V^H` from `eigh`, of the same class |
 | triangular | triangular |
-| strictly triangular, such as a causal matrix | `expm`: `I + C + C^2 / 2! + ...`, a unit triangle; `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
+| strictly triangular, such as a causal matrix | `expm`: a unit triangle (the triangular route, its diagonal exactly 1); `sqrtm` and `logm` have no answer (a nilpotent matrix has no logarithm, and `logm` raises) |
 | anything else | dense |
 
 ```pycon
