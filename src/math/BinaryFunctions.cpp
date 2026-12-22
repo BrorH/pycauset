@@ -1,7 +1,7 @@
 // Element-wise functions of two operands (BinaryFunctions.hpp): one entry for every function of the
 // table below (protocol: Adding Operations).
 //
-//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a, s), a 1 x 1 matrix
+//   entry:      binary_function(a, b, f); a scalar operand is scalar_operand(a's dtype, s), a 1 x 1 matrix
 //   result:     NumPy's promotion (promotion::resolve); an integer result widened by value bounds
 //               where its exact values need it (INT_MIN // -1, 1 << 40, 3 ** 50), never wrapping
 //   class:      the function's algebra (StructureResolver.hpp), which for the divisions depends on
@@ -257,8 +257,7 @@ std::unique_ptr<MatrixBase> binary_function(const MatrixBase& a, const MatrixBas
     });
 }
 
-std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s) {
-    const DataType ad = a.get_data_type();
+std::unique_ptr<MatrixBase> scalar_operand(DataType ad, const ScalarArg& s) {
     if (s.beyond_64_bits && is_integer_or_bit(ad))
         throw std::overflow_error("Python integer out of bounds for " + std::string(dtype_name(ad)));
     DataType d = promotion::scalar_dtype(ad, s);

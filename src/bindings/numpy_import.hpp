@@ -224,7 +224,7 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
     });
 }
 
-enum class ImportAs { Vector, Matrix, Row };  // Row: a 1-D array as a 1 x n matrix
+enum class ImportAs { Vector, Matrix };
 
 // Hidden like the pybind11 types it holds (-Wattributes: a struct with default visibility and
 // hidden-visibility members).
@@ -256,8 +256,8 @@ inline NumpyLayout numpy_layout(const py::array& array_in, ImportAs as) {
     return l;
 }
 
-inline std::shared_ptr<MatrixBase> import_numpy_matrix(const py::array& array, ImportAs as) {
-    const NumpyLayout l = numpy_layout(array, as);
+inline std::shared_ptr<MatrixBase> matrix_from_numpy(const py::array& array) {
+    const NumpyLayout l = numpy_layout(array, ImportAs::Matrix);
     // No RAM check: allocation puts an object the memory budget has no room for in a file.
     // Every element is written by fill_from_numpy, so RAM storage is not zeroed first (it was
     // zeroed, then overwritten: pc.matrix(ndarray) 0.8x NumPy's copy). Bool
@@ -276,118 +276,12 @@ inline std::shared_ptr<VectorBase> vector_from_numpy(const py::array& array) {
     const NumpyLayout l = numpy_layout(array, ImportAs::Vector);
     std::shared_ptr<VectorBase> out;
     {
-        std::optional<pycauset::UninitializedStorage> u;  // as import_numpy_matrix
+        std::optional<pycauset::UninitializedStorage> u;  // as matrix_from_numpy
         if (l.dt != DataType::BIT) u.emplace();
         out = pycauset::ObjectFactory::create_vector(l.cols, l.dt, pycauset::Structure::VECTOR);
     }
     fill_from_numpy(l.data, l.s0, l.s1, l.rows, l.cols, l.dt, *out);
     return out;
 }
-
-inline std::shared_ptr<MatrixBase> matrix_from_numpy(const py::array& array) {
-    return import_numpy_matrix(array, ImportAs::Matrix);
-}
-
-// An operand of an element-wise operation: 2-D as is, 1-D as a row (NumPy broadcasting).
-inline std::shared_ptr<MatrixBase> elementwise_operand_matrix_from_numpy(const py::array& array) {
-    const auto nd = array.ndim();
-    if (nd != 1 && nd != 2) throw py::value_error("Unsupported array rank for elementwise operation");
-    return import_numpy_matrix(array, nd == 2 ? ImportAs::Matrix : ImportAs::Row);
-}
-
-// The other operand of a comparison as an engine matrix (nullptr: not an operand, so the
-// operator returns NotImplemented): a matrix as is, a vector as its 1 x n row, an ndarray
-// through the one normalised import (1-D: a row, as in arithmetic), a Python or NumPy scalar as a
-// 1 x 1 matrix of its NumPy dtype.
-inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
-    // A 0-d array: the scalar it holds.
-    const py::object other = (py::isinstance<py::array>(other_in) && other_in.cast<py::array>().ndim() == 0)
-                                 ? other_in[py::tuple()]
-                                 : other_in;
-    if (is_matrix_object(other)) return other.cast<std::shared_ptr<MatrixBase>>();
-    if (is_vector_object(other)) {
-        return std::shared_ptr<MatrixBase>(pycauset::as_row_matrix(other.cast<const VectorBase&>()).release());
-    }
-    if (py::isinstance<py::array>(other)) return elementwise_operand_matrix_from_numpy(other.cast<py::array>());
-    // A list or tuple is no operand (as for + and *), and it is said: falling back to Python's
-    // identity test would give one False where NumPy compares element-wise.
-    if (py::isinstance<py::list>(other) || py::isinstance<py::tuple>(other))
-        throw py::type_error("a list or tuple operand: comparisons and bitwise operators take PyCauset objects, NumPy "
-                             "arrays and scalars; "
-                             "convert it first (pc.asarray(...) or np.asarray(...))");
-    PyObject* p = other.ptr();
-    py::module_ np = py::module_::import("numpy");
-    if (PyBool_Check(p) || PyLong_Check(p) || PyFloat_Check(p) || PyComplex_Check(p) ||
-        py::isinstance(other, np.attr("generic"))) {
-        py::array arr = np.attr("asarray")(other).attr("reshape")(1, 1);
-        if (arr.dtype().kind() == 'O') return nullptr;  // a Python int beyond 64 bits
-        return matrix_from_numpy(arr);
-    }
-    return nullptr;
-}
-
-// A Python float / int / complex is weak (NEP 50): against a float32 / float16 / complex64 /
-// complex_float16 operand NumPy 2 first rounds it to that precision (complex64 for a complex
-// scalar against a real one; complex_float16: each part to float16), then compares
-// (`float32 [0.1] == 0.1` is True). Other operands and
-// strong values (NumPy scalars, arrays, bools): unchanged.
-inline py::object weak_scalar(DataType dt, const py::object& other) {
-    PyObject* p = other.ptr();
-    if (PyBool_Check(p) || !(PyLong_Check(p) || PyFloat_Check(p) || PyComplex_Check(p))) return other;
-    // np.float64 and np.complex128 subclass Python's float and complex but are strong: NumPy
-    // compares float32 [0.1] == np.float64(0.1) in float64 (False).
-    if (py::isinstance(other, py::module_::import("numpy").attr("generic"))) return other;
-    const bool cx = PyComplex_Check(p);
-    const int bits = rules::float_part_bits(dt);  // float32 / float16 and their complex types only
-    if (bits == 0 || bits == 64) return other;
-    const char* to = cx || is_complex_dtype(dt) ? "complex64" : bits == 32 ? "float32" : "float16";
-    py::module_ np = py::module_::import("numpy");
-    py::object state = np.attr("errstate")(py::arg("all") = "ignore");  // 1e39 -> float32 inf, as NumPy's
-    state.attr("__enter__")();
-    py::object out;
-    try {
-        const py::object x = PyLong_Check(p) ? py::object(py::float_(other)) : other;
-        if (dt == DataType::COMPLEX_FLOAT16) {
-            const std::complex<double> z = x.cast<std::complex<double>>();
-            out = np.attr("complex64")(py::cast(std::complex<double>(np.attr("float16")(z.real()).cast<double>(),
-                                                                     np.attr("float16")(z.imag()).cast<double>())));
-        } else {
-            out = np.attr(to)(x);
-        }
-    } catch (...) {
-        state.attr("__exit__")(py::none(), py::none(), py::none());
-        throw;
-    }
-    state.attr("__exit__")(py::none(), py::none(), py::none());
-    return out;
-}
-
-// `a op k` for a Python int k beyond 64 bits (NumPy 2 answers these comparisons; the scalar
-// does not convert to an engine dtype). Every integer or bool element is
-// on one side of k: a dense bool matrix of one value. A float or complex `a` compares with
-// float(k), as NumPy's. Null when `other` is not such an int.
-inline std::unique_ptr<MatrixBase> huge_int_compare(const MatrixBase& a, const py::object& other, pycauset::CompareOp op) {
-    if (!PyLong_Check(other.ptr()) || PyBool_Check(other.ptr())) return nullptr;
-    int overflow = 0;
-    (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
-    if (overflow == 0) return nullptr;  // fits int64
-    if (overflow > 0) {
-        unsigned long long u = PyLong_AsUnsignedLongLong(other.ptr());
-        if (!(u == static_cast<unsigned long long>(-1) && PyErr_Occurred())) return nullptr;  // fits uint64
-        PyErr_Clear();
-    }
-    const DataType dt = a.get_data_type();
-    if (is_complex_dtype(dt) || is_real_float_dtype(dt)) {
-        const auto k = compare_operand(weak_scalar(dt, py::float_(other)));
-        return k ? pycauset::compare(a, *k, op) : nullptr;
-    }
-    using C = pycauset::CompareOp;
-    const bool above = overflow > 0;  // k above every element
-    const bool truth = above ? (op == C::Ne || op == C::Lt || op == C::Le) : (op == C::Ne || op == C::Gt || op == C::Ge);
-    auto out = std::make_unique<pycauset::DenseMatrix<bool>>(a.rows(), a.cols(), std::string());
-    if (truth) out->fill(true);
-    return out;
-}
-
 
 }  // namespace pycauset_bindings::numpy_import

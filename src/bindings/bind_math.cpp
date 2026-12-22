@@ -93,7 +93,7 @@ void bind_math_ops(py::module_& m) {
             if (!to_scalar_arg(o, s))
                 throw py::type_error("unsupported operand of type " + std::string(py::str(o.get_type().attr("__name__"))) +
                                      " for " + name);
-            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other, s).release());
+            return std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(other.get_data_type(), s).release());
         };
         if (!a && !b) throw py::type_error(name + ": needs a matrix or vector operand");
         if (!a) a = scalar(x, *b);
@@ -155,16 +155,13 @@ void bind_math_ops(py::module_& m) {
         for (size_t q = where ? 1 : 0; q < 3; ++q)
             if (m[q]) dtypes.push_back(m[q]->get_data_type());
         if (where && dtypes.empty() && m[0]) dtypes.push_back(m[0]->get_data_type());
-        std::shared_ptr<pycauset::MatrixBase> like;
-        if (!dtypes.empty())
-            like = pycauset::ObjectFactory::create_matrix(1, 1, pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes),
-                                                          pycauset::Structure::DENSE, std::string());
         for (size_t q = 0; q < 3; ++q) {
             if (m[q] || in[q].is_none()) continue;
             pycauset::ScalarArg s;
-            if (!like || !to_scalar_arg(in[q], s))
+            if (dtypes.empty() || !to_scalar_arg(in[q], s))
                 throw py::type_error(name + ": unsupported operand of type " + std::string(py::str(in[q].get_type().attr("__name__"))));
-            m[q] = std::shared_ptr<pycauset::MatrixBase>(pycauset::scalar_operand(*like, s).release());
+            m[q] = std::shared_ptr<pycauset::MatrixBase>(
+                pycauset::scalar_operand(pycauset::values_dtype(pycauset::BinaryFn::Maximum, dtypes), s).release());
         }
         if (!m[0]) throw py::type_error(name + ": needs a matrix or vector operand");
         double work = 0;

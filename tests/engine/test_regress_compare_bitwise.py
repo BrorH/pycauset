@@ -1166,14 +1166,23 @@ def test_tester_h_argument_errors_are_numpys_not_the_bindings():
     assert vis._subset(10, 20, False, "plot_hasse") == (None, "")
 
 
-def test_comparison_with_a_list_raises_instead_of_testing_identity():
-    # `v == [1, 2, 3]` was Python's identity test (False).
+def test_a_list_operand_is_an_array_for_every_operator():
+    # `v == [1, 2, 3]` was Python's identity test (False), then a TypeError (catalog 170), while
+    # `M // [1, 2]` took the list as NumPy does. One operand front (operand.hpp): a list or tuple
+    # is np.asarray's array for every operator, as in NumPy.
     v, M = pc.vector([1.0, 2.0, 3.0]), pc.matrix(np.array([[1, 2], [3, 4]]))
-    for f in (lambda: v == [1.0, 2.0, 3.0], lambda: v != (1.0, 2.0, 3.0), lambda: M == [[1, 2], [3, 4]],
-              lambda: [1.0, 2.0, 3.0] == v, lambda: M < [[1, 2], [3, 4]]):
-        with pytest.raises(TypeError):
-            f()
-    assert list(v == np.array([1.0, 2.0, 3.0])) == [True, True, True]
+    v_np, M_np = np.array([1.0, 2.0, 3.0]), np.array([[1, 2], [3, 4]])
+    cases = [(lambda a: a == [1.0, 2.0, 3.0], v, v_np), (lambda a: a != (1.0, 2.0, 3.0), v, v_np),
+             (lambda a: a == [[1, 2], [3, 4]], M, M_np), (lambda a: [1.0, 5.0, 3.0] == a, v, v_np),
+             (lambda a: a < [[1, 2], [3, 5]], M, M_np), (lambda a: a + [1, 2], M, M_np),
+             (lambda a: [10, 20] - a, M, M_np), (lambda a: a * (2, 3), M, M_np), (lambda a: a / [[1], [2]], M, M_np),
+             (lambda a: a & [1, 0], M, M_np), (lambda a: a // [1, 2], M, M_np), (lambda a: a + [1.0, 2.0, 3.0], v, v_np)]
+    for f, a, a_np in cases:
+        got, want = np.asarray(f(a)), f(a_np)
+        assert got.dtype == want.dtype and got.shape == want.shape, (got, want)
+        np.testing.assert_array_equal(got, want)
+    with pytest.raises(ValueError):
+        M + [1, 2, 3]  # shapes that do not broadcast, as NumPy's
 
 
 def test_a_view_whose_values_overflow_does_not_derive_from_the_cached_unscaled_answer():

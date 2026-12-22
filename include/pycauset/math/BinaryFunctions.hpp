@@ -47,9 +47,9 @@ DataType binary_function_dtype(BinaryFn f, DataType a, DataType b);
 // not. For two operands it is binary_function_dtype.
 DataType values_dtype(BinaryFn f, std::span<const DataType> dtypes);
 
-// The scalar s as the 1 x 1 operand it is against a: NumPy's dtype for it (a NumPy scalar its own,
+// The scalar s as the 1 x 1 operand it is against a matrix of dtype a: NumPy's dtype for it (a NumPy scalar its own,
 // a Python one weak: the matrix's kind, a bool matrix's Python int as int8), an integer wider where
 // its value needs it (value bounds: int8 M // 300 holds 300 in int16).
-std::unique_ptr<MatrixBase> scalar_operand(const MatrixBase& a, const ScalarArg& s);
+std::unique_ptr<MatrixBase> scalar_operand(DataType a, const ScalarArg& s);
 
 }  // namespace pycauset

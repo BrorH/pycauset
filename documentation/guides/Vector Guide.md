@@ -72,7 +72,8 @@ DenseVector([9, 8, 7], dtype=int32)
 DenseVector([0.5, 1. , 1.5], dtype=float64)
 ```
 
-A Python list is not an operand: wrap it with [`pc.vector`](../docs/functions/pycauset.vector.md) (or `np.array`) first.
+A Python list or tuple is an operand as NumPy reads it (`np.asarray`): `v + [1, 2, 3]` and `M < [[1, 2], [3, 4]]` work
+as they do on NumPy arrays.
 
 Integers never wrap ([[guides/Value Bounds|Value Bounds]]). Where NumPy's `int8` sum of 100 and
 100 wraps to -56, PyCauset widens:
