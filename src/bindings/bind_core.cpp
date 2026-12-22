@@ -9,6 +9,7 @@
 #include "bindings_common.hpp"
 #include "element_conversion.hpp"
 #include "pycauset/math/Reductions.hpp"
+#include "pycauset/math/Scans.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 
 #include "pycauset/core/ParallelUtils.hpp"
@@ -122,6 +123,32 @@ void bind_core(py::module_& m) {
         return py::cast(std::shared_ptr<pycauset::VectorBase>(out.release()));
     }, py::arg("x").none(false), py::arg("op"), py::arg("axis"),
           "Internal: a matrix's reduction `op` along an axis (pc.sum, pc.max, ...); None for a pending product's sums.");
+    // Running sums and products (Scans.hpp): python/pycauset/_internal/api/reductions.py's cumsum, ...
+    const auto scan_op = [](const std::string& op) {
+        if (op == "cumsum") return pycauset::ScanOp::Sum;
+        if (op == "cumprod") return pycauset::ScanOp::Prod;
+        if (op == "nancumsum") return pycauset::ScanOp::NanSum;
+        if (op == "nancumprod") return pycauset::ScanOp::NanProd;
+        throw py::value_error("_scan: unknown operation " + op);
+    };
+    const auto scan_dtype = [](const py::object& dtype) { return dtype.is_none() ? pycauset::DataType::UNKNOWN : dtype_arg(dtype); };
+    m.def("_accumulate_dtype", [](const py::object& dtype) {
+        return std::string(pycauset::dtype_name(pycauset::promotion::resolve_accumulate(dtype_arg(dtype))));
+    }, py::arg("dtype"), "Internal: a running sum's or product's dtype, and a sum's along an axis (promotion::resolve_accumulate).");
+    m.def("_scan", [scan_op, scan_dtype](const pycauset::MatrixBase& mat, const std::string& op, int axis, const py::object& dtype) {
+        const auto o = scan_op(op);
+        const auto dt = scan_dtype(dtype);
+        auto out = ::maybe_without_gil(mat.rows() * mat.cols(), {&mat}, [&] { return pycauset::accumulate(mat, o, axis, dt); });
+        if (axis == -1) return py::cast(std::shared_ptr<pycauset::VectorBase>(pycauset::as_vector(std::move(out), false).release()));
+        return py::cast(std::shared_ptr<pycauset::MatrixBase>(out.release()));
+    }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none(),
+          "Internal: the running sum or product `op` of a matrix along axis 0, 1 or -1 (the flattening: a vector).");
+    m.def("_scan", [scan_op, scan_dtype](const pycauset::VectorBase& v, const std::string& op, int, const py::object& dtype) {
+        const auto o = scan_op(op);
+        const auto dt = scan_dtype(dtype);
+        return std::shared_ptr<pycauset::VectorBase>(
+            ::maybe_without_gil(v.size(), {&v}, [&] { return pycauset::accumulate(v, o, dt); }).release());
+    }, py::arg("x").none(false), py::arg("op"), py::arg("axis"), py::arg("dtype") = py::none());
     // Whole-matrix reductions of B6 (Reductions.hpp), each for a matrix and a vector: f computes
     // without the GIL, to_py converts with it.
     const auto whole = [&](const char* name, auto f, auto to_py, const char* doc) {

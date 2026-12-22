@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pycauset/core/DTypeDispatch.hpp"
+#include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ScalarUtils.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
@@ -213,6 +214,9 @@ std::unique_ptr<MatrixBase> widen_bit_view(const MatrixBase& m, DataType dt) {
 }  // namespace
 
 std::unique_ptr<MatrixBase> widen(const MatrixBase& m, DataType dt) {
+    // An operand's copy, never the call's result: it takes no destination (A -= B with B uint64
+    // widened to A's int64 class wrote B's values into A, and the call then raised: prover 6, W3).
+    core::Destination::Aside aside;
     if (m.get_data_type() == dt) {
         auto c = m.clone();
         return std::unique_ptr<MatrixBase>(static_cast<MatrixBase*>(c.release()));
