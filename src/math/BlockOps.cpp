@@ -3,6 +3,9 @@
 #include "pycauset/math/BlockOps.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <complex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -10,12 +13,17 @@
 #include "pycauset/core/Destination.hpp"
 #include "pycauset/core/ObjectFactory.hpp"
 #include "pycauset/core/PromotionResolver.hpp"
+#include "pycauset/math/DerivedAlgebra.hpp"
+#include "pycauset/math/Determinant.hpp"
 #include "pycauset/math/Gather.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/Reductions.hpp"
 #include "pycauset/math/ScalarOps.hpp"
 #include "pycauset/math/VectorOps.hpp"
+#include "pycauset/math/ViewRead.hpp"
+#include "pycauset/math/ViewValue.hpp"
 #include "pycauset/matrix/BlockMatrix.hpp"
+#include "pycauset/matrix/DenseMatrix.hpp"
 
 namespace pycauset::block {
 
@@ -58,6 +66,20 @@ std::shared_ptr<MatrixBase> tile_of(const MatrixBase& x, uint64_t r0, uint64_t r
     if (grid_of(x) && t->get_data_type() != x.get_data_type())
         t = shared(convert(*t, x.get_data_type(), Keep::Structure));
     return t;
+}
+
+// Whether rows [r0, r1) x columns [c0, c1) of m (non-empty) hold only structural zeros of its
+// class: m a structural zero; wholly below a triangle's stored part (above it for a transposed
+// one); off the diagonal of a diagonal or identity. Its view keeps them 0 (a finite factor).
+bool in_zero_region(const MatrixBase& m, uint64_t r0, uint64_t r1, uint64_t c0, uint64_t c1) {
+    if (cls::structural_zero(m)) return true;
+    if (m.is_subview() || view_value(0.0, m.get_scalar(), m.is_conjugated()) != std::complex<double>(0.0, 0.0)) return false;
+    const Structure st = m.get_structure();
+    if (st == Structure::DIAGONAL || st == Structure::IDENTITY) return r1 <= c0 || c1 <= r0;
+    if (st != Structure::TRIANGULAR) return false;
+    // Upper: (i, j) is zero for i > j (i >= j without a stored diagonal); lower: its transpose.
+    const uint64_t strict = cls::stored_diagonal(m) ? 0 : 1;
+    return m.is_transposed() ? c0 + strict >= r1 : r0 + strict >= c1;
 }
 
 uint64_t broadcast_axis(const std::vector<const MatrixBase*>& ops, bool rows) {
@@ -113,6 +135,20 @@ std::unique_ptr<MatrixBase> leaf_product(const MatrixBase& a, const MatrixBase& 
     return dispatch_matmul(a, b);
 }
 
+// Whether every value of m is finite (so a zero block times it is zero, as NumPy's product of the
+// assembled matrices gives: 0 * inf is nan): an integer or bool class with a finite factor, or
+// float storage whose kept magnitudes (one scan a version) stay finite under its factor. False
+// where that is not known (a window, a grid): the product is then computed.
+bool finite_values(const MatrixBase& m) {
+    const std::complex<double> f = m.get_scalar();
+    const double k = std::abs(f.real()) + std::abs(f.imag());
+    if (!std::isfinite(k)) return false;
+    const DataType dt = m.get_data_type();
+    if (is_integer_or_bit(dt) && !grid_of(m)) return true;
+    const auto mags = stored_magnitudes(m, true);
+    return mags && !mags->nonfinite && std::isfinite(mags->hi * k);
+}
+
 // acc + p, written over acc's storage where the sum has acc's class, dtype and shape (one tile
 // for a whole sum of products, not one a term: Destination.hpp), else the sum's own storage.
 std::unique_ptr<MatrixBase> added(std::unique_ptr<MatrixBase> acc, const MatrixBase& p) {
@@ -123,6 +159,12 @@ std::unique_ptr<MatrixBase> added(std::unique_ptr<MatrixBase> acc, const MatrixB
 }
 
 }  // namespace
+
+std::shared_ptr<MatrixBase> zero_block(uint64_t rows, uint64_t cols, DataType dtype) {
+    auto z = ObjectFactory::create_matrix(rows, cols, dtype, Structure::IDENTITY);
+    z->set_scalar(0.0);
+    return shared(std::move(z));
+}
 
 bool any_grid(const std::vector<const MatrixBase*>& operands) {
     return std::any_of(operands.begin(), operands.end(), [](const MatrixBase* m) { return grid_of(*m) != nullptr; });
@@ -141,6 +183,7 @@ std::shared_ptr<MatrixBase> cut(const MatrixBase& m, uint64_t r0, uint64_t r1, u
     // A principal window of a structured class is one of that class (a diagonal block of a
     // triangle is a triangle; of a causal matrix, a causal matrix).
     const bool principal = r0 == c0 && r1 == c1 && rows > 0;
+    if (rows > 0 && cols > 0 && in_zero_region(m, r0, r1, c0, c1)) return zero_block(rows, cols, m.get_data_type());
     if (principal && st == Structure::IDENTITY) {
         auto id = ObjectFactory::create_matrix(rows, rows, m.get_data_type(), Structure::IDENTITY);
         id->set_scalar(m.get_scalar());
@@ -242,6 +285,9 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
                     ta = tile_of(a, rp[bi], rp[bi + 1], kp[k], kp[k + 1]);
                     tb = tile_of(b, kp[k], kp[k + 1], cp[bj], cp[bj + 1]);
                 }
+                // A zero block times finite values adds nothing (the result's zero block below).
+                if ((cls::structural_zero(*ta) && finite_values(*tb)) || (cls::structural_zero(*tb) && finite_values(*ta)))
+                    continue;
                 if (float_result && !acc && ta->get_structure() == Structure::DENSE && tb->get_structure() == Structure::DENSE) {
                     waiting.emplace_back(std::move(ta), std::move(tb));
                     continue;
@@ -252,11 +298,182 @@ std::unique_ptr<MatrixBase> matmul(const MatrixBase& a, const MatrixBase& b) {
             }
             std::vector<std::pair<const MatrixBase*, const MatrixBase*>> terms;  // (all of them, or none)
             for (const auto& [x, y] : waiting) terms.emplace_back(x.get(), y.get());
-            if (!acc && !(acc = dense_product_sum(terms)))
+            if (!acc && !terms.empty() && !(acc = dense_product_sum(terms)))
                 for (const auto& [x, y] : waiting) product(*x, *y);
+            if (!acc) {  // every term a zero block's
+                leaves.push_back(zero_block(rp[bi + 1] - rp[bi], cp[bj + 1] - cp[bj], want));
+                continue;
+            }
             leaves.push_back(shared(std::move(acc)));
         }
     return result_grid(rp, cp, std::move(leaves));
+}
+
+bool block_multiply(const MatrixBase& m, const double* x, uint64_t w, double* y, BlockSums sums) {
+    const BlockMatrix* grid = grid_of(m);
+    // (Exact: each column bit for bit as the grid's matrix-vector product, which sums in its own order.)
+    if (!grid || sums == BlockSums::Exact || m.rows() != m.cols()) return false;
+    const auto g = grid->resolved();
+    const auto& rp = g->row_partitions();
+    const auto& cp = g->col_partitions();
+    const uint64_t n = m.rows();
+    const bool finite_x = std::all_of(x, x + n * w, [](double v) { return std::isfinite(v); });
+    std::fill(y, y + n * w, 0.0);
+    std::vector<double> part;
+    for (uint64_t I = 0; I < g->block_rows(); ++I) {
+        const uint64_t r0 = rp[I], h = rp[I + 1] - r0;
+        if (h == 0) continue;
+        for (uint64_t J = 0; J < g->block_cols(); ++J) {  // a fixed order: the same sum on every call
+            const uint64_t c0 = cp[J], k = cp[J + 1] - c0;
+            const MatrixBase& leaf = *g->leaf(I, J);
+            if (k == 0 || (finite_x && cls::structural_zero(leaf))) continue;
+            part.assign(h * w, 0.0);
+            if (h == k) {
+                // A square leaf through its own block product (a closure's bit pass, a stored class's panels).
+                matrix_block_multiply(leaf, x + c0 * w, w, part.data(), sums);
+            } else {
+                DenseMatrix<double> xj(k, w, std::string());
+                std::copy(x + c0 * w, x + (c0 + k) * w, xj.data());
+                read_rows(*dispatch_matmul(leaf, xj), 0, h, part.data());
+            }
+            double* yi = y + r0 * w;
+            for (uint64_t q = 0; q < h * w; ++q) yi[q] += part[q];
+        }
+    }
+    return true;
+}
+
+namespace {
+
+// A square grid as a block triangle: the rows and columns cut at the union of its partitions (so
+// every diagonal tile is square), and the tiles on one side of the diagonal all structural zeros
+// (decided by class: never by reading values). tile(I, J) is in the grid's dtype (class kept),
+// null where it is a zero block.
+struct Triangle {
+    std::vector<uint64_t> p;
+    bool upper = false;  // the tiles below the diagonal are zero
+    bool lower = false;  // the tiles above it are zero (both: block-diagonal)
+    std::vector<std::shared_ptr<MatrixBase>> t;
+    uint64_t blocks() const { return p.size() - 1; }
+    const std::shared_ptr<MatrixBase>& tile(uint64_t I, uint64_t J) const { return t[I * blocks() + J]; }
+};
+
+std::optional<Triangle> triangle_of(const MatrixBase& a) {
+    if (!grid_of(a) || a.rows() != a.cols() || a.rows() == 0) return std::nullopt;
+    Triangle tr;
+    tr.p = refine({parts_of(a, true), parts_of(a, false)}, a.rows());
+    tr.p.erase(std::unique(tr.p.begin(), tr.p.end()), tr.p.end());
+    const uint64_t N = tr.blocks();
+    if (N < 2) return std::nullopt;
+    tr.t.resize(N * N);
+    bool below = true, above = true;
+    for (uint64_t I = 0; I < N; ++I)
+        for (uint64_t J = 0; J < N; ++J) {
+            auto x = cut(a, tr.p[I], tr.p[I + 1], tr.p[J], tr.p[J + 1]);
+            if (I != J && cls::structural_zero(*x)) continue;
+            (I > J ? below : above) &= I == J;
+            tr.t[I * N + J] = x->get_data_type() == a.get_data_type() ? x : shared(convert(*x, a.get_data_type(), Keep::Structure));
+        }
+    tr.upper = below;
+    tr.lower = above;
+    if (!tr.upper && !tr.lower) return std::nullopt;
+    return tr;
+}
+
+}  // namespace
+
+std::optional<std::complex<double>> determinant(const MatrixBase& a) {
+    const auto tr = triangle_of(a);
+    if (!tr) return std::nullopt;
+    std::complex<double> d(1.0, 0.0);
+    bool nan = false;
+    for (uint64_t I = 0; I < tr->blocks(); ++I) {
+        const auto di = pycauset::determinant(*tr->tile(I, I));
+        nan |= std::isnan(di.real()) || std::isnan(di.imag());
+        d *= di;
+    }
+    if (nan || (std::isfinite(d.real()) && std::isfinite(d.imag()) && d != std::complex<double>(0.0, 0.0))) return d;
+    // The running product left double range (or reached 0): sign * exp(sum of logs), as the
+    // determinant of one matrix does.
+    const auto [sign, logabs] = *block::slogdet(a);
+    const double magnitude = std::exp(logabs);
+    return std::complex<double>(sign.real() == 0.0 ? 0.0 : sign.real() * magnitude, sign.imag() == 0.0 ? 0.0 : sign.imag() * magnitude);
+}
+
+std::optional<std::pair<std::complex<double>, double>> slogdet(const MatrixBase& a) {
+    const auto tr = triangle_of(a);
+    if (!tr) return std::nullopt;
+    std::complex<double> sign(1.0, 0.0);
+    double logabs = 0.0;
+    for (uint64_t I = 0; I < tr->blocks(); ++I) {
+        const auto [s, l] = pycauset::slogdet(*tr->tile(I, I));
+        if (s == std::complex<double>(0.0, 0.0)) return std::make_pair(std::complex<double>(0.0, 0.0), -INFINITY);
+        sign *= s;
+        logabs += l;
+    }
+    return std::make_pair(sign, logabs);
+}
+
+std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b) {
+    const auto tr = triangle_of(a);
+    if (!tr) return nullptr;
+    const uint64_t N = tr->blocks();
+    const auto& p = tr->p;
+    // Block substitution: x_I = A_II^-1 (b_I - sum_J A_IJ x_J) over the solved J, from the last
+    // block row up (block upper) or the first down; each solve and product the leaves' own.
+    std::vector<BlockMatrix::Leaf> x(N);
+    for (uint64_t s = 0; s < N; ++s) {
+        const uint64_t I = tr->upper ? N - 1 - s : s;
+        std::shared_ptr<MatrixBase> rhs = cut(b, p[I], p[I + 1], 0, b.cols());
+        for (uint64_t J = 0; J < N; ++J)
+            if (x[J] && tr->tile(I, J)) rhs = shared(subtract(*rhs, *dispatch_matmul(*tr->tile(I, J), *x[J])));
+        x[I] = shared(pycauset::solve(*tr->tile(I, I), *rhs));
+    }
+    const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
+    // (solve's result is dense, as NumPy's)
+    return convert(*BlockMatrix::of_leaves(p, {0, b.cols()}, std::move(x), dt), dt);
+}
+
+std::unique_ptr<MatrixBase> inverse(const MatrixBase& a) {
+    const auto tr = triangle_of(a);
+    if (!tr) return nullptr;
+    // A block lower triangle: the transpose of its transpose's inverse.
+    if (!tr->upper) return block::inverse(*a.transpose())->transpose();
+    const uint64_t N = tr->blocks();
+    const auto& p = tr->p;
+    const DataType dt = lapack_dtype(a.get_data_type(), a.get_data_type());
+    // The inverse X is block upper triangular: X_JJ = A_JJ^-1, X_IJ = -X_II sum_{I<K<=J} A_IK X_KJ.
+    std::vector<BlockMatrix::Leaf> X(N * N);
+    for (uint64_t J = 0; J < N; ++J) {
+        X[J * N + J] = shared(pycauset::inverse(*tr->tile(J, J)));
+        for (uint64_t I = J; I-- > 0;) {
+            std::unique_ptr<MatrixBase> sum;
+            for (uint64_t K = I + 1; K <= J; ++K) {
+                const auto& xk = X[K * N + J];
+                if (!tr->tile(I, K) || cls::structural_zero(*xk)) continue;
+                auto term = dispatch_matmul(*tr->tile(I, K), *xk);
+                sum = sum ? add(*sum, *term) : std::move(term);
+            }
+            X[I * N + J] = sum ? shared(negate(*dispatch_matmul(*X[I * N + I], *sum)))
+                               : zero_block(p[I + 1] - p[I], p[J + 1] - p[J], dt);
+        }
+        for (uint64_t I = J + 1; I < N; ++I) X[I * N + J] = zero_block(p[I + 1] - p[I], p[J + 1] - p[J], dt);
+    }
+    return BlockMatrix::of_leaves(p, p, std::move(X));
+}
+
+std::unique_ptr<VectorBase> eigvals(const MatrixBase& a) {
+    const auto tr = triangle_of(a);
+    if (!tr) return nullptr;
+    // The union of the diagonal blocks' eigenvalues, block by block.
+    std::vector<std::complex<double>> z;
+    DataType dt = DataType::UNKNOWN;
+    for (uint64_t I = 0; I < tr->blocks(); ++I) {
+        const auto w = pycauset::eigvals(*tr->tile(I, I));
+        dt = w->get_data_type();
+        for (uint64_t i = 0; i < w->size(); ++i) z.push_back(w->get_element_as_complex(i));
+    }
+    return derived_algebra::make_vector(dt, z);
 }
 
 }  // namespace pycauset::block

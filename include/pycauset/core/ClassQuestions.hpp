@@ -226,6 +226,12 @@ inline bool stored_diagonal(const MatrixBase& m) {
     return t != nullptr && t->has_diagonal();
 }
 
+// A structural zero: an identity of any shape whose factor is exactly 0, so every element is 0 and
+// none is stored. The zero block of a grid (math/BlockOps.hpp: products skip it, cut makes one).
+inline bool structural_zero(const MatrixBase& m) {
+    return m.get_structure() == Structure::IDENTITY && m.get_scalar() == std::complex<double>(0.0, 0.0);
+}
+
 // Bit storage as a packed upper triangle (a causal matrix, any view or diagonal), or nullptr.
 inline const TriangularMatrix<bool>* bit_triangle(const MatrixBase& m) { return as<TriangularMatrix<bool>>(m); }
 

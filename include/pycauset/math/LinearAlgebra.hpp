@@ -204,7 +204,8 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
 // matrix_block_multiply's exact sums (MatVec.cpp); null where that rule does not apply.
 std::unique_ptr<MatrixBase> closure_block_product(const MatrixBase& a, const MatrixBase& b);
 // The block width the eigensolver uses for `m`: where matrix_block_multiply takes one pass for
-// several vectors 4, or 16 for a stored class of 8 GB stored or more; else 1.
+// several vectors (a closure, a stored class, a grid: its leaves' block products) 4, or 16 for a
+// stored class of 8 GB stored or more; else 1.
 uint64_t matrix_block_width(const MatrixBase& m);
 // The width matrix_block_width gives where a block pass applies (A/B measurements): 0 the
 // default (4), 1 (single products), else 4, 8 or 16. Process-wide; returns the previous setting.

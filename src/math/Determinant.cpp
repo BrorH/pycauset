@@ -7,6 +7,7 @@
 
 #include "pycauset/compute/cpu/CpuSolver.hpp"
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/core/Errors.hpp"
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/math/ScalarOps.hpp"
@@ -60,6 +61,7 @@ static LuPivots pivots_of(const MatrixBase& a) {
 }
 
 static std::complex<double> determinant_compute(const MatrixBase& matrix) {
+    if (const auto d = block::determinant(matrix)) return *d;  // a block triangle: its diagonal blocks'
     const LuPivots lu = pivots_of(matrix);
     std::complex<double> det = lu.odd_permutation ? -1.0 : 1.0;
     for (const auto& p : lu.pivots) det *= p;
@@ -104,6 +106,7 @@ std::complex<double> determinant(const MatrixBase& matrix) {
 }
 
 static std::pair<std::complex<double>, double> slogdet_compute(const MatrixBase& matrix) {
+    if (const auto d = block::slogdet(matrix)) return *d;
     // Sum of logs: no overflow where the determinant itself is beyond double range.
     const LuPivots lu = pivots_of(matrix);
     std::complex<double> sign = lu.odd_permutation ? -1.0 : 1.0;

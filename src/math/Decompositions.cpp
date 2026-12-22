@@ -2,6 +2,7 @@
 // half of the linear algebra (declared in LinearAlgebra.hpp; products and element-wise
 // operations are in LinearAlgebra.cpp).
 #include "pycauset/core/ClassQuestions.hpp"
+#include "pycauset/math/BlockOps.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DerivedAlgebra.hpp"
 #include "pycauset/math/DtypeRules.hpp"
@@ -536,6 +537,7 @@ std::unique_ptr<MatrixBase> solve(const MatrixBase& a, const MatrixBase& b)
     if (a.rows() != b.rows()) {
         throw std::invalid_argument("solve: 'b' must have the same number of rows as 'a'");
     }
+    if (auto x = block::solve(a, b)) return x;  // a block triangle: block substitution
     const DataType dt = lapack_dtype(a.get_data_type(), b.get_data_type());
     if (const auto r = diagonal_rule(a))
         if (auto x = diagonal_solve(*r, b, false)) return x;
@@ -623,6 +625,7 @@ static std::unique_ptr<MatrixBase> inverse_compute(const MatrixBase& a) {
     const Structure st = a.get_structure();
     auto singular = []() -> std::unique_ptr<MatrixBase> { throw linalg_error("inverse: matrix is singular"); };
     if (n == 0) return make_matrix(Structure::DENSE, dt, 0, 0);
+    if (auto x = block::inverse(a)) return x;  // a block triangle: a grid of its blocks' inverses
 
     if (st == Structure::IDENTITY) {
         const std::complex<double> s = view_value(1.0, a.get_scalar(), a.is_conjugated());
@@ -1215,6 +1218,7 @@ static std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_c
 
 static std::unique_ptr<VectorBase> eigvals_compute(const MatrixBase& in) {
     require_square(in, "eigvals");
+    if (auto w = block::eigvals(in)) return w;  // a block triangle: its diagonal blocks'
     // Structure rule: a triangular (either orientation), diagonal or identity matrix's
     // eigenvalues are its diagonal entries, exactly (?geev returns them rounded, in its own order
     // for a lower triangle; NumPy does not order them either), in ?geev's result dtype: single

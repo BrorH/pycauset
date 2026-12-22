@@ -1272,7 +1272,7 @@ static bool stored_block_rule(const MatrixBase& m) {
 static constexpr uint64_t kWideBlockBytes = uint64_t{8000} * 1000 * 1000;  // 8 GB stored: 16-wide blocks
 
 uint64_t matrix_block_width(const MatrixBase& m) {
-    if (!closure_block_rule(m) && !stored_block_rule(m)) return 1;
+    if (!closure_block_rule(m) && !stored_block_rule(m) && !block::grid_of(m)) return 1;
     const uint64_t w = g_block_width.load();
     if (w) return w;
     // 4 by default: out of core a 4-wide pass of a closure costs a single pass (the disk is the
@@ -1296,6 +1296,8 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
     if (sums == BlockSums::OneDigit && w > 1 && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
+    // A grid: its leaves' products, each through its own route, zero blocks skipped.
+    if (block::block_multiply(m, x, w, y, sums)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {
