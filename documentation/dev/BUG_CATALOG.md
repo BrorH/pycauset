@@ -1673,3 +1673,36 @@ What it says:
   against 129.2 and 78.6 s; no guard stop (the stop in the table above did not repeat; 22 GB of
   commit room before each run). The spread between runs of one build is the drive's (its write
   readings differ by 2x). 9203afb's peak is 20.3-20.6 GB, 5ee3a67's 17.8-18.4 GB.
+
+### The scorecard on Windows at r2 3785a42 (with PR 391): `argmax` down the columns reads the file 3.8 times again (2026-12-22, 18:31-20:01 UTC; the PC)
+
+The PC's queue, same machine, files and settings as the tables above; r2 3785a42 (PR 391, the
+reductions' one split, merged) against r2 9203afb of 17:00 UTC. Runs `20261222T183816Z` (the
+drive: 2,250 / 2,870 MiB/s read, 1,453 / 684 MiB/s write, as before), `184046Z` (scorecard at
+54,000), `195304Z` (`pc_queue` at 80,000). The scorecard rows at 80,000 were not run (the job's
+time ran out: see `det` below). One run of each; the drive's writes differ by 2x between runs.
+
+| Row | n | r2 9203afb | r2 3785a42 | device read, before / now (file = 1) |
+|---|---|---|---|---|
+| `max(A, axis=0)` | 80,000 | 43.7 s | 36.3 s | 1.0 / 1.0 |
+| `max(A.T, axis=1)` | 80,000 | 45.7 s | 36.1 s | 1.0 / 1.0 |
+| `sum(A, axis=0)` | 80,000 | 33.7 s | 33.7 s | 1.0 / 1.0 |
+| `argmax(A, axis=0)` | 80,000 | 75.8 s | **151.1 s** | 1.0 / **3.8** |
+| `A += 1` on the loaded file | 80,000 | 66.9 s | 130.5 s | 1.0 / 1.0 |
+| `A + 1` | 54,000 | 27.9 s | 43.1 s | 1.0 / 1.0 |
+| `A += 1` | 54,000 | 33.2 s | 35.3 s | 1.0 / 1.0 |
+| `save(A)`, `save_npy(A)` | 54,000 | 29.5, 30.8 s | 31.8, 37.6 s | 1.0 / 1.0 |
+| the other rows at 54,000 | 54,000 | | within 5% | 1.0 / 1.0 |
+| `det(A)` | 54,000 | refused (0.01 s) | 680 s | - / 19 |
+| `solve(A, v)` | 54,000 | refused | 693 s | - / 20 |
+| `inv(A)` | 54,000 | refused | over 1,800 s (stopped) | - / 41 so far |
+
+- **`argmax(A, axis=0)` regressed**: 2.0x slower and 185 GiB read from the device for a 48.8 GiB
+  file, the 3.8 reads it had before PR 348 (af0fdf8: 185.8 s, 4.5 reads). `max(A, axis=0)` and
+  `max(A.T, axis=1)` kept their one read and got 20% faster, so it is `argmax`'s accumulator
+  alone that left the column lanes in PR 391's split. Not noise: the read count says so.
+- `A += 1` on the loaded file (2.0x) and `A + 1` (1.5x) read and wrote the same bytes as before;
+  with one run each and a drive whose write speed varies 2x they may be the drive. To repeat.
+- `det`, `solve` and `inv` of a matrix past the memory now compute where they refused (the
+  slab linear algebra): about 19-20 reads of the file for `det` and `solve` in 11 minutes each.
+  They are why this run of the scorecard took 72 minutes.
