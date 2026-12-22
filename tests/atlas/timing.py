@@ -151,7 +151,7 @@ def _sparse_int_values(dtype, shape, seed):
 def _operand(structure, dtype, view, seed, n, linalg, outer=False):
     A.N = n
     A.W = n - 2
-    if structure in ("vector", "unit_vector") and not linalg and not outer:
+    if structure == "vector" and not linalg and not outer:
         A.N = n * n  # vectors: throughput at n^2 elements, not per-call overhead
     key = (structure, dtype, seed, A.N, linalg)
     if key not in _OPERANDS:
@@ -164,9 +164,6 @@ def _operand(structure, dtype, view, seed, n, linalg, outer=False):
         try:
             if structure == "vector":  # reference() draws N x N first: draw the vector directly
                 a = A._values(dtype, (A.N,), seed)
-            elif structure == "unit_vector":
-                a = np.zeros(A.N, dtype=A.np_dtype(dtype))
-                a[seed % A.N] = 1
             else:
                 a = A.reference(structure, dtype, seed)
         finally:

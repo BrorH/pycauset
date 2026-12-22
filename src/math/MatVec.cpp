@@ -1216,7 +1216,7 @@ void matrix_block_multiply(const MatrixBase& m, const double* x, uint64_t w, dou
     const int parts = sums == BlockSums::Exact ? exact::kMaxParts : exact::kOneDigit;
     if (closure_product_rule(m) && cpu::closure_block_multiply(m, x, w, y, parts)) return;
     // A stored class: one read of its panels for the w products (OneDigit: to rounding).
-    if (sums == BlockSums::OneDigit && w > 1 && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
+    if (sums == BlockSums::OneDigit && stored_block_rule(m) && cpu::block_product(m, x, w, y)) return;
     DenseVector<double> xv(n, std::string());
     std::vector<double> col(n);
     for (uint64_t c = 0; c < w; ++c) {

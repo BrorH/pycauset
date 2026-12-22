@@ -298,7 +298,6 @@ classDiagram
     IdentityMatrixBase <|-- IdentityMatrix~T~
     VectorBase <|-- DenseVectorBase
     DenseVectorBase <|-- DenseVector~T~
-    VectorBase <|-- UnitVector
 ```
 
 The `...Base` classes are the Python classes, bound under the name without `Base`

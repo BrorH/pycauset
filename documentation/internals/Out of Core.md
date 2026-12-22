@@ -34,6 +34,14 @@ The matrix-vector plan names the route: `ram.matvec` while the file fits in the 
 doubles) is planned too: in RAM while it fits, a file past the room, and refused with the
 numbers when even its projected problem does not fit.
 
+The panels' loop is moving onto **one stored-rows source**, `io::StoredRows`
+(`core/StoredRows.hpp`): the routine gives the operand's `access::Layout`, its pieces (stored-row
+boundaries it chose, so values never depend on the source) and whether it walks the operand
+again (`Passes::once` / `Passes::again`); the source asks for each piece ahead, the first one
+included, and lets used pieces go past what `budget::keep_resident` keeps. It is the mapped route
+only so far, bit for bit `for_each_panel`'s pieces (tests/test_stored_rows.cpp); the routines
+move onto it next, then the explicit route.
+
 A dense float or complex **product** `A @ B` whose operands do not fit beside its result runs
 **tiled** (`src/compute/ooc/TiledGemm.cpp`, MEMORY_PLAN.md §3.4.4): a strip of one operand (op(A)'s
 rows or op(B)'s columns, the full inner dimension) is held in a buffer while the other operand's
@@ -165,10 +173,13 @@ that limit. A cooled drive keeps the full rate.
 
 ## Explicit writes
 
-The mirror of explicit reads (`core/RangeWriter.hpp`). Every family writes its result through one
-sink, chosen once per call by `choose_write_route` from the storage and from what the call writes:
-a kernel asks the sink where a piece goes (`get`), writes it, and says it is written (`put`); the
-loop is the same on every route.
+The mirror of explicit reads. A call writes stored data through one object, `io::Stored`
+(`core/Stored.hpp`; design: documentation/dev/design/EXPLICIT_IO.md, week-plan shared-writer.md): it
+asks where a piece of stored rows goes (`write`), writes it, says it is complete (`done`) and calls
+`finish` after its loop; the typed view `rows<T>()` addresses a stored row's columns (a packed row's
+padding and the class's structural diagonal set on the way). The route underneath is the sink
+(`core/RangeWriter.hpp`), chosen once per call by `choose_write_route` from the storage and from
+what the call writes; the loop is the same on every route.
 
 - **Mapped** (RAM storage, a result that fits in memory, a destination, a call that writes only part
   of its result or some bytes twice): the piece is the mapping's own bytes, and `put` reports them

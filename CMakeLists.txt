@@ -207,7 +207,9 @@ set(PYCAUSET_SOURCES
     src/core/Destination.cpp
     src/core/WriteBehind.cpp
     src/core/RangeReader.cpp
+    src/core/StoredRows.cpp
     src/core/RangeWriter.cpp
+    src/core/Stored.cpp
     src/core/ReadGate.cpp
     src/core/IOAccelerator.cpp
     src/core/PersistentObject.cpp
@@ -223,7 +225,6 @@ set(PYCAUSET_SOURCES
     src/core/ObjectFactory.cpp
     src/vector/VectorBase.cpp
     src/vector/DenseVector.cpp
-    src/vector/UnitVector.cpp
     src/compute/cpu/CpuSolver.cpp
     src/compute/cpu/CpuSolverMatvec.cpp
     src/compute/cpu/CpuMatvecPacked.cpp
@@ -451,6 +452,12 @@ if(BUILD_TESTS)
     target_link_libraries(test_io_accelerator PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME IOAcceleratorTests COMMAND test_io_accelerator)
 
+    # io::Stored: every piece shape over every kind of stored rows, in RAM and explicit
+    add_executable(test_stored tests/test_stored.cpp)
+    target_include_directories(test_stored PRIVATE include)
+    target_link_libraries(test_stored PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME StoredTests COMMAND test_stored)
+
     # CoW Tests
     add_executable(test_cow tests/test_cow.cpp)
     target_include_directories(test_cow PRIVATE include)
@@ -470,6 +477,11 @@ if(BUILD_TESTS)
     target_include_directories(test_access_layout PRIVATE include)
     target_link_libraries(test_access_layout PRIVATE GTest::gtest_main pycauset_core_tests)
     add_test(NAME AccessLayoutTests COMMAND test_access_layout)
+
+    add_executable(test_stored_rows tests/test_stored_rows.cpp)
+    target_include_directories(test_stored_rows PRIVATE include)
+    target_link_libraries(test_stored_rows PRIVATE GTest::gtest_main pycauset_core_tests)
+    add_test(NAME StoredRowsTests COMMAND test_stored_rows)
 
     # The dtype rulebook (math/DtypeRules.hpp), header-only: every entry once per dtype.
     add_executable(test_dtype_rules tests/test_dtype_rules.cpp)

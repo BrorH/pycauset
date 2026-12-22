@@ -56,7 +56,7 @@ from tests.atlas import atlas as A
 # complex32 (complex_float16) is shelved (documentation/dev/design/OPERATOR_LAYER.md): not grown,
 # not fuzzed.
 DTYPES = [d for d in A.DTYPES if d != "complex_float16"]
-MATRICES = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+MATRICES = [s for s in A.STRUCTURES if s != "vector"]
 ELEMENTWISE = ("elementwise", "compare", "bitwise", "zip", "map")
 PAIR_GROUPS = ("product", *ELEMENTWISE)
 PROFILES = ("small", "wide", "special")

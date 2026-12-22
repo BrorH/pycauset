@@ -132,17 +132,26 @@ T dense_alpha(const MatrixBase& m, std::complex<double> vs) {
 }
 
 // Which route the float64 block product takes for m (block_product_ok / block_product).
-enum class BlockKind { None, Dense, Packed, DenseRows };
+enum class BlockKind { None, Dense, Packed, DenseRows, Pending };
 BlockKind block_kind(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType d = m.get_data_type();
+    const bool f64 = d == DataType::FLOAT64;
     const std::complex<double> s = m.get_scalar();
     if (m.rows() != m.cols() || m.rows() == 0 || s.imag() != 0.0 || !std::isfinite(s.real()) || cls::bit_view(m) ||
-        cls::closure(m) || !m.shared_mapper() || m.shared_mapper()->is_pending())
+        cls::closure(m) || !m.shared_mapper())
         return BlockKind::None;
-    if (st == Structure::DENSE && d == DataType::FLOAT64) return BlockKind::Dense;
+    // A pending dense float64 element-wise result (astype's cast, a solver's dtype=): computed
+    // once, its storage's own plan placing it (block_product), then read as stored.
+    if (m.shared_mapper()->is_pending()) {
+        const auto r = elementwise_rows(m);
+        return r && f64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
+                   ? BlockKind::Pending
+                   : BlockKind::None;
+    }
+    if (st == Structure::DENSE && f64) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
-    if (d == DataType::FLOAT64 && !m.is_subview() &&
+    if (f64 && !m.is_subview() &&
         (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC))
         return BlockKind::Packed;
     return BlockKind::None;
@@ -333,9 +342,18 @@ bool cpu::rows_gemv(const ElementwiseRows& s, uint64_t sr, uint64_t sc, bool tr,
 bool cpu::block_product_ok(const MatrixBase& m) { return block_kind(m) != BlockKind::None; }
 
 bool cpu::block_product(const MatrixBase& m, const double* x, uint64_t w, double* y) {
-    const BlockKind kind = block_kind(m);
+    BlockKind kind = block_kind(m);
     const uint64_t n = m.rows();
     if (kind == BlockKind::None || w < 1) return false;
+    // A pending cast is computed once (its first pass) and read as stored: converting every pass
+    // cost 1.5x the time (eigvalsh, n = 6,000, k = 5: 5.35 s against 3.51 s). Past the room its
+    // storage is a file, by the storage's own plan; reading it a panel at a time unwritten is the
+    // streaming read's (#420).
+    if (kind == BlockKind::Pending) {
+        (void)m.require_mapper()->get_data();  // (computes the pending storage)
+        kind = block_kind(m);
+        if (kind == BlockKind::None || kind == BlockKind::Pending) return false;
+    }
     require_blas_dims({n, m.base_cols(), n * w}, "block product");
     if (kind == BlockKind::Dense) {
         dense_panels<double>(m, dense_alpha<double>(m, 1.0), x, w, y);

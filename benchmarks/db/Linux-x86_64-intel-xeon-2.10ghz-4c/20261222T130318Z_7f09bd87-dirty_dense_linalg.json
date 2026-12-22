@@ -1,0 +1,248 @@
+{
+ "machine_info": {
+  "node": "",
+  "system": "Linux",
+  "release": "6.18.44-fc-v4990",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "python_implementation": "CPython",
+  "python_version": "3.13.18",
+  "python_compiler": "Clang 23.1.3 ",
+  "cpu": {
+   "brand_raw": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+   "count": 4,
+   "flags": [
+    "sse4_2",
+    "avx",
+    "avx2",
+    "fma",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "avx512_vpopcntdq",
+    "bmi2"
+   ]
+  },
+  "ram_bytes": 16868696064,
+  "ci": null
+ },
+ "commit_info": {
+  "id": "7f09bd87a92bc8414fddf68ae1010cee6829c9a1",
+  "time": "2026-12-22T12:38:35+00:00",
+  "author_time": "2026-12-22T12:38:35+00:00",
+  "dirty": true,
+  "project": "pycauset",
+  "branch": "claude/slot4-dtype",
+  "subject": "Merge branch 'r2' of https://github.com/BrorH/pycauset into claude/slot4-tie"
+ },
+ "benchmarks": [
+  {
+   "group": "eigvalsh_topk",
+   "name": "eigvalsh_topk[n=2000,tol=1e-06]",
+   "fullname": "dense_linalg::eigvalsh_topk::eigvalsh_topk[n=2000,tol=1e-06]",
+   "params": {
+    "n": 2000,
+    "tol": 1e-06
+   },
+   "param": "2000,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.7276061134923026
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.2233423440000024,
+    "max": 0.2517700959999729,
+    "mean": 0.23436363099995106,
+    "stddev": 0.015251627602076469,
+    "rounds": 3,
+    "median": 0.22797845299987785,
+    "iqr": 0.014213875999985248,
+    "q1": 0.22566039849994013,
+    "q3": 0.23987427449992538,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.2233423440000024,
+    "hd15iqr": 0.2517700959999729,
+    "ops": 4.266873643036401,
+    "total": 0.7030908929998532,
+    "iterations": 1,
+    "data": [
+     0.2517700959999729,
+     0.22797845299987785,
+     0.2233423440000024
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_topk",
+   "name": "eigvalsh_topk numpy[n=2000]",
+   "fullname": "dense_linalg::eigvalsh_topk::eigvalsh_topk numpy[n=2000]",
+   "params": {
+    "n": 2000
+   },
+   "param": "2000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 0.3041999469999155,
+    "max": 0.3337025669998184,
+    "mean": 0.31707641866660197,
+    "stddev": 0.015104509361191006,
+    "rounds": 3,
+    "median": 0.31332674200007204,
+    "iqr": 0.014751309999951445,
+    "q1": 0.30876334449999376,
+    "q3": 0.3235146544999452,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 0.3041999469999155,
+    "hd15iqr": 0.3337025669998184,
+    "ops": 3.1538138477950812,
+    "total": 0.9512292559998059,
+    "iterations": 1,
+    "data": [
+     0.31332674200007204,
+     0.3337025669998184,
+     0.3041999469999155
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_topk",
+   "name": "eigvalsh_topk[n=6000,tol=1e-06]",
+   "fullname": "dense_linalg::eigvalsh_topk::eigvalsh_topk[n=6000,tol=1e-06]",
+   "params": {
+    "n": 6000,
+    "tol": 1e-06
+   },
+   "param": "6000,1e-06",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "ratio": 0.39520149725331727
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 2.147951080999974,
+    "max": 2.2819186340000215,
+    "mean": 2.223270214666703,
+    "stddev": 0.06852197349387112,
+    "rounds": 3,
+    "median": 2.239940929000113,
+    "iqr": 0.06698377650002385,
+    "q1": 2.1939460050000434,
+    "q3": 2.2609297815000673,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 2.147951080999974,
+    "hd15iqr": 2.2819186340000215,
+    "ops": 0.4497878815643257,
+    "total": 6.669810644000108,
+    "iterations": 1,
+    "data": [
+     2.239940929000113,
+     2.147951080999974,
+     2.2819186340000215
+    ]
+   }
+  },
+  {
+   "group": "eigvalsh_topk",
+   "name": "eigvalsh_topk numpy[n=6000]",
+   "fullname": "dense_linalg::eigvalsh_topk::eigvalsh_topk numpy[n=6000]",
+   "params": {
+    "n": 6000
+   },
+   "param": "6000",
+   "extra_info": {
+    "unit": "s",
+    "better": "lower"
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 5.498321895999879,
+    "max": 5.76722338799982,
+    "mean": 5.644463511333242,
+    "stddev": 0.135967026801574,
+    "rounds": 3,
+    "median": 5.667845250000028,
+    "iqr": 0.13445074599997042,
+    "q1": 5.5830835729999535,
+    "q3": 5.717534318999924,
+    "iqr_outliers": 0,
+    "stddev_outliers": 1,
+    "outliers": "1;0",
+    "ld15iqr": 5.498321895999879,
+    "hd15iqr": 5.76722338799982,
+    "ops": 0.17716475586956118,
+    "total": 16.933390533999727,
+    "iterations": 1,
+    "data": [
+     5.498321895999879,
+     5.76722338799982,
+     5.667845250000028
+    ]
+   }
+  }
+ ],
+ "datetime": "2026-12-22T13:03:18.289846+00:00",
+ "version": "5.1.0",
+ "suite": "dense_linalg",
+ "argv": [
+  "--ops",
+  "eigvalsh_topk",
+  "--n",
+  "2000",
+  "6000",
+  "--repeat",
+  "3",
+  "--tol",
+  "1e-6"
+ ],
+ "profile": {
+  "name": "default",
+  "timer": "time.perf_counter",
+  "env": {
+   "OPENBLAS_THREAD_TIMEOUT": "18",
+   "PYCAUSET_GUARD_PID": "4492"
+  }
+ },
+ "software": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "pycauset": "unknown",
+  "pycauset_file": "python/pycauset/__init__.py",
+  "blas": {
+   "config": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "threads": 4
+  },
+  "writer": {
+   "pycauset": "unknown",
+   "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+   "machine": "x86_64",
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "blas": "OpenBLAS 0.3.34.481.3  USE64BITINT DYNAMIC_ARCH NO_AFFINITY SkylakeX MAX_THREADS=64",
+   "sampler": 2,
+   "git": "7f09bd87a92b-dirty"
+  },
+  "engine_threads": 4
+ },
+ "duration_s": 26.461
+}

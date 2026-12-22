@@ -1,6 +1,6 @@
 """The atlas's past-memory column (storage "disk"; tests/atlas/test_past_memory.py is the gate).
 
-    python -m tests.atlas.past_memory [op ...] [--subset]
+    python -m tests.atlas.past_memory [op ...] [--subset] [--bits]
 
 Runs every atlas cell (op x dtype x structure x view, the dtype-pair and structure-pair cells
 included) once more past the memory, at side N = 64: operands and result in files, the budget's
@@ -10,6 +10,10 @@ same size, and it is a failure when the RAM cell is correct (at these sizes ever
 is under the engine's 1 MiB floor, so nothing may be refused), a note when RAM gets it wrong too.
 Prints every problem and note, writes documentation/dev/atlas/past_memory.json (scratch), exit
 status 1 on any problem.
+
+--bits: every disk cell that is correct also runs in RAM at the same size, and its result must be
+the RAM result bit for bit (dtype, shape and bytes): the routes past the memory change where bytes
+go, never which values are computed. A difference is a problem.
 """
 from __future__ import annotations
 
@@ -68,6 +72,9 @@ def sized(n: int = N):
 NOTES: list[str] = []  # cells that are not correct in RAM at the column's size either
 
 
+BITS = [False]  # --bits
+
+
 def check(cell: Cell) -> str | None:
     """Runs one disk cell; returns its problem, or None.
 
@@ -81,6 +88,12 @@ def check(cell: Cell) -> str | None:
         # keeps whatever it held there) is a disk failure even when the values happen to agree.
         if A.pc._native._explicit_write_unfilled_stripes() != unfilled:
             return f"{cell.key()}: an explicit write left a stripe unfilled ({cell.outcome})"
+        if cell.outcome == "ok" and cell.path != "numpy" and BITS[0]:
+            ram = run_cell(dataclasses.replace(cell, storage="ram", outcome="", error="", path="", digest=""))
+            if ram.outcome == "ok" and ram.digest != cell.digest:
+                return (f"{cell.key()}: BITS differ from RAM ({cell.result_dtype} {cell.result_class} vs "
+                        f"{ram.result_dtype} {ram.result_class})")
+            return None
         if cell.outcome in ("ok", "unavailable") and not (cell.outcome == "ok" and cell.path == "numpy"):
             return None
         if cell.outcome == "raises":  # NumPy raises too
@@ -104,6 +117,7 @@ def check(cell: Cell) -> str | None:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     subset = "--subset" in argv
+    BITS[0] = "--bits" in argv
     only = {a for a in argv if not a.startswith("--")}
     todo = [c for c in cells(full=not subset) if not only or c.op in only]
     problems, counts, t0 = [], collections.Counter(), time.time()

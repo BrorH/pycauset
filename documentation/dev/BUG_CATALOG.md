@@ -1130,6 +1130,9 @@ every case (`A @ v` 10 s, `A @ X4` 115 s and 5.6 passes, `A + A.T` 78 s, `A.T.co
 | 635 | wrong value | A rectangular identity times a complex scalar that is not finite gives the wrong diagonal | slot 3 (2026-12-22): `pc.identity((2, 3)) * complex(np.inf, 1)` has nan+nanj on the diagonal; NumPy (`np.eye(2, 3) * (inf+1j)`) gives inf+nanj, and so do `pc.identity(2)` and a diagonal matrix | `ScalarOps.cpp`'s rectangular-identity branch multiplies v * k as a complex product | open (small, an edge case) |
 | 636 | wrong value (silent) | `eigvalsh` / `eigh` with `k` on float32 input misses a copy of a repeated eigenvalue | slot 6 (2026-12-22, on r2 while proving PR 411; reported to slot 4): spectrum (10, 10, -10, 7, -6), n = 400, k = 3 returns [10, -10, 7] instead of [10, 10, -10]; 28 of 54 float32 cases, 0 of 54 in float64. Repro: `/mnt/project-files/handoff/prover-6/p411c.py` | not traced | open |
 | 637 | difference from NumPy | `sqrt(S * S)` of a skew-Hermitian S is the conjugate of NumPy's at a negative real diagonal element | slot 13 (2026-12-22) | a Hermitian result stores a +0 imaginary diagonal, where NumPy's product carries the sign of its zero | documented (Differences from NumPy, on the `ldexp` branch); no fix planned |
+| 640 | speed (order layer) | `interval_abundances(kmax=0)` takes 46 s at n = 150,000 in 2D, where `links().sum()` gives the same count in 0.2 s; `kmax=2` is no faster, though the docstring says a small `kmax` is | workflow hunt (2026-12-22, r2 04df2ad; `handoff/workflow-hunt/repro_abundances_kmax0.py`) | not traced (the count runs the whole interval sweep whatever `kmax`) | open |
+| 642 | speed / refusal | `eigvals_skew` / `eig_skew` with `k` always do the full dense solve: 3.1 s against 0.085 s for `eigvalsh(iD, k=4)` at n = 3,000, and under a memory limit they refuse with a hint to "use k" though k was given. Next to 539 | workflow hunt (2026-12-22, r2 04df2ad; `handoff/workflow-hunt/repro_eigvals_skew_dense.py`) | not traced (the skew route solves the whole matrix before taking k) | open |
+| 643 | speed (small) | `det` runs 2.7-4.5% more instructions at 128 x 128 (float64 / float32) and 6-9% more at n = 8-32 | slowdown check of the day's merges (2026-12-22; runs in PR 460; `tools/speed_gate.py <parent> 621a5fe --cases det`) | PR 395: a `frexp` / `ldexp` per pivot | open (no wall-time change measured) |
 
 ### The scorecard at planner v1 (2026-12-22, 01:48-03:00 UTC; cloud)
 `residency.py --cases scorecard`, `--balloon 10` (5.6 GB left of 15 GB, no swap), `--guard-each 1024`,
@@ -1608,3 +1611,113 @@ What it says:
   process held the room.
 - Reads through the mapping are 2.2-2.4 GiB/s on every build (`A @ v`). The drive's own speed is
   still not measured (the failed `disk_raw` rows).
+
+### Linux against Windows on one r2 commit, as shares of each drive's speed (2026-12-22, 17:00-19:00 UTC)
+
+r2 9203afb on both. Windows: the PC above (20 threads, 24 GB free, NVMe), the file 22.2 GiB at
+n = 54,000 (fits the page cache) and 48.8 GiB at 80,000 (2x the free memory); runs `170214Z`,
+`172048Z`, `172719Z`, the drive's speed `175934Z`, `180152Z`, and `A.T.copy()` at 80,000 again
+(`180825Z`-`181434Z`, below). Linux: the cloud container (4 cores, 15 GB, a 10 GiB balloon: 5 GB
+free), the file 16.1 GiB at n = 46,000 (3.3x the free memory); runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T182826Z` (drive), `182959Z`
+(scorecard rows), `184958Z` (`pc_queue`), `185412Z` (drive again). The machines differ in
+everything, so the seconds do not compare; the column that does is the file's bytes per second
+as a share of what the same drive gives a plain sequential read of the same file through the
+page cache (`disk_raw`, `raw:read(cache)`).
+
+The drives, MiB/s (two readings each):
+
+| | read, page cache | read, direct | write 8 GiB, cache + fsync | write, direct |
+|---|---|---|---|---|
+| Windows, the PC's NVMe | 2,311, 2,216 | 2,867, 2,796 | 1,415, 681 | 816, 698 |
+| Linux, the cloud disk | 450, 503 | 509, 547 | 1,285, 1,274 | 1,551, 1,294 |
+
+Shares below use 2,260 MiB/s (Windows) and 475 MiB/s (Linux).
+
+| Row | Linux, 46,000 | share | Windows, 54,000 | share | Windows, 80,000 | share |
+|---|---|---|---|---|---|---|
+| `A @ v` | 47.7 s | 71% | 9.5 s | 104% | 21.4 s | 101% |
+| `A.T @ v` | 54.4 s | 63% | 9.6 s | 103% | 21.7 s | 100% |
+| `sum(A)` | 43.7 s | 78% | 14.4 s | 69% | 30.7 s | 70% |
+| `sum(A, axis=0)` | 45.5 s | 75% | 15.3 s | 64% | 33.5 s | 65% |
+| `sum(A.T, axis=0)` | 39.6 s | 86% | 11.8 s | 84% | - | - |
+| `max(A, axis=0)` | 45.7 s | 74% | - | - | 43.7 s | 49% |
+| `argmax(A, axis=0)` | 50.9 s | 67% | - | - | 75.8 s | 28% |
+| `max(A.T, axis=1)` | 44.9 s | 76% | - | - | 45.7 s | 47% |
+| `A @ X` (4 columns) | 51.6 s | 66% | 9.7 s | 101% | - | - |
+| `A + 1` | 53.6 s | 63% | 27.9 s | 35% | 65.4 s | 33% |
+| `A += 1` | 60.2 s | 56% | 33.2 s | 30% | 66.6 s | 32% |
+| `save(A)` | 62.6 s | 54% | 29.5 s | 33% | - | - |
+| `A.T.copy()` | 102.1 s | 33% | 32.0 s | 31% | 80.4, 92.5 s | 27%, 23% |
+| `A + A.T` | 162.5 s | 21% | 20.6 s | 48% | 55.3 s | 39% |
+| `(A + A) @ v` | 122.8 s | 28% | 19.5 s | 50% | - | - |
+| `trace(A @ A)` | 181.7 s | 19% | 14.0 s | 70% | - | - |
+
+What it says:
+- **Plain reads reach the drive's speed on Windows** (`A @ v`, `A.T @ v`, `A @ X`: 100-104% of
+  a buffered sequential read, through the mapping) **and 63-71% on Linux**. The drive past the
+  page cache is 25% faster than through it on Windows (2.8 against 2.3 GiB/s): that is the room
+  explicit unbuffered reads have there.
+- **Reductions are the processor's, not the drive's, on Windows**: `sum` 65-70%, `max(A, axis=0)`
+  and `max(A.T, axis=1)` 47-49%, `argmax` 28% of the drive, where Linux's slower disk hides the
+  same work (67-78%). `argmax` at 1.7x `max`'s time for the same bytes is the outlier.
+- **Rows that write a full-size result** run at 30-35% of the read speed on Windows: the file
+  read and the result written on one drive at about 0.75 GiB/s each way, which is that drive's
+  write speed (0.7-1.4 GiB/s). So they are at the drive's speed for writing; Linux, whose disk
+  writes faster than it reads, is at 54-63%.
+- **Linux is far behind on the rows that read across the stored order past the memory**:
+  `A + A.T` 21%, `trace(A @ A)` 19%, `(A + A) @ v` 28% of its drive, against 39-70% on Windows.
+  Not like for like (the Linux file is 3.3x its free memory with 5 GB to work in, the Windows one
+  2x with 24 GB), but these three are the rows to look at first on Linux.
+- `A.T.copy()` at 80,000, r2 9203afb against r2 5ee3a67, two runs each in turns: 92.5 and 80.4 s
+  against 129.2 and 78.6 s; no guard stop (the stop in the table above did not repeat; 22 GB of
+  commit room before each run). The spread between runs of one build is the drive's (its write
+  readings differ by 2x). 9203afb's peak is 20.3-20.6 GB, 5ee3a67's 17.8-18.4 GB.
+
+### The scorecard on Windows at r2 3785a42 (with PR 391): `argmax` down the columns reads the file 3.8 times again (2026-12-22, 18:31-20:01 UTC; the PC)
+
+The PC's queue, same machine, files and settings as the tables above; r2 3785a42 (PR 391, the
+reductions' one split, merged) against r2 9203afb of 17:00 UTC. Runs `20261222T183816Z` (the
+drive: 2,250 / 2,870 MiB/s read, 1,453 / 684 MiB/s write, as before), `184046Z` (scorecard at
+54,000), `195304Z` (`pc_queue` at 80,000). The scorecard rows at 80,000 were not run (the job's
+time ran out: see `det` below). One run of each; the drive's writes differ by 2x between runs.
+
+| Row | n | r2 9203afb | r2 3785a42 | device read, before / now (file = 1) |
+|---|---|---|---|---|
+| `max(A, axis=0)` | 80,000 | 43.7 s | 36.3 s | 1.0 / 1.0 |
+| `max(A.T, axis=1)` | 80,000 | 45.7 s | 36.1 s | 1.0 / 1.0 |
+| `sum(A, axis=0)` | 80,000 | 33.7 s | 33.7 s | 1.0 / 1.0 |
+| `argmax(A, axis=0)` | 80,000 | 75.8 s | **151.1 s** | 1.0 / **3.8** |
+| `A += 1` on the loaded file | 80,000 | 66.9 s | 130.5 s | 1.0 / 1.0 |
+| `A + 1` | 54,000 | 27.9 s | 43.1 s | 1.0 / 1.0 |
+| `A += 1` | 54,000 | 33.2 s | 35.3 s | 1.0 / 1.0 |
+| `save(A)`, `save_npy(A)` | 54,000 | 29.5, 30.8 s | 31.8, 37.6 s | 1.0 / 1.0 |
+| the other rows at 54,000 | 54,000 | | within 5% | 1.0 / 1.0 |
+| `det(A)` | 54,000 | refused (0.01 s) | 680 s | - / 19 |
+| `solve(A, v)` | 54,000 | refused | 693 s | - / 20 |
+| `inv(A)` | 54,000 | refused | over 1,800 s (stopped) | - / 41 so far |
+
+- **`argmax(A, axis=0)` regressed**: 2.0x slower and 185 GiB read from the device for a 48.8 GiB
+  file, the 3.8 reads it had before PR 348 (af0fdf8: 185.8 s, 4.5 reads). `max(A, axis=0)` and
+  `max(A.T, axis=1)` kept their one read and got 20% faster, so it is `argmax`'s accumulator
+  alone that left the column lanes in PR 391's split. Not noise: the read count says so.
+- `A += 1` on the loaded file (2.0x) and `A + 1` (1.5x) read and wrote the same bytes as before;
+  with one run each and a drive whose write speed varies 2x they may be the drive. To repeat.
+- `det`, `solve` and `inv` of a matrix past the memory now compute where they refused (the
+  slab linear algebra): about 19-20 reads of the file for `det` and `solve` in 11 minutes each.
+  They are why this run of the scorecard took 72 minutes.
+
+The same on Linux (the cloud container, the 16.1 GiB file at n = 46,000, 10 GiB balloon), r2
+9203afb against PR 391's head dbbc1ba, in turns; runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T203410Z` (new), `204002Z` (old),
+`204136Z` (new), `204513Z` (old):
+
+| Row | r2 9203afb (two runs) | with PR 391 (two runs) | read, before / now (file = 1) |
+|---|---|---|---|
+| `argmax(A, axis=0)` | 45.5, 46.8 s | 163.8, 168.4 s | 1.0 / 3.0 |
+| `max(A, axis=0)` | 41.8, 45.1 s | 173.1, 42.3 s | 1.0 / 1.0 |
+
+`argmax` is 3.6x slower and reads the file three times on Linux too: the regression is the
+route's, not the system's. (`max`'s first new run, 173 s with one read, was the first measurement
+after the container had been busy; it did not repeat.) To reproduce:
+`python benchmarks/residency.py --cases pc_queue --only "argmax(A,axis=0)" --n 46000 --balloon 10 --dir DIR`.
