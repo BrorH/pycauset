@@ -908,11 +908,8 @@ std::unique_ptr<VectorBase> eigvals_arnoldi(
     // Arnoldi. Both are decided exactly (the class, then an element check).
     const bool symmetric = is_exactly_symmetric(a);
     const bool skew = !symmetric && is_exactly_antisymmetric(a);
-    const bool single = lapack_dtype(a.get_data_type(), a.get_data_type()) == DataType::FLOAT32;  // (as eig_topk)
-    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k),
-                                            symmetric ? (single ? DataType::FLOAT32 : DataType::FLOAT64)
-                                                      : (single ? DataType::COMPLEX_FLOAT32 : DataType::COMPLEX_FLOAT64),
-                                            Structure::VECTOR);
+    const int bits = rules::float_part_bits(lapack_dtype(a.get_data_type(), a.get_data_type()));  // (as eig_topk)
+    auto out = ObjectFactory::create_vector(static_cast<uint64_t>(k), rules::float_dtype(bits, !symmetric), Structure::VECTOR);
     cpu::eigvals_arnoldi(a, *out, k, m, tol, skew);
     return out;
 }
@@ -1008,12 +1005,9 @@ std::pair<std::unique_ptr<VectorBase>, std::unique_ptr<MatrixBase>> eig_topk(
                                 : cpu::TopkKind::General;
     // The answer in the work's precision, as the full solve's (lapack_dtype): single-precision
     // input is multiplied in single precision, so its values and vectors are float32 / complex64.
-    const DataType wd = lapack_dtype(a.get_data_type(), a.get_data_type());
-    const bool single = wd == DataType::FLOAT32 || wd == DataType::COMPLEX_FLOAT32;
-    const DataType re = single ? DataType::FLOAT32 : DataType::FLOAT64;
-    const DataType cx = single ? DataType::COMPLEX_FLOAT32 : DataType::COMPLEX_FLOAT64;
-    const DataType vdt = hermitian ? re : cx;
-    const DataType edt = hermitian && !times_i ? re : cx;
+    const int bits = rules::float_part_bits(lapack_dtype(a.get_data_type(), a.get_data_type()));
+    const DataType vdt = rules::float_dtype(bits, !hermitian);
+    const DataType edt = rules::float_dtype(bits, !(hermitian && !times_i));
     auto w = ObjectFactory::create_vector(static_cast<uint64_t>(k), vdt, Structure::VECTOR);
     std::unique_ptr<MatrixBase> v;
     if (vectors)

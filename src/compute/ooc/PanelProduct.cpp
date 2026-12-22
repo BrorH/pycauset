@@ -136,6 +136,7 @@ enum class BlockKind { None, Dense, Packed, DenseRows, Pending };
 BlockKind block_kind(const MatrixBase& m) {
     const Structure st = m.get_structure();
     const DataType d = m.get_data_type();
+    const bool f64 = d == DataType::FLOAT64;
     const std::complex<double> s = m.get_scalar();
     if (m.rows() != m.cols() || m.rows() == 0 || s.imag() != 0.0 || !std::isfinite(s.real()) || cls::bit_view(m) ||
         cls::closure(m) || !m.shared_mapper())
@@ -144,13 +145,13 @@ BlockKind block_kind(const MatrixBase& m) {
     // once, its storage's own plan placing it (block_product), then read as stored.
     if (m.shared_mapper()->is_pending()) {
         const auto r = elementwise_rows(m);
-        return r && d == DataType::FLOAT64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
+        return r && f64 && st == Structure::DENSE && !r->layout && !m.is_transposed()
                    ? BlockKind::Pending
                    : BlockKind::None;
     }
-    if (st == Structure::DENSE && d == DataType::FLOAT64) return BlockKind::Dense;
+    if (st == Structure::DENSE && f64) return BlockKind::Dense;
     if (st == Structure::DENSE && is_int_dtype(d)) return BlockKind::DenseRows;
-    if (d == DataType::FLOAT64 && !m.is_subview() &&
+    if (f64 && !m.is_subview() &&
         (st == Structure::TRIANGULAR || st == Structure::SYMMETRIC || st == Structure::ANTISYMMETRIC))
         return BlockKind::Packed;
     return BlockKind::None;
