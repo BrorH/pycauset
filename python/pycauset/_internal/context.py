@@ -90,7 +90,7 @@ MATRIX_CLASSES = (
     native.SkewHermitianMatrix,
     native.BlockMatrix,
 )
-VECTOR_CLASSES = (native.DenseVector, native.UnitVector)
+VECTOR_CLASSES = (native.DenseVector,)
 
 IO_OBS = _io_observability.IOObservability(native)
 

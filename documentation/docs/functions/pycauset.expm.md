@@ -19,8 +19,8 @@ complex128 as is.
 Structure is kept: a diagonal matrix gives the diagonal of `exp` of its diagonal, an identity
 `s I` gives `e^s I`; a real symmetric or a Hermitian matrix gives `V diag(e^w) V^H` by `eigh`,
 of its own class; a triangular matrix gives a `TriangularMatrix` (a lower view a lower one),
-and a strictly triangular one, such as a causal matrix, the finite series `I + C + C^2 / 2! +
-...` up to the first power that is zero (exact arithmetic would end it at the longest chain).
+a strictly triangular one, such as a causal matrix, included (a unit triangle: the same
+scaling and squaring, its diagonal exact).
 
 ## Parameters
 

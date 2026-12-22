@@ -239,7 +239,7 @@ def test_pauli_jordan_top_k_with_block_products(big_causet):
             passes8 = native._debug_kernel_log_stop().count("cpu.matvec.bit_closure_block")
     finally:
         native._set_eigen_block_width(previous)
-    assert passes8 <= 16, passes8
+    assert passes8 <= 17, passes8  # (17 at eigvals_arnoldi's default tol 1e-10, 16 at 1e-6)
     np.testing.assert_allclose(w8, w, rtol=0, atol=1e-9 * abs(w[0]))
     assert w.dtype == np.complex128 and np.all(w.real == 0.0)
     np.testing.assert_array_equal(w.imag[0::2], -w.imag[1::2])
