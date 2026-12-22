@@ -284,9 +284,8 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
                const double* scale = nullptr) {
     const uint64_t chunk = std::max<uint64_t>((uint64_t{1} << 16) / sizeof(C), (total + 255) / 256);
     std::vector<Acc> part((total + chunk - 1) / chunk, init);
-    const bool file = stored && stored->is_file_backed();
-    std::optional<core::ReadRoute> route;  // (logged: asked only of a file that does not stay in memory)
-    if (!made.make && io::read_by_pieces(file, flat, total * sizeof(C))) {
+    std::optional<core::ReadRoute> route;  // (explicit only: a file that does not stay in memory)
+    if (stored && stored->shared_mapper()) {
         route = core::choose_read_route(*stored->shared_mapper());
         if (!route->explicit_route() || route->data != reinterpret_cast<const char*>(flat)) route.reset();
     }
@@ -298,9 +297,9 @@ Acc flat_parts(uint64_t total, const Acc& init, const C* flat, const MatrixBase*
         for (uint64_t g = group; g < part.size(); g += group) pieces.starts.push_back(g * chunk);
     pieces.starts.push_back(total);
     std::atomic<bool> stop{false};
-    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), file && route), std::move(pieces), io::Passes::once, made,
+    io::StoredRows(io::pitched_rows(flat, total, sizeof(C), route.has_value()), std::move(pieces), io::Passes::once, made,
                    route ? &*route : nullptr)
-        .for_each([&](const io::RowPiece& q) {
+        .for_each_while([&](const io::RowPiece& q) {
             const C* x = reinterpret_cast<const C*>(q.data);
             const uint64_t c0 = q.r0 / chunk;
             ParallelForFew((q.r1 + chunk - 1) / chunk - c0, [&](size_t i) {  // (a piece may hold a few parts)

@@ -31,7 +31,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -121,16 +120,17 @@ public:
                const core::ReadRoute* route = nullptr);
 
     // f(piece) for every piece in order, on the calling thread (f runs its own ParallelFor). The
-    // next piece is asked for while f runs; a used piece is let go past what stays resident. An f
-    // that returns bool ends the walk with false (an early stop: no later piece is read).
+    // next piece is asked for while f runs; a used piece is let go past what stays resident.
     template <class F>
     void for_each(F&& f) const {
+        for_each_while([&f](const RowPiece& q) { return f(q), true; });
+    }
+
+    // for_each, ended by a false from go (an early stop: no later piece is read).
+    template <class F>
+    void for_each_while(F&& go) const {
         const size_t np = pieces_.starts.size() - 1;
         if (np == 0) return;
-        auto go = [&f](const RowPiece& q) {
-            if constexpr (std::is_same_v<decltype(f(q)), bool>) return f(q);
-            else return f(q), true;
-        };
         if (explicit_walk()) {  // (the cursor's two buffers: the next piece read while f runs)
             Cursor c(*this, *route_);
             for (size_t k = 0; k < np; ++k) {
