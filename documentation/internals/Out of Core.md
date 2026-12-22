@@ -50,6 +50,39 @@ split of the same call changes last bits.) At n = 16,000 under a 3 GB limit `A @
 (236 GB on the mapped files) in 60 s (388 s); in RAM 32.5 s.
 Integer products keep their exact k-panels (`cpu::int_product_panels`).
 
+## Dense factorizations: the slab LU and Cholesky
+
+`lu_factor` (and through it `solve`, `det`, `slogdet`, `lu`, `lu_solve`, `inv`) and `cholesky` of a
+matrix whose factor is larger than one **slab** (`src/compute/ooc/SlabLu.cpp`, about 1 GiB of the
+factor: `ooc::slab_columns`) run left-looking by column slabs of the factor. The factor is
+lu_factor's column-major F (SciPy's), so a slab is a run of F's stored rows: contiguous in its
+file. Slab J is read from A through the value reader (any class, dtype and view; no converted
+copy), brought up to date by every earlier slab K in order (K's row interchanges, the unit lower
+solve with K's diagonal block, the product with K's L columns below it: `?trsm`, `?gemm`),
+factored in memory by the LU kernel (LuFactor.hpp) and written once. Each slab's L is kept in the
+row order it was factored in, so the earlier slabs' updates read it as they need it; the
+interchanges of later slabs reach it in one pass at the end. The Cholesky is the same without
+pivots (`?gemm` updates, `?potrf` on the diagonal block, `?trsm` below it), written into the packed
+L^T. A solve with a slabbed factor goes by blocks of the right-hand side's columns (all of them for
+a vector), two passes over the factor's slabs each (forwards for L, backwards for U); `inv` solves
+the identity's columns without writing the identity.
+
+The slabs are a function of the shape and the dtype only, so a matrix of several slabs is
+factored by slabs on every route: in memory the slabs are F's own columns (no copy), past it each
+is copied in and the next earlier slab is read on a thread of its own while one is used (the OS
+asked for its pages first, used slabs let go past the part that stays). Both make the same BLAS
+calls on the same shapes, so the values do not depend on where F lives. A matrix of one slab is
+the LU kernel's whole call, as before. The plans name the route (`ram.slab_lu` / `ooc.slab_lu`,
+`ram.slab_solve` / `ooc.slab_solve`, `ram.slab_cholesky` / `ooc.slab_cholesky`); past the memory
+they need three slabs and the reader's block (about 3.1 GB for 1 GiB slabs) and refuse below that.
+Reads: about P / 2 passes over F for P slabs, P = the factor's size over a slab; the flops per
+byte read are about a slab's width over 4, so the factorization stays compute-bound on an NVMe
+drive. In memory at n = 16,000 (two slabs) the slab LU took 11.6 s against 11.2 s for the
+recursive kernel on the whole matrix, the Cholesky 7.0 against 6.9 s (runs
+20261222T095959Z / 20261222T100026Z, 20261222T095823Z / 20261222T095745Z).
+QR, lstsq, the SVD and the whole-spectrum eigenproblems still need the matrix in memory and refuse
+past it.
+
 ## Explicit reads
 
 Reading a file through its mapping stops at ~2 GB/s on the development machine's NVMe (Samsung 970 EVO),
