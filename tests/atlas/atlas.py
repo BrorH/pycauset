@@ -1310,25 +1310,63 @@ def _match_spectra(got, ref, dtype: str) -> bool:
     return True
 
 
+# The memory limit of the past-memory cells (storage "disk"): far below what the process holds
+# (Python, NumPy and the engine's pools, ~100 MB), so the budget's room is 0 and every route that
+# asks it (placement, keep_resident, read_by_panels, the explicit writes' "past the memory") takes
+# its disk branch. The engine's 1 MiB floor (MemoryBudget.hpp kSmallBytes) still lets the atlas's
+# small working memories through: the cells test the routes, not refusals.
+PAST_MEMORY_LIMIT = 8 << 20
+
+
+@contextlib.contextmanager
+def past_memory():
+    """Storage "disk": the cell runs past the memory, with every disk route forced on.
+
+    Every object goes to a file (the thread's placement request 0), the budget has no room (a
+    memory limit below what the process holds), and the explicit routes run for every file of
+    any size: reads through the read handle (_set_explicit_reads(2, 0)), fresh results written
+    by explicit writes (_set_explicit_writes(2)). Restored on exit, whatever happens inside."""
+    native = pc._native
+    threshold = native._set_thread_placement(0)
+    limit = native._memory_limit()
+    reads = native._explicit_reads()
+    native._set_memory_limit(PAST_MEMORY_LIMIT)
+    native._set_explicit_reads(2, 0)
+    native._set_explicit_writes(2)
+    try:
+        yield
+    finally:
+        native._set_explicit_writes(1)
+        native._set_explicit_reads(*reads)
+        native._set_memory_limit(limit)
+        native._set_thread_placement(threshold)
+
+
+@contextlib.contextmanager
+def _storage(storage: str):
+    if storage == "disk":
+        with past_memory():
+            yield
+        return
+    threshold = pc._native._set_thread_placement(1024 if storage == "file" else -1)
+    try:
+        yield
+    finally:
+        pc._native._set_thread_placement(threshold)
+
+
 def run_cell(cell: Cell) -> Cell:
     op = OP_BY_NAME[cell.op]
     # Stable across processes (str hash() is randomised per process: runs were not reproducible).
     seed = zlib.crc32("/".join((cell.op, cell.dtype, cell.structure, cell.view)).encode()) % 1000
     view_fn = VIEWS[cell.view][0]
-    threshold = pc._native._set_thread_placement(-1)
-    try:
-        if cell.storage == "file":
-            pc._native._set_thread_placement(1024)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            try:
-                return _run_cell(cell, op, seed, view_fn)
-            except Exception as e:  # a bug in the atlas itself: visible, never silent
-                cell.outcome, cell.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
-                return cell
-    finally:
-        if cell.storage == "file":
-            pc._native._set_thread_placement(threshold)
+    with _storage(cell.storage), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return _run_cell(cell, op, seed, view_fn)
+        except Exception as e:  # a bug in the atlas itself: visible, never silent
+            cell.outcome, cell.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
+            return cell
 
 
 def _operand(structure, dtype, view, seed, linalg):
@@ -1624,7 +1662,7 @@ def enumerate_cells(storages=("ram",)) -> list[Cell]:
                 for view in VIEWS:
                     if applicable(op, dtype, structure, view):
                         for st in storages:
-                            if st == "file" and view != "plain":
+                            if st == "file" and view != "plain":  # (the disk cells take every view)
                                 continue
                             cells.append(Cell(op.name, dtype, structure, view, st))
     # Every two-operand matrix operation (arity 2, PAIRED_GROUPS) on every dtype pair (dense, plain)
