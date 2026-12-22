@@ -33,7 +33,7 @@ namespace pycauset {
 namespace {
 
 DataType real_part_dtype(DataType d) {
-    return d == DataType::COMPLEX_FLOAT16 ? DataType::FLOAT16 : d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
+    return d == DataType::COMPLEX_FLOAT32 ? DataType::FLOAT32 : DataType::FLOAT64;
 }
 
 // v as a value of a half result (each step of NumPy's half loops is rounded to half).
@@ -153,7 +153,7 @@ struct AngleFn {
 template <template <bool> class F, typename... Args>
 std::unique_ptr<MatrixBase> half_or_not(const MatrixBase& a, pattern::Algebra alg, DataType compute, DataType result,
                                         const char* trace, Args... args) {
-    if (result == DataType::FLOAT16 || result == DataType::COMPLEX_FLOAT16)
+    if (result == DataType::FLOAT16)
         return map::unary(a, alg, compute, result, F<true>{args...}, trace);
     return map::unary(a, alg, compute, result, F<false>{args...}, trace);
 }

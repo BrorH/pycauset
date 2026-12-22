@@ -208,18 +208,14 @@ void fill_from_numpy(const void* src, ptrdiff_t s0, ptrdiff_t s1, uint64_t rows,
         using T = typename decltype(tag)::type;
         using Target = std::conditional_t<std::is_base_of_v<MatrixBase, Obj>, typename pycauset::DenseMatrixOf<T>::type,
                                           typename pycauset::DenseVectorOf<T>::type>;
-        if constexpr (!NumpyWire<T>::exists) {
-            throw std::logic_error("NumPy has no complex_float16");
-        } else {
-            auto& o = pycauset::cls::expect<Target>(out);
-            if constexpr (pycauset::rules::Rules<T>::is_bool) {
-                uint64_t stride_words = (cols + 63) / 64;
-                if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
-                pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
-            } else {  // (NumPy float16: the bits)
-                using Wire = typename NumpyWire<T>::type;
-                copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
-            }
+        auto& o = pycauset::cls::expect<Target>(out);
+        if constexpr (pycauset::rules::Rules<T>::is_bool) {
+            uint64_t stride_words = (cols + 63) / 64;
+            if constexpr (std::is_base_of_v<MatrixBase, Obj>) stride_words = o.stride_bytes() / 8;
+            pack_bools(static_cast<const bool*>(src), s0, s1, rows, cols, o.data(), stride_words);
+        } else {  // (NumPy float16: the bits)
+            using Wire = typename NumpyWire<T>::type;
+            copy_strided(static_cast<const Wire*>(src), s0, s1, rows, cols, reinterpret_cast<Wire*>(o.data()));
         }
     });
 }
@@ -326,9 +322,9 @@ inline std::shared_ptr<MatrixBase> compare_operand(const py::object& other_in) {
     return nullptr;
 }
 
-// A Python float / int / complex is weak (NEP 50): against a float32 / float16 / complex64 /
-// complex_float16 operand NumPy 2 first rounds it to that precision (complex64 for a complex
-// scalar against a real one; complex_float16: each part to float16), then compares
+// A Python float / int / complex is weak (NEP 50): against a float32 / float16 / complex64
+// operand NumPy 2 first rounds it to that precision (complex64 for a complex scalar against a
+// real one), then compares
 // (`float32 [0.1] == 0.1` is True). Other operands and
 // strong values (NumPy scalars, arrays, bools): unchanged.
 inline py::object weak_scalar(DataType dt, const py::object& other) {
@@ -347,13 +343,7 @@ inline py::object weak_scalar(DataType dt, const py::object& other) {
     py::object out;
     try {
         const py::object x = PyLong_Check(p) ? py::object(py::float_(other)) : other;
-        if (dt == DataType::COMPLEX_FLOAT16) {
-            const std::complex<double> z = x.cast<std::complex<double>>();
-            out = np.attr("complex64")(py::cast(std::complex<double>(np.attr("float16")(z.real()).cast<double>(),
-                                                                     np.attr("float16")(z.imag()).cast<double>())));
-        } else {
-            out = np.attr(to)(x);
-        }
+        out = np.attr(to)(x);
     } catch (...) {
         state.attr("__exit__")(py::none(), py::none(), py::none());
         throw;

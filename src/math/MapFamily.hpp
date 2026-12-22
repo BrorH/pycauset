@@ -9,8 +9,8 @@
 // A functor is a struct with
 //     template <typename C> static constexpr bool accepts;   // the compute types it has a loop for
 //     template <typename C> R operator()(C x) const;          // R is C, or C's real type
-// The result is stored as R, or narrowed to half precision when the result dtype asks (float16 /
-// complex32 results are computed in float32 / complex64, as NumPy computes float16).
+// The result is stored as R, or narrowed to half precision when the result dtype asks (float16
+// results are computed in float32, as NumPy computes them).
 
 #include <algorithm>
 #include <atomic>
@@ -501,8 +501,6 @@ std::unique_ptr<MatrixBase> run(const MatrixBase& a, Structure st, bool has_diag
 template <typename R> struct stored_as { using types = std::tuple<R>; };
 template <> struct stored_as<float> { using types = std::tuple<float, float16_t>; };
 template <> struct stored_as<double> { using types = std::tuple<double, float16_t>; };
-template <> struct stored_as<std::complex<float>> { using types = std::tuple<std::complex<float>, complex_half>; };
-template <> struct stored_as<std::complex<double>> { using types = std::tuple<std::complex<double>, complex_half>; };
 template <> struct stored_as<int16_t> { using types = std::tuple<int16_t, uint8_t>; };
 template <> struct stored_as<int32_t> { using types = std::tuple<int32_t, uint16_t, uint8_t>; };
 template <> struct stored_as<int64_t> { using types = std::tuple<int64_t, uint32_t>; };

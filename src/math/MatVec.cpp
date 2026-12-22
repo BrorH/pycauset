@@ -14,7 +14,7 @@ namespace pycauset {
 // NumPy's multiply dtype (integers wrap; bool is logical and). Normaliser: each vector as a
 // dense 1 x len row in the computation dtype (as_row_matrix + convert: every dtype and view).
 // Kernel: one loop per element type; bool copies b's packed row into each row where a[i] is
-// set. float16 / complex32 are computed in float32 / complex64 (a product of two float16 is
+// set. float16 is computed in float32 (a product of two float16 is
 // exact there) and rounded once.
 std::unique_ptr<MatrixBase> outer_product(const VectorBase& a, const VectorBase& b) {
     const uint64_t n = a.size(), m = b.size();
@@ -877,7 +877,7 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
     const DataType rd = y.get_data_type();
     double low = std::numeric_limits<double>::min();
     if (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) low = std::numeric_limits<float>::min();
-    else if (rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) low = 6.103515625e-05;
+    else if (rd == DataType::FLOAT16) low = 6.103515625e-05;
     const double tiny = low * std::max(std::abs(f.real()) + std::abs(f.imag()), 1.0);
     auto bad = [tiny](double x) { return !std::isfinite(x) || (x != 0.0 && std::abs(x) < tiny); };
     // (The storage itself: an accessor call per element is the generic path.)
@@ -890,8 +890,7 @@ static bool carried_result_suspect(const VectorBase& y, std::complex<double> f) 
     }
     return visit_dtype(y.get_data_type(), [&](auto tag) {
         using T = typename decltype(tag)::type;
-        constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>> ||
-                              std::is_same_v<T, complex_half>;
+        constexpr bool cplx = std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>;
         constexpr bool real = std::is_same_v<T, double> || std::is_same_v<T, float> || std::is_same_v<T, float16_t>;
         if constexpr (cplx || real) {
             if (y.get_structure() != Structure::VECTOR) return false;
@@ -1124,7 +1123,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
     if (const BitClosureMatrix* cl = cls::lazy_closure(m)) {
         const DataType vt = v.get_data_type();
         const std::optional<double> k = cl->bit_unit();
-        const bool real_v = vt != DataType::COMPLEX_FLOAT16 && vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
+        const bool real_v = vt != DataType::COMPLEX_FLOAT32 && vt != DataType::COMPLEX_FLOAT64;
         if (real_v && k && std::abs(*k) < 1073741824.0 &&
             promotion::resolve(promotion::BinaryOp::MatrixVectorMultiply, m.get_data_type(), vt).result_dtype == DataType::FLOAT64) {
             auto out = std::make_unique<DenseVector<double>>(m.rows(), std::string());
@@ -1145,8 +1144,7 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
         // same kind and bool symmetric bytes converted as they are read; not a window). Not
         // written out to an n x n dense matrix first, nor read by full rows (catalog 591, 592).
         const DataType md = m.get_data_type();
-        const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT)) ||
-                                    (rd == DataType::COMPLEX_FLOAT32 && md == DataType::COMPLEX_FLOAT16);
+        const bool single_storage = md == rd || (rd == DataType::FLOAT32 && (md == DataType::FLOAT16 || md == DataType::BIT));
         const bool single = (rd == DataType::FLOAT32 || rd == DataType::COMPLEX_FLOAT32) && !m.is_subview() &&
                             single_storage && !cls::bit_view(m) &&
                             (st == Structure::TRIANGULAR || st == Structure::DIAGONAL || is_symmetric_family(st));
@@ -1185,11 +1183,11 @@ std::unique_ptr<VectorBase> matrix_vector_multiply(const MatrixBase& m, const Ve
             debug_trace::set_last("cpu.matvec.bit_complex64");
             return out;
         }
-        // Half-precision results (float16 / complex32), any structure: the same blocked row
-        // reader in float64 / complex128, then the n results rounded once to the half type. The
+        // Half-precision results (float16), any structure: the same blocked row
+        // reader in float64, then the n results rounded once to the half type. The
         // general product would write the matrix out widened first (n x n float32 / complex64),
         // far slower than NumPy's complex64.
-        if ((rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16) && m.rows() > 0 &&
+        if ((rd == DataType::FLOAT16) && m.rows() > 0 &&
             st != Structure::IDENTITY &&  // (the product's identity rule: a scaling, O(n))
             cls::closure(m) == nullptr) {
             // A scaled half view's values are rounded products (2 * 40000 is inf in float16): read
@@ -1510,7 +1508,7 @@ std::unique_ptr<VectorBase> vector_matrix_multiply(const VectorBase& v, const Ma
         // dense storage of another dtype than v's: its stored rows read once, a panel at a time,
         // where the general product wrote the whole matrix out in the result's dtype and read it
         // back past the memory: catalog 555.)
-        const bool half = rd == DataType::FLOAT16 || rd == DataType::COMPLEX_FLOAT16;
+        const bool half = rd == DataType::FLOAT16;
         const bool mixed = st == Structure::DENSE && m.get_data_type() != v.get_data_type();
         if (((st != Structure::DENSE && st != Structure::IDENTITY) || ((half || mixed) && st == Structure::DENSE)) &&
             m.rows() > 0 &&

@@ -15,7 +15,7 @@
 // The values are those of m.get(i, j), except that the antisymmetric diagonal reads +0 (the
 // logical value; get() returns what is stored): callers apply the view rule
 // (math/ViewValue.hpp) to them as before. Returns false for classes without a bulk reader
-// (bit storage, complex_float16, identity, closures, windows of structured classes): callers
+// (bit storage, identity, closures, windows of structured classes): callers
 // then read element by element.
 
 #include <algorithm>
