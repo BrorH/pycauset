@@ -128,6 +128,14 @@ RULES: list[tuple] = [
      "most 64 MB of the result (math/Access.hpp bands; RAM's route left as it was), each band's run of a "
      "stored row under a page, so each band reads every page (2 bands at the gate's side, 3 at odd sides). "
      "A file's bands are as tall as the runs ask: tests/engine/test_file_bands.py"),
+    (lambda c, out: c.structure in ("dense", "triangular", "strict_triangular") and c.dtype != "bool"
+     and c.op.split("_axis")[0] in ("argmax", "argmin", "var", "std", "prod")
+     and (c.op.endswith("_axis0") and c.view != "T" or c.op.endswith("_axis1") and c.view == "T"), CAP,
+     "a line reduction down the stored columns without lanes, in RAM (ReduceFamily.hpp each_column): parts "
+     "of a block of rows by a 64-column panel, several panels a page, so each panel's part reads the "
+     "block's pages again. Blocks of a tile's rows read them once but argmax(A, axis=0) of float32 at "
+     "n = 4000 took 1.8x its time (benchmarks/db run 20261222T102137Z, argF0). A file reads the same "
+     "split in parts 8-32 KB of a row wide: tests/engine/test_reduce_placement_bits.py"),
 ]
 
 

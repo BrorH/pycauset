@@ -421,7 +421,7 @@ template <typename C>
 struct IntSum {
     // (An antisymmetric span: each element and its mirror, the dtype's wrapped negation: a signed
     // minimum stored through a cast is its own, an unsigned x its 2^k - x.)
-    static constexpr bool kCounts = true, kNegates = true;
+    static constexpr bool kCounts = true, kNegates = true, kExact = true;  // (int128: any grouping)
     using Line = int128;
     int128 s = 0;
     Line line() const { return s; }
@@ -992,7 +992,7 @@ W power(W v, uint64_t count) {
 
 template <typename C>
 struct IntProd {
-    static constexpr bool kCounts = true, kNegates = false;
+    static constexpr bool kCounts = true, kNegates = false, kExact = true;
     using Line = int128;
     int128 p = 1;
     bool zero = false, big = false;
