@@ -21,21 +21,12 @@ namespace pycauset {
 class MatrixBase;
 class VectorBase;
 
-// 1 x n matrix over v's storage (no copy for dense vectors; UnitVector is written out).
+// 1 x n matrix over v's storage (no copy).
 // The vector's factor and conjugation flag carry over; its orientation does not.
 std::unique_ptr<MatrixBase> as_row_matrix(const VectorBase& v);
 
 // Vector over the storage of a 1 x n (or n x 1) result; views are written out first.
 std::unique_ptr<VectorBase> as_vector(std::unique_ptr<MatrixBase> m);
-// For sum / extremes / norm of a unit vector: the length-2 one-hot vector with its dtype and view
-// (same results, no n-element write-out); null otherwise.
-std::unique_ptr<VectorBase> unit_reduction_proxy(const VectorBase& v);
-// v op k for a unit vector v (longer than 2) and a 1 x 1 operand: a word fill plus the active
-// bit, read off the comparison of the length-2 proxy; null otherwise.
-std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& v, const MatrixBase& other, CompareOp op);
-// a op b for two unit vectors of one length (longer than 3) and orientation: the same, from
-// proxies of length 2 or 3; null otherwise.
-std::unique_ptr<VectorBase> unit_vector_compare(const VectorBase& a, const VectorBase& b, CompareOp op);
 
 std::unique_ptr<VectorBase> scalar_op(const VectorBase& v, ScalarOpKind op, const ScalarArg& s);
 std::unique_ptr<VectorBase> negate(const VectorBase& v);

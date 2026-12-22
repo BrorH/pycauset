@@ -239,7 +239,7 @@ def cells(only=(), dtypes=DTYPES, structures=None, views=VIEWS):
             continue
         if c.dtype not in dtypes or c.view not in views or (structures and c.structure not in structures):
             continue
-        if c.structure in ("vector", "unit_vector", "block"):  # vectors stream; grids: their leaves' cells
+        if c.structure in ("vector", "block"):  # vectors stream; grids: their leaves' cells
             continue
         if c.view == "conj" and A.kind(c.dtype) != "c":
             continue

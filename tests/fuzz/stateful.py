@@ -36,7 +36,7 @@ warnings.simplefilter("ignore")
 TMP = tempfile.mkdtemp()
 NOTES = set()
 DT = [d for d in A.DTYPES if d != "complex_float16"]
-ST = [s for s in A.STRUCTURES if s not in ("vector", "unit_vector")]
+ST = [s for s in A.STRUCTURES if s != "vector"]
 
 
 def E(x):

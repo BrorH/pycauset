@@ -622,7 +622,7 @@ void rows_op(EwOp op, const T* x, const T* y, T* out, uint64_t len) {
             if constexpr (rules::Rules<T>::is_real) for (uint64_t k = 0; k < len; ++k) out[k] = std::fabs(x[k]);
             else throw std::logic_error("make_rows: abs of this dtype");
             break;
-        case EwOp::Cast: std::copy(x, x + len, out); break;  // (make_rows reads it converted into out)
+        case EwOp::Cast: throw std::logic_error("make_rows: a cast is read converted, never combined");
     }
 }
 

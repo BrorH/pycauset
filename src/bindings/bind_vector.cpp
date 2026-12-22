@@ -16,7 +16,6 @@
 #include "pycauset/math/LinearAlgebra.hpp"
 #include "pycauset/vector/VectorBase.hpp"
 #include "pycauset/vector/DenseVector.hpp"
-#include "pycauset/vector/UnitVector.hpp"
 #include "pycauset/math/Bitwise.hpp"
 #include "pycauset/math/ViewValue.hpp"
 #include "pycauset/core/Errors.hpp"
@@ -51,7 +50,7 @@ inline py::object vector_dot(const VectorBase& a, const VectorBase& b) {
 }
 
 // ---------------------------------------------------------------------------------------
-// Generic (all dtypes) element access for DenseVector / UnitVector. Mirrors the matrix
+// Generic (all dtypes) element access for DenseVector. Mirrors the matrix
 // helpers in bind_matrix.cpp: floats and complex read through the view-aware readers,
 // integers and bits exactly; writes fold a scale/conjugation view first.
 // ---------------------------------------------------------------------------------------
@@ -59,7 +58,7 @@ template <typename V>
 using vec_element_t = std::decay_t<decltype(std::declval<const V&>().get(uint64_t{0}))>;
 
 inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
-    v.require_open();  // a unit vector's zeros read no storage
+    v.require_open();
     const DataType dt = v.get_data_type();
     if (is_complex_dtype(dt)) {
         return py::cast(v.get_element_as_complex(i));
@@ -70,11 +69,9 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
     // Integers of up to 32 bits and bool without a factor: the virtual read is exact (a double
     // holds them) and skips the class dispatch's dynamic_cast, which crosses the DLL boundary on
     // Windows (list() of an int32 vector: 0.09 us an element there, NumPy 0.024).
-    // A unit vector of an integer or bit dtype reads small exact values the same way.
-    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR ||
-        (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
-         (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
-          dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32))) {
+    if (v.get_scalar() == std::complex<double>(1.0, 0.0) &&
+        (dt == DataType::BIT || dt == DataType::INT8 || dt == DataType::INT16 || dt == DataType::INT32 ||
+         dt == DataType::UINT8 || dt == DataType::UINT16 || dt == DataType::UINT32)) {
         const double x = v.get_element_as_double(i);
         if (dt == DataType::BIT) return py::bool_(x != 0.0);
         return py::int_(static_cast<int64_t>(x));
@@ -89,7 +86,6 @@ inline py::object vector_element_get(const VectorBase& v, uint64_t i) {
 }
 
 inline void vector_fold_value_view(VectorBase& v) {
-    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) throw py::type_error("UnitVector is read-only");
     const std::complex<double> s = v.get_scalar();
     const DataType dt = v.get_data_type();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
@@ -180,10 +176,6 @@ inline py::object vector_getitem(const VectorBase& v, const py::object& key) {
     std::shared_ptr<VectorBase> out = pycauset::ObjectFactory::create_vector(pos.size(), dt, pycauset::Structure::VECTOR);
     const std::complex<double> f = v.get_scalar();
     const bool conj = v.is_conjugated() && is_complex_dtype(dt);
-    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
-        for (size_t k = 0; k < pos.size(); ++k) vector_element_set(*out, k, vector_element_get(v, pos[k]));
-        return py::cast(out);
-    }
     pycauset::visit_dense_vector(v, [&](const auto& typed) {
         using V = std::decay_t<decltype(typed)>;
         using E = vec_element_t<V>;
@@ -432,25 +424,6 @@ inline py::object vector_pow(const VectorBase& a, const py::object& other_in, bo
 inline py::object vector_compare(const VectorBase& v, const py::object& other, pycauset::CompareOp op) {
     pycauset::core::OperationName name("comparison");
     check_vector_broadcast(v, other, false);
-    // A unit vector against a scalar: a fill plus the active bit (no n-element write-out). Python
-    // ints past int64 keep huge_int_compare's route.
-    if (v.get_structure() == pycauset::Structure::UNIT_VECTOR) {
-        bool fits = true;
-        if (py::isinstance<py::int_>(other) && !py::isinstance<py::bool_>(other)) {
-            int overflow = 0;
-            (void)PyLong_AsLongLongAndOverflow(other.ptr(), &overflow);
-            fits = overflow == 0;
-        }
-        if (is_vector_object(other)) {  // two unit vectors: proxies again
-            if (auto u = pycauset::unit_vector_compare(v, other.cast<const VectorBase&>(), op))
-                return py::cast(std::shared_ptr<VectorBase>(u.release()));
-        }
-        if (fits) {
-            if (const auto b = compare_operand(weak_scalar(v.get_data_type(), other))) {
-                if (auto u = pycauset::unit_vector_compare(v, *b, op)) return py::cast(std::shared_ptr<VectorBase>(u.release()));
-            }
-        }
-    }
     auto row = pycauset::as_row_matrix(v);
     std::unique_ptr<MatrixBase> out = huge_int_compare(*row, other, op);
     if (!out) {
@@ -718,14 +691,6 @@ void bind_vector_classes(py::module_& m) {
              }),
              py::arg("n"), py::arg("dtype") = "float64");
 
-    py::class_<UnitVector, VectorBase, std::shared_ptr<UnitVector>>(m, "UnitVector", "Standard basis vector e_k (read-only).")
-        .def(py::init([](pycauset_bindings::SizeArg n, const py::object& active_index, const py::object& dtype) {
-                 const uint64_t size = dim_arg(n);
-                 return std::make_shared<UnitVector>(size, index_arg(active_index, size), "", dtype_arg(dtype));
-             }),
-             py::arg("n"), py::arg("active_index"), py::arg("dtype") = "float64")
-        .def_property_readonly("active_index", &UnitVector::get_active_index);
-
     // v[i], v[i] = x and `for x in v` without pybind11's dispatch (fast_subscript.hpp), on every
     // vector class (all bound above).
     {
@@ -734,15 +699,12 @@ void bind_vector_classes(py::module_& m) {
         const py::object setitem = py::getattr(vector_base, "__setitem__");
         install_vector_slots<VectorBase>(getitem, setitem);
         install_vector_slots<pycauset::DenseVectorBase>(getitem, setitem);
-        install_vector_slots<UnitVector>(getitem, setitem);
     }
 
-    // pycauset.materialize of a vector: a view (a factor, a conjugation) written out; a stored vector,
-    // and a unit vector (it stores nothing: its factor is its value, as an identity's), as they are.
+    // pycauset.materialize of a vector: a view (a factor, a conjugation) written out; a stored vector
+    // as it is.
     m.def("materialize", watched([](const std::shared_ptr<VectorBase>& v) -> std::shared_ptr<VectorBase> {
-        if (v->get_structure() == pycauset::Structure::UNIT_VECTOR ||
-            (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()))
-            return v;
+        if (v->get_scalar() == std::complex<double>(1.0, 0.0) && !v->is_conjugated()) return v;
         auto row = pycauset::convert(*pycauset::as_row_matrix(*v), v->get_data_type(), pycauset::Keep::Structure);
         return std::shared_ptr<VectorBase>(pycauset::as_vector(std::move(row)).release());
     }), py::arg("vector").none(false), "The vector with its elements stored (a view written out).");

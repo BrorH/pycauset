@@ -106,11 +106,15 @@ def pinned_room(room):
     limit = pc.get_memory_limit()
     pc.set_memory_limit(None)
     gc.collect()  # (closing temporaries)
-    # The room is the available figure less the reserve and what the budget holds already: file
-    # pages kept resident or dirty (the write-behind; on Windows those of earlier tests' files
-    # stay held), so the room is `room` on top of them.
-    held = native._memory_budget()[1]
-    native._set_available_override(max(1, native._get_ram_safety_margin() + held + room))  # (0: no override)
+    # The room is the available figure less the reserve and what the budget still keeps back from
+    # it: claims and held file pages not yet in memory (the write-behind; on Windows those of
+    # earlier tests' files stay held), so the room is `room` on top of them.
+    # What it keeps back is at most everything the budget counts (claimed: claims and every hold),
+    # so pinned at the reserve plus `room` plus that, the room is at least `room` (never clamped at
+    # 0), and the excess is taken off again.
+    base = native._get_ram_safety_margin() + room + native._memory_budget()[1]
+    native._set_available_override(max(1, base))  # (0: no override)
+    native._set_available_override(max(1, base - max(0, native._memory_budget()[0] - room)))
     native._set_pressure_override(0)
     try:
         yield

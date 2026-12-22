@@ -40,7 +40,7 @@ storage. Transposing, conjugating, scaling and slicing change only metadata (O(1
 The class is the structure: `DenseMatrix`, `TriangularMatrix` (strictly upper or with a
 diagonal; bit-packed for `bool`: the causal matrix), `SymmetricMatrix`,
 `AntiSymmetricMatrix`, `HermitianMatrix`, `SkewHermitianMatrix` (packed upper triangle),
-`DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`, `UnitVector`. One Python
+`DiagonalMatrix`, `IdentityMatrix` (no storage), `DenseVector`. One Python
 class per structure, each for all 15 dtypes (`DataType` and `Structure` in
 `core/Types.hpp`). There is no flag or assertion store: what an operation may exploit is
 what the class guarantees. A class is named by its tag, (structure, dtype) and whether it is a
