@@ -74,9 +74,9 @@ operation**. An operation may have a special kernel where it is faster; it may n
 
 | Basic | The one piece | Lives in | Replaces |
 |---|---|---|---|
-| Read | `io::StoredRows` (push and pull form), under the access planner and the value reader | `core/StoredRows.hpp` | every private panel loop, `RangeReader`'s class, the read hints called from kernels |
-| Write | the sink, `core::RangeWriter` (families: `map::OutRows` over it) | `core/RangeWriter.hpp` | mapped writers that report to the write-behind, `save`'s own `pwrite` / `WriteFile` |
-| Read back and rewrite | the source and the sink over **one** storage, as one object (gap G1 below: not designed yet) | core | `SlabLu.cpp`'s `Loader` / `write_rows`, the Krylov basis file, the integer product's result sweeps |
+| Read | `io::Stored`'s `read` and walk forms (the `StoredRows` source), under the access planner and the value reader | `core/Stored.hpp` | every private panel loop, `RangeReader`'s class, the read hints called from kernels |
+| Write | `io::Stored`'s `write` / `done` (typed view `rows<T>()`, today `map::OutRows`; the sink's stripes are its route) | `core/Stored.hpp` | mapped writers that report to the write-behind, `save`'s own `pwrite` / `WriteFile` |
+| Read back and rewrite | the same object: a second `write`, and a `read` that sees the call's earlier writes (gap G1 below) | `core/Stored.hpp` | `SlabLu.cpp`'s `Loader` / `write_rows`, the Krylov basis file, the integer product's result sweeps |
 | Does it fit | `core::Plan`, made once at the entry; everything below asks the plan | `core/MemoryPlan.hpp` | every `budget::` call and every `is_file_backed()` route switch outside core |
 
 **One object, not three (revision of the same evening).** The source, the sink and the read-back piece are one
@@ -148,7 +148,7 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
   writes each byte once. A slab factorisation, a solve that updates X slab by slab, a Krylov basis restarted in place
   and a product that adds into its result need both on one storage. Today each has loops of its own (`SlabLu.cpp`
   merged on 22 December with a private reader and writer; the plan had no place for it). **Consolidation move 22**:
-  one update object in core, made of the source's route and the sink's route on the same file handle, that hands a
+  not an object of its own: `io::Stored` (the source's route and the sink's route on one file handle) hands a
   piece out as a buffer and takes it back; it owns coherence (a piece read after it was written is the written one,
   on every route) and its buffers are in the plan's claim. Pieces stay the routine's (shape and dtype only). Until it
   exists, these sites sit in the ratchet and no new one is added.
@@ -165,8 +165,8 @@ Every site outside core that reads stored data past RAM, writes it, or decides w
   machine's free memory or `set_memory_limit`) and both figures. The Python export guard asks the plan (PR 430) and
   keeps no rule of its own; an entry that allocates working memory without a `Cost` is a bug
   (`tests/scale/test_no_quadratic_ram.py` should take its operation list from the atlas, not a hand-written list).
-- **G5. E3 needs owners.** (Designed since as moves W1-W10: the typed front `OutRows` becomes shared, the sink gets
-  a bound from the plan, and a result is produced in bands of its stored rows.) Only `save` has one. Products, gathers, the order layer's writers and the solver outputs
+- **G5. E3 needs owners.** (Designed since as moves W1-W10 and U1-U6 of the one object below: `map::OutRows` becomes
+  its typed view, its buffers are bounded by the plan, and it takes pieces in any order.) Only `save` has one. Products, gathers, the order layer's writers and the solver outputs
   are assigned in the plan of record before anything else new starts in those files.
 
 ## The guard
