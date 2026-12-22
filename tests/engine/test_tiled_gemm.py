@@ -27,20 +27,32 @@ native = pc._native
 M, K, M_COMPLEX, K_COMPLEX = 6000, 600, 3000, 300
 MB = 1 << 20
 
-def _in_file(make):
-    previous = native._set_thread_placement(1)  # every new matrix is file-backed
+def _placed(request, make):
+    previous = native._set_thread_placement(request)
     try:
         return make()
     finally:
         native._set_thread_placement(previous)
 
 
+def _in_file(make):
+    return _placed(1, make)  # every new matrix is file-backed
+
+
+def _in_ram(make):
+    # Every new matrix in RAM whatever the room (MemoryBudget.hpp kInRam): placed by the room, the
+    # "RAM" operands went to files on CI's sanitizer runner, and the RAM case took the tiled route.
+    return _placed(-2, make)
+
+
 def _limit_for_room(room):
     """A memory limit that leaves about `room` bytes beside the process's private memory."""
     time.sleep(0.06)  # a fresh reading of the memory (the governor keeps one for 50 ms)
-    probe = 2 << 30
-    pc.set_memory_limit(probe)
-    private = probe - native._memory_budget()[0]
+    # The limit's room is the limit less the private memory and the claimed bytes (budget's
+    # free_less), both read here. Read back from room() under a 2 GiB probe instead, it was
+    # wrong whenever the free memory less the reserve was the smaller figure (CI's sanitizer
+    # runner): the limit came out too large and the tiled case took the RAM route.
+    private = native._memory_pressure()["process_private"] + native._memory_budget()[1]
     pc.set_memory_limit(private + room)
 
 
@@ -82,7 +94,7 @@ def operands():
     named = {"p": p, "q": q, "pt": np.ascontiguousarray(p.T), "qt": np.ascontiguousarray(q.T), "zp": zp, "zq": zq,
              "zpt": np.ascontiguousarray(zp.T)}
     return {
-        name: (pc.matrix(x), _in_file(lambda x=x: pc.matrix(x)))
+        name: (_in_ram(lambda x=x: pc.matrix(x)), _in_file(lambda x=x: pc.matrix(x)))
         for name, x in named.items()
     }
 
@@ -135,7 +147,7 @@ def test_a_thin_product_reads_a_by_panels_with_the_same_bits_in_ram_and_in_a_fil
     rng = np.random.default_rng(7)
     a = rng.standard_normal((3000, 3000))
     x = rng.standard_normal((3000, w))
-    ram, file = pc.matrix(a), _in_file(lambda: pc.matrix(a))
+    ram, file = _in_ram(lambda: pc.matrix(a)), _in_file(lambda: pc.matrix(a))
     if transposed:
         ram, file = ram.T, file.T
     X = pc.matrix(x)
