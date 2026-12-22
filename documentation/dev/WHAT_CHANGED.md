@@ -2,7 +2,7 @@
 
 One short page for picking r2 up after a busy stretch: the restore points, what changed and why,
 and the debts left behind. The plan of record is [FINISH_R2_WEEK.md](FINISH_R2_WEEK.md); the
-wrong results still open are in [BUG_CATALOG.md](BUG_CATALOG.md). Last updated 2026-12-22.
+wrong results still open are in [BUG_CATALOG.md](BUG_CATALOG.md). Last updated 2026-12-22, 13:00 UTC.
 
 ## Restore points
 
@@ -48,13 +48,20 @@ needs, not what the pager faults in; one budget decides RAM or disk. What landed
 - Also: the scan family (`cumsum`, `cumprod` and their nan forms), one GIL and Ctrl-C path in
   progress, Windows SSE2 / AVX lanes for loops MSVC leaves scalar.
 
-## Debts left behind (fix these before adding more)
+## Debts left behind, and the moves that pay them
 
 The four design reviews (project notes, `analysis/summary.md`) found one pattern behind most of
 what is wrong: a shared piece gets built and the old sites are not all moved onto it. At r2
 `4f6df32` that left twelve operand ladders in the bindings, fourteen places that ask the memory
-budget, nine copies of "give me the next stored rows" and three ways to write a result. The
-vectors-as-matrices move (about 2,000 lines fewer) was put off past the week because it has no
+budget, nine copies of "give me the next stored rows" and three ways to write a result.
+
+Since 22 December moving the old copies comes before new features (Bror, 11:13 UTC). The moves,
+their owners and their real net lines are tracked in the project's `week-plan/consolidation.md`.
+Explicit reads and writes for every operand past the RAM are part of R2 (Bror, 11:51 UTC): one
+`StoredRows` source (layout x route x policy) for every streamed operand, the `RangeWriter` sink
+for every streamed result, and the plan deciding resident or streamed once per call; the old
+panel loops, `keep_resident` for streamed data and most of the write-behind go. The
+vectors-as-matrices move (about 2,000 lines fewer) waits until after the week because it has no
 safe halfway point; its design is [VECTORS_AS_MATRICES.md](design/VECTORS_AS_MATRICES.md).
 
 ## The rules that keep it from happening again
