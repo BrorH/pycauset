@@ -115,6 +115,9 @@ public:
     void put(char* p, uint64_t pos, uint64_t len);
     // Writes what is left and waits for every write; on the calling thread, after the loop.
     void finish();
+    // Memory the caller claimed for the stripes it holds (a band of the result's rows:
+    // access::bands' claim), added to the bound (calling thread, before the loop).
+    void widen(uint64_t bytes);
 
 private:
     struct Stripe;

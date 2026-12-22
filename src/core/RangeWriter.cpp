@@ -463,6 +463,10 @@ void RangeWriter::stop() {
     threads_.clear();
 }
 
+void RangeWriter::widen(uint64_t bytes) {
+    if (!fixed_bound_) bound_.fetch_add(bytes);
+}
+
 void RangeWriter::finish() {
     if (!r_.explicit_route()) return;
     // Stripes not complete (bytes no piece covered: the fresh file's zeros) are written as they are.
