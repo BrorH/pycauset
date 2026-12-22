@@ -44,6 +44,23 @@
     "src/math/Values.hpp": 2,
     "src/order/StoredBits.cpp": 1
   },
+  "shared_layer": {
+    "include/pycauset/core/IOAccelerator.hpp": 1,
+    "include/pycauset/core/PersistentObject.hpp": 1,
+    "include/pycauset/core/RangeReader.hpp": 1,
+    "include/pycauset/core/WriteBehind.hpp": 1,
+    "src/core/IOAccelerator.cpp": 1,
+    "src/core/LongRun.cpp": 1,
+    "src/core/MemoryBudget.cpp": 1,
+    "src/core/MemoryGovernor.cpp": 1,
+    "src/core/MemoryMapper.cpp": 1,
+    "src/core/MemoryPlan.cpp": 1,
+    "src/core/ParallelUtils.cpp": 1,
+    "src/core/PersistentObject.cpp": 1,
+    "src/core/RangeReader.cpp": 1,
+    "src/core/RangeWriter.cpp": 1,
+    "src/core/WriteBehind.cpp": 1
+  },
   "write_loops": {
     "src/compute/cpu/CpuMatmul.cpp": 1,
     "src/compute/ooc/SlabLu.cpp": 5,

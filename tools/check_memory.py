@@ -40,6 +40,9 @@ Two kinds of count:
    the directive itself), and string literals are left out before comments are, so neither a
    string holding "//" nor a call's name in a string changes a count. Python's `_memory_fits` /
    `_memory_budget` count by any route (an attribute, an import, getattr).
+   - `shared_layer`: the files of src/core/ and include/pycauset/core/ that ask the budget or do I/O, by
+     name. The shared layer is that list, not the directory: a new core file doing either fails until the
+     PR names the shared piece it is and adds it.
    - `python_fit`: the Python side asking the budget itself (`_memory_fits`, `_memory_budget`)
      instead of the engine's plan.
 
@@ -106,7 +109,7 @@ RATCHETED_PY = {
     # The binding by any route: an attribute, an import, getattr's string.
     "python_fit": re.compile(r"\b_memory_(?:fits|budget)\b"),
 }
-KEYS = (*RATCHETED_CPP, *RATCHETED_PY)
+KEYS = (*RATCHETED_CPP, *RATCHETED_PY, "shared_layer")
 
 
 def figures() -> list[str]:
@@ -132,6 +135,11 @@ def counts() -> dict[str, dict[str, int]]:
     per_file: dict[str, dict[str, int]] = {key: {} for key in KEYS}
     for rel, text in sources():
         if rel.startswith(SHARED):
+            # The shared layer is a list of files, not a directory: a core file that asks the budget or does
+            # I/O is named in the ratchet (1 each), so an operation's private loop put in a new core file fails.
+            code = _strip_cpp(text)
+            if any(pattern.search(code) for pattern in RATCHETED_CPP.values()):
+                per_file["shared_layer"][rel] = 1
             continue
         python = rel.endswith(".py")
         code = _PY_COMMENT.sub("", text) if python else _strip_cpp(text)
@@ -154,6 +162,8 @@ WHERE = {
     "writer reporting to the write-behind",
     "raw_io": "only the source's and the sink's routes (src/core/) move file data or steer the page cache",
     "python_fit": "the Python side asks the engine's plan (or a binding that does), not the budget",
+    "shared_layer": "a new file of the shared layer that asks the budget or does I/O: say in the PR which shared piece "
+    "it is (the budget, the plan, the source, the sink, the mapper), then add it with --update",
 }
 
 
