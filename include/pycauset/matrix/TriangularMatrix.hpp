@@ -28,6 +28,12 @@ struct TriangularLayout {
     uint64_t size_in_bytes = 0;
 };
 
+// The layout of an n-row triangle (with or without its diagonal) of element_bits values, each row
+// padded to alignment_bits (a power of two): the one formula, also of the order layer's
+// producers' bit rows (order/Edges.cpp, EmbeddedPoints.cpp), which are then a causal matrix's.
+std::shared_ptr<const TriangularLayout> triangular_layout(uint64_t n, bool has_diagonal, uint64_t element_bits,
+                                                         uint64_t alignment_bits);
+
 // Non-template base class for shared logic (offsets)
 class TriangularMatrixBase : public MatrixBase {
 public:

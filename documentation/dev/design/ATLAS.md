@@ -19,7 +19,7 @@ keeps looking (it runs in CI).
 | dtype | the 14 dtypes (bool/bit, int8–64, uint8–64, float16/32/64, complex64/128, complex32) |
 | structure | dense, triangular (strict and with diagonal), diagonal, identity, symmetric, antisymmetric, C ± Cᵀ closure, dense vector, unit vector |
 | view | plain, transposed, scaled (int and float factors), conjugated, Hermitian, window at (0,0), window with offset, lazy (closure, integer factor) |
-| storage | RAM, file-backed (forced via the memory threshold) |
+| storage | RAM, file-backed (forced via the memory threshold), disk (past the memory, explicit routes forced: `past_memory.py`) |
 | second operand | for binary operations: same dtype/structure, plus every dtype pair at dense/plain (dtype promotion), plus every structure pair at float64 |
 
 Full products are large; the enumeration is mechanical but pruned by rules that are

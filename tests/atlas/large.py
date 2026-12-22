@@ -1,6 +1,6 @@
 """The atlas's correctness check at large sizes.
 
-    python -m tests.atlas.large [op ...] [--n2 N] [--n3 N] [--storage ram|file]
+    python -m tests.atlas.large [op ...] [--n2 N] [--n3 N] [--storage ram|file|disk]
 
 The atlas (tests/atlas/test_atlas.py) checks every operation x dtype x structure x view
 against NumPy on 16 x 16 operands, and the timing pass (tests/atlas/timing.py) runs the same
@@ -12,8 +12,10 @@ operands never reach.
 Default sizes are not powers of two (1030 for O(n^2) operations, 386 for O(n^3)): a tile or
 vector remainder is part of every cell. Writes documentation/dev/atlas/large.json (scratch) and prints
 every cell that is wrong, raises where NumPy does not, or is a harness error. Exit status 1
-when any cell is wrong. Not part of the default gate (about 20 minutes); run it before a
-release and after a change to a kernel.
+when any cell is wrong. `--storage disk` runs the cells past the memory with the explicit routes
+forced on (atlas.past_memory): at these sizes a result spans several 8 MiB explicit-write
+stripes, and with `--n2 3000` a float64 operand several 64 MB panels. Not part of the default
+gate (about 20 minutes); run it before a release and after a change to a kernel.
 """
 from __future__ import annotations
 
@@ -140,19 +142,12 @@ def main(argv=None) -> int:
             A._operand = lambda s, d, v, seed, linalg, n=n, outer=outer: T._operand(s, d, v, seed, n, linalg, outer)
             seed = zlib.crc32("/".join((c.op, c.dtype, c.structure)).encode()) % 1000
             pc._native._set_lazy(True)
-            threshold = pc._native._set_thread_placement(-1)
-            try:
-                if storage == "file":
-                    pc._native._set_thread_placement(1024)
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    try:
-                        A._run_cell(c, op, seed, A.VIEWS[c.view][0])
-                    except Exception as e:  # noqa: BLE001 - reported below, never silent
-                        c.outcome, c.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
-            finally:
-                if storage == "file":
-                    pc._native._set_thread_placement(threshold)
+            with A._storage(storage), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                try:
+                    A._run_cell(c, op, seed, A.VIEWS[c.view][0])
+                except Exception as e:  # noqa: BLE001 - reported below, never silent
+                    c.outcome, c.error = "harness", f"{type(e).__name__}: {str(e)[:200]}"
             if c.outcome == "wrong" and c.op in ("eigvals", "pinv", "lstsq", "det", "dot"):
                 try:
                     why = _second_look(c, op, n, seed, outer)

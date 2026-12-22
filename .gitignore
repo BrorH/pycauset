@@ -141,3 +141,4 @@ third_party/
 /*.pdf
 documentation/dev/atlas/large_*.json
 .claude/worktrees/
+documentation/dev/atlas/past_memory.json
