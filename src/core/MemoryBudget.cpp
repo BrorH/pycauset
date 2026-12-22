@@ -53,7 +53,20 @@ uint64_t claimed() {
 
 bool known() { return MemoryGovernor::instance().get_available_system_ram() != 0; }
 
-uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + claimed()); }
+namespace {
+// What the available figure is still to lose to the claims and the held memory: the held resident
+// parts (Windows) less what of them is in memory already, which is outside the figure (as in
+// keep_resident). Counted twice, writing a 28.8 GB operand left 0.8 GB of room with 13 GB free
+// (its 10.5 GB of resident pages taken off again) and every call past RAM after it was refused.
+// The cap still counts them in full: they are pages PyCauset holds.
+uint64_t kept_back() {
+    const uint64_t in_memory =
+        std::min(held(Held::resident), MemoryGovernor::instance().read_pressure().process_file_resident);
+    return less(claimed(), in_memory);
+}
+}  // namespace
+
+uint64_t room() { return free_less(MemoryGovernor::instance().get_safety_margin() + kept_back()); }
 
 uint64_t room_for_files() { return free_less(MemoryGovernor::instance().get_safety_margin(), For::file_pages); }
 
@@ -71,7 +84,7 @@ bool fits(uint64_t bytes, Margin margin) {
         // larger reserve set for PyCauset's own objects does not refuse a small export (157).
         const MemoryGovernor& g = MemoryGovernor::instance();
         const uint64_t keep = std::min({g.get_safety_margin(), g.get_total_system_ram() / 10, uint64_t{2} << 30}) / 2;
-        return bytes < free_less(keep + claimed());
+        return bytes < free_less(keep + kept_back());
     }
     const uint64_t r = room();
     return bytes < r;
