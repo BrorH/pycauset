@@ -231,6 +231,7 @@ storage, each a budget in `tests/atlas/reads.py` `KNOWN` instead of a kernel of 
 
 The handoff's dense float64 `x @ (s A)` (3.0) no longer reads past 2.5 in this run.
 
+
 `packed_layout()` sets `zeros` for every triangle (`Structure::TRIANGULAR`: byte and bit
 triangles alike, whoever builds the layout), so no triangle is read as the folded symmetric family
 (its unstored half as a mirror instead of zeros). `tests/test_access_layout.cpp` checks every

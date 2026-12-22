@@ -44,6 +44,7 @@ void bind_diagnostics(py::module_& m) {
         d["level"] = static_cast<int>(r.level);
         d["total"] = r.total;
         d["available"] = r.available;
+        d["commit_room"] = r.commit_room;
         d["floor"] = r.floor;
         d["system_dirty"] = r.system_dirty;
         d["stall"] = r.stall;
