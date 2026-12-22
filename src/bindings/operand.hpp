@@ -7,8 +7,8 @@
 //
 // A scalar is a Python or NumPy scalar or a 0-d array's value (to_scalar_arg: NEP 50's weak and
 // strong). A list, a tuple or an ndarray is imported once (numpy_import), 1-d as a vector and 2-d
-// as a matrix, as NumPy's np.asarray reads it. A matrix or vector is itself. Anything else is no
-// operand (the operator returns NotImplemented). What each operator then makes of a scalar stays
+// as a matrix, as NumPy's np.asarray reads it (a range too: v + range(3) is v + [0, 1, 2]). A
+// matrix or vector is itself. Anything else is no operand (the operator returns NotImplemented). What each operator then makes of a scalar stays
 // its own, as NumPy's do: arithmetic computes with it (scalar_op), a comparison compares by value
 // (compare_scalar), a bitwise operator takes it in the other operand's integer dtype when it fits.
 
@@ -73,7 +73,7 @@ inline Operand operand_of(const py::handle& other_in) {
         o.vector = other.cast<std::shared_ptr<pycauset::VectorBase>>();
         return o;
     }
-    if (py::isinstance<py::list>(other) || py::isinstance<py::tuple>(other))
+    if (py::isinstance<py::list>(other) || py::isinstance<py::tuple>(other) || PyRange_Check(other.ptr()))
         other = PYCAUSET_PY_ONCE(py::module_::import("numpy").attr("asarray"))(other);
     if (py::isinstance<py::array>(other)) {
         const py::array arr = other.cast<py::array>();
