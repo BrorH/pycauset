@@ -1608,3 +1608,65 @@ What it says:
   process held the room.
 - Reads through the mapping are 2.2-2.4 GiB/s on every build (`A @ v`). The drive's own speed is
   still not measured (the failed `disk_raw` rows).
+
+### Linux against Windows on one r2 commit, as shares of each drive's speed (2026-12-22, 17:00-19:00 UTC)
+
+r2 9203afb on both. Windows: the PC above (20 threads, 24 GB free, NVMe), the file 22.2 GiB at
+n = 54,000 (fits the page cache) and 48.8 GiB at 80,000 (2x the free memory); runs `170214Z`,
+`172048Z`, `172719Z`, the drive's speed `175934Z`, `180152Z`, and `A.T.copy()` at 80,000 again
+(`180825Z`-`181434Z`, below). Linux: the cloud container (4 cores, 15 GB, a 10 GiB balloon: 5 GB
+free), the file 16.1 GiB at n = 46,000 (3.3x the free memory); runs
+`benchmarks/db/Linux-x86_64-intel-xeon-2.80ghz-4c/20261222T182826Z` (drive), `182959Z`
+(scorecard rows), `184958Z` (`pc_queue`), `185412Z` (drive again). The machines differ in
+everything, so the seconds do not compare; the column that does is the file's bytes per second
+as a share of what the same drive gives a plain sequential read of the same file through the
+page cache (`disk_raw`, `raw:read(cache)`).
+
+The drives, MiB/s (two readings each):
+
+| | read, page cache | read, direct | write 8 GiB, cache + fsync | write, direct |
+|---|---|---|---|---|
+| Windows, the PC's NVMe | 2,311, 2,216 | 2,867, 2,796 | 1,415, 681 | 816, 698 |
+| Linux, the cloud disk | 450, 503 | 509, 547 | 1,285, 1,274 | 1,551, 1,294 |
+
+Shares below use 2,260 MiB/s (Windows) and 475 MiB/s (Linux).
+
+| Row | Linux, 46,000 | share | Windows, 54,000 | share | Windows, 80,000 | share |
+|---|---|---|---|---|---|---|
+| `A @ v` | 47.7 s | 71% | 9.5 s | 104% | 21.4 s | 101% |
+| `A.T @ v` | 54.4 s | 63% | 9.6 s | 103% | 21.7 s | 100% |
+| `sum(A)` | 43.7 s | 78% | 14.4 s | 69% | 30.7 s | 70% |
+| `sum(A, axis=0)` | 45.5 s | 75% | 15.3 s | 64% | 33.5 s | 65% |
+| `sum(A.T, axis=0)` | 39.6 s | 86% | 11.8 s | 84% | - | - |
+| `max(A, axis=0)` | 45.7 s | 74% | - | - | 43.7 s | 49% |
+| `argmax(A, axis=0)` | 50.9 s | 67% | - | - | 75.8 s | 28% |
+| `max(A.T, axis=1)` | 44.9 s | 76% | - | - | 45.7 s | 47% |
+| `A @ X` (4 columns) | 51.6 s | 66% | 9.7 s | 101% | - | - |
+| `A + 1` | 53.6 s | 63% | 27.9 s | 35% | 65.4 s | 33% |
+| `A += 1` | 60.2 s | 56% | 33.2 s | 30% | 66.6 s | 32% |
+| `save(A)` | 62.6 s | 54% | 29.5 s | 33% | - | - |
+| `A.T.copy()` | 102.1 s | 33% | 32.0 s | 31% | 80.4, 92.5 s | 27%, 23% |
+| `A + A.T` | 162.5 s | 21% | 20.6 s | 48% | 55.3 s | 39% |
+| `(A + A) @ v` | 122.8 s | 28% | 19.5 s | 50% | - | - |
+| `trace(A @ A)` | 181.7 s | 19% | 14.0 s | 70% | - | - |
+
+What it says:
+- **Plain reads reach the drive's speed on Windows** (`A @ v`, `A.T @ v`, `A @ X`: 100-104% of
+  a buffered sequential read, through the mapping) **and 63-71% on Linux**. The drive past the
+  page cache is 25% faster than through it on Windows (2.8 against 2.3 GiB/s): that is the room
+  explicit unbuffered reads have there.
+- **Reductions are the processor's, not the drive's, on Windows**: `sum` 65-70%, `max(A, axis=0)`
+  and `max(A.T, axis=1)` 47-49%, `argmax` 28% of the drive, where Linux's slower disk hides the
+  same work (67-78%). `argmax` at 1.7x `max`'s time for the same bytes is the outlier.
+- **Rows that write a full-size result** run at 30-35% of the read speed on Windows: the file
+  read and the result written on one drive at about 0.75 GiB/s each way, which is that drive's
+  write speed (0.7-1.4 GiB/s). So they are at the drive's speed for writing; Linux, whose disk
+  writes faster than it reads, is at 54-63%.
+- **Linux is far behind on the rows that read across the stored order past the memory**:
+  `A + A.T` 21%, `trace(A @ A)` 19%, `(A + A) @ v` 28% of its drive, against 39-70% on Windows.
+  Not like for like (the Linux file is 3.3x its free memory with 5 GB to work in, the Windows one
+  2x with 24 GB), but these three are the rows to look at first on Linux.
+- `A.T.copy()` at 80,000, r2 9203afb against r2 5ee3a67, two runs each in turns: 92.5 and 80.4 s
+  against 129.2 and 78.6 s; no guard stop (the stop in the table above did not repeat; 22 GB of
+  commit room before each run). The spread between runs of one build is the drive's (its write
+  readings differ by 2x). 9203afb's peak is 20.3-20.6 GB, 5ee3a67's 17.8-18.4 GB.
