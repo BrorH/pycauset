@@ -716,6 +716,57 @@ void cpu::triangular_inverse(MatrixBase& a) {
     });
 }
 
+bool cpu::symmetric_inverse(MatrixBase& a, int kind) {
+    if (a.rows() != a.cols()) throw std::logic_error("symmetric_inverse: a square dense matrix");
+    const uint64_t n = a.rows();
+    require_blas_dims({n}, "inv");
+    if (n == 0) return true;
+    debug_trace::set_last("cpu.inverse.sytri");
+    bool finite = true;
+    const lapack_int ln = static_cast<lapack_int>(n);
+    with_lapack_input("symmetric_inverse", {&a}, [&](auto tag) {
+        using T = typename decltype(tag)::type;
+        constexpr bool cplx = rules::Rules<T>::is_complex;
+        core::begin_blocking_step(cpu::estimate_seconds(cpu::Work::Triangular, double(n) * n * n * (cplx ? 4.0 : 1.0)), false);
+        T* p = cls::expect<DenseMatrix<T>>(a).data();
+        // An inf or nan element: not factored here (?sytrf would stop at it as at a zero pivot); the
+        // caller's LU solve gives NumPy's values for it.
+        for (uint64_t q = 0; q < n * n && finite; ++q) {
+            if constexpr (cplx) finite = std::isfinite(p[q].real()) && std::isfinite(p[q].imag());
+            else finite = std::isfinite(p[q]);
+        }
+        if (!finite) return;
+        const bool herm = cplx && kind != 0;
+        auto scale_i = [&] {  // x *= i (skew-Hermitian <-> Hermitian)
+            if constexpr (cplx) for (uint64_t k = 0; k < n * n; ++k) p[k] = T(-p[k].imag(), p[k].real());
+        };
+        if (kind == 2) scale_i();
+        // The row-major buffer read column-major is A^T (conj(A) for a Hermitian A), whose inverse is
+        // the transpose (conjugate) of A^-1: its lower triangle is A^-1's upper one, row-major.
+        std::vector<lapack_int> ipiv(n);
+        lapack_int info = herm ? blas::hetrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                               : blas::sytrf(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        if (info > 0) throw pycauset::linalg_error("Singular matrix");
+        if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
+        info = herm ? blas::hetri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data())
+                    : blas::sytri(LAPACK_COL_MAJOR, 'L', ln, p, ln, ipiv.data());
+        if (info > 0) throw pycauset::linalg_error("Singular matrix");
+        if (info < 0) throw std::logic_error("symmetric_inverse: LAPACK rejected argument " + std::to_string(-info));
+        // The row-major upper triangle mirrored below (n^2, against n^3), and every zero made +0.0
+        // (?sytri negates exact zeros, where NumPy's inverse has 0.0: adding +0.0 changes nothing else).
+        for (uint64_t i = 0; i < n; ++i) {
+            for (uint64_t j = i; j < n; ++j) p[i * n + j] += T(0);
+            for (uint64_t j = 0; j < i; ++j) {
+                const T u = p[j * n + i];
+                if constexpr (cplx) p[i * n + j] = herm ? std::conj(u) : u;
+                else p[i * n + j] = u;
+            }
+        }
+        if (kind == 2) scale_i();
+    });
+    return finite;
+}
+
 // Inputs are dense, plain and of the result dtype (the entries in math/ write them out).
 void cpu::lu_solve(const MatrixBase& f, const std::vector<int64_t>& piv, const MatrixBase& b, MatrixBase& x, int trans,
                    bool singular_raises) {
