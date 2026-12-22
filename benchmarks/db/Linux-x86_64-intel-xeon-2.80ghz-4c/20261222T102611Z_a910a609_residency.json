@@ -202,6 +202,48 @@
     "total": 236.86128597100014,
     "iterations": 1
    }
+  },
+  {
+   "group": "file_bands",
+   "name": "4:A+A.T",
+   "fullname": "residency::file_bands::4:A+A.T",
+   "params": null,
+   "param": null,
+   "extra_info": {
+    "unit": "s",
+    "better": "lower",
+    "peak_growth_bytes": 3418918912,
+    "peak_bytes": 3462242304,
+    "written_bytes": 8464859136,
+    "read_bytes": 17097498624,
+    "device_written_bytes": 8467128320,
+    "device_read_bytes": 17201831936,
+    "temp_files_peak": 1,
+    "write_behind_passes": 785,
+    "pressure": 2
+   },
+   "options": {
+    "timer": "time.perf_counter"
+   },
+   "stats": {
+    "min": 233.11766220800018,
+    "max": 233.11766220800018,
+    "mean": 233.11766220800018,
+    "stddev": 0.0,
+    "rounds": 1,
+    "median": 233.11766220800018,
+    "iqr": 0.0,
+    "q1": 233.11766220800018,
+    "q3": 233.11766220800018,
+    "iqr_outliers": 0,
+    "stddev_outliers": 0,
+    "outliers": "0;0",
+    "ld15iqr": 233.11766220800018,
+    "hd15iqr": 233.11766220800018,
+    "ops": 0.0042896792569399825,
+    "total": 233.11766220800018,
+    "iterations": 1
+   }
   }
  ],
  "datetime": "2026-12-22T10:26:11.284401+00:00",
@@ -238,5 +280,5 @@
  "software": {
   "python": "3.13.18"
  },
- "duration_s": 374.177
+ "duration_s": 611.43
 }
