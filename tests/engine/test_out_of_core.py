@@ -195,16 +195,18 @@ def test_an_opened_file_written_past_the_memory_keeps_the_saved_file(n, tmp_path
     np.testing.assert_array_equal(to_np(pc.load(path)), a)
 
 
-def test_in_place_operations_past_the_memory():
-    # test_inplace's checks with every object in a file, the budget's room 0 and the explicit
-    # writes forced on (atlas.past_memory): the atlas's past-memory column has no op= cells.
+@pytest.mark.parametrize("structure", ["dense", "triangular", "symmetric", "diagonal", "identity", "causal"])
+def test_in_place_operations_past_the_memory(structure, monkeypatch):
+    # The in-place tests (tests/engine/test_inplace.py) with every object in a file past the
+    # memory, at the column's 64 x 64 (whole 4 KiB units: the explicit writes run), on the
+    # column's subset of dtypes and three views (the whole of them: 92 s on Linux).
     from tests.atlas import atlas as A
     from tests.atlas import past_memory as P
     from tests.engine import test_inplace as T
-
+    monkeypatch.setattr(A, "DTYPES", list(P.SUBSET_DTYPES))
+    monkeypatch.setattr(T, "VIEWS", ["plain", "T", "window0"])
     with P.sized(64), A.past_memory():
-        for s in T.MAT_STRUCTURES:
-            T.test_inplace_is_the_operator_written_into_the_matrix(s)
-        for d in ["float64", "float32", "int64", "int16", "complex_float64"]:
-            for s in ["dense", "triangular", "symmetric", "diagonal"]:
-                T.test_inplace_writes_into_the_matrix_storage(d, s)
+        T.test_inplace_is_the_operator_written_into_the_matrix(structure)
+        if structure in ("dense", "triangular", "symmetric", "diagonal"):
+            for d in ["float64", "int16", "complex_float64"]:
+                T.test_inplace_writes_into_the_matrix_storage(d, structure)

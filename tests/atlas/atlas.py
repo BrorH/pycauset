@@ -245,6 +245,8 @@ LINALG_VIEWS = {
 
 def view_reference(view: str, a: np.ndarray, pc_dtype: str) -> np.ndarray:
     """NumPy values of the view; scaled/lazy views take the dtype PyCauset gives them."""
+    if a.dtype == bool and pc_dtype in DTYPES and pc_dtype != "bool":
+        a = _cast(a, pc_dtype)  # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round)
     if VIEWS[view][1] is not None:
         return VIEWS[view][1](a)
     wide = np.complex128 if kind(pc_dtype) == "c" else (np.float64 if kind(pc_dtype) == "f" else object)
@@ -1473,8 +1475,6 @@ def _operand(structure, dtype, view, seed, linalg):
         v = VIEWS[view][0](m)
         vdt = _pc_dtype_of(v)
         x = view_reference(view, a, vdt)
-        if x.dtype == bool and vdt in DTYPES and vdt != "bool":
-            x = _cast(x, vdt)  # C + C^T of bits holds int8 counts: NumPy sees the same dtype (np.round)
         # Linear algebra on a numerically singular input has no well-defined answer (det,
         # slogdet, inv are rounding noise there): draw again. Random 0/1 matrices often are.
         if not linalg or x.ndim != 2 or np.linalg.cond(x.astype(np.complex128)) < 1e8:
