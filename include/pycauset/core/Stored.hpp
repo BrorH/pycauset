@@ -24,15 +24,13 @@
 #include <cstring>
 #include <stdexcept>
 
-#include "pycauset/core/BufferPool.hpp"
-#include "pycauset/core/DTypeDispatch.hpp"
-#include "pycauset/core/MemoryMapper.hpp"
+#include <mutex>
+#include <unordered_map>
+
 #include "pycauset/core/RangeWriter.hpp"
 #include "pycauset/math/Access.hpp"
 #include "pycauset/math/DtypeRules.hpp"
-#include "pycauset/matrix/DenseBitMatrix.hpp"
 #include "pycauset/matrix/MatrixBase.hpp"
-#include "pycauset/matrix/TriangularMatrix.hpp"
 
 namespace pycauset::io {
 
@@ -52,80 +50,22 @@ struct Span {
     bool scattered = false;  // rows not contiguous in the storage: p is a buffer, copied on done()
 };
 
-namespace detail {
-// The stored rows of `m` over its mapper's data: a dense storage's rows (bits: words), a packed
-// triangle's or the symmetric family's rows (padded to 8 bytes), a diagonal's n stored rows of one
-// value each (column 0 of stored row i is (i, i)). Values of `elem` bytes (0: bits).
-inline access::Layout stored_layout(MatrixBase& m, uint64_t elem) {
-    MemoryMapper* mp = m.require_mapper();
-    const Structure st = m.get_structure();
-    if (st != Structure::DENSE && st != Structure::DIAGONAL) {
-        const auto& t = static_cast<const TriangularMatrixBase&>(m);
-        return access::packed_layout(t, elem, mp->get_data(), t.layout() ? t.layout()->size_in_bytes : 0, false);
-    }
-    access::Layout L;
-    L.elem = elem, L.base = static_cast<const char*>(mp->get_data());
-    L.rows = m.rows(), L.cols = st == Structure::DIAGONAL ? 1 : m.cols();
-    L.stride = elem ? L.cols * elem : static_cast<const DenseMatrix<bool>&>(m).stride_bytes();
-    L.bytes = L.rows * L.stride;
-    L.file = m.is_file_backed();
-    return L;
-}
-// Bytes per stored value of `m`'s dtype; 0 where a bool storage is bits (dense, a triangle).
-inline uint64_t stored_elem(const MatrixBase& m) {
-    return visit_dtype(m.get_data_type(), [&](auto tag) -> uint64_t {
-        using T = typename decltype(tag)::type;
-        const Structure st = m.get_structure();
-        if (rules::Rules<T>::is_bool && (st == Structure::DENSE || st == Structure::TRIANGULAR)) return 0;
-        return sizeof(T);
-    });
-}
-}  // namespace detail
-
 template <typename T>
 class Rows;
 
 class Stored {
 public:
-    Stored(MatrixBase& m, bool whole)
-        : m_(m), L_(detail::stored_layout(m, detail::stored_elem(m))), sink_(*m.require_mapper(), whole) {}
+    Stored(MatrixBase& m, bool whole);  // (whole: the call made m and writes each stored byte once, through this)
+    ~Stored();  // a rectangle's buffer never passed to done() (the caller threw) goes back to the pool
     Stored(const Stored&) = delete;
     Stored& operator=(const Stored&) = delete;
     const access::Layout& layout() const { return L_; }
 
-    // Where to put a piece (any thread; pieces never overlap). Its bytes are not cleared.
-    Span write(Piece q) {
-        Span s{nullptr, q, 0, false};
-        if (q.r1 <= q.r0 || q.b1 == q.b0) return s;
-        if (q.b1 == kRowEnd) {  // whole rows: contiguous from row r0's first byte
-            if (q.b0 != 0) throw std::logic_error("io::Stored: a piece to the rows' end starts at their first byte");
-            s.bytes = L_.offset(q.r1) - L_.offset(q.r0);
-            s.p = sink_.get(L_.offset(q.r0), s.bytes);
-        } else if (q.r1 - q.r0 == 1 || (q.b0 == 0 && !L_.packed() && q.b1 == L_.stride)) {
-            s.bytes = (q.r1 - q.r0) * (q.b1 - q.b0);
-            s.p = sink_.get(L_.offset(q.r0) + q.b0, s.bytes);
-        } else {  // a rectangle: its rows are put one by one on done()
-            s.bytes = (q.r1 - q.r0) * (q.b1 - q.b0);
-            s.p = static_cast<char*>(core::pool_acquire(static_cast<size_t>(s.bytes), false));
-            s.scattered = true;
-        }
-        return s;
-    }
+    // Where to put a piece (any thread; pieces never overlap; its bytes are not cleared). A piece
+    // outside the storage (rows past its stored rows, bytes past a row's) is a logic_error.
+    Span write(Piece q);
     // The piece write() returned is complete.
-    void done(const Span& s) {
-        const Piece& q = s.piece;
-        if (!s.p) return;
-        if (q.b1 == kRowEnd) return sink_.put(s.p, L_.offset(q.r0), s.bytes);
-        const uint64_t w = q.b1 - q.b0;
-        if (!s.scattered) return sink_.put(s.p, L_.offset(q.r0) + q.b0, s.bytes);
-        for (uint64_t r = q.r0; r < q.r1; ++r) {
-            const uint64_t pos = L_.offset(r) + q.b0;
-            char* o = sink_.get(pos, w);
-            std::memcpy(o, s.p + (r - q.r0) * w, static_cast<size_t>(w));
-            sink_.put(o, pos, w);
-        }
-        core::pool_release(s.p, static_cast<size_t>(s.bytes));
-    }
+    void done(const Span& s);
     // Writes what is left and waits for every write; on the calling thread, after the loop.
     void finish() { sink_.finish(); }
 
@@ -137,15 +77,17 @@ private:
     template <typename T>
     friend class Rows;
     MatrixBase& m_;
-    access::Layout L_;
+    access::Layout L_;  // access::layout_of: the readers' description of the same storage
     core::RangeWriter sink_;
+    std::mutex held_;  // the rectangles' buffers between write() and done()
+    std::unordered_map<char*, uint64_t> buffers_;
 };
 
 // Stored row i's columns as T* (the result's value type: a bool storage of bytes, never bits).
 template <typename T>
 class Rows {
 public:
-    explicit Rows(Stored& s) : s_(s), L_(detail::stored_layout(s.m_, sizeof(T))), st_(s.m_.get_structure()) {}
+    explicit Rows(Stored& s) : s_(s), L_(s.L_), st_(s.m_.get_structure()) {}
     // Row i's stored columns [j0, j1) (inside its stored part, c0 its first stored column):
     // p[j] is (i, j). A piece that ends a packed row's values takes the row's padding with it.
     T* get(uint64_t i, uint64_t j0, uint64_t j1, uint64_t c0) {
@@ -190,7 +132,7 @@ private:
         return L_.offset(i + 1);  // (the next row's start, or the storage's end)
     }
     Stored& s_;
-    access::Layout L_;
+    const access::Layout& L_;  // (bytes of T: a bool storage of bytes, never bits)
     Structure st_;
 };
 
